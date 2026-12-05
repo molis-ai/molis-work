@@ -9,7 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginPageRequest, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginPageRequest, pluginPagesFor, projectDeletedHooksFor, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
 import { deferred, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
@@ -506,40 +506,106 @@ test("RAC-2442 a plugin page cancels its in-flight requests when the person leav
   }
 });
 
-// B12 (specs/plugin-builder-upgrade/reproduction-2026-11.md): a studio page that only held its build's progress stream for more than
-// thirty minutes had its next request refused. A page with a request still in flight has not been left; idle time counts from the end
-// of its last request, and a page that really lapsed is refused with what to do next.
-test("B12 S-47 a page holding its own stream open keeps its authority; an idle page lapses thirty minutes after its last request ended and is refused", async t => {
+test("B12 S-47 S-web-sessions an idle plugin page follows its original WebSession and refuses effects after logout or session expiry", async t => {
   t.mock.timers.enable({ apis: ["Date"] });
   const home = mkdtempSync(join(tmpdir(), "molis-work-page-authority-"));
+  const lifetime = 2 * 60 * 60_000;
+  const sessions = new WebSessions(home, () => Date.now(), lifetime);
+  const authority = pluginPagesFor(home);
+  const { definition: { manifest }, save } = homeProbe("registered");
+  const closingAction = { reference: { capability_id: save.capability_id, version: save.version }, input: { text: "saved on close" } };
+  const writes: unknown[] = [];
+  const disconnect = authority.connect({ manifest, install_id: "inst-stream", project_id: null, actor_id: "web-user", assertCurrent() {},
+    async invoke(call) { await call.beforeEffect(); writes.push(call.input); } });
   try {
-    const authority = pluginPagesFor(home);
-    const { manifest } = homeProbe("registered").definition;
-    authority.connect({ manifest, install_id: "inst-stream", project_id: null, actor_id: "web-user", assertCurrent() {} });
-    const page = authority.open(manifest.plugin_uuid, null, "web-user");
-    const send = async () => {
-      const request = new IncomingMessage(new Socket()), response = new ServerResponse(request);
-      request.method = "POST";
-      request.headers["x-molis-plugin-page"] = page.page_id;
-      await authority.bind(request, new URL("http://127.0.0.1/api/host/plugin-page-check"), response);
-      return () => { response.emit("close"); };
+    const open = (cookie?: string) => {
+      const document = new IncomingMessage(new Socket()), response = new ServerResponse(document);
+      document.method = "GET"; document.url = "/"; document.headers.host = "127.0.0.1";
+      if (cookie) document.headers.cookie = cookie;
+      sessions.bind(document, "workbench", response);
+      const page = withWebSessionRequest(document, () => authority.open(manifest.plugin_uuid, null, "web-user"));
+      return { document, id: page.page_id, cookie: cookie ?? String(response.getHeader("set-cookie")).split(";")[0]!, proof: sessions.pageToken(document) };
     };
-    const minutes = (count: number) => t.mock.timers.tick(count * 60_000);
-
-    const endStream = await send();
-    minutes(45);
-    const endAction = await send();
-    endAction();
-    minutes(45);
-    (await send())();
-    endStream();
-
-    minutes(29);
-    (await send())();
-    minutes(31);
-    await assert.rejects(send(), (error: { code?: string; message?: string }) => error.code === "actions.forbidden" && /刷新/.test(error.message ?? ""),
-      "an idle page is refused, and told to refresh");
+    const send = async (page: ReturnType<typeof open>, reader = page) => {
+      const request = new IncomingMessage(new Socket()), response = new ServerResponse(request);
+      request.method = "POST"; request.url = "/api/host/plugin-page-check";
+      request.headers = { host: "127.0.0.1", cookie: reader.cookie, "x-molis-work-page-session": reader.proof, "x-molis-plugin-page": page.id };
+      sessions.bind(request, "workbench");
+      await authority.bind(request, new URL(request.url, "http://127.0.0.1"), response);
+      const bound = pluginPageRequest(request)!;
+      return { request, signal: bound.signal, end: () => response.emit("close"), beforeEffect: bound.beforeEffect };
+    };
+    const native = (socket: Socket, page?: string) => {
+      const request = new IncomingMessage(socket);
+      request.method = "POST"; request.url = page ? "/api/host/plugin-page-check" : "/api/host/plugin-pages";
+      request.headers = { host: "127.0.0.1", "x-molis-work-control-token": "workbench", ...(page ? { "x-molis-plugin-page": page } : {}) };
+      sessions.bind(request, "workbench");
+      return request;
+    };
+    const issuerSocket = new Socket(), readerSocket = new Socket();
+    t.after(() => { issuerSocket.destroy(); readerSocket.destroy(); });
+    const nativeId = withWebSessionRequest(native(issuerSocket), () => authority.open(manifest.plugin_uuid, null, "web-user")).page_id;
+    const nativeRead = native(readerSocket, nativeId);
+    await authority.bind(nativeRead, new URL(nativeRead.url!, "http://127.0.0.1"));
+    const nativeBound = pluginPageRequest(nativeRead)!;
+    await nativeBound.beforeEffect();
+    const closed = new Promise<void>(resolve => issuerSocket.once("close", () => resolve()));
+    issuerSocket.destroy();
+    await closed;
+    assert.ok(nativeBound.signal.aborted, "C-09: the issuing native connection closed its pages and in-flight work");
+    await assert.rejects(nativeBound.beforeEffect(), { code: "actions.forbidden" });
+    await assert.rejects(authority.bind(nativeRead, new URL(nativeRead.url!, "http://127.0.0.1")), { code: "actions.forbidden" });
+    const active = open(), idle = open(), leaving = open();
+    const unused = open(active.cookie);
+    const neverRead = open(active.cookie);
+    const closeFrom = (page: typeof unused, reader: typeof unused) => {
+      const request = new IncomingMessage(new Socket());
+      request.method = "DELETE"; request.url = "/api/host/plugin-pages/" + page.id;
+      request.headers = { host: "127.0.0.1", cookie: reader.cookie, "x-molis-work-page-session": reader.proof };
+      sessions.bind(request, "workbench");
+      return withWebSessionRequest(request, () => authority.finish(page.id, undefined));
+    };
+    await assert.rejects(closeFrom(unused, idle), { code: "actions.forbidden" });
+    const nativeReader = native(readerSocket, unused.id);
+    await assert.rejects(authority.bind(nativeReader, new URL(nativeReader.url!, "http://127.0.0.1")), { code: "actions.forbidden" });
+    await closeFrom(unused, active);
+    await assert.rejects(send(unused), { code: "actions.forbidden" });
+    const terminal = authority.terminalAccess(active.id);
+    const stream = await send(active);
+    await assert.rejects(send(active, idle), { code: "actions.forbidden" }, "C-11: both sessions are live, only the issuer can use the page");
+    await assert.rejects(withWebSessionRequest(idle.document, () => authority.finish(active.id, closingAction)), { code: "actions.forbidden" });
+    stream.request.headers["x-molis-work-page-session"] = idle.proof;
+    await assert.rejects(stream.beforeEffect(), { code: "actions.forbidden" }, "C-11: effect checks retain the original reader and its proof");
+    stream.request.headers["x-molis-work-page-session"] = active.proof;
+    await stream.beforeEffect();
+    (await send(idle)).end();
+    t.mock.timers.tick(45 * 60_000);
+    (await send(active)).end();
+    (await send(idle)).end();
+    await authority.terminalAccess(leaving.id).assertCurrent();
+    await withWebSessionRequest(leaving.document, () => authority.finish(leaving.id, closingAction));
+    assert.deepEqual(writes, [closingAction.input]);
+    stream.end();
+    t.mock.timers.tick(45 * 60_000);
+    const pending = await send(active);
+    sessions.revoke(active.document);
+    assert.ok(pending.signal.aborted, "revocation closed the outstanding request before another page opened");
+    // A repeated close succeeds only for a missing page. No reader or sweep ran between logout and this close.
+    await closeFrom(neverRead, idle);
+    await assert.rejects(pending.beforeEffect(), { code: "actions.forbidden" });
+    await assert.rejects(send(active), { code: "actions.forbidden" });
+    await assert.rejects(send(active, idle), { code: "actions.forbidden" }, "another live WebSession cannot revive the page");
+    await assert.rejects(terminal.assertCurrent(), { code: "actions.forbidden" });
+    pending.end();
+    await assert.rejects(authority.finish(active.id, closingAction), { code: "actions.forbidden" });
+    assert.deepEqual(writes, [closingAction.input], "logout prevented a second closing write");
+    const other = await send(idle);
+    t.mock.timers.tick(lifetime);
+    await assert.rejects(other.beforeEffect(), { code: "actions.forbidden" });
+    await assert.rejects(send(idle), { code: "actions.forbidden" });
+    other.end();
   } finally {
+    disconnect(); sessions.close();
     rmSync(home, { recursive: true, force: true });
   }
 });
@@ -831,7 +897,7 @@ test("P1-D2 S-47 declared project page route surfaces stageErrorsOf HTTP status 
   assert.equal(body.code, "actions.forbidden");
 });
 
-test("F-hc2-08 S-47 an expired or closing ordinary plugin page is refused and never resurrected across async scope validation", async () => {
+test("F-hc2-08 S-47 closing an ordinary plugin page during async scope validation refuses the pending request", async () => {
   const home = mkdtempSync(join(tmpdir(), "page-lapse-"));
   const manifest: PluginManifest = Object.assign(Object.create(null), {
     plugin_uuid: "b90db226-2af2-4fcf-b323-ecaeba979d83",

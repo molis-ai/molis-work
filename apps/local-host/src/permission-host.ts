@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import type { PermissionCheckRequest, PermissionDenyFloor, PermissionScope, PermissionSubject, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -85,6 +85,8 @@ function isPlainRealPath(path: string): boolean {
   if (!path || path.includes("\0") || !isAbsolute(path) || resolve(path) !== path) return false;
   for (let current = path; ; current = dirname(current)) {
     try {
+      // A dangling link is not a missing name whose parent can authorize a future file.
+      if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
       return realpathSync.native(current) === current;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | null)?.code;

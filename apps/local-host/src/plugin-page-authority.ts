@@ -1,4 +1,4 @@
-import { captureWebSessionAuthority } from "./web-sessions.js";
+import { webPageToken } from "./web-sessions.js";
 import { matchPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -15,7 +15,7 @@ import type { PageActionRequest } from "./plugin-page-actions.js";
 import { installedPageRelease, sameInstalledRelease } from "./installed-stage-identity.js";
 import { pageSurfaceSlotState, type SurfaceSlotSource } from "./surface-slot-state.js";
 import type { RuntimeStageOwner } from "./project-plugin-stages.js";
-import { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry } from "./home-page-authority.js";
+import { capturePageOwner, HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry } from "./home-page-authority.js";
 export { installedPageRelease };
 
 type PageRelease = ReturnType<typeof installedPageRelease>;
@@ -76,8 +76,7 @@ interface TextGrant {
   /** The project whose home response showed the words; a Home half's activation has none of its own. */
   readonly project_id: string | null;
   readonly keys: ReadonlySet<string>;
-  readonly expiresAt: number;
-  sessionCurrent(reader?: IncomingMessage): void;
+  readonly owner: ReturnType<typeof capturePageOwner>;
   assertCurrent(): void;
 }
 export interface SurfaceTextSource { readonly id: string; readonly manifest: PluginManifest; readonly reader: PluginTextReader | null; readonly keys: ReadonlySet<string> }
@@ -92,23 +91,13 @@ interface Page {
   readonly project_id: string | null;
   readonly requests: Set<AbortController>;
   readonly match: ReturnType<typeof pluginRouteMatcher>;
-  expiresAt: number;
-  sessionCurrent(reader?: IncomingMessage): void;
+  readonly owner: ReturnType<typeof capturePageOwner>;
   closing?: boolean;
   assertScope?: AssertPageScope;
   selection?: PageSelection;
   surfaceSlots?: ReturnType<typeof pageSurfaceSlotState>;
 }
 const refused = () => new ActionError("actions.forbidden", "插件页面权限已失效或未声明此入口");
-/** How long a page keeps its authority after its last request ended. */
-const PAGE_IDLE_MS = 30 * 60_000;
-/** B12: the page stayed open with nothing in flight for too long. Says what to do; the page keeps what the person typed. */
-const lapsedPage = () => new ActionError("actions.forbidden", "这个页面太久没有操作，授权已过期。请刷新页面后继续，已输入的内容仍在。", { details: { page_expired: true } });
-/**
- * A page is idle only while none of its own requests is in flight: one that still holds its event stream open has not been left
- * (B12, a long build with nothing but its progress stream). Idle time counts from the end of its last request.
- */
-const lapsed = (page: Page) => page.requests.size === 0 && page.expiresAt < Date.now();
 const cancelled = () => new ActionError("actions.cancelled", "插件页面已关闭，这次请求已结束");
 const homes = new Map<string, PluginPageAuthority>();
 const requests = new WeakMap<IncomingMessage, { page: Page; check(): void; pageCurrent(): void; signal: AbortSignal; surfaceSlot: boolean }>();
@@ -164,7 +153,7 @@ export class PluginPageAuthority {
     return () => {
       this.activations.delete(activation);
       for (const [id, page] of this.pages) if (page.activation === activation) this.close(id);
-      for (const [id, grant] of this.texts) if (grant.activation === activation) this.texts.delete(id);
+      for (const [id, grant] of this.texts) if (grant.activation === activation) this.closeText(id);
     };
   }
 
@@ -179,10 +168,10 @@ export class PluginPageAuthority {
     selected?.assertCurrent();
     activation.assertCurrent();
     const embedded = capturedEmbedded(this.activations, activation, selected);
-    this.expire();
+    this.releaseEndedSessions();
     if (this.pages.size + this.texts.size >= OPEN_LIMIT) throw new ActionError("actions.unavailable", "打开的插件页面过多，请关闭不用的页面");
     const id = randomUUID();
-    this.pages.set(id, { activation, embedded, project_id: projectId, requests: new Set(), sessionCurrent: captureWebSessionAuthority(), expiresAt: Date.now() + PAGE_IDLE_MS,
+    this.pages.set(id, { activation, embedded, project_id: projectId, requests: new Set(), owner: capturePageOwner(() => this.close(id)),
       match: pluginRouteMatcher(activation.manifest), assertScope, selection: selected });
     return { page_id: id, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
   }
@@ -194,6 +183,7 @@ export class PluginPageAuthority {
     // request takes its own reason, never a shared error object.
     const requests = page ? [...page.requests] : [];
     const reasons = requests.map(() => reason());
+    page?.owner.detach();
     this.pages.delete(id);
     page?.surfaceSlots?.dispose();
     requests.forEach((request, index) => request.abort(reasons[index]));
@@ -209,23 +199,24 @@ export class PluginPageAuthority {
     // Only the page's own authority, no route permission: a page's grant is fixed when it is activated, and every withdrawal goes
     // through `revoke` (`withdrawPages`), which closes the page as forbidden. If a grant could change while the page is open, this
     // would have to check the route's permission too, or a page that lost it would still leave as a cancellation (T-218 S3).
-    try { page.sessionCurrent(); page.activation.assertCurrent(); page.selection?.assertCurrent(); } catch { return refused(); }
+    try { page.owner.assertCurrent(); page.activation.assertCurrent(); page.selection?.assertCurrent(); } catch { return refused(); }
     return cancelled();
   }
 
   /** Cancel ordinary work, run at most one own action under the original authority, then revoke the page. */
   async finish(id: string, action: { reference: ActionReference; input: unknown } | undefined): Promise<void> {
     const page = this.pages.get(id);
-    if (!page || !action || page.closing) { this.close(id, () => page ? this.left(page) : refused()); return; }
-    const stale = lapsed(page);
+    if (!page) { if (action) throw refused(); return; }
+    page.owner.assertCaller();
+    if (!action || page.closing) { this.close(id, () => this.left(page)); return; }
     page.closing = true;
     // Each in-flight request takes its own reason, as in `close`: never one error object shared between requests.
     for (const request of page.requests) request.abort(this.left(page));
     const controller = new AbortController(); page.requests.add(controller);
     const check = () => {
       controller.signal.throwIfAborted();
-      if (this.pages.get(id) !== page || !this.activations.has(page.activation) || stale) throw refused();
-      page.sessionCurrent(); page.activation.assertCurrent(); page.selection?.assertCurrent();
+      if (this.pages.get(id) !== page || !this.activations.has(page.activation)) throw refused();
+      page.owner.assertCurrent(); page.activation.assertCurrent(); page.selection?.assertCurrent();
     };
     const beforeEffect = async () => { check(); await page.assertScope?.(); check(); };
     try {
@@ -240,14 +231,18 @@ export class PluginPageAuthority {
 
   clearProject(projectId: string): void {
     for (const [id, page] of this.pages) if (page.project_id === projectId) this.close(id);
-    for (const [id, grant] of this.texts) if (grant.project_id === projectId) this.texts.delete(id);
+    for (const [id, grant] of this.texts) if (grant.project_id === projectId) this.closeText(id);
     this.homePages.clearProject(projectId);
   }
 
-  private expire() {
-    const now = Date.now();
-    for (const [id, page] of this.pages) if (lapsed(page)) this.close(id);
-    for (const [id, grant] of this.texts) if (grant.expiresAt < now) this.texts.delete(id);
+  /** A closed or expired WebSession can no longer use its entries or occupy the next page's slot (C-09). */
+  private releaseEndedSessions(): void {
+    for (const [id, page] of this.pages) {
+      try { page.owner.assertCurrent(); } catch { this.close(id); }
+    }
+    for (const [id, grant] of this.texts) {
+      try { grant.owner.assertCurrent(); } catch { this.closeText(id); }
+    }
   }
 
   /**
@@ -261,21 +256,32 @@ export class PluginPageAuthority {
     const activation = matches.length === 1 ? matches[0]! : undefined;
     if (!activation || !keys.size || keys.size > 512) return undefined;
     assertTextSource(activation, this.activations); assertCurrent();
-    this.expire();
+    this.releaseEndedSessions();
     if (this.pages.size + this.texts.size >= OPEN_LIMIT) return undefined;
     const id = randomUUID();
-    this.texts.set(id, { activation, project_id: requester, keys, sessionCurrent: captureWebSessionAuthority(), expiresAt: Date.now() + 30 * 60_000, assertCurrent });
+    this.texts.set(id, { activation, project_id: requester, keys, owner: capturePageOwner(() => this.closeText(id)), assertCurrent });
     return id;
+  }
+
+  private closeText(id: string): void {
+    this.texts.get(id)?.owner.detach();
+    this.texts.delete(id);
   }
 
   /** A replaced or left home response ends only its own word grants. */
   releaseText(ids: readonly string[], project: string | null): void {
-    for (const id of ids) if (this.texts.get(id)?.project_id === project) this.texts.delete(id);
+    for (const id of ids) {
+      const grant = this.texts.get(id);
+      if (grant?.project_id !== project) continue;
+      grant.owner.assertCaller();
+      this.closeText(id);
+    }
   }
 
   /** Capture the same grants already minted for this document, and read their exact owners only after the last asynchronous scope check. */
   async withPageText(request: IncomingMessage, ids: readonly string[], project: string | null, signal: AbortSignal,
     read: (sources: readonly PageTextSource[], texts: readonly SurfaceTextSource[]) => void, shown?: ReadShownProjectPlugins, textIds: readonly string[] = []): Promise<void> {
+    if ((ids.length || textIds.length) && !webPageToken(request)) throw refused();
     const entries = ids.map(id => {
       const page = this.pages.get(id);
       if (!page || page.project_id !== project) throw refused();
@@ -289,12 +295,12 @@ export class PluginPageAuthority {
     const check = () => {
       signal.throwIfAborted();
       for (const { id, grant } of grants) {
-        if (this.texts.get(id) !== grant || grant.expiresAt < Date.now()) throw refused();
-        grant.sessionCurrent(request); assertTextSource(grant.activation, this.activations); grant.assertCurrent();
+        if (this.texts.get(id) !== grant) throw refused();
+        grant.owner.assertCurrent(request); assertTextSource(grant.activation, this.activations); grant.assertCurrent();
       }
       for (const { id, page } of entries) {
-        if (this.pages.get(id) !== page || page.closing || lapsed(page)) throw refused();
-        page.sessionCurrent(request); page.selection?.assertCurrent();
+        if (this.pages.get(id) !== page || page.closing) throw refused();
+        page.owner.assertCurrent(request); page.selection?.assertCurrent();
         assertTextSource(page.activation, this.activations);
         for (const embedded of page.embedded) assertTextSource(embedded, this.activations);
       }
@@ -313,12 +319,12 @@ export class PluginPageAuthority {
     const page = this.pages.get(id);
     if (!page) throw refused();
     const check = () => {
-      if (this.pages.get(id) !== page || !this.activations.has(page.activation) || lapsed(page)) throw refused();
-      page.sessionCurrent(); page.activation.assertCurrent(); page.selection?.assertCurrent();
+      if (this.pages.get(id) !== page || !this.activations.has(page.activation)) throw refused();
+      page.owner.assertCurrent(); page.activation.assertCurrent(); page.selection?.assertCurrent();
     };
     check();
     return { install_id: page.activation.install_id, plugin_id: page.activation.manifest.plugin_uuid, project_id: page.project_id, actor_id: page.activation.actor_id,
-      async assertCurrent() { check(); await page.assertScope?.(); check(); page.expiresAt = Date.now() + PAGE_IDLE_MS; } };
+      async assertCurrent() { check(); await page.assertScope?.(); check(); } };
   }
 
   /** The shared transport guard calls this before any route, including management and static resources. */
@@ -331,7 +337,7 @@ export class PluginPageAuthority {
     if (id === undefined) return;
     const page = typeof id === "string" ? this.pages.get(id) : undefined;
     if (!page || page.closing) throw refused();
-    if (lapsed(page)) throw lapsedPage();
+    page.owner.assertCurrent(request);
     const prefix = page.project_id === null ? "" : `/projects/${encodeURIComponent(page.project_id)}`;
     if (!url.pathname.startsWith(`${prefix}/api/`)) throw refused();
     const pathname = url.pathname.slice(prefix.length);
@@ -374,17 +380,15 @@ export class PluginPageAuthority {
     const controller = new AbortController();
     const pageCurrent = () => {
       if (this.pages.get(id as string) !== page || page.closing || !this.activations.has(page.activation)) throw refused();
-      if (lapsed(page)) throw lapsedPage();
-      page.sessionCurrent(); page.activation.assertCurrent(permission);
+      page.owner.assertCurrent(request); page.activation.assertCurrent(permission);
       page.selection?.assertCurrent();
     };
     const check = () => { controller.signal.throwIfAborted(); pageCurrent(); };
-    await page.assertScope?.(); check(); page.expiresAt = Date.now() + PAGE_IDLE_MS; page.requests.add(controller);
+    await page.assertScope?.(); check(); page.requests.add(controller);
     requests.set(request, { page, check, pageCurrent, signal: controller.signal, surfaceSlot });
     const release = () => {
       controller.abort(this.left(page));
-      // Idle time starts when the page's request ends, not when it began (B12).
-      if (page.requests.delete(controller)) page.expiresAt = Date.now() + PAGE_IDLE_MS;
+      page.requests.delete(controller);
       requests.delete(request);
     };
     response?.once("finish", release); response?.once("close", release); return release;

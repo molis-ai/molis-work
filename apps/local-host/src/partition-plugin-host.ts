@@ -218,6 +218,19 @@ export function installationChanged(home: string, installId: string): void {
   for (const partitionId of partitionIdsOnDisk(home)) partitionChanged(home, partitionId, installId);
 }
 
+/**
+ * The same installation is about to be switched: its overview is marked in every partition and nothing is read, so the mark is still on
+ * disk when the Runtime commits. Read now, it would be cleared from the libraries as they were before the switch, and a Host that stops
+ * between the commit and {@link installationChanged} would never read what the switch wrote.
+ */
+export function installationMarked(home: string, installId: string): void {
+  const services = existingPartitionPluginHost(home)?.services;
+  for (const partitionId of partitionIdsOnDisk(home)) {
+    if (services) services.overview.markDirty(partitionId, installId);
+    else markPartitionChanged(home, partitionId, installId);
+  }
+}
+
 /** The provider its instance in a partition registers, by the one rule every installation's provider follows (`resolveActionProviderId`). */
 const providerOf = (entry: PluginPlatformEntry) => resolveActionProviderId({ plugin_id: entry.definition.manifest.plugin_uuid });
 

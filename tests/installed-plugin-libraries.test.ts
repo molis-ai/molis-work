@@ -144,6 +144,35 @@ test("RAC-316 S-46 another publisher's plugin with the same UUID never gets the 
   } finally { item.store.close(); }
 }));
 
+// Another publisher's package under the UUID that declares no library may be installed beside the first, but a version of it that starts
+// declaring one is refused while the first is installed or kept its data, and an uninstall of it that keeps nothing leaves the first's library.
+test("RAC-316 S-46 another publisher's plugin with the same UUID that declares no library is refused a version that declares one, while the first is installed or kept its data, and its uninstall leaves the first's library and ledger row", withDirectory(async directory => {
+  const item = platformIn(directory), owner = probe(), upgraded = probe({ signature: "publisher-two", version: "1.2.0" });
+  const bare = probe({ signature: "publisher-two" }).definition;
+  const lookalike: PluginDefinition = { ...bare, manifest: (({ databases: _, ...rest }) => rest)(bare.manifest) };
+  try {
+    const ownerInstall = await run(item, owner.definition);
+    await noteInto(owner.database(), "first");
+    const before = ledgerRows(directory);
+    const peer = install(item, lookalike);
+    assert.notEqual(peer, ownerInstall, "two signatures, two installations");
+    const upgradeRefused = async (message: RegExp) => {
+      const records = item.platform.runtime.list();
+      await assert.rejects(item.platform.runtime.upgrade({ install_id: peer, definition: upgraded.definition, grants: GRANTS }), { code: "plugin.definition_conflict", message });
+      assert.deepEqual(item.platform.runtime.list(), records, "the refused version change writes nothing");
+      assert.equal(upgraded.started.length, 0, "its code never ran");
+    };
+    await upgradeRefused(/另一个发布者装上了/u);
+    await item.platform.runtime.uninstall(ownerInstall, { retain_private_data: true });
+    await upgradeRefused(/卸载时保留的数据/u);
+    await item.platform.runtime.uninstall(peer, { retain_private_data: false });
+    assert.deepEqual(notes(directory, owner.id), ["first"]);
+    assert.deepEqual(ledgerRows(directory), before);
+    await run(item, owner.definition);
+    assert.deepEqual(owner.database().all("SELECT text FROM notes").map(row => ({ ...row })), [{ text: "first" }], "the first publisher opens its library again with its rows");
+  } finally { item.store.close(); }
+}));
+
 test("RAC-316 S-46 a library is its install record's UUID's and nothing else's: another installed plugin that calls itself by the owner's UUID gets its own library, never the owner's rows or ledger row", withDirectory(async directory => {
   const item = platformIn(directory), owner = probe(), other = probe({ name: "otherprobe" });
   try {

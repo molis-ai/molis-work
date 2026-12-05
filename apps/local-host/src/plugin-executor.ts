@@ -142,7 +142,7 @@ export class PluginHostExecutor implements PluginExecutor {
     forgetPluginAgentDefinitions(this.options.home, record.install_id);
     // The local directories the person granted it in this project go with it (PG-049); kept data does not keep them.
     if (this.options.home) directoryForHome(this.options.home.directory).forgetInstallation(record.install_id, this.options.project_id);
-    // An installation that keeps no data keeps no files either (S-64), and only the folder named for its UUID when its own Manifest declares files
+    // An installation that keeps no data keeps no files either (S-64), and only the folder named for its UUID when it is this installation's
     // (`cleanup.owner_files`): another publisher's package that declares none may run beside the one that does, and that folder is never its.
     // One that keeps its data leaves the folder to the same UUID and publisher: a package of another publisher that declares a store, at install or
     // at a version change, is refused while it is kept.

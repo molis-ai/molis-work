@@ -452,6 +452,63 @@ for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}
   assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "first publisher's data", "the kept files are as the first publisher left them");
 });
 
+// Another publisher's package under the UUID that declares no files may run beside the first, as a second installation, but never comes to hold
+// the folder: a version of it that starts declaring a store is refused while the first is installed or kept its data, and an uninstall of it
+// that keeps nothing leaves the folder alone, both while this Runtime holds its Manifest and when it no longer does (after a restart, at the
+// reinstall that clears what that uninstall left).
+for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: another publisher's package that declares no files is refused a version that declares them, and an uninstall of it that keeps nothing leaves the first publisher's files`, { timeout: 90_000 }, async t => {
+  const r = await rig(t, { name: "nofilespeer", scope });
+  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "first publisher's data" }));
+  const publisher = { publisher_id: "other-publisher", signature: "owner-files-other-publisher" }, bare = r.probe.withoutFiles();
+  const lookalike = { ...bare, manifest: { ...bare.manifest, publisher } };
+  const next = ownerFilesProbe("nofilespeer", scope, "1.1.0");
+  next.sandboxed();
+  const withFiles = { ...next.definition, manifest: { ...next.definition.manifest, publisher } };
+  const installLookalike = () => r.project.runtime.install({ definition: { ...lookalike }, deployment: "local", grants: r.probe.permissions }).install;
+  const kept = (when: string) => assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "first publisher's data", `the first publisher's files are as it left them ${when}`);
+  const peer = installLookalike();
+  assert.notEqual(peer.install_id, r.install.install_id, "two signatures, two installations");
+  const upgradeRefused = async (message: RegExp) => {
+    const records = r.project.runtime.list();
+    await assert.rejects(r.project.runtime.upgrade({ install_id: peer.install_id, definition: withFiles, grants: next.permissions }), { code: pluginErrors.definition_conflict("x").code, message });
+    assert.deepEqual(r.project.runtime.list(), records, "the refused version change writes nothing");
+  };
+  await upgradeRefused(/另一个发布者装上了/u);
+  await r.project.runtime.uninstall(r.install.install_id, { retain_private_data: true });
+  await upgradeRefused(/卸载时保留的数据/u);
+  assert.equal(r.project.runtime.get(peer.install_id).version, "1.0.0");
+  // Its own Manifest, which this Runtime holds, declares no files: the folder is not its.
+  await r.project.runtime.uninstall(peer.install_id, { retain_private_data: false });
+  kept("after an uninstall of the other package that keeps nothing");
+  // A new Host no longer holds that Manifest; the reinstall clears what the uninstall left, and the folder stays while the first publisher's kept data is there.
+  await r.project.restart();
+  assert.equal(installLookalike().install_id, peer.install_id);
+  kept("after a reinstall that clears the other package's earlier installation");
+  await r.project.runtime.uninstall(peer.install_id, { retain_private_data: false });
+  // The first publisher's reinstall finds them.
+  const again = r.project.runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions }).install;
+  assert.equal(again.install_id, r.install.install_id);
+  await r.project.runtime.start(again.install_id);
+  assert.deepEqual(await r.ok(read("read", "catalog.json")), { text: "first publisher's data", byte_length: 22 });
+});
+
+// The folder is the plugin's, not one version's: a later version of the same plugin that no longer declares files still takes what an earlier
+// version wrote when it is uninstalled keeping nothing, so a reinstall that declares files again reads none of it.
+for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: an uninstall that keeps nothing, of a version that stopped declaring files, still removes the files an earlier version wrote`, { timeout: 90_000 }, async t => {
+  const r = await rig(t, { name: "droppedfiles", scope });
+  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "earlier version's data" }));
+  const next = ownerFilesProbe("droppedfiles", scope, "1.1.0");
+  next.sandboxed();
+  await r.project.runtime.upgrade({ install_id: r.install.install_id, definition: next.withoutFiles(), grants: next.permissions });
+  assert.equal(r.project.runtime.get(r.install.install_id).version, "1.1.0");
+  assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "earlier version's data", "the upgrade leaves the folder");
+  await r.project.runtime.uninstall(r.install.install_id, { retain_private_data: false });
+  assert.equal(existsSync(r.root), false, "the folder goes with the rest of the plugin's data");
+  const again = r.project.runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions }).install;
+  await r.project.runtime.start(again.install_id);
+  assert.equal(await r.ok(read("read", "catalog.json")), null);
+});
+
 for (const scope of ["project", "home"] as const) for (const restart of [false, true]) for (const refuseFirst of [false, true])
 test(`S-64 RAC-357-U1 ${scope} ${restart ? "restarted" : "same Runtime"}: reinstall ${refuseFirst ? "refuses incomplete cleanup without installing" : "cleans before new code reads old files and KV"}`, { timeout: 90_000 }, async t => {
   const r = await rig(t, { name: "reinstallfiles", scope }), id = r.install.install_id, key = "uninstalled-private-value";

@@ -6,7 +6,7 @@ import { finishInstalledPackage, type InstalledLifecycleContext } from './instal
 import { withSurfaceRestoration } from './surface-installation.js';
 import { logInstalledUpgradeRefusal } from './home-unavailable-owners.js';
 import { hostLog } from './host-log.js';
-import { installationChanged } from './partition-plugin-host.js';
+import { installationChanged, installationMarked } from './partition-plugin-host.js';
 
 /** Runtime owns the version switch, and the confirmed permissions with it; this Host operation owns its exposure of the new release. */
 export async function changeInstalledVersion(c: InstalledLifecycleContext, release: InstalledRelease,
@@ -45,15 +45,15 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   // instances in the other partitions stop first and follow it afterwards, so none of them keeps offering the earlier version.
   await c.beforeInstallationChange?.(pluginId);
   // Gone through or refused, the package's libraries may hold what this switch wrote: the overview reads them again (113 item 20 S2). The
-  // mark goes down before the switch as well as after it, so a Host that stops between the Runtime's commit and the mark after it still
-  // reads them again when it next opens the partition.
-  const markInstallation = () => {
-    try { installationChanged(c.home, record.install_id); } catch (failure) { hostLog.warn('overview', 'mark_failed', failure, { install_id: record.install_id }); }
+  // mark goes down before the switch, and only the mark, so it is still there at the Runtime's commit: a Host that stops between the commit
+  // and the read after it reads them again when it next opens the partition.
+  const markInstallation = (mark: (home: string, installId: string) => void) => {
+    try { mark(c.home, record.install_id); } catch (failure) { hostLog.warn('overview', 'mark_failed', failure, { install_id: record.install_id }); }
   };
-  markInstallation();
+  markInstallation(installationMarked);
   try { await switchVersion(); }
   finally {
-    markInstallation();
+    markInstallation(installationChanged);
     await c.afterInstallationChange?.(pluginId);
   }
 

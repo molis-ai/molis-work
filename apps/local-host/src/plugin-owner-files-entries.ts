@@ -2,6 +2,7 @@ import { homeDefinitionEntries } from "./plugin-registry.js";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertHomeOnlyDeclarations } from "./plugin-declared-services.js";
 import { ownerFileSegments } from "./plugin-owner-files-paths.js";
+import type { PluginPlatformHome } from "./home-side.js";
 
 export interface PluginOwnerFilesEntry {
   readonly definition: PluginDefinition;
@@ -18,7 +19,7 @@ export function homeOwnerFilesEntries(): PluginOwnerFilesEntry[] {
  * (`owner_files`), in its own folder `<root>/plugin-files/<plugin_uuid>/`: the UUID alone places them, so no two plugins can share one and
  * nothing here needs a registry. A project plugin that declares them is refused.
  */
-export function assertOwnerFilesEntries(homeEntries: readonly PluginOwnerFilesEntry[], projectEntries: readonly PluginOwnerFilesEntry[], home: object | null): void {
+export function assertOwnerFilesEntries(homeEntries: readonly PluginOwnerFilesEntry[], projectEntries: readonly PluginOwnerFilesEntry[], home: PluginPlatformHome | null): void {
   assertHomeOnlyDeclarations(projectEntries);
   // Without a Home no Home instance starts, so only the project list has anything to check.
   const all = [...home ? homeEntries : [], ...projectEntries];

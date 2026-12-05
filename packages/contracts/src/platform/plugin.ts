@@ -241,8 +241,9 @@ export interface PluginDatabaseVersionSwitch {
 export interface PluginInstallationCleanup {
   /**
    * Whether the folder named for the plugin's UUID (`plugin-files/<plugin_uuid>/`) is this installation's to remove: the Manifest it was made
-   * from declares `owner_files`. Another publisher's package under the same UUID that declares no store may run beside the one that does, and
-   * never owns that folder. Decided by Plugin Runtime.
+   * from declares `owner_files`, or no other publisher's installation under the UUID that may declare them is installed or kept its data.
+   * Another publisher's package under the same UUID that declares no store may run beside the one that does, and never owns that folder.
+   * Decided by Plugin Runtime.
    */
   readonly owner_files: boolean;
 }

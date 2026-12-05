@@ -137,13 +137,14 @@ export class PluginRuntime implements PluginRuntimeApi {
 
   /**
    * What a cleanup of `record` may take of what is named for its UUID (S-64): the folder `plugin-files/<uuid>/` is its own when the Manifest
-   * it was made from declares owner files, and never when that Manifest declares none, since another publisher's package that does may hold
-   * the folder beside it. When this Runtime no longer holds that Manifest (an uninstalled edition, a package that cannot be read), the folder
-   * is its own unless another publisher's installation under the UUID that is installed or kept its data declares files, or cannot be read.
+   * it was made from declares owner files (no other publisher's package under the UUID could declare them beside it, `assertUuidStoresFree`).
+   * When that Manifest declares none, or this Runtime no longer holds it (an uninstalled edition, a package that cannot be read), the folder is
+   * its own unless another publisher's installation under the UUID that is installed or kept its data declares files, or cannot be read: so a
+   * version of the same plugin that stopped declaring files still takes the folder an earlier version wrote, and a lookalike that declares none
+   * never takes the first publisher's.
    */
   private installationCleanup(record: PluginInstanceRecord): PluginInstallationCleanup {
-    const own = this.heldManifest(record);
-    if (own) return { owner_files: own.owner_files !== undefined };
+    if (this.heldManifest(record)?.owner_files !== undefined) return { owner_files: true };
     const holds = (other: PluginInstanceRecord) => other.plugin_id === record.plugin_id && other.publisher_signature !== record.publisher_signature
       && (other.state !== "uninstalled" || other.retain_private_data);
     const mayKeepFiles = (other: PluginInstanceRecord) => { const manifest = this.heldManifest(other); return !manifest || manifest.owner_files !== undefined; };

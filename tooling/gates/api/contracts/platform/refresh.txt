@@ -14,31 +14,39 @@ export type InvalidateTopic = "self" | "home" | "overview" | "search" | "mainlin
 export interface Page<T> {
     readonly items: readonly T[];
     readonly next_cursor: string | null;
+    readonly total?: number;
 }
 
 export interface PageRequest {
-    readonly cursor?: string;
+    readonly cursor?: string | null;
     readonly page_size?: number;
 }
 
 export interface PluginRefreshInput {
-    readonly scope: "home" | "overview" | "view" | "search" | "all";
-    readonly view_id?: string;
+    readonly topics: readonly InvalidateTopic[];
     readonly subjects?: readonly ActionSubject[];
-    readonly trigger: "manual" | "revalidate" | "scheduled" | "event";
+    readonly trigger: Exclude<RefreshTrigger, "invalidated">;
 }
 
 export interface PluginRefreshOutput {
     readonly changed: boolean;
     readonly revision?: string;
     readonly refreshed_at: string;
-    readonly invalidated_topics?: readonly Exclude<InvalidateTopic, "self">[];
+    readonly invalidated_topics?: readonly InvalidateTopic[];
 }
 
 export interface PluginRefreshPolicy {
-    readonly mode: "manual" | "event" | "interval" | "push";
     readonly interval_ms?: number;
     readonly revalidate_on_visible?: boolean;
     readonly revalidate_on_focus?: boolean;
     readonly triggers?: readonly string[];
+    readonly action?: string;
 }
+
+export interface RefreshEvent {
+    readonly trigger: RefreshTrigger;
+    readonly target?: InvalidateTarget;
+    readonly signal: AbortSignal;
+}
+
+export type RefreshTrigger = "manual" | "invalidated" | "interval" | "visible" | "focus" | "event";

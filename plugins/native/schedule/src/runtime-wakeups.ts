@@ -57,7 +57,7 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
   }
   const job = services.scheduler!.get(input.job_id);
   if (!job || job.capability_id !== input.capability_id || job.object_ref !== input.object_ref || job.authorization !== "current" || !services.scheduler!.isExecuting(job.job_id)) {
-    throw new ActionError("actions.forbidden", "唤醒没有当前执行的闹钟");
+    throw new ActionError("actions.forbidden", "唤醒没有当前执行的提醒");
   }
   const control: ScheduleWakeupControl = { signal: caller.signal!, beforeEffect: () => { caller.signal!.throwIfAborted(); caller.assert_authority_current?.(); } };
   const write = (operation: () => void) => runtime.write(caller.beforeEffect, operation);

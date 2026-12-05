@@ -104,7 +104,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 16. 接到运行处：本仓库产品走 [host.md](host.md)；仓库外样例走 [authoring.md](authoring.md)。**Manifest 写完不等于能看见。**
     通用到点提醒使用公共目录的 `reminders.add/cancel`，由 Schedule 持久化和投递 Inbox；不要在 Builder 或插件里另建提醒计时器。安装身份来自调用上下文（稳定插件 UUID）；daily/weekly 是固定间隔。运行插件 operation 的 `schedules.*` 是另一条调用链，不能把提醒当作代码执行。
     定时任务、提醒与后台唤醒等跨时间权限统一收口至平台轻量权限服务层（UnifiedPermissionService），以稳定插件 UUID 为键——**用户创建定时任务/工作流本身即行为即授权（默认长期有效，卸载重装同一插件不清理既有权限）**，不再使用随机 `installation_generation` 或私有权限快照导致重装静默丢权；只有用户显式选择「仅允许本次」或主动手动撤销（`C-09`）才停止执行。
-    启动或注册执行器不能自行清空队列补跑，只能由新的 Scheduler lease 唤醒持久 pending；**已派出但结果未知的外部动作仍停止后续排期，先核对真实外部结果，绝不假定失败而自动重试**。旧定时 operation 与未知结果可在 Schedule 查看原输入和历史，用 `schedule.reminders.recover` / `schedule.operations.recover` 明确 resume/retry/skip。
+    启动或注册执行器不能自行清空队列补跑，只能由新的 Scheduler lease 唤醒持久 pending；**已派出但结果未知的外部动作仍停止后续排期，先核对真实外部结果，绝不假定失败而自动重试**。管理者用 `schedule.reminders.recover` 恢复旧提醒，用 `schedule.operations.recover` 恢复定时操作或决定 retry/skip。两者都在写入时解析当前运行的安装。retry/skip 可用 `occurrence_due_at` 指明要处理的那一次。
 17. **不设插件版本号，升级视作安装新插件（决定 70）**：插件不再声明 SemVer `version` 或 `upgrade_compatibility` / `upgrades` 原地升级链；发布新版即分配新 UUID、以独立新插件安装并拥有独立分区库，旧插件原样保留不破坏。仅当新插件确有数据迁移需求时，由新插件主动声明所替代的旧插件 UUID（`supersedes`）并调用平台提供的轻量可选迁移工具（受控只读访问旧插件分库/文件并可选引导用户一键继承旧权限）。卸载或重装同一插件 UUID 绝不清理既有的长期授权。细则见 [elements.md · 升级与可选迁移](elements.md#版本升级)。
 
 ## 要素怎么选（别全要）

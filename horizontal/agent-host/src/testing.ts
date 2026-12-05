@@ -11,6 +11,6 @@ export { waitForRunChange } from "./run-wait.js";
 export { prologueEffects } from "./adapters/prologue-effects.js";
 export type { NodeHost } from "./adapters/prologue-node-kit.js";
 export { createRoundResourceExpiry, ROUND_RESOURCE_WINDOW_MS } from "./adapters/prologue-round-resources.js";
-export { parentsFirst, purgeConversation } from "./adapters/prologue-session-purge.js";
+export { parentsFirst, purgeConversations } from "./adapters/prologue-session-purge.js";
 export { createSessionIndexStore } from "./adapters/prologue-session-index.js";
 export type { SessionIndex } from "./adapters/prologue-session-index.js";

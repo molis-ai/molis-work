@@ -259,6 +259,32 @@ export async function localSearchPath(): Promise<string> {
 }
 
 /**
+ * Pins the directories the Host searches for the programs it finds on the person's behalf (local tools, official CLIs, external
+ * sessions), replacing its `PATH` and the Home's: for an isolated trial or a test that must not meet this machine's tools.
+ */
+export const HOST_SEARCH_PATH_ENV = "MOLIS_WORK_LOCAL_TOOLS_PATH";
+
+/**
+ * The search path for the clients the Host starts for a service or a tool (official CLIs, external sessions): the Host's own `PATH`
+ * (`hostPath`) first, then {@link localSearchPath}, absolute entries only (C-06), unless {@link HOST_SEARCH_PATH_ENV} pins it. A desktop
+ * Host opened from Finder has a short `PATH`; the Home's part still reaches a client installed with Homebrew or only on the login `PATH`.
+ * It waits for the login environment's read, as {@link localSearchPath} does.
+ */
+export async function hostSearchPath(hostPath: string = process.env.PATH ?? ""): Promise<string> {
+  if (process.env[HOST_SEARCH_PATH_ENV] === undefined) await loadLoginShellEnvironment();
+  return hostSearchPathNow(hostPath);
+}
+
+/**
+ * {@link hostSearchPath} without waiting, for a status read that cannot wait (a page listing what this machine has): before the login
+ * environment is read it has the toolchain and system directories, and the read is started for the next call.
+ */
+export function hostSearchPathNow(hostPath: string = process.env.PATH ?? ""): string {
+  const listed = process.env[HOST_SEARCH_PATH_ENV] ?? [hostPath, buildPtyEnvironment().PATH ?? ""].join(path.delimiter);
+  return absoluteSearchPath(listed, LOCAL_SEARCH_PATH_SYNTAX);
+}
+
+/**
  * A terminal's environment: the person's login shell environment (`login`, read once by default) as it is, except the terminal's clean
  * table (the person's development variables of spec line 51 excepted) and Molis Work's own variables, and the caller's `overlay`, which
  * goes through the whole clean table and C-06's list (a plugin or the assistant cannot hand a terminal a variable that runs code at start).

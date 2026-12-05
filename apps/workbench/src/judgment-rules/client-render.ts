@@ -357,7 +357,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
       const [uses, locations] = await Promise.all([ruleRequest(rec, "usages"), ruleRequest(rec, "targets")]);
       if (!current()) return;
       const usages = uses.usages || [];
-      const sameRule = (binding) => binding?.function?.capability_id === "functions.published." + rec.function_key
+      const sameRule = (binding) => binding?.function?.capability_id === "functions.rule." + rec.function_key
         && binding.function.provider_id === "system.functions";
       const targets = (locations.targets || []).filter(aim => aim.availability.available || sameRule(aim.binding) || aim.scene_id === rec.scene_id);
       const title = (container, row) => {

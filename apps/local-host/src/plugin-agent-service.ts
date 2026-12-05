@@ -45,7 +45,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       };
       check();
       const controller = new AbortController(); controllers.add(controller);
-      const lifetime = createExecutionLifetime({ signal: scope.caller.signal ? AbortSignal.any([scope.caller.signal, controller.signal]) : controller.signal,
+      const lifetime = createExecutionLifetime({ signal: scope.signal ? AbortSignal.any([scope.signal, controller.signal]) : controller.signal,
         timeout: { milliseconds: input.timeout_ms ?? 600_000, reason: new ActionError("actions.timeout", "后台 Agent 执行超时") }, monitor: { intervalMs: 100, check } });
       const assertCurrent = () => { lifetime.assertActive(); check(); };
       const beforeEffect = async () => {

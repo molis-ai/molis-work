@@ -10,7 +10,8 @@
  *   (`LD_PRELOAD`, `NODE_OPTIONS`, `BASH_ENV`, `PYTHONSTARTUP`…). A caller may not hand one in, and one in the inherited environment is
  *   dropped.
  * - `redirect` — it points a toolchain at another configuration, home or wrapper (`GIT_CONFIG_GLOBAL`, `CARGO_HOME`, `RUSTC_WRAPPER`,
- *   `NPM_CONFIG_USERCONFIG`…). A caller may not hand one in; one in the inherited environment is the person's own setting and is kept,
+ *   `NPM_CONFIG_USERCONFIG`…), or every toolchain at once at another home or configuration directory (`HOME`, `USERPROFILE`, `APPDATA`,
+ *   `XDG_CONFIG_HOME`…, where git, npm, cargo, ssh and the rest find their settings). A caller may not hand one in; one in the inherited environment is the person's own setting and is kept,
  *   because dropping it breaks their builds (another target directory, no company wrapper, no mirror or credentials) and protects against
  *   no one.
  *
@@ -105,6 +106,20 @@ const REDIRECT_NAMES: ReadonlySet<string> = new Set([
   "GOTOOLCHAIN", // which Go toolchain `go` fetches and runs
   "GRADLE_USER_HOME", // Gradle's `init.d` scripts, `gradle.properties` and caches
   "PROMPT_COMMAND", // an interactive bash runs it before every prompt
+  // The home and configuration directories every toolchain reads its settings from (`.gitconfig`, `.npmrc`, `.cargo/`, `.ssh/config`,
+  // `git/config` under `XDG_CONFIG_HOME`, `%APPDATA%\npm`…): one of them moves all of those at once.
+  "HOME",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "XDG_CONFIG_HOME",
+  "XDG_CONFIG_DIRS",
+  "XDG_DATA_HOME",
+  "XDG_DATA_DIRS",
+  "XDG_STATE_HOME",
+  "XDG_CACHE_HOME",
 ]);
 
 function normalizedName(name: string): string {
@@ -141,15 +156,22 @@ export function absoluteSearchPath(searchPath: string, syntax: SearchPathSyntax)
 }
 
 /**
- * The Host's own environment as any program it starts receives it: without the Host's own `MOLIS_WORK_*` variables and the `*_SECRET`s
- * it carries, everything else as the person set it. A program the platform starts with a command and arguments it fixes itself (a
- * language server, the npm that installs one, the browser, `open`) gets this.
+ * Keys the Host itself reads from its environment without a `MOLIS_WORK_` prefix: the model providers it calls with them (MiniMax for
+ * the Host's own text completion, Typesafe for contextual answers and judgment rules). They are the Host's credentials, not the person's
+ * setting for the programs it starts (C-02).
+ */
+const HOST_CREDENTIAL_NAMES: ReadonlySet<string> = new Set(["MINIMAX_API_KEY", "TYPESAFE_API_KEY"]);
+
+/**
+ * The Host's own environment as any program it starts receives it: without the Host's own `MOLIS_WORK_*` variables, the `*_SECRET`s it
+ * carries and the provider keys it reads itself ({@link HOST_CREDENTIAL_NAMES}), everything else as the person set it. A program the
+ * platform starts with a command and arguments it fixes itself (a language server, the npm that installs one, the browser, `open`) gets this.
  */
 export function hostChildEnvironment(source: Readonly<Record<string, string | undefined>>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(source)) {
     const upper = name.toUpperCase();
-    if (value === undefined || upper.startsWith("MOLIS_WORK_") || upper.endsWith("_SECRET")) continue;
+    if (value === undefined || upper.startsWith("MOLIS_WORK_") || upper.endsWith("_SECRET") || HOST_CREDENTIAL_NAMES.has(upper)) continue;
     env[name] = value;
   }
   return env;

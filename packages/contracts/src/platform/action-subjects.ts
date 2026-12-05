@@ -56,16 +56,16 @@ export interface ActionSubjectContext {
   offset?: number;
   length?: number;
 }
-/** What one reader call gives at most; a longer text is read page by page from `offset` by a reader that takes it. */
-export const SUBJECT_CONTEXT_PAGE_CHARS = 32_000;
-export interface SubjectContextRequest { subject_id: string; offset?: number }
+/** Default chunk for callers explicitly requesting a range of Unicode code points. */
+const DEFAULT_RANGE_CHARS = 32_000;
+export interface SubjectContextRequest { subject_id: string; offset?: number; page_size?: number }
 const id = { type: "string", minLength: 1 } as const;
 const position = { type: "integer", minimum: 0 } as const;
 export const ACTION_SUBJECT_SCHEMA = { type: "object", properties: { kind: id, id }, required: ["kind", "id"] } as const;
-export const SUBJECT_CONTEXT_INPUT_SCHEMA = { type: "object", properties: { subject_id: id, offset: position }, required: ["subject_id"] } as const;
-const required = { subject: ACTION_SUBJECT_SCHEMA, revision: id, title: { type: "string", maxLength: 1000 }, content: { type: "string", maxLength: SUBJECT_CONTEXT_PAGE_CHARS },
+export const SUBJECT_CONTEXT_INPUT_SCHEMA = { type: "object", properties: { subject_id: id, offset: position, page_size: { type: "integer", minimum: 1 } }, required: ["subject_id"] } as const;
+const required = { subject: ACTION_SUBJECT_SCHEMA, revision: id, title: { type: "string" }, content: { type: "string" },
   truncated: { type: "boolean" } };
-const properties = { ...required, attached_to: { type: "array", maxItems: 100, items: ACTION_SUBJECT_SCHEMA } };
+const properties = { ...required, attached_to: { type: "array", items: ACTION_SUBJECT_SCHEMA } };
 const paging = { offset: position, length: position };
 const open = { type: "object", properties: { surface: { ...id, pattern: "^[a-zA-Z0-9_.-]+$" }, id }, required: ["surface", "id"] };
 const belongsTo = { type: ["string", "null"], maxLength: 120 };
@@ -83,22 +83,17 @@ export function defineSubjectContextAction(capabilityId: string, version: number
     kind: "query", effect: "read", scope, scheduling: "concurrent", audiences: ["user", "agent", "workflow", "mcp", "plugin"], permissions, subject_kinds: [kind],
     input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE, input_schema: inputSchemaFor<SubjectContextRequest>()(SUBJECT_CONTEXT_INPUT_SCHEMA), output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA } };
 }
-/**
- * One page of an object's context. A reader that passes its own `request` reads from `request.offset` and says where the page
- * starts and how long the whole text is, so a long object is read page by page; without it the first page is all there is.
- */
-export function subjectContext(input: Omit<ActionSubjectContext, "truncated" | "offset" | "length"> & { truncated?: boolean }, request?: Pick<SubjectContextRequest, "offset">): ActionSubjectContext {
-  const requested = Math.max(0, Math.floor(request?.offset ?? 0));
-  let length = 0, content = "";
-  for (const character of input.content) {
-    if (length >= requested && length < requested + SUBJECT_CONTEXT_PAGE_CHARS) content += character;
-    length++;
-  }
-  const offset = Math.min(requested, length);
-  // An object attached to nothing has no `attached_to`, not an empty one.
+/** The whole original unless the caller asks for a range. Offsets and lengths count Unicode code points. */
+export function subjectContext(input: Omit<ActionSubjectContext, "truncated" | "offset" | "length"> & { truncated?: boolean },
+  request?: Pick<SubjectContextRequest, "offset" | "page_size">): ActionSubjectContext {
   const { attached_to: attached, ...rest } = input;
-  return { ...rest, title: [...input.title].slice(0, 1000).join(""), content, truncated: input.truncated === true || offset + [...content].length < length,
-    ...(attached?.length ? { attached_to: uniqueSubjects(attached) } : {}), ...(request ? { offset, length } : {}) };
+  const result = { ...rest, truncated: input.truncated === true, ...(attached?.length ? { attached_to: uniqueSubjects(attached) } : {}) };
+  if (request?.offset === undefined && request?.page_size === undefined) return result;
+  const characters = Array.from(input.content);
+  const offset = Math.min(characters.length, Math.max(0, Math.floor(request.offset ?? 0)));
+  const end = offset + (request.page_size ?? DEFAULT_RANGE_CHARS);
+  return { ...result, offset, length: characters.length, content: characters.slice(offset, end).join(""),
+    truncated: result.truncated || end < characters.length };
 }
 
 /** Each object once, in the order first named. */

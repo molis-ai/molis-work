@@ -1,8 +1,7 @@
 import { bindActionHandler, bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, subjectContext,
   type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, PRESENTATION_LIMITS,
+import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, bindPresentationOverviewHandler,
   type PresentationDeclaration, type PresentationLede, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { WORK_BRIEF_READ } from "./actions.js";
 import { workBriefErrors } from "./error.js";
 import { BRIEF_KIND, WORK_BRIEF_PROJECT_PLUGIN_ID } from "./identity.js";
@@ -61,11 +60,11 @@ function ledeOf(version: BriefVersion | null, before: BriefVersion | null): Pres
   return { label: changedCount ? { key: "work-brief.presentation.lede-label-changed", args: [...count("version", version.version), ...count("count", changedCount)] }
       : { key: "work-brief.presentation.lede-label", args: count("version", version.version) },
     as_of: version.as_of,
-    sentences: version.claims.slice(0, PRESENTATION_LIMITS.lede_sentences).map(claim => {
-      const sources = [...new Set(claim.cites.map(cite => cite.owner_plugin_id))].slice(0, PRESENTATION_LIMITS.lede_sources);
+    sentences: version.claims.map(claim => {
+      const sources = [...new Set(claim.cites.map(cite => cite.owner_plugin_id))];
       const mark = claim.cites.some(cite => cite.gap === "gone" || cite.gap === "unreadable" || unread.has(cite.owner_plugin_id)) ? "gap" as const
         : claim.cites.some(cite => waiting.has(briefSubjectKey(cite.subject))) ? "yours" as const : changed(claim.claim_id, claim.text) ? "changed" as const : undefined;
-      return { text: cutCharacters(claim.text, PRESENTATION_LIMITS.lede_sentence), ...(sources.length ? { sources } : {}), ...(mark ? { mark } : {}) };
+      return { text: claim.text, ...(sources.length ? { sources } : {}), ...(mark ? { mark } : {}) };
     }) };
 }
 
@@ -79,7 +78,7 @@ export function createPresentationHandlers(read: <T>(run: (store: BriefStore) =>
       return { subject: item, revision: String(brief.revision), state: "ok", values: { title: titleOf(brief), state: !brief.current_version ? "empty" : waiting ? "waiting" : "settled",
         waiting: waiting ? { key: "work-brief.presentation.waiting", args: count("count", waiting) } : { key: "work-brief.presentation.nothing-waiting" }, updated_at: brief.updated_at } };
     }) }))),
-    bindActionHandler(overview, () => read(store => {
+    bindPresentationOverviewHandler(overview, 50, () => read(store => {
       const briefs = store.list(), waiting = briefs.reduce((total, brief) => total + waitingIn(store.version(brief)), 0);
       const home = store.home(), version = home && store.version(home);
       const before = home && version?.base_version ? store.version(home, version.base_version) : null;
@@ -87,7 +86,7 @@ export function createPresentationHandlers(read: <T>(run: (store: BriefStore) =>
       const listed = briefs.filter(brief => brief.brief_id !== home?.brief_id);
       return { lede: ledeOf(version, before), summary: !briefs.length ? { key: "work-brief.presentation.empty" } : waiting ? { key: "work-brief.presentation.summary-waiting", args: count("count", waiting) }
         : { key: "work-brief.presentation.summary", args: count("count", briefs.length) },
-        subjects: listed.slice(0, PRESENTATION_LIMITS.overview_subjects).map(brief => ({ kind: BRIEF_KIND, id: brief.brief_id })), start: [] };
+        subjects: listed.map(brief => ({ kind: BRIEF_KIND, id: brief.brief_id })), start: [] };
     })),
     bindSearchEntriesHandler(entries, () => read(store => store.list().filter(brief => brief.current_version > 0).map(brief => ({
       subject: { kind: BRIEF_KIND, id: brief.brief_id }, revision: String(brief.revision), title: brief.title || "Work Brief",

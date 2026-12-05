@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { PLUGIN_LOCALE_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionPermissionDeclarations, defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
-import { TEXT_REF_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { inspectActionDeclarations, localizeManifestActions, localizeManifestPermissions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
@@ -98,12 +96,9 @@ test("FSS-52 a language listed twice is refused by name", () => {
   assert.equal(manifestProblems(withLocales({ default: "zh", available: ["zh", "en", "zh", "en", "zh"] })), "ui.locales.available 里有重复的语言：zh、en");
 });
 
-test("FSS-52 the list of languages has a limit, and going over it is one message however bad the list is", () => {
-  assert.equal(PLUGIN_LOCALE_LIMITS.available, 32);
-  const tags = Array.from({ length: 33 }, (_, index) => `a${String.fromCharCode(97 + Math.floor(index / 26))}${String.fromCharCode(97 + index % 26)}`);
-  assert.equal(manifestProblems(withLocales({ default: tags[0], available: tags.slice(0, 32) })), "");
-  assert.equal(manifestProblems(withLocales({ default: tags[0], available: tags })), "ui.locales.available 最多 32 种语言");
-  assert.equal(manifestProblems(withLocales({ default: "zh", available: ["zh", ...Array.from({ length: 5000 }, () => "BAD")] })), "ui.locales.available 最多 32 种语言");
+test("FSS-52 an owner can publish more than 32 valid locale tags", () => {
+  const tags = Array.from({ length: 40 }, (_, index) => `a${String.fromCharCode(97 + Math.floor(index / 26))}${String.fromCharCode(97 + index % 26)}`);
+  assert.equal(manifestProblems(withLocales({ default: tags[0], available: tags })), "");
 });
 
 test("FSS-52 with ui.locales, text_prefix is required and has to be able to start a key; each problem says why", () => {
@@ -112,23 +107,19 @@ test("FSS-52 with ui.locales, text_prefix is required and has to be able to star
   assert.equal(manifestProblems(raw({ default: "zh", available: ["zh"] })),
     "ui.locales.text_prefix 没写：声明了语言文件就要写键的第一段，例如 notes（键写成 notes.page.title）");
   assert.equal(manifestProblems(withLocales({ ...LOCALES, text_prefix: "common" })), "ui.locales.text_prefix 不能是 common，它留给通用词");
-  for (const text_prefix of ["", "-x", "Notes", "notes.page", "a_b", "x".repeat(300), 7]) {
+  for (const text_prefix of ["", "-x", "Notes", "notes.page", "a_b", 7]) {
     assert.match(manifestProblems(withLocales({ ...LOCALES, text_prefix })), /^ui\.locales\.text_prefix 要以小写字母或数字开头/u, JSON.stringify(text_prefix));
   }
-  for (const text_prefix of ["3d-tool", "7", "tool-3d", "commons", "a", DECLARATION_PLUGIN_ID]) {
+  for (const text_prefix of ["3d-tool", "7", "tool-3d", "commons", "a", "x".repeat(300), DECLARATION_PLUGIN_ID]) {
     assert.deepEqual(parsePluginManifest(withLocales({ ...LOCALES, text_prefix })).ui.locales, { ...LOCALES, text_prefix });
   }
   // The rule comes with `ui.locales`: a Manifest without languages writes no prefix.
   assert.equal(manifestProblems(declarationManifest()), "");
 });
 
-test("FSS-52 a platform plugin_uuid longer than a text reference's owner is refused by its own message", () => {
-  // A UUID is 36 characters; only the Host's own `system.` ids can run long.
-  const prefix = "system.";
-  const longest = prefix + "a".repeat(TEXT_REF_LIMITS.owner - prefix.length);
-  assert.equal(longest.length, 200);
-  assert.equal(parsePluginManifest(declarationManifest({ plugin_uuid: longest })).plugin_uuid, longest);
-  assert.equal(manifestProblems(declarationManifest({ plugin_uuid: `${longest}a` })), "plugin_uuid 最长 200 个字符");
+test("FSS-52 long platform text owners share the same text contract", () => {
+  const id = "system." + "a".repeat(201);
+  assert.equal(parsePluginManifest(declarationManifest({ plugin_uuid: id })).plugin_uuid, id);
 });
 
 test("FSS-35 FSS-38 a produced Artifact type may name one short word from its own declared locales", () => {

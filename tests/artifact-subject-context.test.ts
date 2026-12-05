@@ -150,8 +150,8 @@ test("Artifact subject uses only exact explicit Goal relations and marks bounded
   assert.notEqual((await resolveActionSubject(f.actions, caller, subject())).context.revision, result.context.revision);
   const long = f.publish({ artifact_id: "long", content: { kind: "inline", payload: "x".repeat(40000) } });
   const context = (await resolveActionSubject(f.actions, caller, subject(long))).context;
-  assert.equal(context.content.length, 32000);
-  assert.equal(context.truncated, true);
+  assert.equal(context.content, "x".repeat(40000));
+  assert.equal(context.truncated, false);
   const stored: ArtifactVersionRecord = f.artifacts.query.getArtifactVersion(projectId, long)!;
   assert.equal((stored.payload as string).length, 40000);
 });

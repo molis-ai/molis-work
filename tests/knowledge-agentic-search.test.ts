@@ -128,15 +128,15 @@ test("PMAT-31 a subject project knowledge does not have is refused as not a piec
   await assert.rejects(() => f.knowledge.read(f.access(agent()), { subject: { kind: "page", id: "p1" } }), (error: unknown) => error instanceof ActionError && error.code === "pages.locked");
 });
 
-test("PMAT-32 a grep over the whole project finds a wording past what the index holds of a long piece; kept or unreadable ones stay out", async t => {
+test("PMAT-32 a grep over the whole project finds a wording past the former index cutoff in a long piece; kept or unreadable ones stay out", async t => {
   const f = await fixture(t);
-  // A long log: the wording is only past the first 32,000 characters, so no search hit names the piece.
+  // A long log: the distinctive wording is past the first 32,000 characters.
   const filler = Array.from({ length: 2400 }, (_, index) => `第 ${index + 1} 次例会：库存与排班照常。`).join("\n");
   f.pages.set("p9", { id: "p9", title: "例会纪要汇编", body: `${filler}\n第 2401 次例会：地钉换成 7075 铝合金，每枚加 1.2 元。`, version: 1 });
   await f.indexAll();
-  assert.ok(f.index.catalog("a").entries.some(document => document.object_id === "p9" && document.content_chars === 32_000), "the index holds only the start");
+  assert.ok(f.index.catalog("a").entries.some(document => document.object_id === "p9" && document.content_chars === [...f.pages.get("p9")!.body].length), "the index holds the whole document");
   const plain = new KnowledgeService({ search: (access, input) => f.search.query(access, input), cards: f.cards });
-  assert.deepEqual((await plain.grep(f.access(agent()), { pattern: "7075" })).matches, [], "without the long pieces, the index alone never makes p9 a candidate");
+  assert.deepEqual((await plain.grep(f.access(agent()), { pattern: "7075" })).matches.map(match => [match.subject.id, match.line]), [["p9", 2401]], "the index finds the piece without a fallback scan");
 
   const found = await f.knowledge.grep(f.access(agent()), { pattern: "7075" });
   assert.deepEqual(found.matches.map(match => [match.subject.id, match.line]), [["p9", 2401]]);

@@ -14,7 +14,7 @@ export function presentingPackage(scope: "project" | "home", options: { editorDi
   const kind = "sandbox-home-note", secondKind = "sandbox-home-appendix";
   const prefix = "fixture.notes";
   const start = { capability_id: PACKAGE_ACTIONS.add, version: 1 };
-  const output = { summary: { literal: "Add your first note" }, subjects: [], start: [start] };
+  const output = { summary: { literal: "Add your first note" }, items: [], next_cursor: null, start: [start] };
   return signedPackage(newPublisher(), (files, manifest) => {
     const [list, add] = manifest.actions!;
     const overview = definePresentationOverviewAction(prefix + ".overview", 1, "Notes overview", [], scope);

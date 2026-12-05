@@ -2,7 +2,7 @@ import { directoryWordProblems } from "./ui/directory-words.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginSyncDeclaration } from "./plugin-sync.js";
 import { SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { TEXT_REF_LIMITS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { inspectActionCrossReferences } from "./action-cross-references.js";
 import { inspectActionDeclarations } from "./action-declarations.js";
@@ -61,7 +61,6 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     throw pluginErrors.manifest_invalid("Plugin Manifest 身份、名称、类型或版本不合法");
   }
   // A text reference names its owner by this id and refuses a longer one, so a longer id would fail every page that draws the plugin's words.
-  if (manifest.plugin_uuid.length > TEXT_REF_LIMITS.owner) invalid(`plugin_uuid 最长 ${TEXT_REF_LIMITS.owner} 个字符`);
   // A plugin with only declarations is held to its own list of keys first, so a key it may not write is refused by name.
   if (manifest.kind === "content") { const problems = inspectContentPlugin(manifest); if (problems.length) refuseDeclarations(problems); }
   inspectOptionalDeclarations(manifest);

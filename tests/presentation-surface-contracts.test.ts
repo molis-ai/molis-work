@@ -8,7 +8,7 @@ import { assertSurfaceDescription, presentationCatalog, presentationFormFields, 
 import { installTextForTest, platformTextOwner, say, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, defineSearchEntriesAction, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_LIMITS, type OwnedPresentationObject, type PresentationObject,
+import { PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, type OwnedPresentationObject, type PresentationObject,
   type PresentationValueItem, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { DECLARATION_PLUGIN_ID, DECLARATION_TEXT_OWNER, DECLARATION_TEXT_PREFIX, DECLARATION_UI, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -61,8 +61,9 @@ test("SSC-13 (contract half): a value the owner cannot read now comes back stale
   await assert.rejects(ask({ subjects: [note], fields: ["title"] }), code("actions.output_invalid"), "read_at is a date-time");
   answer = { items: [{ subject: note, revision: "r1", state: "unknown" as "ok" }] };
   await assert.rejects(ask({ subjects: [note], fields: [] }), code("actions.output_invalid"), "four states only");
-  const many = Array.from({ length: PRESENTATION_LIMITS.values_subjects + 1 }, (_, index) => ({ kind: "note", id: `n${index}` }));
-  await assert.rejects(ask({ subjects: many, fields: ["title"] }), code("actions.input_invalid"), "at most 50 objects a call");
+  const many = Array.from({ length: 51 }, (_, index) => ({ kind: "note", id: `n${index}` }));
+  answer = { items: many.map(subject => ({ subject, revision: "r1", state: "ok", values: { title: subject.id } })) };
+  assert.deepEqual(await ask({ subjects: many, fields: ["title"] }), answer);
   await assert.rejects(ask({ subjects: [], fields: ["title"] }), code("actions.input_invalid"), "at least one object");
   // No project in the input: one named there is dropped before the handler, and the answer is the plain one.
   answer = { items: [{ subject: note, revision: "r1", state: "ok", values: { title: "周报" } }] };
@@ -83,46 +84,51 @@ test("the values handler gives only the fields asked for, and nothing but the st
   ] });
 });
 
-test("SSC-18 (schema half): the overview action carries the platform's two schemas; a summary is bound to its own owner, and too many objects or starts are refused", async () => {
+test("SSC-18 (schema half): the overview action carries the platform's two schemas; a summary is bound to its own owner, and the owner chooses the preview size", async () => {
   assert.deepEqual([overview.action.input_schema, overview.action.output_schema], [PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA]);
   let answer: unknown;
   const service = serving("notes", [overview], [answering(overview, () => answer)]);
   const ask = () => service.invoke({ ...context("user"), permissions: ["notes:read"] }, reference(overview), {});
   const start = [{ capability_id: "notes.create", version: 1 }];
-  answer = { summary: { key: "notes.overview.summary", args: [{ name: "count", kind: "number", number: 3 }] }, subjects: [note], start };
+  answer = { summary: { key: "notes.overview.summary", args: [{ name: "count", kind: "number", number: 3 }] }, next_cursor: null, items: [note], start };
   assert.deepEqual(await ask(), answer);
-  answer = { summary: { literal: "三篇草稿" }, subjects: [], start: [] };
+  answer = { summary: { literal: "三篇草稿" }, next_cursor: null, items: [], start: [] };
   await ask();
   // POLISH-78, POLISH-82: a tree of the plugin's own objects with how far each has come, and a few sentences for the head of the first page.
   const outline = { title: { key: "notes.overview.outline" }, nodes: [{ subject: note, depth: 0, progress: { done: 1, total: 3 } }, { subject: { kind: "note", id: "n9" }, depth: 1 }] };
   const lede = { label: { key: "notes.overview.version" }, as_of: "2026-11-22T08:00:00.000Z", sentences: [{ text: "三篇草稿在等你看。", sources: ["notes"], mark: "yours" }] };
-  answer = { summary: { literal: "三篇草稿" }, subjects: [], start: [], outline, lede };
+  answer = { summary: { literal: "三篇草稿" }, next_cursor: null, items: [], start: [], outline, lede };
   assert.deepEqual(await ask(), answer);
-  answer = { summary: { literal: "x" }, subjects: [], start: [], lede: { label: { key: "notes.overview.title" }, sentences: [], invite: { text: { key: "notes.overview.invite" }, action: { key: "notes.overview.write" } } } };
+  answer = { summary: { literal: "x" }, next_cursor: null, items: [], start: [], lede: { label: { key: "notes.overview.title" }, sentences: [], invite: { text: { key: "notes.overview.invite" }, action: { key: "notes.overview.write" } } } };
   await ask();
   // The answer is not closed (W1-b), so a summary naming an owner passes the action; the Home's binding, which gives every text the owner
   // from its own catalog, refuses it, and the overview is left out rather than shown as another owner's words.
-  answer = { summary: { owner: "workbench", key: "notes.overview.summary" }, subjects: [], start: [] };
+  answer = { summary: { owner: "workbench", key: "notes.overview.summary" }, next_cursor: null, items: [], start: [] };
   const named = await ask() as { summary: unknown };
   assert.equal(tryOwnedTextRef(named.summary, platformTextOwner("notes")), null);
   assert.deepEqual(tryOwnedTextRef({ key: "notes.overview.summary" }, platformTextOwner("notes")), { key: "notes.overview.summary", owner: "notes" });
+  for (const [what, value] of [
+    ["six objects", { summary: { literal: "x" }, next_cursor: null, items: Array.from({ length: 6 }, (_, index) => ({ kind: "note", id: `n${index}` })), start: [] }],
+    ["four starts", { summary: { literal: "x" }, next_cursor: null, items: [], start: Array.from({ length: 4 }, () => start[0]) }],
+    ["thirteen outline nodes", { summary: { literal: "x" }, next_cursor: null, items: [], start: [], outline: { ...outline, nodes: Array.from({ length: 13 }, (_, index) => ({ subject: { kind: "note", id: `n${index}` }, depth: 0 })) } }],
+    ["nine sentences", { summary: { literal: "x" }, next_cursor: null, items: [], start: [], lede: { ...lede, sentences: Array.from({ length: 9 }, () => ({ text: "x" })) } }],
+  ] as const) {
+    answer = value;
+    assert.deepEqual(await ask(), value, what);
+  }
   const refused: ReadonlyArray<readonly [string, unknown]> = [
-    ["six objects", { summary: { literal: "x" }, subjects: Array.from({ length: 6 }, (_, index) => ({ kind: "note", id: `n${index}` })), start: [] }],
-    ["four starts", { summary: { literal: "x" }, subjects: [], start: Array.from({ length: 4 }, () => start[0]) }],
-    ["no start list", { summary: { literal: "x" }, subjects: [] }],
-    ["a start without its version", { summary: { literal: "x" }, subjects: [], start: [{ capability_id: "notes.create" }] }],
-    ["thirteen outline nodes", { summary: { literal: "x" }, subjects: [], start: [], outline: { ...outline, nodes: Array.from({ length: 13 }, (_, index) => ({ subject: { kind: "note", id: `n${index}` }, depth: 0 })) } }],
-    ["a third outline level", { summary: { literal: "x" }, subjects: [], start: [], outline: { ...outline, nodes: [{ subject: note, depth: 2 }] } }],
-    ["an outline without its title", { summary: { literal: "x" }, subjects: [], start: [], outline: { nodes: outline.nodes } }],
-    ["nine sentences", { summary: { literal: "x" }, subjects: [], start: [], lede: { ...lede, sentences: Array.from({ length: 9 }, () => ({ text: "x" })) } }],
-    ["an unknown sentence mark", { summary: { literal: "x" }, subjects: [], start: [], lede: { ...lede, sentences: [{ text: "x", mark: "urgent" }] } }],
+    ["no start list", { summary: { literal: "x" }, next_cursor: null, items: [] }],
+    ["a start without its version", { summary: { literal: "x" }, next_cursor: null, items: [], start: [{ capability_id: "notes.create" }] }],
+    ["a third outline level", { summary: { literal: "x" }, next_cursor: null, items: [], start: [], outline: { ...outline, nodes: [{ subject: note, depth: 2 }] } }],
+    ["an outline without its title", { summary: { literal: "x" }, next_cursor: null, items: [], start: [], outline: { nodes: outline.nodes } }],
+    ["an unknown sentence mark", { summary: { literal: "x" }, next_cursor: null, items: [], start: [], lede: { ...lede, sentences: [{ text: "x", mark: "urgent" }] } }],
   ];
   for (const [what, value] of refused) {
     answer = value;
     await assert.rejects(ask(), code("actions.output_invalid"), what);
   }
   // The input names no project: one named there is dropped before the handler.
-  answer = { summary: { literal: "三篇草稿" }, subjects: [], start: [] };
+  answer = { summary: { literal: "三篇草稿" }, next_cursor: null, items: [], start: [] };
   assert.deepEqual(await service.invoke({ ...context("user"), permissions: ["notes:read"] }, reference(overview), { project_id: "other" } as never), answer);
 });
 
@@ -195,7 +201,7 @@ test("IUI-01 SSC-06: a wrong declaration is refused at install and the author is
     [declaration, `${at}.kind note 没有给值的动作：用 definePresentationValuesAction 声明一个列出这种对象的读取动作`, ownActions.filter(action => action !== ownValues)],
     [{ objects: [noteObject, noteObject] }, "presentation.objects[1].kind note 重复声明"],
     [withObject({ fields: [...fields, { key: "body", role: "body" }] }), `${at}.fields[3].role 不是平台的字段角色`],
-    [withObject({ fields: [...fields, { key: "2nd", role: "excerpt" }] }), `${at}.fields[3].key 要以小写字母开头，只用 a-z、0-9 和 _，至多 64 个字符`],
+    [withObject({ fields: [...fields, { key: "2nd", role: "excerpt" }] }), `${at}.fields[3].key 要以小写字母开头，只用 a-z、0-9 和 _`],
     [withObject({ fields: [...fields, { key: "title", role: "excerpt" }] }), `${at}.fields[3].key title 重复`],
     [withObject({ forms: { row: { fields: ["title", "body"] } } }), `${at}.forms.row.fields 列了没有声明的字段：body`],
     [withObject({ forms: { page: { fields: ["title"] } } }), `${at}.forms 不认这些字段：page`],
@@ -532,7 +538,7 @@ test("IUI-06 surfaces.correct@1 commits from the corrections revision: only the 
     ["a removal of the whole place", { correction: "remove" }],
     ["a removal with a form", { correction: "remove", subject: note, form: "row" }],
     ["a pin without its position", { correction: "pin", subject: note }],
-    ["a pin past the last position", { correction: "pin", subject: note, position: PRESENTATION_LIMITS.values_subjects }],
+    ["a pin with a negative position", { correction: "pin", subject: note, position: -1 }],
     ["a reset with a form", { correction: "reset", form: "row" }],
     ["a reset with a position", { correction: "reset", subject: note, position: 0 }],
     ["an unknown correction", { correction: "hide", subject: note }],

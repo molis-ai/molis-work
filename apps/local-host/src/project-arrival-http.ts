@@ -1,3 +1,4 @@
+import { collectPages } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import os from "node:os";
@@ -5,7 +6,7 @@ import { projectOrNull } from "./catalog-lookup.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { lookingForArea } from "./web-view.js";
 import { composeProjectBrief, summarizeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "@molis-ai/molis-work-app-workbench";
-import { isResumeSummaryAction, type ActionDefinition, type ResumeSummary, type WorkEventView, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isResumeSummaryAction, type ActionDefinition, type ResumeSummary, type ResumeSummaryInput, type WorkEventView, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeActions } from "./home-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
@@ -124,18 +125,24 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
       const views = (await lookingForArea(() => actions.declaredMatching(definition => isResumeSummaryAction(definition.action))))
         .slice().sort((left, right) => left.provider.provider_id.localeCompare(right.provider.provider_id));
       if (!views.length) return null;
-      const settled = await Promise.all(views.map(view => settle(lookingForArea(() => actions.invoke(
-        { capability_id: view.capability_id, version: view.version, operation: view.operation, provider_id: view.provider.provider_id, action: view.action } as ActionDefinition<Record<string, never>, ResumeSummary>,
-        {},
-      )))));
-      const withProgress = settled.flatMap(entry => entry.ok ? [entry.value] : []).find(summary => summary.progress !== undefined);
-      if (!withProgress?.progress) return null;
+      const sources = await Promise.all(views.map(view => {
+        const action = { ...view, provider_id: view.provider.provider_id } as ActionDefinition<ResumeSummaryInput, ResumeSummary>;
+        const read = (page: ResumeSummaryInput) => lookingForArea(() => actions.invoke(action, page));
+        return settle(read({}).then(summary => ({ summary, read })));
+      }));
+      const source = sources.flatMap(entry => entry.ok ? [entry.value] : []).find(entry => entry.summary.progress);
+      if (!source?.summary.progress) return null;
+      const progress = await collectPages(async page => {
+        const next = await source.read(page);
+        if (!next.progress) throw new ActionError("actions.output_invalid", "progress");
+        return next.progress;
+      }, source.summary.progress);
       return {
-        items: withProgress.progress.items.map(item => ({
+        items: progress.map(item => ({
           item_id: item.id, title: item.title, work_status: item.status,
           next_hint: item.next_hint, pending_decision_count: item.pending_decision_count, updated_at: item.updated_at,
         })),
-        detail: withProgress.focus?.detail ?? null,
+        detail: source.summary.focus?.detail ?? null,
       };
     };
     const [resume, events, guidance] = await Promise.all([

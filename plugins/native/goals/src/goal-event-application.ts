@@ -213,17 +213,7 @@ export class GoalEventApplication {
       throw new ActionError("goals.goal_list.invalid_status", "不支持的工作状态");
     }
     const cursor = query.after_cursor === undefined ? null : parseDirectoryCursor(query.after_cursor);
-    const goals = this.ports.query.listGoals(query.project_id)
-      .filter((goal) => !goal.trashed_at && !goal.archived_at)
-      .sort((left, right) => right.updated_at.localeCompare(left.updated_at) || left.goal_id.localeCompare(right.goal_id));
-    const summaries = [];
-    for (const goal of goals) {
-      const state = this.readState(query.project_id, goal.goal_id);
-      if (query.work_status && state.work_status !== query.work_status) continue;
-      const item = directoryItem(goal, state);
-      if (cursor && !isAfterDirectoryCursor(item, cursor)) continue;
-      summaries.push(item);
-    }
+    const summaries = this.directoryItems(query.project_id, query.work_status).filter(item => !cursor || isAfterDirectoryCursor(item, cursor));
     const overflow = summaries.length > limit;
     const items = summaries.slice(0, limit);
     const last = items.at(-1);
@@ -232,6 +222,20 @@ export class GoalEventApplication {
       next_cursor: overflow && last ? `${last.updated_at}|${last.goal_id}` : null,
       observed_event_cursor: items[0] ? this.readState(query.project_id, items[0].goal_id).observed_event_cursor : 0,
     };
+  }
+
+  directoryItems(projectId: string, workStatus?: GoalEventDirectoryQuery["work_status"]): GoalEventDirectoryItem[] {
+    const goals = this.ports.query.listGoals(projectId)
+      .filter((goal) => !goal.trashed_at && !goal.archived_at)
+      .sort((left, right) => right.updated_at.localeCompare(left.updated_at) || left.goal_id.localeCompare(right.goal_id));
+    const summaries = [];
+    for (const goal of goals) {
+      const state = this.readState(projectId, goal.goal_id);
+      if (workStatus && state.work_status !== workStatus) continue;
+      const item = directoryItem(goal, state);
+      summaries.push(item);
+    }
+    return summaries;
   }
 
   readDirectoryItem(projectId: string, goalId: string): GoalEventDirectoryItem | null {

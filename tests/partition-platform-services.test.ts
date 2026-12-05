@@ -130,7 +130,9 @@ test("UPP-34 a reminder read from the overview table rings once, also after the 
     assert.deepEqual(due.entries().items.map(entry => [entry.source, entry.entry_key, entry.due_at]),
       [["overview", "task:1", "2026-11-24T10:45:00.000Z"], ["plugin", "own", "2026-11-24T12:00:00.000Z"]], "a new time is a new reminder; task:2 left the table");
     assert.throws(() => due.replaceOverview(A, [{ entry_key: "", due_at: now.toISOString() }]), { code: "actions.input_invalid" }, "empty entry_key refused cleanly");
-    assert.throws(() => due.replaceOverview(A, [{ entry_key: "x".repeat(201), due_at: now.toISOString() }]), { code: "actions.input_invalid" }, "oversized entry_key refused cleanly");
+    const longKey = "x".repeat(201);
+    due.replaceOverview(A, [{ entry_key: longKey, due_at: now.toISOString() }]);
+    assert.ok(due.entries().items.some(entry => entry.entry_key === longKey));
   } finally { due.close(); }
 }));
 
@@ -223,17 +225,20 @@ test("UPP-34 one overview row check: what the SDK refuses to write is what the p
   const valid = [["task", { ...base, status: "open", priority: 2, tags: ["家"], remind_at: "2026-11-25T09:00:00+08:00" }],
     ["event", { ...base, starts_at: at, ends_at: at, all_day: false }], ["notification", { ...base, level: "urgent", occurred_at: at }], ["brief", { ...base, summary: "摘要" }]] as const;
   for (const [kind, row] of valid) assert.ok("columns" in checkOverviewRow(kind, row), kind);
+  const title = "😀".repeat(501), summary = "界".repeat(2001), tags = Array.from({ length: 17 }, (_, i) => "字".repeat(65) + i);
+  assert.equal(overviewColumns("brief", { ...base, title, summary }).summary, summary);
+  assert.equal(overviewColumns("brief", { ...base, title, summary }).title, title);
+  assert.deepEqual(JSON.parse(String(overviewColumns("task", { ...base, status: "open", tags }).tags_json)), tags);
   assert.deepEqual(overviewColumns("task", { ...base, status: "done", tags: ["家"] }), { kind: "task", row_id: "r1", title: "标题", updated_at: at, status: "done",
     due_at: null, remind_at: null, priority: null, tags_json: "[\"家\"]" }, "only the kind's own columns");
   for (const [kind, row, why] of [
     ["task", { ...base, status: "open", remind_at: "2026-11-30 08:00" }, "a time without a time zone"],
     ["task", { ...base, status: "later" }, "a status the platform does not know"],
     ["task", { ...base, status: "open", priority: 4 }, "a priority past 3"],
-    ["task", { ...base, status: "open", tags: Array.from({ length: 17 }, (_, i) => `t${i}`) }, "too many tags"],
+    ["task", { ...base, status: "open", tags: ["valid", ""] }, "an empty tag"],
     ["event", { ...base, starts_at: at, ends_at: "2026-11-23T09:00:00.000Z" }, "an end before the start"],
     ["event", { ...base, starts_at: at, time_zone: "Mars/Phobos" }, "an unknown IANA time zone"],
     ["notification", { ...base, level: "loud", occurred_at: at }, "a level the platform does not know"],
-    ["brief", { ...base, summary: "x".repeat(2_001) }, "a summary past its limit"],
     ["brief", { row_id: "r1", updated_at: at }, "no title"],
     ["memo", base, "a kind the platform does not have"],
   ] as const) {

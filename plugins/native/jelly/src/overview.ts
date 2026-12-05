@@ -3,7 +3,6 @@ import { RUN_MISSED_KEPT_MS, runHasExpired } from "@molis-ai/molis-work-contract
 import { jellyAddDays, jellyOccurrences } from "./calendar.js";
 import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, type OverviewEventRow, type PluginDueClient, type PluginDueOutcome } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { instantIn, overviewRows, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { JELLY_PROJECT_PLUGIN_ID, type JellyItem, type JellySeries } from "./contract.js";
 
 export const JELLY_OVERVIEW = { kinds: ["event"], rolling_window: true, event_window_days: 90 } as const;
@@ -17,7 +16,7 @@ const seriesPrefix = (id: string) => overviewId(id) + "@";
 export function jellyOverviewRow(item: JellyItem, rowId = overviewId(item.id)): OverviewEventRow | null {
   if (item.completed_at !== null) return null;
   const starts_at = instant(item.start_date, item.start_time ?? 0, item.time_zone);
-  return { row_id: rowId, title: cutCharacters(item.title.trim() || item.id, 500), updated_at: item.updated_at,
+  return { row_id: rowId, title: item.title.trim() || item.id, updated_at: item.updated_at,
     starts_at, ends_at: instant(item.end_date, item.end_time ?? 1439, item.time_zone),
     all_day: item.start_time === null, time_zone: item.time_zone || null, remind_at: item.reminder_minutes == null ? null : new Date(Date.parse(starts_at) - item.reminder_minutes * 60_000).toISOString() };
 }
@@ -102,5 +101,5 @@ export function jellyDue(db: OverviewRowsWriter, key: string, dueAt: string): Pl
   const id = key.slice(6);
   const row = db.get(`SELECT title, remind_at FROM ${OVERVIEW_TABLE} WHERE kind = 'event' AND row_id = ?`, [id]) as { title: string; remind_at: string | null } | undefined;
   if (typeof row?.title !== "string" || Date.parse(String(row.remind_at)) !== Date.parse(dueAt)) return { reminder: null };
-  return { reminder: { title: cutCharacters(row.title, 300), ...(id.startsWith("@") ? {} : { open: { surface: JELLY_PROJECT_PLUGIN_ID, id } }) } };
+  return { reminder: { title: row.title, ...(id.startsWith("@") ? {} : { open: { surface: JELLY_PROJECT_PLUGIN_ID, id } }) } };
 }

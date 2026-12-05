@@ -17,18 +17,16 @@ export interface PluginDirectoryGrant {
     readonly granted_at: string;
 }
 
-export interface PluginDirectoryReadRequest {
+export interface PluginDirectoryReadRequest extends PageRequest {
     readonly grant_id: string;
     readonly path?: readonly string[];
     readonly kind?: "directory" | "text" | "bytes";
     readonly max_bytes?: number;
 }
 
-export type PluginDirectoryReadResult = {
+export type PluginDirectoryReadResult = ({
     readonly outcome: "directory";
-    readonly entries: readonly PluginDirectoryEntry[];
-    readonly truncated: boolean;
-} | {
+} & Page<PluginDirectoryEntry>) | {
     readonly outcome: "text";
     readonly text: string;
     readonly bytes: number;

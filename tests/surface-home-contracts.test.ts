@@ -4,7 +4,7 @@ import { ActionService, compileActionSchema, sampleRetainedActionDirectory, type
 import { bindActionClient, bindActionHandler, defineSubjectContextAction, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { definePresentationOverviewAction, definePresentationValuesAction, type PresentationOverviewDeclaration, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { PLACEMENT_PROVIDER_ID, placementActions } from "@molis-ai/molis-work-contracts/services/placement";
-import { SURFACE_HOME_ORDER_LIMIT, SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription, type SurfaceGroup, type SurfaceInstallationRef, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription, type SurfaceGroup, type SurfaceInstallationRef, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assertSurfaceDescription, isPresentationOverviewReader, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { SurfaceCompositionService, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -76,10 +76,10 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start r
   assert.deepEqual(await ask({ ...home, home_order: [owner] }), answer);
   for (const input of [
     { ...home, home_order: [owner, owner] },
-    { ...home, home_order: Array.from({ length: SURFACE_HOME_ORDER_LIMIT + 1 }, (_, index) => testPluginUuid(`home-order-${index}`)) },
     { slot: { kind: "attention" }, home_order: [owner] },
   ]) await assert.rejects(ask(input), { code: "actions.input_invalid" });
   assert.equal(calls, 1);
+  assert.deepEqual(await ask({ ...home, home_order: Array.from({ length: 501 }, (_, index) => testPluginUuid(`home-order-${index}`)) }), answer);
 
   const start = card.start[0]!;
   for (const plugin_card of [
@@ -149,7 +149,7 @@ test("POLISH-78 POLISH-82 the SDK keeps an owner's outline and opening sentences
   assert.deepEqual(assertSurfaceDescription(candidate, candidate), { description: candidate, dropped: [] });
   // Lengths are counted as the overview's schema counts them (code points): a sentence the owner's answer passed is not refused
   // here, where a refusal would cost every plugin its place on the page.
-  const astral = "𠀀", full = description([{ ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: astral.repeat(600), sources: [astral.repeat(200)] }] } } }]);
+  const astral = "𠀀", full = description([{ ...written, plugin_card: { ...card, lede: { ...lede, sentences: Array.from({ length: 9 }, () => ({ text: astral.repeat(601), sources: ["a", "b", "c", "d", astral.repeat(201)] })) } } }]);
   assert.deepEqual(assertSurfaceDescription(full, full).dropped, []);
   // The assistant arranges; it cannot rewrite the tree, the counts or the sentences.
   const picked = (groups: unknown[]) => ({ ...candidate, composed_by: "assistant", groups }) as SurfaceDescription;
@@ -163,16 +163,13 @@ test("POLISH-78 POLISH-82 the SDK keeps an owner's outline and opening sentences
     ["more done than there is", { ...outline, outline: [{ subject: goal("a"), depth: 0, progress: { done: 3, total: 2 } }] }],
     ["the same object twice", { ...outline, outline: [outline.outline[0], outline.outline[0]] }],
     ["a third level", { ...outline, outline: [outline.outline[0], { subject: goal("b"), depth: 2 }] }],
-    ["more than twelve nodes", { ...outline, outline: Array.from({ length: 13 }, (_, index) => ({ subject: goal("n" + index), depth: 0 })) }],
+    ["outline nodes missing from the candidate rows", { ...outline, outline: Array.from({ length: 13 }, (_, index) => ({ subject: goal("n" + index), depth: 0 })) }],
     ["no title", { ...outline, title: undefined }],
     ["a tree on a plugin group", { ...group, outline: outline.outline }],
     ["an outline group without its tree", { ...outline, outline: undefined }],
     ["another plugin's object in it", { ...outline, items: [{ ...row("a"), owner_plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }] }],
     ["a label that is not the owner's", { ...written, plugin_card: { ...card, lede: { ...lede, label: { owner: "other", key: "notes.home.version" } } } }],
-    ["nine sentences", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: Array.from({ length: 9 }, () => ({ text: "x" })) } } }],
-    ["a sentence of 601 characters", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: "𠀀".repeat(601) }] } } }],
     ["an empty sentence", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: " " }] } } }],
-    ["five sources on a sentence", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: "x", sources: ["a", "b", "c", "d", "e"] }] } } }],
     ["an unknown mark", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: "x", mark: "urgent" }] } } }],
     ["sentences on a card without a summary", { ...written, state: "unreadable", plugin_card: { ...card, summary: undefined, lede } }],
   ];
@@ -235,7 +232,7 @@ test("SCS-09 SCS-17 the Kernel binds the original directory row across a same-re
     const stopOverview = actions.registerProvider({ provider: { ...common, provider_id: overviewProvider }, definitions: [overview],
       handlers: [bindActionHandler(overview, () => {
         summaries++;
-        return { summary: { key: "notes.home.empty" }, subjects: [], start: selected ? [capability] : [] };
+        return { summary: { key: "notes.home.empty" }, items: [], next_cursor: null, start: selected ? [capability] : [] };
       })] });
     let stopReplacement: (() => void) | undefined;
     const stopService = registerComposer(actions, plugin, directory => {
@@ -299,7 +296,7 @@ test("SCS-09 SCS-17 only displayed object operations retain registrations after 
       handlers: [bindActionHandler(overview, async () => {
         entered.resolve();
         await releaseOverview.promise;
-        return { summary: { key: "notes.home.summary" }, subjects: [note], start: [] };
+        return { summary: { key: "notes.home.summary" }, items: [note], next_cursor: null, start: [] };
       }), bindActionHandler(reader, () => assert.fail("rule values never read a subject body")),
       bindActionHandler(values, () => { valuesReads++; return { items: [{ subject: note, revision: "r1", state: "ok", values: { stage: "ready" } }] }; })] });
     const register = (definition: ActionDefinition) => actions.registerProvider({
@@ -369,7 +366,7 @@ for (const selection of ["one row", "two rows together", "two rows separately"])
         armed = true;
         prior?.();
         guard();
-        return { summary: { key: "notes.home.summary" }, subjects: [], start: [] };
+        return { summary: { key: "notes.home.summary" }, items: [], next_cursor: null, start: [] };
       })] });
     try {
       await assert.rejects(actions.invoke(caller, probe, {}), { code: "actions.provider_changed" });

@@ -16,7 +16,7 @@ description: Complete UI, visual design, color/skin, Sans+Chinese typography, co
 
 ---
 
-On a paged overview, render the first page and offer the next one while `next_cursor` is present. A filtered page can be empty while more results are available.
+On a paged overview, render the first page and offer the next one while `next_cursor` is present. A filtered page can be empty while more results are available. Home preview owners choose their subjects, opening sentences and start actions. Render their complete text and keep the source references associated with each sentence.
 
 ## 按任务读哪章（渐进披露，不要一次硬背 150 KB）
 

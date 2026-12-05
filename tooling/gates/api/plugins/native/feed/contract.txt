@@ -305,7 +305,7 @@ export type SourceHistoryDecision = "retain_history" | "delete_local_history";
 
 export interface SourceMissedPulls {
     record(entry: Omit<MissedPullRecord, "decision">): void;
-    list(limit: number, keptAfter: string): MissedPullRecord[];
+    list(keptAfter: string): MissedPullRecord[];
     expired(bounds: RunsExpiryBounds): number;
     get(runId: string): MissedPullRecord | null;
     decide(runId: string, decision: "run_now" | "skip", at: string): void;

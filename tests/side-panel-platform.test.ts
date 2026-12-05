@@ -24,7 +24,7 @@ import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { readWorkspaceFile } from "../apps/local-host/dist/workspace-files.js";
 import { WORKSPACE_BYTES_LIMIT, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import {
-  bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, definePlugin, fileContentOf, fileEntriesPage, FILE_CONTENT_MAX_BYTES,
+  bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, definePlugin, fileContentOf, fileEntriesPage,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { browserAddress, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
@@ -66,12 +66,14 @@ test("file entries page by kind and id with a revision over every entry; preview
   assert.equal(second.next_cursor, null);
   assert.notEqual(fileEntriesPage([entry("a", "2")], { cursor: null, limit: 5 }).collection_revision, fileEntriesPage([entry("a", "1")], { cursor: null, limit: 5 }).collection_revision);
   assert.throws(() => fileEntriesPage([entry("a"), entry("a")], { cursor: null, limit: 5 }), /重复/u);
-  const long = fileContentOf({ subject: { kind: "memo", id: "a" }, revision: "1", title: "a", media_type: "text/plain", text: "x".repeat(FILE_CONTENT_MAX_BYTES) });
-  assert.equal(long.truncated, true);
-  assert.ok(long.data.length < FILE_CONTENT_MAX_BYTES);
+  const long = fileContentOf({ subject: { kind: "memo", id: "a" }, revision: "1", title: "a", media_type: "text/plain", text: "x".repeat(8 * 1024 * 1024) + "😀" });
+  assert.equal(long.truncated, false);
+  assert.equal(long.data, "x".repeat(8 * 1024 * 1024) + "😀");
   const image = fileContentOf({ subject: { kind: "memo", id: "i" }, revision: "1", title: "i", media_type: "image/png", bytes: new Uint8Array([137, 80, 78, 71]) });
   assert.deepEqual({ encoding: image.encoding, data: image.data }, { encoding: "base64", data: "iVBORw==" });
-  assert.throws(() => fileContentOf({ subject: { kind: "memo", id: "big" }, revision: "1", title: "big", media_type: "image/png", bytes: new Uint8Array(FILE_CONTENT_MAX_BYTES + 1) }), /太大/u);
+  const bytes = new Uint8Array(8 * 1024 * 1024 + 1);
+  bytes[bytes.length - 1] = 253;
+  assert.deepEqual(Buffer.from(fileContentOf({ subject: image.subject, revision: "2", title: "large", media_type: "image/png", bytes }).data, "base64"), Buffer.from(bytes));
 });
 
 test("PAS-08: the side slot places a plugin's tab only while the plugin is enabled, and the panel renders it as a frame", () => {

@@ -21,8 +21,6 @@ export const OVERVIEW_TABLE = "molis_overview_rows";
  * (`services.overview.join`). A plugin never names it and reaches only its own rows.
  */
 export const OVERVIEW_MAIN_TABLE = "plugin_overview_rows";
-/** The longest title, summary and source, in UTF-16 code units. */
-export const OVERVIEW_TEXT_LIMITS = Object.freeze({ title: 500, summary: 2_000, source: 200, row_id: 200, tag: 64, tags: 16 });
 
 export const OVERVIEW_TASK_STATUSES = ["open", "done", "cancelled"] as const;
 export type OverviewTaskStatus = (typeof OVERVIEW_TASK_STATUSES)[number];
@@ -33,8 +31,8 @@ export const OVERVIEW_RUN_NEEDS = ["network", "model"] as const;
 export type OverviewRunNeed = (typeof OVERVIEW_RUN_NEEDS)[number];
 
 const OVERVIEW_COLUMNS_SQL = `kind TEXT NOT NULL CHECK (kind IN ('task', 'event', 'notification', 'brief', 'background_task', 'scheduled_run')),
-  row_id TEXT NOT NULL CHECK (length(row_id) BETWEEN 1 AND ${OVERVIEW_TEXT_LIMITS.row_id}),
-  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND ${OVERVIEW_TEXT_LIMITS.title}),
+  row_id TEXT NOT NULL CHECK (length(row_id) > 0),
+  title TEXT NOT NULL CHECK (length(title) > 0),
   status TEXT CHECK (status IS NULL OR status IN ('open', 'done', 'cancelled')),
   due_at TEXT,
   remind_at TEXT,

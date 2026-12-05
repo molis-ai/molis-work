@@ -81,7 +81,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
 
 `/platform/settings` 提供设置条目、读写输入及共用返回的合同。动作输入只携带设置键和修改内容，主人和项目从可信上下文获得。写入用读到的 revision 与 `request_id`，返回同一事务内回读的有效值。接入见 [SDK 的设置说明](../plugin-sdk/README.md#设置)。
 
-`/platform/blueprints` 提供场景包正文的 `Blueprint`、`BlueprintPart`、`BlueprintProposal` 和 `BLUEPRINT_LIMITS`。正文的校验由 SDK 共用，场景身份由外层调用方给出。见 [SDK 的场景包正文说明](../plugin-sdk/README.md#场景包正文)。
+`/platform/blueprints` 提供场景包正文的 `Blueprint`、`BlueprintPart` 和 `BlueprintProposal`。正文的校验由 SDK 共用，场景身份由外层调用方给出。见 [SDK 的场景包正文说明](../plugin-sdk/README.md#场景包正文)。
 
 `/modules/characters` 的 `characterRoleActions` 定义角色模板采用和同主人批读。新建交模板，复用交固定的个人版本或项目成员的两项观察值；来源只是记录。声明尚未绑定角色层次服务，项目和调用者由实际主人从可信上下文取得。
 
@@ -122,7 +122,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
   - 首页请求可给去重且有界的 `home_order`，范围只及可见插件卡。仅插件组的 `plugin_card` 可带本轮概况、说明的 `OwnedTextRef`，以及绑定确切安装的开始、打开和启用入口。开始分为直接动作和打开同 Manifest 视图的表单，项目成员恢复保留原观察的 `expected_revision`。实际路由和权限由宿主在点击时复核。
   - 插件的合同（动作、记录、错误码）归插件自己：写在插件包的 `src/contract.ts`、由包的 `./contract` 子路径公开（Shelf 在 `modules/shelf` 的 `./contract`），不放进 contracts，contracts 也不留转发；`tests/plugin-contract-ownership.test.ts` 钉住。`./modules/*` 里留下的是平台的事实（成果库、项目、Characters、情境、系统能力 `functions`、模型提供方、工作区服务等）。跨插件的使用方不 import 提供方的合同，在 Manifest 里按动作 id 消费，源码里自备只写发问所需（id、版本、权限、输入形状）的视图经 `services.actions.invoke` 调，执行时宿主按提供方的定义校验输入、输出与权限。
   - `ActionCallContext.assert_authority_current` 只来自可信宿主和原 dispatcher，必须同步；可选目标与必要权限由当前消费场景/启用声明给出。`bindActionClient` 的 control 尾检只保留真实父调用自己的来源/权限/生命周期，子动作的目标和消费权限仍由绑定 caller 核对；同 caller 的 `retainActionAuthority` 保留来源和目标。`PluginExecutionControl` 不抹除父尾检。无目标尾检仍核原配置权限，不能授予目标权限或复活已结束的调用，不从业务 input、MCP `_meta` 或 run state 读取。
-  - 文字引用（`platform/ui-text.ts`，经 `platform/ui` 转出）分两个形状：声明位置的 `TextRef` 没有 `owner`，写了就被 `TEXT_REF_SCHEMA` 拒绝；`OwnedTextRef` 是平台从可信目录绑好主人之后的。`OWNED_TEXT_REF_SCHEMA` 由前者加 `owner` 得来，不复制属性；数字上限只写在 `TEXT_REF_LIMITS`。`JsonSchema` 写不出联合，字段组合不归 schema 管。改动后跑 `node scripts/run-tests.mjs tests/ui-text-ref-contract.test.ts`。
+  - 文字引用（`platform/ui-text.ts`，经 `platform/ui` 转出）分两个形状：声明位置的 `TextRef` 没有 `owner`，写了就被 `TEXT_REF_SCHEMA` 拒绝；`OwnedTextRef` 是平台从可信目录绑好主人之后的。`OWNED_TEXT_REF_SCHEMA` 由前者加 `owner` 得来，不复制属性。`JsonSchema` 写不出联合，字段组合不归 schema 管。改动后跑 `node scripts/run-tests.mjs tests/ui-text-ref-contract.test.ts`。
   - 外观与语言文件的类型（`platform/ui-files.ts`）和展示快照（`platform/ui-environment.ts`）只有类型和现行格式常量；解析和每一条拒绝在插件 SDK 的 `/ui`。每种文件的版本数字只写在 `UI_FORMAT_VERSIONS`，接口的 `format_version` 从它取；快照只有身份和问题，不带令牌值和译文。文字工具（`t`、`say`、`format`）的类型在 `ui-text.ts`，实现同样在 SDK。改动后跑 `node scripts/run-tests.mjs tests/ui-text-files-contract.test.ts`。
   - 统一输入的来源（`platform/composer.ts`，第 10 批 K0）：`composer_source` 动作的输入输出 schema 由平台定死，声明者照抄，SDK 逐字比对；挂载页给的实例选项只是类型，在插件 SDK 的 `/page-globals`。改动后跑 `node scripts/run-tests.mjs tests/security-invariants-composer.test.ts`（`S-composer-source-call`）。
 - 改了公开导出：`pnpm build` 后跑 `pnpm api:update`，提交 `tooling/gates/api/`（快照与源码不同，CI 失败）；改了动作的形状或声明，PR 里写对调用方的影响（见 [CONTRACT-CHANGES](../../docs/system/CONTRACT-CHANGES.md)）。
@@ -152,3 +152,7 @@ Agent 子任务列表 `agent.subagents.list.v1@3` 保留 raw `task` 供查看，
 ## 选中资料的派发边界
 
 Host-only `subject_state_capture` / `provideSubjectState` 只交接原注册授权和当前 owner 的同步只读函数；`coding.subject.state@1` 的 JSON 输入输出不变。`disposeDispatch` 只在进程内交给实际 Run，不写入请求、冻结记录或历史。
+
+## Shared collection reads
+
+Use `PageRequest` and `Page<T>` from `platform/refresh` for candidate and preview collections. The final page has a null cursor. Resume progress also reports collection-wide totals. A complete object context carries its entire content by default. A request with an offset or page size selects a Unicode character range.

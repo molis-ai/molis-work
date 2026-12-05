@@ -714,3 +714,9 @@ Todo 与 Form 的浏览器工厂使用 `@molis-ai/molis-work-contracts/platform/
 `action.delegation` 有三种情况：未声明只可考虑完整参数精确授权，有限声明对象可提取对象范围，`"confirmation-only"` 明确拒绝可复用自动委托。准备、授予与实际执行都须检查；该标记不禁用人工确认后的原调用及嵌套调用。间接调用无法固定目标的入口时，外层动作也须明确标记，不能借委托改变 audience 绕过。
 
 动作的 `action.delegation` 描述实际输入中的有限目标与全部副作用，不授予权限。封闭顶层字段须完整分类，修改关联／位置也须列为副作用；仅版本和幂等字段属于控制。原输入 schema 校验后使用公共 SDK `extractActionDelegation`，所有激活操作均须在原 owner 授权范围内；不支持的目标不能回退精确参数放行。文字引用与空串目标名称沿可信动作提供方词包，空名称缺失时不能准备或授予对象级候选。目标名复用 `presentation.values` 按 owner 批读，不读正文。写前仍由业务 owner 核对象、项目、版本和当前权限，授予时的标题读取不代替最终检查。写法和 Pages 的首批边界见[插件 Skill](../../skills/molis-plugin-dev/capabilities.md#声明有限委托范围)与[有限委托合同](../../specs/agent-approval/delegation-contract-design.md)。
+
+## Reading paged plugin results
+
+Placement candidates and Home preview subjects use `PageRequest` and return `items` with `next_cursor`. Resume summaries put that page in `progress`, alongside `total` and `done` for the complete collection. An owner chooses its ordering and default page size. A caller may request a different size and must pass the returned cursor unchanged to the same action and provider.
+
+Keep the caller and its authority on every continuation. When a complete collection is required, use the SDK’s `collectPages`. For an assembled Home preview, use `readPresentationOverview` from `platform/presentation` to keep the first page’s header and collect the subjects in the order the owner published.

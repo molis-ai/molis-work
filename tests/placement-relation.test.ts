@@ -52,7 +52,7 @@ function directory(views: readonly ActionView[], calls: string[], notes: { attac
     if (id.endsWith(".attached")) return { targets: [t1] };
     if (id.endsWith(".attach")) return { targets: [t1, (input as { target: ActionSubject }).target] };
     if (id.endsWith(".detach")) return { targets: [] };
-    if (id.endsWith(".pick")) return { targets: [{ subject: t1, current: true }] };
+    if (id.endsWith(".pick")) return { items: [{ subject: t1, current: true }], next_cursor: null };
     if (id.endsWith(".make")) return { targets: [{ kind: "topic", id: "t9" }, t1] };
     const subject = (input as { subject_id: string }).subject_id;
     if (id.endsWith(".read.topic")) return subjectContext({ subject: { kind: "topic", id: subject }, revision: "1", title: "第一个话题", content: "" });

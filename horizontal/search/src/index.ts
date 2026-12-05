@@ -6,7 +6,6 @@ import {
   platformErrorKind,
   retainActionAuthority,
   requireSynchronous,
-  SEARCH_ENTRIES_PAGE_LIMIT,
   type ActionCallContext,
   type ActionClient,
   type ActionReference,
@@ -159,7 +158,7 @@ function searchHits(matches: readonly SearchIndexMatch[], sources: readonly Sour
 async function findEntry(client: ActionClient, caller: ActionCallContext, source: SourceView, kind: string, id: string): Promise<SearchEntry | null> {
   let cursor: string | null = null;
   do {
-    const page = await client.invoke(caller, source.reference, { cursor, limit: SEARCH_ENTRIES_PAGE_LIMIT }) as SearchEntriesPage;
+    const page = await client.invoke(caller, source.reference, { cursor, limit: 500 }) as SearchEntriesPage;
     const found = page.entries.find(entry => entry.subject.kind === kind && entry.subject.id === id);
     if (found) return found;
     cursor = page.next_cursor;
@@ -249,7 +248,7 @@ export class SearchService {
   async query(access: SearchAccess, input: SearchQueryRequest): Promise<SearchQueryResponse> {
     const query = input.query.trim();
     if (!query) throw new ActionError("actions.input_invalid", "请输入要搜索的内容");
-    const limit = Math.min(50, Math.max(1, input.limit ?? DEFAULT_LIMIT));
+    const limit = Math.max(1, input.limit ?? DEFAULT_LIMIT);
     const offset = offsetOf(input.cursor, query);
     const scoped = searchScope(access.caller, input.scope);
     const observedAt = this.changeSeq;
@@ -667,7 +666,16 @@ async function readSearchDocument(source: SourceView, entry: SearchEntry, reader
   try {
     const context = await owner.client.invoke(nested, reader, { subject_id: entry.subject.id }) as ActionSubjectContext;
     if (context.subject.kind !== entry.subject.kind || context.subject.id !== entry.subject.id) return base;
-    return { ...base, content: context.content, content_policy: "context" };
+    const parts = [context.content];
+    let page = context, offset = [...page.content].length;
+    while (page.truncated && page.length !== undefined && offset < page.length && page.content.length) {
+      page = await owner.client.invoke(nested, reader, { subject_id: entry.subject.id, offset }) as ActionSubjectContext;
+      if (page.subject.kind !== entry.subject.kind || page.subject.id !== entry.subject.id || page.revision !== context.revision) return base;
+      if (page.offset !== offset) return { ...base, content: parts.join(""), content_policy: "context", content_truncated: true };
+      parts.push(page.content);
+      offset += [...page.content].length;
+    }
+    return { ...base, content: parts.join(""), content_policy: "context", ...(page.truncated ? { content_truncated: true } : {}) };
   } catch {
     // Unreadable now (archived, locked): index what the listing allowed; the object stays findable by title.
     return base;
@@ -710,7 +718,7 @@ async function syncSearchSource(options: SearchServiceOptions, state: { syncedSe
     if (!live) throw new ActionError("actions.missing", "来源已从当前项目撤下");
     if (!live.availability.available) throw new ActionError(live.availability.code, live.availability.reason);
     const nested = retainActionAuthority(owner.caller, source.reference);
-    const list = (cursor: string | null) => owner.client.invoke(nested, source.reference, { cursor, limit: SEARCH_ENTRIES_PAGE_LIMIT }) as Promise<SearchEntriesPage>;
+    const list = (cursor: string | null) => owner.client.invoke(nested, source.reference, { cursor, limit: 500 }) as Promise<SearchEntriesPage>;
     let first = await list(null);
     if (isCleared()) return;
     if (previous?.state === "ready" && !previous.error && previous.collection_revision === first.collection_revision) {

@@ -16,6 +16,7 @@ export { parseConnectionSlots } from "./connection-declarations.js";
 export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure } from "./json-schema.js";
 export { parsePluginManifest, comparePluginVersions } from "./manifest.js";
 export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories.js";
+export { pageByKey, collectPages } from "@molis-ai/molis-work-contracts/platform/refresh";
 export type { InvalidateTarget, InvalidateTopic, Page, PageRequest, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy, RefreshEvent, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 export { inspectContentPlugin } from "./content-plugin.js";
 export { completeContentPackagePayload, parseContentPackage, type ContentPackage } from "./content-package.js";
@@ -91,19 +92,19 @@ export type { ActionIntake, PersonIntake, DeliveredIntake, IntakeStart, ItemMate
 export { defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 /** A project's background tasks: a read-only project query its panel and line ask; the Home reads `background_task` overview rows instead (V17). */
 export { defineBackgroundTasksAction, defineTaskServesAction, TASK_SERVES_RELATION } from "@molis-ai/molis-work-contracts/platform/actions";
-export { definePlacementRelationAction, PLACEMENT_RELATION_LIMITS, type PlacementRelationCandidates, type PlacementRelationCreateInput, type PlacementRelationOptions,
+export { definePlacementRelationAction, type PlacementRelationCandidates, type PlacementRelationCreateInput, type PlacementRelationOptions,
   type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** System search: list what your plugin can find (by version) and read it through your subject reader. */
 export { defineSearchEntriesAction, bindSearchEntriesHandler, searchEntriesPage, searchText, searchRevisionOf, SEARCH_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
-export { defineFileEntriesAction, defineFileContentAction, bindFileEntriesHandler, fileEntriesPage, fileContentOf, FILE_SOURCE_AUDIENCES, FILE_CONTENT_MAX_BYTES } from "@molis-ai/molis-work-contracts/platform/actions";
+export { defineFileEntriesAction, defineFileContentAction, bindFileEntriesHandler, fileEntriesPage, fileContentOf, FILE_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { FileEntry, FileContent, FileSourceKind } from "@molis-ai/molis-work-contracts/platform/actions";
 /** Taking on work the Assistant hands over: publish all six roles at once; the Assistant calls them as the person at this computer. */
 export { defineWorkExecutorAction, defineWorkExecutorActions, WORK_EXECUTOR_ROLES } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkExecutorRole, WorkExecutorActionOptions, WorkExecutorCalls, WorkExecutorState, WorkExecutorSession, WorkExecutorRunControl } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { SearchEntry, SearchEntriesInput, SearchEntriesPage, SearchOpenTarget, SearchSourceKind } from "@molis-ai/molis-work-contracts/platform/actions";
 /** Intelligent surfaces: the owner's values for the fields its presentation declaration shows, and the plugin's overview (`/presentation` has the checks). */
-export { definePresentationValuesAction, bindPresentationValuesHandler, isPresentationValuesAction, definePresentationOverviewAction, PRESENTATION_VALUES_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/presentation";
-export type { PresentationValuesInput, PresentationValues, PresentationValueItem, PresentationOverview } from "@molis-ai/molis-work-contracts/platform/presentation";
+export { definePresentationValuesAction, bindPresentationValuesHandler, isPresentationValuesAction, definePresentationOverviewAction, bindPresentationOverviewHandler, readPresentationOverview, PRESENTATION_VALUES_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/presentation";
+export type { PresentationValuesInput, PresentationValues, PresentationValueItem, PresentationOverview, PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 export type { WorkEventWindow, WorkEvent, WorkEventCollection, OpenTarget, ObjectLinkPlace } from "@molis-ai/molis-work-contracts/platform/actions";
 export { objectLink, objectLinkAt, objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/object-link";
 export type { BackgroundTask, BackgroundTaskCollection, BackgroundTaskCommand, BackgroundTaskExecutor, BackgroundTaskPhrase, TaskServesBindInput, TaskServesInput, TaskServesResult, TaskServesRole } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -307,7 +308,7 @@ export type { FragmentOffersInput, FragmentActionOffer, FragmentOfferChoice, Fra
  * 成果库 helpers for a type your plugin produces (declared in the manifest's `artifacts.produces`): preview a version as a file,
  * pin the current object as a new version (`nextPinnedVersion` numbers it), compare a version with its object, start new work
  * from a version, list your objects that link to one, and name your objects behind the link kinds you declare (`artifacts.links`,
- * at most `ARTIFACT_LINK_SUBJECTS_BATCH` ids per call).
+ * the caller chooses how many ids to send per call).
  */
 export {
   defineArtifactPreviewAction, bindArtifactPreview,
@@ -315,7 +316,7 @@ export {
   defineArtifactCompareAction, bindArtifactCompare, sameArtifactFields, objectOrMissing,
   defineArtifactContinueAction, bindArtifactContinue,
   defineArtifactReferrersAction, linkedArtifactVersion, linksToArtifactVersion,
-  defineArtifactLinkSubjectsAction, ARTIFACT_LINK_SUBJECTS_BATCH,
+  defineArtifactLinkSubjectsAction,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 export type {
   ArtifactPreviewInput, ArtifactPinInput, ArtifactPinResult, ArtifactLineHead, ArtifactCompareInput, ArtifactCompareResult, ArtifactCompareState,

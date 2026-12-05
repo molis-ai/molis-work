@@ -94,7 +94,7 @@ export interface SourceMissedPulls {
    */
   record(entry: Omit<MissedPullRecord, "decision">): void;
   /** The undecided ones still waiting (`due_at` after `keptAfter`, see `runsExpiryBounds`), latest first. */
-  list(limit: number, keptAfter: string): MissedPullRecord[];
+  list(keptAfter: string): MissedPullRecord[];
   /** How many undecided ones are expired and not yet told, by the rule `runsExpiryBounds` documents. */
   expired(bounds: RunsExpiryBounds): number;
   get(runId: string): MissedPullRecord | null;

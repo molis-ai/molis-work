@@ -89,7 +89,6 @@ export declare const ACTION_ERROR_KINDS: {
     readonly "placement.same_location": "invalid";
     readonly "search.entry_duplicate": "invalid";
     readonly "files.entry_duplicate": "invalid";
-    readonly "files.too_large": "too_large";
 };
 
 export declare const ACTION_ERROR_KIND_NAMES: readonly ["invalid", "forbidden", "not_found", "conflict", "too_large", "rate_limited", "cancelled", "internal", "upstream", "unavailable", "timeout"];
@@ -241,23 +240,19 @@ export declare const ACTION_USAGES_OUTPUT_SCHEMA: {
     properties: {
         usages: {
             type: string;
-            maxItems: number;
             items: {
                 type: string;
                 properties: {
                     usage_id: {
                         type: string;
                         minLength: number;
-                        maxLength: number;
                     };
                     title: {
                         type: string;
                         minLength: number;
-                        maxLength: number;
                     };
                     detail: {
                         type: string;
-                        maxLength: number;
                     };
                     enabled: {
                         type: string;
@@ -265,7 +260,6 @@ export declare const ACTION_USAGES_OUTPUT_SCHEMA: {
                     href: {
                         type: string;
                         pattern: string;
-                        maxLength: number;
                     };
                 };
                 required: string[];
@@ -283,16 +277,13 @@ export declare const ACTION_USAGE_SCHEMA: {
         usage_id: {
             type: string;
             minLength: number;
-            maxLength: number;
         };
         title: {
             type: string;
             minLength: number;
-            maxLength: number;
         };
         detail: {
             type: string;
-            maxLength: number;
         };
         enabled: {
             type: string;
@@ -300,7 +291,6 @@ export declare const ACTION_USAGE_SCHEMA: {
         href: {
             type: string;
             pattern: string;
-            maxLength: number;
         };
     };
     required: string[];
@@ -319,8 +309,6 @@ export declare const ARTIFACT_CONTINUE_OUTPUT_TYPE = "molis.artifacts.continue.v
 export declare const ARTIFACT_DOCUMENT_INPUT_TYPE = "molis.artifacts.document.request.v1";
 
 export declare const ARTIFACT_DOCUMENT_OUTPUT_TYPE = "molis.artifacts.document.v1";
-
-export declare const ARTIFACT_LINK_SUBJECTS_BATCH = 200;
 
 export declare const ARTIFACT_LINK_SUBJECTS_INPUT_TYPE = "molis.artifacts.link_subjects.request.v1";
 
@@ -2266,14 +2254,12 @@ export declare const DUE_REMINDER_COLLECTION_SCHEMA: {
         };
         reminders: {
             type: string;
-            maxItems: number;
             items: {
                 type: string;
                 properties: {
                     reminder_id: {
-                        maxLength: number;
-                        type: "string";
-                        minLength: 1;
+                        readonly type: "string";
+                        readonly minLength: 1;
                     };
                     due_at: {
                         readonly format: "date-time";
@@ -2281,9 +2267,8 @@ export declare const DUE_REMINDER_COLLECTION_SCHEMA: {
                         readonly minLength: 1;
                     };
                     title: {
-                        maxLength: number;
-                        type: "string";
-                        minLength: 1;
+                        readonly type: "string";
+                        readonly minLength: 1;
                     };
                     subject: {
                         anyOf: ({
@@ -2305,7 +2290,6 @@ export declare const DUE_REMINDER_COLLECTION_SCHEMA: {
                     };
                     project_id: {
                         type: string[];
-                        maxLength: number;
                     };
                     open: {
                         anyOf: ({
@@ -2340,9 +2324,8 @@ export declare const DUE_REMINDER_SCHEMA: {
     type: string;
     properties: {
         reminder_id: {
-            maxLength: number;
-            type: "string";
-            minLength: 1;
+            readonly type: "string";
+            readonly minLength: 1;
         };
         due_at: {
             readonly format: "date-time";
@@ -2350,9 +2333,8 @@ export declare const DUE_REMINDER_SCHEMA: {
             readonly minLength: 1;
         };
         title: {
-            maxLength: number;
-            type: "string";
-            minLength: 1;
+            readonly type: "string";
+            readonly minLength: 1;
         };
         subject: {
             anyOf: ({
@@ -2374,7 +2356,6 @@ export declare const DUE_REMINDER_SCHEMA: {
         };
         project_id: {
             type: string[];
-            maxLength: number;
         };
         open: {
             anyOf: ({
@@ -2509,8 +2490,6 @@ export declare const FILE_CONTENT_INPUT_SCHEMA: {
 
 export declare const FILE_CONTENT_INPUT_TYPE = "molis.files.content.request.v1";
 
-export declare const FILE_CONTENT_MAX_BYTES: number;
-
 export declare const FILE_CONTENT_OUTPUT_SCHEMA: {
     type: string;
     properties: {
@@ -2529,19 +2508,16 @@ export declare const FILE_CONTENT_OUTPUT_SCHEMA: {
             readonly required: readonly ["kind", "id"];
         };
         revision: {
-            maxLength: number;
             type: string;
             minLength: number;
         };
         title: {
             type: string;
             minLength: number;
-            maxLength: number;
         };
         media_type: {
             type: string;
             minLength: number;
-            maxLength: number;
             pattern: string;
         };
         encoding: {
@@ -2549,7 +2525,6 @@ export declare const FILE_CONTENT_OUTPUT_SCHEMA: {
         };
         data: {
             type: string;
-            maxLength: number;
         };
         truncated: {
             type: string;
@@ -2573,7 +2548,6 @@ export declare const FILE_ENTRIES_INPUT_SCHEMA: {
         readonly limit: {
             readonly type: "integer";
             readonly minimum: 1;
-            readonly maximum: 500;
         };
     };
     readonly required: readonly ["cursor", "limit"];
@@ -2586,7 +2560,6 @@ export declare const FILE_ENTRIES_OUTPUT_SCHEMA: {
     properties: {
         entries: {
             type: string;
-            maxItems: number;
             items: {
                 type: string;
                 properties: {
@@ -2605,28 +2578,23 @@ export declare const FILE_ENTRIES_OUTPUT_SCHEMA: {
                         readonly required: readonly ["kind", "id"];
                     };
                     revision: {
-                        maxLength: number;
                         type: string;
                         minLength: number;
                     };
                     title: {
                         type: string;
                         minLength: number;
-                        maxLength: number;
                     };
                     folder: {
                         type: string;
-                        maxItems: number;
                         items: {
                             type: string;
                             minLength: number;
-                            maxLength: number;
                         };
                     };
                     media_type: {
                         type: string;
                         minLength: number;
-                        maxLength: number;
                         pattern: string;
                     };
                     size: {
@@ -2643,7 +2611,6 @@ export declare const FILE_ENTRIES_OUTPUT_SCHEMA: {
                                 surface: {
                                     readonly type: "string";
                                     readonly minLength: 1;
-                                    readonly maxLength: 64;
                                     readonly pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$";
                                 };
                                 id: {
@@ -2664,7 +2631,6 @@ export declare const FILE_ENTRIES_OUTPUT_SCHEMA: {
             readonly type: readonly ["string", "null"];
         };
         collection_revision: {
-            maxLength: number;
             type: string;
             minLength: number;
         };
@@ -2673,8 +2639,6 @@ export declare const FILE_ENTRIES_OUTPUT_SCHEMA: {
 };
 
 export declare const FILE_ENTRIES_OUTPUT_TYPE = "molis.files.entries.page.v1";
-
-export declare const FILE_ENTRIES_PAGE_LIMIT = 500;
 
 export declare const FILE_ENTRY_SCHEMA: {
     type: string;
@@ -2694,28 +2658,23 @@ export declare const FILE_ENTRY_SCHEMA: {
             readonly required: readonly ["kind", "id"];
         };
         revision: {
-            maxLength: number;
             type: string;
             minLength: number;
         };
         title: {
             type: string;
             minLength: number;
-            maxLength: number;
         };
         folder: {
             type: string;
-            maxItems: number;
             items: {
                 type: string;
                 minLength: number;
-                maxLength: number;
             };
         };
         media_type: {
             type: string;
             minLength: number;
-            maxLength: number;
             pattern: string;
         };
         size: {
@@ -2732,7 +2691,6 @@ export declare const FILE_ENTRY_SCHEMA: {
                     surface: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 64;
                         readonly pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$";
                     };
                     id: {
@@ -3360,12 +3318,10 @@ export declare const MISSED_RUN_SCHEMA: {
             readonly minLength: 1;
         };
         readonly run_id: {
-            readonly maxLength: 300;
             readonly type: "string";
             readonly minLength: 1;
         };
         readonly title: {
-            readonly maxLength: 300;
             readonly type: "string";
             readonly minLength: 1;
         };
@@ -3376,7 +3332,6 @@ export declare const MISSED_RUN_SCHEMA: {
         };
         readonly project_id: {
             readonly type: readonly ["string", "null"];
-            readonly maxLength: 120;
         };
         readonly open: {
             readonly anyOf: readonly [{
@@ -3475,7 +3430,7 @@ export declare const OVERVIEW_KINDS: readonly ["task", "event", "notification", 
 
 export declare const OVERVIEW_MAIN_TABLE = "plugin_overview_rows";
 
-export declare const OVERVIEW_MAIN_TABLE_SQL: string;
+export declare const OVERVIEW_MAIN_TABLE_SQL = "CREATE TABLE plugin_overview_rows (\n  install_id TEXT NOT NULL CHECK (length(install_id) BETWEEN 1 AND 200),\n  kind TEXT NOT NULL CHECK (kind IN ('task', 'event', 'notification', 'brief', 'background_task', 'scheduled_run')),\n  row_id TEXT NOT NULL CHECK (length(row_id) > 0),\n  title TEXT NOT NULL CHECK (length(title) > 0),\n  status TEXT CHECK (status IS NULL OR status IN ('open', 'done', 'cancelled')),\n  due_at TEXT,\n  remind_at TEXT,\n  priority INTEGER CHECK (priority IS NULL OR priority BETWEEN 0 AND 3),\n  tags_json TEXT,\n  starts_at TEXT,\n  ends_at TEXT,\n  all_day INTEGER CHECK (all_day IS NULL OR all_day IN (0, 1)),\n  time_zone TEXT,\n  level TEXT CHECK (level IS NULL OR level IN ('info', 'warning', 'urgent')),\n  source TEXT,\n  occurred_at TEXT,\n  summary TEXT,\n  state TEXT,\n  waiting INTEGER CHECK (waiting IS NULL OR waiting IN (0, 1)),\n  started_at TEXT,\n  reports_to TEXT CHECK (reports_to IS NULL OR reports_to = 'assistant'),\n  missed_at TEXT,\n  needs_json TEXT,\n  open_surface TEXT,\n  open_id TEXT,\n  updated_at TEXT NOT NULL,\n  PRIMARY KEY (install_id, kind, row_id)\n);\nCREATE INDEX plugin_overview_rows_remind ON plugin_overview_rows(remind_at) WHERE remind_at IS NOT NULL;";
 
 export declare const OVERVIEW_NOTIFICATION_LEVELS: readonly ["info", "warning", "urgent"];
 
@@ -3489,18 +3444,9 @@ export declare const OVERVIEW_SUMMARY_FIELDS: readonly ["title", "status", "due_
 
 export declare const OVERVIEW_TABLE = "molis_overview_rows";
 
-export declare const OVERVIEW_TABLE_SQL: string;
+export declare const OVERVIEW_TABLE_SQL = "CREATE TABLE molis_overview_rows (\n  kind TEXT NOT NULL CHECK (kind IN ('task', 'event', 'notification', 'brief', 'background_task', 'scheduled_run')),\n  row_id TEXT NOT NULL CHECK (length(row_id) > 0),\n  title TEXT NOT NULL CHECK (length(title) > 0),\n  status TEXT CHECK (status IS NULL OR status IN ('open', 'done', 'cancelled')),\n  due_at TEXT,\n  remind_at TEXT,\n  priority INTEGER CHECK (priority IS NULL OR priority BETWEEN 0 AND 3),\n  tags_json TEXT,\n  starts_at TEXT,\n  ends_at TEXT,\n  all_day INTEGER CHECK (all_day IS NULL OR all_day IN (0, 1)),\n  time_zone TEXT,\n  level TEXT CHECK (level IS NULL OR level IN ('info', 'warning', 'urgent')),\n  source TEXT,\n  occurred_at TEXT,\n  summary TEXT,\n  state TEXT,\n  waiting INTEGER CHECK (waiting IS NULL OR waiting IN (0, 1)),\n  started_at TEXT,\n  reports_to TEXT CHECK (reports_to IS NULL OR reports_to = 'assistant'),\n  missed_at TEXT,\n  needs_json TEXT,\n  open_surface TEXT,\n  open_id TEXT,\n  updated_at TEXT NOT NULL,\n  PRIMARY KEY (kind, row_id)\n);\nCREATE INDEX molis_overview_rows_remind ON molis_overview_rows(remind_at) WHERE remind_at IS NOT NULL;";
 
 export declare const OVERVIEW_TASK_STATUSES: readonly ["open", "done", "cancelled"];
-
-export declare const OVERVIEW_TEXT_LIMITS: Readonly<{
-    title: 500;
-    summary: 2000;
-    source: 200;
-    row_id: 200;
-    tag: 64;
-    tags: 16;
-}>;
 
 export interface ObjectLinkPlace {
     surface: string;
@@ -3755,15 +3701,6 @@ export declare const PLACEMENT_PUT_INPUT_SCHEMA: {
     readonly required: readonly ["kind", "record", "request_id"];
 };
 
-export declare const PLACEMENT_RELATION_LIMITS: {
-    readonly targets: 500;
-    readonly name: 120;
-    readonly title: 200;
-    readonly revision: 200;
-    readonly excerpt: 2000;
-    readonly request_id: 200;
-};
-
 export declare const PLACEMENT_RELATION_ROLES: readonly ["list", "bind", "release", "candidates", "create"];
 
 export declare const PLACEMENT_RELATION_TYPE = "molis.placement.relation.v1";
@@ -3883,16 +3820,6 @@ export declare const PLUGIN_INSTALL_PROVIDER_ID = "plugin-install";
 export declare const PLUGIN_JUDGMENTS_READ_PERMISSION = "judgments:read";
 
 export declare const PLUGIN_JUDGMENTS_WRITE_PERMISSION = "judgments:write";
-
-export declare const PLUGIN_LOCALE_LIMITS: {
-    readonly available: 32;
-};
-
-export declare const PLUGIN_LOCAL_TOOLS_LIMITS: Readonly<{
-    tools: 32;
-    binaries: 4;
-    directories: 24;
-}>;
 
 export declare const PLUGIN_LOCAL_TOOLS_PERMISSION = "local-tools:read";
 
@@ -4094,12 +4021,10 @@ export interface PlacementRelationBindInput extends PlacementRelationTargetInput
     material_ref?: MaterialRef;
 }
 
-export interface PlacementRelationCandidates {
-    targets: Array<{
-        subject: ActionSubject;
-        current: boolean;
-    }>;
-}
+export type PlacementRelationCandidates = Page<{
+    subject: ActionSubject;
+    current: boolean;
+}>;
 
 export interface PlacementRelationCreateInput {
     subject: ActionSubject;
@@ -6098,7 +6023,6 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
         readonly type: "object";
         readonly properties: {
             readonly title: {
-                readonly maxLength: 120;
                 readonly type: "string";
                 readonly minLength: 1;
             };
@@ -6123,16 +6047,13 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                             readonly required: readonly ["kind", "id"];
                         };
                         readonly title: {
-                            readonly maxLength: 500;
                             readonly type: "string";
                         };
                         readonly next_hint: {
                             readonly type: "string";
-                            readonly maxLength: 2000;
                         };
                         readonly status_label: {
                             readonly type: "string";
-                            readonly maxLength: 80;
                         };
                         readonly open: {
                             readonly type: "object";
@@ -6140,19 +6061,16 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                                 readonly surface: {
                                     readonly type: "string";
                                     readonly minLength: 1;
-                                    readonly maxLength: 200;
                                 };
                                 readonly id: {
                                     readonly type: "string";
                                     readonly minLength: 1;
-                                    readonly maxLength: 200;
                                 };
                             };
                             readonly required: readonly ["surface", "id"];
                         };
                         readonly detail: {
                             readonly type: "string";
-                            readonly maxLength: 2000;
                         };
                     };
                     readonly required: readonly ["subject", "title", "next_hint", "status_label", "open"];
@@ -6160,7 +6078,6 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
             };
             readonly next: {
                 readonly type: "array";
-                readonly maxItems: 5;
                 readonly items: {
                     readonly type: "object";
                     readonly properties: {
@@ -6179,16 +6096,13 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                             readonly required: readonly ["kind", "id"];
                         };
                         readonly title: {
-                            readonly maxLength: 500;
                             readonly type: "string";
                         };
                         readonly next_hint: {
                             readonly type: "string";
-                            readonly maxLength: 2000;
                         };
                         readonly status_label: {
                             readonly type: "string";
-                            readonly maxLength: 80;
                         };
                         readonly open: {
                             readonly type: "object";
@@ -6196,19 +6110,16 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                                 readonly surface: {
                                     readonly type: "string";
                                     readonly minLength: 1;
-                                    readonly maxLength: 200;
                                 };
                                 readonly id: {
                                     readonly type: "string";
                                     readonly minLength: 1;
-                                    readonly maxLength: 200;
                                 };
                             };
                             readonly required: readonly ["surface", "id"];
                         };
                         readonly detail: {
                             readonly type: "string";
-                            readonly maxLength: 2000;
                         };
                     };
                     readonly required: readonly ["subject", "title", "next_hint", "status_label", "open"];
@@ -6227,17 +6138,14 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                     };
                     readonly items: {
                         readonly type: "array";
-                        readonly maxItems: 200;
                         readonly items: {
                             readonly type: "object";
                             readonly properties: {
                                 readonly id: {
                                     readonly type: "string";
                                     readonly minLength: 1;
-                                    readonly maxLength: 200;
                                 };
                                 readonly title: {
-                                    readonly maxLength: 500;
                                     readonly type: "string";
                                 };
                                 readonly status: {
@@ -6245,7 +6153,6 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                                 };
                                 readonly next_hint: {
                                     readonly type: "string";
-                                    readonly maxLength: 2000;
                                 };
                                 readonly pending_decision_count: {
                                     readonly type: "integer";
@@ -6253,21 +6160,21 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                                 };
                                 readonly updated_at: {
                                     readonly type: "string";
-                                    readonly maxLength: 80;
                                 };
                             };
                             readonly required: readonly ["id", "title", "status", "next_hint", "pending_decision_count", "updated_at"];
                         };
                     };
+                    readonly next_cursor: {
+                        readonly type: readonly ["string", "null"];
+                    };
                 };
-                readonly required: readonly ["total", "done", "items"];
+                readonly required: readonly ["total", "done", "items", "next_cursor"];
             };
         };
         readonly required: readonly ["title", "focus", "next"];
     };
 };
-
-export declare const RUNS_MISSED_LIMIT = 50;
 
 export declare const RUNS_OVERVIEW_INPUT_TYPE = "molis.runs.window.v1";
 
@@ -6293,17 +6200,14 @@ export declare const RUNS_OVERVIEW_SCHEMA: {
         };
         readonly upcoming: {
             readonly type: "array";
-            readonly maxItems: 20;
             readonly items: {
                 readonly type: "object";
                 readonly properties: {
                     readonly run_id: {
-                        readonly maxLength: 300;
                         readonly type: "string";
                         readonly minLength: 1;
                     };
                     readonly title: {
-                        readonly maxLength: 300;
                         readonly type: "string";
                         readonly minLength: 1;
                     };
@@ -6314,7 +6218,6 @@ export declare const RUNS_OVERVIEW_SCHEMA: {
                     };
                     readonly project_id: {
                         readonly type: readonly ["string", "null"];
-                        readonly maxLength: 120;
                     };
                     readonly open: {
                         readonly anyOf: readonly [{
@@ -6349,7 +6252,6 @@ export declare const RUNS_OVERVIEW_SCHEMA: {
         };
         readonly missed: {
             readonly type: "array";
-            readonly maxItems: 50;
             readonly items: {
                 readonly type: "object";
                 readonly properties: {
@@ -6359,12 +6261,10 @@ export declare const RUNS_OVERVIEW_SCHEMA: {
                         readonly minLength: 1;
                     };
                     readonly run_id: {
-                        readonly maxLength: 300;
                         readonly type: "string";
                         readonly minLength: 1;
                     };
                     readonly title: {
-                        readonly maxLength: 300;
                         readonly type: "string";
                         readonly minLength: 1;
                     };
@@ -6375,7 +6275,6 @@ export declare const RUNS_OVERVIEW_SCHEMA: {
                     };
                     readonly project_id: {
                         readonly type: readonly ["string", "null"];
-                        readonly maxLength: 120;
                     };
                     readonly open: {
                         readonly anyOf: readonly [{
@@ -6415,8 +6314,6 @@ export declare const RUNS_OVERVIEW_SCHEMA: {
     };
     readonly required: readonly ["source", "upcoming", "missed", "expired"];
 };
-
-export declare const RUNS_UPCOMING_LIMIT = 20;
 
 export declare const RUNS_WINDOW_SCHEMA: {
     readonly type: "object";
@@ -6462,7 +6359,6 @@ export declare const RUN_DECISION_SCHEMA: {
     readonly type: "object";
     readonly properties: {
         readonly run_id: {
-            readonly maxLength: 300;
             readonly type: "string";
             readonly minLength: 1;
         };
@@ -6502,14 +6398,13 @@ export interface ResumeSummary {
     title: string;
     focus: ResumeItem | null;
     next: ResumeItem[];
-    progress?: {
+    progress?: Page<ResumeProgressItem> & {
         total: number;
         done: number;
-        items: ResumeProgressItem[];
     };
 }
 
-export type ResumeSummaryInput = Record<string, never>;
+export type ResumeSummaryInput = PageRequest;
 
 export interface RetainedActionAuthority {
     (): Promise<void>;
@@ -6564,12 +6459,10 @@ export declare const SCHEDULED_RUN_SCHEMA: {
     readonly type: "object";
     readonly properties: {
         readonly run_id: {
-            readonly maxLength: 300;
             readonly type: "string";
             readonly minLength: 1;
         };
         readonly title: {
-            readonly maxLength: 300;
             readonly type: "string";
             readonly minLength: 1;
         };
@@ -6580,7 +6473,6 @@ export declare const SCHEDULED_RUN_SCHEMA: {
         };
         readonly project_id: {
             readonly type: readonly ["string", "null"];
-            readonly maxLength: 120;
         };
         readonly open: {
             readonly anyOf: readonly [{
@@ -6622,7 +6514,6 @@ export declare const SEARCH_ENTRIES_INPUT_SCHEMA: {
         readonly limit: {
             readonly type: "integer";
             readonly minimum: 1;
-            readonly maximum: 500;
         };
     };
     readonly required: readonly ["cursor", "limit"];
@@ -6635,7 +6526,6 @@ export declare const SEARCH_ENTRIES_OUTPUT_SCHEMA: {
     properties: {
         entries: {
             type: string;
-            maxItems: number;
             items: {
                 type: string;
                 properties: {
@@ -6654,17 +6544,14 @@ export declare const SEARCH_ENTRIES_OUTPUT_SCHEMA: {
                         readonly required: readonly ["kind", "id"];
                     };
                     revision: {
-                        maxLength: number;
                         type: string;
                         minLength: number;
                     };
                     title: {
                         type: string;
-                        maxLength: number;
                     };
                     summary: {
                         type: string;
-                        maxLength: number;
                     };
                     updated_at: {
                         readonly type: readonly ["string", "null"];
@@ -6679,7 +6566,6 @@ export declare const SEARCH_ENTRIES_OUTPUT_SCHEMA: {
                                 surface: {
                                     readonly type: "string";
                                     readonly minLength: 1;
-                                    readonly maxLength: 64;
                                     readonly pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$";
                                 };
                                 id: {
@@ -6700,7 +6586,6 @@ export declare const SEARCH_ENTRIES_OUTPUT_SCHEMA: {
             readonly type: readonly ["string", "null"];
         };
         collection_revision: {
-            maxLength: number;
             type: string;
             minLength: number;
         };
@@ -6709,8 +6594,6 @@ export declare const SEARCH_ENTRIES_OUTPUT_SCHEMA: {
 };
 
 export declare const SEARCH_ENTRIES_OUTPUT_TYPE = "molis.search.entries.page.v1";
-
-export declare const SEARCH_ENTRIES_PAGE_LIMIT = 500;
 
 export declare const SEARCH_ENTRY_SCHEMA: {
     type: string;
@@ -6730,17 +6613,14 @@ export declare const SEARCH_ENTRY_SCHEMA: {
             readonly required: readonly ["kind", "id"];
         };
         revision: {
-            maxLength: number;
             type: string;
             minLength: number;
         };
         title: {
             type: string;
-            maxLength: number;
         };
         summary: {
             type: string;
-            maxLength: number;
         };
         updated_at: {
             readonly type: readonly ["string", "null"];
@@ -6755,7 +6635,6 @@ export declare const SEARCH_ENTRY_SCHEMA: {
                     surface: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 64;
                         readonly pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$";
                     };
                     id: {
@@ -6778,7 +6657,6 @@ export declare const SEARCH_OPEN_TARGET_SCHEMA: {
         surface: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 64;
             readonly pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$";
         };
         id: {
@@ -6794,7 +6672,6 @@ export declare const SEARCH_SOURCE_AUDIENCES: readonly ActionAudience[];
 export declare const SEARCH_SURFACE_SCHEMA: {
     readonly type: "string";
     readonly minLength: 1;
-    readonly maxLength: 64;
     readonly pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$";
 };
 
@@ -6846,14 +6723,6 @@ export declare const SKILL_TOOLS: readonly ["find-capabilities", "read-capabilit
 
 export declare const STATE_MACHINES_PROVIDER_ID = "system.state-machines";
 
-export declare const STATE_MACHINE_DECLARATION_LIMITS: {
-    readonly machines: 32;
-    readonly states: 64;
-    readonly transitions: 256;
-    readonly id: number;
-    readonly localId: 64;
-};
-
 export declare const SUBJECT_CONTEXT_INPUT_SCHEMA: {
     readonly type: "object";
     readonly properties: {
@@ -6864,6 +6733,10 @@ export declare const SUBJECT_CONTEXT_INPUT_SCHEMA: {
         readonly offset: {
             readonly type: "integer";
             readonly minimum: 0;
+        };
+        readonly page_size: {
+            readonly type: "integer";
+            readonly minimum: 1;
         };
     };
     readonly required: readonly ["subject_id"];
@@ -6901,7 +6774,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA: {
         };
         attached_to: {
             type: string;
-            maxItems: number;
             items: {
                 readonly type: "object";
                 readonly properties: {
@@ -6937,11 +6809,9 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA: {
         };
         title: {
             type: string;
-            maxLength: number;
         };
         content: {
             type: string;
-            maxLength: number;
         };
         truncated: {
             type: string;
@@ -6955,7 +6825,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN: {
     properties: {
         attached_to: {
             type: string;
-            maxItems: number;
             items: {
                 readonly type: "object";
                 readonly properties: {
@@ -6991,11 +6860,9 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN: {
         };
         title: {
             type: string;
-            maxLength: number;
         };
         content: {
             type: string;
-            maxLength: number;
         };
         truncated: {
             type: string;
@@ -7024,7 +6891,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT: {
         };
         attached_to: {
             type: string;
-            maxItems: number;
             items: {
                 readonly type: "object";
                 readonly properties: {
@@ -7060,11 +6926,9 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT: {
         };
         title: {
             type: string;
-            maxLength: number;
         };
         content: {
             type: string;
-            maxLength: number;
         };
         truncated: {
             type: string;
@@ -7072,8 +6936,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT: {
     };
     required: string[];
 };
-
-export declare const SUBJECT_CONTEXT_PAGE_CHARS = 32000;
 
 export declare const SUBJECT_CONTEXT_PATH = "/api/host/subject-context";
 
@@ -7368,6 +7230,7 @@ export interface SubjectContextAnswer {
 export interface SubjectContextRequest {
     subject_id: string;
     offset?: number;
+    page_size?: number;
 }
 
 export interface SubjectOfferChoice {
@@ -7946,12 +7809,10 @@ export declare const WORK_ITEM_CREATE_INPUT_SCHEMA: {
         readonly name: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: number;
         };
         readonly request_id: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: number;
         };
     };
     readonly required: readonly ["name", "request_id"];
@@ -7978,21 +7839,12 @@ export declare const WORK_ITEM_CREATE_OUTPUT_SCHEMA: {
     readonly required: readonly ["subject"];
 };
 
-export declare const WORK_ITEM_LIMITS: {
-    readonly name: 120;
-    readonly related: 200;
-    readonly next_subjects: 200;
-    readonly text: 200;
-    readonly waiting_on: 200;
-};
-
 export declare const WORK_ITEM_NEXT_INPUT_SCHEMA: {
     readonly type: "object";
     readonly properties: {
         readonly subjects: {
             readonly type: "array";
             readonly minItems: 1;
-            readonly maxItems: 200;
             readonly items: {
                 readonly type: "object";
                 readonly properties: {
@@ -8017,7 +7869,6 @@ export declare const WORK_ITEM_NEXT_OUTPUT_SCHEMA: {
     readonly properties: {
         readonly items: {
             readonly type: "array";
-            readonly maxItems: 200;
             readonly items: {
                 readonly type: "object";
                 readonly properties: {
@@ -8044,12 +7895,10 @@ export declare const WORK_ITEM_NEXT_OUTPUT_SCHEMA: {
                                 readonly text: {
                                     readonly type: "string";
                                     readonly minLength: 1;
-                                    readonly maxLength: 200;
                                 };
                                 readonly waiting_on: {
                                     readonly type: "string";
                                     readonly minLength: 1;
-                                    readonly maxLength: 200;
                                 };
                                 readonly start: {
                                     readonly type: "object";
@@ -8096,12 +7945,10 @@ export declare const WORK_ITEM_NEXT_STEP_SCHEMA: {
         readonly text: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
         readonly waiting_on: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
         readonly start: {
             readonly type: "object";
@@ -8143,12 +7990,10 @@ export declare const WORK_ITEM_PARTS: {
                 readonly name: {
                     readonly type: "string";
                     readonly minLength: 1;
-                    readonly maxLength: number;
                 };
                 readonly request_id: {
                     readonly type: "string";
                     readonly minLength: 1;
-                    readonly maxLength: number;
                 };
             };
             readonly required: readonly ["name", "request_id"];
@@ -8201,7 +8046,6 @@ export declare const WORK_ITEM_PARTS: {
             readonly properties: {
                 readonly subjects: {
                     readonly type: "array";
-                    readonly maxItems: 200;
                     readonly items: {
                         readonly type: "object";
                         readonly properties: {
@@ -8229,7 +8073,6 @@ export declare const WORK_ITEM_PARTS: {
                 readonly subjects: {
                     readonly type: "array";
                     readonly minItems: 1;
-                    readonly maxItems: 200;
                     readonly items: {
                         readonly type: "object";
                         readonly properties: {
@@ -8253,7 +8096,6 @@ export declare const WORK_ITEM_PARTS: {
             readonly properties: {
                 readonly items: {
                     readonly type: "array";
-                    readonly maxItems: 200;
                     readonly items: {
                         readonly type: "object";
                         readonly properties: {
@@ -8280,12 +8122,10 @@ export declare const WORK_ITEM_PARTS: {
                                         readonly text: {
                                             readonly type: "string";
                                             readonly minLength: 1;
-                                            readonly maxLength: 200;
                                         };
                                         readonly waiting_on: {
                                             readonly type: "string";
                                             readonly minLength: 1;
-                                            readonly maxLength: 200;
                                         };
                                         readonly start: {
                                             readonly type: "object";
@@ -8361,7 +8201,6 @@ export declare const WORK_ITEM_RELATED_OUTPUT_SCHEMA: {
     readonly properties: {
         readonly subjects: {
             readonly type: "array";
-            readonly maxItems: 200;
             readonly items: {
                 readonly type: "object";
                 readonly properties: {
@@ -9226,7 +9065,7 @@ export declare const stateMachineActions: {
 
 export declare function subjectContext(input: Omit<ActionSubjectContext, "truncated" | "offset" | "length"> & {
     truncated?: boolean;
-}, request?: Pick<SubjectContextRequest, "offset">): ActionSubjectContext;
+}, request?: Pick<SubjectContextRequest, "offset" | "page_size">): ActionSubjectContext;
 
 export declare function takesSelectedText(intake: ActionIntake): intake is PersonIntake;
 
@@ -9308,7 +9147,7 @@ type Prop<P, R extends readonly string[]> = Expand<{
     readonly [K in Exclude<keyof P, R[number]>]?: InferActionInput<P[K]>;
 }>;
 
-type RelationInput<R extends PlacementRelationRole> = R extends "bind" ? PlacementRelationBindInput : R extends "release" ? PlacementRelationTargetInput : R extends "create" ? PlacementRelationCreateInput : PlacementRelationSubjectInput;
+type RelationInput<R extends PlacementRelationRole> = R extends "bind" ? PlacementRelationBindInput : R extends "release" ? PlacementRelationTargetInput : R extends "create" ? PlacementRelationCreateInput : R extends "candidates" ? PlacementRelationSubjectInput & PageRequest : PlacementRelationSubjectInput;
 
 type RelationOutput<R extends PlacementRelationRole> = R extends "candidates" ? PlacementRelationCandidates : PlacementRelationResult;
 

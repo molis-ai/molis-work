@@ -18,7 +18,7 @@ const subject = { kind: "note", id: "note-1" };
 const contextResult = { subject, revision: "r1", title: "First note", content: "Private contents", truncated: false };
 const valuesInput = { subjects: [subject], fields: ["title"] };
 const valuesResult = { items: [{ subject, revision: "r1", state: "ok", values: { title: "First note" } }] };
-const overviewResult = { summary: { literal: "One note" }, subjects: [subject], start: [] };
+const overviewResult = { summary: { literal: "One note" }, items: [subject], next_cursor: null, start: [] };
 const READS = { context: "fixture.notes.context", values: "fixture.notes.values", overview: "fixture.notes.overview" } as const;
 
 /** The fixture's Manifest with its add action marked external, the three fixed read protocols and a presentation over them. */

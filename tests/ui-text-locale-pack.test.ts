@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { UI_FILE_LIMITS, UI_FORMAT_VERSIONS, TEXT_REF_LIMITS, type UiFileResult, type UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_FILE_LIMITS, UI_FORMAT_VERSIONS, type UiFileResult, type UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORKBENCH_TEXT_OWNER, inspectLocaleSet, matchLocale, parseLocalePack as parsePack, parseStrictJson, platformTextOwner, pluginTextOwner, type LocalePackOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // `parseLocalePack` and `inspectLocaleSet`: FSS-46 for the language file, FSS-47's refusal of the old plural, FSS-51 and FSS-70 (specs/font-and-skin-system/spec.md §11).
@@ -79,20 +79,16 @@ test("FSS-43: a pack's keys start with its owner's name; common is the platform'
   refused(parseLocalePack(file({}, { "todo.a": "x" })), "ui.locale_key_owner");
   refused(parseLocalePack(file({}, { "common.save": "Save" })), "ui.locale_key_owner");
   refused(parseLocalePack(file({}, { notes: "x" })), "ui.locale_key");
-  refused(parseLocalePack(file({}, { [`notes.${"a".repeat(TEXT_REF_LIMITS.key)}`]: "x" })), "ui.locale_key");
+  assert.ok(parseLocalePack(file({}, { [`notes.${"a".repeat(121)}`]: "x" })).ok);
   const platform = (owner: string) => parseLocalePack(file({ owner }, {}), { owner: platformTextOwner(owner) });
   refused(platform("system.common"), "ui.locale_owner", "$.owner");
-  const long = "a".repeat(TEXT_REF_LIMITS.key - 1);
-  const problem = refused(platform(`system.${long}`), "ui.locale_owner", "$.owner");
-  assert.match(problem?.reason ?? "", /键前缀长 119/);
-  assert.ok(platform(`system.${long.slice(1)}`).ok, "118 leaves room for one key");
-  refused(parseLocalePack(file({ owner: "o".repeat(TEXT_REF_LIMITS.owner + 1) }, {})), "ui.locale_owner", "$.owner");
+  assert.ok(platform("system." + "a".repeat(201)).ok);
 });
 
-test("FSS-46: an empty word and one past the limit are refused", () => {
+test("FSS-46: empty or non-text words are refused and a long translation is preserved", () => {
   refused(parseLocalePack(file({}, { "notes.a": "" })), "ui.locale_text");
   refused(parseLocalePack(file({}, { "notes.a": 1 })), "ui.locale_text");
-  refused(parseLocalePack(file({}, { "notes.a": "x".repeat(TEXT_REF_LIMITS.literal + 1) })), "ui.locale_text");
+  assert.ok(parseLocalePack(file({}, { "notes.a": "x".repeat(2001) })).ok);
 });
 
 test("FSS-70: <, >, &, \" and ' in a word are refused and replacements are offered, by default for every pack", () => {

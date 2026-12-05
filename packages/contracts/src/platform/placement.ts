@@ -1,3 +1,4 @@
+import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import { ActionError } from "./action-errors.js";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
@@ -198,11 +199,10 @@ export interface PlacementRelationBindInput extends PlacementRelationTargetInput
 /** `request_id`: the same request makes the same target again, so a retry after a cancel or a conflict adds none. */
 export interface PlacementRelationCreateInput { subject: ActionSubject; name: string; request_id?: string; read?: PlacementRelationRead }
 export interface PlacementRelationResult { targets: ActionSubject[] }
-export interface PlacementRelationCandidates { targets: Array<{ subject: ActionSubject; current: boolean }> }
+export type PlacementRelationCandidates = Page<{ subject: ActionSubject; current: boolean }>;
 type RelationInput<R extends PlacementRelationRole> = R extends "bind" ? PlacementRelationBindInput : R extends "release" ? PlacementRelationTargetInput
-  : R extends "create" ? PlacementRelationCreateInput : PlacementRelationSubjectInput;
+  : R extends "create" ? PlacementRelationCreateInput : R extends "candidates" ? PlacementRelationSubjectInput & PageRequest : PlacementRelationSubjectInput;
 type RelationOutput<R extends PlacementRelationRole> = R extends "candidates" ? PlacementRelationCandidates : PlacementRelationResult;
-export const PLACEMENT_RELATION_LIMITS = { targets: 500, name: 120, title: 200, revision: 200, excerpt: 2000, request_id: 200 } as const;
 
 /**
  * The shapes a relation part takes and returns, built when a part is defined: top-level schema objects that read the limits would stay
@@ -222,19 +222,20 @@ function relationMaterialRefSchema(): object {
 }
 
 function relationInput(role: PlacementRelationRole): object {
-  const read = { type: "object", properties: { title: { type: "string", maxLength: PLACEMENT_RELATION_LIMITS.title },
-    revision: { type: "string", minLength: 1, maxLength: PLACEMENT_RELATION_LIMITS.revision }, excerpt: { type: "string", maxLength: PLACEMENT_RELATION_LIMITS.excerpt } },
+  const read = { type: "object", properties: { title: { type: "string" },
+    revision: { type: "string", minLength: 1 }, excerpt: { type: "string" } },
   required: ["title"] };
   if (role === "release") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, target: ACTION_SUBJECT_SCHEMA }, required: ["subject", "target"] };
   if (role === "bind") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, target: ACTION_SUBJECT_SCHEMA, read, mode: { enum: ["live", "fixed"] }, material_ref: relationMaterialRefSchema() }, required: ["subject", "target"] };
-  if (role === "create") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, name: { type: "string", minLength: 1, maxLength: PLACEMENT_RELATION_LIMITS.name },
-    request_id: { type: "string", minLength: 1, maxLength: PLACEMENT_RELATION_LIMITS.request_id }, read }, required: ["subject", "name"] };
-  return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] };
+  if (role === "create") return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, name: { type: "string", minLength: 1 },
+    request_id: { type: "string", minLength: 1 }, read }, required: ["subject", "name"] };
+  return { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, ...(role === "candidates" ? PAGE_REQUEST_PROPERTIES : {}) }, required: ["subject"] };
 }
 function relationOutput(role: PlacementRelationRole): object {
   const item = role === "candidates" ? { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, current: { type: "boolean" } }, required: ["subject", "current"] }
     : ACTION_SUBJECT_SCHEMA;
-  return { type: "object", properties: { targets: { type: "array", maxItems: PLACEMENT_RELATION_LIMITS.targets, items: item } }, required: ["targets"] };
+  if (role === "candidates") return { type: "object", properties: { items: { type: "array", items: item }, next_cursor: NEXT_CURSOR_SCHEMA }, required: ["items", "next_cursor"] };
+  return { type: "object", properties: { targets: { type: "array", items: item } }, required: ["targets"] };
 }
 
 export interface PlacementRelationOptions {

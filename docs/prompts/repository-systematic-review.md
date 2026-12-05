@@ -417,3 +417,7 @@ Skill 写清触发条件、必读材料、能力归属判断、实施步骤、�
 
 最终标准是：
 模块职责合理，代码归属清楚，开发契约落实，能力能被正确发现和使用，跨功能行为一致，用户动线顺畅，失败可恢复，测试符合有效预期，文档与代码一致，并且后续开发有可执行的依据。
+
+## Plugin result coverage
+
+Trace a result beyond its former limit through the action schema, owner storage, consumer and any synchronized copy. Check the last item or character, continuation under the original caller, and the terminal cursor. For a claimed physical bound, identify the runtime operation it protects.

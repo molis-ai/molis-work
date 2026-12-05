@@ -1,3 +1,4 @@
+import { pageByKey, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createHash, randomUUID } from "node:crypto";
 import { ActionError, isItemPartAction, parseItemPartReference, requireSynchronous, resolveActionSubject, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type WorkItemCreateResult, type WorkItemNextResult,
@@ -282,11 +283,11 @@ export async function holdsRelease(caller: ActionExecutionContext, ports: Mainli
 }
 
 /** The open items in the order of the mainline, the current one first. */
-export const holdsCandidates = async (caller: ActionExecutionContext, ports: MainlineItemPorts, _input: PlacementRelationSubjectInput): Promise<PlacementRelationCandidates> =>
+export const holdsCandidates = async (caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationSubjectInput & PageRequest): Promise<PlacementRelationCandidates> =>
   withStore(caller, ports, store => {
     const mainline = store.read(), open = mainline.groups.flatMap(group => group.items.map(entry => entry.item_id));
-    const ordered = mainline.current ? [mainline.current, ...open.filter(id => id !== mainline.current)] : open;
-    return { targets: ordered.map(id => ({ subject: asTarget(id), current: id === mainline.current })) };
+    return pageByKey(open.map(id => ({ subject: asTarget(id), current: id === mainline.current })), input, 50,
+      target => (target.current ? "0" : "1") + target.subject.id);
   });
 
 export async function holdsCreate(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationCreateInput): Promise<PlacementRelationResult> {

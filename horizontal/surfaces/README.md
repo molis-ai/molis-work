@@ -14,3 +14,7 @@
   - 首页只消费宿主给当前项目本人的可见目录和路由。开始动作校验实际空输入或绑定的表单，恢复入口保留读到的安装和成员 revision，服务不执行操作。跨概况和对象读取复查原目录与已采用的动作授权。概况可读但对象首次读取失败时，该卡标为读不到，保留本轮成功的概况和可用的独立开始入口。
 - 改动后必跑：`node scripts/run-tests.mjs tests/surface-corrections.test.ts tests/surface-composition.test.ts tests/security-invariants-surface-composition.test.ts tests/project-database-baseline.test.ts tests/surface-home-composition.test.ts tests/surface-home-contracts.test.ts`
 - 相关手册：[确定组合平台服务](../../specs/surface-composition/spec.md)、[包的开发要求](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+
+## Home composition reads
+
+A Home card reads the registered overview through the same action binding on every page. The first page owns the header and starts. Further pages contribute subjects in their original order. The composer can batch value lookups while rendering all admitted subjects.

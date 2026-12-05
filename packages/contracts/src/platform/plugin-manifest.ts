@@ -140,7 +140,6 @@ export interface PluginRuntimeDeclaration {
   readonly scope: "home";
 }
 /** A bad list costs one message per entry, and a language is a file in the package: far more than any plugin translates into, so the author's mistake, not a real need. */
-export const PLUGIN_LOCALE_LIMITS = { available: 32 } as const;
 
 /** The pattern of an object kind a plugin may give context text for in the person's page (GAS-01). */
 export const UI_SUBJECT_CONTEXT_KIND_PATTERN = "^[a-z][a-z0-9_-]{0,63}$";

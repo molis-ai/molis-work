@@ -1,3 +1,4 @@
+import { readPresentationOverview, type PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { ActionError, findSubjectReader, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -87,7 +88,7 @@ export async function readBriefSources(directory: BriefDirectory, views: readonl
     if (!view.availability.available) return failed(actionErrorKind(new ActionError(view.availability.code, view.availability.reason)) === "forbidden" ? "unauthorized" : "unreadable");
     try {
       const words = providerTextOwner(view.provider);
-      const overview = words && overviewOf(await directory.invoke(exact(view), {}), words);
+      const overview = words && overviewOf(await readPresentationOverview(page => directory.invoke<PresentationOverviewPage>(exact(view), { ...page })), words);
       if (!overview) return failed("unreadable");
       return { plugin_id: pluginId, name, read: overview.subjects.length || overview.summary ? "ok" : "none", read_at: at, ...overview, turn: "idle" };
     } catch (error) {

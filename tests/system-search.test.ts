@@ -128,6 +128,21 @@ const ask = (f: { actions: ActionService; search: SearchService }, caller: Actio
   f.search.query({ client: f.actions, caller }, { query, ...extra });
 const ids = (response: { hits: Array<{ subject: { id: string } }> }) => response.hits.map(hit => hit.subject.id).sort();
 
+test("SLIM-20-L1d exact search returns every matching document and matches past the former body cutoff", async t => {
+  const f = await fixture(t);
+  const notes = Array.from({ length: 407 }, (_, index) => ({
+    id: `n${index}`, title: "inventory", version: 1, body: index === 406 ? "stock ".repeat(6000) + "amberquartz" : "stock",
+  }));
+  register(f.actions, source(notes), { provider_id: "inventory", project_id: "a" });
+  const page = await ask(f, owner("a"), "inventory", { limit: 400 });
+  assert.equal(page.hits.length, 400);
+  assert.ok(page.next_cursor);
+  const rest = await ask(f, owner("a"), "inventory", { limit: 400, cursor: page.next_cursor });
+  assert.equal(rest.next_cursor, null);
+  assert.deepEqual([...ids(page), ...ids(rest)].sort(), notes.map(row => row.id).sort());
+  assert.deepEqual(ids(await ask(f, owner("a"), "amberquartz")), ["n406"]);
+});
+
 test("QEA-12 a cancelled query does not cancel the shared index or duplicate the next query's reads", async t => {
   const f = await fixture(t);
   const notes = source([{ id: "one", title: "quartz", body: "quartz body", version: 1 }]);

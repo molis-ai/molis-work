@@ -12,7 +12,7 @@ import {
   type KnowledgeQuota,
   type KnowledgeSectionNote,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { SEARCH_INDEX_CONTENT_CHARS, type SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
+import type { SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
 import { reasonOf } from "./errors.js";
 import { outlineOf } from "./text.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -66,16 +66,13 @@ export function knowledgeCatalog(index: Pick<SearchIndexPort, "catalog" | "docum
 }
 
 /** Metadata suffices to find pieces whose indexed text was cut, without reading their bodies. */
-export function knowledgeCutPieces(index: Pick<SearchIndexPort, "catalog" | "document">, projectId: string): ActionSubject[] {
+export function knowledgeCutPieces(index: Pick<SearchIndexPort, "catalog">, projectId: string): ActionSubject[] {
   const subjects: ActionSubject[] = [];
   let cursor: string | undefined;
   do {
     const page = index.catalog(projectId, cursor);
     for (const document of page.entries) {
-      // SQLite counts Unicode code points; a JS slice counts UTF-16 units. Only the large candidates need their exact text length.
-      if (document.content_chars < SEARCH_INDEX_CONTENT_CHARS / 2) continue;
-      if (document.content_chars >= SEARCH_INDEX_CONTENT_CHARS || (index.document(document.source_key, document.kind, document.object_id)?.content.length ?? 0) >= SEARCH_INDEX_CONTENT_CHARS)
-        subjects.push({ kind: document.kind, id: document.object_id });
+      if (document.content_truncated) subjects.push({ kind: document.kind, id: document.object_id });
     }
     cursor = page.next_cursor ?? undefined;
   } while (cursor !== undefined);

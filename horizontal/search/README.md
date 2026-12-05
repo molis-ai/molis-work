@@ -63,3 +63,7 @@ pnpm --filter @molis-ai/molis-work-service-search build
 
 
 上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
+
+## Index coverage
+
+The index stores complete authorized titles, summaries and bodies. It follows a range only while its subject and revision still match. Search ranks all matching, readable candidates before applying the caller’s result window. The catalog records whether an owner supplied partial content.

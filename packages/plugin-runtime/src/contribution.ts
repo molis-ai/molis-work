@@ -1,4 +1,4 @@
-import { pluginErrors, STATE_MACHINE_DECLARATION_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { inspectStateMachineDeclarations } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import { syncContributionProblems } from './sync-contribution.js';
@@ -162,13 +162,13 @@ function assertStateMachines(manifest: PluginManifest, contribution: PluginContr
   const declared = new Map((manifest.state_machines ?? []).map(machine => [machine.machine_id, machine]));
   const delivered = contribution.state_machines;
   if (delivered === undefined) return [];
-  if (!Array.isArray(delivered) || delivered.length > STATE_MACHINE_DECLARATION_LIMITS.machines) return ["运行时的 state_machines 不是有效清单"];
+  if (!Array.isArray(delivered)) return ["运行时的 state_machines 不是有效清单"];
   const problems: string[] = [], seen = new Set<string>();
   for (const [index, machine] of delivered.entries()) {
     const id = isRecord(machine) && typeof machine.machine_id === "string" ? machine.machine_id : undefined;
     try { inspectStateMachineDeclarations([machine], manifest.plugin_uuid); }
     catch (error) {
-      problems.push(`状态机 ${id?.slice(0, STATE_MACHINE_DECLARATION_LIMITS.id) ?? index}：${error instanceof Error ? error.message : "声明无效"}`);
+      problems.push(`状态机 ${id ?? index}：${error instanceof Error ? error.message : "声明无效"}`);
       continue;
     }
     const expected = declared.get(machine.machine_id);

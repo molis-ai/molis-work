@@ -154,9 +154,9 @@ export const searchActions = {
   fragmentOffers: defineFragmentOffersAction("search.fragment.offers", 1, [FRAGMENT_ANY_OBJECT], "选中的词可以查找的地方", [SEARCH_READ_PERMISSION], SEARCH_FRAGMENT_CHOICES, "home"),
   query: { capability_id: "search.query", version: 1, operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
     title: "搜索内容", description: "在当前项目与个人范围里搜索已接入插件的真实内容，返回对象引用、所属插件、摘要与打开位置；只返回调用者当前可读取的来源。",
-    input_schema: { type: "object", properties: { query: { type: "string", minLength: 1, maxLength: 200, pattern: "\\S" }, scope,
-      kinds: { type: "array", maxItems: 50, items: token }, plugins: { type: "array", maxItems: 50, items: token }, cursor: nullableText,
-      limit: { type: "integer", minimum: 1, maximum: 50 } }, required: ["query"] },
+    input_schema: { type: "object", properties: { query: { type: "string", minLength: 1, pattern: "\\S" }, scope,
+      kinds: { type: "array", items: token }, plugins: { type: "array", items: token }, cursor: nullableText,
+      limit: { type: "integer", minimum: 1 } }, required: ["query"] },
     output_schema: { type: "object", properties: { status: { enum: ["complete", "partial", "indexing", "empty_scope"] }, hits: { type: "array", items: hit }, next_cursor: nullableText, sources },
       required: ["status", "hits", "next_cursor", "sources"] } } } as ActionDefinition<SearchQueryRequest, SearchQueryResponse>,
   open: { capability_id: "search.open", version: 1, operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
@@ -170,8 +170,8 @@ export const searchActions = {
   references: { capability_id: "search.references", version: 1, operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
     audiences: ["user", "plugin"] as ("user" | "plugin")[],
     title: "查找可引用的对象", description: "按种类在当前项目里查找调用者现在能读取的对象，供回答需要对象的问题时挑选；每一个都已向对象所属插件重新读取过。只读。",
-    input_schema: { type: "object", properties: { kinds: { type: "array", minItems: 1, maxItems: 8, uniqueItems: true, items: token },
-      query: { type: "string", minLength: 1, maxLength: 200, pattern: "\\S" }, limit: { type: "integer", minimum: 1, maximum: 20 } }, required: ["kinds", "query"] },
+    input_schema: { type: "object", properties: { kinds: { type: "array", minItems: 1, uniqueItems: true, items: token },
+      query: { type: "string", minLength: 1, pattern: "\\S" }, limit: { type: "integer", minimum: 1 } }, required: ["kinds", "query"] },
     output_schema: { type: "object", properties: { status: { enum: ["complete", "partial", "indexing", "empty_scope"] }, candidates: { type: "array", items: { type: "object",
       properties: { kind: text, id: text, label: text, revision: text, plugin_title: text, snippet: text }, required: ["kind", "id", "label", "revision", "plugin_title", "snippet"] } } },
       required: ["status", "candidates"] } } } as ActionDefinition<SearchReferencesRequest, SearchReferencesResponse>,
@@ -202,8 +202,7 @@ export interface SearchIndexSourceRecord {
   synced_at: number | null;
   checked_at: number | null;
 }
-/** The most of a document's text the search index holds; words past it are found only by reading the piece itself. */
-export const SEARCH_INDEX_CONTENT_CHARS = 32_000;
+/** The owner’s indexable text and the authority needed to search it. */
 export interface SearchIndexDocument {
   source_key: string;
   kind: string;
@@ -217,6 +216,8 @@ export interface SearchIndexDocument {
   open: SearchOpenTarget | null;
   /** `context`: content came from the subject reader, so a caller must be able to read that kind to see it. */
   content_policy: "context" | "summary";
+  /** The owner supplied only a partial original without a usable continuation. */
+  content_truncated?: true;
 }
 /** D0030: paged catalog metadata; original text is read separately for one selected subject. */
 export type SearchIndexMetadata = Omit<SearchIndexDocument, "content"> & { content_chars: number; has_content: boolean };

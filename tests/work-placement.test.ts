@@ -34,7 +34,7 @@ import { createGoalsAttachActionHandlers, goalsActions } from "@molis-ai/molis-w
  */
 const goalsAttachActions = [goalsActions.attachList, goalsActions.attachBind, goalsActions.attachRelease, goalsActions.attachCandidates, goalsActions.attachCreate];
 function goalsAttachHandlers(inputs: ReturnType<typeof createGoalsInputActionHandlers>) {
-  return [...inputs, ...createGoalsAttachActionHandlers(inputs)];
+  return [...inputs, ...createGoalsAttachActionHandlers(inputs, () => [])];
 }
 import { SearchService } from "@molis-ai/molis-work-service-search";
 import { openTextSearchIndex } from "@molis-ai/molis-work-storage";

@@ -42,8 +42,6 @@ const fresh = (): Arrangement => ({ groups: DEFAULT_GROUPS.map(name => ({ group_
 const missing = () => mainlineErrors.item_missing("主线上没有这件事项");
 
 function placeInGroup(arrangement: Arrangement, itemId: string, groupId?: string): void {
-  const open = arrangement.groups.reduce((total, group) => total + group.items.length, 0);
-  if (open >= MAINLINE_LIMITS.open_items) throw mainlineErrors.limit(`一条主线最多 ${MAINLINE_LIMITS.open_items} 件未完成的事项`);
   const group = groupId === undefined ? arrangement.groups[0] : arrangement.groups.find(candidate => candidate.group_id === groupId);
   if (!group) throw mainlineErrors.item_missing("主线上没有这一组");
   group.items.push({ item_id: itemId, pinned: false });
@@ -96,7 +94,7 @@ export class MainlineStore {
   /** The mainline as a reader gets it: the default three groups on a first read, nothing written. */
   read(): Mainline {
     const { revision, arrangement } = this.arrangement();
-    const completed = arrangement.completed.slice(0, MAINLINE_LIMITS.completed_read).map(entry => entry.item_id);
+    const completed = arrangement.completed.map(entry => entry.item_id);
     const named = new Set([...arrangement.groups.flatMap(group => group.items.map(entry => entry.item_id)), ...completed]);
     const items = (this.db.prepare("SELECT item_id, name, source_kind, source_id, created_at FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? ORDER BY created_at, item_id")
       .all(this.actorId, this.projectId) as ItemRow[]).filter(row => named.has(row.item_id)).map(itemOf);
@@ -239,7 +237,6 @@ export class MainlineStore {
       // never taken as the last group.
       if (request.op !== "add" && at < 0) throw mainlineErrors.item_missing("主线上没有这一组");
       if (request.op === "add") {
-        if (arrangement.groups.length >= MAINLINE_LIMITS.groups) throw mainlineErrors.limit(`一条主线最多 ${MAINLINE_LIMITS.groups} 组`);
         arrangement.groups.splice(Math.min(request.index ?? arrangement.groups.length, arrangement.groups.length), 0, { group_id: randomUUID(), name: checkedName(request.name), items: [] });
       } else if (request.op === "rename") {
         arrangement.groups[at] = { ...arrangement.groups[at]!, name: checkedName(request.name) };
@@ -263,7 +260,7 @@ export class MainlineStore {
         if (!arrangement.groups.some(group => group.items.some(entry => entry.item_id === itemId))) {
           throw this.item(itemId) ? new ActionError("actions.input_invalid", "已完成的事项要先放回，才能切到它") : missing();
         }
-        arrangement.recent = [itemId, ...arrangement.recent.filter(id => id !== itemId)].slice(0, MAINLINE_LIMITS.recent);
+        arrangement.recent = [itemId, ...arrangement.recent.filter(id => id !== itemId)];
       }
       arrangement.current = itemId;
     });
@@ -319,6 +316,5 @@ export function nonblankName(name: string): string {
 
 function checkedName(name: string): string {
   const trimmed = nonblankName(name);
-  if (trimmed.length > MAINLINE_LIMITS.name) throw mainlineErrors.limit(`名字最多 ${MAINLINE_LIMITS.name} 字`);
   return trimmed;
 }

@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { OVERVIEW_TEXT_LIMITS, type OverviewBackgroundTaskRow, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type OverviewBackgroundTaskRow, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindOwnerPluginAction, defineBackgroundTasksAction, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
 import type { StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentHostCapabilities, PENDING_REVIEW_SESSIONS_PER_QUERY } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -30,7 +30,7 @@ export const CODING_RING: Readonly<Record<string, StateRingState>> = { running: 
  */
 export function codingOverviewRow(session: CodingBackgroundSession): OverviewBackgroundTaskRow {
   const mine = session.steps?.mine ?? 0;
-  const title = [...(session.title.trim() || session.session_id)].slice(0, OVERVIEW_TEXT_LIMITS.title).join("");
+  const title = session.title.trim() || session.session_id;
   return { row_id: session.session_id, title, state: mine && session.state !== "running" ? "answer" : CODING_RING[session.state] ?? "round-ended",
     waiting: WAITING.has(session.state) || mine > 0, updated_at: session.updated_at,
     ...(/^[A-Za-z0-9._:-]{1,200}$/.test(session.session_id) ? { open: { surface: "coding", id: session.session_id } } : {}) };

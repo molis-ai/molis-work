@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { overviewRows, type ActionCard, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
-import { OVERVIEW_TEXT_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { workBriefErrors } from "./error.js";
 import { type BriefBody, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead,
   type NextMark, type NextMarkState, type ProducedBy, type ProposalConflict } from "./model.js";
@@ -24,9 +23,8 @@ export function writeBriefOverview(writer: OverviewRowsWriter | PluginDatabaseTr
     rows.remove("brief", brief.brief_id);
     return;
   }
-  const cut = (value: string, limit: number) => [...value].slice(0, limit).join("");
-  rows.upsert("brief", { row_id: brief.brief_id, title: cut(brief.title.trim() || sentences[0]!, OVERVIEW_TEXT_LIMITS.title),
-    summary: cut(sentences.slice(brief.title.trim() ? 0 : 1, 4).join("\n"), OVERVIEW_TEXT_LIMITS.summary) || null, updated_at: brief.updated_at });
+  rows.upsert("brief", { row_id: brief.brief_id, title: brief.title.trim() || sentences[0]!,
+    summary: sentences.slice(brief.title.trim() ? 0 : 1, 4).join("\n") || null, updated_at: brief.updated_at });
 }
 
 function briefOf(row: PluginSqlRow, partitionId: string): BriefRecord {

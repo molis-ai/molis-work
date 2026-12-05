@@ -11,6 +11,20 @@ export interface InvalidateTarget {
 
 export type InvalidateTopic = "self" | "home" | "overview" | "search" | "mainline" | "badges" | `view:${string}`;
 
+export declare const NEXT_CURSOR_SCHEMA: {
+    readonly type: readonly ["string", "null"];
+};
+
+export declare const PAGE_REQUEST_PROPERTIES: {
+    readonly cursor: {
+        readonly type: readonly ["string", "null"];
+    };
+    readonly page_size: {
+        readonly type: "integer";
+        readonly minimum: 1;
+    };
+};
+
 export interface Page<T> {
     readonly items: readonly T[];
     readonly next_cursor: string | null;
@@ -50,3 +64,7 @@ export interface RefreshEvent {
 }
 
 export type RefreshTrigger = "manual" | "invalidated" | "interval" | "visible" | "focus" | "event";
+
+export declare function collectPages<T>(read: (request: PageRequest) => Promise<Page<T>>, firstPage?: Page<T>): Promise<T[]>;
+
+export declare function pageByKey<T>(rows: readonly T[], request: PageRequest, defaultSize: number, key: (row: T) => string): Page<T>;

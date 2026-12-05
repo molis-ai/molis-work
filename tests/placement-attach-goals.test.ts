@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import type { PlacementRelationCandidates, ResumeSummary } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 
 installHostUiText();
@@ -40,7 +41,7 @@ test("PEQ-04 C1 Goals' attach parts and placement's 「挂到…」 run through 
     // The parts, called as the platform calls them.
     const subject = { kind: "page", id: "attach-subject" };
     const REVISION = "5f1c".padEnd(64, "0"); // a revision as readers give it: the sha256 of what was read
-    assert.deepEqual(await call(goalsActions.attachCandidates.capability_id, { subject }), { targets: [{ subject: goal, current: false }] },
+    assert.deepEqual(await call(goalsActions.attachCandidates.capability_id, { subject }), { items: [{ subject: goal, current: false }], next_cursor: null },
       "candidates read Goals' directory inside a read window");
     assert.deepEqual(await call(goalsActions.attachBind.capability_id, { subject, target: goal, read: { title: "一页资料", revision: REVISION } }), { targets: [goal] });
     assert.deepEqual(await call(goalsActions.attachBind.capability_id, { subject, target: goal, read: { title: "一页资料", revision: REVISION } }), { targets: [goal] }, "binding again adds none");
@@ -48,7 +49,7 @@ test("PEQ-04 C1 Goals' attach parts and placement's 「挂到…」 run through 
     const inputs = await call<{ bindings: { goal_id: string; title: string; snapshot_digest: string | null }[] }>(goalsActions.inputsList.capability_id, { goal_id });
     assert.deepEqual(inputs.bindings.map(binding => [binding.goal_id, binding.title, typeof binding.snapshot_digest]), [[goal_id, "一页资料", "string"]],
       "Goals names the input by what the person read, and keeps a digest of its revision");
-    assert.deepEqual(await call(goalsActions.attachCandidates.capability_id, { subject }), { targets: [{ subject: goal, current: true }] });
+    assert.deepEqual(await call(goalsActions.attachCandidates.capability_id, { subject }), { items: [{ subject: goal, current: true }], next_cursor: null });
     assert.deepEqual(await call(goalsActions.attachRelease.capability_id, { subject, target: goal }), { targets: [] }, "release runs inside the write window Goals opens");
     assert.deepEqual(await call(goalsActions.attachList.capability_id, { subject }), { targets: [] });
     const made = await call<{ targets: { kind: string; id: string }[] }>(goalsActions.attachCreate.capability_id,
@@ -85,6 +86,34 @@ test("PEQ-04 C1 Goals' attach parts and placement's 「挂到…」 run through 
     await call<{ key: string }>("placement.attach", { object: artObj, project_id: project.project_id, target: { kind: "goal", id: made.targets[0]!.id }, mode: "fixed" });
     const madeInputs = await call<{ inputs: Array<{ reference: { artifact_id: string; version: number } }> }>(goalsActions.artifactInputsList.capability_id, { goal_id: made.targets[0]!.id });
     assert.deepEqual(madeInputs.inputs.map(i => i.reference), [artRef]);
+
+    // SLIM-20-L1b. Collect the IDs the real owner assigned, independently of either listing.
+    const candidates = (page_size: number, cursor?: string) => call<PlacementRelationCandidates>(goalsActions.attachCandidates.capability_id, { subject, page_size, ...(cursor ? { cursor } : {}) });
+    const known = new Set((await candidates(500)).items.map(row => row.subject.id));
+    for (let index = known.size; index < 501; index++) {
+      const created = await call<{ goal: { goal_id: string } }>(goalsActions.create.capability_id,
+        { title: `候选 ${index}`, outcome: `核对 ${index}`, idempotency_key: `candidate-${index}` });
+      known.add(created.goal.goal_id);
+    }
+    const first = await candidates(500);
+    assert.equal(first.items.length, 500);
+    assert.ok(first.next_cursor);
+    const last = await candidates(500, first.next_cursor);
+    assert.equal(last.items.length, 1);
+    assert.equal(last.next_cursor, null);
+    assert.deepEqual([...first.items, ...last.items].map(row => row.subject.id).sort(), [...known].sort());
+    assert.deepEqual((await candidates(501)).items, [...first.items, ...last.items]);
+
+    const progress = async (page_size: number, cursor?: string) =>
+      (await call<ResumeSummary>("goals.resume.summary", { page_size, ...(cursor ? { cursor } : {}) })).progress!;
+    const head = await progress(200);
+    assert.equal(head.total, 501);
+    assert.equal(head.items.length, 200);
+    assert.ok(head.next_cursor);
+    const rest = await progress(501, head.next_cursor);
+    assert.equal(rest.next_cursor, null);
+    assert.deepEqual([...head.items, ...rest.items].map(row => row.id).sort(), [...known].sort());
+    assert.deepEqual((await progress(501)).items, [...head.items, ...rest.items]);
   } finally {
     await host.close();
     await rm(home, { recursive: true, force: true });

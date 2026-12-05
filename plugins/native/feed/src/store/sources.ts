@@ -111,8 +111,8 @@ export class SourcesModule implements SourcesApi {
       this.db.run(`INSERT INTO feed_missed_pulls (run_id, source_id, title, due_at, missed_at) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(run_id) DO NOTHING`, entry.run_id, entry.source_id, entry.title, entry.due_at, entry.missed_at);
     }),
-    list: (limit, keptAfter) => (this.db.all("SELECT * FROM feed_missed_pulls WHERE decision IS NULL AND due_at > ? ORDER BY due_at DESC LIMIT ?",
-      keptAfter, limit) as Row[]).map(row => missedPull(row)),
+    list: keptAfter => (this.db.all("SELECT * FROM feed_missed_pulls WHERE decision IS NULL AND due_at > ? ORDER BY due_at DESC",
+      keptAfter) as Row[]).map(row => missedPull(row)),
     expired: (bounds) => Number((this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feed_missed_pulls
       WHERE decision IS NULL AND due_at <= ? AND (? IS NULL OR due_at > ? OR missed_at > ?)`,
     bounds.listed_after, bounds.told_at, bounds.counted_after, bounds.told_at))?.n ?? 0),

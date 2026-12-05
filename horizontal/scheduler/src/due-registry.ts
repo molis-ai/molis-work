@@ -22,7 +22,7 @@ CREATE TABLE due_entries (
   install_id TEXT NOT NULL,
   plugin_id TEXT NOT NULL,
   partition_id TEXT NOT NULL,
-  entry_key TEXT NOT NULL CHECK (length(entry_key) BETWEEN 1 AND 200),
+  entry_key TEXT NOT NULL CHECK (length(entry_key) > 0),
   due_at TEXT NOT NULL,
   source TEXT NOT NULL CHECK (source IN ('plugin', 'overview')),
   registered_at TEXT NOT NULL,
@@ -68,7 +68,7 @@ export class DueRegistry {
   /** Registers (or moves) one entry of the owner; the owner is the Host's stamp from the trusted context, never the plugin's word. */
   register(owner: DueEntryOwner, entry: { readonly entry_key: string; readonly due_at: string }, source: DueEntrySource = "plugin"): DueEntryRecord {
     checkOwner(owner);
-    if (typeof entry.entry_key !== "string" || entry.entry_key.length < 1 || entry.entry_key.length > 200) throw new ActionError("actions.input_invalid", "到期登记的键是 1 到 200 字");
+    if (typeof entry.entry_key !== "string" || entry.entry_key.length < 1) throw new ActionError("actions.input_invalid", "到期登记的键不能为空");
     const dueAt = iso(entry.due_at);
     return this.write(() => {
       this.db.prepare(`INSERT INTO due_entries VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -96,8 +96,8 @@ export class DueRegistry {
       this.db.prepare(`DELETE FROM due_entries WHERE ${scope}`).run(owner.install_id, owner.partition_id);
       const insert = this.db.prepare("INSERT OR REPLACE INTO due_entries VALUES (?, ?, ?, ?, ?, 'overview', ?)");
       for (const entry of entries) {
-        if (typeof entry.entry_key !== "string" || entry.entry_key.length < 1 || entry.entry_key.length > 200) {
-          throw new ActionError("actions.input_invalid", "到期登记的键是 1 到 200 字");
+        if (typeof entry.entry_key !== "string" || entry.entry_key.length < 1) {
+          throw new ActionError("actions.input_invalid", "到期登记的键不能为空");
         }
         insert.run(owner.install_id, owner.plugin_id, owner.partition_id, entry.entry_key, iso(entry.due_at), at);
       }

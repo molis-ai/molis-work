@@ -10,22 +10,18 @@ export declare const PROJECT_INSTALLATION: {
         readonly install_id: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: number;
         };
         readonly installation_generation: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: number;
         };
         readonly version: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: number;
         };
         readonly manifest_digest: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: number;
         };
     };
     readonly type: "object";
@@ -37,8 +33,6 @@ export declare const SURFACES_PROVIDER_ID = "system.surfaces";
 export declare const SURFACE_CONSEQUENCES: readonly ["external", "cost", "irreversible"];
 
 export declare const SURFACE_GENERIC_OPERATIONS: readonly ["open", "peek", "place", "hand_off"];
-
-export declare const SURFACE_HOME_ORDER_LIMIT = 200;
 
 export declare const SURFACE_TASKS: readonly ["writing", "reviewing", "finding", "handing-off", "discussing"];
 

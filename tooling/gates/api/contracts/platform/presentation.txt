@@ -21,7 +21,6 @@ export declare const PRESENTATION_FORM_KINDS: readonly ["chip", "row", "card", "
 
 export declare const PRESENTATION_LEDE_SENTENCES_SCHEMA: {
     readonly type: "array";
-    readonly maxItems: 8;
     readonly items: {
         readonly type: "object";
         readonly required: readonly ["text"];
@@ -29,17 +28,14 @@ export declare const PRESENTATION_LEDE_SENTENCES_SCHEMA: {
             readonly text: {
                 readonly type: "string";
                 readonly minLength: 1;
-                readonly maxLength: 600;
                 readonly pattern: "\\S";
             };
             readonly sources: {
                 readonly type: "array";
-                readonly maxItems: 4;
                 readonly uniqueItems: true;
                 readonly items: {
                     readonly type: "string";
                     readonly minLength: 1;
-                    readonly maxLength: 200;
                 };
             };
             readonly mark: {
@@ -47,27 +43,6 @@ export declare const PRESENTATION_LEDE_SENTENCES_SCHEMA: {
             };
         };
     };
-};
-
-export declare const PRESENTATION_LIMITS: {
-    readonly objects: 32;
-    readonly fields: 32;
-    readonly field_key: 64;
-    readonly status_values: 32;
-    readonly actions: 8;
-    readonly text_lines: 8;
-    readonly values_subjects: 50;
-    readonly revision: 200;
-    readonly capability_id: 200;
-    readonly action_ref: 212;
-    readonly overview_subjects: 5;
-    readonly overview_start: 3;
-    readonly start_view_id: 200;
-    readonly start_panel: 100;
-    readonly outline_nodes: 12;
-    readonly lede_sentences: 8;
-    readonly lede_sentence: 600;
-    readonly lede_sources: 4;
 };
 
 export declare const PRESENTATION_OUTLINE_NODE_SCHEMA: {
@@ -98,12 +73,10 @@ export declare const PRESENTATION_OUTLINE_NODE_SCHEMA: {
                 readonly done: {
                     readonly type: "integer";
                     readonly minimum: 0;
-                    readonly maximum: 9999;
                 };
                 readonly total: {
                     readonly type: "integer";
                     readonly minimum: 1;
-                    readonly maximum: 9999;
                 };
             };
         };
@@ -112,17 +85,24 @@ export declare const PRESENTATION_OUTLINE_NODE_SCHEMA: {
 
 export declare const PRESENTATION_OVERVIEW_INPUT_SCHEMA: {
     readonly type: "object";
-    readonly properties: {};
+    readonly properties: {
+        readonly cursor: {
+            readonly type: readonly ["string", "null"];
+        };
+        readonly page_size: {
+            readonly type: "integer";
+            readonly minimum: 1;
+        };
+    };
 };
 
 export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
     readonly type: "object";
-    readonly required: readonly ["summary", "subjects", "start"];
+    readonly required: readonly ["summary", "items", "next_cursor", "start"];
     readonly properties: {
         readonly summary: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
-        readonly subjects: {
+        readonly items: {
             readonly type: "array";
-            readonly maxItems: 5;
             readonly items: {
                 readonly type: "object";
                 readonly properties: {
@@ -138,9 +118,11 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
                 readonly required: readonly ["kind", "id"];
             };
         };
+        readonly next_cursor: {
+            readonly type: readonly ["string", "null"];
+        };
         readonly start: {
             readonly type: "array";
-            readonly maxItems: 3;
             readonly items: {
                 readonly type: "object";
                 readonly required: readonly ["capability_id", "version"];
@@ -148,7 +130,6 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
                     readonly capability_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 200;
                     };
                     readonly version: {
                         readonly type: "integer";
@@ -164,7 +145,6 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
                 readonly title: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                 readonly nodes: {
                     readonly type: "array";
-                    readonly maxItems: 12;
                     readonly items: {
                         readonly type: "object";
                         readonly required: readonly ["subject", "depth"];
@@ -193,12 +173,10 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
                                     readonly done: {
                                         readonly type: "integer";
                                         readonly minimum: 0;
-                                        readonly maximum: 9999;
                                     };
                                     readonly total: {
                                         readonly type: "integer";
                                         readonly minimum: 1;
-                                        readonly maximum: 9999;
                                     };
                                 };
                             };
@@ -218,7 +196,6 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
                 };
                 readonly sentences: {
                     readonly type: "array";
-                    readonly maxItems: 8;
                     readonly items: {
                         readonly type: "object";
                         readonly required: readonly ["text"];
@@ -226,17 +203,14 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
                             readonly text: {
                                 readonly type: "string";
                                 readonly minLength: 1;
-                                readonly maxLength: 600;
                                 readonly pattern: "\\S";
                             };
                             readonly sources: {
                                 readonly type: "array";
-                                readonly maxItems: 4;
                                 readonly uniqueItems: true;
                                 readonly items: {
                                     readonly type: "string";
                                     readonly minLength: 1;
-                                    readonly maxLength: 200;
                                 };
                             };
                             readonly mark: {
@@ -282,16 +256,13 @@ export declare const PRESENTATION_VALUES_INPUT_SCHEMA: {
                 readonly required: readonly ["kind", "id"];
             };
             readonly minItems: 1;
-            readonly maxItems: 50;
         };
         readonly fields: {
             readonly type: "array";
             readonly items: {
                 readonly type: "string";
                 readonly minLength: 1;
-                readonly maxLength: 64;
             };
-            readonly maxItems: 32;
         };
     };
     readonly required: readonly ["subjects", "fields"];
@@ -305,7 +276,6 @@ export declare const PRESENTATION_VALUES_OUTPUT_SCHEMA: {
     readonly properties: {
         readonly items: {
             readonly type: "array";
-            readonly maxItems: 50;
             readonly items: {
                 readonly type: "object";
                 readonly required: readonly ["subject", "revision", "state"];
@@ -327,7 +297,6 @@ export declare const PRESENTATION_VALUES_OUTPUT_SCHEMA: {
                     readonly revision: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 200;
                     };
                     readonly state: {
                         readonly type: "string";
@@ -460,6 +429,8 @@ export interface PresentationOverviewDeclaration {
     }[];
 }
 
+export type PresentationOverviewPage = Omit<PresentationOverview, "subjects"> & Page<ActionSubject>;
+
 export interface PresentationStartForm {
     readonly view_id: string;
     readonly panel: string;
@@ -493,9 +464,11 @@ export declare const SURFACE_SLOT_KINDS: readonly ["plugin-slot", "conversation"
 
 export type SurfaceSlotKind = (typeof SURFACE_SLOT_KINDS)[number];
 
+export declare function bindPresentationOverviewHandler(definition: ActionDefinition<PageRequest, PresentationOverviewPage>, defaultSize: number, read: (input: PageRequest, caller: ActionExecutionContext) => PresentationOverview | Promise<PresentationOverview>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding;
+
 export declare function bindPresentationValuesHandler(definition: ActionDefinition<PresentationValuesInput, PresentationValues>, read: (input: PresentationValuesInput, caller: ActionExecutionContext) => PresentationValues | Promise<PresentationValues>, availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding;
 
-export declare function definePresentationOverviewAction(capabilityId: string, version: number, title: string, permissions: readonly string[], scope?: "project" | "home"): ActionDefinition<Record<string, never>, PresentationOverview>;
+export declare function definePresentationOverviewAction(capabilityId: string, version: number, title: string, permissions: readonly string[], scope?: "project" | "home"): ActionDefinition<PageRequest, PresentationOverviewPage>;
 
 export declare function definePresentationValuesAction(capabilityId: string, version: number, kinds: readonly string[], title: string, permissions: readonly string[], scope?: "project" | "home", audiences?: readonly ActionAudience[]): ActionDefinition<PresentationValuesInput, PresentationValues>;
 
@@ -506,3 +479,5 @@ export declare function isPresentationValuesAction(action: {
         cost?: string;
     };
 }): boolean;
+
+export declare function readPresentationOverview(read: (request: PageRequest) => Promise<PresentationOverviewPage>): Promise<PresentationOverview>;

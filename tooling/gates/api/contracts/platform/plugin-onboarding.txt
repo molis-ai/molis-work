@@ -8,7 +8,6 @@ export declare const ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA: {
         readonly request_id: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
         readonly code_root: {
             readonly type: "object";
@@ -16,21 +15,18 @@ export declare const ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA: {
                 readonly workspace_id: {
                     readonly type: "string";
                     readonly minLength: 1;
-                    readonly maxLength: 200;
                 };
             };
             readonly required: readonly "workspace_id"[];
         };
         readonly materials: {
             readonly type: "array";
-            readonly maxItems: 30;
             readonly items: {
                 readonly type: "object";
                 readonly properties: {
                     readonly ref: Readonly<Record<string, unknown>>;
                     readonly title: {
                         readonly type: "string";
-                        readonly maxLength: 500;
                     };
                 };
                 readonly required: readonly ("title" | "ref")[];
@@ -46,17 +42,14 @@ export declare const ONBOARDING_DOCUMENTS_INPUT_SCHEMA: {
         readonly request_id: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 300;
         };
         readonly request_hash: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
         readonly title: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 1000;
         };
         readonly markdown: {
             readonly type: "string";
@@ -72,7 +65,6 @@ export declare const ONBOARDING_DOCUMENTS_RESULT_SCHEMA: {
         readonly parts: {
             readonly type: "array";
             readonly minItems: 1;
-            readonly maxItems: 10000;
             readonly items: {
                 readonly type: "object";
                 readonly properties: {
@@ -96,16 +88,13 @@ export declare const ONBOARDING_DOCUMENTS_RESULT_SCHEMA: {
                             readonly surface: {
                                 readonly type: "string";
                                 readonly minLength: 1;
-                                readonly maxLength: 200;
                             };
                             readonly id: {
                                 readonly type: "string";
                                 readonly minLength: 1;
-                                readonly maxLength: 500;
                             };
                             readonly title: {
                                 readonly type: "string";
-                                readonly maxLength: 1000;
                             };
                         };
                         readonly required: readonly ("id" | "surface" | "title")[];
@@ -126,32 +115,26 @@ export declare const ONBOARDING_DRAFT_GET_INPUT_SCHEMA: {
         readonly ids: {
             readonly type: "array";
             readonly minItems: 1;
-            readonly maxItems: 50;
             readonly items: {
                 readonly type: "string";
                 readonly minLength: 1;
-                readonly maxLength: 200;
             };
         };
     };
     readonly required: readonly "ids"[];
 };
 
-export declare const ONBOARDING_DRAFT_GET_MAX = 50;
-
 export declare const ONBOARDING_DRAFT_GET_RESULT_SCHEMA: {
     readonly type: "object";
     readonly properties: {
         readonly batches: {
             readonly type: "array";
-            readonly maxItems: 50;
             readonly items: {
                 readonly type: "object";
                 readonly properties: {
                     readonly batch_id: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 200;
                     };
                     readonly revision: {
                         readonly type: "integer";
@@ -159,7 +142,6 @@ export declare const ONBOARDING_DRAFT_GET_RESULT_SCHEMA: {
                     };
                     readonly notes: {
                         readonly type: "array";
-                        readonly maxItems: 50;
                         readonly items: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                     };
                     readonly reference_only: {
@@ -168,18 +150,15 @@ export declare const ONBOARDING_DRAFT_GET_RESULT_SCHEMA: {
                     };
                     readonly candidates: {
                         readonly type: "array";
-                        readonly maxItems: 2000;
                         readonly items: {
                             readonly type: "object";
                             readonly properties: {
                                 readonly candidate_id: {
                                     readonly type: "string";
                                     readonly minLength: 1;
-                                    readonly maxLength: 200;
                                 };
                                 readonly title: {
                                     readonly type: "string";
-                                    readonly maxLength: 500;
                                 };
                                 readonly selected: {
                                     readonly type: "boolean";
@@ -197,12 +176,10 @@ export declare const ONBOARDING_DRAFT_GET_RESULT_SCHEMA: {
                                 };
                                 readonly meta: {
                                     readonly type: "array";
-                                    readonly maxItems: 4;
                                     readonly items: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                                 };
                                 readonly evidence: {
                                     readonly type: "string";
-                                    readonly maxLength: 500;
                                 };
                                 readonly decision: {
                                     readonly anyOf: readonly [{
@@ -212,7 +189,6 @@ export declare const ONBOARDING_DRAFT_GET_RESULT_SCHEMA: {
                                                 readonly anyOf: readonly [{
                                                     readonly type: "string";
                                                     readonly minLength: 1;
-                                                    readonly maxLength: 200;
                                                 }, {
                                                     readonly type: "null";
                                                 }];
@@ -245,29 +221,24 @@ export declare const ONBOARDING_DRAFT_INPUT_SCHEMA: {
         readonly title: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
         readonly request_id: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 300;
         };
         readonly materials: {
             readonly type: "array";
             readonly minItems: 1;
-            readonly maxItems: 50;
             readonly items: {
                 readonly type: "object";
                 readonly properties: {
                     readonly title: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: 200;
                     };
                     readonly text: {
                         readonly type: "string";
                         readonly minLength: 1;
-                        readonly maxLength: number;
                     };
                 };
                 readonly required: readonly ("text" | "title")[];
@@ -283,7 +254,6 @@ export declare const ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA: {
         readonly id: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly maxLength: 200;
         };
         readonly expected_revision: {
             readonly type: "integer";
@@ -291,18 +261,14 @@ export declare const ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA: {
         };
         readonly keep: {
             readonly type: "array";
-            readonly maxItems: 80;
             readonly items: {
                 readonly type: "string";
                 readonly minLength: 1;
-                readonly maxLength: 200;
             };
         };
     };
     readonly required: readonly ("id" | "expected_revision" | "keep")[];
 };
-
-export declare const ONBOARDING_DRAFT_KEEP_MAX = 80;
 
 export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
     readonly type: "object";
@@ -313,7 +279,6 @@ export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
                 readonly batch_id: {
                     readonly type: "string";
                     readonly minLength: 1;
-                    readonly maxLength: 200;
                 };
                 readonly revision: {
                     readonly type: "integer";
@@ -321,7 +286,6 @@ export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
                 };
                 readonly notes: {
                     readonly type: "array";
-                    readonly maxItems: 50;
                     readonly items: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                 };
                 readonly reference_only: {
@@ -330,18 +294,15 @@ export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
                 };
                 readonly candidates: {
                     readonly type: "array";
-                    readonly maxItems: 2000;
                     readonly items: {
                         readonly type: "object";
                         readonly properties: {
                             readonly candidate_id: {
                                 readonly type: "string";
                                 readonly minLength: 1;
-                                readonly maxLength: 200;
                             };
                             readonly title: {
                                 readonly type: "string";
-                                readonly maxLength: 500;
                             };
                             readonly selected: {
                                 readonly type: "boolean";
@@ -359,12 +320,10 @@ export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
                             };
                             readonly meta: {
                                 readonly type: "array";
-                                readonly maxItems: 4;
                                 readonly items: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                             };
                             readonly evidence: {
                                 readonly type: "string";
-                                readonly maxLength: 500;
                             };
                             readonly decision: {
                                 readonly anyOf: readonly [{
@@ -374,7 +333,6 @@ export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
                                             readonly anyOf: readonly [{
                                                 readonly type: "string";
                                                 readonly minLength: 1;
-                                                readonly maxLength: 200;
                                             }, {
                                                 readonly type: "null";
                                             }];
@@ -395,8 +353,6 @@ export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
     };
     readonly required: readonly "batch"[];
 };
-
-export declare const ONBOARDING_DRAFT_MATERIALS_MAX = 50;
 
 export declare const ONBOARDING_DRAFT_PART_CHARS = 60000;
 
@@ -409,7 +365,6 @@ export declare const ONBOARDING_DRAFT_RESULT_SCHEMA: {
                 readonly batch_id: {
                     readonly type: "string";
                     readonly minLength: 1;
-                    readonly maxLength: 200;
                 };
                 readonly revision: {
                     readonly type: "integer";
@@ -417,7 +372,6 @@ export declare const ONBOARDING_DRAFT_RESULT_SCHEMA: {
                 };
                 readonly notes: {
                     readonly type: "array";
-                    readonly maxItems: 50;
                     readonly items: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                 };
                 readonly reference_only: {
@@ -426,18 +380,15 @@ export declare const ONBOARDING_DRAFT_RESULT_SCHEMA: {
                 };
                 readonly candidates: {
                     readonly type: "array";
-                    readonly maxItems: 2000;
                     readonly items: {
                         readonly type: "object";
                         readonly properties: {
                             readonly candidate_id: {
                                 readonly type: "string";
                                 readonly minLength: 1;
-                                readonly maxLength: 200;
                             };
                             readonly title: {
                                 readonly type: "string";
-                                readonly maxLength: 500;
                             };
                             readonly selected: {
                                 readonly type: "boolean";
@@ -455,12 +406,10 @@ export declare const ONBOARDING_DRAFT_RESULT_SCHEMA: {
                             };
                             readonly meta: {
                                 readonly type: "array";
-                                readonly maxItems: 4;
                                 readonly items: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
                             };
                             readonly evidence: {
                                 readonly type: "string";
-                                readonly maxLength: 500;
                             };
                             readonly decision: {
                                 readonly anyOf: readonly [{
@@ -470,7 +419,6 @@ export declare const ONBOARDING_DRAFT_RESULT_SCHEMA: {
                                             readonly anyOf: readonly [{
                                                 readonly type: "string";
                                                 readonly minLength: 1;
-                                                readonly maxLength: 200;
                                             }, {
                                                 readonly type: "null";
                                             }];
@@ -491,8 +439,6 @@ export declare const ONBOARDING_DRAFT_RESULT_SCHEMA: {
     };
     readonly required: readonly "batch"[];
 };
-
-export declare const ONBOARDING_TAKE_MATERIALS_MAX = 30;
 
 export declare const ONBOARDING_TAKE_RESULT_SCHEMA: ActionSchema;
 

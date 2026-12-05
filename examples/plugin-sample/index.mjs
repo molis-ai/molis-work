@@ -1,4 +1,4 @@
-import { defineErrorCodes, definePlugin, defineAction, definePollingIntegrationPlugin, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
+import { pageByKey, defineErrorCodes, definePlugin, defineAction, definePollingIntegrationPlugin, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
@@ -176,7 +176,8 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     },
     "attach.candidates": (_context, input) => {
       const key = input.subject.kind + ":" + input.subject.id, notes = read().notes, on = note => note.bindings.some(binding => binding.key === key);
-      return { targets: [...notes.filter(on), ...notes.filter(note => !on(note))].map(note => ({ subject: { kind: NOTE, id: note.id }, current: on(note) })) };
+      return pageByKey(notes.map(note => ({ subject: { kind: NOTE, id: note.id }, current: on(note) })), input, 50,
+        target => (target.current ? "0" : "1") + target.subject.id);
     },
     // A new note named so, with the object on it; the same request makes the same note. The new one is named first.
     "attach.create": async (context, input) => {

@@ -49,3 +49,7 @@ pnpm --filter @molis-ai/molis-work-plugin-work-brief typecheck
 ```bash
 pnpm --filter @molis-ai/molis-work-plugin-work-brief build
 ```
+
+## Home opening text
+
+The Home opening preserves every saved claim and its source plugins. Reading another owner’s Home overview follows its cursor before matching references. A citation’s title and the saved opening text retain their complete strings during replication.

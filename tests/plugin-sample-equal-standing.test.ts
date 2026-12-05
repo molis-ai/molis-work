@@ -86,7 +86,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.deepEqual(bound, { targets: [note] });
   assert.deepEqual(await call("attach.list", { subject: doc }), { targets: [note] });
   assert.deepEqual(await call("attach.bind", { subject: doc, target: note, read: { title: "A document" } }), bound, "a repeated attach adds none");
-  assert.deepEqual(await call("attach.candidates", { subject: doc }), { targets: [{ subject: note, current: true }] });
+  assert.deepEqual(await call("attach.candidates", { subject: doc }), { items: [{ subject: note, current: true }], next_cursor: null });
   const settings = await call<{ values: { key: string; value: unknown; source: string }[] }>("settings.read", { keys: ["greeting"] });
   assert.deepEqual(settings.values.map(({ key, value, source }) => ({ key, value, source })), [{ key: "greeting", value: "Hello", source: "provider_default" }]);
   // The write behind a trusted decision is refused when the person's own call carries no decision.
@@ -248,7 +248,7 @@ export default {
           title: 'Sandbox cards',
           focus: first ? { subject: { kind: 'sandbox_card', id: first.id }, title: first.title, next_hint: '', status_label: 'active', open: { surface: PLUGIN, id: first.id } } : null,
           next: [],
-          progress: { total: state.items.length, done: 0, items: state.items.map(item => ({ id: item.id, title: item.title, status: 'open', next_hint: 'Prepare sandbox card',
+          progress: { next_cursor: null, total: state.items.length, done: 0, items: state.items.map(item => ({ id: item.id, title: item.title, status: 'open', next_hint: 'Prepare sandbox card',
             pending_decision_count: 0, updated_at: '2026-11-20T12:00:00Z' })) },
         };
       },
@@ -266,7 +266,7 @@ export default {
       },
       'standing.attach.candidates': (_caller, input) => {
         const state = readState(), key = input.subject.kind + ':' + input.subject.id;
-        return { targets: state.items.map(item => ({ subject: { kind: 'sandbox_card', id: item.id }, current: item.bindings.includes(key) })) };
+        return { next_cursor: null, items: state.items.map(item => ({ subject: { kind: 'sandbox_card', id: item.id }, current: item.bindings.includes(key) })) };
       },
       'standing.attach.create': (_caller, input) => {
         const state = readState(), key = input.subject.kind + ':' + input.subject.id;
@@ -454,8 +454,8 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   const relation = async (id: string, args: unknown) => { const view = byId(id); return projectClient.invoke(person, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, args); };
   const subject = { kind: "page", id: "doc-sbx" }, targetCard = { kind: "sandbox_card", id: "card-1" };
   const targetCandidate = async () => {
-    const { targets } = await relation("attach.candidates", { subject }) as { targets: Array<{ subject: { kind: string; id: string }; current: boolean }> };
-    return targets.find(row => row.subject.kind === targetCard.kind && row.subject.id === targetCard.id);
+    const { items } = await relation("attach.candidates", { subject }) as { items: Array<{ subject: { kind: string; id: string }; current: boolean }> };
+    return items.find(row => row.subject.kind === targetCard.kind && row.subject.id === targetCard.id);
   };
   assert.deepEqual(await targetCandidate(), { subject: targetCard, current: false });
   assert.deepEqual(await relation("attach.list", { subject }), { targets: [] });

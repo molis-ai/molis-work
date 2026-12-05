@@ -10,7 +10,6 @@ import type {
   SearchIndexQuery,
   SearchIndexSourceRecord,
 } from "@molis-ai/molis-work-contracts/services/search";
-import { SEARCH_INDEX_CONTENT_CHARS } from "@molis-ai/molis-work-contracts/services/search";
 import { sqliteErrorName } from "../sqlite-connection.js";
 import { homeSqlitePath, openHomeSqliteDatabase } from "../home-sqlite.js";
 import type { HomeStoreDeclaration } from "../home-stores.js";
@@ -25,7 +24,6 @@ import type { HomeStoreDeclaration } from "../home-stores.js";
  */
 export const TEXT_SEARCH_STORE = "search";
 const SCHEMA_VERSION = "1";
-const MAX_CANDIDATES = 400;
 const SNIPPET_BEFORE = 36;
 const SNIPPET_LENGTH = 160;
 
@@ -107,7 +105,7 @@ function relatedTerms(query: string): Run[] {
     const chars = [...run.text];
     for (let index = 1; index < chars.length; index += 1) add({ kind: "cjk", text: `${chars[index - 1]}${chars[index]}` });
   }
-  return [...terms.values()].sort((a, b) => frequency.get(a.text)! - frequency.get(b.text)! || b.text.length - a.text.length).slice(0, 32);
+  return [...terms.values()].sort((a, b) => frequency.get(a.text)! - frequency.get(b.text)! || b.text.length - a.text.length);
 }
 
 type Row = Record<string, unknown>;
@@ -264,7 +262,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
       );
       CREATE TABLE search_documents (
         doc_id INTEGER PRIMARY KEY, source_key TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, project_id TEXT,
-        revision TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, content TEXT NOT NULL, updated_at TEXT, open_json TEXT, content_policy TEXT NOT NULL,
+        revision TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, content TEXT NOT NULL, updated_at TEXT, open_json TEXT, content_policy TEXT NOT NULL, content_truncated INTEGER NOT NULL,
         UNIQUE (source_key, kind, object_id)
       );
       CREATE INDEX search_documents_project ON search_documents (project_id);
@@ -286,12 +284,12 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
   const openOf = (value: unknown) => { if (value == null) return null; try { return JSON.parse(String(value)) as SearchIndexDocument["open"]; } catch { return null; } };
   const fromDocument = (row: Row): SearchIndexDocument => ({ source_key: str(row.source_key), kind: str(row.kind), object_id: str(row.object_id), project_id: nullable(row.project_id),
     revision: str(row.revision), title: str(row.title), summary: str(row.summary), content: str(row.content), updated_at: nullable(row.updated_at), open: openOf(row.open_json),
-    content_policy: row.content_policy === "context" ? "context" : "summary" });
+    ...(row.content_truncated === 1 ? { content_truncated: true } : {}), content_policy: row.content_policy === "context" ? "context" : "summary" });
 
   const selectDocId = prepareFtsStatement(db, "SELECT doc_id FROM search_documents WHERE source_key = ? AND kind = ? AND object_id = ?");
-  const insertDocument = prepareFtsStatement(db, `INSERT INTO search_documents (source_key, kind, object_id, project_id, revision, title, summary, content, updated_at, open_json, content_policy)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const updateDocument = prepareFtsStatement(db, `UPDATE search_documents SET project_id = ?, revision = ?, title = ?, summary = ?, content = ?, updated_at = ?, open_json = ?, content_policy = ? WHERE doc_id = ?`);
+  const insertDocument = prepareFtsStatement(db, `INSERT INTO search_documents (source_key, kind, object_id, project_id, revision, title, summary, content, updated_at, open_json, content_policy, content_truncated)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const updateDocument = prepareFtsStatement(db, `UPDATE search_documents SET project_id = ?, revision = ?, title = ?, summary = ?, content = ?, updated_at = ?, open_json = ?, content_policy = ?, content_truncated = ? WHERE doc_id = ?`);
   const deleteFts = prepareFtsStatement(db, "DELETE FROM search_fts WHERE rowid = ?");
   const insertFts = prepareFtsStatement(db, "INSERT INTO search_fts (rowid, title, body) VALUES (?, ?, ?)");
   const deleteDocument = prepareFtsStatement(db, "DELETE FROM search_documents WHERE doc_id = ?");
@@ -318,17 +316,17 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
     count: key => Number((prepareFtsStatement(db, "SELECT COUNT(*) AS n FROM search_documents WHERE source_key = ?").get(key) as Row).n),
     upsert: documents => transaction(() => {
       for (const document of documents) {
-        const title = document.title.slice(0, 1000), summary = document.summary.slice(0, 4000), content = document.content.slice(0, SEARCH_INDEX_CONTENT_CHARS);
+        const { title, summary, content } = document;
         const openJson = document.open ? JSON.stringify(document.open) : null;
         const existing = selectDocId.get(document.source_key, document.kind, document.object_id) as Row | undefined;
         let docId: number;
         if (existing) {
           docId = Number(existing.doc_id);
-          updateDocument.run(document.project_id, document.revision, title, summary, content, document.updated_at, openJson, document.content_policy, docId);
+          updateDocument.run(document.project_id, document.revision, title, summary, content, document.updated_at, openJson, document.content_policy, Number(!!document.content_truncated), docId);
           deleteFts.run(docId);
         } else {
           docId = Number(insertDocument.run(document.source_key, document.kind, document.object_id, document.project_id, document.revision, title, summary, content,
-            document.updated_at, openJson, document.content_policy).lastInsertRowid);
+            document.updated_at, openJson, document.content_policy, Number(!!document.content_truncated)).lastInsertRowid);
         }
         insertFts.run(docId, searchTokens(title), searchTokens(`${summary}\n${content}`));
       }
@@ -346,7 +344,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
     },
     catalog: (projectId, cursor = "0"): SearchIndexCatalogPage => {
       if (!/^\d+$/.test(cursor) || !Number.isSafeInteger(Number(cursor))) throw new TypeError("Invalid search catalog cursor");
-      const rows = prepareFtsStatement(db, `SELECT doc_id,source_key,kind,object_id,project_id,revision,title,summary,updated_at,open_json,content_policy,
+      const rows = prepareFtsStatement(db, `SELECT doc_id,source_key,kind,object_id,project_id,revision,title,summary,updated_at,open_json,content_policy,content_truncated,
         length(content) AS content_chars, length(trim(content, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) > 0 AS has_content
         FROM search_documents WHERE project_id = ? AND doc_id > ? ORDER BY doc_id LIMIT 201`).all(projectId, Number(cursor)) as Row[];
       const page = rows.slice(0, 200);
@@ -367,7 +365,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
       }
       const rows = prepareFtsStatement(db, `SELECT d.*, bm25(search_fts, 8.0, 1.0) AS rank FROM search_fts JOIN search_documents d ON d.doc_id = search_fts.rowid
         WHERE search_fts MATCH ? AND (${scope.join(" OR ")})${kinds.length ? ` AND d.kind IN (${kinds.map(() => "?").join(",")})` : ""}
-        ORDER BY rank LIMIT ${MAX_CANDIDATES}`).all(plan.expression, ...params, ...kinds) as Row[];
+        ORDER BY rank`).iterate(plan.expression, ...params, ...kinds);
       const whole = normalizeSearchText(input.query.trim().replace(/\s+/gu, " ")).text;
       const matches: SearchIndexMatch[] = [];
       for (const row of rows) {

@@ -1,9 +1,8 @@
-import { cutWithEllipsis } from "./whole-units.js";
 import { actionFieldInput, actionFieldLabel, actionFieldOptions, actionFieldValue, exactBoundActionView, type ActionFieldTextReader, type EffectClass, type ActionReference, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { presentActionResult, type ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
-import { TEXT_REF_LIMITS, type OwnedTextRef, type TextArg, type TextDateStyle } from "@molis-ai/molis-work-contracts/platform/ui";
+import { type OwnedTextRef, type TextArg, type TextDateStyle } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorKind } from "./errors.js";
 import { trySharedUiText } from "./ui/text.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-keys.js";
@@ -167,10 +166,9 @@ export async function draftActionCard(cardId: string, offer: AgentActionOffer & 
  * arguments (a date as a date, never formatted here), or the owner's own words as they came.
  */
 const said = (key: string, ...args: TextArg[]): OwnedTextRef => ({ owner: PLATFORM_TEXT_OWNER, key: `common.action-card.${key}`, ...(args.length ? { args } : {}) });
-const textArg = (name: string, text: string): TextArg => ({ name, kind: "text", text: cutWithEllipsis(text, TEXT_REF_LIMITS.arg_text) });
-const dateArg = (name: string, at: string, style: TextDateStyle, zone?: string): TextArg => at.length > TEXT_REF_LIMITS.arg_at ? textArg(name, at)
-  : { name, kind: "date", at, style, ...(zone ? { time_zone: zone } : {}) };
-const ownWords = (text: string): OwnedTextRef => ({ literal: cutWithEllipsis(text, TEXT_REF_LIMITS.literal) });
+const textArg = (name: string, text: string): TextArg => ({ name, kind: "text", text });
+const dateArg = (name: string, at: string, style: TextDateStyle, zone?: string): TextArg => ({ name, kind: "date", at, style, ...(zone ? { time_zone: zone } : {}) });
+const ownWords = (text: string): OwnedTextRef => ({ literal: text });
 
 /** A result in a line the person can read: what was made or changed, by its name; never the whole payload. */
 function summarizeResult(result: unknown): OwnedTextRef | null {
@@ -181,7 +179,7 @@ function summarizeResult(result: unknown): OwnedTextRef | null {
     for (const key of ["item", "document", "record", "result", "created", "updated"]) { const inner = named(row[key]); if (inner) return inner; }
     return null;
   };
-  if (typeof result === "string") return result ? ownWords(cutWithEllipsis(result, 200)) : { owner: PLATFORM_TEXT_OWNER, key: "common.presentation.done" };
+  if (typeof result === "string") return result ? ownWords(result) : { owner: PLATFORM_TEXT_OWNER, key: "common.presentation.done" };
   const name = named(result);
   return name ? { owner: PLATFORM_TEXT_OWNER, key: "common.punctuation.quoted", args: [textArg("value", name.slice(0, 120))] } : null;
 }

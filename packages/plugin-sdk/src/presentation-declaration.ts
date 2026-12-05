@@ -1,4 +1,4 @@
-import { PRESENTATION_ATTENTION_STATES, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LIMITS, PRESENTATION_OVERVIEW_INPUT_SCHEMA,
+import { PRESENTATION_ATTENTION_STATES, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_OVERVIEW_INPUT_SCHEMA,
   PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_TYPE, PRESENTATION_VALUES_INPUT_SCHEMA, PRESENTATION_VALUES_INPUT_TYPE,
   PRESENTATION_VALUES_OUTPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_TYPE, SURFACE_SLOT_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { STATE_RING_FAMILIES, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -38,7 +38,7 @@ const SLOTS: ReadonlySet<string> = new Set(SURFACE_SLOT_KINDS);
 const member = (set: ReadonlySet<string>, value: unknown): value is string => typeof value === "string" && set.has(value);
 const sameJson = (left: unknown, right: unknown) => canonicalJsonText(left) === canonicalJsonText(right);
 const metadataOf = (action: Record<string, unknown>) => isRecord(action.action) ? action.action : {};
-const isFieldKey = (value: unknown): value is string => typeof value === "string" && value.length <= PRESENTATION_LIMITS.field_key && FIELD_KEY.test(value);
+const isFieldKey = (value: unknown): value is string => typeof value === "string" && FIELD_KEY.test(value);
 
 function extraKeys(value: Record<string, unknown>, allowed: readonly string[], at: string): string[] {
   const extra = Object.keys(value).filter(key => !allowed.includes(key));
@@ -75,8 +75,8 @@ function presentationProblems(manifest: { readonly presentation?: unknown; reado
   if (!isRecord(declaration)) return ["presentation 必须是对象"];
   const actions = Array.isArray(manifest.actions) ? manifest.actions.filter(isRecord) : [];
   const problems = [...extraKeys(declaration, ["objects", "overview"], "presentation"), ...valuesActionProblems(actions)];
-  if (!Array.isArray(declaration.objects) || declaration.objects.length > PRESENTATION_LIMITS.objects) {
-    problems.push(`presentation.objects 必须是数组，至多 ${PRESENTATION_LIMITS.objects} 个对象`);
+  if (!Array.isArray(declaration.objects)) {
+    problems.push(`presentation.objects 必须是数组`);
   } else {
     const context: ObjectContext = { kinds: declaredKinds(actions), valued: valuedKinds(actions), seen: new Set(), catalog, actions };
     declaration.objects.forEach((object, index) => problems.push(...objectProblems(object, `presentation.objects[${index}]`, context)));
@@ -173,7 +173,7 @@ function objectProblems(object: unknown, at: string, context: ObjectContext): st
   problems.push(...objectActionProblems(object.actions, `${at}.actions`, { fields, states, catalog: context.catalog }));
   if (object.text !== undefined) {
     if (!isRecord(object.text)) problems.push(`${at}.text 必须是对象`);
-    else problems.push(...extraKeys(object.text, ["lines"], `${at}.text`), ...keyListProblems(object.text.lines, `${at}.text.lines`, fields, PRESENTATION_LIMITS.text_lines));
+    else problems.push(...extraKeys(object.text, ["lines"], `${at}.text`), ...keyListProblems(object.text.lines, `${at}.text.lines`, fields));
   }
   if (object.item !== undefined) problems.push(...itemSourceProblems(object.item, `${at}.item`, typeof kind === "string" ? kind : "", context.actions));
   return problems;
@@ -205,8 +205,8 @@ export function isItemPart(action: unknown, part: WorkItemPart, kind: string): b
 /** The declared fields by key, with their role. A field whose key is wrong is reported and left out, so it is not reported again where it is used. */
 function declaredFields(value: unknown, at: string, problems: string[]): ReadonlyMap<string, string> {
   const fields = new Map<string, string>();
-  if (!Array.isArray(value) || value.length === 0 || value.length > PRESENTATION_LIMITS.fields) {
-    problems.push(`${at} 要写 1 到 ${PRESENTATION_LIMITS.fields} 个字段`);
+  if (!Array.isArray(value) || value.length === 0) {
+    problems.push(`${at} 要写 至少一个字段`);
     return fields;
   }
   value.forEach((field, index) => {
@@ -215,7 +215,7 @@ function declaredFields(value: unknown, at: string, problems: string[]): Readonl
     problems.push(...extraKeys(field, ["key", "role", "label"], path));
     if (!member(ROLES, field.role)) problems.push(`${path}.role 不是平台的字段角色`);
     if (field.label !== undefined) problems.push(...textProblems(field.label, `${path}.label`));
-    if (!isFieldKey(field.key)) problems.push(`${path}.key 要以小写字母开头，只用 a-z、0-9 和 _，至多 ${PRESENTATION_LIMITS.field_key} 个字符`);
+    if (!isFieldKey(field.key)) problems.push(`${path}.key 要以小写字母开头，只用 a-z、0-9 和 _`);
     else if (fields.has(field.key)) problems.push(`${path}.key ${field.key} 重复`);
     else fields.set(field.key, String(field.role));
   });
@@ -229,10 +229,10 @@ function statusStates(value: unknown, at: string, fields: ReadonlyMap<string, st
   problems.push(...extraKeys(value, ["field", "map"], at));
   if (typeof value.field !== "string" || fields.get(value.field) !== "status") problems.push(`${at}.field 要是本对象一个角色为 status 的字段`);
   const entries = isRecord(value.map) ? Object.entries(value.map) : [];
-  if (entries.length === 0 || entries.length > PRESENTATION_LIMITS.status_values) problems.push(`${at}.map 要写 1 到 ${PRESENTATION_LIMITS.status_values} 个状态`);
+  if (entries.length === 0) problems.push(`${at}.map 要写 至少一个状态`);
   for (const [state, mapping] of entries) {
     const path = `${at}.map.${state}`;
-    if (state.length === 0 || state.length > PRESENTATION_LIMITS.field_key) problems.push(`${at}.map 的状态名要写 1 到 ${PRESENTATION_LIMITS.field_key} 个字符`);
+    if (state.length === 0) problems.push(`${at}.map 的状态名不能为空`);
     if (!isRecord(mapping)) { problems.push(`${path} 必须是对象`); continue; }
     problems.push(...extraKeys(mapping, ["ring", "attention"], path));
     if (!member(RING_STATES, mapping.ring)) problems.push(`${path}.ring 不是状态环的状态`);
@@ -247,14 +247,14 @@ function formProblems(forms: Record<string, unknown>, at: string, fields: Readon
     const form = forms[kind];
     if (form === undefined) continue;
     if (!isRecord(form)) problems.push(`${at}.${kind} 必须是对象`);
-    else problems.push(...extraKeys(form, ["fields"], `${at}.${kind}`), ...keyListProblems(form.fields, `${at}.${kind}.fields`, fields, PRESENTATION_LIMITS.fields));
+    else problems.push(...extraKeys(form, ["fields"], `${at}.${kind}`), ...keyListProblems(form.fields, `${at}.${kind}.fields`, fields));
   }
   return problems;
 }
 
 /** A list of this object's field keys, each declared and listed once. */
-function keyListProblems(value: unknown, at: string, fields: ReadonlyMap<string, string>, max: number): string[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > max) return [`${at} 要列 1 到 ${max} 个字段键`];
+function keyListProblems(value: unknown, at: string, fields: ReadonlyMap<string, string>): string[] {
+  if (!Array.isArray(value) || value.length === 0) return [`${at} 要列至少一个字段键`];
   const undeclared = value.filter(key => typeof key !== "string" || !fields.has(key)).map(String);
   return [...(undeclared.length > 0 ? [`${at} 列了没有声明的字段：${undeclared.join("、")}`] : []), ...(new Set(value).size < value.length ? [`${at} 有重复的字段`] : [])];
 }
@@ -263,7 +263,7 @@ interface ActionContext { readonly fields: ReadonlyMap<string, string>; readonly
 
 function objectActionProblems(value: unknown, at: string, context: ActionContext): string[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > PRESENTATION_LIMITS.actions) return [`${at} 必须是数组，至多 ${PRESENTATION_LIMITS.actions} 个动作`];
+  if (!Array.isArray(value)) return [`${at} 必须是数组`];
   const refs = new Set<unknown>();
   return value.flatMap((action, index) => {
     const path = `${at}[${index}]`;
@@ -278,7 +278,7 @@ function objectActionProblems(value: unknown, at: string, context: ActionContext
 }
 
 function refProblems(value: unknown, at: string, catalog: PresentationCatalog): string[] {
-  const match = typeof value === "string" && value.length <= PRESENTATION_LIMITS.action_ref ? ACTION_REF.exec(value) : null;
+  const match = typeof value === "string" ? ACTION_REF.exec(value) : null;
   if (!match) return [`${at} 要写成 capability_id@version`];
   return catalog(match[1], Number(match[2])) === "absent" ? [`${at} ${String(value)} 不在动作目录里（本插件的动作要写声明过的版本）`] : [];
 }
@@ -345,7 +345,7 @@ function overviewProblems(value: unknown, actions: readonly Record<string, unkno
  */
 function startProblems(value: unknown, at: string, actions: readonly Record<string, unknown>[], ui: unknown): string[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length === 0 || value.length > PRESENTATION_LIMITS.overview_start) return [`${at} 要列 1 到 ${PRESENTATION_LIMITS.overview_start} 个入口`];
+  if (!Array.isArray(value) || value.length === 0) return [`${at} 要列 至少一个入口`];
   const seen = new Set<string>();
   return value.flatMap((entry, index) => {
     const path = `${at}[${index}]`;
@@ -364,9 +364,9 @@ function startProblems(value: unknown, at: string, actions: readonly Record<stri
 }
 
 function startFormProblems(value: unknown, at: string, ui: unknown): string[] {
-  const bounded = (id: unknown, max: number) => typeof id === "string" && id.trim().length > 0 && id.length <= max;
+  const named = (id: unknown) => typeof id === "string" && id.trim().length > 0;
   if (!isRecord(value) || extraKeys(value, ["view_id", "panel"], at).length
-    || !bounded(value.view_id, PRESENTATION_LIMITS.start_view_id) || !bounded(value.panel, PRESENTATION_LIMITS.start_panel)) {
+    || !named(value.view_id) || !named(value.panel)) {
     return [`${at} 只接受有界的 view_id 和 panel`];
   }
   const views = isRecord(ui) && Array.isArray(ui.views) ? ui.views : [];

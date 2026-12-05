@@ -399,18 +399,6 @@ export declare const TEXT_DATE_STYLES: readonly ["date", "time", "datetime", "ti
 
 export declare const TEXT_NUMBER_STYLES: readonly ["decimal", "percent", "compact"];
 
-export declare const TEXT_REF_LIMITS: {
-    readonly key: 120;
-    readonly args: 8;
-    readonly arg_name: 64;
-    readonly arg_text: 2000;
-    readonly arg_at: 40;
-    readonly arg_time_zone: 64;
-    readonly literal: 2000;
-    readonly fallback: 2000;
-    readonly owner: 200;
-};
-
 export declare const TEXT_REF_SCHEMA: JsonSchema;
 
 export type TextArg = {

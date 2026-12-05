@@ -10,7 +10,6 @@ import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js"
  */
 export const SEARCH_ENTRIES_INPUT_TYPE = "molis.search.entries.window.v1";
 export const SEARCH_ENTRIES_OUTPUT_TYPE = "molis.search.entries.page.v1";
-export const SEARCH_ENTRIES_PAGE_LIMIT = 500;
 
 /** Where the person opens an object: the Workbench plugin surface and the object's id inside it. */
 export interface SearchOpenTarget { surface: string; id: string }
@@ -51,18 +50,18 @@ export interface SearchEntriesPage {
   collection_revision: string;
 }
 
-export const SEARCH_SURFACE_SCHEMA = { type: "string", minLength: 1, maxLength: 64, pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$" } as const;
+export const SEARCH_SURFACE_SCHEMA = { type: "string", minLength: 1, pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$" } as const;
 const id = { type: "string", minLength: 1 };
-const text = (maxLength: number) => ({ type: "string", maxLength });
+const text = { type: "string" };
 const nullableText = { type: ["string", "null"] } as const;
 export const SEARCH_OPEN_TARGET_SCHEMA = { type: "object", properties: { surface: SEARCH_SURFACE_SCHEMA, id }, required: ["surface", "id"] };
 const open = { anyOf: [{ type: "null" }, SEARCH_OPEN_TARGET_SCHEMA] };
-export const SEARCH_ENTRIES_INPUT_SCHEMA = { type: "object", properties: { cursor: nullableText, limit: { type: "integer", minimum: 1, maximum: SEARCH_ENTRIES_PAGE_LIMIT } },
+export const SEARCH_ENTRIES_INPUT_SCHEMA = { type: "object", properties: { cursor: nullableText, limit: { type: "integer", minimum: 1 } },
   required: ["cursor", "limit"] } as const;
-export const SEARCH_ENTRY_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, revision: { ...id, maxLength: 200 }, title: text(1000), summary: text(4000),
+export const SEARCH_ENTRY_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, revision: { ...id }, title: text, summary: text,
   updated_at: nullableText, content: { enum: ["context", "summary"] }, open }, required: ["subject", "revision", "title", "summary", "updated_at", "content", "open"] };
-export const SEARCH_ENTRIES_OUTPUT_SCHEMA = { type: "object", properties: { entries: { type: "array", maxItems: SEARCH_ENTRIES_PAGE_LIMIT, items: SEARCH_ENTRY_SCHEMA },
-  next_cursor: nullableText, collection_revision: { ...id, maxLength: 200 } }, required: ["entries", "next_cursor", "collection_revision"] };
+export const SEARCH_ENTRIES_OUTPUT_SCHEMA = { type: "object", properties: { entries: { type: "array", items: SEARCH_ENTRY_SCHEMA },
+  next_cursor: nullableText, collection_revision: { ...id } }, required: ["entries", "next_cursor", "collection_revision"] };
 
 /**
  * Who may list a source unless the owner narrows it. A source never reaches further than the owner's own reads:
@@ -89,10 +88,12 @@ export function isSearchEntriesSource(action: { input_type?: string; output_type
 }
 
 /** Text a plain-text index may hold: control characters removed, whitespace folded, cut to `max` UTF-16 units; a cut between the two halves of a character drops the lone half. */
-export function searchText(value: unknown, max = 4000): string {
+export function searchText(value: unknown, max?: number): string {
   const raw = typeof value === "string" ? value : value == null ? "" : String(value);
   // eslint-disable-next-line no-control-regex
-  const cut = raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, " ").replace(/\s+/gu, " ").trim().slice(0, max);
+  const normalized = raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, " ").replace(/\s+/gu, " ").trim();
+  if (max === undefined || normalized.length <= max) return normalized;
+  const cut = normalized.slice(0, max);
   const last = cut.charCodeAt(cut.length - 1);
   return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }

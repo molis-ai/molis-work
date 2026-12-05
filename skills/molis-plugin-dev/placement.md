@@ -65,3 +65,9 @@
 
 - 样例：Pages（导出 Markdown/网页/打印）、PPT（放映、导出 PPTX、接收大纲）、问卷（收集、填写页文件、导入答卷、存成数据表）、数据表（接收 CSV）、灵光（转成文档、建成 Goal）。平台置物架也区分「用于本项目」与「存一份固定版本」。
 - 测试：`tests/work-placement.test.ts`。
+
+## Attachment candidates and resume progress
+
+Implement the candidates role with the subject, an optional cursor and an optional positive `page_size`. Return `{items, next_cursor}`. Each item contains the target subject and its current attachment state. Use a unique ordering key, including the subject ID as a tie breaker. For lists already held in memory the SDK provides `pageByKey(records, request, defaultSize, key)`. A storage-backed action can issue an ordered range query with the same public result.
+
+For a resume summary, compute focus, suggestions and progress totals over the complete collection. Return only the requested progress items in `progress.items` and include `progress.next_cursor`. A caller showing just focus and suggestions needs a single read. A caller listing all progress must continue until the cursor is null.

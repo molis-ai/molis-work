@@ -45,8 +45,6 @@ export type OverviewTableRow = Readonly<Record<string, string | number | null>>;
 
 export declare const SEARCH_FRAGMENT_CHOICES: readonly FragmentOfferChoice[];
 
-export declare const SEARCH_INDEX_CONTENT_CHARS = 32000;
-
 export declare const SEARCH_MANAGE_PERMISSION = "search:manage";
 
 export declare const SEARCH_PERMISSIONS: readonly ["search:read", "search:manage"];
@@ -106,6 +104,7 @@ export interface SearchIndexDocument {
     updated_at: string | null;
     open: SearchOpenTarget | null;
     content_policy: "context" | "summary";
+    content_truncated?: true;
 }
 
 export interface SearchIndexMatch {

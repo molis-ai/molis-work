@@ -88,7 +88,7 @@ test("concurrent edits of one note keep both sides until resolved, and a malform
   assert.deepEqual(b!.read(store => store.get("note", "n1")), before);
 });
 
-test("B2R-04 a synced deletion also fills a free reminder slot on the receiving device", t => {
+test("SLIM-20-L1a B2R-04 all reminders sync and deleting one preserves every other reminder", t => {
   const f = fixture(t), [source] = f.stores;
   const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   source!.write(store => {
@@ -102,10 +102,14 @@ test("B2R-04 a synced deletion also fills a free reminder slot on the receiving 
   sync();
   const target = openPartitionLibraryDatabase(f.homes[1]!, "personal", "jelly");
   try {
-    const next = () => target.prepare<[], { remind_at: string }>("SELECT remind_at FROM molis_overview_rows WHERE kind = 'event' AND row_id = 'slot-500'").get()?.remind_at;
-    assert.equal(next(), undefined);
+    const reminders = () => new Map(target.prepare<[], { row_id: string; remind_at: string }>(
+      "SELECT row_id, remind_at FROM molis_overview_rows WHERE kind = 'event'").all().map(row => [row.row_id, row.remind_at]));
+    const expected = new Map(Array.from({ length: 501 }, (_, i) =>
+      ["slot-" + i, day + (i === 500 ? "T09:56:00.000Z" : "T09:55:00.000Z")] as const));
+    assert.deepEqual(reminders(), expected);
     source!.write(store => store.delete("item", "slot-0", 1));
     sync();
-    assert.equal(next(), day + "T09:56:00.000Z");
+    expected.delete("slot-0");
+    assert.deepEqual(reminders(), expected);
   } finally { target.close(); }
 });

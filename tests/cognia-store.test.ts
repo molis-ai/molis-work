@@ -234,7 +234,7 @@ test("F-plugins-rest-07: batch_bytes check does not poison subsequent small file
   const scanned = await scanCogniaDirectory({
     async read(request) {
       if (request.kind === "directory") {
-        return { outcome: "directory", entries: Array.from({ length: 5 }, (_, i) => ({ kind: "file" as const, name: `f${i}.pdf`, path: [`f${i}.pdf`], size: 10 })), truncated: false };
+        return { outcome: "directory", items: Array.from({ length: 5 }, (_, i) => ({ kind: "file" as const, name: `f${i}.pdf`, path: [`f${i}.pdf`], size: 10 })), next_cursor: null };
       }
       return { outcome: "bytes", bytes: 8_000_000, data: "AA==" };
     },

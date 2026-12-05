@@ -1,5 +1,5 @@
-import { bindActionHandler, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, PRESENTATION_LIMITS,
+import { type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, bindPresentationOverviewHandler,
   type PresentationDeclaration, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { RISK_READ } from "./actions.js";
 import { RISK_KIND } from "./identity.js";
@@ -37,10 +37,10 @@ export function createRiskPresentationHandlers(read: <T>(run: (store: RiskStore)
       return { subject, revision: String(risk.revision), state: "ok", values: { title: risk.title, status: risk.status,
         severity: { key: `risk.presentation.severity-${riskSeverity(risk)}` }, statement: risk.statement, updated_at: risk.updated_at } };
     }) }))),
-    bindActionHandler(overview, () => read(store => {
+    bindPresentationOverviewHandler(overview, 50, () => read(store => {
       const open = store.all().filter(risk => risk.status !== "closed").sort(firstToSee);
       return { summary: open.length ? { key: "risk.presentation.summary", args: [{ name: "count", kind: "number" as const, number: open.length }] } : { key: "risk.presentation.empty" },
-        subjects: open.slice(0, PRESENTATION_LIMITS.overview_subjects).map(risk => ({ kind: RISK_KIND, id: risk.risk_id })), start: [] };
+        subjects: open.map(risk => ({ kind: RISK_KIND, id: risk.risk_id })), start: [] };
     })),
   ];
 }

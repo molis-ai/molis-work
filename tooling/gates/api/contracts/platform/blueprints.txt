@@ -28,11 +28,6 @@ export interface AdoptsDeclaration {
     revert?: OwnerActionReference;
 }
 
-export declare const BLUEPRINT_LIMITS: {
-    readonly parts: 128;
-    readonly steps: 128;
-};
-
 export declare const BLUEPRINT_PART_ORIGIN_SCHEMA: {
     readonly type: "object";
     readonly properties: {

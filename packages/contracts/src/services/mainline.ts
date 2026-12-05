@@ -5,8 +5,8 @@ import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISIO
 import { REVIEW_REFERENCE_SCHEMA, type ReviewReference } from "../platform/reviews.js";
 import type { StateRingState } from "../platform/ui-state-rings.js";
 import { defineSubjectContextAction } from "../platform/action-subjects.js";
-import { PLACEMENT_RELATION_LIMITS, definePlacementRelationAction } from "../platform/placement.js";
-import { WORK_ITEM_LIMITS, WORK_ITEM_NEXT_STEP_SCHEMA, type WorkItemNextStep } from "../platform/work-items.js";
+import { definePlacementRelationAction } from "../platform/placement.js";
+import { WORK_ITEM_NEXT_STEP_SCHEMA, type WorkItemNextStep } from "../platform/work-items.js";
 
 /**
  * The mainline service (specs/work-line §5–§6, `horizontal/mainline`): system actions that read, for one project, what its
@@ -210,7 +210,7 @@ export interface MainlineCounts {
   items: Record<string, { waiting: number; running: number }>;
   groups: Record<string, { waiting: number; running: number }>;
 }
-export const MAINLINE_LIMITS = { name: WORK_ITEM_LIMITS.name, groups: 20, open_items: 500, held: PLACEMENT_RELATION_LIMITS.targets, completed_read: 100, recent: 3 } as const;
+export const MAINLINE_LIMITS = { held: 500 } as const;
 
 export interface MainlineReadRequest { counts?: boolean }
 export interface MainlineReadResult { mainline: Mainline; sources: MainlineItemSource[]; counts?: MainlineCounts }
@@ -358,16 +358,16 @@ export const mainlineActions = {
     output_schema: { type: "object", properties: { role: { enum: ["approve", "revise", "reject"] }, output: {} }, required: ["role", "output"] } } } as ActionDefinition<BackgroundTaskDecideRequest, BackgroundTaskDecideResult>,
 };
 
-const itemName = { type: "string", minLength: 1, maxLength: MAINLINE_LIMITS.name } as const;
+const itemName = { type: "string", minLength: 1 } as const;
 const revision = { type: "string", minLength: 1, maxLength: 200 } as const;
 const WORK_ITEM_SCHEMA = { type: "object", properties: { item_id: ITEM_ID_SCHEMA, name: itemName, source: ACTION_SUBJECT_SCHEMA, created_at: { type: "string", minLength: 1, maxLength: 64 } },
   required: ["item_id", "created_at"] } as const;
 const GROUP_SCHEMA = { type: "object", properties: { group_id: ITEM_ID_SCHEMA, default: { enum: ["now", "next", "waiting"] }, name: itemName,
-  items: { type: "array", maxItems: MAINLINE_LIMITS.open_items, items: { type: "object", properties: { item_id: ITEM_ID_SCHEMA, pinned: { type: "boolean" } }, required: ["item_id", "pinned"] } } },
+  items: { type: "array", items: { type: "object", properties: { item_id: ITEM_ID_SCHEMA, pinned: { type: "boolean" } }, required: ["item_id", "pinned"] } } },
   required: ["group_id", "items"] } as const;
-export const MAINLINE_SCHEMA = { type: "object", properties: { revision, items: { type: "array", items: WORK_ITEM_SCHEMA }, groups: { type: "array", maxItems: MAINLINE_LIMITS.groups, items: GROUP_SCHEMA },
-  completed: { type: "array", maxItems: MAINLINE_LIMITS.completed_read, items: ITEM_ID_SCHEMA }, completed_total: count, current: { anyOf: [{ type: "null" }, ITEM_ID_SCHEMA] },
-  recent: { type: "array", maxItems: MAINLINE_LIMITS.recent, items: ITEM_ID_SCHEMA } },
+export const MAINLINE_SCHEMA = { type: "object", properties: { revision, items: { type: "array", items: WORK_ITEM_SCHEMA }, groups: { type: "array", items: GROUP_SCHEMA },
+  completed: { type: "array", items: ITEM_ID_SCHEMA }, completed_total: count, current: { anyOf: [{ type: "null" }, ITEM_ID_SCHEMA] },
+  recent: { type: "array", items: ITEM_ID_SCHEMA } },
   required: ["revision", "items", "groups", "completed", "completed_total", "current", "recent"] } as const;
 const tally = { type: "object", additionalProperties: { type: "object", properties: { waiting: count, running: count }, required: ["waiting", "running"] } } as const;
 const SOURCES_SCHEMA = { type: "array", items: { type: "object", properties: { kind: id, owner: id, create: { type: "boolean" }, next: { type: "boolean" } },
@@ -429,7 +429,7 @@ export const mainlineItemActions = {
     title: "这件事的东西", description: "读取一件事项装进的对象，和来源插件说与它相关的对象；只给引用，标题与形态由组合服务取。只读。",
     input_schema: inputSchemaFor<MainlineContentsRequest>()({ type: "object", properties: { item_id: ITEM_ID_SCHEMA }, required: ["item_id"] } as const),
     output_schema: { type: "object", properties: { held: { type: "array", maxItems: MAINLINE_LIMITS.held, items: ACTION_SUBJECT_SCHEMA },
-      related: { type: "array", items: { type: "object", properties: { source, subjects: { type: "array", maxItems: WORK_ITEM_LIMITS.related, items: ACTION_SUBJECT_SCHEMA } }, required: ["source", "subjects"] } },
+      related: { type: "array", items: { type: "object", properties: { source, subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["source", "subjects"] } },
       issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["held", "related", "issues"] } } } as ActionDefinition<MainlineContentsRequest, MainlineContentsResult>,
   /** 「装进事项」 as placement's relation (§3): an object may be in several items; it is read as the caller before it goes in. */
   holdsList: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "list", "mainline.holds.list", 1, { ...holds, permissions: [MAINLINE_READ_PERMISSION],

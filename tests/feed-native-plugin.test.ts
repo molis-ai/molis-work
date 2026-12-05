@@ -1,9 +1,11 @@
 // QEA-09: these calls exercise the shared binding through real Feed actions, including owner rules and persistence.
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  FEED_PROJECT_PLUGIN_ID,
   FEED_STYLES,
   FEED_UI_CONTRIBUTION_ID,
   createFeedRouteHandlers,
@@ -366,7 +368,7 @@ test("Feed capture rule selector loads the shared directory instead of embedding
 
 test("Feed judgment capture rule row renders in-place re-selection controls and trilingual plain copy while keyword rows omit them", () => {
   const host = new UiHost();
-  host.register(feedUiContribution);
+  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
   const rules: FeedUiModel["out_rules"] = [
     {
       rule_id: "rule-judgment",

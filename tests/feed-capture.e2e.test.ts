@@ -248,8 +248,9 @@ test("Feed highlights a capture rule whose judgment rule was deleted and re-atta
   const person = { actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...FEED_ACTION_PERMISSIONS, "functions:manage", "functions:invoke"] };
   const actions = localHost.actionClient(reference);
   await actions.discover(person);
+  type JudgmentRuleRecord = { function: { id: string; function_key: string } };
   const createRule = async (function_key: string, name: string) => {
-    const created = (await actions.invoke(person, functionAuthoringActions.create, { primitive: "noul", function_key, name })).function;
+    const created = (await actions.invoke(person, functionAuthoringActions.create, { primitive: "noul", function_key, name }) as JudgmentRuleRecord).function;
     return (await actions.invoke(person, functionAuthoringActions.update, {
       id: created.id,
       patch: {
@@ -259,7 +260,7 @@ test("Feed highlights a capture rule whose judgment rule was deleted and re-atta
         subject_kinds: ["feed_item"],
         scene_map: { true: "inbox.admit", false: "feed.open" },
       },
-    })).function;
+    }) as JudgmentRuleRecord).function;
   };
   const deletedRule = await createRule("feed_row_deleted_" + randomUUID().replaceAll("-", "").slice(0, 8), "要删掉的原规则");
   const replacementRule = await createRule("feed_row_replacement_" + randomUUID().replaceAll("-", "").slice(0, 8), "改用的替代规则");
@@ -268,7 +269,7 @@ test("Feed highlights a capture rule whose judgment rule was deleted and re-atta
     match: { source_id: source.source_id },
     admission: "inbox",
     judgment: { capability_id: `functions.rule.${deletedRule.function_key}`, version: 1, provider_id: "system.functions" },
-  })).rule;
+  }) as { rule: { rule_id: string } }).rule;
   await actions.invoke(person, functionAuthoringActions.delete, { id: deletedRule.id });
 
   const { evaluate, waitFor, click } = await pluginFrameBrowser(t, b, "feed");

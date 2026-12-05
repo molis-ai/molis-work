@@ -335,7 +335,7 @@ test("F-horiz-runtime-35 gatherKit strips traversal manage.href, propagates call
   abort.abort();
   await assert.rejects(abortedCall, (error: unknown) => error instanceof Error && error.name === "AbortError");
 
-  // 3. 65th unavailable role still triggers pack attention even though displayed pack.roles is capped at 64.
+  // Every reported role appears in the pack, including the 65th role that needs attention.
   const manyRoles: KitReportedEntry[] = Array.from({ length: 65 }, (_, index) => ({
     kind: "role", entry_id: `role-${index}`, name: `Role ${index}`, description: "", version: { label: "1" },
     declares: NONE, scope: "project", where: [], usage: { kind: "none" }, export: "none",
@@ -350,7 +350,7 @@ test("F-horiz-runtime-35 gatherKit strips traversal manage.href, propagates call
       : { entries: manyRoles },
   } as never, SYSTEM_WORDS);
   const guardPack = large.packs.find(pack => pack.pack_id === "plugin:i-guard")!;
-  assert.equal(guardPack.roles.length, 64);
+  assert.deepEqual(guardPack.roles.map(row => row.role), manyRoles.map(entry => `plugin.reporter/${entry.entry_id}`));
   assert.equal(guardPack.state.kind, "attention");
   assert.ok(guardPack.state.kind === "attention" && guardPack.state.items.some(item => item.entry === "plugin.reporter/role-64"));
 });

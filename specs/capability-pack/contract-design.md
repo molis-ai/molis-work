@@ -613,12 +613,7 @@ export interface KitMcpState {
   - `usage` 来自 `skill_uses`。
   - 状态与启用操作照 08（CPK-01、CPK-03）。
 - **`KitAvailability`**：`reason` 是主人自己的原因码（技能是 `SkillUnavailableReason`），`detail` 是给人看的字。界面按 `manage` 给去处。
-- **上限**（schema 写死）：
-  - `name` ≤200 字，`description` ≤2000；
-  - `where` ≤20 项，各 ≤200；
-  - `declares` 各 ≤64 项；
-  - 一个上报者 ≤2000 条；
-  - 一个包的 `roles` ≤64。
+- 上报者决定名称、说明、使用位置和声明的内容与数量。目录保留完整条目和每个角色的身份；不可用的角色也参与该包的状态计算。
 - **不进条目的**：提示词正文、改写原文、凭据、端点、本机路径。MCP 服务器的 `directory`、`executable`、`argv`、`endpoint` 都不进条目，schema 里也没有放它们的字段（CPK-09）。
 - **工具用量**：能便宜取到最近一次就是 `last_only`，否则 `not_counted`。界面只显示「最近一次」或什么都不显示，不出现「次数随第 62 批」这类内部说法（主会话定）。
 

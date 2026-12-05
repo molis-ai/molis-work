@@ -55,7 +55,6 @@ test("RAC-131 a project's page mounts the Todo stage once, from the Home runtime
   assert.match(TODO_CLIENT_FACTORY_SCRIPT, /大后天/, "the quick-entry reader is in the bundle");
   assert.doesNotMatch(TODO_CLIENT_FACTORY_SCRIPT, /window\.confirm|window\.alert|window\.prompt/);
   assert.match(TODO_CLIENT_FACTORY_SCRIPT, /data-assistant-context/);
-  assert.match(TODO_CLIENT_FACTORY_SCRIPT, /molis:assistant-effect/);
   assert.match(TODO_CLIENT_FACTORY_SCRIPT, /isComposing/, "输入法确认候选词时按回车不提交");
 });
 
@@ -196,7 +195,7 @@ for (const invalidation of ["none", "cancel", "disable"] as const) {
     release.resolve();
     const settled = await outcome;
     if (invalidation === "disable") await addProjectPlugin(web, here.project_id, "todo");
-    const batches = (await (await request(`${base}/organize?status=all`)).json() as { batches: unknown[] }).batches;
+    const batches = (await (await request(`${base}/organize?status=all`)).json() as { items: unknown[] }).items;
     if (invalidation === "none") { assert.equal(settled, "ok"); assert.equal(batches.length, 1, "the model's answer is a valid result"); }
     else { assert.notEqual(settled, "ok", invalidation); assert.deepEqual(batches, [], `${invalidation}: no result is saved`); }
   });

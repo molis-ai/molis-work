@@ -2,7 +2,7 @@ import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-ho
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
-import { TODO_ACTION_PERMISSIONS, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_ACTION_PERMISSIONS, todoActions, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -153,6 +153,45 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await idle();
   await noOverflow();
   await screenshot("after-delete");
+});
+
+test("113-B2 Todo continues the list and history, and an Assistant edit reaches the open detail", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, homeDirectory, localHost } = browser;
+  const { click, evaluate, waitFor } = await pluginFrameBrowser(t, browser, "todo");
+  const store = openTodoStore(homeDirectory, undefined, projectId!);
+  const access = { actor: "user" as const, actorId: "test" };
+  let id: string;
+  try {
+    id = store.inTransaction(() => {
+      for (let i = 0; i < 50; i++) store.create({ title: `先处理 ${i}`, due_date: "2020-01-01" }, access);
+      const { item } = store.create({ title: "最后一项" }, access);
+      for (let i = 1; i <= 50; i++) store.update(item.id, { notes: `第 ${i} 次校对` }, access);
+      return item.id;
+    });
+  } finally { store.close(); }
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
+  await browser.waitFor("document.querySelector('[data-plugin-id=todo]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-plugin-id=todo]");
+  await click("[data-todo-view=all]");
+  const row = `[data-todo-row="${id}"]`;
+  await waitFor("!document.querySelector('[data-todo-more]').hidden");
+  assert.equal(await evaluate(`!!document.querySelector('${row}')`), false);
+  await click("[data-todo-more]");
+  await waitFor(`!!document.querySelector('${row}') && document.querySelector('[data-todo-more]').hidden`);
+  await click(`${row} [data-todo-id]`);
+  await waitFor("document.querySelector('[data-todo-field=title]').value === '最后一项'");
+  await click("[data-todo-history-fold] > summary");
+  assert.equal(await evaluate("document.querySelector('[data-todo-history]').textContent.includes('创建')"), false);
+  await click("[data-todo-history-more]");
+  await waitFor("document.querySelector('[data-todo-history]').textContent.includes('创建') && document.querySelector('[data-todo-history-more]').hidden");
+
+  const actions = localHost.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: projectId! }));
+  await actions.invoke({ actor_id: "assistant", project_id: projectId, audience: "agent", principal: { kind: "assistant" }, permissions: [...TODO_ACTION_PERMISSIONS] },
+    todoActions.update, { id, title: "已从助理更新" });
+  await waitFor(`document.querySelector('[data-todo-field=title]').value === '已从助理更新' && document.querySelector('${row}')?.textContent.includes('已从助理更新')`);
+  assert.equal(await evaluate("document.querySelector('[data-todo-history-fold]').open"), true);
 });
 
 test("Todo reminders and the project home: a due reminder shows once, later and got-it act on it, the project home shows Todo's undeclared card", { timeout: 120_000 }, async t => {

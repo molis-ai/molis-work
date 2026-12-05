@@ -14,10 +14,13 @@ const composerPick: ActionDefinition<ComposerPickInput, ComposerPickOutput> = {
     input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA, composer_source: { title: "待办", title_text: { key: "todo.directory.name" }, layers: ["ai", "plain"] } },
 };
 
+const searchEntries = defineSearchEntriesAction("todo.search.entries", 1, [{ kind: TODO_SUBJECT_KIND, title: "待办", surface: TODO_PROJECT_PLUGIN_ID, glyph: "check" }], "待办", ["todo:read"]);
+export const todoSearchSource = { kinds: searchEntries.action.search_source!.kinds, list_action: searchEntries.capability_id, refresh: { revalidate_on_visible: true } };
+
 /** Todo's part in the system search and in object reading (the Assistant's "this todo"). */
 export const todoSearchActions = {
   // Indexed with the partition the library is in (the personal space or a project), so no other partition's index holds them.
-  entries: defineSearchEntriesAction("todo.search.entries", 1, [{ kind: TODO_SUBJECT_KIND, title: "待办", surface: TODO_PROJECT_PLUGIN_ID, glyph: "check" }], "待办", ["todo:read"]),
+  entries: { ...searchEntries, action: { ...searchEntries.action, search_source: todoSearchSource } },
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
   pick: composerPick,
 };

@@ -65,7 +65,7 @@ test("Inbox shows and runs an installed plugin judgment, then withdraws advice w
     // (a board refresh that lands in the same window adds about four), so the default four seconds is no budget when the machine is busy.
     await waitFor("document.querySelector('[data-inbox-evaluate-status]')?.textContent.includes('已更新')", 15_000);
     assert.ok(inputs.some(input => input.includes("研究原文需要人工确认")));
-    const history = withFunctionsService(homeDirectory, service => service.listJudgments().filter(record => record.scene_id === inboxNextScene.scene_id && record.subject.id === entry.entry_id));
+    const history = withFunctionsService(homeDirectory, service => service.listJudgments().filter(record => record.scene_id === inboxNextScene.scene_id && record.subject.id === attentionEntryKey(entry)));
     assert.equal(history.length, 1); assert.ok(history[0]!.scene_provenance);
     assert.ok(await evaluate("Array.from(document.querySelectorAll('.inbox-next-suggestion')).some(node => node.textContent.includes('先核查'))"));
     assert.equal(feed.getInboxEntry(projectId, entry.entry_id).status, "open");
@@ -134,7 +134,7 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
     instructions: document.querySelector(${JSON.stringify(instructions)}).value,
     material: document.querySelector("[data-inbox-compose] input:checked").value
   })`);
-  const original = { selected: first.entry_id, title: "Unsaved inbox title", instructions: "Keep these instructions", material: first.entry_id };
+  const original = { selected: attentionEntryKey(first), title: "Unsaved inbox title", instructions: "Keep these instructions", material: attentionEntryKey(first) };
   assert.deepEqual(await state(), original);
   await b.evaluate(`(() => {
     const fetchOriginal = window.fetch;

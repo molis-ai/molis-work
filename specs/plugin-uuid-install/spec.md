@@ -1,6 +1,6 @@
 # Package installation by UUID
 
-状态：第二轮已实现。UUID-08 至 UUID-10 的归属、技能选择和三语替换说明已通过定向验证，构建、边界、健康与 S-20 通过。真实浏览器布局及受本机限制的宿主集成仍待复验。负责人 Codex，113 X 线，2026-12-05。
+状态：第二轮已实现。UUID-08 至 UUID-10 的归属、技能选择和三语替换说明已通过定向验证，构建、边界、健康与 S-20 通过。2b 已修复安装夹具和替换确认，技能目录 13/13 通过。成果绑定的一处旧预期待确认，代码插件的完整宿主回归及真实浏览器布局仍待复验。负责人 Codex，113 X 线，2026-12-05。
 
 Install a structurally valid content or code package by its plugin UUID. The author name is display text. A retained package must match the bytes the person approved. An identical installation is idempotent. A changed package uses the existing person-owned installation preview. A failed switch must leave the package and installation record in agreement. Local skill imports and release packaging use the ordinary package format.
 
@@ -18,3 +18,11 @@ Install a structurally valid content or code package by its plugin UUID. The aut
 10. UUID-10. For changed content under one installed UUID, settings and the page install sheet show which author label changed, the data, permissions and connections the new content will take over (including signed-in accounts), and the uninstall-first alternative. Equal labels omit the change line. First and identical installations omit the replacement notice. Both use the existing confirmation and the sheet counts the extra rows at each width.
 
 The second round uses the installed record for ownership and the previous author. The package author is display text. Verify the two previews, current installation checks and person-only writes with their existing targeted tests, the three-language board, API snapshot generation, the workspace build, boundary and health checks, the copy audit and S-20. VCS declarations and their refusal tests are outside this work.
+
+## Host and catalog regression checks
+
+- UUID-11. A sandbox installation records the full digest of its saved package. Project membership, action discovery and restart use that record. For a confirmed first installation whose entrypoint fails, the immutable package remains available by UUID and digest for retry. Only an installation record can make it discoverable or executable. If a replacement fails, the previous installation keeps its bytes.
+- UUID-12. The public confirmation of identical bytes is idempotent. An explicit lifecycle upgrade requires different content and the consent passed by the installation preview. An unconfirmed change leaves the installation intact. A confirmed package with an earlier version label can replace it.
+- UUID-13. Artifact and process-item writes bind to the caller's plugin UUID, including after the input Manifest is mutated. Process ownership also checks the recording actor. A person confirming a Skill import needs both Skill management and package installation permissions.
+
+Verify with the three complete suites `installed-plugin-host`, `plugin-artifact-operations` and `skill-catalog-actions` in sequence, then run `pnpm build` and `pnpm boundary:check`.

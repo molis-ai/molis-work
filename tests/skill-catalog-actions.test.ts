@@ -9,6 +9,7 @@ import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_SKILL_BODY_CHARS, SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { PLUGIN_INSTALL_WRITE } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_TEXT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/knowledge";
 import {
@@ -18,7 +19,8 @@ import {
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 const declared = [...Object.values(skillCatalogActions), ...Object.values(skillImportActions)] as ActionDefinition[];
-const context = (audience: ActionCallContext["audience"], permissions: string[] = [SKILLS_READ_PERMISSION, SKILLS_MANAGE_PERMISSION]): ActionCallContext =>
+// UUID-13. Give the audiences being compared the same permissions, including the one required to install an imported pack.
+const context = (audience: ActionCallContext["audience"], permissions: string[] = [SKILLS_READ_PERMISSION, SKILLS_MANAGE_PERMISSION, PLUGIN_INSTALL_WRITE]): ActionCallContext =>
   ({ actor_id: `${audience}:someone`, project_id: "p", audience, principal: simulatedPrincipal(audience), permissions });
 const person = context("user");
 const agent = context("agent", [SKILLS_READ_PERMISSION]);

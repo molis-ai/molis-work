@@ -335,6 +335,8 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     const pluginId = release.pluginId;
     if (record.execution !== 'sandbox' || !release.packaged) throw pluginErrors.definition_conflict('已装的插件和这个包不是同一种来源，不能互相替换：先卸载，再装');
     if (record.state === 'quarantined') throw new Error('插件多次启动失败，已被隔离，不能升级：请先卸载并保留数据，再重新安装');
+    if (release.digest === record.package_digest) throw pluginErrors.upgrade_required('这个包的内容与当前安装相同');
+    if (grants.consent !== true) throw pluginErrors.upgrade_required('插件包内容已改变，请先确认替换');
     const installed = c.releaseFor(pluginId);
     if (!installed?.packaged) throw new Error(c.recoveryErrors.get(pluginId) ?? '找不到已安装版本的包，不能升级');
     return changeInstalledVersion(c, release, record, grants);
@@ -364,9 +366,9 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
       await uninstall(release, record, record.state === 'uninstalled' ? undefined : grants.keepData === true);
       return;
     }
-    // An installation moves to a newer package and nowhere else: there is no way back to an earlier version, and nothing else to ask for.
+    // A person can confirm an earlier package through the install preview. Rollback is internal to a failed replacement.
     action satisfies never;
-    throw pluginErrors.state_invalid('已装的插件不能回到旧版本：先卸载，再装要用的那个包');
+    throw pluginErrors.state_invalid('请选择要替换的插件包并确认安装');
   };
 }
 

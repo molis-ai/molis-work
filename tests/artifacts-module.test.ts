@@ -265,6 +265,15 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
   }
 });
 
+test("SUP-11 artifact registration keeps the producer's full title on the stored version", t => {
+  const { db, module } = createHarness();
+  t.after(() => db.close());
+  const title = "Project history 📚 / ".repeat(32) + "Final review";
+  const saved = module.commands.registerVersion(registration({ title }));
+  assert.equal(saved.artifact.title, title);
+  assert.equal(module.query.getArtifactVersion("board-artifacts", saved.artifact)?.title, title);
+});
+
 test("a replay reports the journal cursor the Host injected, for the project it was asked about", () => {
   const { db, module, cursorProjects } = createHarness();
   const unrelatedEvent = (name: string): number => Number(db.prepare(`

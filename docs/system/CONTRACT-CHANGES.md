@@ -707,6 +707,9 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **不变的：** `remove(session)`（`agent.conversation.remove@1`）仍只结束对话、删它的任务板和项目板上那一格，不删对话本身与它存下的内容；动作目录、动作 id 与 schema 不变，插件与页面不经它，`removeProject` 不进动作目录。
   - **对调用方：** 唯一调用方是 Host 的项目删除步骤 `agent-sessions`（`apps/local-host/src/agent-sessions-project-deletion.ts`），项目 id 由 Host 删除服务给；宿主执行运行时却拿不到删除入口时这一步报错留着，不再算已清。自己实现这个接口的测试替身要补这个方法。
   - **快照：** `tooling/gates/api/contracts/services/agent-host.txt` 重生成。
+- **第 113 批 A 线（SUP-09、BLIND-28）**　后台任务带回提供方交来的全部待审 ID、关联、明细、变化和决策。移除导出常量 `BACKGROUND_TASK_MAX_HELD_REVIEWS` 及后台任务、主线投影合同中的业务条数和展示文案长度上限。提供方仍须给出有效的身份、动作和决定引用。
+  - `agent.reviews.pending-ids@1` 的单次会话批量由 `services/agent-host` 导出的 `PENDING_REVIEW_SESSIONS_PER_QUERY` 给出。Coding 按已有的 500 个会话一批连续读取，每个会话均返回本项目、本安装的全部待审 ID。
+  - `automation.recommendations.report.save@1` 接受可选 `plugin_uuid`。未指定且有多个可用的文档插件时，返回 `{ status: "selection_required", candidates: [{ plugin_uuid, name }] }`。调用方让本人选择后用原 `save_token` 和选中的 UUID 再次调用。只有一个可用插件时直接保存，成功返回 `{ document_id, open }`。选项以本项目保存时的启用状态为准。
 - **第 113 批 B2 D5-07：官方集成四包合一，`IntegrationDrivers.order` 删掉**（2026-12-04；决定 70「零特例」、用户第 100 条「Manifest 只留代码里那份」；开发前阶段原地改，无兼容）。
   - **删掉的包：** `@molis-ai/molis-work-integration-github`、`-gmail`、`-rss` 并进 `@molis-ai/molis-work-integration-catalog`（`plugins/official-integrations/catalog/src/services/<id>/`，文案在 `providers/<id>/locales/`）。三个集成的 `plugin_uuid` 不变，Manifest 只在代码里，不再有 `manifest.json`。原来的子路径改为：github、gmail、rss 的主入口与 gmail `/scope` → catalog 主入口；gmail `/history-cursor` 只在包内用、不再导出；rss `/host` → `catalog/rss-transport`；三包各自的 `/drivers` → `catalog/drivers`（一份 `IntegrationDrivers` 带全部集成）。
   - **删掉的合同字段：** `IntegrationDrivers.order`（`packages/contracts/src/platform/integration-drivers.ts`）。Host 按登记顺序、再按每个包自己列出的顺序启动集成，不再排序；catalog 列的顺序是 RSS、GitHub、Gmail，然后是目录里的连接器。

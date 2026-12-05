@@ -43,7 +43,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   };
   await command("Emulation.setDeviceMetricsOverride", { width: 1360, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Page.addScriptToEvaluateOnNewDocument", { source: "window.codingTestErrors=[];addEventListener('error',e=>codingTestErrors.push(e.message));addEventListener('unhandledrejection',e=>codingTestErrors.push(String(e.reason)));" }, sessionId);
-  await b.navigate(() => command("Page.navigate", { url: b.origin + "/__ui/catalog" }, sessionId));
+  await b.navigate(() => command("Page.navigate", { url: b.origin + "/__ui/catalog?chapter=all" }, sessionId));
   const boardFrame = await evaluate(`(()=>{const h=document.querySelector('.mw-catalog-shell .mw-frame__header'),title=h.querySelector('h2');return {padding:getComputedStyle(h).padding,font:getComputedStyle(title).fontSize,weight:getComputedStyle(title).fontWeight};})()`);
   await b.navigate(() => command("Page.navigate", { url: prefix + "/" }, sessionId));
   // Folders are added in project settings (「输入与输出」); the output is the folder Git and Coding use when none is named.

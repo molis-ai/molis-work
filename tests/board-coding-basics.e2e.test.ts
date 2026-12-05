@@ -57,7 +57,7 @@ test("B35 board: command chip, composer pictures and check line are named, in bo
   const open = async (lang: string, width: number, theme = "light") => {
     await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=${lang}` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=${lang}` }, sessionId));
     await waitFor("document.readyState === 'complete' && !!document.querySelector('#coding-basics .mw-checks')", 20_000);
   };
 

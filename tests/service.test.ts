@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { MolisWorkWebServiceManager, type MolisWorkWebServiceManagerOptions } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkWebServiceManager, runLocalCli, type MolisWorkWebServiceManagerOptions } from "@molis-ai/molis-work-app-local-host";
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), "molis-work-web-service-"));
@@ -749,7 +749,7 @@ test("non-macOS reports unsupported without pretending to install", async () => 
   }
 });
 
-test("public CLI service command previews without writing until --confirm", async () => {
+test("public CLI service install previews without writing until --confirm", async () => {
   const item = await fixture();
   try {
     const result = spawnSync(
@@ -773,6 +773,40 @@ test("public CLI service command previews without writing until --confirm", asyn
   } finally {
     await rm(item.directory, { recursive: true, force: true });
   }
+});
+
+test("BLIND-15 service start, stop and restart execute on the first CLI call while install and remove keep their preview", async t => {
+  const item = await fixture();
+  t.after(() => rm(item.directory, { recursive: true, force: true }));
+  // Run the public CLI against the fixture's real service manager and its isolated launchd.
+  t.mock.method(MolisWorkWebServiceManager.prototype, "prepare", item.manager.prepare.bind(item.manager));
+  t.mock.method(MolisWorkWebServiceManager.prototype, "confirm", item.manager.confirm.bind(item.manager));
+  let output = "";
+  t.mock.method(console, "log", (value: string) => { output = value; });
+  const unused = () => assert.fail("service reached an unrelated CLI command");
+  const run = async (action: string, flags: string[] = [], expectedExit = 0) => {
+    output = "";
+    assert.equal(await runLocalCli(["service", action, "--home", item.home, "--json", ...flags],
+      { defaultSourceDirectory: unused, withCatalog: unused, runPlugin: unused }), expectedExit);
+    return JSON.parse(output).status;
+  };
+
+  assert.equal(await run("start", [], 1), "conflict");
+  assert.equal(await run("install"), "ready");
+  assert.equal(await exists(item.manager.plistPath), false);
+  assert.equal(await run("install", ["--confirm"]), "installed");
+  assert.equal(await run("stop"), "stopped");
+  assert.equal(item.isLoaded(), false);
+  assert.equal(await run("start"), "started");
+  assert.equal(item.isLoaded(), true);
+  item.commands.length = 0;
+  assert.equal(await run("restart"), "restarted");
+  assert.ok(item.commands.some(([, operation]) => operation === "bootout"));
+  assert.ok(item.commands.some(([, operation]) => operation === "bootstrap"));
+  assert.equal(await run("remove"), "ready");
+  assert.equal(item.isLoaded(), true);
+  assert.equal(await run("remove", ["--confirm"]), "removed");
+  assert.equal(await exists(item.manager.plistPath), false);
 });
 
 async function exists(filePath: string): Promise<boolean> {

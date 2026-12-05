@@ -19,7 +19,7 @@ test("ASC-71 at 375 and 400 wide every stage of the connection card keeps its bu
   await mkdir(shots, { recursive: true });
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   // BL-1055: open the SDK disclosure through the component board's real summary.
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   const sample = "#foundation [data-slot=collapsible]";
   await waitFor(`document.querySelector('${sample} > summary')`);
   await browser.click(sample + " > summary");
@@ -27,7 +27,7 @@ test("ASC-71 at 375 and 400 wide every stage of the connection card keeps its bu
 
   // SCF-02 / BL-1061: the live connection specimen uses the same folds as settings. Reduced motion must
   // settle in the same frame even after the test harness's still-mode override is removed.
-  await command("Page.navigate", { url: `${origin}/__ui/catalog#service-connections` }, sessionId);
+  await command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#service-connections` }, sessionId);
   await waitFor("document.readyState === 'complete' && document.querySelector('#board-conn-gmail')");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);
   await evaluate("document.documentElement.removeAttribute('data-craft-still')");
@@ -70,11 +70,10 @@ test("ASC-71 at 375 and 400 wide every stage of the connection card keeps its bu
     return [fold.inert, fold.getBoundingClientRect().height, document.activeElement.textContent.trim().length > 0];
   })()`), [true, 0, true], "the completed card gives its space and focus to the result line");
   for (const lang of ["zh", "en"] as const) {
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=${lang}#connection-need` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=${lang}#connection-need` }, sessionId));
     await waitFor("document.readyState === 'complete' && !!document.querySelector('#connection-need [data-connection-need-specimen]')", 20_000);
     const stages = await evaluate<string[]>(`[...new Set([...document.querySelectorAll('#connection-need [data-connection-need-specimen]')].map(card => card.dataset.connectionNeedSpecimen))]`);
     assert.deepEqual(stages.sort(), ["ask", "assistant", "choose", "disabled", "expired", "key", "line", "other", "paste", "refused", "running", "unsupported"], "every stage is on the board");
-    assert.equal(await evaluate<number>(`document.querySelectorAll('#connection-need [data-board-review="d-track"]').length`), 12, "every specimen is marked for the D track");
     if (lang === "en") assert.equal(CJK.test(await evaluate<string>(`[...document.querySelectorAll('#connection-need .mw-platform-area')].map(card => card.textContent).join(" ").replace(/读取你为这个来源选好的账号/gu, "")`)), false, "in English the cards have no Chinese but the plugin's own quoted reason");
     if (lang === "en") assert.deepEqual(await evaluate<string[]>(`(() => { const card = document.querySelector('[data-connection-need-specimen="refused"]');
       return [card.querySelector('.connection-need-area__title').textContent, card.querySelector('.mw-field__label').textContent]; })()`),

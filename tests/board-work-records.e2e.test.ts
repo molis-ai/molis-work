@@ -47,7 +47,7 @@ test("29 work records: #kind-mark and #category-bar on the board in both languag
 
   const open = async (lang: string, width: number) => {
     await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?lang=${lang}` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all&lang=${lang}` }, sessionId));
     await waitFor("document.readyState === 'complete' && !!document.querySelector('#category-bar')", 20_000);
     await evaluate("document.querySelector('.mw-catalog').style.scrollBehavior = 'auto'");
   };

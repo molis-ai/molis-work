@@ -9,7 +9,7 @@ test("RING-01 RING-02 RING-03 RING-04 catalog, lifecycle and Goals states", { ti
   const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#status-ring` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#status-ring` }, sessionId));
   await waitFor("document.querySelector('#status-ring [data-ring-choice]')");
   const choose = async (state: string) => {
     await evaluate(`document.querySelector('[data-ring-choice="${state}"]').click()`);

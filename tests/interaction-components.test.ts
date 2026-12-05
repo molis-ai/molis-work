@@ -105,8 +105,8 @@ test("AC-17 / AC-06: the operation card states its target and version, the exact
 });
 test("AC-17, AC-21: the component board shows the parts; a product sheet takes only the segments its pages draw", () => {
   const board = runWithLocale("zh", renderPrimitiveCatalog);
-  assert.match(board, /<section class="mw-catalog__section" id="interaction" data-primitive="interaction"><h2>AI 交互 \/ Interaction<\/h2>/);
-  assert.match(board, /<a href="#interaction" title="AI 交互 \/ Interaction">AI 交互<\/a>/, "the board's index lists it");
+  assert.match(board, /<section class="mw-catalog__section" id="interaction" data-primitive="interaction"><h2>AI 交互<\/h2>/);
+  assert.match(board, /<a href="#interaction" data-catalog-section="interaction" data-catalog-in="[a-z]+" title="[^"]*">AI 交互<\/a>/, "the board's index lists it");
   assert.ok(board.includes(INTERACTION_STYLES), "the board inlines the interaction sheet");
   for (const sheet of [PRIMITIVE_STYLES, VISUAL_FOUNDATION_STYLES, CRAFT_FINISH_STYLES]) assert.ok(!sheet.includes(".mw-ix-card"), "not part of the shared page sheets");
   assert.doesNotMatch(INTERACTION_STYLES, /#[0-9a-fA-F]{3,8}\b|!important/, "tokens only, no overrides");

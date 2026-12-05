@@ -77,7 +77,6 @@ test('upgrade opening page honors desktopShell inset flag and personal account e
       font:{policy:'follow-skin'},
       mono:null,
     },
-    selection_revision:1,
     stylesheet:'/assets/ui-skin/warm-atelier-1.css',
   };
   const accountHtml=withPageText('zh',[],()=>renderPersonalAccountEntry('token',false,undefined,undefined,'',false,undefined,appearance));

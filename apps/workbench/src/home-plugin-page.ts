@@ -15,14 +15,14 @@ import { PLACEMENT_FACTORY_SCRIPT } from "./scripts/client/placement.js";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { WorkbenchRendererPorts } from "./renderer.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
-import { renderAppearanceRecovery } from "./settings-appearance.js";
+import { renderAppearanceNotice } from "./settings-appearance.js";
 import { scriptJson } from "./plugin-directory.js";
 
 
 /** A Home plugin can be opened before any project exists. The same contribution and client also mount in Workbench. */
 export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_plugin_id"> & { readonly manifest: Pick<PluginManifest, "name" | "plugin_uuid"> }, html: string | null, message: string | null, controlToken: string,
   locale: Pick<WorkbenchRendererPorts["locale"], "readText" | "htmlLang"> & Pick<WorkbenchRendererPorts, "accountRegistration"> & { appearance?: WorkbenchAppearance }, retry = false, side = false, project?: { project_id: string; display_name?: string }, frame?: string, lifecycle = true): string {
-  const { readText, htmlLang, appearance } = locale;
+  const { htmlLang, appearance } = locale;
   const name = escapeHtml(entry.manifest.name), id = entry.project_plugin_id;
   // A page drawn by a document of its own (a signed package's) is framed whole; any other is the plugin's HTML in the common opaque frame.
   const live = Boolean(frame || html);
@@ -67,7 +67,7 @@ export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_pl
       <div class="mw-dialog__shell mw-form"><header class="mw-form__header"><h2 id="home-model-title">${escapeHtml(uiText.text("workbench.home-plugin-page.models"))}</h2><button class="mw-btn mw-btn--ghost" type="button" data-home-model-back hidden>${escapeHtml(uiText.text("workbench.home-plugin-page.back-model-settings"))}</button><button class="mw-btn mw-btn--ghost" type="button" data-home-model-close autofocus>${escapeHtml(uiText.text("common.control.close"))}</button></header>
         <div class="mw-form__body"><p role="status" data-home-model-status></p><button class="mw-btn mw-btn--secondary" type="button" data-home-model-retry hidden>${escapeHtml(uiText.text("common.control.retry"))}</button><div data-home-model-content></div></div>
       </div>
-    </dialog>${renderAppearanceRecovery(readText, appearance)}
+    </dialog>${renderAppearanceNotice(appearance)}
     <script type="application/json" data-home-plugin-config>${scriptJson(homeConfig)}</script><script>${UI_REQUEST_CLIENT_SCRIPT}${appearance ? DEVICE_PREFERENCES_CLIENT_SCRIPT : ""}</script>${appearanceClientTag(appearance)}<script src="/assets/molis-work-plugin-frame.js"></script><script>
     const __homeCfg = JSON.parse(document.querySelector('script[data-home-plugin-config]')?.textContent || '{}');
     ${`if(window===top) globalThis.molisPlacement = (${PLACEMENT_FACTORY_SCRIPT})({translate:globalThis.t.text,route:path=>__homeCfg.route+path,headers:()=>molisWorkControlHeaders(),projectTitle:__homeCfg.projectTitle,openItem:(plugin,id)=>location.assign((${objectLinkAt.toString()})(__homeCfg.route,{surface:plugin,id})),openPluginRecord:(plugin,id)=>location.assign((${objectLinkAt.toString()})(__homeCfg.route,{surface:plugin,id}))});`}

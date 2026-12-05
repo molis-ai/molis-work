@@ -1,5 +1,6 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mergeUnseenItems } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { Draft, Failure, Ppt, PptPage, Slide } from "./types.js";
 
 const uiText = globalThis.t;
@@ -139,4 +140,6 @@ export function installEditor(page: PptPage): void {
       });
     }, 400);
   };
+  // The deck's fields save after a pause: a reload (a language switch) saves them now, and waits for it.
+  saveOnDraftFlush(document, () => s.selected ? page.save() : null);
 }

@@ -1,3 +1,4 @@
+import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { LingguangPage, SaveState, Spark } from "./types.js";
 
 const uiText = globalThis.t;
@@ -186,4 +187,6 @@ export function installEditor(page: LingguangPage): void {
       void page.save().catch((error: unknown) => page.showNote((error as Error).message || uiText.text("lingguang.save.failed"), true));
     }, 400);
   };
+  // The title and body save after a pause: a reload (a language switch) saves them now, and waits for it.
+  saveOnDraftFlush(document, () => page.save(), page.life.signal);
 }

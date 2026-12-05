@@ -61,7 +61,9 @@ Workbench HTML Slot（贡献挂载，不是 views.slot）：`workbench.directory
 
 ### Icons and views
 
-A plugin tab takes its icon from the opening view's `icon` in `ui.views`. The first `stage` view in Manifest order opens the plugin. If there is no stage, the first `navigator` view supplies the icon. A missing view, an omitted icon or an unknown icon name gives the tab the `package` glyph. Choose a name from the SDK’s `PLUGIN_ICON_NAMES`. The same catalog applies to `start.icon`. A settings page uses its own view's icon and defaults to `settings`.
+The plugin opens the first `stage` view in `ui.views`, or the first `navigator` view if there is no stage. The tab uses the opening view's `icon`, then the first `navigator` view's `icon`, then `package`, skipping missing or unknown names. The plugin switcher also uses the icon declared on each `navigator` view.
+
+Choose icons for views and `start.icon` from the SDK’s `PLUGIN_ICON_NAMES`. At build time, `molis-work plugin validate` flags view icon names outside this set. A settings page uses its own view's icon and defaults to `settings`.
 
 Set `keep_alive: true` on a view to request that its hidden pane be retained. The shell can still evict it when the frame budget fills. Save any state the view needs when it opens again.
 

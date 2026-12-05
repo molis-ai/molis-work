@@ -63,8 +63,8 @@ test("BL-912 U1 an external package's tab uses its opening Manifest view and car
   const tab = tabFor(nav, stage, side);
   assert.equal(tab.icon, stage.icon);
   assert.deepEqual(tab.keep_alive_views, [stage.view_id, side.view_id]);
-  assert.equal(tabFor(nav, { ...stage, icon: undefined }).icon, "package");
-  assert.equal(tabFor(nav, { ...stage, icon: "unregistered-book" }).icon, "package");
+  assert.equal(tabFor(nav, { ...stage, icon: undefined }).icon, nav.icon);
+  assert.equal(tabFor(nav, { ...stage, icon: "unregistered-book" }).icon, nav.icon);
   assert.equal(tabFor(side, nav).icon, nav.icon);
   assert.equal(tabFor(side).icon, "package");
   assert.deepEqual(tabFor(nav, { ...stage, keep_alive: false }).keep_alive_views, []);

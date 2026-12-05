@@ -126,6 +126,11 @@ export interface ClientSidePlaces {
   readonly items: Readonly<Record<string, string>>;
 }
 
+/** The first stage in Manifest order, or the first navigator when there is no stage. */
+export function openingView<V extends { slot: string }>(views: readonly V[]): V | undefined {
+  return views.find(view => view.slot === "stage") ?? views.find(view => view.slot === "navigator");
+}
+
 export function clientPluginDirectory(directory: PluginDirectory, offered: readonly string[] = [], places?: ClientSidePlaces): ClientDirectoryEntry[] {
   const place = (id: string) => { const at = offered.indexOf(id); return at < 0 ? {} : { order: at }; };
   const side = (id: string) => {
@@ -138,10 +143,11 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
     ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, hue }) => ({ id, icon: glyph, keep_alive_views: [], accepts_objects, hue, ...place(id) })),
     ...directory.map((entry): ClientDirectoryEntry => {
       const views = entry.ui.views;
-      const opening = views.find(view => view.slot === "stage") ?? views.find(view => view.slot === "navigator");
+      const opening = openingView(views);
+      const navigator = views.find(view => view.slot === "navigator");
       return {
         id: entry.id,
-        icon: knownIcon(opening?.icon) ? opening.icon : "package",
+        icon: [opening?.icon, navigator?.icon].find(knownIcon) ?? "package",
         ...(opening ? { opening_view: opening.view_id } : {}),
         keep_alive_views: views.filter(view => view.keep_alive === true).map(view => view.view_id),
         accepts_objects: views.some(view => view.accepts_objects === true),

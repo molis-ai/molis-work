@@ -15,7 +15,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import {
-  BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, builtinPluginDirectory, clientPluginDirectory, creatableKinds, homeStarts,
+  BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, builtinPluginDirectory, clientPluginDirectory, creatableKinds, homeStarts, hostSurfaceDirectory,
   islandEntries, pluginDirectoryFor, railEntries, renderPluginDirectoryData, sanitizePluginDirectory, scriptJson, settingsEntries, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-app-workbench";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -464,4 +464,24 @@ test("RAC-609 a plugin not in the directory has no entry in the page; a built-in
   assert.equal(headingOf(gone, "notes"), undefined, "the next read, with the plugin off, has no entry for it");
   // A built-in the Runtime does not run is the market's declaration, so it can be added again.
   assert.ok(headingOf(renderMolisWorkWeb(view([])), "pages"), "pages is listed from the market when nothing runs it");
+});
+
+// RAC-707 (PG-075): the Manifests are the one source of a plugin's glyph; the design system keeps no table of its own to hold them to.
+test("shipped tabs use the opening view's glyph, with distinct declared marks and a shared default", () => {
+  const directory = [...builtinPluginDirectory(), ...hostSurfaceDirectory()];
+  const tabs = new Map(clientPluginDirectory(directory).map(({ id, icon }) => [id, icon]));
+  const declared = new Map<string, string>();
+  for (const { id, ui: { views } } of directory) {
+    const opening = views.find(view => view.slot === "stage") ?? views.find(view => view.slot === "navigator");
+    assert.equal(tabs.get(id), opening?.icon ?? "package", id);
+    if (!opening?.icon) continue;
+    assert.notEqual(opening.icon, "sparkles", "the shipped plugins reserve the AI mark");
+    assert.equal(declared.get(opening.icon), undefined, `${id} shares a declared glyph with ${declared.get(opening.icon)}`);
+    declared.set(opening.icon, id);
+  }
+});
+
+// Characters is the Host's Settings › 角色, not a plugin with a tab of its own.
+test("Characters has no tab in the client directory", () => {
+  assert.equal(clientPluginDirectory(builtinPluginDirectory()).find(entry => entry.id === "characters"), undefined);
 });

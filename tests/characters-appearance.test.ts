@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderPaletteTokens, renderPluginTintBindings } from "../packages/design-system/dist/palette.js";
-import { builtinPluginDirectory, railEntries, pluginMarketCards } from "../apps/workbench/src/plugin-catalog.ts";
-import { clientPluginDirectory } from "../apps/workbench/src/plugin-directory.ts";
+import { railEntries, pluginMarketCards } from "../apps/workbench/src/plugin-catalog.ts";
 import { groupedGlobalSettingsSections } from "../apps/workbench/src/settings-sections.ts";
 import { renderPluginRail } from "../apps/workbench/src/immersive-shell.ts";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
@@ -38,7 +37,6 @@ test("Characters' page is the Host's Settings › 角色 with the user glyph, no
   const sessions = { id: "sessions", surface: "sessions", glyph: "history", group: "make", rail: null, chosen: false };
   assert.deepEqual(inChinese(() => railEntries(["characters"])), [{ ...artifacts, label: "成果" }, { ...sessions, label: "外部会话" }]);
   assert.deepEqual(withPagePacks("en", [...packs, shippedPagePack("workbench", "en")], () => railEntries(["characters"])), [{ ...artifacts, label: "Artifacts" }, { ...sessions, label: "External Sessions" }]);
-  assert.equal(clientPluginDirectory(builtinPluginDirectory()).find(entry => entry.id === "characters"), undefined);
   const sections = settingsSections(["characters"]);
   const pages = sections.filter((item) => item.id === "characters");
   assert.deepEqual(pages.map(({ label, icon, group, kind }) => ({ label, icon, group, kind })), [{ label: "角色", icon: "user", group: "AI", kind: "host" }]);

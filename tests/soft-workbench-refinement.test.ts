@@ -3,8 +3,6 @@ import test from "node:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STATUS_ICON } from "@molis-ai/molis-work-design-system";
-import { builtinPluginDirectory, hostSurfaceDirectory } from "../apps/workbench/src/plugin-catalog.js";
-import { clientPluginDirectory } from "../apps/workbench/src/plugin-directory.js";
 import {
   renderMolisWorkArrivalStylesheet,
   renderMolisWorkPluginBaseStylesheet,
@@ -19,21 +17,6 @@ const sheets = () => [
   ["settings", renderMolisWorkSettingsStylesheet()],
   ["arrival", renderMolisWorkArrivalStylesheet()],
 ] as const;
-
-// RAC-707 (PG-075): the Manifests are the one source of a plugin's glyph; the design system keeps no table of its own to hold them to.
-test("shipped tabs use the opening view's glyph, with distinct declared marks and a shared default", () => {
-  const directory = [...builtinPluginDirectory(), ...hostSurfaceDirectory()];
-  const tabs = new Map(clientPluginDirectory(directory).map(({ id, icon }) => [id, icon]));
-  const declared = new Map<string, string>();
-  for (const { id, ui: { views } } of directory) {
-    const opening = views.find(view => view.slot === "stage") ?? views.find(view => view.slot === "navigator");
-    assert.equal(tabs.get(id), opening?.icon ?? "package", id);
-    if (!opening?.icon) continue;
-    assert.notEqual(opening.icon, "sparkles", "the shipped plugins reserve the AI mark");
-    assert.equal(declared.get(opening.icon), undefined, `${id} shares a declared glyph with ${declared.get(opening.icon)}`);
-    declared.set(opening.icon, id);
-  }
-});
 
 test("each state has its own fixed glyph", () => {
   const glyphs = Object.values(STATUS_ICON);

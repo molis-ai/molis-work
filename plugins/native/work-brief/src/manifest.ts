@@ -2,11 +2,11 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { workBriefActions } from "./actions.js";
 import { WORK_BRIEF_DATABASE } from "./database.js";
 import { briefArtifactPreview } from "./fix.js";
-import { BRIEF_ARTIFACT_SCHEMA_VERSION, BRIEF_ARTIFACT_TYPE_ID, WORK_BRIEF_PLUGIN_ID } from "./identity.js";
+import { BRIEF_ARTIFACT_SCHEMA_VERSION, BRIEF_ARTIFACT_TYPE_ID, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_VIEW_ID } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { workBriefSync } from "./replication.js";
-import { WORK_BRIEF_VIEW_ID, workBriefPresentation, workBriefPresentationActions } from "./presentation.js";
+import { workBriefPresentation, workBriefPresentationActions, workBriefSearchSource } from "./presentation.js";
 import { WORK_BRIEF_UI_CONTRIBUTION_ID } from "./ui.js";
 
 const PROJECT_ACTIONS = [...Object.values(workBriefActions), ...workBriefPresentationActions, briefArtifactPreview];
@@ -38,10 +38,12 @@ export const workBriefManifest: PluginManifest = {
   actions: localizeManifestActions(PROJECT_ACTIONS, ACTION_TEXT),
   read_groups: [{ group_id: "work-brief", title: "简报", title_text: { key: "work-brief.read-group.work-brief.title" },
     description: "项目的简报、它的版本与依据", description_text: { key: "work-brief.read-group.work-brief.description" },
-    actions: [workBriefActions.list.capability_id, workBriefActions.get.capability_id, "work-brief.subject.read", "work-brief.search.entries"] }],
+    actions: [workBriefActions.list.capability_id, workBriefActions.get.capability_id, workBriefActions.versions.capability_id, "work-brief.subject.read", workBriefSearchSource.list_action] }],
   databases: { partition: WORK_BRIEF_DATABASE },
   // The partition's own brief, as the personal space's overview shows it across partitions (§6.1).
-  overview_projection: { kinds: ["brief"] },
+  overview_projection: { kinds: ["brief"], refresh: {} },
+  home: { refresh: {} },
+  search: { sources: [workBriefSearchSource] },
   sync: workBriefSync,
   capabilities: { provides: [], consumes: ["search.references"] },
   artifacts: {
@@ -67,7 +69,7 @@ export const workBriefManifest: PluginManifest = {
     views: [
       // The project's brief: its versions and its editing. The home draws the brief's opening sentences itself (the overview's `lede`).
       { view_id: WORK_BRIEF_VIEW_ID, slot: "navigator", title: "简报", title_text: { key: "work-brief.view.brief" }, contribution_id: WORK_BRIEF_UI_CONTRIBUTION_ID,
-        icon: "activity", hue: "indigo", order: 3, accepts_objects: true },
+        icon: "activity", hue: "indigo", order: 3, accepts_objects: true, refresh: { revalidate_on_visible: true } },
     ],
   },
 };

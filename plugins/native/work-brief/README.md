@@ -40,6 +40,14 @@
 - 改动后必跑：`node scripts/run-tests.mjs tests/work-brief-plugin.test.ts`；改页面（`src/browser/`、`src/styles.ts`、`src/ui.ts`、`locales/`）加跑 `tests/work-brief-page.e2e.test.ts`（需要本机 Chrome）和 `tests/ui-text-locale-files.test.ts`。
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
+## 刷新与列表
+
+打开简报和切回可见时，页面读取已保存的版本，并按当前权限核对引用。宿主的 `onRefresh` 也走这条读路径。有对象范围的通知只影响相应简报，正在编辑的句子等编辑结束再更新。页面上的「刷新简报」会另外调用 `work-brief.briefs.refresh` 重读来源，有变化才保存新版。
+
+主简报发布新版会更新本页、首页、搜索和个人总览。专题简报更新首页和搜索中的对应条目。等待或撤下提案只影响简报页。固定版本会更新简报页和搜索条目的修改时间，专题简报还可能改变首页排列。下一步的处置由宿主按命令返回的简报 ID 通知本插件。首页、总览和搜索的刷新均从本地分区取数。
+
+`work-brief.briefs.list` 和 `work-brief.versions.list` 接受 `PageRequest`，返回 `Page<T>`。省略游标从第一页开始，将返回的 `next_cursor` 传入下一次请求，直到它为 `null`。简报列表以主简报为首，其余按更新时间倒序、同一时刻按 ID 排列。版本列表可指定 `brief_id`，按版本号倒序。正文经 `work-brief.briefs.get` 读取，版本菜单打开时再请求目录。
+
 ## 本地开发
 
 ```bash

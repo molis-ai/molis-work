@@ -34,7 +34,7 @@ Host 把用户 Home 下的 `shelf/`（声明的条目是 `catalog.json`、`files
 
 远端删材料只删业务定位，不在目录提交前删除文件；共用同步历史负责版本恢复。不可达的暂存文件清理仍须在统一回收验收中确认。原件暂不可用保留队列，其他材料继续。正在执行的任务及其材料拒绝替换并等待，恢复不自动生成示例或执行任务。
 
-网页材料通过 Host 注入的 `ShelfMaterialPorts.readWebsite` 读取，宿主使用 `materials:fetch` 的 `readSource`，Shelf 保存标题、链接和 Markdown。网站返回 HTTP 错误时保留链接和状态码，离线或没有读取端口时只保留链接。代理配置错误会提示如何修正，读取被拒时不创建材料。异步入库传递 `ShelfExecutionControl`，取消或撤权时不入库，剪贴板在最终写入前重新核对来源。HTML 通用解析归宿主。
+网页材料通过 Host 注入的 `ShelfMaterialPorts.readWebsite` 读取，Shelf 保存标题、链接和 Markdown。本人直接抓取本机 HTTP 回环页面走 `materials.readLocalPage`（S-44），遇到局域网地址、HTTPS 回环或宿主自己的端口则只保存链接。工作台粘贴走 `materials.readSource`（D-19），宿主核对本人本次提交的确切 URL，成功或 HTTP 错误都保留网站状态码。离线或没有读取端口时只保留链接。代理配置错误会提示如何修正，调用被撤权或粘贴越界时不创建材料。异步入库传递 `ShelfExecutionControl`，取消或撤权时不入库，剪贴板在最终写入前重新核对来源。HTML 通用解析归宿主。
 
 PDF/OCR 使用同一端口的 `extract`，原生可用性由 `imageTextAvailable` 被动提供。`admitFile` 异步准备 PDF 预览、复查执行权后入库；底层 `admit` 保存已授权的副本和已准备预览（异步，一次文件客户端写入），供示例及 Coding 文字成果使用。无提取端口的纯 Module 不自行解析 PDF 或启动进程。文件上限保持 32 MiB；OCR 语言选择、逐行“待确认”和提取不完整说明由本模块组织。
 

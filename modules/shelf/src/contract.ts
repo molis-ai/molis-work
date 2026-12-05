@@ -14,7 +14,9 @@ export interface ShelfExecutionControl { signal?: AbortSignal; beforeEffect?(): 
  * person handed in, kept under the Shelf item's id: the store never names a path.
  */
 export interface ShelfMaterialPorts {
-  readWebsite?: MaterialWebsiteReader; extract?: MaterialExtractor; imageTextAvailable?(): boolean;
+  /** No page is returned when a direct capture should keep only the link. */
+  readWebsite?(...args: Parameters<MaterialWebsiteReader>): Promise<Awaited<ReturnType<MaterialWebsiteReader>> | undefined>;
+  extract?: MaterialExtractor; imageTextAvailable?(): boolean;
   claimOriginal?(item_id: string): Promise<void>;
   readOriginal?(item_id: string, request?: { signal?: AbortSignal }): Promise<{ bytes: Uint8Array }>;
   releaseOriginal?(item_id: string): Promise<void>;

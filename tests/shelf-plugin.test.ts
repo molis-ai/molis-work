@@ -550,8 +550,8 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
 
 test("C-04 D-19 Shelf requests only the material capabilities it uses and surfaces a proxy refusal", async () => {
   const materialGrants = (grants: readonly string[]) => grants.filter(grant => grant.startsWith("materials:")).sort();
-  assert.deepEqual(materialGrants(shelfManifest.permissions.map(row => row.permission)), ["materials:fetch", "materials:original", "materials:read"]);
-  for (const [id, expected] of [["shelf.items.capture", ["materials:fetch"]], ["shelf.clipboard.material", ["materials:fetch", "materials:read"]]] as const) {
+  assert.deepEqual(materialGrants(shelfManifest.permissions.map(row => row.permission)), ["materials:fetch", "materials:fetch_local", "materials:original", "materials:read"]);
+  for (const [id, expected] of [["shelf.items.capture", ["materials:fetch", "materials:fetch_local"]], ["shelf.clipboard.material", ["materials:fetch", "materials:fetch_local", "materials:read"]]] as const) {
     const action = shelfManifest.actions!.find(row => row.capability_id === id)!;
     assert.deepEqual(materialGrants(action.action.permissions), expected);
   }

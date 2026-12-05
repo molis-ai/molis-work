@@ -1,4 +1,5 @@
 import { isMaterialProxyConfigurationError, type MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
+import type { ShelfMaterialPorts } from "./contract.js";
 
 /** Shelf's product representation; transport and parsing are supplied by the Host. */
 export interface ShelfWebsiteCapture {
@@ -10,7 +11,7 @@ export interface ShelfWebsiteCapture {
 }
 export const WEBSITE_MIME = "text/x-shelf-website";
 
-export async function captureWebsite(url: string, read?: MaterialWebsiteReader, options: Parameters<MaterialWebsiteReader>[1] = {}): Promise<ShelfWebsiteCapture> {
+export async function captureWebsite(url: string, read?: ShelfMaterialPorts["readWebsite"], options: Parameters<MaterialWebsiteReader>[1] = {}): Promise<ShelfWebsiteCapture> {
   const trimmed = url.trim();
   options.signal?.throwIfAborted();
   let page: Awaited<ReturnType<MaterialWebsiteReader>> | undefined;

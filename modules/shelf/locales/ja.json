@@ -361,6 +361,7 @@
     "shelf.permission.shelf-write.reason": "Shelf のコピーを追加・整理します",
     "shelf.permission.materials-read.reason": "選択した資料を解析します",
     "shelf.permission.materials-fetch.reason": "選択したウェブページの内容を取得します",
+    "shelf.permission.materials-fetch-local.reason": "選択したローカルウェブページの内容を取得します",
     "shelf.permission.materials-original.reason": "処理前に元のファイルが変更されていないか確認します",
     "shelf.permission.model-invoke.reason": "選択したレシピで資料を処理するためにモデルを呼び出します",
     "shelf.permission.artifacts-read.reason": "プロジェクトの成果物を読み取ります",

@@ -1,7 +1,7 @@
 import { ActionError, type ActionAvailability, type BoundActionClient, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_FILE_IMPORT_ACTION } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { PLUGIN_PROJECTS_EXIST_LIMITS, type PluginDefinition, type PluginMaterialsClient, type PluginProjectsClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
 import type { ShelfDeviceSettings, ShelfItemRecord, ShelfMaterialPorts, ShelfModelSelection, ShelfSnapshot } from "../contract.js";
 import { openShelfStore, type ShelfStore } from "../index.js";
 import { createShelfActionHandlers, createShelfProjectActionHandlers, SHELF_PROJECT_ACTIONS, type ShelfActionPorts } from "./actions.js";
@@ -17,12 +17,19 @@ import { createShelfRouteHandlers } from "./route-handlers.js";
 import { SHELF_HOME_ROUTES } from "./routes.js";
 import { SHELF_INSTRUCTIONS } from "./prompts.js";
 
-/** The Host binds the pasted URL to the person who submitted it and checks every destination. */
-function websiteReader(materials: PluginMaterialsClient): MaterialWebsiteReader {
+/** Direct capture uses S-44 for loopback HTTP. The Host verifies any pasted URL passed to readSource. */
+function websiteReader(materials: PluginMaterialsClient, localPages = false): NonNullable<ShelfMaterialPorts["readWebsite"]> {
   return async (url, options = {}) => {
     await options.beforeDispatch?.();
-    const source = await materials.readSource!(url, { signal: options.signal });
-    return { text: source.text, status: source.status, ...(source.title ? { title: source.title } : {}), extractor: source.extractor, pages: source.pages ?? [], coverage: source.coverage };
+    try {
+      if (localPages && URL.canParse(url) && isLoopbackHttpUrl(new URL(url))) return await materials.readLocalPage!(url, { signal: options.signal });
+      const source = await materials.readSource!(url, { signal: options.signal });
+      return { text: source.text, status: source.status, ...(source.title ? { title: source.title } : {}), extractor: source.extractor, pages: source.pages ?? [], coverage: source.coverage };
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      if (localPages && (code === "material.source.private_address" || code === "material.source.invalid_url" || code === "material.local_page.own_endpoint")) return undefined;
+      throw error;
+    }
   };
 }
 
@@ -65,7 +72,7 @@ export async function withOriginState(snapshot: ShelfSnapshot, projects: Pick<Pl
  * read: it answers from the model choice the last action read or saved (only this instance's actions save that choice), and before
  * any has, from whether any model is configured.
  */
-export function shelfStorePorts(store: () => ShelfStore, availability: (selection: ShelfModelSelection | null) => ActionAvailability,
+export function shelfStorePorts(store: (localPages?: boolean) => ShelfStore, availability: (selection: ShelfModelSelection | null) => ActionAvailability,
   projects?: Pick<PluginProjectsClient, "exist">) {
   let selection: ShelfModelSelection | null = null;
   const remember = (settings: ShelfDeviceSettings) => { selection = settings.model_selection ?? null; return settings; };
@@ -75,7 +82,7 @@ export function shelfStorePorts(store: () => ShelfStore, availability: (selectio
     settings: () => remember(store().settings()),
     admit: (input, control) => store().admitFile(input, control),
     admitText: (text, title, capture, control) => store().admitText(text, title, capture, control),
-    captureUrl: (url, control) => store().captureUrl(url, control),
+    captureUrl: (url, control) => store(control?.localPages).captureUrl(url, control),
     claimOriginal: itemId => store().claimOriginal(itemId),
     admitFolder: input => store().admitFolder(input),
     readChild: (itemId, relative) => store().readChild(itemId, relative),
@@ -86,7 +93,7 @@ export function shelfStorePorts(store: () => ShelfStore, availability: (selectio
     cancelJob: jobId => store().cancelJob(jobId),
     useAsMaterial: itemId => store().useAsMaterial(itemId),
     addClipboard: (text, extra) => store().addClipboard(text, extra),
-    clipboardToMaterial: (clipId, control) => store().clipboardToMaterial(clipId, control),
+    clipboardToMaterial: (clipId, control) => store(control?.localPages).clipboardToMaterial(clipId, control),
     deleteClipboard: clipId => store().deleteClipboard(clipId),
     writeCopy: (itemId, text, expectedContentHash) => store().writeCopy(itemId, text, expectedContentHash),
     readFile: itemId => store().readFile(itemId),
@@ -139,10 +146,11 @@ function resultRoutes(context: PluginStartContext) {
 /** The store opens on each call, inside the action that asks: the files service, and the folder behind it, answer only there. */
 function shelfServices(context: PluginStartContext) {
   const services = context.services, files = services?.ownerFiles, model = services?.model, materials = services?.materials, actions = services?.actions;
-  if (!files || !model || !materials?.extract || !materials.readSource || !actions?.dependencies) throw new ActionError("actions.unredeemed", "Shelf 需要公共文件、模型、材料与动作服务");
+  if (!files || !model || !materials?.extract || !materials.readSource || !materials.readLocalPage || !actions?.dependencies) throw new ActionError("actions.unredeemed", "Shelf 需要公共文件、模型、材料与动作服务");
   const readers = shelfMaterialPorts(materials), ai = shelfAiPorts(model, readers);
+  const localPageReaders = { ...readers, readWebsite: websiteReader(materials, true) };
   const scope=context.sync;
   if(scope&&!scope.documents?.copies)throw new ActionError("actions.unredeemed","Shelf 同步文档服务未提供");
   const sync=scope?{spaceId:scope.spaceId,storage:scope.documents!.copies!,authorize:()=>scope.assertActive()}:undefined;
-  return { actions, model, projects: services?.projects, store: () => openShelfStore(files.rootPath(), files, readers, ai, sync) };
+  return { actions, model, projects: services?.projects, store: (localPages = false) => openShelfStore(files.rootPath(), files, localPages ? localPageReaders : readers, ai, sync) };
 }

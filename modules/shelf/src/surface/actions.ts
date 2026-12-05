@@ -1,5 +1,6 @@
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionResultView, type ActionAudience, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type {
   ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord, ShelfRecipeId, ShelfSnapshot,
   ShelfWebsiteReceipt, ShelfAdmitFolderInput, ShelfAdmitInput, ShelfRunJobInput, ShelfExecutionControl, ShelfAdmitActionInput,
@@ -66,7 +67,7 @@ export const shelfActions = {
     object({ item }), write, LOCAL),
   capture: define<{ url: string }, ShelfWebsiteReceipt>("items.capture", 1, "抓取网页放进 Shelf",
     "把网页正文存为材料。在工作台粘贴的链接可以指向本机或内网，网站没有返回正文时保留链接。", "local_write",
-    object({ url: { type: "string", minLength: 1, maxLength: 4096 } }), object({ item, status: { type: "integer" } }, ["item"]), [...write, "materials:fetch"], SHARED),
+    object({ url: { type: "string", minLength: 1, maxLength: 4096 } }), object({ item, status: { type: "integer" } }, ["item"]), [...write, "materials:fetch", "materials:fetch_local"], SHARED),
   original: define<{ item_id: string }, { registered: true }>("items.original", 1, "登记原件",
     "把本机界面这次放进来的文件登记为这份副本的原件，处理前先核对原件没变；路径只由平台保存", "local_write",
     itemId, object({ registered: { const: true } }), [...read, "materials:original"], LOCAL),
@@ -86,7 +87,7 @@ export const shelfActions = {
     object({ clip: { anyOf: [record(["clip_id", "kind", "title", "body"]), { type: "null" }] } }), write, LOCAL),
   deleteClip: define<{ clip_id: string }, { deleted: true }>("clipboard.delete", 1, "删除剪贴板记录", "删除一条剪贴板历史", "destructive", object({ clip_id: id }), object({ deleted: { const: true } }), write, LOCAL),
   clipToMaterial: define<{ clip_id: string }, { item: ShelfItemRecord }>("clipboard.material", 1, "剪贴板放进 Shelf", "把一条剪贴板历史放进置物架", "local_write", object({ clip_id: id }), object({ item }),
-    [...write, "materials:read", "materials:fetch"], LOCAL),
+    [...write, "materials:read", "materials:fetch", "materials:fetch_local"], LOCAL),
   searchEntries: shelfSearchEntriesAction,
   subject: shelfSubjectAction,
   files: shelfFileEntriesAction,
@@ -96,6 +97,14 @@ export const shelfActions = {
 export const SHELF_ACTIONS: readonly ActionDefinition[] = Object.values(shelfActions);
 export const SHELF_ACTION_PERMISSIONS = [...new Set(SHELF_ACTIONS.flatMap(definition => definition.action.permissions))];
 
+export interface ShelfCaptureControl extends ShelfExecutionControl { readonly localPages?: boolean }
+
+function captureControl(caller: ActionExecutionContext): ShelfCaptureControl {
+  // A plugin page's HTTP route also has a human audience. Its source reader must check the exact paste (D-19).
+  const localPages = caller.direct_person_entry === true && isDirectHuman(caller) && !caller.parent_action && caller.user_action?.source !== "web";
+  return { signal: caller.signal, beforeEffect: caller.beforeEffect, localPages };
+}
+
 /** The personal Shelf store, bound by the Host to this Home. */
 export interface ShelfActionPorts {
   /** Whether a recipe can reach a model now; asked outside any action, so it reads no Shelf file and no other plugin's model list. */
@@ -104,7 +113,7 @@ export interface ShelfActionPorts {
   settings(): ShelfDeviceSettings;
   admit(input: ShelfAdmitInput, control?: ShelfExecutionControl): ShelfItemRecord | Promise<ShelfItemRecord>;
   admitText(body: string, title?: string, capture?: boolean, control?: ShelfExecutionControl): Promise<ShelfItemRecord>;
-  captureUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfWebsiteReceipt>;
+  captureUrl(url: string, control?: ShelfCaptureControl): Promise<ShelfWebsiteReceipt>;
   claimOriginal(itemId: string): Promise<void>;
   admitFolder(input: ShelfAdmitFolderInput): ShelfItemRecord | Promise<ShelfItemRecord>;
   readChild(itemId: string, relative: string): { name: string; mime: string; bytes: Buffer };
@@ -115,7 +124,7 @@ export interface ShelfActionPorts {
   cancelJob(jobId: string): ShelfJobRecord | Promise<ShelfJobRecord>;
   useAsMaterial(itemId: string): ShelfItemRecord | Promise<ShelfItemRecord>;
   addClipboard(body: string, extra?: { concealed?: boolean; types?: readonly string[] }): ShelfClipboardRecord | null | Promise<ShelfClipboardRecord | null>;
-  clipboardToMaterial(clipId: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord>;
+  clipboardToMaterial(clipId: string, control?: ShelfCaptureControl): Promise<ShelfItemRecord>;
   deleteClipboard(clipId: string): void | Promise<void>;
   writeCopy(itemId: string, text: string, expectedContentHash: string): ShelfItemRecord | Promise<ShelfItemRecord>;
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer };
@@ -174,7 +183,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     }),
     bind(shelfActions.capture, async (input, caller) => {
       if (!isHttpUrl(input.url.trim())) throw shelfErrors.invalid("请给出 http 或 https 网址");
-      return ports.captureUrl(input.url.trim(), { signal: caller.signal, beforeEffect: () => caller.beforeEffect() });
+      return ports.captureUrl(input.url.trim(), captureControl(caller));
     }),
     bind(shelfActions.original, async input => { await ports.claimOriginal(input.item_id); return { registered: true as const }; }),
     bind(shelfActions.sample, async () => ({ item: await ports.seedSample() })),
@@ -192,7 +201,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     bind(shelfActions.settings, () => ports.settings()),
     bind(shelfActions.clip, async input => ({ clip: await ports.addClipboard(input.text, { concealed: input.concealed === true, types: input.types ?? [] }) })),
     bind(shelfActions.deleteClip, async input => { await ports.deleteClipboard(input.clip_id); return { deleted: true as const }; }),
-    bind(shelfActions.clipToMaterial, async (input, caller) => ({ item: await ports.clipboardToMaterial(input.clip_id, { signal: caller.signal, beforeEffect: () => caller.beforeEffect() }) })),
+    bind(shelfActions.clipToMaterial, async (input, caller) => ({ item: await ports.clipboardToMaterial(input.clip_id, captureControl(caller)) })),
     ...createShelfSearchHandlers(() => ports.snapshot(), itemId => ports.readFile(itemId)),
   ];
 }

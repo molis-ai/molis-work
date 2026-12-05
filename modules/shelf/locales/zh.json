@@ -361,6 +361,7 @@
     "shelf.permission.shelf-write.reason": "添加和整理置物架副本",
     "shelf.permission.materials-read.reason": "解析已选择的材料",
     "shelf.permission.materials-fetch.reason": "获取已选择的网页内容",
+    "shelf.permission.materials-fetch-local.reason": "获取已选择的本机网页内容",
     "shelf.permission.materials-original.reason": "处理前核对放进来的原文件有没有变",
     "shelf.permission.model-invoke.reason": "按所选配方处理材料",
     "shelf.permission.artifacts-read.reason": "读取项目成果",

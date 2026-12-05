@@ -26,7 +26,7 @@ Commands you run in the terminal panel, commands the host runs after you approve
 | 12 | Side-panel browser | The pages you or the assistant open | Ordinary browser visits |
 | 13 | Feed research-library source | `github.com` | `git fetch` |
 | 14 | Account avatars | `*.googleusercontent.com`, `avatars.githubusercontent.com` | Browser image requests when showing linked account avatars; no Auth token and no referrer |
-| 15 | Central account login & session management (Auth V2) | Your environment's configured Auth service origin (HTTPS in test/production, e.g. `https://auth.test.molis.ai`; numeric loopback in local dev) | Sign-in/verification/OAuth callback exchange, session read/refresh, logout revocation, profile/tenant/entitlement queries (tokens stay inside the Host, never exposed to plugins or the browser) |
+| 15 | Central account login & session management (Auth v1) | Your environment's configured Auth service origin (HTTPS in test/production, e.g. `https://auth.test.molis.ai`; numeric loopback in local dev) | Sign-in/verification/OAuth callback exchange, session read/refresh, logout revocation, profile, tenant and audit queries (tokens stay inside the Host, never exposed to plugins or the browser) |
 | 16 | Personal cloud sync (Cloudflare Worker / R2) | Only when a sync origin (`MOLIS_WORK_SYNC_ORIGIN`, e.g. `https://work.test.molis.ai`) is explicitly configured and you sign in and opt this device in | Incremental changes for collections you explicitly select, SHA-256-verified private attachment chunks (within the shared 100 MB account quota), and quota/retained-history/trash queries; carries only your Auth access token, never model keys or third-party connection credentials |
 
 Only class 10 sends a **name** (a site name) to a third party that has nothing to do with the feature itself, and what it sends contains none of your content. These two cases are described below.
@@ -117,11 +117,11 @@ When the Feed "research library" source syncs, Molis Work starts a `git` child p
 - **Where to:** Google and GitHub avatar hosts (`*.googleusercontent.com`, `avatars.githubusercontent.com`).
 - **What is sent and limits:** ordinary browser image requests with `no-referrer` and no Auth tokens or Molis Work credentials. Never triggered when signed out or when no linked avatar is shown.
 
-### 15. Central account login and session management (Auth V2)
+### 15. Central account login and session management (Auth v1)
 
-- **When:** when you sign in (password, email/SMS verification code, or Google/GitHub OAuth), restore or refresh a session, read or update your profile and login methods, check tenants/subscriptions/entitlements, or sign out and revoke sessions.
-- **Where to:** the fixed central Auth origin configured for your environment (`horizontal/account`; HTTPS in test/production such as `https://auth.test.molis.ai`, or configured numeric loopback such as `http://127.0.0.1:8787` in local development). Neither the browser, plugins, nor business input can choose or override the Auth URL.
-- **What is sent and limits:** only operations defined in the pinned Auth OpenAPI contract (authentication transactions, session refresh/revocation, profile/entitlement queries). Redirects, malformed schemas, and oversized bodies are rejected; mutating requests are never auto-retried. Central access and refresh tokens remain inside the Host secret store and in-memory session manager and are never exposed to the browser, plugins, or models. When unconfigured or signed out, no requests are sent and local spaces remain completely offline.
+- **When:** when you sign in (password, email/SMS verification code, or Google/GitHub OAuth), restore or refresh a session, read or update your profile and login methods, check tenants and audit events, open the account console, or sign out and revoke sessions.
+- **Where to:** the fixed central Auth origin configured for your environment (`horizontal/account`; HTTPS in test/production such as `https://auth.test.molis.ai`, or configured numeric loopback such as `http://127.0.0.1:8787` in local development). Neither the browser, plugins, nor business input can choose or override the Auth URL. Subscription management opens `/console` on that origin without identity or credentials in the link.
+- **What is sent and limits:** only operations defined in the pinned Auth OpenAPI contract (authentication transactions, session refresh/revocation, profile, tenant and audit queries). Redirects, malformed schemas, and oversized bodies are rejected; mutating requests are never auto-retried. Central access and refresh tokens remain inside the Host secret store and in-memory session manager and are never exposed to the browser, plugins, or models. When unconfigured or signed out, no requests are sent and local spaces remain completely offline.
 
 ### 16. Personal cloud sync (Cloudflare Worker / R2)
 

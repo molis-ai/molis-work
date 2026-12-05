@@ -589,7 +589,7 @@ jobs:
           npm --prefix .claude/auth-ci/web ci
           npm --prefix .claude/auth-ci/web run build
       - name: Auth web browser regression
-        run: MOLIS_WORK_SOURCE="$GITHUB_WORKSPACE" node .claude/auth-ci/web/scripts/v2-browser.test.mjs
+        run: MOLIS_WORK_SOURCE="$GITHUB_WORKSPACE" node .claude/auth-ci/web/scripts/console-browser.test.mjs
 
   verify:
     name: Verify

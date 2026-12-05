@@ -10,7 +10,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { issueView } from "./fixtures/issue-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { completeInstallationLogin } from "./fixtures/installation-login.js";
-import { v2AccountPeer } from "./fixtures/v2-account-peer.js";
+import { accountPeer } from "./fixtures/account-peer.js";
 
 // 总规范第 93 条 (user 2026-12-04): choosing another language saves drafts, then reloads the whole page at the same address.
 
@@ -285,7 +285,7 @@ test("FSS-35 typed text in a signed-in side view asks once in the language's wor
   // A same-origin side page (a carrier document) joins the top window's preparation (account-frame-cohort.ts), and a signed-in
   // page also has the account notice and confirm a language change must never show: sign in, open one, type in it, then choose another language.
   const home = mkdtempSync(join(tmpdir(), "molis-language-carrier-"));
-  const previous = process.env.MOLIS_WORK_ACCOUNT_CONFIG, auth = v2AccountPeer();
+  const previous = process.env.MOLIS_WORK_ACCOUNT_CONFIG, auth = accountPeer();
   await new Promise<void>(resolve => auth.server.listen(0, "127.0.0.1", resolve));
   const server = createDesktopWebHost({ ptyClientFilePath: () => join(process.cwd(), "dist/web/pty-client.js") })({ homeDirectory: home, controlToken: "synthetic-language-carrier-control" });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));

@@ -184,8 +184,8 @@ test('the person\'s versions of both onboarding instructions are what the model 
   const dir = await mkdtemp(join(tmpdir(), 'molis-context-')), id = randomUUID();
   const model = await recordingTextModel(t, dir, request => /PERSON_NOTES_EDIT/.test(wireText(request)) ? '# 笔记\n要点 [S1]' : '# 项目\n要点 [S1]');
   const definitions = homeAgentDefinitions(dir);
-  definitions.save('system:onboarding/onboarding.notes', 'PERSON_NOTES_EDIT 只记要点。', null, 'person');
-  definitions.save('system:onboarding/onboarding.proposal', 'PERSON_PROPOSAL_EDIT 写成项目建议。', null, 'person');
+  definitions.save('system:onboarding/onboarding.notes', 'PERSON_NOTES_EDIT 只记要点。', 'person');
+  definitions.save('system:onboarding/onboarding.proposal', 'PERSON_PROPOSAL_EDIT 写成项目建议。', 'person');
   const served = await serveTestHost(t, { home: dir });
   t.after(() => rm(dir, { recursive: true, force: true })); // after the served Host has closed
   const post = async (path: string, body: unknown) => {
@@ -561,7 +561,7 @@ test("QEA-132 a model change during real onboarding note staging prevents public
     if (prompt.includes(marker)) return ++notes === 1 ? "# 失效笔记\n原结果 [S1]" : "# 新笔记\n跟进项目进度 [S1]";
     return "# 当前模型摘要\n保留的项目进度 [S1]";
   });
-  homeAgentDefinitions(dir).save("system:onboarding/onboarding.notes", `${marker} 整理已给的材料及来源。`, null, "person");
+  homeAgentDefinitions(dir).save("system:onboarding/onboarding.notes", `${marker} 整理已给的材料及来源。`, "person");
   const served = await serveTestHost(t, { home: dir });
   t.after(() => rm(dir, { recursive: true, force: true }));
   const route = "/api/onboarding/context", journey = `${route}/${id}`;

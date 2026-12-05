@@ -57,7 +57,7 @@ export class AccountSessionState {
   closed = false;
   controller = new AbortController();
   constructor(readonly config: AccountEnvironmentConfig, private readonly storage: AccountSessionStorage) {
-    this.binding = JSON.stringify([config.environmentId, config.authOrigin, config.applicationId, config.clientId, config.productOrigin, config.policyProfile]);
+    this.binding = JSON.stringify([config.environmentId, config.authOrigin, config.applicationId, config.clientId, config.productOrigin]);
   }
   load(): SavedAccount {
     this.assertOpen();

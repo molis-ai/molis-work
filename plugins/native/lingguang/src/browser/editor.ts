@@ -1,3 +1,4 @@
+import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { LingguangPage, SaveState, Spark } from "./types.js";
 
 const uiText = globalThis.t;
@@ -65,6 +66,8 @@ export function installEditor(page: LingguangPage): void {
     el.saveStatus.dataset.failed = String(failed);
     el.saveStatus.dataset.mwState = state;
     el.saveRetry.hidden = !failed;
+    // The title and body save themselves, so a reload (a language switch) loses nothing there, unless a save failed.
+    el.workbench.querySelector('[data-lingguang-pane="editor"]')?.toggleAttribute("data-draft-kept", !failed);
     page.publishContext(failed || state !== "saved");
   };
 
@@ -184,4 +187,6 @@ export function installEditor(page: LingguangPage): void {
       void page.save().catch((error: unknown) => page.showNote((error as Error).message || uiText.text("lingguang.save.failed"), true));
     }, 400);
   };
+  // The title and body save after a pause: a reload (a language switch) saves them now, and waits for it.
+  saveOnDraftFlush(document, () => page.save(), page.life.signal);
 }

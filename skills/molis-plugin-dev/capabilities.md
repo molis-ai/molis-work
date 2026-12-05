@@ -1,5 +1,8 @@
 # 能力：五类效果与谁能调用
 
+Code packages may declare `vcs.programs` and request `vcs:run` on the installation sheet. The host checks the current grant and working directory before executing a command. A write requires the execution of a user-approved review.
+
+
 平台里所有能力（系统能力、每个已安装插件对外提供的动作、以后接入的 MCP 与连接器）只有一个目录：统一动作服务（`ActionService`）。不要为插件另建能力表或工具清单。
 
 ## 每个动作说清三件事

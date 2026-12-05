@@ -45,11 +45,9 @@
 #### 谁能拿到
 
 - Manifest 写 `vcs: { programs: ["git","gh"] }`，权限 `vcs:run`。
-- 只给宿主自己运行、安装信任为宿主构建的插件，按信任级别区分（E5）。
+- 安装预览展示声明的权限。读取绑定当前动作，写入绑定本人批准的审查执行。
 - 实现放在 `apps/local-host/src/plugin-vcs-service.ts`，与 `plugin-terminal-service.ts` 并列，接进 `plugin-host-services.ts`。
 - `PluginHostServices` 加 `vcs?`。
-- 沙箱侧：`SANDBOX_SERVICE_FATE` 在 `plugin-sandbox/src/services.ts:115`（第二轮评审说约 `:117`，复核两次，当前是 `:115`），记为 `vcs: 'refused'`；`SANDBOX_NOT_GIVEN` 照 `terminal` 加一行。
-- 签名但非宿主信任的包：安装预演时拒，错误码 `plugin.declaration_invalid`。
 
 #### 调用绑定（B6）
 

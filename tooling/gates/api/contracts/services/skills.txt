@@ -38,7 +38,7 @@ export declare const SKILL_EXCERPT_CHARS = 200;
 
 export declare const SKILL_INSTALL_PREVIEW_SCHEMA: ActionSchema;
 
-export declare const SKILL_READ_REFUSALS: readonly ["plugin_disabled", "publisher_revoked", "resource_invalid", "requires_unmet", "connection_missing", "native_only", "not_applicable", "not_current", "off", "not_named", "over_limit"];
+export declare const SKILL_READ_REFUSALS: readonly ["plugin_disabled", "resource_invalid", "requires_unmet", "connection_missing", "native_only", "not_applicable", "not_current", "off", "not_named", "over_limit"];
 
 export declare const SKILL_REF_SCHEMA: ActionSchema;
 
@@ -52,7 +52,7 @@ export declare const SKILL_SCENE_CHOICE_SCHEMA: ActionSchema;
 
 export declare const SKILL_SCOPES: readonly ["project", "home"];
 
-export declare const SKILL_SETTINGS_LOCKED_REASONS: readonly ["plugin_disabled", "publisher_revoked", "resource_invalid"];
+export declare const SKILL_SETTINGS_LOCKED_REASONS: readonly ["plugin_disabled", "resource_invalid"];
 
 export declare const SKILL_STATES: readonly ["off", "auto", "manual"];
 
@@ -60,7 +60,7 @@ export declare const SKILL_TRIAL_OUTPUT_CHARS = 8000;
 
 export declare const SKILL_TRIAL_VERDICTS: readonly ["match", "differs", "unknown"];
 
-export declare const SKILL_UNAVAILABLE_REASONS: readonly ["plugin_disabled", "publisher_revoked", "resource_invalid", "requires_unmet", "connection_missing", "native_only", "not_applicable"];
+export declare const SKILL_UNAVAILABLE_REASONS: readonly ["plugin_disabled", "resource_invalid", "requires_unmet", "connection_missing", "native_only", "not_applicable"];
 
 export interface SkillAuthoredFields {
     name: string;

@@ -2310,7 +2310,6 @@
     "workbench.settings-skills.local-agents-only": "仅限电脑上的外部 AI 工具",
     "workbench.settings-skills.no-included-files": "没有附带文件",
     "workbench.settings-skills.reinstall": "重新安装",
-    "workbench.settings-skills.retracted": "已撤销",
     "workbench.settings-skills.start-of-the-text": "正文开头",
     "workbench.settings-skills.unavailable-for-now": "暂时用不了",
     "workbench.settings-skills.when-to-use": "什么时候用",
@@ -3846,7 +3845,6 @@
         "other": "{n} 个能力包里有工具"
       }
     },
-    "workbench.kit.this-computer": "这台电脑",
     "workbench.kit.title": "能力包",
     "workbench.kit.tool-count": {
       "plural_arg": "n",
@@ -6443,7 +6441,6 @@
     "workbench.settings-skills.for": "给谁用",
     "workbench.settings-skills.import-a-snapshot-later-changes-to-the-source": "只复制导入当时的文件内容，原文件夹后续改动不会影响已导入的技能。首次导入需确认信任「这台电脑」，可在插件设置中随时撤回。",
     "workbench.settings-skills.included-files": "附带文件",
-    "workbench.settings-skills.included-with-the-app": "随应用提供",
     "workbench.settings-skills.last-used": "最近使用",
     "workbench.settings-skills.later": "以后再说",
     "workbench.settings-skills.let-ai-choose-when-it-applies": "适用时由 AI 选择",
@@ -6463,13 +6460,10 @@
     "workbench.settings-skills.the-plugin-is-disabled-your-settings-will-apply": "插件已停用，恢复后沿用当前设置。",
     "workbench.settings-skills.the-skill-or-its-files-are-missing-reinstall": "正文或附带文件缺失，请重新安装。",
     "workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the": "技能版本或设置已变化，请刷新。",
-    "workbench.settings-skills.this-computer": "这台电脑",
     "workbench.settings-skills.this-skill-requires-a-local-agent": "这项技能包含专用脚本，仅支持在电脑上的外部 AI 工具中使用",
     "workbench.settings-skills.this-skill-was-removed-refresh-the-list": "这个技能已移除，请刷新列表。",
     "workbench.settings-skills.tools-declared-not-granted": "工具（声明，不是授权）",
-    "workbench.settings-skills.trusted-publisher": "已信任发布者",
     "workbench.settings-skills.unavailable": "用不了",
-    "workbench.settings-skills.uninstall-package": "卸载这个包",
     "workbench.settings-skills.usage": "使用方式",
     "workbench.settings-skills.use-only-when-you-name-it": "只在你点名时使用",
     "workbench.settings-skills.when-not-to-use": "什么时候不用",

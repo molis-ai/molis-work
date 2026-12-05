@@ -12,7 +12,7 @@ const REASON: Record<string, string> = {
   connection_missing: "workbench.kit.service-disconnected", native_only: "workbench.kit.native-only", not_applicable: "workbench.kit.unsupported-run",
 };
 export const reasonWord = (entry: KitEntry) => entry.availability.available ? ""
-  : entry.availability.reason === "publisher_revoked" ? readText("workbench.settings-skills.retracted") : readText(REASON[entry.availability.reason] || "workbench.settings-skills.unavailable-for-now");
+  : readText(REASON[entry.availability.reason] || "workbench.settings-skills.unavailable-for-now");
 
 /** The word at the end of an entry's row, as a status mark (a tool's is a tag: it has no state, only whether it writes). */
 export function entryMark(entry: KitEntry): string {

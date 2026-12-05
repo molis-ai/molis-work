@@ -109,7 +109,7 @@ test("SKC-05: settings.set changes one Skill to one of three states from the rev
   }
 });
 
-test("SKC-05: installing and importing enable nothing: import.confirm takes no state, and a state is set only by settings.set", async () => {
+test("XD-02 SKC-05: installing and importing enable nothing: import.confirm takes no state, and a state is set only by settings.set", async () => {
   const received: unknown[] = [];
   const { service, calls } = serving((_, input) => { received.push(input); return { plugin_id: "a5f19049-0356-4e8b-ba25-d621ef86903c", version: "1.0.0", publisher_key_id: "ed25519:sha256:home" }; });
   const confirm = { preview_id: "pv-1", skill_ids: ["meeting-notes"], scope: "project" };
@@ -125,8 +125,8 @@ test("SKC-05: installing and importing enable nothing: import.confirm takes no s
     await service.invoke(person, reference(skillImportActions.confirm), { ...confirm, ...extra });
     assert.deepEqual(received.at(-1), confirm, JSON.stringify(extra));
   }
-  // Under the three reasons that lock a state, settings.set refuses; the rest are reasons to show, not to lock.
-  assert.deepEqual([...SKILL_SETTINGS_LOCKED_REASONS], ["plugin_disabled", "publisher_revoked", "resource_invalid"]);
+  // A disabled plugin or missing resources lock the setting.
+  assert.deepEqual([...SKILL_SETTINGS_LOCKED_REASONS], ["plugin_disabled", "resource_invalid"]);
   for (const reason of SKILL_SETTINGS_LOCKED_REASONS) assert.ok((SKILL_UNAVAILABLE_REASONS as readonly string[]).includes(reason));
 });
 
@@ -209,7 +209,7 @@ test("SKC-08: body.read takes 1 to SKILL_BODY_READ_MAX_REFS exact references at 
 });
 
 test("SKC-08: a reference not read is answered with its reason, item by item, never with another version's body", async () => {
-  for (const reason of ["not_current", "plugin_disabled", "publisher_revoked", "off", "not_named", "not_applicable"]) {
+  for (const reason of ["not_current", "plugin_disabled", "off", "not_named", "not_applicable"]) {
     assert.ok((SKILL_READ_REFUSALS as readonly string[]).includes(reason), reason);
     const { service } = serving(() => ({ results: [{ ref, ok: false, reason }] }));
     await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [ref] });

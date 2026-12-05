@@ -20,7 +20,7 @@ const packOf = (kit: KitCatalog, pluginId: string) => kit.packs.find(pack => pac
 const entry = (kit: KitCatalog, key: string) => kit.entries.find(row => row.key === key)!;
 const entriesOf = (kit: KitCatalog, pack: KitPack, keys: readonly string[]) => keys.map(key => entry(kit, key));
 
-test("CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your characters; each with roles and their prompts, Skills and tools, stamped by owner", { timeout: 120_000 }, async t => {
+test("XD-01 CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your characters; each with roles and their prompts, Skills and tools, stamped by owner", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
   await h.install();
   const kit = await h.kit();
@@ -52,6 +52,11 @@ test("CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your characters; 
   assert.deepEqual(entriesOf(kit, coding, coding.tools).map(tool => tool.kind === "tool" ? tool.ref.tool : "").sort(), [...named].filter(name => AGENT_TOOLS.some(tool => tool.name === name)).sort());
   // The content package's pack: its Skill entries are the catalog's own, field by field (CPK-01), with the same ref and pack version (CPK-02).
   const content = packOf(kit, CONTENT_PLUGIN_ID);
+  assert.equal("trust" in content.source!, false);
+  assert.equal(content.export.package, true);
+  assert.ok(content.skills.length > 0);
+  assert.ok(entriesOf(kit, content, content.skills).every(skill => skill.export === "package"));
+  assert.equal(coding.export.package, false);
   const { skills } = await h.invoke<{ skills: SkillCatalogEntry[] }>(skillCatalogActions.list, {});
   const fromCatalog = skills.filter(skill => skill.pack.plugin_id === CONTENT_PLUGIN_ID);
   assert.deepEqual(entriesOf(kit, content, content.skills).map(row => row.kind === "skill" && row.skill), fromCatalog);

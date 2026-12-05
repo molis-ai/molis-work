@@ -140,15 +140,10 @@ export async function keptUninstalled(source: ProjectPluginHost, reference: Loca
   return [...home, ...project];
 }
 
-/**
- * Who an installation is, as the AI kit names a plugin source (§4.5): from the install record and its verified Manifest, never from what
- * a plugin says. `localKey` is this Home's own publisher key. Where it runs is the only difference the source carries (batch 113 X-1a:
- * no trust tiers): code the Host runs itself, a package this Home made, or another package.
- */
-export function kitPluginSource(record: PluginInstanceRecord, manifest: PluginManifest | undefined, context: { localKey: string | null }, title = manifest?.name ?? record.plugin_id): Extract<KitSource, { kind: "plugin" }> {
+/** The install record supplies the identity and publisher shown in the kit. */
+export function kitPluginSource(record: PluginInstanceRecord, manifest: PluginManifest | undefined, title = manifest?.name ?? record.plugin_id): Extract<KitSource, { kind: "plugin" }> {
   return { kind: "plugin", plugin_id: record.plugin_id, title, version: record.version, install_id: record.install_id,
-    publisher_label: manifest?.publisher.publisher_id ?? record.publisher_id,
-    trust: record.execution !== "sandbox" ? "host" : record.publisher_signature === context.localKey ? "home_local" : "pinned" };
+    publisher_label: manifest?.publisher.publisher_id ?? record.publisher_id };
 }
 
 export function kitPluginWords({ manifest, record, readLocalePacks }: ScopeInstallation, locale?: string): { name: string; summary?: string } {

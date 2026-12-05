@@ -1,4 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -8,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { packPluginProject, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
 import { parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
+import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 function manifest() {
   return {
@@ -26,6 +28,37 @@ function manifest() {
 test("public Manifest parser preserves author declarations", () => {
   const input = manifest();
   assert.deepEqual(parsePluginManifest(input), input);
+});
+
+test("RAC-2637 S-105 validating and packing an unknown Agent field succeeds and reports one author warning", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-agent-author-warning-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const file = join(directory, "manifest.json");
+  const role = { role_id: "reviewer", version: 1, name: "Reviewer" };
+  const agent = { roles: [role], prompts: [{ prompt_id: role.role_id, version: 1 }] };
+  const authored = { ...manifest(), kind: "app", entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], agent };
+  writeFileSync(join(directory, "index.mjs"), "export default {};");
+  writeFileSync(file, JSON.stringify(authored));
+  const checked: ManifestAdvisory[] = [], packed: ManifestAdvisory[] = [];
+  await validatePluginManifestFile(file, notes => checked.push(...notes));
+  assert.deepEqual(checked, []);
+  writeFileSync(file, JSON.stringify({ ...authored, agent: { ...agent, roles: [{ ...role, grants: "all" }] } }));
+  const parsed = await validatePluginManifestFile(file, notes => checked.push(...notes));
+  await packPluginProject(directory, join(directory, "bundle.json"), notes => packed.push(...notes));
+  assert.equal(parsed.agent?.roles[0]?.role_id, role.role_id);
+  assert.deepEqual(checked.map(note => note.file), ["manifest.json"]);
+  const [warning] = checked;
+  assert.ok(warning);
+  assert.equal(warning.code, "unknown-agent-field");
+  assert.equal(warning.path, "agent.roles[0].grants");
+  assert.deepEqual(packed, checked);
+  for (const locale of ["zh", "en", "ja"]) {
+    const pack: UiLocalePack = JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8"));
+    const reader = createTextReader({ locale, packs: [pack], problem: problem => assert.fail(problem.code) });
+    const text = reader.text(warning.message);
+    assert.ok(text);
+    assert.equal(text, pack.messages[warning.message.key]);
+  }
 });
 
 test("SLIM-20 K1 author checks and packing report the same notes and preserve the packaged manifest", async () => {

@@ -90,6 +90,8 @@ export function appearanceDocument(home: string, spaceId: string, actor: string,
     update(selection: UiAppearanceSelection) {
       seed();
       document.update(data => { data.selection = selection; });
+      // The journal already holding this choice writes nothing, so a stored value that could not be read is repaired here.
+      writeAppearanceRow(home, check, current => isDeepStrictEqual(current.selection, selection) ? null : { selection, sync: current.sync });
     },
     replica: {
       ...document.replica, maintain: seed,

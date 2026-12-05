@@ -192,14 +192,14 @@ test("FSS-27 in a personal space an unreadable stored value and an unreadable sy
   ensureStorageSpace(setup.home, space);
   await setup.client().invoke(actions.apply, select());
   const replica = () => setup.owner.replica(space.spaceId, person.actor_id, () => {});
-  for (const [selection, sync] of [['{"skin":"soft-workbench"}', "{incomplete"], ["{incomplete", '{"version":1}'], [JSON.stringify(pinned), "{incomplete"]] as const) {
+  for (const [selection, sync] of [['{"skin":"soft-workbench"}', "{incomplete"], ["{incomplete", '{"version":1}'], [JSON.stringify(pinned), "{incomplete"], ["{incomplete", null]] as const) {
     const db = new DatabaseSync(setup.database);
-    try { db.prepare("UPDATE appearance_selection SET selection_json = ?, sync_json = ? WHERE id = 1").run(selection, sync); } finally { db.close(); }
+    try { db.prepare("UPDATE appearance_selection SET selection_json = ?, sync_json = COALESCE(?, sync_json) WHERE id = 1").run(selection, sync); } finally { db.close(); }
     assert.doesNotThrow(() => replica().next({}), "sync keeps running over a journal it cannot read");
     assert.deepEqual(await setup.client().invoke(actions.apply, restore), { selection: baseline });
     const after = storedRow(setup.database)!;
     assert.deepEqual(JSON.parse(after.selection_json!), baseline);
-    assert.equal(JSON.parse(after.sync_json!).spaceId, space.spaceId, "a fresh journal replaces the unreadable one");
+    assert.equal(JSON.parse(after.sync_json!).spaceId, space.spaceId, "the journal is readable again after the choice");
     assert.equal(replica().next({})?.key, "appearance", "the repaired choice is queued for sync");
     assert.deepEqual((await setup.client().invoke(actions.get, {})).problems, []);
   }

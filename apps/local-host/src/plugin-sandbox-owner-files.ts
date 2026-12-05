@@ -3,19 +3,19 @@ import { pluginErrors, type PluginDefinition, type PluginOwnerFilesClient, type 
 import { createPluginOwnerFilesClient } from "@molis-ai/molis-work-plugin-runtime";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { isPluginOrPlatformId, isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isOwnerFilesSegment, preparedOwnerFilesBase, removeOwnerFiles } from "@molis-ai/molis-work-storage";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 
 // The declared files of a plugin (`owner_files`, S-64): the one path rule for an owner's files, `<root>/plugin-files/<owner>/` in `packages/storage`
 // (`ownerFilesBase`), with the plugin's UUID as the owner and the declared entries directly inside. In a partition the root is the partition
-// (`partitionRoot`: personal-space/ or projects/<project>/; deleting it deletes the files with it); for a Home instance it is the Home. Only one
-// publisher under a UUID can declare files while another's installation of it is installed or kept its data: Plugin Runtime refuses the package,
-// at install and at a version change, that declares a store then. A package that declares none may run beside it and never opens the folder.
-// An uninstall that keeps no data removes the folder when it is the installation's (`cleanup.owner_files`, decided by Plugin Runtime and handed
-// to the executors' `uninstalled` and `keptDataDiscarded`): its own Manifest declares files, or no other publisher's installation under the UUID
-// that may declare them is installed or kept its data. One that keeps it leaves the folder to the same UUID and publisher, which a reinstall
-// reuses, as it does the private data.
+// (`partitionRoot`: personal-space/ or projects/<project>/; deleting it deletes the files with it); for a Home instance it is the Home. The folder
+// has one owner, kept by Plugin Runtime on the install row (`holds_owner_files`): the installation whose version first declared files, through
+// its later versions and an uninstall that keeps the data. A package of another publisher that declares files is refused, at install and at a
+// version change, while it is held; one that declares none may run beside it and never opens the folder. Only the owner's uninstall or discard
+// that keeps nothing removes it (`cleanup.owner_files`, handed to the executors' `uninstalled` and `keptDataDiscarded`), at once, whoever else is
+// installed under the UUID; another publisher's uninstall, discard or reinstall cleanup never touches it. One that keeps it leaves the folder to
+// the same installation, which a reinstall reuses, as it does the private data.
 
 /** Where an installation runs: a partition, or the Home (`project_id: null`). */
 export interface PluginOwnerFilesScope {
@@ -64,6 +64,8 @@ export function pluginOwnerFilesFor(scope: PluginOwnerFilesScope & { readonly pa
  * (S-64). A folder that is not where the Host made it is refused as this installation's to fix, so the uninstall record stays and a retry can finish it.
  */
 export function removePluginOwnerFiles(homeDirectory: string, projectId: string | null, pluginUuid: string): void {
+  // Only an installed package's folder is cleaned up, and a package installs under a UUID only: no other name reaches the delete.
+  if (!isPluginUuid(pluginUuid)) throw pluginErrors.declaration_invalid("只清理按插件 UUID 存放的主人文件夹");
   try {
     removeOwnerFiles(ownerFilesRoot(homeDirectory, projectId), pluginUuid);
   } catch (error) {

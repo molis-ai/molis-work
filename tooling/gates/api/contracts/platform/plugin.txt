@@ -4972,6 +4972,7 @@ export interface PluginInstanceRecord {
     updated_at: string;
     uninstalled_at: string | null;
     retain_private_data: boolean;
+    holds_owner_files?: boolean;
 }
 
 export interface PluginIntegrationContribution {

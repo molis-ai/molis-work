@@ -222,20 +222,20 @@ export function installationChanged(home: string, installId: string): void {
  * The same installation is about to be switched: its overview is marked in every partition and nothing is read, so the mark is still on
  * disk when the Runtime commits. Read now, it would be cleared from the libraries as they were before the switch, and a Host that stops
  * between the commit and {@link installationChanged} would never read what the switch wrote. A partition whose mark fails does not keep
- * the ones after it unmarked; the first failure is thrown once every partition was tried.
+ * the ones after it unmarked; every failure is thrown together, as one AggregateError, once every partition was tried.
  */
 export function installationMarked(home: string, installId: string): void {
   const services = existingPartitionPluginHost(home)?.services;
-  let failure: { readonly error: unknown } | undefined;
+  const failures: unknown[] = [];
   for (const partitionId of partitionIdsOnDisk(home)) {
     try {
       if (services) services.overview.markDirty(partitionId, installId);
       else markPartitionChanged(home, partitionId, installId);
     } catch (error) {
-      failure ??= { error };
+      failures.push(error);
     }
   }
-  if (failure) throw failure.error;
+  if (failures.length > 0) throw new AggregateError(failures, "plugin installation could not be marked in every partition");
 }
 
 /** The provider its instance in a partition registers, by the one rule every installation's provider follows (`resolveActionProviderId`). */

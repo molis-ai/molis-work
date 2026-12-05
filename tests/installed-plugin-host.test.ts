@@ -2,7 +2,7 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, writeFile, rm, symlink } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, readlink, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -83,8 +83,10 @@ const overviewFixture = (prefix = 'installedfixture') => ({
     body: `await services.database.transaction(async () => {}, tx => tx.run("INSERT INTO ${OVERVIEW_TABLE} (kind, row_id, title, status, updated_at) VALUES ('task', ?, ?, 'open', '2026-12-05T09:00:00.000Z')", [input.value, input.value])); return input.value;` } },
 });
 
+const OWNER_FILES = ['owner-files:read', 'owner-files:write'] as const;
+
 function keptFixture(home: string, publisher: ReturnType<typeof newPublisher>, pluginId: string, version: number,
-  options: { lookup?: boolean; upgradesFrom?: readonly number[]; code?: string; prefix?: string; overview?: boolean } = {}): InstalledRelease {
+  options: { lookup?: boolean; upgradesFrom?: readonly number[]; code?: string; prefix?: string; overview?: boolean; ownerFiles?: boolean } = {}): InstalledRelease {
   const overview = options.overview ? overviewFixture(options.prefix) : undefined;
   const actions = { ...fixtureActions(options.lookup === true, options.prefix), ...overview?.action };
   const bundle = signedPackage(publisher, (files, manifest) => {
@@ -92,8 +94,10 @@ function keptFixture(home: string, publisher: ReturnType<typeof newPublisher>, p
     const upgradesFrom = options.upgradesFrom ?? Array.from({ length: version - 1 }, (_, index) => index + 1);
     return { ...manifest,
       permissions: [{ permission: 'storage:private', reason: 'Keep the value' }, { permission: 'capabilities:call', reason: 'Schedule its own save' },
-        ...(overview ? OVERVIEW_PERMISSIONS.map(permission => ({ permission, reason: 'Its overview rows' })) : [])],
+        ...(overview ? OVERVIEW_PERMISSIONS.map(permission => ({ permission, reason: 'Its overview rows' })) : []),
+        ...(options.ownerFiles ? OWNER_FILES.map(permission => ({ permission, reason: 'Its own files' })) : [])],
       ...(overview ? { databases: overview.databases, overview_projection: overview.overview_projection } : {}),
+      ...(options.ownerFiles ? { owner_files: { entries: [{ name: 'notes', kind: 'directory' }], read_permission: OWNER_FILES[0], write_permission: OWNER_FILES[1] } } : {}),
       capabilities: { provides: [], consumes: ['schedules.add', ...(options.lookup ? ['fixture.lookup'] : [])] },
       ...(upgradesFrom.length > 0 ? { upgrade_compatibility: { compatible_from_versions: upgradesFrom.map(from => from + '.0.0'), migratable_from_versions: [] } } : {}),
       actions: Object.entries(actions).map(([capability_id, action]) => ({ capability_id, version: 1, operation: action.operation, action: {
@@ -107,12 +111,12 @@ function keptFixture(home: string, publisher: ReturnType<typeof newPublisher>, p
 }
 
 async function publishedFixture(home: string, name: string, lookup = false, neverInstalled = false, fixedPluginId?: string,
-  at?: { databasePath: string; projectId: string }, prefix?: string, overview = false) {
+  at?: { databasePath: string; projectId: string }, prefix?: string, overview = false, ownerFiles = false) {
   const databasePath = at?.databasePath ?? join(home, name + '.sqlite'), projectId = at?.projectId ?? DEMO_PROJECT_ID;
   if (!at) seedDemoBoard(databasePath);
   const pluginId = fixedPluginId ?? randomUUID();
   // What an installation runs: the plugin's signed package, kept in the Home under a pinned publisher (PG-083).
-  const publisher = newPublisher(), release = keptFixture(home, publisher, pluginId, 1, { lookup, prefix, overview });
+  const publisher = newPublisher(), release = keptFixture(home, publisher, pluginId, 1, { lookup, prefix, overview, ownerFiles });
   /**
    * Another version of the same plugin by the same publisher. It upgrades (and reads the data of) every version before it unless
    * `upgradesFrom` says otherwise, and `code` stands in for its entrypoint (a package is what it was signed as: a version that cannot
@@ -634,21 +638,37 @@ test('a reinstall that cannot read the data an uninstall kept is refused until t
     assert.deepEqual(installed.records(), [], 'a refused install changes nothing');
     assert.ok(await kept() > 0, 'and the data is still there');
 
+    // S-64 rule ①: this installation never declared owner files, so it does not own the folder named for its UUID and dropping its data never
+    // touches it. A link planted there (as B47-K4 below plants for an owner) and what it points at stay as they were; the install goes on and
+    // fails on its own code, not on that folder.
+    const fileRoot = join(partitionRoot(home, fixture.ref.project_id), 'plugin-files');
+    await mkdir(fileRoot, { recursive: true });
+    const root = join(fileRoot, fixture.release.pluginId), outside = await mkdtemp(join(home, 'unrelated-'));
+    await writeFile(join(outside, 'note.txt'), 'not the plugin\'s');
+    await symlink(outside, root);
+    const untouched = async () => {
+      assert.equal(await readlink(root), outside, 'the link is still there');
+      assert.equal(await readFile(join(outside, 'note.txt'), 'utf8'), 'not the plugin\'s', 'and so is what it points at');
+    };
+
     const broken = fixture.next(4, { upgradesFrom: [], code: "throw new Error('broken bundle');" });
-    await assert.rejects(installed.lifecycle('install', broken, { consent: true, discardKeptData: true }), /安装没有完成/);
+    await assert.rejects(installed.lifecycle('install', broken, { consent: true, discardKeptData: true }), { code: 'actions.execution_failed', message: /安装没有完成/ });
+    await untouched();
     assert.deepEqual(installed.records(), []);
     assert.ok(await kept() > 0, 'an install that fails after the person agreed does not cost them the data');
 
     await installed.lifecycle('install', v3, { consent: true, discardKeptData: true });
     assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 3 }]);
     assert.equal(await client.invoke(caller, action(v3, 'read'), null), 'empty', 'the new version starts fresh');
+    await untouched();
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
 test('an install that fails over kept data puts the uninstalled record back exactly as it was, so the next install is still asked', mac, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-failed-over-kept-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
+  // The first version declares owner files, so the installation owns the folder named for its UUID and a discard cleans it (S-64).
+  const fixture = await publishedFixture(home, 'project', false, false, undefined, undefined, undefined, false, true), rig = await hostWithProject(home, fixture);
   const action = fixtureAction;
   const broken = "throw new Error('broken bundle');";
   const rows = () => rig.host.withProject(fixture.ref, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(fixture.install.install_id));

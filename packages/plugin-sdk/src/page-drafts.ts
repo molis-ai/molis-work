@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import type { UiPageDrafts, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiDraftFlushDetail, UiPageDrafts, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
  * A page's drafts: what the person typed and has not submitted yet, kept at the platform (`host.drafts`) so a reload (a language
@@ -245,6 +245,22 @@ export class DraftStore {
  */
 export function keepDraft(fields: Iterable<Element>, yes: boolean): void {
   for (const field of fields) field.toggleAttribute("data-draft-kept", yes);
+}
+
+/**
+ * For a page that saves its own fields after a pause in typing and marks them `data-draft-kept`: when the platform asks before a reload
+ * or an account switch (`molis-work:draft-flush` on `document`), save now instead of after the pause, and hand that save to `waitUntil`
+ * so the page waits for it before deciding which typed text is not kept. `save` clears the page's own timer, starts the save and returns
+ * it, or nothing when there is nothing to save; a save that fails takes the mark off its fields itself. Stops with `signal`.
+ */
+export function saveOnDraftFlush(document: EventTarget, save: () => Promise<unknown> | null | undefined, signal?: AbortSignal): void {
+  document.addEventListener("molis-work:draft-flush", event => {
+    const write = save();
+    const detail = (event as CustomEvent<Partial<UiDraftFlushDetail> | null>).detail;
+    // Settled either way: a failed save shows as the mark taken off, not as an error of the flush.
+    if (write && typeof detail?.waitUntil === "function") detail.waitUntil(write.then(() => {}, () => {}));
+    else void write?.catch(() => {});
+  }, signal ? { signal } : {});
 }
 
 type DraftField = HTMLInputElement | HTMLTextAreaElement;

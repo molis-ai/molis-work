@@ -14,7 +14,7 @@ test("S-07 RAC-105-A-09: shipped stdio shares the resident Home for context tool
     const one = await catalog.createProject({ display_name: "已有项目", actor_id: "fixture-user" });
     const two = await catalog.createProject({ display_name: "另一个项目", actor_id: "fixture-user" });
     // A terminal the platform started (S-103) for a plugin in the first project: its own work context is bound there. The late alias
-    // below is RAC-2565's MCP half: the session a runtime reports through MCP is what the terminal resumes (`tests/goals-terminal.test.ts`).
+    // below is RAC-2565's MCP half: the session a runtime reports through MCP is what the terminal resumes (`tests/security-invariants-plugin-terminal-launch.test.ts`).
     const panel = await catalog.commit(() => catalog.terminalPanels.insert({ panel_id: "plugin-home-context-fixture", install_id: "fixture-install",
       project_id: one.project_id, actor_id: "fixture-user", key: "fixture", subject: "fixture-goal", runtime: "codex", launch_command: "codex",
       launch_args: [], title: "Codex" }, resident.home));

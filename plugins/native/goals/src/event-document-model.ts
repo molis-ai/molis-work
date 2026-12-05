@@ -261,7 +261,7 @@ export function eventDirectoryPresentation(state: GoalEventStateView, _goal?: Pi
     display_status: "continue",
     status_label: uiText.text(WORK_STATE_COPY.execution_pending.label),
     main_action_label: state.latest_reports.length || state.progress_summary ? uiText.text("goals.event-document-model.continue-work") : uiText.text("goals.event-document-model.start-work"),
-    action_summary: state.progress_summary?.summary || uiText.text("goals.event-document-model.open-the-terminal-to-start-work-or"),
+    action_summary: state.progress_summary?.summary || uiText.text("goals.event-document-model.add-a-record-to-start-work"),
   };
 }
 

@@ -1102,6 +1102,8 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
     readonly search?: string;
     readonly view: UiPageView<Element>;
     openView(selection: UiViewSelection): void;
+    onRefresh?(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
+    invalidate?(target?: InvalidateTarget): void;
     invalidateView(): void;
     connectionSlot(request: UiConnectionSlotRequest<Element>): Promise<UiConnectionSlotChoice | null>;
     connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: {
@@ -1479,6 +1481,9 @@ export interface UiViewCreateEntry {
 
 export interface UiViewDeclaration {
     readonly view_id: string;
+    readonly refresh?: PluginRefreshPolicy;
+    readonly keep_alive?: boolean;
+    readonly deep_link_aliases?: readonly string[];
     readonly slot: UiViewSlot;
     readonly title: string;
     readonly title_text?: TextRef;

@@ -2494,7 +2494,7 @@
     "workbench.characters.terminal-connecting": "Connecting to external AI tool…",
     "workbench.characters.terminal-exit": "Run ended (status code {code}). Terminal output is not saved.",
     "workbench.characters.terminal-failed": "Could not start the terminal",
-    "workbench.characters.terminal-inactive": "The task ended or the terminal is unavailable. You can start a new task.",
+    "workbench.characters.terminal-inactive": "No task is running in this terminal. You can start a new task.",
     "workbench.characters.terminal-native": "External AI tool · Handle approvals, questions and progress inside the terminal below",
     "workbench.characters.terminal-reconnect": "The terminal disconnected. Reconnecting without starting the task again.",
     "workbench.characters.terminal-select-run": "Choose a run to view it in the terminal.",

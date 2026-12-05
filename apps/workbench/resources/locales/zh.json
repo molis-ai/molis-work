@@ -2360,7 +2360,7 @@
     "workbench.characters.terminal-connecting": "正在连接外部 AI 工具…",
     "workbench.characters.terminal-exit": "运行已结束（状态码 {code}），终端屏幕内容不再保留。",
     "workbench.characters.terminal-failed": "终端启动失败",
-    "workbench.characters.terminal-inactive": "任务已结束或终端无法连接。可以重新开始任务。",
+    "workbench.characters.terminal-inactive": "终端当前未在运行。可以开始新任务。",
     "workbench.characters.terminal-native": "外部 AI 工具 · 请在下方终端窗口中确认权限、回答提问并查看进度",
     "workbench.characters.terminal-reconnect": "终端连接中断，正在尝试重连；不会重新派发任务。",
     "workbench.characters.terminal-select-run": "选择一条执行记录，在终端里看。",

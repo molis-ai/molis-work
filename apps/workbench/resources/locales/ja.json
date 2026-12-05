@@ -2320,7 +2320,7 @@
     "workbench.characters.terminal-connecting": "外部AIツールに接続中…",
     "workbench.characters.terminal-exit": "実行が終了しました（終了コード{code}）。ターミナル画面の内容は保存されません。",
     "workbench.characters.terminal-failed": "ターミナルを起動できませんでした",
-    "workbench.characters.terminal-inactive": "タスクが終了したか、ターミナルに接続できません。新しいタスクを開始できます。",
+    "workbench.characters.terminal-inactive": "このターミナルで実行中のタスクはありません。新しいタスクを開始できます。",
     "workbench.characters.terminal-native": "外部AIツール · 権限確認・質問への回答・進捗確認は下のターミナルウィンドウで行ってください",
     "workbench.characters.terminal-reconnect": "ターミナル接続が切れました。再接続を試みています（タスクは再送されません）。",
     "workbench.characters.terminal-select-run": "実行履歴を選択するとターミナルで表示できます。",

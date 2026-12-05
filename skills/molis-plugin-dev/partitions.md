@@ -1,4 +1,4 @@
-# 统一工作分区：分区存储、总览表、推送与依赖
+# 统一工作分区：分区存储、总览表、注意事项、推送与依赖
 
 个人空间（`personal`）和每个项目是同构的「分区」（[统一工作分区](../../specs/unified-partition-plugins/spec.md)）。一个插件装一次（Home 一张安装表），在哪个分区启用就在那个分区有自己的一份数据。本页四节写插件怎样声明；字段都在 Manifest，类型在 `@molis-ai/molis-work-contracts/platform/plugin`，由 SDK 的 `partitionDeclarationProblems` 检查（`parsePluginManifest`／`assertManifest` 与安装都会跑它，写错了装不上）。
 
@@ -55,6 +55,35 @@ await services.database.transaction(caller.beforeEffect, tx => {
 - **谁能看**：本机本人看他现在能读的分区；个人助理只看本人授给它的分区和摘要字段；项目 Agent、MCP、工作流和别的插件看不到。总览只放摘要，不放正文；`row_id` 会随行交给能看总览的读者，只写对象的标识，不要拼进标题或正文。
 - **到期提醒从这张表来**：待办和日程的 `remind_at` 由平台交给到期登记表，到点只唤醒你在那个分区的实例，别的分区不动（`S-partition-wake-scope`）。另一台设备同步来的提醒也会响；同一个键、同一个时间只响一次。到点后满七天才处理到的不再执行，只记为过期（第 95-3 批的规则）。不用另外自己登记这类提醒。
 
+## Attention entries (items that wait on the person)
+
+An entry says "this object of mine needs the person, for this reason". The entry is the plugin's own row; what the person did with it (done, dismissed, reopened) is the platform's.
+
+1. Declare `attention.subjects` (each subject type, the object kind it points at, and its reasons) and optionally `attention.waiting` (the types that show in the person's Inbox and the overview's "waiting on you"). Declare the `attention:write` permission beside it (the SDK's declaration check asks for it). Who owns entries is this declaration: the platform reads them unless the person has refused your plugin `attention:write` in the permission service, or your plugin is switched off, held or removed in that space. A stopped plugin's entries are still read, without starting it.
+2. Put `ATTENTION_TABLE_SQL` from `@molis-ai/molis-work-contracts/platform/plugin` into `databases.partition.schema` as is (table `molis_attention_entries`).
+3. Write entries with the SDK's `attentionEntries(tx, declaration)` in the **same transaction** as the business write they are about: `create({ subject_type, subject_id, reason, entry_id?, detail? })` (idempotent per subject and reason), `setStatus(entryId, status)` (always a new revision, which is how you raise an item again), `deleteSubject(type, id)`. Keep `detail` a small reference (ids, a rule name, a short label), never a copy of the object's title, body or content: the platform neither caps its size nor filters its key names, so keeping it small is yours (a reader shows what you wrote). It must be a plain JSON object; `__proto__`, `constructor` and `prototype` keys are refused.
+4. To sync entries between devices, list `ATTENTION_SYNC_COLLECTION` in `sync.collections` as is. Write no sync code: the platform adds the binding to your partition sync. A received revision never goes back.
+5. Read all owners' entries, and record the person's handling, through `services.attention`: `list(page)` / `listWaiting(page)` page by cursor; `setStatus({ owner_plugin_uuid, entry_id }, status, seenRevision)` writes only the platform's handling.
+6. An `entry_id` is unique only within its owner's library. Where one string must name an entry across owners (a page, a route, a subject id, a link, another plugin's action input such as Inbox's `entry_key`), build it with `attentionEntryKey(entry)` and read it back with `attentionEntryOfKey(key)` (both from `@molis-ai/molis-work-contracts/platform/plugin-attention`); never join or split it by hand and never fall back to a bare `entry_id`. The owner in a key only says where to look: what the caller may read or change is still the call's.
+
+```ts
+import { ATTENTION_SYNC_COLLECTION, ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
+
+database.transaction(() => caller.beforeEffect(), tx => {
+  tx.run("UPDATE reviews SET state = 'needs_decision' WHERE id = ?", [id]);
+  attentionEntries(tx, manifest.attention).create({ subject_type: "review", subject_id: id, reason: "needs_decision" });
+});
+```
+
+How the platform reads them:
+
+- The person's handling wins while the revision it saw is at least your current one. Changing `updated_at`, or the content at the same revision, does not undo it; only a higher revision (raising the item again) shows your status again. Do not bump revisions to fight the person's choice.
+- Each row is checked again against your Manifest on every read: an undeclared type or reason, or a row pointing at another plugin's object, is dropped (a content-free line in the local diagnostic log). Entry text is shown as untrusted.
+- Entries of a plugin that is disabled, uninstalled, switched off in the partition or refused `attention:write` by the person are not shown; a stopped plugin's entries still are. Your release must be archived (installed through the normal install path) for the platform to read your library.
+- An uninstall that removes your data also forgets the person's handling of your entries; one that keeps your data keeps it.
+- Paging has no platform cap, and `detail` has no platform size or key-name limit: a row whose detail is not a plain JSON object is dropped with a content-free diagnostic line, anything else is read as written.
+
 ## 推送声明
 
 个人空间里的对象可以推一份到项目（第 111 批落地）。现在先声明 `push.kinds`，每种写：
@@ -80,6 +109,7 @@ await services.database.transaction(caller.beforeEffect, tx => {
 - [ ] 业务数据在 `databases.partition`，没有按输入里的 `project_id` 选库
 - [ ] 能移动的对象声明了读出、放入、去掉三个动作；放入遇到已有的同一对象只认完全相同的一份
 - [ ] 声明了 `overview_projection` 的，`schema` 里有 `OVERVIEW_TABLE_SQL`，业务写入和 `overviewRows` 在同一个事务
+- [ ] Declared `attention.subjects`: `schema` has `ATTENTION_TABLE_SQL`, `attention:write` is requested, entries are written with `attentionEntries` in the business transaction, and `ATTENTION_SYNC_COLLECTION` is listed in `sync.collections` if entries should sync
 - [ ] 提醒写在总览表的 `remind_at`，没有自己再造定时器
 - [ ] `person_settings` 里只有 `preference` 标了 `portable`
 - [ ] `push` 引用的都是自己的动作；`dependencies` 每条都有给人看的 `reason`

@@ -1,6 +1,7 @@
 import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { attentionSyncBindings } from "./attention-sync.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginDatabaseDeclaration, PluginDatabaseVersionSwitch, PluginDefinition, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -230,7 +231,10 @@ export class PluginHostExecutor implements PluginExecutor {
     const execution = definition.execution;
     const session = await openHostSession(this.options, definition, context, this.stoppedCalls);
     try {
-      const contribution = await runWithPluginText(context, () => session.starting(() => definition.start(session.context)));
+      const started = await runWithPluginText(context, () => session.starting(() => definition.start(session.context)));
+      // The platform's sync of the owner's attention entries joins the owner's own collections (batch 113 item 20).
+      const attention = attentionSyncBindings(definition.manifest, session.context);
+      const contribution = attention.length ? { ...started, sync: [...("sync" in started ? started.sync ?? [] : []), ...attention] } : started;
       this.sessions.set(context.install_id, { session, definition });
       this.executions.set(context.install_id, execution);
       return { contribution: pluginTextViews(contribution, context) };

@@ -85,14 +85,18 @@ async function platformFor(t: test.TestContext, home: string, scope: "project" |
       // Hooks run in the order they were added, so the Home's platform would remove the Home before this one stops what it runs there.
       joinedPlatforms.set(home, [...joinedPlatforms.get(home) ?? [], () => project.close()]);
     } else {
-      // Every platform is closed, each on its own, even when one before it throws; then the Home is removed and the first failures are raised.
+      // Every platform is closed, each on its own, even when one before it throws; then the Home is removed and the failures are raised, a
+      // failure to remove the Home with them rather than in their place.
       t.after(async () => {
         const failures: unknown[] = [];
         try {
           for (const close of [...joinedPlatforms.get(home) ?? [], () => project.close()]) {
             try { await close(); } catch (error) { failures.push(error); }
           }
-        } finally { joinedPlatforms.delete(home); rmSync(home, { recursive: true, force: true }); }
+        } finally {
+          joinedPlatforms.delete(home);
+          try { rmSync(home, { recursive: true, force: true }); } catch (error) { failures.push(error); }
+        }
         if (failures.length === 1) throw failures[0];
         if (failures.length > 1) throw new AggregateError(failures, "closing the Home's platforms failed");
       });

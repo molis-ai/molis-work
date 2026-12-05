@@ -2,6 +2,7 @@ import path from "node:path";
 import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
 import { closeAssistantService } from "./assistant/assistant-http.js";
 import { pluginErrors, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import type { HostCompleteText } from "./host-complete-text.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
@@ -49,6 +50,20 @@ export function pluginCatalogFor(home: string): LocalWebCatalogRunner | undefine
   return sides.get(path.resolve(home))?.catalog;
 }
 
+/**
+ * Which plugins a partition of this Home enables now, as its Host's catalog judges them at this moment (`currentProjectPluginReach`):
+ * undefined where no Host with a catalog serves the Home (every installation is then here). A judge's `undefined` is a plugin the catalog
+ * does not list (an installed package): it is here where it is installed.
+ */
+export function partitionPluginReachNow(home: string, partitionId: string): ((pluginId: string) => boolean | undefined) | undefined {
+  return sides.get(path.resolve(home))?.host.currentProjectPluginReach(partitionId);
+}
+
+/** The Home's one permission service (`UnifiedPermissionService`), as its Host holds it now; undefined where no Host serves the Home in this process. */
+export function homePermissionServiceNow(home: string): UnifiedPermissionService | undefined {
+  return sides.get(path.resolve(home))?.host.permissions?.service;
+}
+
 /** True while this Home's Host has no catalog bound and was built with `membersWithoutCatalog` (a Host whose Home never has a catalog: a test's, the demo seed's, the development door's). */
 export function everyShippedPluginWithoutCatalog(home: string): boolean {
   const side = sides.get(path.resolve(home));
@@ -94,10 +109,11 @@ export function pluginAgentRuntime(home: PluginPlatformHome) {
 }
 
 /**
- * A plugin a Host is given for a test or a probe: a definition, or a start-list entry holding one. Its library in the Home is the one its
- * Manifest declares (`databases.home`).
+ * A plugin a Host is given for a test or a probe: a definition, or a start-list entry holding one, with the build it archives as an
+ * installed release when the test reads what the platform trusts of an installation (its archived Manifest). Its library in the Home is
+ * the one its Manifest declares (`databases.home`).
  */
-export type PluginFixture = PluginDefinition | PluginOwnerFilesEntry;
+export type PluginFixture = PluginDefinition | (PluginOwnerFilesEntry & Pick<PluginPlatformEntry, "releaseArtifact">);
 
 /**
  * The test fixtures the Host bound to this Home was given, as start entries for a project's platform. A fixture is not

@@ -11,6 +11,7 @@ import { issueView } from "./fixtures/issue-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { completeInstallationLogin } from "./fixtures/installation-login.js";
 import { v2AccountPeer } from "./fixtures/v2-account-peer.js";
+import { pageConfirmAnswerer } from "./fixtures/page-dialog-answers.js";
 
 // 总规范第 93 条 (user 2026-12-04): choosing another language saves drafts, then reloads the whole page at the same address.
 
@@ -28,6 +29,8 @@ const watchAccountNotice = (target = "window") => `(win => {
   new win.MutationObserver(shown).observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
 })(${target})`;
 const LANGUAGE_ASK = "有还没保存的输入。切换语言会重新加载页面，这些输入可能会丢失。仍要切换吗？";
+/** No page confirm dialog is open any more: the answer has been given and the switch has gone on. */
+const NO_DIALOG = "!document.querySelector('dialog[data-page-dialog=confirm]')";
 /** Visible elements whose whole text is exactly this, outside the hidden page data. */
 const exactly = (words: string) => `[...document.querySelectorAll('body *:not(script):not(template):not(style)')]
   .filter(node => node.childElementCount === 0 && node.textContent.trim() === ${JSON.stringify(words)} && node.getClientRects().length).length`;
@@ -74,12 +77,13 @@ test("FSS-35 typed text that would not survive asks once; keeping the page leave
     document.querySelector('.settings-content').append(draft);
     draft.value = '还没保存的正文'; draft.dispatchEvent(new Event('input', { bubbles: true }));
     window.asked = []; window.answer = false;
-    window.confirm = message => { asked.push(message); return answer; };
+    window.pageConfirmAnswer = title => { asked.push(title); return answer; };
+    ${pageConfirmAnswerer}
     window.saves = 0; const original = window.fetch;
     window.fetch = (input, init) => { if (new URL(String(input?.url || input), location.href).pathname === '/api/ui/locale' && init?.method === 'POST') saves++; return original(input, init); };
   })()`);
   await evaluate(choose("en"));
-  await waitFor("asked.length === 1");
+  await waitFor(`asked.length === 1 && ${NO_DIALOG} && !globalThis.molisWorkAccountTransition?.preparing`);
   assert.deepEqual(await evaluate("[asked[0], document.documentElement.lang, saves, languageDraft.value, window.beforeLanguageSwitch]"),
     ["有还没保存的输入。切换语言会重新加载页面，这些输入可能会丢失。仍要切换吗？", "zh-CN", 0, "还没保存的正文", true]);
   assert.notEqual(await evaluate<string>("molisWorkRequest('/api/ui/locale', { control: true }).then(value => value.preference)"), "en", "the preference is not saved");
@@ -96,7 +100,8 @@ test("FSS-35 typed text that would not survive asks once; keeping the page leave
     document.querySelector('.settings-content').append(find);
     find.value = 'typed words to look for'; find.dispatchEvent(new Event('input', { bubbles: true }));
     sessionStorage.removeItem('languageAsked');
-    window.confirm = message => { sessionStorage.setItem('languageAsked', message); return false; };
+    window.pageConfirmAnswer = title => { sessionStorage.setItem('languageAsked', title); return false; };
+    ${pageConfirmAnswerer}
   })()`);
   await b.navigate(() => evaluate(choose("zh")));
   await waitFor(reloadedIn("zh-CN"), 30_000);
@@ -116,8 +121,9 @@ test("FSS-35 text whose owner's save never settles is asked about once at the pa
     draft.value = '自己存的正文'; draft.dispatchEvent(new Event('input', { bubbles: true })); draft.setAttribute('data-draft-kept', '');
     document.addEventListener('molis-work:draft-flush', event => event.detail.waitUntil(new Promise(() => {})));
     const later = window.setTimeout; window.setTimeout = (job, wait, ...rest) => later(job, wait === 10000 ? 0 : wait, ...rest);
-    window.confirm = message => { sessionStorage.setItem('asks', String(Number(sessionStorage.getItem('asks') || 0) + 1));
-      sessionStorage.setItem('askedBeforeReload', message); return true; };
+    window.pageConfirmAnswer = title => { sessionStorage.setItem('asks', String(Number(sessionStorage.getItem('asks') || 0) + 1));
+      sessionStorage.setItem('askedBeforeReload', title); return true; };
+    ${pageConfirmAnswerer}
   })()`);
   await b.navigate(() => evaluate(choose("en")));
   await waitFor(reloadedIn("en"), 30_000);
@@ -136,7 +142,8 @@ test("FSS-35 a preference the Host does not save leaves the page unlocked in its
     const draft = window.languageDraft = document.createElement('textarea');
     document.querySelector('.settings-content').append(draft);
     draft.value = '还没保存的正文'; draft.dispatchEvent(new Event('input', { bubbles: true }));
-    window.confirm = () => true;
+    window.pageConfirmAnswer = () => true;
+    ${pageConfirmAnswerer}
     const original = window.restoreFetch = window.fetch;
     window.fetch = (input, init) => new URL(String(input?.url || input), location.href).pathname === '/api/ui/locale' && init?.method === 'POST'
       ? Promise.resolve(Response.json({ message: 'unavailable' }, { status: 503 })) : original(input, init);
@@ -206,11 +213,12 @@ test("FSS-35 another window holding typed text asks in that window and keeps its
     document.querySelector('.settings-content').append(draft);
     draft.value = '另一个窗口里还没保存的正文'; draft.dispatchEvent(new Event('input', { bubbles: true }));
     window.asked = []; window.answer = false;
-    window.confirm = message => { asked.push(message); return answer; };
+    window.pageConfirmAnswer = title => { asked.push(title); return answer; };
+    ${pageConfirmAnswerer}
   })()`);
   await b.navigate(() => evaluate(choose("en")));
   await waitFor(reloadedIn("en"), 30_000);
-  await inOtherUntil("asked.length === 1", "the other window did not ask");
+  await inOtherUntil(`asked.length === 1 && ${NO_DIALOG} && !globalThis.molisWorkAccountTransition?.preparing`, "the other window did not ask");
   assert.deepEqual(await inOther("[asked[0], document.documentElement.lang, languageDraft.value, window.beforeLanguageSwitch, languageDraft.isConnected]"),
     ["有还没保存的输入。切换语言会重新加载页面，这些输入可能会丢失。仍要切换吗？", "zh-CN", "另一个窗口里还没保存的正文", true, true],
     "declined, the other window stays in its language with the text as typed and goes on working");
@@ -254,12 +262,12 @@ test("FSS-35 QEA-168 typed text in a split pane asks once; going ahead reloads t
     loose.value = '没进草稿的字'; loose.dispatchEvent(new Event('input', { bubbles: true }));
   })()`, undefined, "person");
   const address = await evaluate<string>("location.pathname + location.search");
-  await evaluate(`(() => { window.asked = []; window.answer = false; window.confirm = message => { asked.push(message); return answer; }; })()`);
+  await evaluate(`(() => { window.asked = []; window.answer = false; window.pageConfirmAnswer = title => { asked.push(title); return answer; }; ${pageConfirmAnswerer} })()`);
   assert.ok(await evaluate<number>("document.querySelectorAll('[data-account-transition-notice]').length"), "the page has the account notice a language change must not show");
   await evaluate(watchAccountNotice());
 
   await evaluate(choose("ja"));
-  await waitFor("asked.length === 1", 20_000);
+  await waitFor(`asked.length === 1 && ${NO_DIALOG} && !globalThis.molisWorkAccountTransition?.preparing`, 20_000);
   assert.deepEqual(await evaluate("[asked[0], document.documentElement.lang, window.beforeLanguageSwitch, accountNoticeShown]"),
     [LANGUAGE_ASK, "zh-CN", true, 0], "the split pane's typed text is asked about once, in the page's language, with no account notice");
   assert.deepEqual(await pane.evaluate("[document.querySelector('[data-issue-composer] [name=description]').value, looseField.value, looseField.isConnected]"),
@@ -318,9 +326,11 @@ test("FSS-35 typed text in a signed-in side view asks once in the language's wor
     await page.evaluate(`(() => { const win = (${carrier}).contentWindow, doc = win.document;
       const loose = win.looseField = doc.createElement('textarea'); doc.body.append(loose);
       loose.value = '右侧栏里没保存的字'; loose.dispatchEvent(new win.Event('input', { bubbles: true }));
-      win.asked = []; win.confirm = message => { win.asked.push(message); return false; };
+      win.asked = [];
       ${watchAccountNotice("win")};
-      window.asked = []; window.confirm = message => { asked.push(message); return false; };
+      // Answers dialogs in this page and its same-origin side page, each recorded in the window that asked.
+      window.asked = []; window.pageConfirmAnswer = (title, body, label, dialog) => { dialog.ownerDocument.defaultView.asked.push(title); return false; };
+      ${pageConfirmAnswerer}
     })()`);
     assert.ok(await page.evaluate<number>("document.querySelectorAll('[data-account-transition-notice]').length"), "the page has the account notice a language change must not show");
     await page.evaluate(watchAccountNotice());
@@ -362,9 +372,11 @@ test("FSS-35 typed text in a signed-out side view, in the side page or in its pl
   await evaluate(`(() => { const win = (${carrier}).contentWindow, doc = win.document;
     const loose = win.looseField = doc.createElement('textarea'); doc.body.append(loose);
     loose.value = '右侧栏里没保存的字'; loose.dispatchEvent(new win.Event('input', { bubbles: true }));
-    win.asked = []; win.confirm = message => { win.asked.push(message); return false; };
+    win.asked = [];
     ${watchAccountNotice("win")};
-    window.asked = []; window.confirm = message => { asked.push(message); return false; };
+    // Answers dialogs in this page and its same-origin side page, each recorded in the window that asked.
+    window.asked = []; window.pageConfirmAnswer = (title, body, label, dialog) => { dialog.ownerDocument.defaultView.asked.push(title); return false; };
+    ${pageConfirmAnswerer}
   })()`);
   await evaluate(watchAccountNotice());
   const outcome = `(() => { const win = (${carrier}).contentWindow;

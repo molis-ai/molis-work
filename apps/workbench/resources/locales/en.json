@@ -9495,6 +9495,7 @@
     "workbench.home-pages.version-label": "Version · v{v}",
     "workbench.capability-library.system-assistant-rules--assistant-works-related.title": "Related assistant works",
     "workbench.capability-library.system-assistant-rules--assistant-works-related.description": "List assistant works linked to an item with their status and result links, without conversations or materials",
+    "workbench.capability-library.system-characters--characters-state.description": "Choose an original role you can edit, then enable, disable, or delete it.",
     "workbench.capability-library.system-connectors--connectors-project_mcp-usages-v1.title": "Connections used by project external tools",
     "workbench.home-pages.default-first-page": "Default first page",
     "workbench.home-pages.in-use": "In use",

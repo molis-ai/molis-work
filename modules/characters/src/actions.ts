@@ -48,8 +48,12 @@ export const charactersActions = {
   update: define<CharacterUpdateInput, { character: CharacterRecord }>("update", 1, "保存角色", "保存标题、做事方式与工具范围，立即用于新任务",
     "local_write", object({ id, title: text, instructions: text, host_tools: { anyOf: [{ type: "array", items: text }, { type: "null" }] },
       action_tools: { anyOf: [{ type: "array", items: exact }, { type: "null" }] } }, ["id", "title", "instructions", "host_tools"]), object({ character }), []),
-  state: define<{ id: string; state: CharacterState }, { character: CharacterRecord }>("state", 1, "启用或停用角色",
-    "启用、停用或删除角色", "destructive", object({ id, state: { enum: ["active", "disabled", "tombstoned"] } }), object({ character }), []),
+  state: createActionDefinition<{ id: string; state: CharacterState }, { character: CharacterRecord }>("characters.state", "destructive", {
+    title: "启用或停用角色", description: "选择你有权编辑的角色原件，再选择启用、停用或删除。",
+    description_text: { key: "workbench.capability-library.system-characters--characters-state.description" },
+    audiences: SHARED, permissions: [], subject_kinds: ["character"],
+    input_schema: object({ id, state: { enum: ["active", "disabled", "tombstoned"] } }), output_schema: object({ character }),
+  }, 1),
   /** Sessions cleanup SC-2: Characters' own records, without the terminal output. */
   runs: define<{ id: string }, { runs: CharacterNativeRun[] }>("runs", 1, "角色运行记录", "查看用外部 AI 工具运行该角色的记录（时间、目录与启动状态，不含终端屏幕输出）",
     "query", object({ id }), object({ runs: { type: "array", items: run } }), [], LOCAL),

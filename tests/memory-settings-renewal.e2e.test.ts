@@ -83,13 +83,17 @@ for (const laterEdit of [false, true]) test(laterEdit
   assert.equal(deliveries.length, 0, "cancelling the editor sends no mutation");
   const cancelled = (await client.invoke(memoryActions.page, { scope: "project" })).items.find(one => one.memory_id === saved.memory_id)!;
   assert.equal(cancelled.version, disabled.version); assert.equal(cancelled.expires_at, disabled.expires_at); assert.equal(cancelled.state, "disabled");
-  assert.equal((await client.invoke(memoryActions.history, { memory_id: saved.memory_id })).revisions.length, 1);
+  const historyAfterCancel = (await client.invoke(memoryActions.history, { memory_id: saved.memory_id })).revisions;
+  assert.deepEqual(historyAfterCancel.map(row => [row.version, row.by, row.expires_at]), [
+    [saved.version, "person", saved.expires_at], [disabled.version, "person", saved.expires_at],
+  ]);
   await openRenewal();
   await enterDeadline(page, input, new Date(start).getFullYear() + 1);
   await page.click(row + " button[type=submit]"); await page.wait(`document.querySelector('${root} [data-memory-retry]')`);
   const renewed = (await client.invoke(memoryActions.page, { scope: "project" })).items.find(one => one.memory_id === saved.memory_id)!;
+  const laterText = "另一窗口已纠正，旧续期不能覆盖";
   if (laterEdit) await client.invoke(memoryActions.change, { action: "update", memory_id: saved.memory_id,
-    expected_version: renewed.version, text: "另一窗口已纠正，旧续期不能覆盖" });
+    expected_version: renewed.version, text: laterText });
   const beforeRetry = (await client.invoke(memoryActions.page, { scope: "project" })).items.find(one => one.memory_id === saved.memory_id)!;
   const historyBeforeRetry = (await client.invoke(memoryActions.history, { memory_id: saved.memory_id })).revisions;
   await page.click(root + " [data-memory-retry]");
@@ -104,7 +108,11 @@ for (const laterEdit of [false, true]) test(laterEdit
   assert.deepEqual(item, beforeRetry);
   assert.equal(item.expired, false); assert.equal(item.state, "disabled"); assert.equal(item.expires_at, expiry); assert.equal(item.version, disabled.version + 1 + Number(laterEdit));
   assert.deepEqual((await client.invoke(memoryActions.history, { memory_id: saved.memory_id })).revisions, historyBeforeRetry);
-  assert.equal(historyBeforeRetry.length, 2 + Number(laterEdit));
+  assert.deepEqual(historyBeforeRetry.slice(0, 2), historyAfterCancel);
+  assert.deepEqual(historyBeforeRetry.slice(2).map(row => [row.version, row.by, row.expires_at, row.text]), [
+    [disabled.version + 1, "person", expiry, saved.text],
+    ...(laterEdit ? [[disabled.version + 2, "person", expiry, laterText]] : []),
+  ]);
   if (!laterEdit) {
     const copy = String(await page.evaluate(`document.querySelector('${row}').textContent`)); assert.ok(copy.includes("停用")); assert.equal(copy.includes("已到期"), false);
     await page.screenshot(join(tmpdir(), "molis-memory-renewal-success-20261104.png"));

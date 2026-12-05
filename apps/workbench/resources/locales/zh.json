@@ -9215,6 +9215,7 @@
     "common.error.secret-entry-unreadable": "保存的凭据暂时无法读取，请到「设置」里重新填写即可继续。",
     "workbench.capability-library.system-assistant-rules--assistant-works-related.title": "相关的助理工作",
     "workbench.capability-library.system-assistant-rules--assistant-works-related.description": "列出与一个对象相关的助理工作：状态与结果链接，不含对话与材料",
+    "workbench.capability-library.system-characters--characters-state.description": "选择你有权编辑的角色原件，再选择启用、停用或删除。",
     "workbench.capability-library.system-connectors--connectors-project_mcp-usages-v1.title": "项目外部工具使用的连接",
     "workbench.material.subtitles-truncated": "字幕仅提取前 10000 段",
     "workbench.material.gallery-truncated": "图集仅提取前 20 张",

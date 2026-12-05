@@ -456,13 +456,13 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 
 | 类 | 动作 | 归到 | 依据 |
 | --- | --- | --- | --- |
-| A 确定是真实删除（15 个） | `pages.delete`、`todo.items.delete`、`dataset.delete`、`form.delete`、`ppt.delete`、`images.jobs.delete`、`cognia.material.delete`、`cognia.source.delete`、`pages.discard`、`connectors.connection.remove`、`images.connections.delete`、`shelf.items.delete`、`shelf.clipboard.delete`、`memory.scope.clear`、`memory.session.clear.apply` | `destructive` | 动作说明写明删了不能撤回，或者确实删了文件或凭据。`pages.discard` 撤回的是刚建、没改过的文档，确实删掉 |
+| A 确定是真实删除（15 个） | `pages.delete`、`todo.items.delete`、`dataset.delete`、`form.delete`、`ppt.delete`、`images.jobs.delete`、`cognia.material.delete`、`cognia.source.delete`、`pages.discard`、`connectors.connection.remove`、`images.connections.delete`、`shelf.items.delete`、`shelf.clipboard.delete`、`memory.scope.clear`、`memory.session.clear` | `destructive` | 动作说明写明删了不能撤回，或者确实删了文件或凭据。`pages.discard` 撤回的是刚建、没改过的文档，确实删掉 |
 | B 只是解除关联（3 个） | `goals.deliverables.remove`、`goals.artifact_inputs.remove`、`risk.links.remove` | `local_write` | 成果和记录都保留，可以重新关联。今天被标成不可逆，只是因为名字里有 `remove`、被按名字推了出来。统筹同意，P 线逐条确认后才合 |
-| C 拿不准，按更严的一类（8 个） | `memory.batch.apply`、`cognia.domain.delete`、`pages.folders.delete`、`workflows.delete`、`feed.rules.delete`、`feed.sources.delete`、`issues.delete`、`functions.authoring.delete` | `destructive` | 后 4 个的处理器要在 W1-d 的 PR 之前看完，看完仍拿不准就留在 `destructive` |
+| C 拿不准，按更严的一类（8 个） | `memory.batch.change`、`cognia.domain.delete`、`pages.folders.delete`、`workflows.delete`、`feed.rules.delete`、`feed.sources.delete`、`issues.delete`、`functions.authoring.delete` | `destructive` | 后 4 个的处理器要在 W1-d 的 PR 之前看完，看完仍拿不准就留在 `destructive` |
 
 - 「是否不可逆」改为 `isIrreversible(effect) = effect === "external_send" \|\| effect === "destructive"`。A、C 两类与今天按 `irreversible` 判的范围相同，C-08 没有放宽任何一个；只有 B 类 3 个变成普通写。
 - 现有动作里没有 `external_send`。外发在 MCP、连接器驱动、插件自己联网（`local:network`）那几层判。
-- `form.publish`、`characters.publish` 是发布到本机，归 `local_write`（`functions.authoring.publish` 已随第 113 批 D-16 删除）。
+- `form.publish` 发布到本机，归 `local_write`（`functions.authoring.publish` 已随第 113 批 D-16 删除）。
 - **`exec` 候选，要 P 线逐个看处理器：**
   - 连接器：`connectors.cli.install`、`connectors.cli.connect`、`connectors.local.execute`、`connectors.setup.execute`；
   - 终端：`shelf.terminal.open`；
@@ -477,6 +477,8 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
   - `memory.change` 里的删除拆成 `memory.remove`（`destructive`），`plugins.publishers.revoke` 改为 `destructive`。
   - `exec` 定为 7 个：上面的连接器前三个、`shelf.terminal.open`，加上同样起本机进程的 `characters.launch`、`work_terminals.open`、`connectors.connection.check`（改为命令）。其余候选归 `local_write`。
   - 外部 MCP 工具按服务自己的标注定效果（用户 2026-12-02 定），见[动作架构](../action-architecture/spec.md)。
+- 第 113 批 A2 将批量记忆操作和会话清空改为一步。上表使用现行名称。两个动作都能永久删除记忆，继续归 `destructive`。
+- `characters.members.state` 可以把成员移出本项目，归 `destructive`。移出后新任务不能再选用这名成员。个人原件的状态由 `characters.state` 管理。
 - 机械做法：
   - 每个动作定义写明 `effect`；
   - 删掉按名字推的 `IRREVERSIBLE_ID`；

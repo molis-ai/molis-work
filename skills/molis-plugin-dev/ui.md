@@ -94,7 +94,7 @@ The directory keeps full plugin names, summaries and view labels. It replaces co
 
 设置页实际需要平台的 Agent 运行时列表时，在同一个 `settings` view 声明 `settings_runtimes: true`（例如 Coding）。不声明时宿主不查询，`context.runtimes` 是未请求的空集合；声明后查询失败会走原 HTTP 错误链，不会伪装成「没有运行时」。这个声明独立于 `settings_data`，值只许 `true`，其他槽不能使用。现有内置设置接线范围同上，未扩为已安装 Runtime 插件的动态设置支持。
 
-主要入口按用户要做的事选布局。Goals 用树、画布和 Goal 文档，Feed 用文章列表与阅读页，判断规则编辑器在「能力」，对象工作终端围绕一个工作对象打开，Shelf 在右栏放材料。插件可参照用途相近的入口选用视图。
+主要入口按用户要做的事选布局。Goals 用树、画布和 Goal 文档，Feed 用文章列表与阅读页，判断规则编辑器在「能力」，Shelf 在右栏放材料。插件可参照用途相近的入口选用视图。
 
 ## 舞台（列表 + 详情）
 

@@ -59,11 +59,13 @@ test("Goal document tabs retry lazy loading, restore selection, and keep the cur
 test("late completed document response never replaces the newer selected Goal", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t);
   if (!browser) return;
-  const { store, before, origin, sessionId, command, evaluate, waitFor, click, navigate } = browser;
+  const { store, before, origin, sessionId, command, evaluate, waitFor, click, navigate, openGoalWork } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/goals/V1" }, sessionId));
   await waitFor("document.querySelector('[data-goal-event-document]')");
+  // The Goal tree is in the work view; open it before holding a response, as opening it loads the page again.
+  await openGoalWork();
   // Delay delivery of a real, fully read HTTP response. No invented document or server state.
   // Aborting after the body completed cannot undo a result already queued for delivery.
   await evaluate(`(() => {
@@ -189,11 +191,13 @@ test("public document clients isolate requests and keep Host callbacks, failure 
 test("switching Goals while a document is loading still keeps the later selection after the old response arrives", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t);
   if (!browser) return;
-  const { store, before, origin, sessionId, command, navigate, evaluate, click, waitFor } = browser;
+  const { store, before, origin, sessionId, command, navigate, evaluate, click, waitFor, openGoalWork } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/goals/V1" }, sessionId));
   await waitFor("document.querySelector('[data-goal-event-document]')");
+  // The Goal tree is in the work view; open it before holding a response, as opening it loads the page again.
+  await openGoalWork();
   await evaluate(`(() => {
     const originalFetch = globalThis.fetch;
     let held = false;

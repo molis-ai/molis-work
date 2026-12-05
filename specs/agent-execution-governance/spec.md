@@ -1,6 +1,6 @@
 # Agent 执行质量、防走歪与流程控制总纲
 
-状态：用户已确认（2026-12-03 [决定 79](../post-anticorruption-roadmap/reference/decisions.md#decision-79)；2026-12-04 [决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81) 增补短期工作记忆上下文压缩体系），未开工。本总纲不新增独立批次；增量项分别挂入既有批次 [127](../post-anticorruption-roadmap/reference/batches/127.md)、[62](../post-anticorruption-roadmap/reference/batches/62.md)、[115](../post-anticorruption-roadmap/reference/batches/115.md)、[116](../post-anticorruption-roadmap/reference/batches/116.md)、[117](../post-anticorruption-roadmap/reference/batches/117.md) 与上游 Prologue 窗口 B（`molis-prologue/docs/slices/harness-optimization-plan.md`）。
+状态：用户已确认（2026-12-03 [决定 79](../post-anticorruption-roadmap/reference/decisions.md#decision-79)；2026-12-04 [决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81) 增补短期工作记忆上下文压缩体系；2026-12-05 [决定 83](../post-anticorruption-roadmap/reference/decisions.md#decision-83) 增补真实意图拆解、先探究后选手段与真诚版三明治异议沟通），未开工。本总纲不新增独立批次；增量项分别挂入既有批次 [127](../post-anticorruption-roadmap/reference/batches/127.md)、[62](../post-anticorruption-roadmap/reference/batches/62.md)、[115](../post-anticorruption-roadmap/reference/batches/115.md)、[116](../post-anticorruption-roadmap/reference/batches/116.md)、[117](../post-anticorruption-roadmap/reference/batches/117.md) 与上游 Prologue 窗口 B（`molis-prologue/docs/slices/harness-optimization-plan.md`）。
 
 验收编号：见第 7 节（`AEG-01` ～ `AEG-16`）。
 
@@ -43,17 +43,32 @@
 - **工具与插件入参极简**：暴露给 AI 的平台工具和插件动作只留驱动执行所需的最小 1–3 个参数；调用方身份、项目、作用域由可信宿主注入；禁止为了审计/分类/打分在工具入参里塞必填元数据表单。
 - **事实全由宿主自动挂接**：实际修改的文件/模块集合、真实命令与退出码、子任务终态回执、记忆原话出处，一律由 Host / Runtime 自动关联到 TaskBoard `attempt`、交付回执和下一轮上下文，绝不让 AI 自己填表抄写汇报。
 
-### 3.2 说人话的沟通与决策协议
+### 3.2 说人话的沟通、异议三明治与决策协议
 面向用户的起步确认、方案分叉、卡点求助与复杂交付，必须遵循四条可核查表达准则（同时严防变成固定四段八股文；简单汇报一两句白话直接说完）：
 1. **技术词翻译成可感知后果**：不说「异步最终一致」，说「关掉插件后切回首页，前 1–2 秒可能还会瞥见旧卡片闪一下」。
 2. **举手头这个真实任务的 2 行情景**：不用空泛比喻，直接拿当前对话、页面或对象举具体场景例子。
 3. **禁用车轱辘优缺点**：严禁拿「更灵活 / 复杂度略高 / 扩展性更好」充数，每条代价必须落到具体哪个操作受影响、哪里会返工或踩坑。
 4. **亮出思考的决策杠杆（反转前提）**：明确说清「我倾向方案 A 是因为按当前理解你更在意 X；如果你其实更在意 Y，就该选 B」，主动暴露隐含假设以快速捕获预期 Gap。
 
+**异议沟通的「真诚版三明治法」（2026-12-05 [决定 83](../post-anticorruption-roadmap/reference/decisions.md#decision-83)）**：
+- **触发条件与适用边界**：常规执行汇报与问答继续遵守角色基础提示词的「先给结论与必要依据」；**仅当对用户指令不认可或非完全同意时**，以 3–4 句自然人话采用真诚克制版三明治（严禁打印「【肯定】【异议】【建议】」类填表标签）：
+  1. **上层（实打实承接，禁虚假阿谀）**：具体接住用户的真实痛点、共同目标或方案中确实合理的部分，绝不堆砌廉价客套夸赞；
+  2. **夹心（直说分歧与事实，不和稀泥）**：用刚核实到的客观事实和可感知后果讲清为何不完全赞同或哪里会踩坑；
+  3. **下层（给更优出路＋体面交回拍板权）**：顺手递上更划算的替代或折中方案，并附反转杠杆说明什么情况下仍按原方案办。
+- **两条硬边界**：① **急迫破坏风险优先止损**：面临误删或不可逆事故时先一句拦住风险再给安全做法，不把关键警告埋在后半句；② **硬安全底线零让步**：触及 `C-01..C-12` 或 Prologue 五条硬底线时，语气依然温和尊重（接住目标 → 说清底线与风险 → 给合规替代做法），但下层绝不变成「你坚持我就绕过底线照办」。
+
 区分两层语境：**对内**（AI ↔ 工具 / 代码 / TaskBoard / 子代理）保持精确简短标识符；**对外**（AI ↔ 人）自动切回用户行为与结果视角。
 
-### 3.3 非强制的轻量起步对齐
-- 范围清晰、可逆成本低的任务直接执行，零确认弹窗；不强制走长文方案审批流。
+### 3.3 真实意图拆解、先探究后选手段与非强制轻量对齐
+- **交互意图四要素拆解（2026-12-05 [决定 83](../post-anticorruption-roadmap/reference/decisions.md#decision-83)）**：收到自然语言混合表达（例如「太慢了，有什么加速办法吗，可以放开测试槽位，提高并发」）时，AI 在内部先分清四样不同性质的信息（严禁对外输出四栏固定表单）：
+  1. **真实目标 / 痛点**：究竟想解决什么结果（如「运行太慢、想提速」）；
+  2. **硬约束（红线）**：不可退让的边界（如「别改对外接口」），100% 锁定；
+  3. **授权余地（可用预算 ≠ 必做项）**：用户放宽的操作空间（如「可以放开测试槽位」「实在不行可以重写」），仅在确实绕不开时才动用，且**对话口头授权余地绝不绕过 `UnifiedPermissionService` 与 `C-01..C-12` 真实授权**；
+  4. **候选手段（猜想 ≠ 死命令）**：用户随口建议的解法（如「提高并发」「加轮询」「吞掉报错」），只作候选之一。
+- **五类高频场景「先探究、再选手段」**：覆盖 ① 痛点＋猜手段＋松授权、② XY 止痛方案、③ 昂贵兜底退路、④ 发散探究/求诊断（不直接动手大改）、⑤ 红线混软建议——遇性能/故障/设计优化或试探语气时，先做只读排查/实测摸清真实瓶颈或根因，再结合 3.2 节三明治法与反转杠杆提出更划算或无需消耗高代价授权的方案。
+- **反过度说教护栏（严格对齐决定 70「不替用户做判断」）**：
+  - 范围清晰、可逆成本低且无明显根因偏差的任务直接执行，零确认弹窗；不强制走长文方案审批流。
+  - 当用户**已明确拍板选定手段**（如「别分析了，直接把并发调到 8 跑一遍」）且不触及硬安全底线时，**忠实直接执行**，不反复追问或说教当杠精。
 - 仅在存在**高返工歧义**（宽度边界模糊、完成深度模糊、不可逆或高代价架构分叉）时，先花 1 轮只读摸底，再用 3–5 句人话（配合现有 `ask-user`）对齐「打算做到哪 / 明确不动哪 / 关键假设 / 1–2 个带推荐项的分叉选择」。
 - 与 `62-4A` 通用 `step_pause_mode`（`"auto" | "ask_before_next_step"`）及 `/plan → 对话任务板` 正交互补：默认 `auto` 仅遇高歧义或偏差信号才停下问人；需要逐拍把关时由用户自主切到「每步先问我」或 `/plan`，不造第二套模式开关。
 
@@ -104,7 +119,7 @@
   - **定位分工**：长期记忆（`116`）管跨任务规律与用户偏好；上下文压缩专管**当前任务接下来怎么接着干**的短期工作记忆（重事实、重因果、重边界、重未闭环），完整时间流水账留给 Host / Session / Observation / Git。
   - **T0–T3 四层留存与反填表**：
     - `T0`（代码硬保，不交给模型猜）：主任务与 `attachHere` 附件、用户中途 Steer、Host 客观改动与命令回执/阻塞审批/活跃任务板、动态保留的最近对话尾部（及 `rereadable: false` 不可重读写回执）。
-    - `T1`（模型自然语言融合提炼 7 类）：① 生效边界与负向约束；② 已定事实与外部动作真值（已做/未做/失败/结果未知）；③ 关键决定＋原因；④ 死路与排错根因；⑤ 精确锚点与指针（路径/行号/ID/命令，不抄大段原文）；⑥ 未闭环与未验证风险；⑦ 当前焦点与下一步。**`How to apply` 不做必填栏**，仅在“光看事实＋原因不足以指导后续步骤”时顺手揉入 ③ 决定或 ④ 死路。
+    - `T1`（模型自然语言融合提炼 7 类）：① 生效边界与负向约束（按[决定 83](../post-anticorruption-roadmap/reference/decisions.md#decision-83)清晰区分「终极目标＋硬约束」与「仍有效的对话授权余地」——对话授权余地仅作工作上下文参考，严守底线 #5 绝不提权系统权限）；② 已定事实与外部动作真值（已做/未做/失败/结果未知）；③ 关键决定＋原因（区分「已选手段」与「终极目标」，手段进死路时可换路不丢目标）；④ 死路与排错根因；⑤ 精确锚点与指针（路径/行号/ID/命令，不抄大段原文）；⑥ 未闭环与未验证风险；⑦ 当前焦点与下一步。**`How to apply` 不做必填栏**，仅在“光看事实＋原因不足以指导后续步骤”时顺手揉入 ③ 决定或 ④ 死路。
     - `T2`（按任务形态微调侧重、不换骨架）：编码（验证新鲜度/改动面/踩坑根因）、调研（来源/矛盾/待证假设）、写作设计（已拍板口径/基调/分歧）、多插件协作（外部动作态/审批阻塞/跨插件依赖）。
     - `T3`（折叠或丢弃）：已被覆盖的早期草案、可随时重读的大段代码/日志（只留路径）、无新信息试错与寒暄、冗长思考过程。
   - **组织方式（分类黑板为主＋3 处局部时序＋3 隐形裁剪维度）**：不做僵硬「时间×7 类」二维表；单线任务扁平，多线任务外层按 TaskBoard 活跃事项聚块（已完格折 1 行）；块内以分类黑板为主骨架，只在 3 处内嵌轻量时序（顶部 2–5 行按时间序的阶段进展弧、防回退时写 1 句覆盖演进、事实新鲜度与排错因果序）；靠生命周期剪刀（生效全留 / 落定折 1 行 / 作废就地覆写擦除 / 阻塞钉入未闭环）、确定性分流（Host 实锤与用户拍板进“已定事实”，模型猜测与结果未知一律进“未闭环与风险”）与留存寿命分流（压缩前 `beforeCompaction` Pre-Compaction Flush 抽跨任务候选送 `116`）避免多次压缩膨胀。
@@ -112,6 +127,7 @@
 - **与 `116` 记忆专项反填表校准（`D79-3`）**：
   - 保留 `116` 全部已定结构（分类 → 卡片 → 条目；原话 → 情景 → 规律；唯一真值多选范围；状态类标「用前先查」；先查重改旧不新增；不存易腐代码快照）。
   - 情景与规律的正文不落成强制多字段 JSON 表单，而以**自然精炼正文**表达：对话里真实出现过前因后果、前提边界与出路时，自然揉进正文里；纯个人偏好或未说明原因的条目严禁逼模型硬编 `Why`。
+  - **一次性手段与临时放宽授权不入长期记忆（[决定 83](../post-anticorruption-roadmap/reference/decisions.md#decision-83)）**：单次任务里用户临时放宽的授权余地（如「这次可以放开测试槽位」）或随口提的一次性手段仅留在当次会话工作快照（`T1`），绝不误沉淀为跨任务的永久习惯；只允许把跨任务稳定的目标取舍与协作偏好送入 `116` 长期记忆。
 
 ---
 
@@ -121,7 +137,7 @@
 
 | 层级（改动成本） | 唯一归属与寄生点 | 精准挂接批次 | 核心交付内容 |
 | --- | --- | --- | --- |
-| **L4 · 策略表达层**<br>（分钟级，零换包） | `horizontal/prompts`（`compose(base, sections)` + `internal` / `editable`）与 `plugins/content` 技能 | [`127-2`](../post-anticorruption-roadmap/reference/batches/127.md#batch-127-item-2)、[`127-3`](../post-anticorruption-roadmap/reference/batches/127.md#batch-127-item-3)、[`62-1A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1)、[`116-3`](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-3)、[`117-2`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-2) | 拆出 5 个正交可组合 `editable` 英文策略片段（说人话与决策杠杆、非强制对齐、宽深防走歪与TaskBoard衔接、宏观抬头 4 问、活账本擦黑板），供 Coding 与个人助理共用；父子默认 `board-wait(all)` 攒批与三类早醒规则直接并入 `113` 唯一 `internal` TaskBoard 提示词（不散落或重复写入 `editable` 角色提示词）；`127-2` 先把压缩提示词合并进 `horizontal/prompts` 单一英文基础正文＋角色侧重，`62-1A` 随替换压缩适配器同步切换为决定 81 T1/T2 分类黑板＋局部时序自然语言融合快照协议；`127-3` 补 Coding 系统技能自检；校准 `116` 记忆提炼与整理提示词的自然语言反填表口径 |
+| **L4 · 策略表达层**<br>（分钟级，零换包） | `horizontal/prompts`（`compose(base, sections)` + `internal` / `editable`）与 `plugins/content` 技能 | [`127-2`](../post-anticorruption-roadmap/reference/batches/127.md#batch-127-item-2)、[`127-3`](../post-anticorruption-roadmap/reference/batches/127.md#batch-127-item-3)、[`62-1A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1)、[`116-3`](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-3)、[`117-2`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-2) | 拆出 5 个正交可组合 `editable` 英文策略片段（说人话/决策杠杆与真诚版三明治异议沟通、真实意图拆解/先探究后选手段与非强制对齐、宽深防走歪与TaskBoard衔接、宏观抬头 4 问、活账本擦黑板），供 Coding 与个人助理共用；父子默认 `board-wait(all)` 攒批与三类早醒规则直接并入 `113` 唯一 `internal` TaskBoard 提示词（不散落或重复写入 `editable` 角色提示词）；`127-2` 先把压缩提示词合并进 `horizontal/prompts` 单一英文基础正文＋角色侧重，`62-1A` 随替换压缩适配器同步切换为决定 81/83 T1/T2 分类黑板＋局部时序自然语言融合快照协议；`127-3` 补 Coding 系统技能自检；校准 `116` 记忆提炼与整理提示词的自然语言反填表及「拦截一次性手段/临时放宽授权」口径 |
 | **L3 · 宿主事实投影、软提醒与双镜头层**<br>（小时级，零换包） | `horizontal/agent-host`（`62-1A`/`62-4B` 中性会话底座）+ `apps/workbench`（复用现有板/回执/统一卡） | [`62-1A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1)、[`62-4B`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-4b)、[`116-4`](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-4)、[`115-2A`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-2a)、[`115-7`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-7)、[`115-8`](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-8)、[`117-2`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-2) | ① 在 `62-1A`/`62-4B` 原子替换 `prologue-compaction.ts` 纯摘录坐标旧码为「T0 硬锚点＋Cache-Safe 同前缀融合快照＋`beforeCompaction` 钩子」，由中性会话底座统一承载供 Coding/助理/插件零特例复用（`116-4` 挂入 `beforeCompaction` 做 Pre-Compaction Memory Flush）；<br>② 在 `62-4B` 中性会话底座中提供声明式有序拼装管线（开场 L0 焦距板/骨架与 L1 指针组装）及 **4 条可开关尾部增量非阻断软提醒**（范围越界、复接 SDK 无进展抬头、宏观 5 信号、活文档膨胀，`D79-4`）；<br>③ 在 `115-2A` 确认 `113` 新统一对话板保留活跃轮 `1500ms` 合并防抖，并在现有 TaskBoard 格与回执中展示宿主自动挂接的客观事实（5 秒纠偏，零新增主路径控件、`styles.ts` 零增长）；<br>④ 在 `115-7`/`115-8` 落实用 `Cache-Safe Fork` 驱动的微观反例猎手 + 按宏观信号触发的独立宏观防腐评审 |
 | **L2 · 工具与插件极简契约层**<br>（开发期前移） | `packages/contracts`、`skills/molis-plugin-dev`、`horizontal/plugin-studio` | [`127-5`](../post-anticorruption-roadmap/reference/batches/127.md#batch-127-item-5)、[`62-4A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-4a) | 开发 Skill、手册与 Plugin Studio Advanced Settings 明确「工具入参极简、零填表元数据、提供英文 `model_description`」软指引，零运行期拦截 |
 | **L1 · Prologue 稳定原语层**<br>（低频，严守封闭 29 模块） | `molis-prologue/packages/sdk/src/`（`orchestration/`、`context/`、`agent/`、`session/`、`resource/`） | [`62-0`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-0)（上游窗口 B `B2`/`B3`） | 消费既定窗口 B（`read-resource`/`grep-resource`、`compaction-checkpoint`、`SessionObjective`、`Clean Handoff`）+ **决定 79 两处增量（`D79-5`）**：① 空闲会话多续跑/子回复可配置短窗合流（`config.orchestration.continuationCoalesceMs`，默认可配、设 `0` 立即派出）；② `NodeAttempt` 只读客观回执引用摘要（文件/命令回执指针，不存正文）+ **决定 81 压缩内核 4 项原语**：去 `compaction-history.ts` 永久 `retained: true` 棘轮改新快照原子替换旧快照、窗口占比 token 预算＋完整工具回合边界动态留尾（留尾前先微压缩尾部超大只读观察）、复用父前缀的 Cache-Safe 同前缀压缩路径（严守 `source: "cross-session"`＋nonce 防注入）与 `beforeCompaction` 预沉淀钩子 |
@@ -161,7 +177,7 @@
 | 编号 | 可观察结果 | 证明方式 | 落点批次 |
 | --- | --- | --- | --- |
 | `AEG-01` | 六类核心执行策略全部登记在 `horizontal/prompts`（其中父子默认 `board-wait(all)` 攒批与早醒规则并入唯一 `internal` TaskBoard 提示词，其余 5 类作为独立正交 `editable` 英文片段供 Coding 与个人助理共用组合），回复语言置于 `Dynamic system` 尾部动态注入且零重复写死 | 提示词登记门禁与组合单测 | `127-2` / `127-3` |
-| `AEG-02` | 高返工歧义任务触发轻量化白话对齐（含真实例子、具体代价与反转杠杆），清晰小任务零确认直接执行，不出现强制多栏填表 | `horizontal/evaluation` 离线回放与真实对话样本 | `127-2` / `115-13` |
+| `AEG-02` | 面对混合交互指令能拆清「目标/硬约束/授权余地/候选手段」并先只读探究根因再选更优手段（不白花高代价授权、不把讨论当改盘）；对用户指令不认可或非完全同意时采用真诚版三明治沟通法（承接合理点禁假夸→实证分歧与代价→更优替代与反转杠杆，不贴标签，急迫风险与硬安全底线守优先止损/零让步）；清晰小任务及用户明确拍板手段零确认直接执行不啰嗦 | `horizontal/evaluation` 离线回放与真实对话样本（含 4 类意图拆解与异议三明治行为用例） | `127-2` / `115-13` / `117-9` |
 | `AEG-03` | Prologue 窗口 B 支持空闲会话多续跑/子回报可配置短窗合流（合并为单次唤醒，设 `0` 立即派出）且 `113` 新对话板保留活跃主轮 `1500ms` 合并防抖 | Prologue SDK 编排单测 + Molis 隔离多子任务实测 | `62-0` / `115-2A` |
 | `AEG-04` | 同批并行子任务默认经 `board-wait(all, settled)` 零模型攒批；`asks` 阻塞与前提失败早醒；子任务完成实时刷新 UI 不唤醒父模型播报 | 隔离 Home 并行子任务回归 | `115-2A` / `117-2` |
 | `AEG-05` | `NodeAttempt` 暴露只读客观回执引用摘要；宿主自动将实际改动文件、命令回执与模块越界事实投影到 TaskBoard 格与交付回执，模型零填表汇报 | SDK 合同测试 + Agent Host 投影测试 | `62-0` / `62-4B` / `115-2A` |
@@ -169,10 +185,10 @@
 | `AEG-07` | 宏观骨架图直接复用现有 `AGENTS.md` 与 `62-4B` 单点「项目指导」注入，不新建独立架构摘要文件、不并入 `116` 记忆卡片 | 上下文打包投影测试与边界检查 | `62-4B` |
 | `AEG-08` | 独立微观反例猎手与信号触发宏观防腐审视均经只读 `Cache-Safe Fork` 共享前缀运行；微观以具体路径或可复现测试举证，宏观检出平行机制/越界依赖，无凑数打分表 | `115-8` 双镜头评审隔离回放测试 | `115-8` |
 | `AEG-09` | 活账本/工作备忘在多轮迭代与阶段收口后执行原地覆写与擦黑板，不无限追加作废补丁；历史过程流水保留在宿主记录中且默认不灌入主上下文 | 多轮长任务与压缩回放样本评测 | `127-2` / `62-4B` / `115-13` |
-| `AEG-10` | `116` 记忆保留三层卡片与情景/规律分层，正文采用自然精炼表达（真实前因自然揉入 `Why`，纯偏好无强制必填槽、零编造原因），易腐代码快照不入长期记忆 | `116-3` / `116-5` 记忆形成与反填表回归 | `116-3` / `116-5` |
+| `AEG-10` | `116` 记忆保留三层卡片与情景/规律分层，正文采用自然精炼表达（真实前因自然揉入 `Why`，纯偏好无强制必填槽、零编造原因），易腐代码快照及单次任务临时放宽授权/一次性手段不入长期记忆 | `116-3` / `116-5` 记忆形成与反填表回归 | `116-3` / `116-5` |
 | `AEG-11` | 5 秒纠偏客观事实直接寄生于现有 TaskBoard 格详情、交付回执与统一审批卡，严守 `115` 主路径 `≤4` 控件与 `coding/styles.ts` 零字节增长 | 页面资源门禁与浏览器回归 | `115-2A` / `115-7` |
 | `AEG-12` | `horizontal/evaluation` 录入不少于 15 条真实翻车策略回归样本（只验结果不卡措辞），`pnpm eval:run` 可复现运行并在 `115-14` 支持逐项关闭策略单元的消融实验 | `pnpm eval:run --verify-reproducible` 与消融脚本验证 | `115-13` / `115-14` |
 | `AEG-13` | [人工] 真实复杂跨模块开发与个人助理长程任务走查：起步白话确认 10 秒可拍板、5 秒纠偏视图一眼看出范围偏差、复查隐藏 BUG 与宏观冗余体感显著下降 | 隔离 Home 真模型实操走查 | `115-15` / `117-9` |
 | `AEG-14` | [人工] 真实新增一条执行策略（不改 SDK、不改主循环），验证 4 象限分诊、声明式挂口新增、回归样本校验及一秒开关关闭全链路低成本跑通 | 实操演练与评审记录 | `115-15` |
 | `AEG-15` | 短期工作记忆压缩彻底废除 JSON 坐标摘录与永久 `retained` 棘轮：改由新融合自然语言快照原子替换旧快照（保留 T0 代码硬锚点与 `rereadable: false`），按窗口占比 token 预算＋完整工具回合边界动态留尾（留尾前微压缩超大只读输出），并支持复用父会话热 KV-Cache 前缀的 Cache-Safe 同前缀压缩且严格以 `source: "cross-session"`＋nonce 防注入回灌 | Prologue SDK 压缩单测 + Agent Host 融合压缩与 `prefixHash` 缓存回归 | `62-0` / `62-1A` / `62-4B` |
-| `AEG-16` | 全量压缩前经 `beforeCompaction` 触发 `116` Pre-Compaction Memory Flush（跨任务规律/偏好沉淀，失败超时不阻断压缩，无痕对话零写入）；多次长程压缩回放验证作废旧方案被覆写不反扑、局部新鲜度与死路因果清晰、多线任务板不串线 | `116-4` 预沉淀测试 + `115-13`/`115-14` 长程多轮压缩回归与 Cache-Safe 压缩 vs Clean Handoff 效率对照 | `116-4` / `115-13` / `115-14` |
+| `AEG-16` | 全量压缩前经 `beforeCompaction` 触发 `116` Pre-Compaction Memory Flush（跨任务规律/偏好沉淀，失败超时不阻断压缩，无痕对话零写入，临时放宽授权与一次性手段不入长期记忆）；多次长程压缩回放验证作废旧方案被覆写不反扑、目标/授权余地/选用手段分明且授权余地不提权系统权限、局部新鲜度与死路因果清晰、多线任务板不串线 | `116-4` 预沉淀测试 + `115-13`/`115-14` 长程多轮压缩回归与 Cache-Safe 压缩 vs Clean Handoff 效率对照 | `116-4` / `115-13` / `115-14` |

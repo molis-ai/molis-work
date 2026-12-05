@@ -9,7 +9,7 @@ test("VUX-32 VUX-39 the board's media zoom specimen fits, zooms about the pointe
   if (!browser) return;
   const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#foundation` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#foundation` }, sessionId));
   await waitFor("document.querySelector('[data-catalog-media].mw-media-zoom')?.dataset.zoom === 'fit'");
   await evaluate("document.querySelector('[data-catalog-media]').scrollIntoView({ block: 'center' })");
   const read = () => evaluate<{ state: string; scale: number; button: string; box: { x: number; y: number } }>(`(() => { const v = document.querySelector('[data-catalog-media]'), r = v.getBoundingClientRect();
@@ -29,7 +29,7 @@ test("VUX-32 VUX-39 the board's media zoom specimen fits, zooms about the pointe
 
 test("D0021 a cancelled media drag never swallows the next real click or keyboard activation", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/__ui/catalog#foundation` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/__ui/catalog?chapter=all#foundation` }, browser.sessionId));
   await browser.waitFor("document.querySelector('[data-catalog-media].mw-media-zoom')");
   await browser.evaluate("document.querySelector('[data-catalog-media]').scrollIntoView({block:'center'});document.querySelector('[data-catalog-media-zoom]').click()");
   await browser.waitFor("document.querySelector('[data-catalog-media]').dataset.zoom === 'zoomed'");

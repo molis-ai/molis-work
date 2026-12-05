@@ -1,7 +1,7 @@
 /** AP3 Workbench client segment: events-primary. */
 export const CLIENT_EVENTS_PRIMARY_SCRIPT = `    const treeResizeBlocked = () => document.body.classList.contains("immersive-workbench")
       ? matchMedia("(max-width: 600px)").matches
-      : matchMedia("(max-width: 760px)").matches && !workspace.classList.contains("is-desktop-tui");
+      : matchMedia("(max-width: 760px)").matches;
     const beginTreeResize = (clientX) => {
       resizeStartX = clientX;
       resizeStartWidth = treePane.getBoundingClientRect().width;
@@ -61,31 +61,6 @@ export const CLIENT_EVENTS_PRIMARY_SCRIPT = `    const treeResizeBlocked = () =>
       event.preventDefault();
       setTreeWidth(treePane.getBoundingClientRect().width + (event.key === "ArrowRight" ? 16 : -16));
     });
-    if (tuiResizer && tuiPane) {
-      tuiResizer.addEventListener("pointerdown", (event) => {
-        resizeStartX = event.clientX;
-        resizeStartWidth = tuiPane.getBoundingClientRect().width;
-        tuiResizer.classList.add("is-dragging");
-        tuiResizer.setPointerCapture(event.pointerId);
-        event.preventDefault();
-      });
-      tuiResizer.addEventListener("pointermove", (event) => {
-        if (!tuiResizer.hasPointerCapture(event.pointerId)) return;
-        setTuiWidth(resizeStartWidth - (event.clientX - resizeStartX));
-      });
-      const finishTuiResize = (event) => {
-        if (tuiResizer.hasPointerCapture(event.pointerId)) tuiResizer.releasePointerCapture(event.pointerId);
-        tuiResizer.classList.remove("is-dragging");
-        saveUiState();
-      };
-      tuiResizer.addEventListener("pointerup", finishTuiResize);
-      tuiResizer.addEventListener("pointercancel", finishTuiResize);
-      tuiResizer.addEventListener("keydown", (event) => {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-        event.preventDefault();
-        setTuiWidth(tuiPane.getBoundingClientRect().width + (event.key === "ArrowLeft" ? 16 : -16));
-      });
-    }
 
     document.addEventListener("click", async (event) => {
       const target = event.target?.nodeType === 1 ? event.target : null;

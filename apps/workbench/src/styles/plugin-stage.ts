@@ -1,3 +1,5 @@
+import { STAGE_DETAIL_BAR_STYLES } from "@molis-ai/molis-work-design-system";
+
 /** Shared plugin stage: the list fills it; an open record takes it whole. */
 export const PLUGIN_STAGE_STYLES = `
   .immersive-plugin-stage > .plugin-stage-shell,
@@ -79,36 +81,7 @@ export const PLUGIN_STAGE_STYLES = `
     flex: 1; min-width: 0; min-height: 0; height: auto; max-width: none; margin: 0;
     display: flex; flex-direction: column; overflow: hidden;
   }
-  .plugin-stage-back {
-    display: grid; place-items: center; width: 30px; height: 30px; padding: 0; flex: none;
-    margin-left: -8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
-    &:hover { background: var(--nav-hover); color: var(--ink); }
-    svg { width: 16px; height: 16px; transform: rotate(180deg); }
-  }
-  .plugin-stage-detail-bar {
-    display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: nowrap;
-    min-height: 48px; padding: 8px 16px 8px 24px;
-    > .mw-detail-kicker { margin: 0; flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    > span { flex: none; color: var(--muted); font-size: 12px; }
-    > .mw-stage-tabs { margin-left: auto; }
-    > .mw-btn:not(.plugin-stage-back) { flex: none; }
-    > :is(h1, span) + .mw-btn { margin-left: auto; }
-    > .mw-stage-tabs + .mw-btn { margin-left: 0; }
-    [data-stage-danger] {
-      color: var(--red);
-      &:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 8%, transparent); color: var(--red); }
-    }
-  }
-  @container plugin-stage (max-width: 560px) {
-    .plugin-stage-detail-bar { padding: 8px 12px 8px 16px; gap: 6px; }
-  }
-  .plugin-stage-detail-bar > h1 { margin: 0; flex: 1; min-width: 0; font-size: 13px; font-weight: var(--weight-title, 600); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .plugin-stage-detail-bar[data-stage-back-only] {
-    position: absolute; top: 0; left: 0; right: 0; z-index: 4;
-    min-height: 32px; height: 32px; pointer-events: none; background: transparent;
-    .plugin-stage-back { pointer-events: auto; }
-  }
-  .artifact-detail > .plugin-stage-detail-bar { border-bottom: 1px solid var(--line); }
+${STAGE_DETAIL_BAR_STYLES}  .artifact-detail > .plugin-stage-detail-bar { border-bottom: 1px solid var(--line); }
   body.immersive-workbench .plugin-stage-detail-bar > .mw-detail-kicker { margin: 0; }
   .mw-reference-detail { position: relative; }
   @media (max-width: 760px) {

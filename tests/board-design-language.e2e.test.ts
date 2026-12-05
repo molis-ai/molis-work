@@ -101,6 +101,30 @@ test("UXUP-05 UXUP-02 the board's design language: find by typing, measured cont
 
 });
 
+test("CBC-06 a touch reader sees every column value and can tap a column to read its comparison", async t => {
+  const browser = await openGoalBrowser(t, true);
+  if (!browser) return;
+  const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
+  await browser.setViewport(390, 844);
+  await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
+  await navigate(() => command("Page.navigate", { url: origin + "/__ui/catalog?section=charts" }, sessionId));
+  await waitFor("document.querySelector('#charts .mw-columns__value') && matchMedia('(hover: none)').matches");
+  const columns = "#charts .mw-columns__plot > li";
+  const hidden = await evaluate<string[]>(`[...document.querySelectorAll('${columns} .mw-columns__value')].filter(el => getComputedStyle(el).opacity !== '1').map(el => el.textContent)`);
+  assert.deepEqual(hidden, [], "every column shows its value before a tap");
+  const column = `document.querySelector('${columns}:not([data-current]):not([data-peak])')`;
+  const point = await evaluate<{ x: number; y: number }>(`(() => {
+    const row = ${column};
+    row.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const rect = row.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  })()`);
+  assert.equal(await evaluate(`(${column}).querySelector('small').checkVisibility()`), false, "comparison starts folded");
+  await command("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] }, sessionId);
+  await command("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, sessionId);
+  await waitFor(`(${column}).matches(':focus') && (${column}).querySelector('small').checkVisibility({ opacityProperty: true })`);
+});
+
 test("UXUP-03 the three motion specimens change what they say: the object is the same one, the page turns, the row becomes yours", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;

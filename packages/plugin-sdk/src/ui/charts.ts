@@ -98,7 +98,8 @@ export function renderFigure(options: {
 /**
  * A few counts side by side, each against the same moment of an earlier period: flat, thin columns with a rounded head,
  * the current one in ink, and the earlier value as a short line across its column. The highest column and the current
- * one carry their figures; the others show theirs on hover and on focus, and every column says both in its label.
+ * one carry their figures; the others show theirs on hover or focus. On touch all figures are visible and a tap shows
+ * the comparison. Every column says both in its label.
  */
 export function renderColumnChart(options: {
   /** The conclusion, as a sentence. */

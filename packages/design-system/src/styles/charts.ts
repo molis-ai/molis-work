@@ -51,7 +51,8 @@ export const CHART_STYLES = `
     small { display: none; color: var(--muted); font-size: 12px; font-weight: var(--weight-body, 400); }
   }
   .mw-columns__plot > li:is([data-current="true"], [data-peak="true"], :hover, :focus-visible) .mw-columns__value { opacity: 1; }
-  .mw-columns__plot > li:is(:hover, :focus-visible) .mw-columns__value { z-index: 1; padding: 2px 6px; border-radius: var(--r-tag, 6px); background: var(--paper); small { display: block; } }
+  @media (hover: none) { .mw-columns__value { opacity: 1; } }
+  .mw-columns__plot > li:is(:hover, :focus) .mw-columns__value { z-index: 1; padding: 2px 6px; border-radius: var(--r-tag, 6px); background: var(--paper); small { display: block; } }
   .mw-columns__label { color: var(--muted); font-size: 12px; line-height: 16px; white-space: nowrap; }
   .mw-columns__plot > li[data-current="true"] .mw-columns__label { color: var(--ink); font-weight: var(--weight-title, 600); }
 

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 // @ts-expect-error the helper is a plain .mjs module
-import { pickShard, planShards, readWeights } from "../scripts/run-tests/shard.mjs";
+import { pickShard, planShards, readTable, readWeights } from "../scripts/run-tests/shard.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = Array.from({ length: 40 }, (_, index) => `tests/f-${String(index).padStart(2, "0")}.test.ts`);
@@ -68,6 +68,15 @@ test("the weights table: read from the repository, junk and a missing file give 
     assert.deepEqual(readWeights(scratch), {}, "an array is not a table");
     writeFileSync(path.join(scratch, "tests", "ci-shard-weights.json"), JSON.stringify({ "tests/a.test.ts": 12, "tests/b.test.ts": "slow", "tests/c.test.ts": -3 }));
     assert.deepEqual(readWeights(scratch), { "tests/a.test.ts": 12 }, "only positive numbers count");
+    // CIP-19: the table reader returns one platform's samples. Only the Darwin runner overlays missing entries from Linux.
+    const macFile = "tests/ci-shard-weights-macos.json";
+    writeFileSync(path.join(scratch, macFile), JSON.stringify({ "tests/a.test.ts": 80, "tests/mac.test.ts": 30 }));
+    writeFileSync(path.join(scratch, "tests/ci-shard-weights.json"), JSON.stringify({ "tests/a.test.ts": 12, "tests/linux.test.ts": 9 }));
+    assert.deepEqual(readTable(scratch, macFile), { "tests/a.test.ts": 80, "tests/mac.test.ts": 30 });
+    assert.deepEqual(readWeights(scratch, { platform: "linux" }), { "tests/a.test.ts": 12, "tests/linux.test.ts": 9 });
+    const darwin = { "tests/a.test.ts": 80, "tests/linux.test.ts": 9, "tests/mac.test.ts": 30 };
+    assert.deepEqual(readWeights(scratch, { platform: "darwin" }), darwin);
+    if (process.platform === "darwin") assert.deepEqual(readWeights(scratch), darwin, "the native runner uses Mac timings by default");
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

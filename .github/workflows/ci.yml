@@ -623,6 +623,7 @@ jobs:
           PRODUCT_SUBSET_RESULT: ${{ needs.product-subset.result }}
           TEST_SELECTION_RESULT: ${{ needs.test-selection.result }}
           SECURITY_MODE: ${{ needs.test-selection.outputs.security_mode }}
+          MACOS_MODE: ${{ needs.test-selection.outputs.macos_mode }}
           PRODUCT_MODE: ${{ needs.test-selection.outputs.product_mode }}
           NATIVE_MODE: ${{ needs.test-selection.outputs.native_mode }}
           DOCUMENTATION_MODE: ${{ needs.test-selection.outputs.documentation_mode }}
@@ -660,7 +661,7 @@ jobs:
           fi
           if [ "$SECURITY_INVARIANTS_MACOS_RESULT" != "success" ]; then
             test "$GITHUB_EVENT_NAME" = "pull_request" || test "$DOCUMENTATION_MODE" = "only"
-            selected_skip "$SECURITY_MODE" none "$SECURITY_INVARIANTS_MACOS_RESULT"
+            selected_skip "$MACOS_MODE" none "$SECURITY_INVARIANTS_MACOS_RESULT"
           fi
           if [ "$PRODUCT_SUBSET_RESULT" != "success" ]; then
             test "$GITHUB_EVENT_NAME" = "pull_request" || test "$DOCUMENTATION_MODE" = "only"
@@ -680,6 +681,9 @@ jobs:
       security_mode: ${{ steps.select.outputs.security_mode }}
       security_shards: ${{ steps.select.outputs.security_shards }}
       security_files: ${{ steps.select.outputs.security_files }}
+      macos_mode: ${{ steps.select.outputs.macos_mode }}
+      macos_shards: ${{ steps.select.outputs.macos_shards }}
+      macos_files: ${{ steps.select.outputs.macos_files }}
       product_mode: ${{ steps.select.outputs.product_mode }}
       product_shards: ${{ steps.select.outputs.product_shards }}
       product_only: ${{ steps.select.outputs.product_only }}
@@ -794,15 +798,16 @@ jobs:
   security-invariants-macos:
     name: Security invariants (macOS ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [test-selection, queue-check]
-    if: ${{ !cancelled() && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.test-selection.outputs.documentation_mode == 'only')) && needs.test-selection.result == 'success' && needs.test-selection.outputs.security_mode == 'none') }}
+    # Only a successful PR selection narrows the file list. Code merge groups and pushes that need verification run both full shards.
+    if: ${{ !cancelled() && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.test-selection.outputs.documentation_mode == 'only')) && needs.test-selection.result == 'success' && needs.test-selection.outputs.macos_mode == 'none') }}
     runs-on: macos-latest
     timeout-minutes: 45
-    # Two parts of one list (scripts/run-tests.mjs --shard, dealt by tests/ci-shard-weights.json): the files with macOS-only cases
+    # Two parts of one list (scripts/run-tests.mjs --shard, weighted by tests/ci-shard-weights-macos.json): the files with macOS-only cases
     # took the job to about 32–39 minutes in one piece (T line's local timing, 2026-12-02), too close to the limit with a retry.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.macos_mode == 'some' && needs.test-selection.outputs.macos_shards || '[1, 2]') }}
     env:
       MOLIS_WORK_TEST_JOBS: 2
     steps:
@@ -850,11 +855,14 @@ jobs:
       - name: Security invariants (macOS)
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/security-macos-node-cache
-        # The hand-kept list (the security-invariant files the gate checks) plus every file with a test only macOS runs: one declaring
-        # `// @requires-platform darwin` (the full suite leaves those out on Linux) and one whose cases include some skipped unless on
-        # darwin (Linux skips those cases). Found from the files themselves, the same way the security-invariants gate reads them,
-        # so this is where they run (user 2026-12-02, both steps).
-        run: pnpm test:security:macos --with-macos-cases --retries 1 --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+          SELECTED: ${{ github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.macos_mode == 'some' && needs.test-selection.outputs.macos_files || '' }}
+        run: |
+          if [ -n "$SELECTED" ]; then
+            read -r -a files <<< "$SELECTED"
+            node scripts/run-tests.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --retries 1 "${files[@]}"
+          else
+            pnpm test:security:macos --with-macos-cases --retries 1 --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+          fi
 
   # Decision #14 (specs/archive/repository-anti-corruption), step 2 of W2-16: the user-flow part of the product suite runs in CI. The files are
   # listed in tests/ci-product-subset.txt (fast files that passed on Linux in the probe above, the main flow of each product area, the

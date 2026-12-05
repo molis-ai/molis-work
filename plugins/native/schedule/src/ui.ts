@@ -233,14 +233,16 @@ function renderScheduleDetail(job: ScheduleJobView, p: ScheduleUiPrimitives): st
     : uiText.text("schedule.label.once");
   const receipt = receiptLabel(job, p);
   const lastAt = job.last_wakeup ? p.formatDate(job.last_wakeup.finished_at) : uiText.text("schedule.job.never-woken");
+  const remove = `<button class="mw-btn mw-btn--secondary" type="button" data-schedule-reminder-delete="${p.escape(job.job_id)}">${uiText("schedule.action.delete")}</button>`;
+  // A skipped reminder waiting on the plugin check can still be deleted: deleting rings nothing, so it needs no check first.
   const recovery = reminder?.needs_confirmation
-    ? `${target ? `<button class="mw-btn mw-btn--primary" type="button" data-schedule-reminder-recover data-schedule-job-id="${p.escape(job.job_id)}" data-installation-id="${p.escape(target.installation_id)}" data-generation="${p.escape(target.generation)}">${uiText("schedule.action.confirm-restore")}</button>` : ""}<button class="mw-btn mw-btn--ghost" type="button" data-schedule-reminder-refresh="${p.escape(job.job_id)}">${uiText("schedule.action.refresh-installation")}</button>` : "";
+    ? `${target ? `<button class="mw-btn mw-btn--primary" type="button" data-schedule-reminder-recover data-schedule-job-id="${p.escape(job.job_id)}" data-installation-id="${p.escape(target.installation_id)}" data-generation="${p.escape(target.generation)}">${uiText("schedule.action.confirm-restore")}</button>` : ""}<button class="mw-btn mw-btn--ghost" type="button" data-schedule-reminder-refresh="${p.escape(job.job_id)}">${uiText("schedule.action.refresh-installation")}</button>${reminder.skipped ? remove : ""}` : "";
   // A skipped reminder's time has passed, so it gets a new time rather than a resume, or is deleted. The note says why, right above the
   // time it explains, and is read with that box.
   const noteId = `schedule-skipped-note-${p.escape(job.job_id)}`;
   const skippedNote = skipped ? `<p class="mw-field__hint schedule-reschedule-note" id="${noteId}" data-schedule-reminder-skipped>${uiText("schedule.job.skipped-note")}</p>` : "";
   const reschedule = skipped
-    ? `<span class="schedule-reschedule"><input class="mw-input" type="datetime-local" data-schedule-reschedule-at aria-label="${uiText("schedule.field.reschedule-at")}" aria-describedby="${noteId}"></span><button class="mw-btn mw-btn--primary" type="button" data-schedule-reminder-reschedule="${p.escape(job.job_id)}">${uiText("schedule.action.reschedule")}</button><button class="mw-btn mw-btn--secondary" type="button" data-schedule-reminder-delete="${p.escape(job.job_id)}">${uiText("schedule.action.delete")}</button>` : "";
+    ? `<span class="schedule-reschedule"><input class="mw-input" type="datetime-local" data-schedule-reschedule-at aria-label="${uiText("schedule.field.reschedule-at")}" aria-describedby="${noteId}"></span><button class="mw-btn mw-btn--primary" type="button" data-schedule-reminder-reschedule="${p.escape(job.job_id)}">${uiText("schedule.action.reschedule")}</button>${remove}` : "";
   const toggle = skipped ? "" : enabled
     ? `<button class="mw-btn mw-btn--ghost" type="button" data-schedule-enabled-action="false" data-schedule-job-id="${p.escape(job.job_id)}">${uiText("schedule.action.pause")}</button>`
     : reminder?.needs_confirmation ? "" : `<button class="mw-btn mw-btn--secondary" type="button" data-schedule-enabled-action="true" data-schedule-job-id="${p.escape(job.job_id)}">${uiText("schedule.action.resume")}</button>`;
@@ -253,7 +255,7 @@ function renderScheduleDetail(job: ScheduleJobView, p: ScheduleUiPrimitives): st
       ${reminder ? "" : `<div><dt>${uiText("schedule.job.api")}</dt><dd>${p.escape(job.capability_id)}</dd></div>
       <div><dt>${uiText("schedule.job.object-key")}</dt><dd>${p.escape(job.object_ref)}</dd></div>`}
       <div><dt>${uiText("schedule.job.repeat")}</dt><dd>${p.escape(recurrence)}</dd></div>
-      <div><dt>${skipped ? uiText("schedule.label.was-due") : uiText("schedule.label.next")}</dt><dd data-schedule-detail-next>${p.escape(p.formatDate(job.next_due_at))}</dd></div>
+      <div><dt>${reminder?.skipped ? uiText("schedule.label.was-due") : uiText("schedule.label.next")}</dt><dd data-schedule-detail-next>${p.escape(p.formatDate(job.next_due_at))}</dd></div>
       <div><dt>${uiText("schedule.label.last")}</dt><dd data-schedule-detail-last>${p.escape(lastAt)}</dd></div>
       <div><dt>${uiText("schedule.job.last-wake")}</dt><dd data-schedule-detail-receipt>${p.escape(receipt)}</dd></div>
       ${job.last_wakeup?.detail ? `<div><dt>${uiText("schedule.job.note")}</dt><dd>${p.escape(job.last_wakeup.detail)}</dd></div>` : ""}

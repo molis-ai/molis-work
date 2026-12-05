@@ -124,3 +124,5 @@ export { pageSessionScope } from './account-cache-key.js';
 
 export { renderMolisWorkAssistantSubtasksClientScript } from "./assistant-subtasks-client.js";
 export { MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTINGS_REGISTRY, isHostGlobalSettingsSection, platformSettingsAt, type PlatformSettingsPage } from "./platform-settings-registry.js";
+
+export { SYNC_SETTINGS_CLIENT_SCRIPT } from './settings-sync.js';

@@ -139,7 +139,7 @@ async function platform(t: TestContext) {
   const ledger = () => withFunctionsService(home, service => service.listJudgments());
   // A row as some installation (or the Host, with none) left it in the ledger.
   const seed = (scene: string, subject: string, project: string, outcome: "ok" | "needs_review" = "ok", install?: string) => withFunctionsService(home, service => service.recordSceneJudgment({
-    function_key: "seeded", function_version: 1, subject: { kind: "feedback", id: subject, project_id: project }, scene_id: scene, outcome,
+    function_key: "seeded", subject: { kind: "feedback", id: subject, project_id: project }, scene_id: scene, outcome,
     suggested_behavior_ids: [], error_code: null, ...(install ? { install_id: install } : {}) }));
   const installOf = (item: Probe) => running.runtime.list().find(entry => entry.plugin_id === item.id)!.install_id;
   const add = async (item: Probe) => {
@@ -269,7 +269,7 @@ test("RAC-843 S-90 record refuses a subject of another project, a kind the scene
   assert.equal(accepted.error, undefined, String(accepted.error?.message));
   const [row] = env.ledger();
   assert.equal(row!.function_key, judgment.capability_id, "the key comes from the function the plugin names, not from the input");
-  assert.equal(row!.function_version, 1);
+  assert.equal(row!.function_config_hash, null, "a judgment action that is not a rule of this Home names no rule content");
   assert.equal(row!.subject.project_id, DEMO_PROJECT_ID);
 });
 

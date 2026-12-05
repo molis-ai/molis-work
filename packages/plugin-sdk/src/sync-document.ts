@@ -12,6 +12,8 @@ export interface SyncDocumentOwner<T> {
   spaceId: string;
   storage: SyncDocumentStorage;
   authorize(): void;
+  /** Versions all external inputs to key/value authorization. Document content is versioned separately. */
+  visibilityRevision?(): string;
   /** Pure key/current and retained value scope check. Home-only owners explicitly validate their key and account. No snapshot/file reads or mutations. */
   authorizeKey(data:T,key:string,value?:unknown):void;
   initial(): T;

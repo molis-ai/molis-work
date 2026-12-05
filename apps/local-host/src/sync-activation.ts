@@ -24,6 +24,7 @@ export function syncActivation(home: string | undefined, manifest: PluginManifes
     const storage = personalDocumentOptions(home, manifest.plugin_uuid, binding.path, check, {declaration,read,write})!.storage;
     documents[collection.id] = Object.freeze({
       files: storage.files,
+      revision() { read(); const token = storage.revision(); read(); return token; },
       read() { read(); return storage.read(); },
       compareAndSet(expected:string|null, value:string) { write(); return storage.compareAndSet(expected, value); },
       ...(storage.compareAndSetChecked ? {compareAndSetChecked(expected: string | null, value: string, validate: () => void) { write(); return storage.compareAndSetChecked!(expected, value, () => { write(); validate(); write(); }); }} : {}),

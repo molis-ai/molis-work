@@ -1,3 +1,8 @@
+import { syncOwnerConnection } from './sync-owner-connections.js';
+import { join, resolve } from 'node:path';
+import { databaseStamp, versionedSyncRegistration } from './sync-status-revision.js';
+import { APPEARANCE_STATE_PATH } from '@molis-ai/molis-work-service-appearance';
+import { createAtomicFileDocument, homeSqlitePath } from '@molis-ai/molis-work-storage';
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { attentionContentReplicationDefinition } from '@molis-ai/molis-work-module-attention-resumption';
 import { FUNCTIONS_HOME_STORE, FUNCTIONS_STORE_BASELINE, judgmentConfigReplica } from '@molis-ai/molis-work-module-judgment-rules';
@@ -6,7 +11,7 @@ import { SURFACE_CONFIG_JOURNAL, surfaceConfigOwner } from '@molis-ai/molis-work
 import { personSettingsChanged } from './plugin-partition-services.js';
 import { PERSON_SETTINGS_BASELINE, PERSON_SETTINGS_STORE, personSettingsConfigReplica, type PersonSettingsInstallation } from '@molis-ai/molis-work-service-person-settings';
 import { createSyncConflictState, createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
-import { assertPortableConfig, createProjectContentReplicaFactory, openBaselineHomeSqlite, personalConfigReplica, readStorageSpace, validateProjectContentReplication } from '@molis-ai/molis-work-storage';
+import { forwardConflictPages, stableScopeConflictPages, assertPortableConfig, createProjectContentReplicaFactory, openBaselineHomeSqlite, personalConfigReplica, readStorageSpace, validateProjectContentReplication } from '@molis-ai/molis-work-storage';
 import { syncNamespace, type SyncRegistration, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
 import type { SyncReplicaAdapter, SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_STORE } from './agent-definitions/agent-definitions.js';
@@ -31,7 +36,7 @@ const attentionReplica = createProjectContentReplicaFactory([attentionDefinition
 export function personalConfigRegistrations(context: { home: string; spaceId: string; actor: string; authorize(): void;
   catalog: LocalWebCatalogRunner; readCatalog?: SyncCatalogReader; selected: Policy;
   /** The Home's installations and their declared person settings; without it no setting is portable here, so none is sent or applied. */
-  personSettings?: PersonSettingsInstallation }): SyncRegistration[] {
+  personSettings?: PersonSettingsInstallation; personSettingsRevision?(): string }): SyncRegistration[] {
   const { home, spaceId, actor, catalog, readCatalog, selected } = context;
   const check = () => {
     context.authorize();
@@ -39,45 +44,62 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
     if (space?.kind !== 'personal' || space.spaceId !== spaceId || space.ownerUserId !== actor) throw new ActionError('actions.forbidden', '同步配置不属于当前个人空间');
   };
   type HomeDatabase = ReturnType<typeof openBaselineHomeSqlite>;
-  const own = <T>(open: () => HomeDatabase, run: (db: HomeDatabase) => T): T => {
+  const borrow = syncOwnerConnection<HomeDatabase>();
+  const own = <T>(key: string, open: () => HomeDatabase, run: (db: HomeDatabase) => T): T => {
     check();
-    const db = open();
-    try { return run(db); } finally { db.close(); }
+    const {db, release} = borrow(key, open);
+    try { return run(db); } finally { release(); }
   };
   function homeConfig(owner: 'appearance' | 'prompt-overrides' | 'blueprints' | 'judgment-rules' | 'person-settings',
     open: <T>(authorize: () => void, run: (replica: SyncReplicaAdapter) => T) => T): SyncRegistration {
     const { selection, title } = PLATFORM_SYNC_COLLECTIONS.find(row => row.owner === owner)!;
     const namespace = syncNamespace(selection);
+    const validateJournal = stableScopeConflictPages();
     const authority = (revision: number) => {
       check();
       const policy = selected();
       if (policy.revision !== revision || !policy.selections.some(row => syncNamespace(row) === namespace))
         throw new ActionError('actions.forbidden', '个人配置同步未授权或授权已变化');
     };
-    return { selection, title, content: createSyncJsonContent({ spaceId, authorize: () => authority(selected().revision) }),
+    // The appearance state is the platform's own Home document (`interface/state.json`), not a plugin's: only its file identity is read here.
+    const appearanceDocument = owner === 'appearance' && readStorageSpace(home)?.kind === 'personal'
+      ? createAtomicFileDocument(join(resolve(home), APPEARANCE_STATE_PATH), check) : undefined;
+    const settingsRevision = () => {
+      check();
+      if (owner === 'appearance') return appearanceDocument?.revision() ?? null;
+      const store = { 'prompt-overrides': AGENT_DEFINITIONS_STORE, blueprints: BLUEPRINTS_STORE,
+        'judgment-rules': FUNCTIONS_HOME_STORE.path, 'person-settings': PERSON_SETTINGS_STORE }[owner];
+      const grants = owner === 'person-settings' ? context.personSettingsRevision?.()
+        : owner === 'prompt-overrides' ? homeAgentDefinitions(home).promptPermissionRevision : '';
+      return grants == null ? null : JSON.stringify([grants, databaseStamp(homeSqlitePath(home, store))]);
+    };
+    return versionedSyncRegistration({ selection, title, content: createSyncJsonContent({ spaceId, authorize: () => authority(selected().revision) }),
       async refresh() { check(); },
       async prepare() { authority(selected().revision); },
       withReplica(run) {
         const revision = selected().revision;
         const authorize = () => authority(revision);
         authorize();
-        return open(authorize, run);
+        return open(authorize, replica => {
+          if (owner === 'blueprints' || owner === 'judgment-rules') validateJournal(namespace, replica);
+          return run(replica);
+        });
       },
-    };
+    }, settingsRevision, () => authority(selected().revision));
   }
   return [
     homeConfig('appearance', (authorize, run) => run(appearanceForHome(home).replica(spaceId, actor, authorize))),
-    homeConfig('prompt-overrides', (authorize, run) => own(
+    homeConfig('prompt-overrides', (authorize, run) => own(AGENT_DEFINITIONS_STORE,
       () => openBaselineHomeSqlite(home, AGENT_DEFINITIONS_STORE, AGENT_DEFINITIONS_BASELINE),
       db => run(promptOverrideConfigReplica(db, actor, spaceId, authorize, homeAgentDefinitions(home))))),
-    homeConfig('blueprints', (authorize, run) => own(
+    homeConfig('blueprints', (authorize, run) => own(BLUEPRINTS_STORE,
       () => openBaselineHomeSqlite(home, BLUEPRINTS_STORE, BLUEPRINTS_BASELINE),
       db => run(blueprintConfigReplica(db, actor, spaceId, authorize)))),
-    homeConfig('judgment-rules', (authorize, run) => own(
+    homeConfig('judgment-rules', (authorize, run) => own(FUNCTIONS_HOME_STORE.path,
       () => openBaselineHomeSqlite(home, FUNCTIONS_HOME_STORE.path, FUNCTIONS_STORE_BASELINE),
       db => run(judgmentConfigReplica(db, spaceId, authorize)))),
     // Only a preference a plugin installed here declares portable goes out or comes in (S-person-settings-private).
-    homeConfig('person-settings', (authorize, run) => own(
+    homeConfig('person-settings', (authorize, run) => own(PERSON_SETTINGS_STORE,
       () => openBaselineHomeSqlite(home, PERSON_SETTINGS_STORE, PERSON_SETTINGS_BASELINE),
       db => run(personSettingsObserved(home, personSettingsConfigReplica(db, spaceId, authorize, context.personSettings ?? (() => null), undefined, install => personSettingsChanged(home, install)))))),
     projectPlatformSyncRegistration({
@@ -105,12 +127,12 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
           assertPortableConfig(value, 512 * 1024);
           validateProjectContentReplication(value, [attentionDefinition], { spaceId: scope, projectId, authorize });
         };
-        return { ...replica, authorizeKey,
+        return forwardConflictPages(replica, { ...replica, authorizeKey,
           receive(event: SyncEvent, options) {
             authorizeKey(event.key, event.value);
             replica.receive(event, options);
           },
-        };
+        });
       },
     }, home, spaceId, check, catalog, readCatalog, selected),
   ];

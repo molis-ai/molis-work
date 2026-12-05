@@ -198,6 +198,9 @@ test('T5 Artifact Host exposes the selected project journal through bounded conf
   const withMultiplePartitions = sync.listConflicts(namespace,first.nextConflict);
   assert.equal(withMultiplePartitions.restarted,true);
   assert.deepEqual(withMultiplePartitions.conflicts,old.conflicts);
+  const continued = sync.listConflicts(namespace,withMultiplePartitions.nextConflict!);
+  assert.equal(continued.restarted,false);
+  assert.deepEqual(continued.conflicts,legacy.listConflicts(namespace,old.nextConflict!).conflicts);
   active = false;
   assert.throws(()=>sync.listConflicts(namespace), /owner revoked/);
 });

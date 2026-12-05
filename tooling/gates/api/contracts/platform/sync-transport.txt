@@ -59,7 +59,29 @@ export interface SyncConflictInspection {
     remote: unknown;
 }
 
+export interface SyncConflictPosition {
+    key: string;
+    waiting: boolean;
+}
+
+export interface SyncConflictQuery {
+    after?: SyncConflictPosition;
+    partition?: string | null;
+    permissionRevision?: string;
+}
+
 export type SyncConflictState = (event: SyncEvent, local: unknown, localRevision: number) => string;
+
+export interface SyncConflictWindow {
+    conflicts: {
+        key: string;
+        reason: string;
+        waiting?: boolean;
+    }[];
+    decisionCount: number;
+    waitingCount: number;
+    snapshot: string;
+}
 
 export interface SyncContentCodec {
     prepare?(key: string, value: unknown): Promise<void>;
@@ -67,6 +89,10 @@ export interface SyncContentCodec {
         value: unknown;
         blobs: SyncBlobSource[];
     };
+    encodeAsync?(key: string, value: unknown): Promise<{
+        value: unknown;
+        blobs: SyncBlobSource[];
+    }>;
     decode(key: string, value: unknown, read: (reference: SyncBlobReference) => Promise<Uint8Array>): Promise<unknown>;
 }
 
@@ -75,6 +101,7 @@ export interface SyncEvent extends SyncMutation {
 }
 
 export interface SyncLocalProtection {
+    accessRevision?(): string;
     seal(plaintext: Uint8Array, binding: string): Uint8Array;
     open(sealed: Uint8Array, binding: string): Uint8Array;
 }
@@ -99,6 +126,8 @@ export interface SyncRecoveryRecord {
 }
 
 export interface SyncReplicaAdapter {
+    statusRevision?(): string | null;
+    conflictWindow?(query: SyncConflictQuery): SyncConflictWindow;
     authorizeKey?(key: string, value?: unknown): void;
     next(options?: {
         deletionsOnly?: boolean;

@@ -11,7 +11,16 @@ CREATE TABLE sync_blob_uploads(namespace TEXT NOT NULL,operation TEXT NOT NULL,d
 CREATE TABLE sync_stream_cursors(namespace TEXT PRIMARY KEY,cursor INTEGER NOT NULL);
 CREATE TABLE sync_failures(namespace TEXT NOT NULL,key TEXT NOT NULL,direction TEXT NOT NULL CHECK(direction IN ('upload','download')),event TEXT,reason TEXT NOT NULL,revision INTEGER NOT NULL,automatic INTEGER NOT NULL CHECK(automatic IN (0,1)),attempts INTEGER NOT NULL DEFAULT 0,next_retry_at INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(namespace,key,direction));
 `};
-export function openSyncDatabase(home:string){return openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE);}
+export function openSyncDatabase(home:string){
+  const db=openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE);
+  try {
+    db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;');
+    return db;
+  } catch(error) {
+    db.close();
+    throw error;
+  }
+}
 export const SYNC_HOME_STORE={path:'sync',library:{baseline:SYNC_STORE_BASELINE}} as const;
 
 const cycleDatabase=new AsyncLocalStorage<{home:string;signal:AbortSignal;database:DatabaseSync|null}>();

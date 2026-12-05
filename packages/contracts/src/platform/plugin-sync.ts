@@ -158,6 +158,11 @@ export interface PluginSyncCollectionOwner {
   locate?(key: string): string | null;
 }
 export interface PluginSyncCollectionDefinition {
+  /** All visibility and pending predicates depend only on this library and live Host permissions. */
+  readonly statusScope?: 'library';
+  /** Changes to any further owner-controlled visibility or pending predicate, beyond those two inputs.
+   * A retained callback must remain safe to call without opening its business database. */
+  statusRevision?(): string | null;
   readonly copy?: PluginSyncCollectionCopy;
   readonly tracking: readonly SyncTrackedTable[];
   create(database: PluginSyncBusinessDatabase, context: PluginSyncOwnerContext): PluginSyncCollectionOwner;

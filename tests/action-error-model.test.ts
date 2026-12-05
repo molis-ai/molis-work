@@ -362,9 +362,10 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
     const definition: PluginDefinition = { manifest,
       async start(context) {
         return { kind: "app", actions: [{ ...run, handle: (_caller, input) => {
+          const { key, owner } = input as { key: string; owner?: string };
           // A forged identity rides in the failure itself: an `owner` and a `plugin_uuid` naming the other plugin.
-          throw new ActionError("actions.input_invalid", "时间已经过了", { details: { ...(input.owner ? { owner: input.owner, plugin_uuid: input.owner } : {}) },
-            text_key: input.key, text_args: { when: "9:00" } });
+          throw new ActionError("actions.input_invalid", "时间已经过了", { details: { ...(owner ? { owner, plugin_uuid: owner } : {}) },
+            text_key: key, text_args: { when: "9:00" } });
         } }], routes: [bindPluginActionRoute(context, run, request => request.body as { key: string; owner?: string }, "run")] };
       } };
     const files = prefix === "refusing" ? words : { zh: { [`${prefix}.error.other`]: "别的插件" }, en: { [`${prefix}.error.other`]: "Another plugin" } };

@@ -1,7 +1,7 @@
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ActionError, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type WorkflowContentBinding, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   applyFunctionRule, linkReadiness, parseChain, withPendingLinks,
   isActionStation, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
@@ -72,6 +72,7 @@ const workflow = { type: "object", required: ["workflow_id", "title", "stations"
 const instance = { type: "object", required: ["instance_id", "workflow_id", "status", "current", "chain", "steps"] };
 const payload = { type: "object", required: ["title", "body"] };
 const read = ["workflows:read"], write = ["workflows:write"];
+const undoStepInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, step: { type: "integer", minimum: 0 } });
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
   permissions: readonly string[], execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
   // Handoffs wait on other plugins and on a model; the store's revisions and delivery keys keep concurrent calls safe.
@@ -116,9 +117,9 @@ export const workflowsActions = {
   usages: defineActionUsagesAction("workflows.usages", 1, "流程里的使用位置", read),
   stop: define<{ id: string }, { instance: WorkflowInstance }>("instances.stop", 1, "结束一次运行", "取消当前尚未提交的步骤；已发生的外部结果保留，未知结果不自动重派", "local_write",
     object({ id }), object({ instance }), write),
-  undoStep: define<{ id: string; step: number }, { instance: WorkflowInstance }>("runs.undo-step", 1, "撤销一步",
+  undoStep: define<InferActionInput<typeof undoStepInput>, { instance: WorkflowInstance }>("runs.undo-step", 1, "撤销一步",
     "用这一步所调动作的主人自己的撤销命令，撤回这一步做的事；后面的步骤不受影响", "local_write",
-    object({ id, step: { type: "integer", minimum: 0 } }), object({ instance }), write),
+    undoStepInput, object({ instance }), write),
   searchEntries: workflowsSearchActions.entries,
   subject: workflowsSearchActions.subject,
 };

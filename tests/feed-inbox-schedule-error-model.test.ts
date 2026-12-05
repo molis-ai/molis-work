@@ -252,7 +252,7 @@ test("Schedule's person-facing refusals name words under its own prefix, and eac
   for (const error of refusals) {
     assert.match(error.text_key ?? "", /^schedule\.error\./u, `${error.message}: a key under Schedule's own prefix`);
     for (const locale of reader.available) {
-      const words = reader.pack(locale)?.messages[error.text_key!];
+      const words: unknown = reader.pack(locale)?.messages[error.text_key!];
       assert.equal(typeof words, "string", `${error.text_key} in ${locale}`);
       if (locale === "en") assert.doesNotMatch(words as string, /[\u3040-\u30ff\u4e00-\u9fff]/u, `${error.text_key} in en has no CJK`);
       if (locale === "ja") assert.match(words as string, /[\u3040-\u30ff]/u, `${error.text_key} in ja is Japanese`);

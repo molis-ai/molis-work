@@ -66,9 +66,10 @@ test("a declared undo reads its input from the output by dot path, and offers no
   assert.equal(actionDotPathValue({ spark: { id: "s1" } }, "spark.id"), "s1");
   assert.equal(actionDotPathValue({ spark: null }, "spark.id"), undefined);
   assert.equal(actionDotPathValue("text", "length"), undefined);
-  const undoing = (undo: unknown, operation: "command" | "query" = "command") => ({ capability_id: "sample.create", version: 1, operation,
-    provider: { provider_id: "sample-provider" }, action: { ...definition(undefined).action, undo } }) as unknown as ActionView;
-  const undo = { capability_id: "sample.discard", version: 1, input: { id: "item.id", ids: ["item.id"], expected_revision: "item.revision" } };
+  type Undo = ActionView["action"]["undo"];
+  const undoing = (undo: Undo, operation: "command" | "query" = "command"): ActionView => ({ capability_id: "sample.create", version: 1, operation,
+    provider: { provider_id: "sample-provider", title: "Sample", kind: "plugin" }, availability: { available: true }, action: { ...definition(undefined).action, undo } });
+  const undo: Undo = { capability_id: "sample.discard", version: 1, input: { id: "item.id", ids: ["item.id"], expected_revision: "item.revision" } };
   assert.deepEqual(declaredUndo(undoing(undo), { item: { id: "a1", revision: 3 } }),
     { reference: { capability_id: "sample.discard", version: 1, provider_id: "sample-provider" }, input: { id: "a1", ids: ["a1"], expected_revision: 3 } });
   for (const missing of [{ item: { id: "a1" } }, { item: { id: "", revision: 3 } }, { item: { id: null, revision: 3 } }, null])

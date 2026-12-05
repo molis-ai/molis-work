@@ -6,6 +6,7 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { INBOX_ACTION_PERMISSIONS, inboxActions, inboxNextScene, inboxSceneBindingId } from "@molis-ai/molis-work-plugin-inbox";
+import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -170,6 +171,32 @@ test("capabilities library renders localized action title_text, description_text
     definitions: [fallbackDef],
     handlers: [{ ...fallbackDef, handle: () => ({}) }],
   });
+  const pluginSdkDef: ActionDefinition = {
+    capability_id: "sample.plugin-sdk.read",
+    version: 1,
+    operation: "query",
+    action: {
+      title: "读取成果",
+      description: "测试插件成果提供方名称参数",
+      kind: "query", effect: "read",
+      scope: "home",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: { type: "object" },
+    },
+  };
+  const stopPluginSdk = host.actionRegistry().registerProvider({
+    provider: {
+      provider_id: "sdk.artifacts.test-todo",
+      title: `${todoManifest.name} · 成果`,
+      title_text: { owner: "workbench", key: "workbench.provider.artifacts-plugin-sdk" },
+      title_args: { plugin: { owner: todoManifest.plugin_uuid, key: "todo.directory.name", fallback: todoManifest.name } },
+      kind: "system",
+    },
+    definitions: [pluginSdkDef],
+    handlers: [{ ...pluginSdkDef, handle: () => ({}) }],
+  });
   try {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
@@ -189,7 +216,37 @@ test("capabilities library renders localized action title_text, description_text
     assert.match(fallback, /回退能力标题/);
     assert.match(fallback, /回退能力说明/);
     assert.match(fallback, /回退提供方/);
+
+    const readLocale = async (path: string) =>
+      (JSON.parse(await readFile(new URL(path, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
+    const wordsFor = (locale: string) => readLocale(`../apps/workbench/resources/locales/${locale}.json`);
+    const pageFor = async (action: string, locale: string) =>
+      (await fetch(`${base}/settings/library?action=${action}&version=1`, { headers: { cookie: `molis_work_locale=${locale}` } })).text();
+    const zh = await wordsFor("zh");
+    const providerKey = "workbench.provider.artifacts-plugin-sdk";
+    const nameKey = "todo.directory.name";
+    const pluginWords = (locale: string) => readLocale(`../plugins/native/todo/locales/${locale}.json`);
+    const zhProvider = zh[providerKey]!.replace("{plugin}", (await pluginWords("zh"))[nameKey]!);
+
+    for (const locale of ["zh", "en", "ja"]) {
+      const words = await wordsFor(locale);
+      for (const [action, keys] of [
+        ["agent-definitions.kit.report", ["workbench.kit-report.agent-definitions.title", "workbench.provider.agent-definitions", "common.kit-report.description"]],
+        ["kit.catalog.list", ["workbench.kit-catalog.list.title", "workbench.provider.kit"]],
+      ] as const) {
+        const html = await pageFor(action, locale);
+        for (const key of keys) {
+          assert.ok(html.includes(words[key]!), `${action} renders ${locale} ${key}`);
+          if (words[key] !== zh[key]) assert.ok(!html.includes(zh[key]!), `${key} leaked Chinese into ${locale}`);
+        }
+      }
+      const sdk = await pageFor("sample.plugin-sdk.read", locale);
+      const expected = words[providerKey]!.replace("{plugin}", (await pluginWords(locale))[nameKey]!);
+      assert.ok(sdk.includes(expected), `provider renders the plugin's own ${locale} name`);
+      if (expected !== zhProvider) assert.ok(!sdk.includes(zhProvider), `provider leaked Chinese into ${locale}`);
+    }
   } finally {
+    stopPluginSdk();
     stopLocalized();
     stopFallback();
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

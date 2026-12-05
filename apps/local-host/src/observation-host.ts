@@ -215,7 +215,7 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
     clear: projectId => { seenAnyProject = true; projects.delete(projectId); layer.clearProject(projectId); } });
   const host: HostObservation = {
     layer,
-    provider: { provider: { provider_id: OBSERVATION_PROVIDER_ID, title: "工作记录", kind: "system" }, definitions: bound.definitions, handlers: bound.handlers },
+    provider: { provider: { provider_id: OBSERVATION_PROVIDER_ID, title: "工作记录", title_text: { owner: "workbench", key: "workbench.provider.observation" }, kind: "system" }, definitions: bound.definitions, handlers: bound.handlers },
     // A refusal its caller was looking for is not the person's work (the diagnostic log leaves it out the same way, §4).
     observed: (caller, action, observation) => {
       if (!observation.outcome.ok && observation.outcome.refused && refusalExpected(observation.outcome.code)) return;

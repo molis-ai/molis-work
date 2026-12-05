@@ -1,13 +1,14 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { OwnedTextRef, TextArg, UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
+import { ActionError, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
 import { pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
-import { pluginTextForOwner, pluginTextOwnerOfPrefix, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import type { HomePluginHost } from "./home-plugins.js";
 import { hostLog } from "./host-log.js";
 import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS, shippedPartByManifestId } from "./plugin-registry.js";
@@ -145,6 +146,65 @@ export function workbenchDisplayReader(locale = workbenchPlatformText.default) {
   const { default: fallback } = workbenchPlatformText;
   const packs = [...new Set([locale, fallback])].flatMap(tag => workbenchPlatformText.pack(tag) ?? []);
   return createTextReader({ locale, packs });
+}
+
+/** Look up the current release first. An installed release with no locale pack keeps its own fallback title. */
+export function actionProviderReaders(
+  projectReader: (owner: string) => PluginTextReader | null | undefined, home?: HomePluginHost,
+): (owner: string) => PluginTextReader | null {
+  const readers = new Map<string, PluginTextReader | null>();
+  return owner => {
+    const cached = readers.get(owner);
+    if (cached !== undefined) return cached;
+    let reader = projectReader(owner);
+    if (reader === undefined) {
+      const source = home?.surfacePlatform()?.supervisor.activeInstance?.(owner)?.source?.();
+      const manifest = source?.manifest ?? shippedPartByManifestId(owner)?.manifest;
+      reader = (source && pluginTextReader(source.activation)) ?? (manifest ? registeredBuiltinText(manifest) : null);
+    }
+    readers.set(owner, reader);
+    return reader;
+  };
+}
+
+/**
+ * Resolves an action provider's localized display title (`title_text`, plus optional `title_args` whose own
+ * `OwnedTextRef` values come from each argument's owner — e.g. a plugin's `name_text` for `{plugin}`), falling back
+ * to `provider.title`. Shared by the capabilities library and AI kit gathering so plugin and system providers resolve identically.
+ */
+export function resolveActionProviderTitle(
+  provider: ActionProvider,
+  options: {
+    readonly locale?: string | null;
+    readonly readerForOwner?: (owner: string) => PluginTextReader | null;
+  } = {},
+): string {
+  const ref = provider.title_text;
+  if (!ref) return provider.title;
+  const locale = options.locale ?? activeLocale() ?? textScope().locale ?? DEFAULT_WEB_LOCALE;
+  const packs = (source: PluginTextReader) => {
+    const def = source.pack(source.default);
+    const sel = locale !== source.default ? source.pack(locale) : null;
+    return [...(def ? [def] : []), ...(sel && sel !== def ? [sel] : [])];
+  };
+  const resolveRef = (target: OwnedTextRef, fallback: string): string => {
+    if ("literal" in target) return target.literal;
+    const reader = target.owner === workbenchPlatformText.owner
+      ? workbenchPlatformText
+      : options.readerForOwner?.(target.owner) ?? null;
+    if (!reader && !target.key.startsWith(`${SHARED_OWNER}.`)) return target.fallback ?? fallback;
+    const combined = !reader || reader.owner === workbenchPlatformText.owner
+      ? packs(workbenchPlatformText)
+      : [...packs(reader), ...packs(workbenchPlatformText)];
+    return createTextReader({ locale, packs: combined }).text({ ...target, fallback: target.fallback ?? fallback });
+  };
+  const titleArgs = provider.title_args;
+  if ("literal" in ref || !titleArgs) return resolveRef(ref, provider.title);
+  const args: TextArg[] = (ref.args ?? []).filter(arg => !Object.hasOwn(titleArgs, arg.name));
+  for (const [name, argument] of Object.entries(titleArgs)) {
+    args.push({ name, kind: "text", text: resolveRef(argument, "") });
+  }
+  return resolveRef({ ...ref, args }, provider.title);
 }
 
 /** A directory may draw an exact live owner, or use the same field's raw original if it no longer has that source. */

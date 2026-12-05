@@ -1,9 +1,9 @@
-import type { LocalizedAgentBody, PromptOverridePolicy } from "../platform/model-prompts.js";
+import type { LocalizedAgentBody, PromptOverridePolicy, PromptPlaceText } from "../platform/model-prompts.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import { defineErrorCodes } from "../platform/actions.js";
 import type { AgentPromptLayer, AgentRoleExecution } from "../platform/plugin-agent.js";
 
-export type { PromptOverridePolicy } from "../platform/model-prompts.js";
+export type { PromptOverridePolicy, PromptPlaceArg, PromptPlaceText } from "../platform/model-prompts.js";
 
 /**
  * The Host's register of every Agent definition that reaches a model: prompts (the parts of a role, and the
@@ -84,8 +84,8 @@ export interface AgentPromptRegistration extends LocalizedAgentBody {
   override_policy?: PromptOverridePolicy;
   title: string;
   purpose: string;
-  /** Which roles or features use it, as the person reads them. */
-  used_by: string[];
+  /** Which roles or features use it, as key + args or literals resolved in the reader's language when shown. */
+  used_by: readonly PromptPlaceText[];
   /** An instruction's role (`InstructionPrompt.role_id`): one its owner declares, checked when the owner registers. Absent: the personal assistant's. */
   role_id?: string;
   body: string;

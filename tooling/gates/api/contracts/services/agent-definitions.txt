@@ -53,7 +53,7 @@ export interface AgentPromptRegistration extends LocalizedAgentBody {
     override_policy?: PromptOverridePolicy;
     title: string;
     purpose: string;
-    used_by: string[];
+    used_by: readonly PromptPlaceText[];
     role_id?: string;
     body: string;
 }
@@ -162,6 +162,20 @@ export interface PromptOverridesFile {
         body: string;
     }>;
 }
+
+export type PromptPlaceArg = TextArg | {
+    readonly name: string;
+    readonly kind: "ref";
+    readonly ref: TextRef;
+};
+
+export type PromptPlaceText = {
+    readonly key: string;
+    readonly args?: readonly PromptPlaceArg[];
+    readonly fallback?: string;
+} | {
+    readonly literal: string;
+};
 
 export interface SignedAgentInstallation {
     install_id: string;

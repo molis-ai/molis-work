@@ -50,7 +50,7 @@ function serverEntries(server: { owner: "project" | "connection"; id: string; la
   ];
 }
 
-export const agentMcpKitReport = defineKitReportAction("agent.mcp.kit.report", 1, "项目 MCP 的能力包条目", [KIT_READ_PERMISSION]);
+export const agentMcpKitReport = defineKitReportAction("agent.mcp.kit.report", 1, "项目 MCP 的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-mcp.title" } });
 
 /** The calling project's MCP servers, each in its owner plugin's pack, from the library's safe view (never `list`, `control` or `call`). */
 export async function agentMcpKitEntries(library: AgentMcpLibrary | undefined, reach: () => Promise<readonly ScopeInstallation[]>, caller: ActionCallContext): Promise<KitReport> {
@@ -69,11 +69,11 @@ export async function agentMcpKitEntries(library: AgentMcpLibrary | undefined, r
 }
 
 export function agentMcpKitProvider(library: () => Promise<AgentMcpLibrary | undefined>, source: ProjectPluginHost): ActionProviderRegistration {
-  return { provider: { provider_id: KIT_AGENT_MCP_PROVIDER_ID, title: "项目 MCP", kind: "system" }, definitions: [agentMcpKitReport],
+  return { provider: { provider_id: KIT_AGENT_MCP_PROVIDER_ID, title: "项目 MCP", title_text: { owner: "workbench", key: "workbench.provider.agent-mcp" }, kind: "system" }, definitions: [agentMcpKitReport],
     handlers: [bindActionHandler(agentMcpKitReport, async (_input, caller) => agentMcpKitEntries(await library(), async () => (await scopeInstallations(source, caller)).installations, caller))] };
 }
 
-export const connectorsKitReport = defineKitReportAction("connectors.kit.report", 1, "连接 MCP 的能力包条目", [KIT_READ_PERMISSION]);
+export const connectorsKitReport = defineKitReportAction("connectors.kit.report", 1, "连接 MCP 的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.connectors.title" } });
 
 /**
  * The Home's MCP connections and the tools their servers last listed (what the directory registered), in the pack of the plugin that
@@ -103,7 +103,7 @@ export function withConnectorsKitReport(registration: ActionProviderRegistration
     handlers: [...registration.handlers, bindActionHandler(connectorsKitReport, (_input, caller) => connectorsKitEntries(home, source, caller))] };
 }
 
-export const mcpAccessKitReport = defineKitReportAction("mcp.access.kit.report", 1, "对外接入的能力包条目", [KIT_READ_PERMISSION]);
+export const mcpAccessKitReport = defineKitReportAction("mcp.access.kit.report", 1, "对外接入的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.mcp-access.title" } });
 
 /**
  * Molis Work's own MCP server as each client it is open to sees it: one entry per client with an enabled grant, a known Runtime by its
@@ -125,6 +125,6 @@ export async function mcpAccessKitEntries(home: string, caller: ActionCallContex
 }
 
 export function mcpAccessKitProvider(home: string): ActionProviderRegistration {
-  return { provider: { provider_id: KIT_MCP_ACCESS_PROVIDER_ID, title: "对外接入", kind: "system" }, definitions: [mcpAccessKitReport],
+  return { provider: { provider_id: KIT_MCP_ACCESS_PROVIDER_ID, title: "对外接入", title_text: { owner: "workbench", key: "workbench.provider.mcp-access" }, kind: "system" }, definitions: [mcpAccessKitReport],
     handlers: [bindActionHandler(mcpAccessKitReport, (_input, caller) => mcpAccessKitEntries(home, caller))] };
 }

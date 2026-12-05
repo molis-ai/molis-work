@@ -57,10 +57,12 @@ interface Reporter { view: ActionView; system?: KitSystemReporter; install?: { i
 interface Answer { reporter: Reporter; report?: KitReport; issue?: number }
 
 /** Gather the kit in the caller's scope through the caller's own client: one discovery, one call per reporter, in parallel. */
-export async function gatherKit(caller: ActionCallContext, client: ActionClient, systemWords: SystemPackWords): Promise<KitCatalog> {
+export async function gatherKit(caller: ActionCallContext, client: ActionClient, systemWords: SystemPackWords,
+  providerTitle?: (view: ActionView) => string): Promise<KitCatalog> {
   caller.signal?.throwIfAborted();
   const issues: Issue[] = [];
-  const issue = (view: ActionView, message: string) => issues.push({ provider_id: view.provider.provider_id, title: view.provider.title, message }) - 1;
+  const titleOf = (view: ActionView) => providerTitle?.(view) ?? view.provider.title;
+  const issue = (view: ActionView, message: string) => issues.push({ provider_id: view.provider.provider_id, title: titleOf(view), message }) - 1;
   const reporters = (await client.discover(caller)).filter(view => view.action.input_type === KIT_REPORT_INPUT_TYPE && view.action.output_type === KIT_REPORT_OUTPUT_TYPE)
     .flatMap(view => { const reporter = reporterOf(view); return reporter ? [reporter] : []; });
   caller.signal?.throwIfAborted();
@@ -119,7 +121,7 @@ export async function gatherKit(caller: ActionCallContext, client: ActionClient,
     }
   }
   const entries = answers.flatMap(({ reporter, report }) => (report?.entries ?? []).flatMap(entry => {
-    const stamped = stamp(reporter, entry, headers);
+    const stamped = stamp(reporter, entry, headers, titleOf);
     if (typeof stamped === "string") { issue(reporter.view, `${entry.name}：${stamped}`); return []; }
     return [stamped];
   }));
@@ -134,8 +136,9 @@ function reporterOf(view: ActionView): Reporter | undefined {
 }
 
 /** Stamp one entry with its source and pack, or say why it is dropped (§4.6). */
-function stamp({ view, system, install }: Reporter, entry: KitReportedEntry, headers: ReadonlyMap<string, KitReportedPack>): KitEntry | string {
-  const reporter = { provider_id: view.provider.provider_id, title: view.provider.title };
+function stamp({ view, system, install }: Reporter, entry: KitReportedEntry, headers: ReadonlyMap<string, KitReportedPack>,
+  titleOf: (view: ActionView) => string): KitEntry | string {
+  const reporter = { provider_id: view.provider.provider_id, title: titleOf(view) };
   const { source: claimed, pack: claimedPack, ...reported } = entry;
   const key = `${reporter.provider_id}/${entry.entry_id}`;
   if (install) {

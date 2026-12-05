@@ -13,7 +13,7 @@ import { PROMPT_USES_KEPT, type AgentDefinitions } from "./agent-definitions.js"
 import { promptOverrideActions, promptOverrideHandlers } from "./prompt-overrides.js";
 import { builtinRegistrations } from "./builtin-agents.js";
 import { homeAgentDefinitions } from "./builtin-registrations.js";
-import { agentDisplayModel, agentPromptPlaces, agentSourceTitle } from "./display-words.js";
+import { agentDisplayModel, agentSourceTitle, promptPlaces } from "./display-words.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
 
@@ -21,7 +21,7 @@ import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provid
 // the Host's own owners' in Molis Work's, the personal assistant one role there. Read from the register; no body ever leaves it.
 
 export const agentDefinitionsKitReport = defineKitReportAction("agent-definitions.kit.report", 1,
-  "提示词与角色的能力包条目", [KIT_READ_PERMISSION]);
+  "提示词与角色的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-definitions.title" } });
 
 type Common = Pick<KitReportedEntry, "declares" | "scope" | "availability" | "source" | "pack">;
 type Placed = { pack: string; source: KitSource; scope: "home" | "project"; available: boolean; tools: (role: AgentRoleRegistration) => string[] };
@@ -39,7 +39,9 @@ const manifestTools = (agent: AgentManifest | undefined) => (role: AgentRoleRegi
 
 /** One owner's prompts and roles in one pack (ids carry the pack: one plugin may be installed in the Home and the project): a role points at its prompts; an instruction at its `role_id`; the rest are the assistant's. */
 function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegistration, placed: Placed, counts: ReadonlyMap<string, { count: number; last_at: string }>, say: ReturnType<typeof words>, locale?: string): KitReportedEntry[] {
-  const display = agentDisplayModel([owner], locale)[owner.owner_id], places = agentPromptPlaces(owner, locale);
+  // Protected instructions have no public kit entry or display fields.
+  const visiblePrompts = owner.prompts.filter(prompt => prompt.override_policy !== "protected");
+  const display = agentDisplayModel([{ ...owner, prompts: visiblePrompts }], locale)[owner.owner_id];
   const usage = (keys: string[]): KitUsage => {
     const used = keys.map(key => counts.get(key)).filter(row => row !== undefined).sort((a, b) => b.count - a.count || b.last_at.localeCompare(a.last_at))[0];
     return used ? { kind: "recent", count: used.count, last_at: used.last_at, kept: { rows_per_key: PROMPT_USES_KEPT } } : { kind: "none" };
@@ -50,12 +52,11 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
   const rolesOf = (prompt: AgentPromptRegistration): KitRoleRef[] => prompt.kind === "instruction"
     ? prompt.role_id ? [{ kind: "plugin", owner_id: owner.owner_id, role_id: prompt.role_id }] : []
     : owner.roles.filter(role => role.prompt_ids.includes(prompt.prompt_id)).map(roleRef);
-  // A protected prompt is not shown in settings (here, the 能力包 page) at all; its protection stays on every write path.
-  const prompts = owner.prompts.map(prompt => ({ prompt, view: definitions.prompt(`${owner.owner_id}/${prompt.prompt_id}`) })).filter(({ view }) => view.override_policy !== "protected").map(({ prompt, view }): KitReportedEntry => {
+  const prompts = visiblePrompts.map(prompt => ({ prompt, view: definitions.prompt(`${owner.owner_id}/${prompt.prompt_id}`) })).filter(({ view }) => view.override_policy !== "protected").map(({ prompt, view }): KitReportedEntry => {
     const copy = display?.prompts[prompt.prompt_id];
     return { ...common, kind: "prompt", entry_id: `${placed.pack}/${view.key}`, name: (copy?.title ?? prompt.title).slice(0, 200), description: (copy?.purpose ?? prompt.purpose).slice(0, 2000),
       version: { label: say.version(prompt.version), ...(view.default_updated && view.user ? { change: { kind: "default_updated" as const, base_version: view.user.base_version, default_version: prompt.version } } : {}) },
-      where: (places[prompt.prompt_id] ?? prompt.used_by).slice(0, 20).map(text => text.slice(0, 200)), usage: usage([view.key]), manage: { href: "/settings/prompts", label: say.prompts },
+      where: (copy?.used_by ?? promptPlaces(owner, prompt, locale)).slice(0, 20).map(text => text.slice(0, 200)), usage: usage([view.key]), manage: { href: "/settings/prompts", label: say.prompts },
       export: view.effective === "user" ? "user_data" : "none", ref: { owner_id: owner.owner_id, prompt_id: prompt.prompt_id },
       prompt: { use: prompt.kind, edited: view.effective === "user", roles: owner.owner_id === ASSISTANT_PLUGIN_ID ? [] : rolesOf(prompt) } };
   });
@@ -95,7 +96,7 @@ export function projectAgentDefinitionEntries(home: string, definitions: AgentDe
     const owner = definitions.installation(record.plugin_id, record.install_id);
     if (!owner) continue;
     entries.push(...ownerEntries(definitions, owner, { pack: `plugin:${record.install_id}`, source: kitPluginSource(record, manifest, context, kitPluginWords(row, locale).name), scope,
-      available: record.state === "running", tools: manifestTools(manifest?.agent) }, counts, say, locale));
+      available: row.kitEnabled, tools: manifestTools(manifest?.agent) }, counts, say, locale));
   }
   const registered = new Map(definitions.registrations().map(owner => [owner.owner_id, owner]));
   for (const { owner_id } of builtinRegistrations()) {
@@ -110,6 +111,6 @@ export function projectAgentDefinitionEntries(home: string, definitions: AgentDe
 
 /** The register's actions for the person: its AI kit report (`kit:read`), and taking their prompt edits out and back (§4.9). */
 export function agentDefinitionsActionProvider(home: string, source: ProjectPluginHost): ActionProviderRegistration {
-  return { provider: { provider_id: KIT_AGENT_DEFINITIONS_PROVIDER_ID, title: "提示词与角色", kind: "system" }, definitions: [agentDefinitionsKitReport, ...Object.values(promptOverrideActions)],
+  return { provider: { provider_id: KIT_AGENT_DEFINITIONS_PROVIDER_ID, title: "提示词与角色", title_text: { owner: "workbench", key: "workbench.provider.agent-definitions" }, kind: "system" }, definitions: [agentDefinitionsKitReport, ...Object.values(promptOverrideActions)],
     handlers: [bindActionHandler(agentDefinitionsKitReport, (_input, caller) => agentDefinitionsKitEntries(home, source, caller)), ...promptOverrideHandlers(() => homeAgentDefinitions(home))] };
 }

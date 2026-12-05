@@ -5,14 +5,14 @@ import { SkillCatalog, type SkillCatalogPorts } from "./skill-catalog.js";
 import type { SkillWorkshop } from "./skill-workshop.js";
 
 /** The catalog's Skills as AI kit entries (specs/capability-pack/contract-design.md §4.8): only this provider reports Skills. */
-const skillsKitReport = defineKitReportAction("skills.kit.report", 1, "技能的能力包条目", [SKILLS_READ_PERMISSION]);
+const skillsKitReport = defineKitReportAction("skills.kit.report", 1, "技能的能力包条目", [SKILLS_READ_PERMISSION], { title_text: { key: "workbench.kit-report.skills.title" } });
 
 /** Drafts, known answers, replays, versions and copies (batch 42); adopting a draft is the install provider's, as saving was. */
 const { adopt: _adopt, ...workshopActions } = skillDraftActions;
 
 export function skillCatalogProvider(ports: SkillCatalogPorts, workshop?: SkillWorkshop): ActionProviderRegistration {
   const catalog = new SkillCatalog(workshop ? { ...ports, decorate: (caller, skills, entries) => workshop.decorate(caller, skills, entries) } : ports);
-  return { provider: { provider_id: SKILLS_PROVIDER_ID, title: "技能", kind: "system" },
+  return { provider: { provider_id: SKILLS_PROVIDER_ID, title: "技能", title_text: { owner: "workbench", key: "workbench.provider.skills" }, kind: "system" },
     definitions: [...Object.values(skillCatalogActions), skillAuthoringActions.read, skillsKitReport, ...workshop ? Object.values(workshopActions) : []], handlers: [
     // The person's own read for the settings form (batch 41); adopting and removing are the install provider's.
     bindActionHandler(skillAuthoringActions.read, (input, caller) => catalog.readSource(caller, input.ref)),

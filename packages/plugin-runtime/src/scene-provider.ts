@@ -3,10 +3,12 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginCallCaller, pluginSceneBeforeEffect, runInPluginScene, type PluginInstance } from "./action-scope.js";
 import { pluginCallbackContext } from "./callback-context.js";
+import type { PluginRefusalDoor } from "./plugin-refusal-door.js";
 
 /** Every plugin scene callback has its own declared purpose; only the Kernel supplies its execution control. */
 export function pluginSceneHandler(declaration: ActionSceneDefinition, handler: ActionSceneHandlerBinding, instance: PluginInstance,
   grantAvailability: (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability) => (context: ActionCallContext) => ActionAvailability,
+  refusals: PluginRefusalDoor,
 ): ActionSceneHandlerBinding {
   const within = <C extends ActionCallContext, T>(called: C, read_only: boolean, handle: (copy: C) => T): T => {
     // A callback that may write is handed a `beforeEffect` that notes it returned; the platform services a scene writes through ask for it.
@@ -14,14 +16,14 @@ export function pluginSceneHandler(declaration: ActionSceneDefinition, handler: 
     // One that may write also follows the activation (C-09): stopped or a grant revoked, it ends. A read-only one (a directory pass runs
     // one per scene) keeps only its caller's signal, and writes nothing either way. The scope keeps `called` itself; only the view is a copy.
     const caller = read_only ? called : pluginCallCaller(instance, called);
-    return runInPluginScene({ install_id: instance.install_id, installation_generation: instance.installation_generation, activation: instance, scene: declaration, read_only, caller: called, signal: caller.signal, ...(effect ? { effect } : {}) },
+    return refusals.guard(() => runInPluginScene({ install_id: instance.install_id, installation_generation: instance.installation_generation, activation: instance, scene: declaration, read_only, caller: called, signal: caller.signal, ...(effect ? { effect } : {}) },
       () => {
         const copy = pluginCallbackContext(caller, effect ? view => {
           const before = (view as Partial<ActionSceneExecutionContext>).beforeEffect;
           return before ? { ...view, beforeEffect: pluginSceneBeforeEffect(before, effect, caller.signal) } : view;
         } : undefined);
         return handle(copy);
-      });
+      }));
   };
   const configuration = grantAvailability(declaration.configuration_permissions ?? []);
   return { ...handler,
@@ -33,7 +35,9 @@ export function pluginSceneHandler(declaration: ActionSceneDefinition, handler: 
       const targets = await handler.targets!(copy), state = configuration(caller);
       return targets.map(target => {
         const activation = grantAvailability(target.activation_permissions ?? [])(caller);
-        return { ...target, ...(!state.available ? { availability: state } : {}), ...(!activation.available ? { activation_availability: activation } : {}) };
+        const own = target.availability && refusals.availability(target.availability), activationOwn = target.activation_availability && refusals.availability(target.activation_availability);
+        return { ...target, ...(own ? { availability: own } : {}), ...(activationOwn ? { activation_availability: activationOwn } : {}),
+          ...(!state.available ? { availability: state } : {}), ...(!activation.available ? { activation_availability: activation } : {}) };
       });
     }) } : {}),
     ...(handler.prepare ? { prepare: (caller: ActionCallContext, event: unknown) => within(caller, true, copy => handler.prepare!(copy, event)) } : {}),

@@ -53,18 +53,27 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
   };
   const scenes = (caller: ActionCallContext, judgment?: ActionReference, loadDirectory = () => host.discoverActions(caller), sceneRef?: SceneRef) =>
     withPolicy(caller, host.actionService.discoverScenes(caller, judgment, sceneRef), loadDirectory, judgment);
+  /**
+   * `use: { run: binding_id }` checks a saved binding about to run and refuses it as the kernel's usages, describe and `runScene` do:
+   * a missing judgment takes the binding's own usage answer (the one place that asks the rule's owner whether it was deleted,
+   * `actions.judgment_deleted`); any other mismatch is `actions.binding_invalid`.
+   */
   const check = async (
     caller: ActionCallContext,
     sceneRef: SceneRef,
     judgment?: ActionReference,
-    configuration = false,
-    loadDirectory = () => host.discoverActions(caller),
+    use: "bind" | "configure" | { readonly run: string } = "bind",
   ) => {
     const raw = host.actionService.sceneViewOne(caller, sceneRef, judgment);
-    const scene = raw ? (await withPolicy(caller, [raw], loadDirectory, judgment))[0] : undefined;
+    const scene = raw ? (await withPolicy(caller, [raw], () => host.discoverActions(caller), judgment))[0] : undefined;
     if (!scene) throw new ActionError("actions.scene_missing", "场景不存在或不可访问");
-    const availability = configuration ? scene.configuration_availability : scene.availability;
-    const refused = !availability.available ? availability : scene.mismatch ? sceneMismatchUnavailable("actions.scene_incompatible", scene.mismatch) : undefined;
+    const availability = use === "configure" ? scene.configuration_availability : scene.availability;
+    const stored = typeof use === "object" ? use.run : undefined, mismatch = scene.mismatch;
+    const refused = !availability.available ? availability : !mismatch ? undefined
+      : stored === undefined ? sceneMismatchUnavailable("actions.scene_incompatible", mismatch)
+        : mismatch.code === "judgment_missing" ? (await host.actionService.usages(caller, judgment, sceneRef)).find(usage => usage.binding_id === stored)?.availability
+          ?? sceneMismatchUnavailable("actions.binding_invalid", mismatch)
+          : sceneMismatchUnavailable("actions.binding_invalid", mismatch);
     if (refused && !refused.available) throw new ActionError(refused.code, refused.reason, { kind: refused.kind, text_key: refused.text_key, text_args: refused.text_args });
   };
   const queue = <Result>(id: string, version: number, operation: () => Promise<Result>) => host.queueScene(project, id, version, operation);
@@ -117,10 +126,10 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
       const bound = await prepare(caller);
       const sceneRef = sceneReference(binding.scene_id, binding.scene_version, binding.scene_provider_id ?? options?.provider_id);
       await queue(binding.scene_id, binding.scene_version, async () => {
-        await check(bound, sceneRef, binding.enabled ? binding.function : undefined, Boolean(options && !binding.enabled));
+        await check(bound, sceneRef, binding.enabled ? binding.function : undefined, options && !binding.enabled ? "configure" : "bind");
         if (binding.enabled) await host.checkActionAvailability(bound, binding.function);
         await host.actionService.bind(bound, binding, options ? { ...options, before_write: async () => {
-          await check(bound, sceneRef, binding.enabled ? binding.function : undefined, Boolean(options && !binding.enabled));
+          await check(bound, sceneRef, binding.enabled ? binding.function : undefined, options && !binding.enabled ? "configure" : "bind");
           if (binding.enabled) await host.checkActionAvailability(bound, binding.function);
           await options.before_write?.();
         } } : undefined);
@@ -131,12 +140,12 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
       return queue(scene.scene_id, scene.version, async () => {
         const bound = original;
         const boundFunction = await host.actionService.sceneBindingFunction(bound, scene, bindingId);
-        await check(bound, scene, boundFunction);
+        await check(bound, scene, boundFunction, { run: bindingId });
         const client = host.stepClient(project);
         const result = await host.actionService.runScene(bound, scene, bindingId, event, {
           invoke: (context, fn, input) => client.invoke(context, fn, input),
           beforeConsume: async judgment => {
-            await check(bound, scene, judgment);
+            await check(bound, scene, judgment, { run: bindingId });
             await host.checkActionAvailability(bound, judgment);
           },
         });

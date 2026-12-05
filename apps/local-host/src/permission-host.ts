@@ -242,13 +242,14 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
  * The person's agreement when they install, enable or add a plugin in a space (install means grant, user decision 2026-11-28), kept as lasting
  * allows under the plugin's UUID: its own use of this computer's files or network (Manifest `local_access`, spec §3.4) in the Home scope, and
  * each platform service of `needsStoredAllow` its Manifest declares, the ones that run a command or a local tool or send out (batch 113 P3).
- * A service that reaches this computer itself is kept in the Home scope, any other in the space. Only an item with no record yet is written:
- * an item the person turned off keeps its deny, and an allow it already has stays as it is, so enabling again neither asks again nor turns a
- * revocation back on.
+ * A service that reaches this computer itself is kept in the Home scope, any other in the space; for a Home-level plugin (`partitionId` null:
+ * it runs in the Home and serves every space) every item is kept in the Home scope, where its Runtime asks. Only an item with no record yet is
+ * written: an item the person turned off keeps its deny, and an allow it already has stays as it is, so enabling again neither asks again nor
+ * turns a revocation back on.
  */
 export async function recordInstallConsent(service: UnifiedPermissionService, manifest: Pick<PluginManifest, "plugin_uuid" | "permissions"> & Partial<Pick<PluginManifest, "local_access">>,
-  partitionId: string, caller: PermissionCaller, needsStoredAllow: readonly string[] = HELD_SERVICES): Promise<void> {
-  const home: PermissionScope = { kind: "home" }, space: PermissionScope = { kind: "partition", partitionId: spaceOf(partitionId) };
+  partitionId: string | null, caller: PermissionCaller, needsStoredAllow: readonly string[] = HELD_SERVICES): Promise<void> {
+  const home: PermissionScope = { kind: "home" }, space: PermissionScope = partitionId === null ? home : { kind: "partition", partitionId: spaceOf(partitionId) };
   const subjectKey = pluginSubjectKey(manifest.plugin_uuid), declared = manifest.local_access;
   const items: Array<readonly [PermissionScope, string]> = [
     ...(declared?.files ? [[home, capability.localFiles] as const] : []),
@@ -274,6 +275,18 @@ export async function recordShippedEnabledConsent(service: UnifiedPermissionServ
     const manifest = (builtinPluginByProjectKey(key) ?? builtinPluginByManifestId(key))?.manifest;
     if (manifest) await recordInstallConsent(service, manifest, partitionId, caller);
   }
+}
+
+/**
+ * The Home's enable step for its Home-level plugins (口径（二十四）: what a plugin agreed to at install is recorded by one general step; a shipped
+ * plugin's is recorded by the step that turns it on): a Home plugin the Home starts for the first time, a shipped one included, is the person's
+ * agreement to what its Manifest declares that runs a command or sends out, kept in the Home scope through `recordInstallConsent`. Every
+ * Home-level plugin is recorded the same way, by its own Manifest; only items with no record yet are written, so one the person turned off stays
+ * off (C-09). Only the Host's own Home start calls this: no action, page or MCP tool reaches it.
+ */
+export async function recordHomeEnabledConsent(service: UnifiedPermissionService, manifests: readonly PluginManifest[]): Promise<void> {
+  const caller: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: null };
+  for (const manifest of manifests) await recordInstallConsent(service, manifest, null, caller);
 }
 
 /**

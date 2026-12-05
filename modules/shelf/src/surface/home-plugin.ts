@@ -99,8 +99,6 @@ export function shelfStorePorts(store: () => ShelfStore, availability: (selectio
 export function createHomeShelfPlugin(): PluginDefinition {
   return { manifest: shelfManifest, instructions: SHELF_INSTRUCTIONS, async start(context) {
     // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3).
-    // Fetching a page (`materials:fetch`, `materials:fetch_local`) needs a stored allow the Home instance has no install step to record yet,
-    // so only those fetches are refused until the consent sheet lands; the rest of the Shelf runs.
     const { store, model, actions, projects } = shelfServices(context);
     // The sample goes on a shelf that has never held anything, once: the instance writes it itself, under its own current grants.
     await store().initialize();

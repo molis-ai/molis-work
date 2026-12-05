@@ -142,7 +142,7 @@ export class HomePluginExecutor implements PluginExecutor {
       const model = pluginModelFor(home, definition, authorized, assertActive);
       // Image connections under the namespace derived from the plugin's UUID, for every plugin alike (RAC-2631, RAC-2632).
       const imageGeneration = pluginImageGenerationFor(home, definition, authorized, manifest.image_generation, assertActive);
-      const localTools = pluginLocalToolsFor(this.options.storedServiceAllows, definition, authorized, assertActive);
+      const localTools = pluginLocalToolsFor(definition, authorized, assertActive);
       const projects = pluginProjectsFor(authorized, this.options.home, assertActive);
       const materials = pluginMaterialsFor(home, definition, authorized, assertActive, null);
       const connections = pluginConnectionsFor(home, definition, authorized, assertActive);
@@ -154,7 +154,7 @@ export class HomePluginExecutor implements PluginExecutor {
       // A Home instance's jobs have no project of their own: each takes the project of the call that kept it.
       background = pluginBackgroundFor(definition, authorized, assertActive, { actor_id: this.options.actorId, activation: context, home: this.options.home, record: activeRecord });
       const storage = this.options.storage.forPlugin(authorized, manifest);
-      terminal = pluginTerminalFor({ home: this.options.home, storedAllows: this.options.storedServiceAllows, manifest, context: authorized, ownerFiles: ownerFiles?.client, assertActive });
+      terminal = pluginTerminalFor({ home: this.options.home, storedAllows: this.options.storedServiceAllows, allowSpace: null, manifest, context: authorized, ownerFiles: ownerFiles?.client, assertActive });
       const hosted: PluginStartContext = Object.freeze({ ...authorized, ...(home.startedAt ? { host_started_at: home.startedAt } : {}), actor_id: this.options.actorId, sync: syncActivation(this.options.home, manifest, authorized, assertActive), copy: copyActivation(this.options.home, manifest, authorized, assertActive), services: Object.freeze({
         ui: ui.client, ...(database?.sync ? {sync: database.sync} : {}), interaction: pluginInteraction, terminal: terminal?.client, database: database?.client, ...(ownerFiles ? { ownerFiles: ownerFiles.client } : {}), ...(model ? { model } : {}), ...(imageGeneration ? { imageGeneration } : {}), ...(localTools ? { localTools } : {}), ...(projects ? { projects } : {}), ...(materials ? { materials } : {}), ...(connections ? { connections } : {}), ...(directory ? { directory: directory.client } : {}), ...(storage ? { storage } : {}), ...(background ? { background: background.client } : {}), ...(installations ? { installations } : {}), ...(artifacts ? { artifacts } : {}),
         actions: pluginHostActions(authorized, manifest, { client: this.options.client, actor_id: this.options.actorId, assertActive, pluginCaller: caller }),

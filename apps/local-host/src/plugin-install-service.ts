@@ -67,10 +67,10 @@ export interface PluginInstallPorts {
   packages: PluginPackageStore;
   /**
    * Records what the person agreed to on the sheet as lasting allows under the plugin's UUID (`recordInstallConsent`): its `local_access` in
-   * the Home scope, and each platform service it declares that is used only on a stored allow, in the space it was installed in. Only items
-   * with no record yet are written: a revocation stays a revocation through a reinstall.
+   * the Home scope, and each platform service it declares that is used only on a stored allow, in the space it was installed in, or in the
+   * Home scope for a Home-level package (`projectId` null). Only items with no record yet are written: a revocation stays a revocation through a reinstall.
    */
-  recordInstallConsent(manifest: PluginManifest, projectId: string, caller: ActionExecutionContext): Promise<void>;
+  recordInstallConsent(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext): Promise<void>;
   /** Installs a release in the current project. The owner runs `complete` synchronously after refresh and authority checks, inside its compensation window. */
   installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void>;
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;
@@ -451,7 +451,7 @@ export class PluginInstallService {
       // owner's synchronous compensation window cannot hold, so a failure to record does not report the install as failed: it is logged, and
       // what was not recorded stays refused (each is checked as a stored allow at every use), so the plugin is installed with less, never more.
       if (caller) {
-        try { await this.ports.recordInstallConsent(held.pkg.manifest, held.project_id, caller); }
+        try { await this.ports.recordInstallConsent(held.pkg.manifest, inHome ? null : held.project_id, caller); }
         catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
       }
       const installed: PluginInstallConfirmResult = { plugin_id: held.pkg.manifest.plugin_uuid, version: held.pkg.manifest.version, publisher_key_id: key_id };

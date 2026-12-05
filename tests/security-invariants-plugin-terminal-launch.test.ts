@@ -352,8 +352,10 @@ test("X-3 S-103 S-84 C-09 C-11 the terminal is the person's stored service:termi
   assert.deepEqual(await f.withCatalog({ homeDirectory: f.home }, projects => projects.terminalPanels.get(runningPanel)), recordBefore,
     "ending it writes nothing: its record is as it was");
   const off = f.marker();
+  // Refused at the action's door (batch 113 P3): the action names terminal:run, and the Host's one permission service answers it there
+  // (`actions.plugin_permission`, 统筹 12-05 ruling A); nothing starts and nothing is recorded, as before.
   await refused(f, await run(f, agreed, "project", "run", own => opened(own, launch(f, "after", off, { root: "workspace", workspace_id })), { project }),
-    "plugin.grant_denied", off, panelOf(install.install_id, project.project_id, "after"), "service:terminal:run turned off");
+    "actions.plugin_permission", off, panelOf(install.install_id, project.project_id, "after"), "service:terminal:run turned off");
   // It reaches only that allow: the other plugin's terminal in this project and this plugin's terminal in the other project still run.
   assert.deepEqual(await panelState(f, siblingPanel), { started: false, attached: true }, "another plugin's terminal in the same project keeps running");
   assert.deepEqual(await panelState(f, elsewherePanel), { started: false, attached: true }, "the same plugin's terminal in another project keeps running");
@@ -365,7 +367,8 @@ test("X-3 S-103 S-84 C-09 C-11 the terminal is the person's stored service:termi
   await platform.supervisor.restart(never.id);
   const stranger = f.marker();
   await refused(f, await run(f, never, "project", "run", own => opened(own, launch(f, "never", stranger, { root: "workspace", workspace_id })), { project }),
-    "plugin.grant_denied", stranger, panelOf(other.install_id, project.project_id, "never"), "a same-project plugin without the agreement");
+    // Refused at the action's door as well (统筹 12-05 ruling A, as above).
+    "actions.plugin_permission", stranger, panelOf(other.install_id, project.project_id, "never"), "a same-project plugin without the agreement");
 });
 
 test("X-3 S-103 C-09 turned off while an open is starting its terminal: nothing is left running, whether the revocation lands as the program starts or right after the open's transaction", { timeout: 90_000 }, async t => {

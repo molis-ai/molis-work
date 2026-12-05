@@ -13,13 +13,8 @@ import { spaceOf } from "./personal-space.js";
  */
 export interface StoredServiceAllows {
   /**
-   * Asked at every call, in the space the call works in, so turning the allow off refuses the very next call (C-09) and a plugin that never
-   * had the agreement is refused in every space (C-11). Only an `allow` passes: a refusal, a prompt, a check that throws, a call with no
-   * space, or a closed service is refused with `plugin.grant_denied`.
-   */
-  assert(pluginUuid: string, projectId: string | null | undefined, permission: string, effect: EffectClass): void;
-  /**
-   * Something a call is about to start that keeps running on the plugin's stored allow of `permission` in the call's space (C-09): asks for
+   * Something a call is about to start that keeps running on the plugin's stored allow of `permission` in the space its Runtime asks in
+   * (a partition, or the Home for a Home instance; C-09): asks for
    * the allow and, in the same synchronous step, registers `end`, so a revocation either comes first (and this throws `plugin.grant_denied`)
    * or comes after and calls `end`; none falls in between. Call it right before the side effect (the spawn), with nothing awaited between,
    * and call the returned function if the effect then fails. `end` is called when the person turns that allow off or revokes it, so the
@@ -54,7 +49,6 @@ export function createStoredServiceAllows(service: UnifiedPermissionService): St
     if (!allowed) throw pluginErrors.grant_denied(`插件没有 ${permission} 授权`);
   };
   return {
-    assert,
     whileAllowed(pluginUuid, projectId, permission, effect, end) {
       assert(pluginUuid, projectId, permission, effect);
       const key = allowKey(permissionScopeKey(callScope(projectId)), pluginSubjectKey(pluginUuid), capability.service(permission));
@@ -82,11 +76,6 @@ export function createStoredServiceAllows(service: UnifiedPermissionService): St
 
 /** The stored allows of the Home a service runs in, read on each call; none (no Home, no Host permission service yet) refuses every ask. */
 export type StoredServiceAllowsOf = () => StoredServiceAllows | undefined;
-
-/** `assert` on the Home's stored allows, or `plugin.grant_denied` when there are none. */
-export function assertStoredServiceAllow(allows: StoredServiceAllowsOf, pluginUuid: string, projectId: string | null | undefined, permission: string, effect: EffectClass): void {
-  storedAllowsOrRefuse(allows, permission).assert(pluginUuid, projectId, permission, effect);
-}
 
 /** `whileAllowed` on the Home's stored allows, or `plugin.grant_denied` when there are none. */
 export function whileStoredServiceAllowed(allows: StoredServiceAllowsOf, pluginUuid: string, projectId: string | null | undefined, permission: string,

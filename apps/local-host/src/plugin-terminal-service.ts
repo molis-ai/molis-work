@@ -12,7 +12,7 @@ import { pluginCatalogFor } from "./home-side.js";
 import { TERMINAL_RUN_PERMISSION } from "./plugin-service-permissions.js";
 import type { PluginTerminalPanelRecord, TerminalOwner } from "./plugin-terminal-panels.js";
 import { hostLog } from "./host-log.js";
-import { assertStoredServiceAllow, whileStoredServiceAllowed, type StoredServiceAllowsOf } from "./plugin-service-allow.js";
+import { whileStoredServiceAllowed, type StoredServiceAllowsOf } from "./plugin-service-allow.js";
 import { isTerminalCommand, isTerminalRuntime, isTerminalSessionId, terminalCommandPath, terminalRuntimeRecipe, terminalSearchPath, type TerminalRuntime } from "./plugin-terminal-runtimes.js";
 
 interface TerminalHostBinding { readonly host: MolisWorkPtyHost; readonly webUrl: () => string }
@@ -57,9 +57,14 @@ interface TerminalRequest {
  * owner files (a partition instance's own). Each terminal is recorded in the catalog under those four and its key, so the same key reopens
  * it (attached while it runs, started again with the same program when it does not) and nobody else lists or closes it.
  */
-export function pluginTerminalFor(options: { home: string | undefined; storedAllows: StoredServiceAllowsOf; manifest: PluginManifest; context: PluginStartContext;
+export function pluginTerminalFor(options: { home: string | undefined; storedAllows: StoredServiceAllowsOf;
+  /**
+   * The space this instance's Runtime asks the permission service in (`servicePermission`): its partition, or null for a Home instance. A
+   * running terminal is held on the allow there, so turning that allow off ends it (C-09).
+   */
+  allowSpace: string | null; manifest: PluginManifest; context: PluginStartContext;
   ownerFiles: PluginOwnerFilesClient | undefined; assertActive: () => void }) {
-  const { home, storedAllows, manifest, context, ownerFiles, assertActive } = options;
+  const { home, storedAllows, allowSpace, manifest, context, ownerFiles, assertActive } = options;
   if (!manifest.permissions.some(item => item.permission === TERMINAL_RUN_PERMISSION)) return undefined;
   if (home === undefined) return undefined;
   /** Each terminal this instance opened or attached: its host, its project, and how to stop hearing its stored allow end. */
@@ -78,11 +83,10 @@ export function pluginTerminalFor(options: { home: string | undefined; storedAll
       || !scope.definition.action.permissions.includes(TERMINAL_RUN_PERMISSION)
       || (change && (scope.definition.operation !== "command" || pluginInvocationReadOnly(scope))))
       throw new ActionError("actions.forbidden", "交互终端只能由当前页面的授权动作启动");
-    // The installation's grant, then the person's stored allow from the install sheet, asked of the Home's one permission service at every
-    // check: turned off on the plugin's settings, the next check refuses (C-09); never agreed to, no space lets it through (C-11).
+    // `terminal:run` is asked of the Host's one permission service at every check (`requireGrant`, batch 113 P3): it passes only on the person's
+    // stored allow, so turned off on the plugin's settings the next check refuses (C-09); never agreed to, no space lets it through (C-11).
     const check = () => {
       assertActive(); context.requireGrant(TERMINAL_RUN_PERMISSION);
-      assertStoredServiceAllow(storedAllows, manifest.plugin_uuid, scope.caller.project_id, TERMINAL_RUN_PERMISSION, "exec");
       assertCapturedPluginActionCurrent(scope, context);
     };
     const owner: TerminalOwner = { install_id: context.install_id, project_id: scope.caller.project_id ?? null, actor_id: scope.caller.actor_id };
@@ -107,7 +111,7 @@ export function pluginTerminalFor(options: { home: string | undefined; storedAll
       let claimed = false, attached = false, spawned = false;
       const hold = () => {
         if (panels.has(panelId)) { check(); return; }
-        const forgetAllow = whileStoredServiceAllowed(storedAllows, manifest.plugin_uuid, owner.project_id, TERMINAL_RUN_PERMISSION, "exec", () => {
+        const forgetAllow = whileStoredServiceAllowed(storedAllows, manifest.plugin_uuid, allowSpace, TERMINAL_RUN_PERMISSION, "exec", () => {
           forget(panelId);
           host.kill(panelId);
         });

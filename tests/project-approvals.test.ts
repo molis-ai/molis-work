@@ -9,6 +9,9 @@ import { approvalRequiresPerson, createPermissionService, projectApprovalReplica
 import { capability, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionGrantInput, type PermissionRevokedEvent, type PermissionScope,
   type PermissionSubject, type UnifiedPermissionService, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { DatabaseSync } from "node:sqlite";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { shelfActions, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { agentDelegationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
@@ -1180,6 +1183,55 @@ test("113 P3 决定 70 C-09 the shipped plugins' agreement is recorded only by a
   assert.equal(now.find(row => row.capability === off)?.effect, "deny", "the one the person turned off stays off");
   assert.deepEqual(now.filter(row => row.capability !== off).map(row => row.effect), recorded.slice(1).map(() => "allow"), "the others are unchanged");
   } finally { for (const close of closing.reverse()) await close(); }
+});
+
+test("113 X-3 口径（二十四） C-09 C-05 a Home-level plugin turned on in a Home has its run-or-send services recorded by the one general step, in the Home scope: the person turning one off refuses its use and nothing is fetched, and no AI, plugin or MCP caller can record one", async (t) => {
+  // 统筹 12-05 ruling (not the user's words), on 口径（二十四） and the user's 12-04 「可以接受」: the enable step covers Home-level plugins too,
+  // each by its own Manifest. The Shelf is one such plugin; nothing here names it to the Host.
+  const shelf = shelfManifest.plugin_uuid, subjectKey = `plugin:${shelf}`;
+  const person: ActionCallContext = { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] };
+  const declared = shelfManifest.permissions.map(item => item.permission).filter(permission => permission === "materials:fetch" || permission === "materials:fetch_local");
+  assert.deepEqual(declared.sort(), ["materials:fetch", "materials:fetch_local"], "the Shelf's Manifest declares both");
+  let fetched = 0;
+  const page = createServer((_request, response) => { fetched += 1; response.end("<html><body>本机网页</body></html>"); });
+  await new Promise<void>(resolve => page.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => page.close(() => resolve())));
+  const url = `http://127.0.0.1:${(page.address() as AddressInfo).port}/`;
+  const home = hostHome(t), host = createMolisWorkLocalHost({ homeDirectory: home });
+  try {
+    await host.homePlugins!.ready();
+    const service = host.permissions!.service;
+    const held = async () => (await service.listGrants({ scopeKey: permissionScopeKey(homeScope), subjectKey, capabilityPrefix: capability.service("") }, { page_size: 100 })).items;
+    const recorded = await held();
+    assert.deepEqual(recorded.map(row => [row.capability, row.effect]).sort(), declared.map(permission => [capability.service(permission), "allow"]).sort(),
+      "turning the Home plugin on recorded its run-or-send services as lasting allows in the Home scope");
+
+    // C-05: no AI, plugin or MCP caller records an allow; the permission service refuses before writing.
+    for (const principal of [{ kind: "assistant" }, { kind: "plugin", plugin_uuid: shelf }, { kind: "mcp_client", client_id: "outside" }] as const) {
+      await assert.rejects(service.recordActionGrant({ principal, project_id: null }, { scope: homeScope, subjectKey: "plugin:7f4b8a52-1d3e-4c9a-9e61-2b5c8d0f3a17", capability: capability.service("materials:fetch"), source: "install_consent" }),
+        (error: ActionError) => error instanceof ActionError, `${principal.kind} cannot record`);
+    }
+    assert.deepEqual((await service.listGrants({ scopeKey: permissionScopeKey(homeScope), subjectKey: "plugin:7f4b8a52-1d3e-4c9a-9e61-2b5c8d0f3a17" }, { page_size: 10 })).items, [], "nothing was written");
+
+    // With both on, the person's capture of a page on this computer fetches it.
+    const capture = async () => host.homeActionClient().invoke(await host.localPersonContext(), shelfActions.capture, { url });
+    await capture();
+    const before = fetched;
+    assert.ok(before > 0, "on: the page is fetched");
+    // C-09: the person turns the local-page fetch off. Using it is refused and nothing more is fetched.
+    await service.patchToggle(person, { scope: homeScope, subjectKey, capability: capability.service("materials:fetch_local"), enabled: false });
+    assert.equal((await held()).find(row => row.capability === capability.service("materials:fetch_local"))?.effect, "deny");
+    await assert.rejects(capture(), (error: ActionError) => error instanceof ActionError, "turned off: refused");
+    assert.equal(fetched, before, "refused before anything is fetched");
+    // A Home that starts again does not record it back on: only items with no record are written.
+    await host.close();
+    const again = createMolisWorkLocalHost({ homeDirectory: home });
+    try {
+      await again.homePlugins!.ready();
+      assert.equal((await again.permissions!.service.listGrants({ scopeKey: permissionScopeKey(homeScope), subjectKey, capabilityPrefix: capability.service("materials:fetch_local") }, { page_size: 10 })).items[0]?.effect,
+        "deny", "the one the person turned off stays off");
+    } finally { await again.close(); }
+  } finally { await host.close().catch(() => undefined); }
 });
 
 test("113 P3 C-11 C-09 a project plugin uses the person's connected service (its records, its MCP tools) only when the connection is bound to its own installation or the personal space ticks its project", async (t) => {

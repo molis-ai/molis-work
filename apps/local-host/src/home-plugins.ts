@@ -63,6 +63,12 @@ export class HomePluginHost {
     ownerClosing?(): boolean;
     /** The Host's permission service for the platform services a Home plugin uses (batch 113 P3, `servicePermission` in the Home's space); required, so a Home host never answers from the installation's grants. */
     servicePermits: PluginServicePermits;
+    /**
+     * The Home's enable step (口径（二十四）): called with each Home plugin this Home turns on for the first time (no installation record yet),
+     * before it starts, so what its Manifest declares that runs a command or sends out is recorded once in the Host's permission service
+     * (`recordHomeEnabledConsent`). Every Home plugin alike, by its own Manifest.
+     */
+    recordEnabledConsent?(manifests: readonly PluginManifest[]): Promise<void>;
     /** The open projects' 成果库, for what a Home instance consumes (`homePluginArtifactsFor`). */
     projectArtifacts?: import("./plugin-home-artifacts.js").HomeProjectArtifactStores }) {
     this.homeDirectory = options.home;
@@ -240,8 +246,12 @@ async function startHomePlatformRuntime(input: {
       return manifest ? [manifest] : [];
     })) };
   input.setLive({ db, executor, platform, releaseProjectOwners, installationDirectory, unwatchArtifacts });
+  const records = repository.list();
+  // Turned on here for the first time: its agreement is recorded before it starts, so its first call is answered (口径（二十四）).
+  const first = entries.filter(entry => !records.some(record => record.plugin_id === entry.definition.manifest.plugin_uuid));
+  if (first.length && options.recordEnabledConsent) await options.recordEnabledConsent(first.map(entry => entry.definition.manifest));
   await supervisor.start(entries.map(entry => ({ ...entry,
-    enabled: !repository.list().some(record => record.plugin_id === entry.definition.manifest.plugin_uuid && ["disabled", "uninstalled"].includes(record.state)),
+    enabled: !records.some(record => record.plugin_id === entry.definition.manifest.plugin_uuid && ["disabled", "uninstalled"].includes(record.state)),
   })));
   return platform;
 }

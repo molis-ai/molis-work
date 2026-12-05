@@ -9,6 +9,7 @@ import type { RssFetchReceipt } from "@molis-ai/molis-work-contracts/platform/pl
 import { builtinPublicFeedDriver } from "./builtin-drivers.js";
 import type { PublicFeedDriver } from "./public-feed-driver.js";
 import { createSearchContentPort, createSearchEvidenceRuntime, type SearchEvidenceRuntime } from "./search-evidence-runtime.js";
+import type { AnySearchTransportControl } from "./anysearch-transport.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 
 const APP_ID = "molis-work";
@@ -22,7 +23,7 @@ export interface SourcePullRuntime extends SearchEvidenceRuntime {
 }
 
 /** The platform's public-feed pull: the public-feed driver's transport, routes and HTTP cursor (M10), composed with the common SEL runtime. */
-export function createSourcePullRuntime(options: {
+export function createSourcePullRuntime(options: AnySearchTransportControl & {
   db: SqliteDatabase;
   fetch?: FetchPort;
   secretStore?: SecretStore;
@@ -30,9 +31,6 @@ export function createSourcePullRuntime(options: {
   sourceCursor?: unknown;
   /** The platform's pull service: told each evidence body's reference before the body is written, and stops the pull when the call is no longer current. */
   beforeContentWrite?: (contentRef: string) => Promise<void>;
-  assertCurrent?: () => void;
-  /** Awaited right before a web query leaves for the search service. */
-  beforeDispatch?: () => Promise<void>;
   /** The public-feed driver; absent: the one the built-in integrations register. */
   driver?: PublicFeedDriver;
 }): SourcePullRuntime {
@@ -73,6 +71,7 @@ export function createSourcePullRuntime(options: {
   });
   const shared = createSearchEvidenceRuntime({
     db: options.db, secretStore, content, assertCurrent: options.assertCurrent, beforeDispatch: options.beforeDispatch, beforeContentWrite: options.beforeContentWrite,
+    onProxyError: options.onProxyError,
     source: {
       runtime: rssRuntime,
       routeResolver: driver.routeResolver(),

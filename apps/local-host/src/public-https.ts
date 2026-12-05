@@ -65,7 +65,8 @@ export function readEncodedBody(source: Readable, encoding: string, maxBytes: nu
     let settled = false;
     let wireBytes = 0;
     let decodedBytes = 0;
-    const chunks: Buffer[] = [];
+    const chunkEncoding = source.readableEncoding ?? 'utf8';
+    const chunks: Uint8Array[] = [];
     const settle = (error: Error | undefined, result: Buffer) => {
       if (settled) return;
       settled = true;
@@ -77,8 +78,8 @@ export function readEncodedBody(source: Readable, encoding: string, maxBytes: nu
     const fail = (error: Error) => settle(error, Buffer.alloc(0));
     source.on('error', error => fail(failures.read(error)));
     source.on('aborted', () => fail(failures.interrupted()));
-    source.on('data', (chunk: Buffer) => {
-      wireBytes += chunk.length;
+    source.on('data', (chunk: Uint8Array | string) => {
+      wireBytes += Buffer.byteLength(chunk, chunkEncoding);
       if (wireBytes > maxBytes) fail(failures.tooLarge(false));
     });
     if (decoded !== source) {
@@ -88,13 +89,13 @@ export function readEncodedBody(source: Readable, encoding: string, maxBytes: nu
       });
       decoded.on('error', error => fail(failures.invalid(error.message)));
     }
-    decoded.on('data', (chunk: Buffer) => {
-      decodedBytes += chunk.length;
+    decoded.on('data', (chunk: Uint8Array | string) => {
+      decodedBytes += Buffer.byteLength(chunk, chunkEncoding);
       if (decodedBytes > maxBytes) fail(failures.tooLarge(true));
-      else chunks.push(chunk);
+      else chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, chunkEncoding) : chunk);
     });
     decoded.on('end', () => settle(undefined, Buffer.concat(chunks)));
-    if (decoded !== source) source.pipe(decoded as Transform);
+    if (decoded !== source) source.pipe((decoded as Transform).setDefaultEncoding(chunkEncoding));
   });
 }
 

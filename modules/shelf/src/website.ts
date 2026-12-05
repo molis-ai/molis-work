@@ -1,4 +1,4 @@
-import type { MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
+import { isMaterialProxyConfigurationError, type MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
 
 /** Shelf's product representation; transport and parsing are supplied by the Host. */
 export interface ShelfWebsiteCapture {
@@ -18,6 +18,7 @@ export async function captureWebsite(url: string, read?: MaterialWebsiteReader, 
   try { page = await read?.(trimmed, options); status = page?.status; }
   catch (error) {
     options.signal?.throwIfAborted();
+    if (isMaterialProxyConfigurationError(error)) throw error;
     const failure = error as { code?: string; kind?: string; details?: { status?: number } } | null;
     if (failure?.kind === "forbidden" || failure?.kind === "cancelled" || failure?.code === "material.source.private_address" || failure?.code === "material.source.invalid_url") throw error;
     // An HTTP error keeps the original link and the upstream status. Offline failures have no status.

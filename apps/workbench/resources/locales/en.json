@@ -9912,6 +9912,8 @@
     "common.error.rate-limited": "Too many requests right now. Wait a moment and try again.",
     "common.error.cancelled": "Canceled. Unfinished changes weren’t applied.",
     "common.error.material-source-status": "The source returned HTTP {status}.",
+    "common.error.socks-proxy": "Only a SOCKS proxy is configured, so the page can’t be read. Set up an HTTP proxy and try again.",
+    "common.error.http-proxy-configuration": "The page can’t be read with the current proxy settings. Check the HTTP proxy address and try again.",
     "common.error.internal": "Couldn’t complete that right now. Please try again.",
     "common.error.upstream": "The connected service didn’t respond as expected. Your content is safe — try again in a moment.",
     "common.error.unavailable": "This service is temporarily unavailable. Your content is safe — try again in a moment.",

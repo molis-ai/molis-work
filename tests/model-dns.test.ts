@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import dns from "node:dns/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { resolveModelHostname, resolveSystemAddressRecords } from "../horizontal/agent-host/src/adapters/node-model-dns.js";
+import { resolveModelHostname, resolveSystemAddressRecords } from "@molis-ai/molis-work-service-agent-host";
 
 test("D-19 ordinary DNS and private answers do not trigger a second lookup", async () => {
   for (const [addresses, proxy] of [[["198.18.0.10"], false], [["127.0.0.1"], true], [["10.2.0.1", "1.1.1.1"], true]] as const) {

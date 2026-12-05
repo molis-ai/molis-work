@@ -176,8 +176,8 @@ test("C-04 D-19 only a trusted paste reads the exact local document and returns 
   const submit = (body: object, field?: string) => request(route, { method: "POST", body, headers: field ? { "x-molis-work-pasted-field": field } : {} });
   for (const [path, text, status] of [["/guide.md", "# Local guide", 203], ["/data.json", '{"team":"local"}', 200], ["/report.pdf", "Local PDF evidence", 200]] as const) {
     const result = await submit({ url: root + path }, "url");
-    assert.equal(result.status, 200);
     const contents = await result.json();
+    assert.equal(result.status, 200, `${path}: ${contents.code ?? result.statusText}`);
     assert.equal(contents.status, status);
     assert.ok(contents.text.includes(text));
   }
@@ -196,5 +196,17 @@ test("C-04 D-19 only a trusted paste reads the exact local document and returns 
   for (const response of [await submit(fake), await submit({ ...fake, picked: root + "/data.json" }, "picked")]) {
     assert.equal((await response.json()).code, refusal.code);
   }
+  const readSource = probe.behavior[probe.source.capability_id]!;
+  let nestedParent: string | undefined;
+  probe.behavior[probe.source.capability_id] = (context, input, caller) => {
+    if (input.key === "nested") {
+      nestedParent = caller.parent_action?.capability_id;
+      return readSource(context, input, caller);
+    }
+    return context.services!.actions!.invoke(probe.source, { url: input.url, key: "nested" }, caller);
+  };
+  const nested = await submit({ url }, "url");
+  assert.equal((await nested.json()).code, refusal.code);
+  assert.equal(nestedParent, probe.source.capability_id);
   assert.deepEqual(page.hits, ["/guide.md", "/data.json", "/report.pdf", "/missing"]);
 });

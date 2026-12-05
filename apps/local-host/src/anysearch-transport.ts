@@ -4,6 +4,7 @@ import { BlockList, isIP } from "node:net";
 import { checkServerIdentity, type TLSSocket } from "node:tls";
 import { SearchError, type SearchProviderExecutionResponse } from "@adeptify/search-evidence-layer";
 import type { SearchHostTransportCall, SearchHostTransportPort } from "@adeptify/search-evidence-layer/host/node";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { resolveModelHostname } from "@molis-ai/molis-work-service-agent-host";
 
@@ -11,6 +12,13 @@ import { resolveModelHostname } from "@molis-ai/molis-work-service-agent-host";
 export const ANYSEARCH_TRANSPORT_PROFILE_ID = "anysearch-mcp-v1";
 const HOST = "api.anysearch.com";
 const MAX_REQUEST = 65_536, MAX_RESPONSE = 1_048_576;
+
+export interface AnySearchTransportControl {
+  beforeDispatch?: () => Promise<void>;
+  assertCurrent?: () => void;
+  /** SEL normalizes transport exceptions. Keep the local configuration error for the caller of this search. */
+  onProxyError?: (error: ActionError) => void;
+}
 
 function unavailable(): SearchError {
   return new SearchError({ code: "provider_unavailable", retryable: false, sideEffectState: "none", recoveryAction: "none" });
@@ -25,7 +33,7 @@ function tooLarge(): SearchError {
  * proxy setup (system answer in 198.18.0.0/15 with a proxy variable set) is checked against the system DNS records; every address is
  * still checked to be public. Direct TLS checks the peer; a proxy tunnels to the pinned address.
  */
-export function createAnySearchTransport(control?: { beforeDispatch?: () => Promise<void>; assertCurrent?: () => void }): SearchHostTransportPort {
+export function createAnySearchTransport(control?: AnySearchTransportControl): SearchHostTransportPort {
   const shutdown = new AbortController();
   const active = new Set<Promise<unknown>>();
   const sockets = new Set<Promise<void>>();
@@ -44,7 +52,7 @@ export function createAnySearchTransport(control?: { beforeDispatch?: () => Prom
   };
 }
 
-async function execute(call: SearchHostTransportCall, signal: AbortSignal, sockets: Set<Promise<void>>, control?: { beforeDispatch?: () => Promise<void>; assertCurrent?: () => void }): Promise<SearchProviderExecutionResponse> {
+async function execute(call: SearchHostTransportCall, signal: AbortSignal, sockets: Set<Promise<void>>, control?: AnySearchTransportControl): Promise<SearchProviderExecutionResponse> {
   signal.throwIfAborted();
   if (call.appId !== "molis-work" || call.binding.providerId !== "anysearch" || call.request.providerId !== "anysearch"
     || call.binding.transportProfileId !== ANYSEARCH_TRANSPORT_PROFILE_ID || call.binding.credentialRef !== undefined
@@ -65,6 +73,12 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
   await control?.beforeDispatch?.();
   control?.assertCurrent?.();
   signal.throwIfAborted();
+  let route: ReturnType<typeof pinnedHttpOptions>;
+  try { route = pinnedHttpOptions(new URL(`https://${HOST}/mcp`), pinned); }
+  catch (error) {
+    if (error instanceof ActionError) control?.onProxyError?.(error);
+    throw error;
+  }
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (error?: unknown, response?: SearchProviderExecutionResponse) => {
@@ -73,7 +87,6 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
       if (error) { req.destroy(); reject(error); } else resolve(response!);
     };
     const abort = () => finish(signal.reason ?? unavailable());
-    const route = pinnedHttpOptions(new URL(`https://${HOST}/mcp`), pinned);
     const req = request({
       protocol: "https:", hostname: HOST, port: 443, path: "/mcp", method: "POST", ...route,
       servername: HOST, rejectUnauthorized: true, maxHeaderSize: 16_384,

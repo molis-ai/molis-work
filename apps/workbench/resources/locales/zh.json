@@ -9125,6 +9125,8 @@
     "common.error.rate-limited": "操作太频繁了，稍等一会儿再试即可。",
     "common.error.cancelled": "操作已取消，未完成的改动不会生效。",
     "common.error.material-source-status": "来源网站返回 HTTP {status}。",
+    "common.error.socks-proxy": "当前只设置了 SOCKS 代理，无法读取网页。可以改用 HTTP 代理后重试。",
+    "common.error.http-proxy-configuration": "当前代理设置无法读取网页。请检查 HTTP 代理地址后重试。",
     "common.error.internal": "这次没能完成，请稍后再试。",
     "common.error.upstream": "外部服务暂时没能正常回应，已有内容都保留着，稍后再试即可。",
     "common.error.unavailable": "这项服务暂时不可用，已有内容都保留着，稍后再试一次即可。",

@@ -5,7 +5,7 @@ description: How to add or change an AI capability in Molis Work — anything th
 
 # Molis Work 里的 AI 能力怎么做
 
-Agent-initiated document reads use public addresses. The trusted workbench paste receipt is specific to a direct human import. Model calls use the SDK’s system proxy configuration and the machine’s resolver.
+Agent-initiated document reads use public addresses. A paste authorizes the exact URL in the direct human import. A nested action or model tool reading that URL makes a fresh public-address request. If AnySearch reports a proxy configuration error, surface its localized remedy. Model calls use the SDK’s system proxy configuration and the machine’s resolver.
 
 架构与示例在仓库手册 [`docs/platform/PROLOGUE-AI.md`](../../docs/platform/PROLOGUE-AI.md)（只在源码仓库里，不随安装包发布）：第一部分（第 1–11 节）是接入合同，第二部分（第 12–17 节）是 AI 行为设计与质量。本文是执行清单，单独也够用。插件本身怎么写仍按 [`molis-plugin-dev`](../molis-plugin-dev/SKILL.md)。
 

@@ -2,6 +2,7 @@ import { Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent, type RequestOptions } from "node:https";
 import { isIP } from "node:net";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { materialSourceErrors } from "./material-source-errors.js";
 
 /** Select on the site's name before replacing it with the vetted IP. Both names can be exempted by NO_PROXY. */
 function systemProxy(url: URL, address: string): string | undefined {
@@ -19,12 +20,14 @@ function systemProxy(url: URL, address: string): string | undefined {
   if (exempt || isLoopbackHostname(address)) return undefined;
   const proxy = (url.protocol === "https:" ? env.https_proxy || env.HTTPS_PROXY : env.http_proxy || env.HTTP_PROXY) || env.all_proxy || env.ALL_PROXY;
   if (!proxy) return undefined;
-  let parsed: URL;
-  try { parsed = new URL(proxy.includes("://") ? proxy : `http://${proxy}`); }
-  catch { throw new Error("Invalid system proxy address"); }
-  // Node ignores unsupported schemes. A configured proxy must never silently become a direct connection.
-  if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Unsupported system proxy protocol");
-  return parsed.href;
+  const parsed = URL.parse(proxy.includes("://") ? proxy : `http://${proxy}`);
+  if (parsed && ["http:", "https:"].includes(parsed.protocol)) return parsed.href;
+  // Node ignores unsupported schemes. Report the setting before creating a request.
+  const reason = { reason: "proxy_configuration" };
+  if (parsed && ["socks:", "socks4:", "socks4a:", "socks5:", "socks5h:"].includes(parsed.protocol)) {
+    throw materialSourceErrors.unavailable("Only a SOCKS proxy is configured", reason, { key: "common.error.socks-proxy" });
+  }
+  throw materialSourceErrors.unavailable("The HTTP proxy setting is invalid", reason, { key: "common.error.http-proxy-configuration" });
 }
 
 /** Select the system route for the original name. A proxy receives the checked IP as its destination, while Host and TLS identify the original site. */

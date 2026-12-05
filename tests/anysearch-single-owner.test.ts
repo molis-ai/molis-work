@@ -12,7 +12,7 @@ import { join } from "node:path";
 import {
   createEvidenceContentStore, LocalSqliteStorage, LOCAL_OPAQUE_BLOB_SCHEMA_SQL, type SecretStore,
 } from "@molis-ai/molis-work-storage";
-import { createAnySearchTransport, createSourcePullRuntime, type IntelligenceCollectRequest } from "@molis-ai/molis-work-app-local-host";
+import { createAnySearchTransport, createSourcePullPort, createSourcePullRuntime, type IntelligenceCollectRequest } from "@molis-ai/molis-work-app-local-host";
 import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from "./fixtures/public-address-policy.js";
 
 // One owner for "how Molis Work reaches AnySearch" (W2-18 decision 15): every web search goes through
@@ -83,6 +83,24 @@ test("a fake-IP answer without a configured proxy is still refused before any co
     assert.equal(seen.connections, 0, "the public-address gate rejects the synthetic address before connecting");
     assert.equal(seen.recordQueries, 0, "system address records are only queried when a proxy is configured");
   } finally { await runtime.shutdown(); }
+});
+
+test("C-04 D-19 SOCKS-only refuses AnySearch and the Feed pull before dispatch and the pull can retry", async t => {
+  const f = fixture(t);
+  const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
+  process.env.ALL_PROXY = "socks5h://proxy.example:1080";
+  const refused = { name: "ActionError", code: "material.source.unavailable", text_key: "common.error.socks-proxy" };
+  const run = { signal: new AbortController().signal, current() {}, async beforeEffect() {}, async hold() {} };
+  const transport = createAnySearchTransport();
+  try { await assert.rejects(transport.execute(anysearchCall(run.signal)), refused); }
+  finally { await transport.shutdown?.(); }
+  const port = createSourcePullPort({ db: f.storage.db, secretStore: f.secrets, content: f.content });
+  const request = { kind: "web_query" as const, operation_id: crypto.randomUUID(), source_name: "Research", query: "interview evidence" };
+  await assert.rejects(port.pull(request, run), refused);
+  assert.equal(seen.connections, 0);
+  delete process.env.ALL_PROXY;
+  assert.equal((await port.pull(request, run)).materials[0]?.canonical_url, "https://research.example/interviews");
+  assert.deepEqual(seen.calls, ["search", "extract"]);
 });
 
 test("only anysearch-transport.ts knows how to reach AnySearch", () => {

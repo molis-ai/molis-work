@@ -1,10 +1,11 @@
-import { decodeMaterialHTMLEntities, fetchMaterialPublicBytes, materialHTMLArticle, materialSourceErrors, validateMaterialPublicURL, type MaterialPublicFetchOptions, type MaterialPublicResponse } from "./material-source-reader.js";
+import { materialSourceErrors } from "./material-source-errors.js";
+import { decodeMaterialHTMLEntities, fetchMaterialPublicBytes, materialHTMLArticle, validateMaterialPublicURL, type MaterialPublicFetchOptions, type MaterialPublicResponse } from "./material-source-reader.js";
 import { extractHomeMaterial } from "./material-home.js";
 import { extractUploadedMaterial, type UploadedMaterial, type MaterialUploadOptions } from "./material-upload.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isMaterialFailure } from "./material-text.js";
 import type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
+import { isMaterialProxyConfigurationError, type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
 import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, webLanguage } from "./web-locale.js";
 
 import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
@@ -44,6 +45,7 @@ function safeReferer(value: string): string { const url = new URL(value); url.se
 function responseJSON(response: MaterialPublicResponse): unknown { try { return JSON.parse(response.data.toString("utf8")); } catch { throw materialSourceErrors.invalid_json("来源返回的数据无法解析；原链接保留"); } }
 function checkAborted(options: MaterialSourceOptions): void { if (options.signal?.aborted) throw materialSourceErrors.cancelled("来源提取已取消"); }
 function isSourceControlFailure(error: unknown): boolean {
+  if (isMaterialProxyConfigurationError(error)) return true;
   if (error instanceof Error && error.name === "AbortError") return true;
   if (error instanceof ActionError && (error.kind === "forbidden" || error.kind === "cancelled")) return true;
   const code = (error as { code?: unknown } | null)?.code;

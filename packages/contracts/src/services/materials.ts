@@ -43,6 +43,12 @@ export type MaterialExtractor = (source: MaterialSource, options?: MaterialExtra
 /** Header naming the URL field of an authenticated workbench paste. It carries no caller identity. */
 export const MATERIAL_PASTED_FIELD_HEADER = "x-molis-work-pasted-field";
 
+/** A local proxy setting prevented dispatch. Readers can present the Host's remedy even across plugin boundaries. */
+export function isMaterialProxyConfigurationError(error: unknown): boolean {
+  const failure = error as { code?: unknown; details?: { reason?: unknown } } | null;
+  return failure?.code === "material.source.unavailable" && failure.details?.reason === "proxy_configuration";
+}
+
 /** Read an explicitly authorized HTTP(S) page; the Host owns bounded transport and HTML extraction. */
 export type MaterialWebsiteReader = (url: string, options?: { signal?: AbortSignal; beforeDispatch?(): void | Promise<void> }) => Promise<MaterialExtraction & { status?: number }>;
 

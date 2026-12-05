@@ -8,7 +8,7 @@ description: Complete UI, visual design, color/skin, Sans+Chinese typography, co
 本 Skill 是 Molis Work **所有界面表面**（工作台外壳、到达/引导、设置全集、[内置插件](../../apps/local-host/src/plugin-registry.generated.ts)、创作台与外部插件、侧栏、IM、独立/导出页、桌面壳、组件板 `/__ui/catalog` 与 `docs/design/` 原型）的**统一执行手册**。所有插件（官方、创作台与外部安装）共用同一按需懒加载 `srcdoc` iframe 容器（无限分屏仅挂载当前可见 N 格，仅展示层可带可选官方标签，无官方同源 vs 第三方双轨）。
 完整规范见根目录 [`DESIGN.md`](../../DESIGN.md)，生产标本见组件板 `/__ui/catalog`；插件平台协议另读 [`molis-plugin-dev`](../molis-plugin-dev/SKILL.md)，模型与 Agent 另读 [`molis-prologue-ai`](../molis-prologue-ai/SKILL.md)。
 
-For document link imports, use the workbench paste field (`host.pickMaterialText()`) when a person may supply an intranet address. The field belongs to the trusted parent view and starts empty.
+For document link imports, use the workbench paste field (`host.pickMaterialText()`) when a person may supply an intranet address. The field belongs to the trusted parent view and starts empty. If a proxy setting prevents a read, display the Host’s localized remedy so the person can correct the setting and retry.
 
 **产品气质**：Soft Workbench（阳光净透浅底 + 静谧瓷青深底）——明净桌面托起一张连续纯白纸页，暗色以 `1px` 顶部玻璃高光（`--edge-highlight`）立面；以**对齐六律**建立一眼整洁的几何秩序，**图标与色彩优先**取代冗长状态说明字，唯一墨青/深墨主操作，琥珀只留给「轮到你」，所有切换与流式反馈坚持**无页面刷新感的连续动效**（持久化 DOM + FLIP + 容器高度呼吸 + 光影浸润流式），克制、可中断、确定可恢复。
 

@@ -22,15 +22,18 @@ export function isLoopbackHostname(hostname: string, options: LoopbackOptions = 
   return name === "127.0.0.1" || name === "[::1]" || name === "::1" || (!options.numeric && name === "localhost");
 }
 
+// URL.hostname normalizes IPv6 spellings and includes the brackets. These exact ULAs serve cloud metadata or workload credentials.
+const CLOUD_METADATA_HOSTS = Object.freeze(["[fd00:ec2::254]", "[fd20:ce::254]", "[fd00:c1::a9fe:a9fe]", "[fd00:ec2::23]"]);
+
 /** Numeric loopback, RFC 1918 or IPv6 unique-local unicast on a person's network (C-04).
- * Only canonical IP literals are accepted. Link-local addresses and the cloud metadata ULA stay outside this set. */
+ * Link-local and cloud metadata addresses stay outside this set. */
 export function isPersonalNetworkAddress(address: string): boolean {
   if (isLoopbackHostname(address, { numeric: true })) return true;
   if (address.includes(":")) {
     if (!/^[0-9a-f:]+$/iu.test(address)) return false;
     try {
       const host = new URL(`http://[${address}]/`).hostname;
-      return /^\[f[cd][0-9a-f]{2}:/u.test(host) && host !== "[fd00:ec2::254]";
+      return /^\[f[cd][0-9a-f]{2}:/u.test(host) && !CLOUD_METADATA_HOSTS.includes(host);
     } catch { return false; }
   }
   const octets = address.split(".");

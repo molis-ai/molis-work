@@ -428,16 +428,74 @@ test("F-hc-10: Bilibili and Xiaohongshu source readers rethrow authority, cancel
 });
 
 test("C-04 D-19 a pasted address admits private unicast only and checks every DNS answer", async () => {
-  for (const address of ["10.2.0.7", "172.16.0.1", "192.168.1.1", "127.0.0.1", "::1", "fd12:abcd::1"]) {
+  for (const address of ["10.2.0.7", "172.16.0.1", "192.168.1.1", "fd12:abcd::1"]) {
     assert.equal(isPersonalNetworkAddress(address), true);
     const answer = { address, family: address.includes(":") ? 6 : 4 }, ports = { lookup: async () => [answer] };
     await assert.rejects(resolveMaterialPublicAddresses("docs.test", undefined, ports), refusal("material.source.private_address"));
     assert.deepEqual(await resolveMaterialPublicAddresses("docs.test", undefined, ports, undefined, false, true), [answer]);
   }
-  for (const address of ["169.254.169.254", "100.100.100.200", "fe80::1", "fd00:0ec2:0::254", "0.0.0.0", "::ffff:127.0.0.1", "198.51.100.10"]) {
+  for (const address of ["169.254.169.254", "100.100.100.200", "fe80::1", "fd00:0ec2:0::254", "FD20:00CE:0:0:0:0:0:0254", "fd00:c1::a9fe:a9fe", "fd00:ec2::23", "0.0.0.0", "::ffff:127.0.0.1", "198.51.100.10"]) {
     assert.equal(isPersonalNetworkAddress(address), false);
     const ports = { lookup: async () => [{ address: "10.2.0.7", family: 4 }, { address, family: address.includes(":") ? 6 : 4 }] };
     await assert.rejects(resolveMaterialPublicAddresses("docs.test", undefined, ports, undefined, false, true), refusal("material.source.private_address"));
+  }
+  for (const address of ["fd00:ec2::254", "fd20:ce::254", "fd00:c1::a9fe:a9fe", "fd00:ec2::23"]) {
+    assert.throws(() => validateMaterialPublicURL(`http://[${address}]/`, true), refusal("material.source.private_address"));
+  }
+});
+
+test("C-04 D-19 only an explicitly named loopback host can read a loopback DNS answer", async t => {
+  const loopback = { address: "127.0.0.1", family: 4 }, ipv6 = { address: "::1", family: 6 };
+  let answers = [loopback];
+  t.mock.method(dnsPromises, "lookup", async () => answers);
+  const connections: string[] = [];
+  t.mock.method(http, "request", (url: URL, _options: http.RequestOptions, receive: (response: unknown) => void) => {
+    connections.push(url.hostname);
+    const response = Object.assign(Readable.from([Buffer.from("Local guide")]), { statusCode: 200, headers: { "content-type": "text/plain" } });
+    const req = Object.assign(new EventEmitter(), { end() { receive(response); req.emit("close"); }, destroy() {} });
+    return req;
+  });
+  syncBuiltinESMExports();
+  try {
+    const name = "http://docs.example.test/guide";
+    for (const lookupResult of [[loopback], [ipv6], [{ address: "1.1.1.1", family: 4 }, loopback]]) {
+      answers = lookupResult;
+      await assert.rejects(readMaterialSource(name), refusal("material.source.private_address"));
+      await assert.rejects(readMaterialSource(name, { pastedLink: name }), refusal("material.source.private_address"));
+    }
+    const local = "http://localhost/guide";
+    answers = [loopback, { address: "10.2.0.7", family: 4 }];
+    await assert.rejects(readMaterialSource(local, { pastedLink: local }), refusal("material.source.private_address"));
+    answers = [loopback, ipv6];
+    for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
+      const url = `http://${host}/guide`;
+      assert.equal((await readMaterialSource(url, { pastedLink: url })).text, "Local guide");
+    }
+    assert.deepEqual(connections, ["localhost", "127.0.0.1", "[::1]"]);
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+});
+
+test("C-04 D-19 a pasted public page cannot redirect to loopback or an intranet address", async t => {
+  const url = "https://docs.example.test/guide", connections: string[] = [];
+  t.mock.method(dnsPromises, "lookup", async () => [{ address: "1.1.1.1", family: 4 }]);
+  let location: string;
+  t.mock.method(https, "request", (target: URL, _options: https.RequestOptions, receive: (response: unknown) => void) => {
+    connections.push(target.href);
+    const response = Object.assign(Readable.from([]), { statusCode: 302, headers: { location } });
+    const req = Object.assign(new EventEmitter(), { end() { receive(response); req.emit("close"); }, destroy() {} });
+    return req;
+  });
+  const oldBypass = process.env.no_proxy;
+  process.env.no_proxy = "docs.example.test";
+  syncBuiltinESMExports();
+  try {
+    for (location of ["https://127.0.0.1/guide", "https://10.2.0.7/guide"]) {
+      await assert.rejects(readMaterialSource(url, { pastedLink: url }), refusal("material.source.private_address"));
+    }
+    assert.deepEqual(connections, [url, url]);
+  } finally {
+    if (oldBypass === undefined) delete process.env.no_proxy; else process.env.no_proxy = oldBypass;
+    t.mock.restoreAll(); syncBuiltinESMExports();
   }
 });
 
@@ -508,6 +566,26 @@ test("C-04 D-19 HTTPS_PROXY tunnels to the vetted address and NO_PROXY keeps the
   } finally {
     if (previous.proxy === undefined) delete process.env.https_proxy; else process.env.https_proxy = previous.proxy;
     if (previous.bypass === undefined) delete process.env.no_proxy; else process.env.no_proxy = previous.bypass;
+    t.mock.restoreAll(); syncBuiltinESMExports();
+  }
+});
+
+test("C-04 D-19 a SOCKS-only material read returns the proxy remedy before sending a request", async t => {
+  const vars = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"];
+  const previous = vars.map(key => [key, process.env[key]] as const);
+  for (const key of vars) delete process.env[key];
+  t.mock.method(dnsPromises, "lookup", async () => [{ address: "1.1.1.1", family: 4 }]);
+  const send = t.mock.method(https, "request", () => assert.fail("proxy refusal must precede dispatch"));
+  syncBuiltinESMExports();
+  try {
+    process.env.ALL_PROXY = "socks5h://proxy.example:1080";
+    await assert.rejects(readMaterialSource("https://docs.example.test/guide"), {
+      name: "ActionError", code: "material.source.unavailable", kind: "invalid",
+      details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
+    });
+    assert.equal(send.mock.callCount(), 0);
+  } finally {
+    for (const [key, value] of previous) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
     t.mock.restoreAll(); syncBuiltinESMExports();
   }
 });

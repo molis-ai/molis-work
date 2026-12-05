@@ -324,6 +324,17 @@ test("SLIM-09: a connected search the caller stops ends with the caller's reason
   });
 });
 
+test("C-04 D-19 default web search reports the SOCKS-only setting without sending or recording a search", async t => {
+  await withBuiltin(t, {}, async (seen, search) => {
+    process.env.ALL_PROXY = "socks5h://proxy.example:1080";
+    await assert.rejects(search.query({ query: "interview evidence" }), {
+      name: "ActionError", code: "material.source.unavailable", text_key: "common.error.socks-proxy",
+    });
+    assert.equal(seen.connections, 0);
+    assert.equal((await search.settings()).last_use, null);
+  });
+});
+
 test("SLIM-09: AnySearch not reached is said as not reaching it, and records no last use", async t => {
   for (const [name, network] of [["an error status", { status: 503 }], ["a gateway timeout", { status: 504 }], ["a dropped connection", { reset: true }]] as const) {
     await t.test(name, async t => withBuiltin(t, network, async (seen, search) => {

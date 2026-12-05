@@ -30,7 +30,7 @@ import { hostOwnClient } from "./fixtures/principals.js";
 type FormerDoor = { name: string; definition: ActionReference & { readonly action: ActionMetadata };
   call(client: BoundActionClient, input: object): Promise<unknown>; business: Record<string, unknown> };
 const formerDoors = (goal_id: string, cursor: number): FormerDoor[] => [
-  { name: "configure", definition: goalsActions.configure, call: (client, input) => client.invoke(goalsActions.configure, input as never), business: { goal_id, expected_version: 0, types: [] } },
+  { name: "configure", definition: goalsActions.configure, call: (client, input) => client.invoke(goalsActions.configure, input as never), business: { goal_id, types: [] } },
   { name: "report", definition: goalsActions.report, call: (client, input) => client.invoke(goalsActions.report, input as never), business: { goal_id, events: [] } },
   { name: "progress", definition: goalsActions.progress, call: (client, input) => client.invoke(goalsActions.progress, input as never), business: { goal_id, based_on_cursor: cursor, summary: "进展" } },
   { name: "concern", definition: goalsActions.concern, call: (client, input) => client.invoke(goalsActions.concern, input as never), business: { goal_id, action: "open", title: "问题" } },
@@ -225,7 +225,7 @@ async function approvalProject(name: string) {
   const supported = async (goal_id: string, { human = false, accepted = true } = {}) => {
     await runtime.invoke(goalsActions.create, { goal_id, title: "需要点头", outcome: "结果可以检查", idempotency_key: `create-${goal_id}`,
       requirements: [{ requirement_id: requirement(goal_id), statement: "结果可以检查", ...(human ? { human_decision_required: true } : {}) }] });
-    await runtime.invoke(goalsActions.configure, { goal_id, expected_version: 0, idempotency_key: `configure-${goal_id}`,
+    await runtime.invoke(goalsActions.configure, { goal_id, idempotency_key: `configure-${goal_id}`,
       types: [{ type_id: "work", version: 1, name: "交付", purpose: "保留事实",
         fields: [{ field_id: "body", name: "正文", purpose: "原文", format: "longtext", required: true }] }],
       requirement_bindings: [{ type_id: "work", requirement_id: requirement(goal_id) }] });

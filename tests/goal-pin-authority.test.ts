@@ -27,7 +27,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         const { artifacts } = await host.withProject(ref, runtime => runtime);
         await actions.invoke(goalsActions.create, { goal_id: "G1", title: "Delivery", outcome: "Pinned result", requirements: [{ requirement_id: "delivered", statement: "Ready" }], idempotency_key: "goal" });
         if (interruption === "archive_goal") {
-          await actions.invoke(goalsActions.configure, { goal_id: "G1", expected_version: 0, idempotency_key: "delivery-type",
+          await actions.invoke(goalsActions.configure, { goal_id: "G1", idempotency_key: "delivery-type",
             types: [{ type_id: "delivery", version: 1, name: "Delivery", purpose: "Actual result", fields: [{ field_id: "body", name: "Body", purpose: "Evidence", format: "text", required: true }] }],
             requirement_bindings: [{ type_id: "delivery", requirement_id: "delivered" }] });
           await actions.invoke(goalsActions.report, { goal_id: "G1", idempotency_key: "delivery-report", events: [{ type_id: "delivery", type_version: 1,
@@ -78,8 +78,8 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
           assert.deepEqual(edges.filter(edge => edge.source.module === "goals" && edge.source.id === "G1"), []);
           await assert.rejects(client.invoke(user, role.list, { goal_id: "G1" }), { code: "goals.not_found" });
         } else {
-          const listed = await client.invoke(user, role.list, { goal_id: "G1" }) as { deliverables?: unknown[]; inputs?: unknown[] };
-          assert.deepEqual(listed.deliverables ?? listed.inputs, []);
+          const listed = await client.invoke(user, role.list, { goal_id: "G1" }) as { items: unknown[]; next_cursor: string | null };
+          assert.deepEqual(listed, { items: [], next_cursor: null });
         }
         const versions = artifacts.query.listArtifactVersions(projectId, artifactId);
         assert.deepEqual(versions.map(row => row.version), phase === "after_pin" ? [1] : []);

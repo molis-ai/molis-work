@@ -1,5 +1,4 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { GovernanceCollaborationModule } from "./fixtures/goals-modules.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -146,7 +145,6 @@ test("registers fields, reports work, and reopens the same facts from SQLite", (
       goal_id: GOAL,
       actor_id: "runtime-1",
       actor_kind: "runtime",
-      expected_version: 0,
       idempotency_key: "cfg-v1",
       types: [storyDelivery(1)],
       
@@ -207,7 +205,7 @@ test("old and new type versions keep their own field definitions after a second 
   try {
     data.module.events.configure({
       project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", actor_kind: "runtime",
-      expected_version: 0, idempotency_key: "cfg-v1", types: [storyDelivery(1)],
+      idempotency_key: "cfg-v1", types: [storyDelivery(1)],
     });
     const first = data.module.events.report({
       project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", actor_kind: "runtime",
@@ -216,7 +214,7 @@ test("old and new type versions keep their own field definitions after a second 
     });
     data.module.events.configure({
       project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", actor_kind: "runtime",
-      expected_version: 1, idempotency_key: "cfg-v2", types: [storyDelivery(2)],
+      idempotency_key: "cfg-v2", types: [storyDelivery(2)],
     });
     const second = data.module.events.report({
       project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", actor_kind: "runtime",
@@ -255,7 +253,7 @@ test("invalid structure, missing required fields and a later batch item roll bac
   try {
     // Since batch 109-1 a partition's library holds one project, so there is no Goal of another project here to report against.
     data.module.events.configure({
-      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", expected_version: 0, idempotency_key: "cfg-v1",
+      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "cfg-v1",
       types: [storyDelivery(1)],
     });
 
@@ -287,7 +285,7 @@ test("invalid structure, missing required fields and a later batch item roll bac
     );
     assert.throws(
       () => data.module.events.configure({
-        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", expected_version: 1, idempotency_key: "bad-format",
+        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "bad-format",
         types: [{
           ...storyDelivery(2),
           fields: [
@@ -300,7 +298,7 @@ test("invalid structure, missing required fields and a later batch item roll bac
     );
     assert.throws(
       () => data.module.events.configure({
-        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", expected_version: 1, idempotency_key: "script",
+        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "script",
         types: [{
           type_id: "xss",
           version: 1,
@@ -342,15 +340,15 @@ test("invalid structure, missing required fields and a later batch item roll bac
   }
 });
 
-test("retries replay without duplicates; reused keys conflict; stale config version cannot overwrite", () => {
+test("retries replay without duplicates, reused keys conflict, and a stale local configuration edit saves", () => {
   const data = fixture();
   try {
     const first = data.module.events.configure({
-      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", expected_version: 0, idempotency_key: "cfg-v1",
+      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "cfg-v1",
       types: [storyDelivery(1)],
     });
     const replayedConfig = data.module.events.configure({
-      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", expected_version: 0, idempotency_key: "cfg-v1",
+      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "cfg-v1",
       types: [storyDelivery(1)],
     });
     assert.equal(replayedConfig.replayed, true);
@@ -360,7 +358,7 @@ test("retries replay without duplicates; reused keys conflict; stale config vers
 
     assert.throws(
       () => data.module.events.configure({
-        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", expected_version: 0, idempotency_key: "cfg-v1",
+        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "cfg-v1",
         types: [{ ...storyDelivery(1), purpose: "不同请求" }],
       }),
       (error: unknown) => error instanceof ActionError && error.code === "goals.request.idempotency_key_reused",
@@ -391,37 +389,23 @@ test("retries replay without duplicates; reused keys conflict; stale config vers
     try {
       const firstEvents = openModule(firstHandle).events;
       const secondEvents = openModule(secondHandle).events;
+      const edit = {
+        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "cfg-from-b",
+        types: [storyObservation()],
+      };
+      const draft = { ...edit, expected_version: secondEvents.readConfig(BOARD, GOAL).version };
       const advanced = firstEvents.configure({
-        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", expected_version: 1, idempotency_key: "cfg-from-a",
+        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "cfg-from-a",
         types: [storyDelivery(2)],
       });
-      assert.equal(advanced.config.version, 2);
-      assert.throws(
-        () => secondEvents.configure({
-          project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", expected_version: 1, idempotency_key: "cfg-from-b",
-          types: [{
-            type_id: "story-observation",
-            version: 1,
-            name: "玩家观察",
-            purpose: "旧连接仍以为配置是第 1 版",
-            fields: [{ field_id: "behavior", name: "观察到什么", purpose: "记录行为", format: "longtext", required: true }],
-          }],
-        }),
-        (error: unknown) => {
-          // I3-01: a stale writer gets the exact current version and remains a 409.
-          assert.ok(error instanceof ActionError);
-          assert.equal(error.code, "goals.event_config.version_conflict");
-          assert.equal(error.message, "配置版本已是 2，不能用期望版本 1 覆盖");
-          assert.equal(error.kind, "conflict");
-          assert.equal(actionHttpStatus(error), 409);
-          assert.deepEqual(error.details, { current_version: 2, expected_version: 1 });
-          return true;
-        },
-      );
-      const current = secondEvents.readConfig(BOARD, GOAL);
-      assert.equal(current.version, 2);
-      assert.deepEqual(current.types.map((item) => item.type_id), ["story-delivery"]);
-      assert.equal(current.types[0]?.version, 2);
+      // I3-01 / C-12: both connections edit the same local database from the same starting configuration.
+      assert.ok(draft.expected_version < advanced.config.version);
+      const saved = secondEvents.configure(draft);
+      assert.equal(saved.replayed, false);
+      assert.equal(saved.config.version, advanced.config.version + 1);
+      assert.deepEqual(saved.config.types.map(type => [type.type_id, type.version]), [["story-delivery", 2], ["story-observation", 1]]);
+      assert.deepEqual(firstEvents.configure(edit), { ...saved, replayed: true });
+      assert.deepEqual(firstEvents.readConfig(BOARD, GOAL), saved.config);
     } finally {
       firstHandle.close();
       secondHandle.close();
@@ -453,7 +437,7 @@ test("a project keeps its Goals and journal across reopening, and a fresh projec
       );
       assert.equal(Number(upgraded.db.prepare("SELECT COUNT(*) AS count FROM goals").get()?.count), originalGoalCount);
       const configured = module.events.configure({
-        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", expected_version: 0, idempotency_key: "after-upgrade",
+        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "after-upgrade",
         types: [storyDelivery(1)],
       });
       assert.equal(configured.config.version, 1);
@@ -493,7 +477,7 @@ test("a project keeps its Goals and journal across reopening, and a fresh projec
         acceptance_criteria: [],
       }, { actor_id: "user-1", idempotency_key: "fresh-goal" });
       const configured = module.events.configure({
-        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", expected_version: 0, idempotency_key: "fresh-cfg",
+        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "fresh-cfg",
         types: [storyDelivery(1)],
       });
       assert.equal(configured.config.types[0]?.type_id, "story-delivery");
@@ -511,7 +495,7 @@ test("constructor and __proto__ field ids keep own text through save and reopen"
   const data = fixture();
   try {
     data.module.events.configure({
-      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", expected_version: 0, idempotency_key: "cfg-own",
+      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "cfg-own",
       types: [{
         type_id: "shape-note",
         version: 1,
@@ -576,7 +560,7 @@ test("event pages keep server order without gaps or duplicates; bad cursor, limi
       acceptance_criteria: [],
     }, { actor_id: "user-1", idempotency_key: "create-sibling" });
     data.module.events.configure({
-      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", expected_version: 0, idempotency_key: "cfg-pages",
+      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "cfg-pages",
       types: [storyDelivery(1)],
     });
     for (const title of ["一", "二", "三", "四", "五"]) {
@@ -671,7 +655,7 @@ test("bounded latest reports are the actual newest reports, not the first histor
   try {
     const app = eventApp(data);
     app.configure({
-      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", expected_version: 0, idempotency_key: "cfg-latest",
+      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "cfg-latest",
       types: [storyDelivery(1)],
     });
     data.module.events.report({
@@ -713,7 +697,7 @@ test("type v2 can rename and drop fields while old events stay on v1", () => {
   try {
     data.module.events.configure({
       project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", actor_kind: "runtime",
-      expected_version: 0, idempotency_key: "cfg-rename-v1", types: [storyDelivery(1)],
+      idempotency_key: "cfg-rename-v1", types: [storyDelivery(1)],
     });
     const first = data.module.events.report({
       project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", actor_kind: "runtime",
@@ -722,7 +706,7 @@ test("type v2 can rename and drop fields while old events stay on v1", () => {
     });
     data.module.events.configure({
       project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", actor_kind: "runtime",
-      expected_version: 1, idempotency_key: "cfg-rename-v2",
+      idempotency_key: "cfg-rename-v2",
       types: [{
         ...storyDelivery(1),
         version: 2,
@@ -752,7 +736,7 @@ test("type v2 can rename and drop fields while old events stay on v1", () => {
     assert.throws(
       () => data.module.events.configure({
         project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", actor_kind: "runtime",
-        expected_version: 2, idempotency_key: "cfg-rewrite-v2",
+        idempotency_key: "cfg-rewrite-v2",
         types: [{ ...storyDelivery(1), version: 2, name: "偷偷改同一版" }],
       }),
       (error: unknown) => error instanceof ActionError && error.code === "goals.event_config.cannot_rewrite_type",

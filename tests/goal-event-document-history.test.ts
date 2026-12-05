@@ -86,7 +86,7 @@ test("public document timeline is bounded and keeps the journal", async t => {
     });
     app.goalEvents.configure({
       project_id: DEMO_PROJECT_ID, goal_id: "CORE", actor_id: "review-user", actor_kind: "user",
-      idempotency_key: "history-type", expected_version: 0,
+      idempotency_key: "history-type",
       types: [{ type_id: "history-note", version: 1, name: "接续记录", purpose: "保留转交后的工作事实",
         fields: [{ field_id: "body", name: "内容", purpose: "原文", format: "longtext", required: true }] }],
     });
@@ -130,7 +130,7 @@ test("public document timeline is bounded and keeps the journal", async t => {
     }).goal.goal_id;
     app.goalEvents.configure({
       project_id: DEMO_PROJECT_ID, goal_id: capGoal, actor_id: "review-runtime", actor_kind: "runtime",
-      expected_version: 0, idempotency_key: "cap-config",
+      idempotency_key: "cap-config",
       types: [{ type_id: "cap-note", version: 1, name: "记录", purpose: "分页",
         fields: [{ field_id: "body", name: "内容", purpose: "原文", format: "text", required: true }] }],
     });

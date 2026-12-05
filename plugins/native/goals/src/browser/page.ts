@@ -9,7 +9,7 @@ import { momentumClient } from "./momentum.js";
 import { navigationClient } from "./navigation.js";
 import { stripCopyIds, type PageHost } from "./page-host.js";
 import { pageHooks } from "./page-hooks.js";
-import { type GoalDataElement, type PageState, pageRefresh } from "./page-refresh.js";
+import { type PageState, pageRefresh } from "./page-refresh.js";
 import { panelsClient } from "./panels.js";
 import { proposalClient } from "./proposal.js";
 import { refreshClient } from "./refresh.js";
@@ -25,7 +25,7 @@ import { workFrameClient } from "./work-frame.js";
  * canvas, board and Goal frames, the keyboard and the address — lives here. It returns `null` on a page without Goals' data.
  */
 export function goalsPageClient(host: PageHost) {
-  const goalData = document.querySelector<GoalDataElement>("#molis-work-data");
+  const goalData = document.querySelector<HTMLElement>("#molis-work-data");
   const documentPane = document.querySelector<HTMLElement>("[data-document-pane]");
   if (!goalData || !documentPane) return null;
   const q = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);
@@ -44,7 +44,7 @@ export function goalsPageClient(host: PageHost) {
   const page: PageState = {
     state: initialState,
     selected: q("[data-goal-view]:not([hidden])")?.dataset.goalView || (collectionView ? "" : initialState.active_goal_id) || "",
-    documentCursor: undefined, documentReplaceGeneration: 0, boardVisibleSignal: null, observedBoardCursor: undefined, deferredRefreshTimer: undefined,
+    documentReplaceGeneration: 0,
   };
   const visibleGoals = (source: GoalsPageData = page.state) => trashView ? source.trashed_goals : archiveView ? source.archived_goals : source.goals;
   const projectId = page.state.project?.project_id || page.state.snapshot.board.project_id;
@@ -127,7 +127,7 @@ export function goalsPageClient(host: PageHost) {
   const goalPageUrl = (goalId: string) => goalPageBase() + encodeURIComponent(goalId) + (document.body.dataset.nativeDesktop === "true" ? "?desktop=1" : "");
   const dialogs = dialogsClient({
     dialog, form, route,
-    refreshBoard: (force) => refresh.refreshBoard(force), updateRelationPreviews: relation.updateRelationPreviews,
+    refreshBoard: () => refresh.refreshBoard().catch(error => { if (!isAbortError(error)) showToast(globalThis.t.text("goals.page-refresh.update-failed"), true); }), updateRelationPreviews: relation.updateRelationPreviews,
     clearCollectionUiState: () => sessionStorage.removeItem(storageKey),
     clearCurrentGoalUiState: () => sessionStorage.removeItem(currentGoalUiStorageKey),
     navigate,
@@ -187,8 +187,6 @@ export function goalsPageClient(host: PageHost) {
     showError: (message) => showToast(message, true),
     afterReplace: () => {
       page.documentReplaceGeneration += 1;
-      page.documentCursor = goalData.boardCursor;
-      documentPane.dataset.boardCursor = page.documentCursor == null ? "" : String(page.documentCursor);
       relation.updateAllRelationFormPreviews();
       bindGoalEventDocument(pendingEventRestore);
       pendingEventRestore = null;
@@ -242,7 +240,6 @@ export function goalsPageClient(host: PageHost) {
         showError: (message) => showToast(message, true),
         afterReplace: () => {
           stripCopyIds(targetPane);
-          targetPane.dataset.boardCursor = goalData.boardCursor == null ? "" : String(goalData.boardCursor);
           events.bindGoalEventDocument(pendingRestore);
           pendingRestore = null;
         },
@@ -393,7 +390,7 @@ export function goalsPageClient(host: PageHost) {
     },
   });
   return pageHooks({
-    host, page, goalData, documentPane, treeScroll, collectionView, documentCollection, directGoalRequested, storageKey, goalMoveReceiptKey,
+    host, page, documentPane, treeScroll, collectionView, documentCollection, directGoalRequested, storageKey, goalMoveReceiptKey,
     frameContainer, workFrame, stageList, visibleGoals, applySelection, restoreLastGoal, activateFocusSection, revealFocusTarget, loadGoalDocument, loadGoalDocumentInto, ensureCopiedEventDocument,
     announceSelection, eventDocument, panels, dialogs, lifecycle, momentum, tree, relation, navigation, refresh,
   });

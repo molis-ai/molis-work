@@ -1,18 +1,25 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { GoalsRouteContext } from "./types.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalsFailure, goalsRoute } from "./failure.js";
 import type { GoalsRoutePorts } from "./types.js";
 import { goalsActions } from "../actions.js";
+
+const pageRequest = ({ query }: GoalsRouteContext): PageRequest => ({
+  cursor: query.cursor ?? null, ...(query.page_size === undefined ? {} : { page_size: Number(query.page_size) }),
+});
 
 /** A Goal's deliverables (specs/artifact-positioning A5): read them and what can be pinned on the spot; record, pin or remove one. */
 export function goalDeliverableRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
   return [
     ...goalArtifactInputRoutes(ports),
     goalsRoute("goals.deliverables-read", ports, async (context) => {
-      const goalId = context.params.goalId!;
-      const [listed, candidates] = await Promise.all([context.actions.invoke(goalsActions.deliverablesList, { goal_id: goalId }),
-        context.actions.invoke(goalsActions.deliverablesCandidates, { goal_id: goalId })]);
-      return { status: 200, body: { deliverables: listed.deliverables, candidates: candidates.objects } };
+      const request = { goal_id: context.params.goalId!, ...pageRequest(context) };
+      const body = context.query.kind === "candidates"
+        ? await context.actions.invoke(goalsActions.deliverablesCandidates, request)
+        : await context.actions.invoke(goalsActions.deliverablesList, request);
+      return { status: 200, body };
     }),
     goalsRoute("goals.deliverables-write", ports, async (context) => {
       const goalId = context.params.goalId!;
@@ -38,11 +45,17 @@ export function goalDeliverableRoutes(ports: GoalsRoutePorts): PluginRouteBindin
 function goalArtifactInputRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
   return [
     goalsRoute("goals.directory", ports, async (context) => {
-      const directory = await context.actions.invoke(goalsActions.list, { limit: 100 });
-      return { status: 200, body: { goals: directory.goals.map(goal => ({ goal_id: goal.goal_id, title: goal.title })) } };
+      const goals: { goal_id: string; title: string }[] = [];
+      let after: string | undefined;
+      do {
+        const page = await context.actions.invoke(goalsActions.list, { limit: 100, after_cursor: after });
+        for (const { goal_id, title } of page.goals) goals.push({ goal_id, title });
+        after = page.next_cursor ?? undefined;
+      } while (after);
+      return { status: 200, body: { goals } };
     }),
     goalsRoute("goals.artifact-inputs-read", ports, async (context) =>
-      ({ status: 200, body: await context.actions.invoke(goalsActions.artifactInputsList, { goal_id: context.params.goalId! }) })),
+      ({ status: 200, body: await context.actions.invoke(goalsActions.artifactInputsList, { goal_id: context.params.goalId!, ...pageRequest(context) }) })),
     goalsRoute("goals.artifact-inputs-write", ports, async (context) => {
       const goalId = context.params.goalId!;
       const body = context.body;

@@ -326,7 +326,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
   };
   /** A 409: a version conflict keeps the input and shows the current versions; any other refusal reads the document back. */
   const answerConflict = async (form: HTMLFormElement, kind: string, body: FormReply, currentGoal: string, restore: EventRestore, status: HTMLElement | null, conflict: HTMLElement | null) => {
-    const versionConflict = kind === "decision" && body.code === "actions.conflict" || /version_conflict|stale_version/.test(String(body.code || ""));
+    const versionConflict = kind === "decision" && body.code === "actions.conflict" || body.code?.endsWith(".stale_version");
     if (!versionConflict) {
       showStatusText(status, body.error || globalThis.t.text("goals.event-document-client.saved-reading-current-facts-back"));
       try { await reread(currentGoal, restore); } catch (readError) { readBreak(status, readError); }
@@ -467,7 +467,6 @@ export function eventDocumentClient(host: EventDocumentHost) {
     const agreement = form.querySelector<HTMLInputElement>('[name="expected_agreement_version"]');
     if (config) config.value = String(state.config?.version ?? 0);
     if (agreement) agreement.value = String(state.agreement?.version ?? 0);
-    form.dataset.configVersion = String(state.config?.version ?? 0);
     form.dataset.agreementVersion = String(state.agreement?.version ?? 0);
     if (typeof state.review_version === "string" && state.review_version) {
       form.dataset.reviewVersion = state.review_version;

@@ -15,7 +15,7 @@ test("Goal workspace keeps details in a sidebar rail; camera and draft survive r
   const app = new GoalProjectApplication(store);
   const created = app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: "完成首次内部试用", outcome: "新用户能创建目标、连接终端，并读回真实工作结果。", actor_id: "web-user", actor_kind: "user", idempotency_key: "canvas-intent" });
   const goalId = created.goal.goal_id;
-  app.goalEvents.configure({ project_id: DEMO_PROJECT_ID, goal_id: goalId, actor_id: "web-user", actor_kind: "user", expected_version: 0, idempotency_key: "canvas-config", types: [{ type_id: "delivery", version: 1, name: "成果", purpose: "保存可检查的结果", semantic_family: "delivery", fields: [{ field_id: "body", name: "结果", purpose: "实际结果与证据", format: "longtext", required: true }] }] });
+  app.goalEvents.configure({ project_id: DEMO_PROJECT_ID, goal_id: goalId, actor_id: "web-user", actor_kind: "user", idempotency_key: "canvas-config", types: [{ type_id: "delivery", version: 1, name: "成果", purpose: "保存可检查的结果", semantic_family: "delivery", fields: [{ field_id: "body", name: "结果", purpose: "实际结果与证据", format: "longtext", required: true }] }] });
   app.goalEvents.report({ project_id: DEMO_PROJECT_ID, goal_id: goalId, actor_id: "codex", actor_kind: "runtime", idempotency_key: "canvas-report", events: [{ type_id: "delivery", type_version: 1, title: "创建与连接流程已接通", fields: { body: "已在隔离测试项目中创建 Goal，并通过正式接口读回。下一步验证终端与时间线同时使用。" } }] });
   const before = boardSnapshot(store, DEMO_PROJECT_ID);
   await mkdir(captures, { recursive: true });

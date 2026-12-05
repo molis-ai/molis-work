@@ -96,7 +96,7 @@ export function createGoalsPlugin(): PluginDefinition {
     const projectId = context.project_id, services = context.services;
     const database = services?.project_database, attention = services?.attention, ledger = services?.contextLedger, actions = services?.actions, background = services?.background;
     const approvalRules = database?.approvalRules, approvalHistory = database?.approvalHistory;
-    if (!projectId || !database || !approvalRules || !approvalHistory || !attention || !ledger || !actions?.directory || !background) {
+    if (!projectId || !services || !database || !approvalRules || !approvalHistory || !attention || !ledger || !actions?.directory || !background) {
       throw new ActionError("actions.unredeemed", "Goals 需要项目库、项目审批规则、提醒、引用账本、动作目录与后台服务");
     }
     const directory = actions.directory;
@@ -143,16 +143,17 @@ export function createGoalsPlugin(): PluginDefinition {
     const handlers = createGoalsActionHandlers({ events: application.goalEvents, acknowledgements: goals.acknowledgements, projectId,
       board: { initializeBoard },
       collection: { snapshot, events, goals: application.goalQueries, inputs, eventWork: application.goalEvents },
+      readSearchHeaders: goals.query.searchHeaders,
       readGoal: goalId => application.goalQueries.getGoal(projectId, goalId),
       readContract: goalId => application.goalQueries.readGoalContract(projectId, goalId),
-      deliverables: { ledger: ledgerApi, ...window,
+      deliverables: { ledger: ledgerApi, ...window, invalidate: target => services.ui.invalidate(target),
         readArtifact: async (caller, reference) => (await directory.invoke<{ selected: { title: string; artifact_type_id: string; availability: string; lifecycle_state: string } | null }>(READ_ARTIFACT, { reference }, controlOf(caller))).selected,
         pin: async (caller, subject) => (await pinActionSubject(clientFor(caller), caller, subject)).artifact,
         pinnableKinds: caller => pinnableSubjectKinds(clientFor(caller), caller) },
       materials,
       history: { snapshot, journalEvents: events },
       planning: { planning: goals.planning },
-      lifecycle: { lifecycle: goals.lifecycle, setActiveGoal: (...args) => goals.commands.setActiveGoal(...args), eventCursor: () => journal.eventCursor(projectId) },
+      lifecycle: { lifecycle: goals.lifecycle, trashedPage: goals.query.trashedPage, setActiveGoal: (...args) => goals.commands.setActiveGoal(...args), eventCursor: () => journal.eventCursor(projectId) },
       configuration: { commands: goals.commands, query: goals.query, eventCursor: () => journal.eventCursor(projectId) },
       tree: { submitGoalTreeProposal: input => application.goalTreeSubmission.submitGoalTreeProposal(input),
         listGoalTreeProposals: query => application.goalTree.listGoalTreeProposals(query),
@@ -231,12 +232,18 @@ export function createGoalsPlugin(): PluginDefinition {
         if (!target) throw new ActionError("actions.unredeemed", `演示初始化找不到动作 ${capability}@${version}`);
         return await target.handle(demoCaller, input) as never;
       };
-      return seedGoalsDemo({
+      const result = await seedGoalsDemo({
         act,
         providerId: context.provider_id ?? context.plugin_id,
         storage: services?.storage,
         hasExistingDemoGoal: () => window.read(() => goals.query.listGoals(projectId).some(goal => goal.goal_id === "V1")),
       });
+      if (result.seeded) {
+        caller.signal?.throwIfAborted();
+        caller.assert_authority_current?.();
+        services.ui.invalidate({ topics: ["self", "home", "search", "mainline"] });
+      }
+      return result;
     });
     return { kind: "app", sync: syncBindings(context), views: [goalsTreeUiContribution, goalsStageUiContribution],
       // 「挂到…」 (batch 44 C1): the platform-shaped parts, each over Goals' own handlers in their own windows.

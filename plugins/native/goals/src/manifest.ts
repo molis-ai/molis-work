@@ -1,7 +1,7 @@
 import { goalApprovalOutcomes, goalSectionsDeclaration, goalSectionsTracking } from "./sync-sections.js";
 import { PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PROJECT_JOURNAL_PERMISSION, type PluginManifest, type PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GOALS_TREE_UI_CONTRIBUTION_ID } from "./tree-ui.js";
-import { GOALS_ACTIONS } from "./actions.js";
+import { GOALS_ACTIONS, goalsActions, goalSearchKinds } from "./actions.js";
 import { goalsDemoSeedAction } from "./demo-seed.js";
 import { goalsWorkPromptAction } from "./work-prompt.js";
 import { GOALS_PROJECT_DATABASE } from "./project-database.js";
@@ -84,6 +84,9 @@ export const goalsManifest: PluginManifest = {
   demo_seed: { capability_id: goalsDemoSeedAction.capability_id, version: goalsDemoSeedAction.version },
   actions: localizeManifestActions([...GOALS_ACTIONS, goalsWorkPromptAction, goalsDemoSeedAction, ...goalsPresentationActions], ACTION_TEXT),
   presentation: goalsPresentation,
+  home: { refresh: { revalidate_on_visible: true } },
+  search: { sources: [{ kinds: goalSearchKinds, list_action: goalsActions.searchEntries.capability_id, refresh: { revalidate_on_visible: true } }] },
+  mainline: { refresh: { revalidate_on_visible: true } },
   work_terminals: [{ subject_kind: "goal", prompt_action: goalsWorkPromptAction.capability_id }],
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "goals", title: "目标", title_text: { key: "goals.read-group.goals.title" },
@@ -107,9 +110,9 @@ export const goalsManifest: PluginManifest = {
     contributions: [GOALS_TREE_UI_CONTRIBUTION_ID, GOALS_STAGE_CONTRIBUTION_ID],
     page_routes: GOALS_PAGE_ROUTES,
     views: [
-      { view_id: "stage", slot: "stage", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID,
+      { view_id: "stage", refresh: { interval_ms: 4000, revalidate_on_visible: true }, slot: "stage", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID,
         stage_data: { action: "goals.stage.read", input: ["collection", "view", "goal_id", "projection", "route_kind"] } },
-      { view_id: "tree", slot: "navigator", title: "Goals", contribution_id: GOALS_TREE_UI_CONTRIBUTION_ID, icon: "target", hue: "blue", order: 10, rail: "core", pinned_default: true, accepts_objects: true },
+      { view_id: "tree", refresh: { interval_ms: 4000, revalidate_on_visible: true }, slot: "navigator", title: "Goals", contribution_id: GOALS_TREE_UI_CONTRIBUTION_ID, icon: "target", hue: "blue", order: 10, rail: "core", pinned_default: true, accepts_objects: true },
     ],
   },
 };

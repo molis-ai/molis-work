@@ -106,7 +106,7 @@ export declare const SETTINGS_READ_OUTPUT_SCHEMA: {
                             readonly pattern: "\\S";
                         };
                     };
-                    readonly required: readonly ("key" | "reason" | "state" | "revision")[];
+                    readonly required: readonly ("reason" | "key" | "state" | "revision")[];
                 }];
             };
         };

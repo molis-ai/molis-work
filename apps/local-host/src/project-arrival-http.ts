@@ -1,4 +1,4 @@
-import { collectPages } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { collectPages } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import os from "node:os";
@@ -13,7 +13,7 @@ import { bindLocalWebActions } from "./local-web-actions.js";
 import { isPersonalSpace, PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { descriptionFromSummary, readProjectArrival } from "./project-arrival.js";
-import { sendLocalWebJson as sendJson } from "./web-http.js";
+import { requestAbortSignal, sendLocalWebJson as sendJson } from "./web-http.js";
 import { currentLocale } from "./web-locale.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
@@ -95,10 +95,11 @@ function tildePath(value: string): string {
 
 export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
   const cache = new Map<string, { at: number; value: ProjectBriefResponse }>();
-  const inflight = new Map<string, Promise<ProjectBriefResponse | null>>();
+  const inflight = new Map<string, { result: Promise<ProjectBriefResponse | null>; stop: AbortController; readers: number }>();
   const limited = createReadLimiter(MAX_CONCURRENT_READS);
 
-  async function readBrief(homeDirectory: string | undefined, projectId: string): Promise<ProjectBriefResponse | null> {
+  async function readBrief(homeDirectory: string | undefined, projectId: string, connection: AbortSignal): Promise<ProjectBriefResponse | null> {
+    connection.throwIfAborted();
     const found = await ports.withCatalog({ homeDirectory }, catalog => {
       const project = projectOrNull(catalog, projectId);
       if (!project) return null;
@@ -115,7 +116,8 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
     const personal = isPersonalSpace(project);
     const now = new Date();
     const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-    const actions = bindLocalWebActions(ports.localHost, reference, LOCAL_OWNER_PERMISSIONS);
+    const signal = AbortSignal.any([connection, AbortSignal.timeout(READ_TIMEOUT_MS)]);
+    const actions = bindLocalWebActions(ports.localHost, reference, LOCAL_OWNER_PERMISSIONS, { signal });
     const arrival = readProjectArrival(homeDirectory);
     const remembered = arrival.projects[project.project_id];
     // The brief's track comes from the plugins that publish progress in their resume summary (`progress`); a summary without it names
@@ -133,10 +135,10 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
       const source = sources.flatMap(entry => entry.ok ? [entry.value] : []).find(entry => entry.summary.progress);
       if (!source?.summary.progress) return null;
       const progress = await collectPages(async page => {
-        const next = await source.read(page);
+        const next = page.cursor == null ? source.summary : await source.read(page);
         if (!next.progress) throw new ActionError("actions.output_invalid", "progress");
         return next.progress;
-      }, source.summary.progress);
+      }, signal);
       return {
         items: progress.map(item => ({
           item_id: item.id, title: item.title, work_status: item.status,
@@ -181,19 +183,33 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
     const key = `${currentLocale()}\n${homeDirectory ?? ""}\n${projectId}`;
     const fresh = cache.get(key);
     if (fresh && Date.now() - fresh.at < BRIEF_TTL_MS) { sendJson(response, 200, fresh.value); return true; }
+    const connection = requestAbortSignal(request, response);
+    let shared = inflight.get(key);
+    if (!shared || shared.stop.signal.aborted) {
+      const stop = new AbortController();
+      const result = limited(() => readBrief(homeDirectory, projectId, stop.signal)).finally(() => {
+        if (inflight.get(key)?.stop === stop) inflight.delete(key);
+      });
+      shared = { result, stop, readers: 0 };
+      inflight.set(key, shared);
+    }
+    shared.readers++;
+    const release = () => { if (--shared.readers === 0) shared.stop.abort(); };
+    connection.signal.addEventListener("abort", release, { once: true });
+    if (connection.signal.aborted) release();
     try {
-      let pending = inflight.get(key);
-      if (!pending) {
-        pending = limited(() => readBrief(homeDirectory, projectId)).finally(() => inflight.delete(key));
-        inflight.set(key, pending);
-      }
-      const brief = await pending;
+      const brief = await shared.result;
+      if (connection.signal.aborted) return true;
       if (!brief) { sendJson(response, 404, { error: uiText.text("workbench.project-arrival-http.that-molis-work-project-was-not-found") }); return true; }
       cache.set(key, { at: Date.now(), value: brief });
       if (cache.size > 64) cache.delete(cache.keys().next().value!);
       sendJson(response, 200, brief);
     } catch {
-      sendJson(response, 500, { error: uiText.text("workbench.project-arrival-http.can-t-read-project-summary-right-now") });
+      if (!connection.signal.aborted) sendJson(response, 500, { error: uiText.text("workbench.project-arrival-http.can-t-read-project-summary-right-now") });
+    } finally {
+      connection.signal.removeEventListener("abort", release);
+      if (!connection.signal.aborted) release();
+      connection.dispose();
     }
     return true;
   };

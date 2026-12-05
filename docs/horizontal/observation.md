@@ -14,7 +14,7 @@
 
 1. **动作调用出口。** kernel 结算每一次动作调用时，把输入、结果、起止时间、处理器是否已开始、调用层级（`invocation_id`、`parent_invocation_id`）交给 `CallReports.observed`。宿主把它转给 `ObservationLayer.observed`，记成一行 `action.call`。什么情况留什么内容，见[设计 §7](../../specs/observation-collection/contract-design.md)。
 2. **平台服务的 sink。** 宿主装配时给每个服务一个只认它前缀的 `ObservationSink`。服务在一件事开始时（一轮 Agent 运行、一次唤醒、一次连接器拉取）`bind(origin)`，之后在回调里随时 `record(fact)`：即使那时动作的异步上下文已经结束，身份也不会丢。检索、读取与记忆写入是动作调用，随出口记，不另设 sink。
-3. **上报动作。** 外壳只经宿主签发入口凭据的界面阶段路由上报 `ui.*`；插件在 Manifest `capabilities.consumes` 声明 `observation.report@1`，只能上报以自己 `plugin_id` 开头的事实。一次上报可带齐事实、来源与证据，内容在落盘前脱敏。现实现仍执行 S-observation-records 5 所断言的每日 20,000 条／64 MiB 限额。
+3. **上报动作。** 外壳只经宿主签发入口凭据的界面阶段路由上报 `ui.*`；插件在 Manifest `capabilities.consumes` 声明 `observation.report@1`，只能上报以自己 `plugin_id` 开头的事实。一次上报可带齐事实、来源与证据，内容在落盘前脱敏。S-observation-records 5 的每日 20,000 条／64 MiB 额度在入队前核算。字节覆盖完整上报的 UTF-8 JSON，包括 detail、subjects 和 evidence。
 
 重加保留日历库触发的窗口刷新沿用 `scheduler.due_wakeup`，成功刷新记为 `no_action`。分区总览的后台重建完成后，`home.overview_rebuild` 只记成功刷新数和失败数。前台总览查询沿用动作出口的读取记录。
 

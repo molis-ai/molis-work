@@ -1,4 +1,5 @@
 import { constants as bufferConstants } from "node:buffer";
+import { StringDecoder } from "node:string_decoder";
 import { constants, promises as fs } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -98,33 +99,42 @@ export async function readWorkspaceFile(
     try {
       const before = await file.stat();
       if (!before.isFile()) return { outcome: "unsupported" };
-      const limit = query.kind === "bytes" ? Math.min(bufferConstants.MAX_LENGTH, Math.floor(bufferConstants.MAX_STRING_LENGTH / 4) * 3) : bufferConstants.MAX_LENGTH;
-      if (before.size > limit) return { outcome: "too-large", bytes: before.size, limit };
-      // Read the extent observed at open; the second stat detects a concurrent edit.
-      const bytes = Buffer.alloc(before.size);
-      let used = 0;
-      while (used < bytes.length) {
-        const read = await file.read(bytes, used, bytes.length - used, used);
-        if (!read.bytesRead) break;
-        used += read.bytesRead;
+      const byteLimit = Math.floor(bufferConstants.MAX_STRING_LENGTH / 4) * 3;
+      if (query.kind === "bytes" && before.size > byteLimit) return { outcome: "too-large", bytes: before.size, limit: byteLimit };
+      const chunk = Buffer.alloc(Math.min(WORKSPACE_WINDOW_BYTES, before.size));
+      const hash = createHash("sha256"), parts: string[] = [];
+      const base64 = query.kind === "bytes" ? new StringDecoder("base64") : null;
+      const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+      let used = 0, units = 0, binary = false, invalid = false;
+      const append = (part: string) => {
+        units += part.length;
+        if (units <= bufferConstants.MAX_STRING_LENGTH) parts.push(part);
+        else parts.length = 0;
+      };
+      while (used < before.size) {
+        const { bytesRead } = await file.read(chunk, 0, Math.min(chunk.length, before.size - used), used);
+        if (!bytesRead) return { outcome: "changed" };
+        used += bytesRead;
+        const bytes = chunk.subarray(0, bytesRead);
+        hash.update(bytes);
+        if (base64) append(base64.write(bytes));
+        else if (binary || bytes.includes(0)) { binary = true; parts.length = 0; }
+        else if (!invalid && units <= bufferConstants.MAX_STRING_LENGTH) {
+          try { append(utf8.decode(bytes, { stream: true })); }
+          catch { invalid = true; parts.length = 0; }
+        }
       }
       const after = await file.stat(), named = await fs.lstat(target);
-      if (await fs.realpath(root) !== root || !inside(root, await fs.realpath(target)) || named.isSymbolicLink()) return { outcome: "denied" };
+      if (named.isSymbolicLink() || await targetInside(root, segments) !== target) return { outcome: "denied" };
       if (after.ino !== named.ino || after.dev !== named.dev || before.size !== after.size
         || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) return { outcome: "changed" };
-      if (used !== before.size) return { outcome: "changed" };
-      const content = bytes.subarray(0, used);
-      // Whatever the content turns out to be, it was read: a reference can be written from its fingerprint (§2).
-      const fingerprint = fingerprintWorkspaceFile(content);
-      if (query.kind === "bytes") return { outcome: "bytes", data: content.toString("base64"), bytes: used, fingerprint };
-      if (content.includes(0)) return { outcome: "binary", fingerprint };
-      let text: string;
-      try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content); }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ERR_STRING_TOO_LONG") return { outcome: "too-large", bytes: used, limit: bufferConstants.MAX_STRING_LENGTH };
-        return { outcome: "unsupported", fingerprint };
-      }
-      return { outcome: "text", text, fingerprint, mode: after.mode & 0o100 ? "100755" : "100644" };
+      const fingerprint = hash.digest("hex");
+      if (base64) { parts.push(base64.end()); return { outcome: "bytes", data: parts.join(""), bytes: used, fingerprint }; }
+      if (binary) return { outcome: "binary", fingerprint };
+      if (invalid) return { outcome: "unsupported", fingerprint };
+      try { append(utf8.decode()); } catch { return { outcome: "unsupported", fingerprint }; }
+      if (units > bufferConstants.MAX_STRING_LENGTH) return { outcome: "too-large", bytes: used, limit: bufferConstants.MAX_STRING_LENGTH };
+      return { outcome: "text", text: parts.join(""), fingerprint, mode: after.mode & 0o100 ? "100755" : "100644" };
     } finally { await file.close(); }
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;

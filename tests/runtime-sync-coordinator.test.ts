@@ -73,8 +73,8 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
 
  const index = openOverviewIndex({ homeDirectory: f.homes[0], partitionRoot });
  try {
-  index.replace({ partition_id: 'proj-1', install_id: installId, plugin_id: definition.manifest.plugin_uuid, path: '/unused', kinds: ['task'] }, [], []);
-  index.replace({ partition_id: 'proj-1', install_id: otherInstallId, plugin_id: 'ec816a07-64a6-4a90-a5d1-0df59fc85458', path: '/unused-other', kinds: ['task'] }, [], []);
+  index.stage({ partition_id: 'proj-1', install_id: installId, plugin_id: definition.manifest.plugin_uuid, path: '/unused', kinds: ['task'] }).publish();
+  index.stage({ partition_id: 'proj-1', install_id: otherInstallId, plugin_id: 'ec816a07-64a6-4a90-a5d1-0df59fc85458', path: '/unused-other', kinds: ['task'] }).publish();
   // Read-only polls must NOT dirty either installation.
   registration.withReplica(r => { r.counts(); r.next(); r.conflicts(); r.cursor(); });
   assert.deepEqual(index.state('proj-1', installId), { dirty: false }, 'read-only polls leave own overview library clean');

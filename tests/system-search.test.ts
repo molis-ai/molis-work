@@ -958,3 +958,38 @@ test("T405-FULL-08 closing search waits for knowledge's real Catalog borrow and 
   try { assert.equal(statSync(lock).ino, inode, "actual shutdown returns the original owner inode for reuse"); }
   finally { nextOwner.release(); }
 });
+
+test("SLIM-20-L1s a keyset continuation reads only its page of bodies and survives removal of the boundary document", async t => {
+  const f = await fixture(t), sources = [{ source_key: "docs", readable_kinds: ["note"] }];
+  const marker = "雪", length = 20;
+  f.index.upsert(Array.from({ length: 80 }, (_, index) => ({ source_key: "docs", project_id: "a", object_id: String(index), kind: "note",
+    revision: "1", title: "same", summary: "", content: "stock " + marker.repeat(length), content_policy: "context", updated_at: null, open: null })));
+  const prepare = DatabaseSync.prototype.prepare;
+  let rankings = 0;
+  t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
+    const statement = prepare.call(this, sql);
+    if (/bm25\(/iu.test(sql)) {
+      const run = statement.run.bind(statement);
+      t.mock.method(statement, "run", (...args: Parameters<typeof run>) => { rankings++; return run(...args); });
+    }
+    return statement;
+  });
+  const normalize = String.prototype.normalize;
+  let folded = 0;
+  t.mock.method(String.prototype, "normalize", function(this: string, form?: string) {
+    if (String(this) === marker) folded++;
+    return normalize.call(this, form);
+  });
+  const search = (cursor?: string | null) => f.index.search({ query: "stock", limit: 3, sources, cursor });
+  const first = search();
+  assert.deepEqual(first.matches.map(row => row.object_id), ["0", "1", "2"]);
+  assert.ok(first.next_cursor);
+  assert.ok(folded === length * 3, "only the three returned bodies are normalized");
+  assert.ok(f.index.search({ query: "stock ".repeat(2000), limit: 2, sources }).next_cursor);
+  assert.equal(rankings, 2);
+  f.index.remove("docs", [{ kind: "note", object_id: "2" }]);
+  folded = 0;
+  assert.deepEqual(search(first.next_cursor).matches.map(row => row.object_id), ["3", "4", "5"]);
+  assert.equal(folded, length * 3);
+  assert.equal(rankings, 2, "interleaving another query must not recompute FTS relevance on continuation");
+});

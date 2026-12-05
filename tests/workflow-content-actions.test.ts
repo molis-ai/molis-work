@@ -104,7 +104,7 @@ test("unknown Runtime plugin is discovered, saved, run and read through workflow
   });
 });
 
-test("SLIM-20-L1g a workflow reads every start item and resumes after a removed cursor row", async () => {
+test("SLIM-20-L1g a workflow reads every start item and resumes after a removed cursor row", async t => {
   await fixture(async ({ db, service, ports }) => {
     const write = db.prepare("INSERT INTO drafts (project, title, body) VALUES (?, ?, '')");
     const ids = ["A", "B", "C", "D", "E"].map(title => String(write.run(caller.project_id, title).lastInsertRowid));
@@ -112,7 +112,7 @@ test("SLIM-20-L1g a workflow reads every start item and resumes after a removed 
     const initial = await station.invoke(declarations.list, { page_size: 2 });
     assert.deepEqual(initial.items.map(item => item.item_id), ids.slice(0, 2));
     assert.ok(initial.next_cursor);
-    assert.deepEqual((await ports.listStartItems("unknown-drafts")).map(item => item.item_id), ids);
+    assert.deepEqual((await ports.listStartItems("unknown-drafts", t.signal)).map(item => item.item_id), ids);
     db.prepare("DELETE FROM drafts WHERE id = ?").run(ids[1]!);
     const remaining = await station.invoke(declarations.list, { cursor: initial.next_cursor, page_size: 10 });
     assert.deepEqual(remaining.items.map(item => item.item_id), ids.slice(2));

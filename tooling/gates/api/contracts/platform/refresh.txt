@@ -65,6 +65,4 @@ export interface RefreshEvent {
 
 export type RefreshTrigger = "manual" | "invalidated" | "interval" | "visible" | "focus" | "event";
 
-export declare function collectPages<T>(read: (request: PageRequest) => Promise<Page<T>>, firstPage?: Page<T>): Promise<T[]>;
-
 export declare function pageByKey<T>(rows: readonly T[], request: PageRequest, defaultSize: number, key: (row: T) => string): Page<T>;

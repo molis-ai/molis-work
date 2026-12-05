@@ -204,3 +204,5 @@ Memory recordUses 的批量 SQL 仍属于原同步 BEGIN IMMEDIATE 事务：有�
 `hasReplicaHistory` 只检查技术日志；副本当前不存在但已有删除/替换历史时，复制重试必须拒绝重新创建。
 
 自动记录等被动服务可给 `createLazyFileSecretStore(home, { keychain: "cached" })`（或原立即工厂同一选项）：复用该Home已有的解锁缓存，env/file后端仍按原规则读写；未解锁的Keychain在系统访问前明确拒绝，新Home也不因此改选file。该拒绝不是一次Keychain故障，不污染失败缓存；后续真正需要凭据的操作仍可按原模式访问，成功后被动服务复用同一缓存。Observation的digest/seal使用此模式，明确证据解封仍使用原模式。
+
+Overview derivation reads and writes bounded batches, yields between batches and publishes a complete generation. A cancelled derivation releases its source snapshot.

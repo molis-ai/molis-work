@@ -339,6 +339,7 @@ test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-awai
   assert.deepEqual([archivedAll.sections, archivedAll.unread.length], [[], 1]);
 
   // 5. KnowledgeWorkspace.glob rethrows AbortError instead of turning it into unread.
+  let readError: Error = abortError;
   const globClient: ActionClient = {
     discover: async () => [
       { capability_id: workspaceReadActions.file.capability_id, version: workspaceReadActions.file.version, operation: "query" as const, provider: { provider_id: "ws", title: "WS", kind: "system" }, action: workspaceReadActions.file.action, availability: { available: true } } as ActionView,
@@ -349,11 +350,19 @@ test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-awai
       if (ref.capability_id === projectDirectoryActions.get.capability_id) {
         return { directories: [{ workspace_id: "w1", display_name: "Docs", state: "ok", realpath_verified: true }] };
       }
-      throw abortError;
+      throw readError;
     },
   };
   await assert.rejects(
     () => f.knowledge.glob({ client: globClient, caller: reader() }, { pattern: "**/*.md" }),
     { name: "AbortError" },
   );
+  // SLIM-20-L1s: the same directory and file ports must not expose a filesystem path as an unread reason.
+  readError = new Error("EACCES: /private/example/material.md");
+  const access = { client: globClient, caller: reader() };
+  const glob = await f.knowledge.glob(access, { pattern: "**/*.md" });
+  assert.deepEqual(glob.unread.map(item => item.reason), ["knowledge.unreadable"]);
+  const grep = await f.knowledge.grep(access, { pattern: "word", subjects: [{ kind: "workspace_file", id: "w1:material.md" }] });
+  assert.deepEqual(grep.unread.map(item => item.reason), ["knowledge.unreadable"]);
+
 });

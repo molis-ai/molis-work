@@ -602,6 +602,8 @@ export interface UnifiedPermissionService {
 
 本批 L1 的验收以实际读写为准。SLIM-20-L1g 验证工作流内容站按主人游标分页，工作流和演示稿可走到最后一页；评测样本、能力发现和记忆读取按调用方所需读取，已有授权逐次复核。SLIM-20-L1h 验证知识卡完整保留主人与本人的字段，导入的全部选中文件、深层目录及其后续文件均可处理。SLIM-20-L1a 在两台独立 Home 间同步 501 个提醒，删除一项后其余提醒仍在。SLIM-20-L1b 挂接候选、接续明细按提供方游标续读，越过原 500／200 条，接续总数取完整集合。SLIM-20-L1c 首页允许主人给出更多对象、树节点、入口、原句与来源；SDK、宿主组合与分区库均能读回正文末尾。SLIM-20-L1d 核对其他插件公共读口、清单与读写链上的数值约束，保留 §5.7.2 的物理防护并记录复测命令。
 
+SLIM-20-L1s covers resource safety through the L1 production paths. Redaction scans credential markers in linear time. Report admission charges UTF-8 detail, subjects and evidence against the reporter's existing daily allowance before queuing. The acceptance JSON transport buffers up to 256 KiB. Overview refresh reads and writes keyset batches with an event-loop turn between batches. Ranked search resumes by a stable ordering key and only builds snippets for the page. Page consumers carry the requesting action or view's cancellation through continuations, including title lookups. Workspace file reads hash and decode chunks. Model text and event collection scale with the request's output tokens. Direct overview bindings reject invalid page sizes before reading. A copied nullable cursor declaration remains discoverable with the same protocol types. Knowledge read failures expose path-free reasons. Verify via offline single-file regression runs on Node 24.15, build, API snapshots, health and test types.
+
 SLIM-20-L1r 验证带完整自有有效载荷的注册事件在原作用域保存与送达，发布方身份、订阅权限、反序列化及游标保持现有检查。
 
 SLIM-20-L1p 验证来源主动选定的结果标题、正文及卡片选项完整回到调用方，站内链接、未选择字段及业务权限仍按原合同处理。通用上传解码器按输入原样处理可表示的字节。

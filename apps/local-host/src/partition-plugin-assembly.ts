@@ -443,6 +443,7 @@ export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: st
   const writer = openHomeSqliteFile(file);
   let reader: LibraryConnection | undefined;
   try {
+    writer.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
     applySqliteBaseline(writer, file, declaration);
     bindDatabaseSpace(writer, ensureStorageSpace(home));
     try {

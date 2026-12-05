@@ -72,4 +72,4 @@ node scripts/run-tests.mjs tests/observation-layer.test.ts
 
 宿主给自动采集的摘要/密封注入 Storage 的 Keychain cached 模式：不会因本地列表或关闭应用主动请求解锁。未获得原钥匙时沿既有 `not_obtained`/`unavailable` 记录元数据，未知内容不参与读取合并；以后合法解锁只恢复新记录采集，不补写旧正文。明确 evidence.get 的解封沿原凭据访问，HMAC和密文保护不变。回归见 QEA-88/89（`tests/secret-store-keychain-retry.test.ts`、`tests/observation-layer.test.ts`）。
 
-A report keeps its full fact list, subjects, detail fields, and evidence. Redaction runs before storage. Explicit digest-only records retain their original handling. Each installation still has the daily limit required by S-observation-records 5.
+A report keeps its full fact list, subjects, detail fields, and evidence. Redaction runs before storage. Explicit digest-only records retain their original handling. The UTF-8 JSON bytes of the entire report, including detail values, subjects and evidence, count against the existing S-observation-records 5 allowance before enqueueing. Credential redaction scans unmatched PEM delimiters in one pass.

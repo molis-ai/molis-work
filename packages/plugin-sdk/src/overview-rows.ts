@@ -47,7 +47,7 @@ export function overviewRows(tx: OverviewRowsWriter | PluginDatabaseTransaction)
     removePrefix(kind: OverviewKind, prefix: string): void {
       assertKind(kind);
       if (!prefix) throw overviewInvalid("前缀不能为空");
-      tx.run(`DELETE FROM ${OVERVIEW_TABLE} WHERE kind = ? AND substr(row_id, 1, ?) = ?`, [kind, prefix.length, prefix]);
+      tx.run(`DELETE FROM ${OVERVIEW_TABLE} WHERE kind = ? AND instr(row_id, ?) = 1`, [kind, prefix]);
     },
   };
 }

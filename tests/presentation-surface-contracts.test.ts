@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { definePresentationOverviewAction, definePresentationValuesAction, bindPresentationValuesHandler, inspectActionDeclarations, isPresentationValuesAction,
+import { bindPresentationOverviewHandler, collectPages, definePresentationOverviewAction, definePresentationValuesAction, bindPresentationValuesHandler, inspectActionDeclarations, isPresentationValuesAction,
   parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSurfaceDescription, presentationCatalog, presentationFormFields, presentationOverviewProblems, presentationText, presentationValuesProblems,
   validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -568,4 +568,41 @@ test("IUI-06 surfaces.correct@1 commits from the corrections revision: only the 
 
 test("the platform relation types keep placement's own names and add created_from", () => {
   assert.deepEqual(CONTEXT_RELATION_TYPES, { copied_from: "placement.copied_from", derived_from: "placement.derived_from", created_from: "created_from" });
+});
+
+test("SLIM-20-L1s direct overview binding rejects invalid page sizes before invoking the owner", async () => {
+  let reads = 0;
+  const binding = bindPresentationOverviewHandler(overview, 2, () => {
+    reads++;
+    return { subjects: [note], summary: { key: "notes.summary" }, start: [] };
+  });
+  const caller = { ...context("user"), beforeEffect: async () => {} };
+  for (const page_size of [0, -1, 0.5, Infinity, NaN, null, "2"]) {
+    await assert.rejects(async () => binding.handle(caller, { page_size }), { code: "actions.input_invalid" });
+  }
+  assert.equal(reads, 0);
+  assert.deepEqual(await binding.handle(caller, { page_size: 1 }), { summary: { key: "notes.summary" }, start: [], items: [note], next_cursor: null });
+});
+
+test("SLIM-20-L1s cancel stops a sequence of distinct page cursors and discards a page cancelled during its read", async () => {
+  const stop = new AbortController(), reason = new Error("surface closed");
+  let reads = 0;
+  const request = async () => {
+    reads++;
+    if (reads === 2) setImmediate(() => stop.abort(reason));
+    assert.ok(reads < 8, "an event-loop turn must deliver the queued cancellation");
+    return { items: [], next_cursor: String(reads) };
+  };
+  await assert.rejects(collectPages(request, stop.signal), error => error === reason);
+  assert.equal(reads, 2);
+  await assert.rejects(collectPages(request, stop.signal), error => error === reason);
+  assert.equal(reads, 2);
+  const pending = new AbortController();
+  let release!: (page: { items: string[]; next_cursor: null }) => void;
+  const blocked = collectPages(() => new Promise<{ items: string[]; next_cursor: null }>(resolve => { release = resolve; }), pending.signal);
+  pending.abort(reason);
+  try { await assert.rejects(blocked, error => error === reason); }
+  finally { release({ items: [], next_cursor: null }); }
+  const late = new AbortController();
+  await assert.rejects(collectPages(async () => { late.abort(reason); return { items: ["late"], next_cursor: null }; }, late.signal), error => error === reason);
 });

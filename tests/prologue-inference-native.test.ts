@@ -207,3 +207,32 @@ test("C-04 an image source that is, or resolves to, a private or metadata addres
     await rm(storageRoot, { recursive: true, force: true });
   }
 });
+
+test("SLIM-20-L1s the requested token budget bounds both text and stream events, and a truncated run is cancelled and archived", async () => {
+  for (const mode of ["text", "events"]) {
+    let cancelled = 0, archived = 0;
+    const ref = { kind: "run", id: mode, revision: 1 };
+    const runtime = { sessions: { create: async () => ({
+      startRun: async () => ({ ref, cancel: async () => { cancelled++; },
+        subscribe(emit: (event: { type: string; text?: string }) => void) {
+          if (mode === "events") for (let index = 0; index < 512; index++) emit({ type: "text-delta", text: "" });
+          emit({ type: "text-delta", text: mode === "text" ? "a".repeat(512) : "ok" });
+          emit({ type: "completed" });
+          return () => {};
+        } }),
+      archive: async () => { archived++; },
+    }) } };
+    const inference = createPrologueInference(runtime as never, async () => ({ ref: "test" as never, assertCurrent: async () => {} }), (_guard, work) => work());
+    const input = { protocol: "openai-compatible" as const, endpoint: "https://example.com", model: "fixture",
+      credential_ref: "test", resolveCredential: () => "test", prompt: "reply", timeout_ms: 10_000 };
+    try {
+      for (const invalid of [NaN, Infinity, 0, 0.5]) {
+        await assert.rejects(inference.completeText({ ...input, max_output_tokens: invalid }), { code: "agent.inference.invalid_output_tokens" });
+      }
+      await assert.rejects(inference.completeText({ ...input, max_output_tokens: 1 }), { code: "agent.inference.truncated" });
+      assert.equal(cancelled, 1); assert.equal(archived, 1);
+      assert.equal(await inference.completeText({ ...input, max_output_tokens: 512 }), mode === "text" ? "a".repeat(512) : "ok");
+      assert.equal(cancelled, 1); assert.equal(archived, 2);
+    } finally { await inference.close(); }
+  }
+});

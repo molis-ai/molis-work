@@ -82,20 +82,3 @@ export function pageByKey<T>(rows: readonly T[], request: PageRequest, defaultSi
   const page = remaining.slice(0, size);
   return { items: page.map(entry => entry.row), next_cursor: remaining.length > size ? page[page.length - 1]!.key : null };
 }
-
-/** Aggregate a provider's pages for a caller that needs all items. Every read uses the caller's current authority. */
-export async function collectPages<T>(read: (request: PageRequest) => Promise<Page<T>>, firstPage?: Page<T>): Promise<T[]> {
-  const items: T[] = [], cursors = new Set<string>();
-  let cursor: string | null = null;
-  do {
-    const page: Page<T> = firstPage ?? await read(cursor === null ? {} : { cursor });
-    firstPage = undefined;
-    for (const item of page.items) items.push(item);
-    cursor = page.next_cursor;
-    if (cursor !== null) {
-      if (typeof cursor !== "string" || cursors.has(cursor)) throw new ActionError("actions.output_invalid", "next_cursor");
-      cursors.add(cursor);
-    }
-  } while (cursor !== null);
-  return items;
-}

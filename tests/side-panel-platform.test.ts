@@ -326,7 +326,7 @@ test("a Plugin names the websites it uses in the side panel browser as exact ori
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test("SLIM-20-L1k a workspace file is read whole for a preview inside the linked folder", async () => {
+test("SLIM-20-L1k a workspace file is read whole for a preview inside the linked folder", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "side-panel-bytes-")));
   try {
     await mkdir(join(root, "docs"));
@@ -338,15 +338,20 @@ test("SLIM-20-L1k a workspace file is read whole for a preview inside the linked
     assert.deepEqual(Buffer.from((whole as { data: string }).data, "base64"), png);
     assert.equal((await readWorkspaceFile({ workspace_id: "w1", path: ["docs", "chart.png"], kind: "text" }, workspaces)).outcome, "binary", "a text read still refuses it");
     const large = Buffer.alloc(8 * 1024 * 1024 + 1, 0x61);
+    // SLIM-20-L1s: the read must keep its byte buffers bounded and preserve a split UTF-8 code point and base64 triplet.
+    large.write("🙂", 256 * 1024 - 1);
     large[large.length - 1] = 0x7a;
     const path = ["docs", "large.txt"], selection = { workspace_id: "w1", path };
     await writeFile(join(root, ...path), large);
+    const allocate = t.mock.method(Buffer, "alloc");
     const bytes = await readWorkspaceFile({ ...selection, kind: "bytes" }, workspaces);
     assert.ok(bytes.outcome === "bytes");
     assert.deepEqual(Buffer.from(bytes.data, "base64"), large);
     const text = await readWorkspaceFile({ ...selection, kind: "text" }, workspaces);
     assert.ok(text.outcome === "text");
     assert.equal(text.text, large.toString());
+    assert.ok(allocate.mock.calls.every(call => Number(call.arguments[0]) < large.length / 2), "no file-sized buffer");
+    allocate.mock.restore();
     assert.deepEqual(await checkWorkspaceFile(selection, workspaces, true), { outcome: "file", size: large.length, fingerprint: text.fingerprint });
     assert.equal((await readWorkspaceFile({ workspace_id: "w1", path: ["..", "outside.png"], kind: "bytes" }, workspaces).catch(() => ({ outcome: "refused" }))).outcome !== "bytes", true);
     // The one read action names the whole-file mode, and says in its text who may use it: a plugin the Host runs, by its Manifest.

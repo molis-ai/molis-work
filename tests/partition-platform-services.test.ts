@@ -292,21 +292,42 @@ function writeOverviewTasks(home: string, partitionId: string, rows: readonly { 
   } finally { library.close(); }
 }
 
-test("SLIM-20 overview indexes every owner row and continues from a stable position across tied times and a deleted row", async () => withHome(home => {
+test("SLIM-20-L1s the SDK removes a Unicode prefix in SQLite without fetching the deleted rows", t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(OVERVIEW_TABLE_SQL);
+  const rows = overviewRows({ get: () => assert.fail("a removal must not fetch rows"),
+    run: (sql, parameters = []) => db.prepare(sql).run(...parameters) });
+  for (const row_id of ["🙂%:one", "🙂%:two", "🙂_:keep"]) {
+    rows.upsert("task", { row_id, title: row_id, status: "open", updated_at: "2026-11-24T09:00:00Z" });
+  }
+  rows.removePrefix("task", "🙂%");
+  assert.deepEqual(db.prepare(`SELECT row_id FROM ${OVERVIEW_TABLE}`).all().map(row => row.row_id), ["🙂_:keep"]);
+});
+
+test("SLIM-20 overview indexes every owner row and continues from a stable position across tied times and a deleted row", async () => withHome(async home => {
   const lastDue = "2026-11-24T09:00:00.000Z";
   const rows = Array.from({ length: 2_005 }, (_, i) => ({ id: `t-${String(i).padStart(4, "0")}`, title: `Task ${i}`, due_at: i === 2_004 ? lastDue : null }));
   writeOverviewTasks(home, "project-a", rows);
   const libraries = partitionOverviewLibraries(home, [{ partition_id: "project-a", plugins: [{ install_id: A.install_id, manifest: todoManifest }] }]);
-  const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("unexpected wake"); } } });
+  const services = new PartitionPlatformServices({ home, libraries: () => libraries, assembly: { acquire: async () => { throw new Error("unexpected wake"); } } });
   const access = () => ({ readable: ["project-a"], grants: [] });
   try {
+    // SLIM-20-L1s: the cache hides the staged rows while a multi-page refresh yields to the host.
+    const rebuild = services.partitionChanged("project-a");
+    assert.equal(services.overview.stale(libraries[0]!), true);
+    assert.deepEqual(services.overview.read(() => [{ partition_id: "project-a", fields: ["title"] }]).items, []);
+    writeOverviewTasks(home, "project-a", [{ ...rows.at(-1)!, title: "updated during refresh" }]);
+    await rebuild;
+    assert.equal(services.overview.row(libraries[0]!, "task", rows.at(-1)!.id)?.fields.title, rows.at(-1)!.title,
+      "a write between batches cannot enter the published snapshot");
     const first = services.readOverview(localPerson, libraries, access, { page_size: 2_001 });
     assert.deepEqual(first.items.map(row => row.row_id), rows.slice(0, 2_001).map(row => row.id));
     assert.ok(first.next_cursor);
     const library = openPartitionPluginLibrary(partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id), home, todoDb);
     try { library.writer.prepare(`DELETE FROM ${OVERVIEW_TABLE} WHERE row_id = ?`).run(rows[2_000]!.id); }
     finally { library.close(); }
-    services.partitionChanged("project-a");
+    await services.partitionChanged("project-a");
     const last = services.readOverview(localPerson, libraries, access, { cursor: first.next_cursor, page_size: 4 });
     assert.deepEqual(last.items.map(row => row.row_id), rows.slice(2_001).map(row => row.id));
     assert.equal(last.next_cursor, null);
@@ -318,6 +339,11 @@ test("SLIM-20 overview indexes every owner row and continues from a stable posit
     assert.deepEqual(visible.items.map(row => [row.row_id, row.fields]), [[rows.at(-1)!.id, { due_at: lastDue }]]);
     assert.equal(visible.next_cursor, null);
     assert.deepEqual(services.readOverview(personalAssistant, libraries, access, { cursor: empty.next_cursor }), { items: [], next_cursor: null });
+    const interrupted = services.partitionChanged("project-a");
+    services.pluginDisabled(A.install_id, "project-a");
+    await interrupted;
+    assert.deepEqual(services.overview.read(() => [{ partition_id: "project-a", fields: ["title"] }]).items, [],
+      "a cancelled staging generation cannot republish a disabled installation");
   } finally { services.close(); }
 }));
 
@@ -547,7 +573,7 @@ test("UPP-34 113 item 20 S2 a plugin write the overview cannot join is still mar
   assert.equal(marked(), true, "no services running: the partition is marked through the index (markPartitionChanged)");
 }));
 
-test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears only on ENOENT, and self-heals a corrupt search.db", async () => withHome(home => {
+test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears only on ENOENT, and self-heals a corrupt search.db", async () => withHome(async home => {
   writeOverviewTasks(home, "project-a", [{ id: "keep-me", title: "保留", remind_at: "2026-12-01T08:00:00.000Z" }]);
   const libraries = partitionOverviewLibraries(home, [{ partition_id: "project-a", plugins: [{ install_id: A.install_id, manifest: todoManifest }] }]);
   const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("unused"); } } });
@@ -558,16 +584,16 @@ test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears onl
     const original = readFileSync(libraries[0]!.path);
     writeFileSync(libraries[0]!.path, "not-a-valid-sqlite-file");
     services.partitionChanged("project-a");
-    assert.equal(services.overview.refresh(libraries[0]!), null, "corrupt library returns null instead of wiping rows");
+    assert.deepEqual(services.overview.refresh(libraries[0]!).next(), { done: true, value: null }, "corrupt library returns null instead of wiping rows");
     assert.deepEqual(services.readOverview(localPerson, libraries, () => ({ readable: ["project-a"], grants: [] })),
       { items: [], next_cursor: null, unavailable: ["project-a"] }, "a failed source stays out of the answer and stops the progress poll");
-    assert.throws(() => services.overviewRow(libraries[0]!, "task", "keep-me"), { code: "actions.plugin_unavailable" });
+    await assert.rejects(() => services.overviewRow(libraries[0]!, "task", "keep-me"), { code: "actions.plugin_unavailable" });
     assert.equal(services.due.entries().items.length, 1, "existing reminder preserved");
     writeFileSync(libraries[0]!.path, original);
-    assert.equal(services.overviewRow(libraries[0]!, "task", "keep-me")?.fields.title, "保留", "due delivery recovers without a UI read");
+    assert.equal((await services.overviewRow(libraries[0]!, "task", "keep-me"))?.fields.title, "保留", "due delivery recovers without a UI read");
     // Remove the library file (genuine ENOENT): refresh clears rows and reminders.
     rmSync(libraries[0]!.path, { force: true });
-    assert.equal(services.overview.refresh(libraries[0]!), 0, "missing library (ENOENT) treated as empty");
+    assert.deepEqual(services.overview.refresh(libraries[0]!).next(), { done: true, value: 0 }, "missing library (ENOENT) treated as empty");
     assert.equal(services.due.entries().items.length, 0);
   } finally { services.close(); }
 

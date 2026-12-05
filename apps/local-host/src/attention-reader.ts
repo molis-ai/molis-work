@@ -266,20 +266,13 @@ function cursorOf(cursor: string | null | undefined): readonly [string, string] 
  * The partition's "waiting on you" rows for the overview (R13): every entry in effect open or in progress, as `notification` rows, read
  * from the partition's main database opened read-only (`null` while an owner could not be read, so the library stays dirty).
  */
-export function attentionOverviewNotificationRows(main: AttentionMainDatabase, home: string, projectId: string): Array<Readonly<Record<string, string | null>>> | null {
-  const reader = attentionReader(main, home, projectId);
-  const rows: Array<Readonly<Record<string, string | null>>> = [];
-  let cursor: string | undefined;
-  for (;;) {
-    const page = reader.page({ cursor }, entry => entry.status === "open" || entry.status === "in_progress");
-    if (page.unavailable?.length) return null;
-    for (const entry of page.items) {
-      rows.push({ kind: "notification", row_id: attentionEntryKey(entry), title: entry.reason, level: "info", source: entry.owner_plugin_uuid,
-        occurred_at: entry.updated_at, updated_at: entry.updated_at, open_surface: entry.owner_plugin_uuid, open_id: entry.subject_id });
-    }
-    if (page.next_cursor === null) return rows;
-    cursor = page.next_cursor;
-  }
+export function attentionOverviewNotificationRows(main: AttentionMainDatabase, home: string, projectId: string, request: { cursor?: string | null }) {
+  const page = attentionReader(main, home, projectId).page(request, entry => entry.status === "open" || entry.status === "in_progress");
+  if (page.unavailable?.length) return null;
+  return { next_cursor: page.next_cursor, items: page.items.map(entry => ({
+    kind: "notification", row_id: attentionEntryKey(entry), title: entry.reason, level: "info", source: entry.owner_plugin_uuid,
+    occurred_at: entry.updated_at, updated_at: entry.updated_at, open_surface: entry.owner_plugin_uuid, open_id: entry.subject_id,
+  })) };
 }
 
 const active = (entry: PluginAttentionEntryRecord) => entry.status === "open" || entry.status === "in_progress";

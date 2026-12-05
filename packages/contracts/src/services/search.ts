@@ -241,7 +241,7 @@ export interface SearchIndexQuery {
   query: string;
   sources: readonly { source_key: string; readable_kinds: readonly string[] }[];
   kinds?: readonly string[];
-  offset: number;
+  cursor?: string | null;
   limit: number;
 }
 export interface SearchIndexPort {
@@ -259,7 +259,7 @@ export interface SearchIndexPort {
   document(sourceKey: string, kind: string, objectId: string): SearchIndexDocument | null;
   /** Stable keyset pages, at most 200 entries, without any document body. */
   catalog(projectId: string, cursor?: string): SearchIndexCatalogPage;
-  search(query: SearchIndexQuery): { matches: SearchIndexMatch[]; total: number };
+  search(query: SearchIndexQuery): { matches: SearchIndexMatch[]; next_cursor: string | null };
   /**
    * One project's documents that hold some of the words of a question (CJK adjacent pairs and words), best first: the loose
    * ranking project knowledge fills a search and orders its catalog with (specs/project-knowledge §6.4). Not the system search,
@@ -315,13 +315,23 @@ export interface OverviewIndexPort {
   state(partitionId: string, installId: string): { readonly dirty: boolean } | null;
   track(library: OverviewIndexLibrary): void;
   markDirty(partitionId: string, installId?: string): void;
-  /** Reads the library's overview table on a read-only connection; `[]` when it has none yet, null when it cannot be read now. */
-  readLibrary(library: OverviewIndexLibrary): OverviewTableRow[] | null;
-  /** Replaces what the index holds of the library, in one transaction, and marks it clean. */
-  replace(library: OverviewIndexLibrary, rows: readonly OverviewIndexStoredRow[], sortAt: readonly (string | null)[]): void;
+  /** Each continuation reads the owner's next keyset page under the owner's partition confinement checks. */
+  readLibrary(library: OverviewIndexLibrary): Generator<Page<OverviewTableRow>, boolean> | null;
+  /** Writes a hidden generation a page at a time. Publish after all pages and their reminders succeeded. */
+  stage(library: OverviewIndexLibrary): OverviewIndexStage;
   removeInstall(installId: string, partitionId?: string): void;
   removePartition(partitionId: string): void;
   rows(query: PageRequest & { readonly partitions: readonly string[]; readonly kinds: readonly string[];
     readonly ownerRow?: { readonly install_id: string; readonly row_id: string } }): Page<OverviewIndexStoredRow>;
   close(): void;
+}
+
+export interface OverviewReminder { readonly entry_key: string; readonly due_at: string }
+export interface OverviewIndexStage {
+  clear(): Generator<void>;
+  write(rows: readonly { row: OverviewIndexStoredRow; sortAt: string | null }[]): void;
+  reminder(entryKey: string): string | null;
+  reminders(): Generator<readonly OverviewReminder[]>;
+  publish(): void;
+  discardPrevious(): Generator<void>;
 }

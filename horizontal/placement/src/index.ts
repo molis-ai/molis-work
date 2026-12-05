@@ -1,4 +1,3 @@
-import { collectPages } from "@molis-ai/molis-work-contracts/platform/refresh";
 import {
   ActionError, defineErrorCodes, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, PERSONAL_SPACE_PROJECT_ID, platformErrorKind,
   type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionView, type PlacementRelationCandidates, type PlacementRelationResult,
@@ -8,7 +7,7 @@ import {
 import { CONTEXT_RELATION_TYPES, type ContextAccess, type ContextEdge, type ContextLedgerApi, type ContextLedgerRelationReader, type ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type {
-  PlacedObject, PlacementAssociation, PlacedObject as AttachedObject, PlacementAttachKindView, PlacementConvertRequest, PlacementConvertResponse, PlacementCreateRequest, PlacementDescription,
+  PlacedObject, PlacementAssociation, PlacedObject as AttachedObject, PlacementAttachKindView, PlacementTargetPage, PlacementConvertRequest, PlacementConvertResponse, PlacementCreateRequest, PlacementDescription,
   PlacementLocation, PlacementMoveResponse, PlacementOpen, PlacementRelatedItem, PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
 
@@ -137,8 +136,8 @@ export class PlacementService {
   }
 
   /** What can be attached to in one location (Goals still open, any plugin's targets), by kind, for choosing one. */
-  attachTargets(projectId: string, input: PlacedObject): Promise<PlacementAttachKindView[]> {
-    return placementAttachTargets(this.ports, this.access(), projectId, this.locate(input).object);
+  attachTargets(projectId: string, input: PlacedObject, page: PlacementTargetPage = {}): Promise<PlacementAttachKindView[]> {
+    return placementAttachTargets(this.ports, this.access(), projectId, this.locate(input).object, page);
   }
 
   /**
@@ -912,17 +911,27 @@ function placementOpenProject(object: PlacedObject, read: Read): string | null {
  * What can be attached to in one location, by kind: each relation that offers its candidates. Its owner names them by reference only;
  * their titles are read from them like any object's.
  */
-async function placementAttachTargets(ports: PlacementPorts, access: PlacementInstanceAccess, projectId: string, object: PlacedObject): Promise<PlacementAttachKindView[]> {
+async function placementAttachTargets(ports: PlacementPorts, access: PlacementInstanceAccess, projectId: string, object: PlacedObject, page: PlacementTargetPage): Promise<PlacementAttachKindView[]> {
   const scope = await ports.scope(projectId);
   const kinds: PlacementAttachKindView[] = [];
   for (const relation of (await attachRelationsOf(ports, scope)).all) {
     if (!relation.candidates || !relation.bind || !relation.relates(object.kind)) continue;
     const reference = relation.candidates;
     const subject = { kind: object.kind, id: object.id };
-    const candidates = await collectPages(async page => await scope.client.invoke(scope.caller, reference, { subject, ...page }) as PlacementRelationCandidates);
-    const offered = candidates.filter(target => target.subject.kind === relation.target_kind);
-    const titles = await Promise.all(offered.map(target => access.targetTitle(projectId, target.subject.kind, target.subject.id)));
-    kinds.push({ kind: relation.target_kind, noun: relation.noun, ...(relation.open_view ? { open_view: relation.open_view } : {}), targets: offered.map((target, index) => ({ id: target.subject.id, title: titles[index] ?? "", current: target.current })) });
+    if (page.target_kind !== undefined && page.target_kind !== relation.target_kind) continue;
+    scope.caller.signal?.throwIfAborted();
+    const candidates = await scope.client.invoke(scope.caller, reference, { subject, ...(page.cursor != null ? { cursor: page.cursor } : {}),
+      ...(page.page_size !== undefined ? { page_size: page.page_size } : {}) }) as PlacementRelationCandidates;
+    const targets: PlacementAttachKindView["targets"] = [];
+    for (const target of candidates.items) {
+      if (target.subject.kind !== relation.target_kind) continue;
+      scope.caller.signal?.throwIfAborted();
+      const title = await access.targetTitle(projectId, target.subject.kind, target.subject.id);
+      targets.push({ id: target.subject.id, title: title ?? "", current: target.current });
+    }
+    scope.caller.signal?.throwIfAborted();
+    kinds.push({ kind: relation.target_kind, noun: relation.noun, ...(relation.open_view ? { open_view: relation.open_view } : {}),
+      ...(candidates.next_cursor != null ? { next_cursor: candidates.next_cursor } : {}), targets });
   }
   return kinds;
 }

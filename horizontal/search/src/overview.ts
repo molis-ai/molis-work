@@ -1,8 +1,9 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   OVERVIEW_KINDS, OVERVIEW_SUMMARY_FIELDS, type OverviewIndexRow, type OverviewKind, type OverviewReadRequest, type OverviewReadResult, type OverviewSummaryField,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { OverviewIndexLibrary, OverviewIndexPort, OverviewIndexStoredRow, OverviewTableRow } from "@molis-ai/molis-work-contracts/services/search";
+import type { OverviewIndexLibrary, OverviewIndexPort, OverviewIndexStoredRow, OverviewIndexStage, OverviewTableRow } from "@molis-ai/molis-work-contracts/services/search";
 import { checkOverviewRow } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
@@ -67,13 +68,14 @@ export function overviewReach(caller: OverviewCaller,
 }
 
 export interface OverviewServiceOptions {
+  readonly invalidated?: (partition: string, install?: string) => void;
   /** Replaces the due registry's reminder entries of one library with the times read from it now. */
-  readonly reminders?: (library: OverviewLibrary, entries: readonly { readonly entry_key: string; readonly due_at: string }[]) => void;
+  readonly reminders?: (library: OverviewLibrary, stage: Pick<OverviewIndexStage, "reminders" | "reminder">) => Generator<void>;
   /**
    * Reads an `attention` library (the partition's "waiting on you" entries, R13): its owner module's projection on a read-only connection.
    * Without it such a library cannot be read and stays dirty.
    */
-  readonly readAttention?: (library: OverviewLibrary) => readonly OverviewTableRow[] | null;
+  readonly readAttention?: (library: OverviewLibrary, request: PageRequest) => Page<OverviewTableRow> | null;
 }
 
 /**
@@ -85,6 +87,7 @@ export class OverviewService {
 
   /** A write, a synchronized write or a restore reached this partition (or one installation in it): read it again before showing it. */
   markDirty(partitionId: string, installId?: string): void {
+    this.options.invalidated?.(partitionId, installId);
     this.port.markDirty(partitionId, installId);
   }
 
@@ -100,21 +103,43 @@ export class OverviewService {
    * the library is marked read, so a failure there leaves it dirty and it is read again. A library that cannot be read now keeps its rows
    * and stays dirty. Returns the rows held, or null when it could not be read.
    */
-  refresh(library: OverviewLibrary): number | null {
-    const read = library.table === "attention" ? this.options.readAttention?.(library) ?? null : this.port.readLibrary(library);
-    if (read === null) {
-      this.port.track(library);
-      return null;
-    }
-    const valid = read.flatMap(row => {
-      const columns = checkedColumns(row);
-      return columns ? [columns] : [];
-    });
-    const reminders = valid.flatMap(row => typeof row.remind_at === "string" ? [{ entry_key: `${String(row.kind)}:${String(row.row_id)}`, due_at: row.remind_at }] : []);
-    this.options.reminders?.(library, reminders);
-    const rows = valid.map(row => storedRow(library, row));
-    this.port.replace(library, rows, valid.map(sortAt));
-    return rows.length;
+  *refresh(library: OverviewLibrary): Generator<void, number | null> {
+    const pages = library.table === "attention" ? this.attentionPages(library) : this.port.readLibrary(library);
+    if (!pages) { this.port.track(library); return null; }
+    let part = pages.next();
+    if (part.done && !part.value) { this.port.track(library); return null; }
+    let stage: OverviewIndexStage, count = 0;
+    try {
+      stage = this.port.stage(library);
+      yield* stage.clear();
+      while (!part.done) {
+        const page = part.value;
+        const rows = page.items.flatMap(raw => {
+          const columns = checkedColumns(raw);
+          return columns ? [{ row: storedRow(library, columns), sortAt: sortAt(columns) }] : [];
+        });
+        stage.write(rows);
+        count += rows.length;
+        if (page.next_cursor !== null) yield;
+        part = pages.next();
+      }
+      if (!part.value) return null;
+    } finally { pages.return(false); }
+    if (this.options.reminders) yield* this.options.reminders(library, stage);
+    stage.publish();
+    yield* stage.discardPrevious();
+    return count;
+  }
+
+  private *attentionPages(library: OverviewLibrary): Generator<Page<OverviewTableRow>, boolean> {
+    let cursor: string | null = null;
+    do {
+      const page: Page<OverviewTableRow> | null | undefined = this.options.readAttention?.(library, { cursor });
+      if (!page) return false;
+      yield page;
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    return true;
   }
 
   /** One row of a library as the index holds it (a reminder's row); the Host reads the library first when it is stale. */

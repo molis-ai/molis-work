@@ -67,3 +67,5 @@ pnpm --filter @molis-ai/molis-work-service-search build
 ## Index coverage
 
 The index stores complete authorized titles, summaries and bodies. It follows a range only while its subject and revision still match. Search ranks all matching, readable candidates before applying the caller’s result window. The catalog records whether an owner supplied partial content.
+
+Overview refresh stages keyset batches from the owner’s read-only snapshot. Readers switch to the complete generation when it is ready. Full-text continuation seeks the relevance, date, title and document ID position in SQLite.

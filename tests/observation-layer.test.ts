@@ -405,3 +405,18 @@ test("F-horiz-runtime-21: stale read fold target falls back to INSERT when its p
   f.layer.flush();
   assert.equal(readRecords(f.db()).length, 1, "stale fold UPDATE with 0 changes must fall back to INSERT");
 });
+
+test("SLIM-20-L1s report admission charges detail and subjects before queueing, including their UTF-8 and JSON escapes", t => {
+  const f = fixture(t), caller = pluginCaller("notes", "notes-test");
+  const fact = { fact: "notes.saved", outcome: "succeeded", detail: { note: '引號"🙂\n'.repeat(35) }, subjects: [{ kind: "note", id: "一".repeat(80) }] };
+  const size = Buffer.byteLength(JSON.stringify({ facts: [fact] }));
+  reporter(f.layer)(caller, [fact]);
+  f.layer.flush();
+  const db = f.db(), reporterId = "install:notes-test";
+  assert.equal(db.prepare("SELECT bytes FROM report_quota WHERE reporter = ?").get(reporterId)!.bytes, size);
+  db.prepare("UPDATE report_quota SET bytes = ? WHERE reporter = ?").run(OBSERVATION_LIMITS.content_bytes_per_reporter_day - size, reporterId);
+  const report = reporter(f.reopen());
+  assert.deepEqual(report(caller, [fact]), { accepted: 1, rejected: [] });
+  assert.throws(() => report(caller, [fact]), { code: "observation.report_quota_exceeded" });
+  assert.deepEqual(f.records().map(row => [row.detail.note, row.subjects]), [[fact.detail.note, fact.subjects], [fact.detail.note, fact.subjects]]);
+});

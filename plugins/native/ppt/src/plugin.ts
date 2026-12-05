@@ -1,6 +1,7 @@
 import { syncBindings } from './sync-binding.js';
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
-import { collectPages, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPages } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition, type ActionView, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PPT_PLUGIN_ID } from "./contract.js";
@@ -38,13 +39,15 @@ export function createPptPlugin(): PluginDefinition {
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch?.(); return model.complete(prompt, { signal: options.signal }); } } : {}),
       ...(directory ? {
-        listPages: async () => {
+        listPages: async caller => {
           const stations = await discoverContentStations(directory);
           if (!stations.length) throw new ActionError("actions.forbidden", "没有可读取的文档内容站权限");
           const documents: Array<{ id: string; title: string; updated_at: string | null }> = [];
           for (const station of stations) {
-            const listed = await collectPages(request => directory.invoke<Page<WorkflowStartItem>>(refOf(station.list), request));
-            for (const item of listed) documents.push({ id: item.item_id, title: item.title, updated_at: item.at });
+            const pages = readPages(request => directory.invoke<Page<WorkflowStartItem>>(refOf(station.list), request), caller.signal!);
+            for await (const page of pages) {
+              for (const item of page.items) documents.push({ id: item.item_id, title: item.title, updated_at: item.at });
+            }
           }
           return documents;
         },

@@ -1,5 +1,5 @@
 import { ActionError } from "./action-errors.js";
-import { collectPages, NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
+import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import type { ActionAudience, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
@@ -174,22 +174,15 @@ export function bindPresentationOverviewHandler(definition: ActionDefinition<Pag
   read: (input: PageRequest, caller: ActionExecutionContext) => PresentationOverview | Promise<PresentationOverview>,
   availability?: ActionHandlerBinding["availability"]): ActionHandlerBinding {
   return bindActionHandler(definition, async (request, caller) => {
+    const size = request.page_size ?? defaultSize;
+    if (!Number.isSafeInteger(size) || size < 1 || request.page_size === null) throw new ActionError("actions.input_invalid", "page_size");
     const { subjects, summary, ...header } = await read(request, caller);
     const key = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
     const first = request.cursor == null;
     const after = first ? -1 : subjects.findIndex(subject => key(subject) === request.cursor);
     if (!first && after === -1) throw new ActionError("actions.conflict", "overview cursor");
-    const size = request.page_size ?? defaultSize;
     const items = subjects.slice(after + 1, after + 1 + size);
     const next_cursor = after + 1 + items.length < subjects.length ? key(items[items.length - 1]!) : null;
     return { summary, ...(first ? header : { start: [] }), items, next_cursor };
   }, availability ? { availability } : undefined);
-}
-
-/** Read the owner’s preview in its published order. Each continuation goes through the same authority as the first read. */
-export async function readPresentationOverview(read: (request: PageRequest) => Promise<PresentationOverviewPage>): Promise<PresentationOverview> {
-  const first = await read({});
-  const subjects = await collectPages(read, first);
-  return { summary: first.summary, start: first.start, ...(first.lede ? { lede: first.lede } : {}),
-    ...(first.outline ? { outline: first.outline } : {}), subjects };
 }

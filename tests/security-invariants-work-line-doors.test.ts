@@ -73,10 +73,14 @@ test("S-work-line-person-doors PWA-144: the person's doors take who is asking fr
   const f = await serveHomeRuntime(t), project = await f.project("Person doors"), other = await f.project("Elsewhere");
   const post = (projectId: string, path: string, body: unknown) => f.request(`/projects/${projectId}${path}`, { method: "POST", body });
   assert.equal((await post(project.project_id, "/api/acceptance/requirements", { subject: SUBJECT, requirements: ASKED })).status, 200);
+  // SLIM-20-L1s: charge UTF-8 transport bytes before parsing the JSON or dispatching a requirement write.
+  const oversized = [{ ...ASKED[0], statement: "界".repeat(90_000) }];
+  assert.equal((await post(project.project_id, "/api/acceptance/requirements", { subject: SUBJECT, requirements: oversized })).status, 413);
   // W1-b: extra fields that claim an identity are not part of the contract; they are dropped before the handler, so the read is the
   // person's plain one in this project, whatever the body claimed.
   const plain = await (await post(project.project_id, "/api/acceptance/read", { subjects: [SUBJECT] })).json() as AcceptanceReadResult;
   assert.notDeepEqual(plain.views[0]!.requirements, []);
+  assert.equal(plain.views[0]!.requirements[0]!.statement, ASKED[0]!.statement);
   for (const claim of [{ actor_id: "agent:assistant" }, { audience: "agent", principal: { kind: "assistant" } }, { project_id: other.project_id }, { person: true }]) {
     const claimed = await post(project.project_id, "/api/acceptance/read", { subjects: [SUBJECT], ...claim });
     assert.equal(claimed.status, 200, `a claim of ${Object.keys(claim)[0]} in the body is dropped`);

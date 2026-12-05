@@ -235,3 +235,25 @@ test("RAC-638 Lingguang names where a spark went from the owner placement report
   assert.doesNotMatch(messages, /lingguang\.fate\.(goal|todo|page|jelly)\b/);
   assert.match(messages, /lingguang\.fate\.into/);
 });
+
+test("SLIM-20-L1s placement reads titles only for the candidate page requested", async t => {
+  const plugin = "d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87";
+  const views = [...owner(plugin, "topic", FIVE), reader(plugin, "topic")];
+  const base = directory(views, []);
+  const pages: unknown[] = [], titles: string[] = [];
+  const client = fakeActionClient({ ...base, invoke: async (context, ref, input) => {
+    if (ref.capability_id.endsWith(".pick")) {
+      const request = input as { cursor?: string };
+      pages.push(request.cursor);
+      return { items: [{ subject: { kind: "topic", id: request.cursor ? "b" : "a" }, current: false }],
+        next_cursor: request.cursor ? null : "continue" };
+    }
+    if (ref.capability_id.endsWith(".read.topic")) titles.push((input as { subject_id: string }).subject_id);
+    return base.invoke(context, ref, input);
+  } });
+  const service = serviceOver(t, client);
+  const [first] = await service.attachTargets("q4", NOTE);
+  assert.deepEqual([pages, titles, first?.next_cursor], [[undefined], ["a"], "continue"]);
+  const [second] = await service.attachTargets("q4", NOTE, { cursor: first!.next_cursor, target_kind: "topic" });
+  assert.deepEqual([pages, titles, second?.targets.map(row => row.id)], [[undefined, "continue"], ["a", "b"], ["b"]]);
+});

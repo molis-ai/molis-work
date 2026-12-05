@@ -1,4 +1,3 @@
-import { constants as bufferConstants } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -89,7 +88,7 @@ export async function handleAcceptanceHttp(request: IncomingMessage, response: S
   try {
     return await dispatchNativePluginJsonHttp(request, response, url, {
       prefix: "/api/acceptance",
-      maxBodyBytes: bufferConstants.MAX_LENGTH,
+      maxBodyBytes: 256 * 1024,
       async handle({ method, pathname, body }) {
         const door = pathname.slice("/api/acceptance/".length);
         if (method !== "POST" || (door !== "read" && door !== "decide" && door !== "requirements")) return null;

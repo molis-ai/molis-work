@@ -1,4 +1,4 @@
-import { collectPages } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPages } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import {
   ActionError,
@@ -137,6 +137,8 @@ function visibility(views: readonly ActionView[], projectId: string | null): (ca
  * with the caller's own authority. It keeps no content: a card is a pointer, and every read goes to the owner's subject reader.
  */
 export class KnowledgeService {
+  private readonly lifetime = new AbortController();
+  close(): void { this.lifetime.abort(); }
   private readonly workspace = new KnowledgeWorkspace();
   private readonly budget: RoundBudget;
   private readonly originals: KnowledgeSourceReader;
@@ -354,13 +356,15 @@ export class KnowledgeService {
     const subjects = new Map<string, ActionSubject>();
     const key = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
     let more = false;
+    const signals = [this.lifetime.signal, access.caller.signal, access.reader?.signal].filter((signal): signal is AbortSignal => !!signal);
+    const signal = AbortSignal.any(signals);
     for (const query of patterns) {
-      const hits = await collectPages(async ({ cursor }) => {
+      const pages = readPages(async ({ cursor }) => {
         const found = await this.options.search(access, { query, scope: "project", cursor });
         more ||= found.status === "partial" || found.status === "indexing";
         return { items: found.hits, next_cursor: found.next_cursor };
-      });
-      for (const hit of hits) {
+      }, signal);
+      for await (const page of pages) for (const hit of page.items) {
         if (hit.project_id === project && !this.stored(project, hit.subject, hit.plugin_id)?.excluded) subjects.set(key(hit.subject), hit.subject);
       }
     }

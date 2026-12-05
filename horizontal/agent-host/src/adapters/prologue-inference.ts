@@ -4,7 +4,9 @@ import { withInferenceImages } from "./prologue-inference-materials.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
-/** The most one picture resource may hold before it is copied out, whoever asks. */
+// Allow long single-token vocabulary entries and fragmentary deltas. Lifecycle and usage events also occur for a one-token reply.
+const TEXT_UNITS_PER_TOKEN = 128;
+const RUN_CONTROL_EVENTS = 16;
 
 /** Borrows the owning Runtime; never constructs a Host or a second model execution path. */
 export function createPrologueInference(runtime: Runtime,
@@ -37,6 +39,9 @@ export function createPrologueInference(runtime: Runtime,
     } catch (error) { throw refused ?? error; }
   })();
   const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, signal => execute(input, signal, async (credentialRef, check) => {
+    if (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1) {
+      throw new PrologueInferenceError("agent.inference.invalid_output_tokens", "模型输出令牌数必须是正整数");
+    }
     return withInferenceImages(runtime, input.images, check, async attachments => {
       const session = await runtime.sessions.create({ ephemeral: true });
       try {
@@ -47,7 +52,8 @@ export function createPrologueInference(runtime: Runtime,
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) });
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
-        const result = await collectRun(run, { signal, maxTextChars: bufferLimits.MAX_STRING_LENGTH, maxEvents: Number.MAX_SAFE_INTEGER, onEvent: event => {
+        const maxTextChars = Math.min(bufferLimits.MAX_STRING_LENGTH, input.max_output_tokens * TEXT_UNITS_PER_TOKEN);
+        const result = await collectRun(run, { signal, maxTextChars, maxEvents: maxTextChars + RUN_CONTROL_EVENTS, onEvent: event => {
           if (event.type === "text-delta" || event.type === "model-reported" || event.type === "usage-recorded") input.onProgress?.(event);
         } });
         // Reaching the collector's bounds does not end the run: it is stopped here, and its partial text is not a result.

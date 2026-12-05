@@ -4603,6 +4603,7 @@
     "workbench.placement.linked-to-target": "Attached to {noun} “{target}”",
     "workbench.placement.linked-materials-used-project-still-stored-where-they": "Linked materials · used in this project, still stored where they were",
     "workbench.placement.linked-work": "Linked work",
+    "workbench.placement.load-more": "Load more targets",
     "workbench.placement.loading": "Loading…",
     "workbench.placement.location-unavailable": "Location unavailable",
     "workbench.placement.long-pin": "A long file can only be pinned by selection",

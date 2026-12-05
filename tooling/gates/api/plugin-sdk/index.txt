@@ -765,7 +765,7 @@ export declare function checkedSourcePresentation(value: unknown): SourcePresent
 
 export declare function checkedSourcePresentationInput(value: unknown): SourcePresentationInput;
 
-export { collectPages } from "@molis-ai/molis-work-contracts/platform/refresh";
+export declare function collectPages<T>(read: (request: PageRequest) => Promise<Page<T>>, signal: AbortSignal): Promise<T[]>;
 
 export declare function compareCodeUnits(left: string, right: string): number;
 
@@ -1064,7 +1064,9 @@ export declare function readLocalizedMarkdown(directory: URL, id: string, locale
 
 export declare function readPackagedSkills(methods: readonly AgentSkillDeclaration[], files: ReadonlyMap<string, Uint8Array>): PackagedSkills;
 
-export { readPresentationOverview } from "@molis-ai/molis-work-contracts/platform/presentation";
+export declare function readPages<T>(read: (request: PageRequest) => Promise<Page<T>>, signal: AbortSignal): AsyncGenerator<Page<T>>;
+
+export declare function readPresentationOverview(read: (request: PageRequest) => Promise<PresentationOverviewPage>, signal: AbortSignal): Promise<PresentationOverview>;
 
 export declare function readPromptCommand(file: {
     readonly location: PromptCommandLocation;

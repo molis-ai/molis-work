@@ -17,8 +17,8 @@ export interface OverviewIndexPort {
     } | null;
     track(library: OverviewIndexLibrary): void;
     markDirty(partitionId: string, installId?: string): void;
-    readLibrary(library: OverviewIndexLibrary): OverviewTableRow[] | null;
-    replace(library: OverviewIndexLibrary, rows: readonly OverviewIndexStoredRow[], sortAt: readonly (string | null)[]): void;
+    readLibrary(library: OverviewIndexLibrary): Generator<Page<OverviewTableRow>, boolean> | null;
+    stage(library: OverviewIndexLibrary): OverviewIndexStage;
     removeInstall(installId: string, partitionId?: string): void;
     removePartition(partitionId: string): void;
     rows(query: PageRequest & {
@@ -32,6 +32,18 @@ export interface OverviewIndexPort {
     close(): void;
 }
 
+export interface OverviewIndexStage {
+    clear(): Generator<void>;
+    write(rows: readonly {
+        row: OverviewIndexStoredRow;
+        sortAt: string | null;
+    }[]): void;
+    reminder(entryKey: string): string | null;
+    reminders(): Generator<readonly OverviewReminder[]>;
+    publish(): void;
+    discardPrevious(): Generator<void>;
+}
+
 export interface OverviewIndexStoredRow {
     readonly partition_id: string;
     readonly install_id: string;
@@ -39,6 +51,11 @@ export interface OverviewIndexStoredRow {
     readonly kind: import("platform/plugin-overview").OverviewKind;
     readonly row_id: string;
     readonly fields: Readonly<Record<string, unknown>>;
+}
+
+export interface OverviewReminder {
+    readonly entry_key: string;
+    readonly due_at: string;
 }
 
 export type OverviewTableRow = Readonly<Record<string, string | number | null>>;
@@ -149,7 +166,7 @@ export interface SearchIndexPort {
     catalog(projectId: string, cursor?: string): SearchIndexCatalogPage;
     search(query: SearchIndexQuery): {
         matches: SearchIndexMatch[];
-        total: number;
+        next_cursor: string | null;
     };
     related(projectId: string, query: string, limit: number, snippets?: boolean): Array<{
         kind: string;
@@ -167,7 +184,7 @@ export interface SearchIndexQuery {
         readable_kinds: readonly string[];
     }[];
     kinds?: readonly string[];
-    offset: number;
+    cursor?: string | null;
     limit: number;
 }
 

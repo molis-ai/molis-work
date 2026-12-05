@@ -1,4 +1,5 @@
-import { readPresentationOverview, type PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { type PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, findSubjectReader, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -77,7 +78,7 @@ function overviewOf(value: unknown, owner: TextOwner): Pick<SourceRow, "summary"
  * version before knew, marked `stale` with that read's time; one never read is `unreadable`; one this caller may not read is
  * `unauthorized`. Nothing is made up for a source that gave nothing. `turn` is filled by the caller, which knows the brief's content.
  */
-export async function readBriefSources(directory: BriefDirectory, views: readonly ActionView[], before: readonly SourceRow[], at: string): Promise<SourceRow[]> {
+export async function readBriefSources(directory: BriefDirectory, views: readonly ActionView[], before: readonly SourceRow[], at: string, signal: AbortSignal): Promise<SourceRow[]> {
   const known = new Map(before.map(row => [row.plugin_id, row]));
   const readers = [...overviewReaders(views)].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   return mapLimited(readers, async ([pluginId, matches]): Promise<SourceRow> => {
@@ -88,10 +89,11 @@ export async function readBriefSources(directory: BriefDirectory, views: readonl
     if (!view.availability.available) return failed(actionErrorKind(new ActionError(view.availability.code, view.availability.reason)) === "forbidden" ? "unauthorized" : "unreadable");
     try {
       const words = providerTextOwner(view.provider);
-      const overview = words && overviewOf(await readPresentationOverview(page => directory.invoke<PresentationOverviewPage>(exact(view), { ...page })), words);
+      const overview = words && overviewOf(await readPresentationOverview(page => directory.invoke<PresentationOverviewPage>(exact(view), { ...page }), signal), words);
       if (!overview) return failed("unreadable");
       return { plugin_id: pluginId, name, read: overview.subjects.length || overview.summary ? "ok" : "none", read_at: at, ...overview, turn: "idle" };
     } catch (error) {
+      signal.throwIfAborted();
       if (!(error instanceof ActionError)) throw error;
       return failed(actionErrorKind(error) === "forbidden" ? "unauthorized" : "unreadable");
     }

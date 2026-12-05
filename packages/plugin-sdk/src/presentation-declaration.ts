@@ -143,6 +143,12 @@ function readerSchemaFits(schema: unknown, protocol: { properties: Readonly<Reco
     const field = isRecord(properties) ? properties[key] : undefined;
     if (!isRecord(field) || (direction === "output" && !required.includes(key))) return false;
     const type = protocol.properties[key].type;
+    // A directory or installed manifest holds its own copy of the nullable cursor schema.
+    if (Array.isArray(type)) {
+      const declared = field.type;
+      return Array.isArray(declared) && type.every(member => declared.includes(member))
+        && (direction === "input" || declared.every(member => type.includes(member)));
+    }
     return field.type === type || (Array.isArray(field.type) && field.type.includes(type) && (direction === "input" || field.type.length === 1));
   });
 }

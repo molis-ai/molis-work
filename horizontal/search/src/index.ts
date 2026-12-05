@@ -179,15 +179,7 @@ export function decodeSearchHitId(value: string) {
     return { project_id: project || null, provider_id, capability_id, version, kind, id };
   } catch { throw new ActionError("actions.input_invalid", "搜索结果标识无效，请重新搜索"); }
 }
-const cursorOf = (query: string, offset: number) => JSON.stringify(["search-cursor-v1", query, offset]);
-function offsetOf(cursor: string | null | undefined, query: string): number {
-  if (!cursor) return 0;
-  try {
-    const [tag, forQuery, offset] = JSON.parse(cursor) as [unknown, unknown, unknown];
-    if (tag === "search-cursor-v1" && forQuery === query && Number.isSafeInteger(offset) && Number(offset) >= 0) return Number(offset);
-  } catch { /* falls through */ }
-  throw new ActionError("actions.input_invalid", "翻页位置已失效，请从第一页重新搜索");
-}
+
 
 /**
  * The system search (specs/archive/system-search): discovers sources through the shared action directory, keeps the index
@@ -249,7 +241,6 @@ export class SearchService {
     const query = input.query.trim();
     if (!query) throw new ActionError("actions.input_invalid", "请输入要搜索的内容");
     const limit = Math.max(1, input.limit ?? DEFAULT_LIMIT);
-    const offset = offsetOf(input.cursor, query);
     const scoped = searchScope(access.caller, input.scope);
     const observedAt = this.changeSeq;
     const before = await this.callerSources(access, scoped, input);
@@ -265,13 +256,13 @@ export class SearchService {
     const visible = current.filter(source => before.visible.some(original => original.key === source.key));
     const allowed = visible.map(source => ({ source_key: source.key,
       readable_kinds: [...source.kinds.keys()].filter(kind => authority.canRead(source, kind, views)) }));
-    const found = this.options.index.search({ query, sources: allowed, ...(input.kinds?.length ? { kinds: input.kinds } : {}), offset, limit });
+    const found = this.options.index.search({ query, sources: allowed, ...(input.kinds?.length ? { kinds: input.kinds } : {}), cursor: input.cursor, limit });
     const hits = searchHits(found.matches, visible);
     const sources = searchStatuses(this.options, all);
     const pending = sources.some(source => source.state === "indexing");
     const degraded = sources.some(source => ["failed", "stale", "unavailable", "indexing"].includes(source.state));
     return { status: !hits.length && pending ? "indexing" : degraded ? "partial" : "complete", hits: hits.slice(0, limit),
-      next_cursor: offset + limit < found.total ? cursorOf(query, offset + limit) : null, sources };
+      next_cursor: found.next_cursor, sources };
   }
 
   open(access: SearchAccess, input: SearchOpenRequest): Promise<SearchOpenResponse> {

@@ -252,3 +252,5 @@ Memory authority 桥对每个记忆操作只问 App 一次（`memory.authorize(c
 Capability discovery returns all matching providers with their full descriptions. The explicit `list-memories` tool returns complete entries in `items`. Use `next_cursor` and an optional `page_size` for further reads under the current caller.
 
 Direct text inference collects the complete result within the JavaScript string representation. Image delivery honors explicit caller limits and the binary representation of each resource.
+
+Native inference derives text and event budgets from the actual request’s max_output_tokens. Exceeding either envelope cancels the run and closes the session.

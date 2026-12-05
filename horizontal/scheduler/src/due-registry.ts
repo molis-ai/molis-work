@@ -1,3 +1,4 @@
+import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
 import { ActionError, RUN_MISSED_KEPT_MS, runHasExpired } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -89,23 +90,49 @@ export class DueRegistry {
    * overview table in that partition. A plugin's own entries are untouched.
    */
   replaceOverview(owner: DueEntryOwner, entries: readonly { readonly entry_key: string; readonly due_at: string }[]): void {
+    const times = new Map(entries.map(entry => [entry.entry_key, iso(entry.due_at)]));
+    for (const entry of entries) if (!entry.entry_key) throw new ActionError("actions.input_invalid", "到期登记的键不能为空");
+    const pages = function* () { yield entries; };
+    for (const _ of this.reconcileOverview(owner, { reminders: pages, reminder: key => times.get(key) ?? null })) { /* synchronous registry API */ }
+  }
+
+  /** Reconcile bounded groups against the completed projection. A restarted refresh reads the actual outstanding entries and receipts. */
+  *reconcileOverview(owner: DueEntryOwner, stage: Pick<OverviewIndexStage, "reminders" | "reminder">): Generator<void> {
     checkOwner(owner);
-    const at = this.now().toISOString();
-    this.write(() => {
-      const scope = "install_id = ? AND partition_id = ? AND source = 'overview'";
-      this.db.prepare(`DELETE FROM due_entries WHERE ${scope}`).run(owner.install_id, owner.partition_id);
-      const insert = this.db.prepare("INSERT OR REPLACE INTO due_entries VALUES (?, ?, ?, ?, ?, 'overview', ?)");
-      for (const entry of entries) {
-        if (typeof entry.entry_key !== "string" || entry.entry_key.length < 1) {
-          throw new ActionError("actions.input_invalid", "到期登记的键不能为空");
-        }
-        insert.run(owner.install_id, owner.plugin_id, owner.partition_id, entry.entry_key, iso(entry.due_at), at);
+    const ids = [owner.install_id, owner.partition_id] as const;
+    const scope = "install_id = ? AND partition_id = ? AND source = 'overview'";
+    for (const table of ["due_entries", "due_done"]) {
+      const keys = this.db.prepare(`SELECT DISTINCT entry_key FROM ${table} WHERE ${scope} AND entry_key > ? ORDER BY entry_key LIMIT 200`);
+      const prune = this.db.prepare(`DELETE FROM ${table} WHERE ${scope} AND entry_key = ? AND due_at IS NOT ?`);
+      let cursor = "";
+      for (;;) {
+        const page = keys.all(...ids, cursor);
+        this.write(() => {
+          for (const { entry_key } of page) {
+            cursor = String(entry_key);
+            const desired = stage.reminder(cursor);
+            prune.run(...ids, cursor, desired === null ? null : iso(desired));
+          }
+        });
+        if (page.length < 200) break;
+        yield;
       }
-      const sameReminder = "due_done.install_id = due_entries.install_id AND due_done.partition_id = due_entries.partition_id AND due_done.source = due_entries.source AND due_done.entry_key = due_entries.entry_key AND due_done.due_at = due_entries.due_at";
-      // Forget receipts for withdrawn times. A receipt for a current time still suppresses its delivery.
-      this.db.prepare(`DELETE FROM due_done WHERE ${scope} AND NOT EXISTS (SELECT 1 FROM due_entries WHERE ${sameReminder})`).run(owner.install_id, owner.partition_id);
-      this.db.prepare(`DELETE FROM due_entries WHERE ${scope} AND EXISTS (SELECT 1 FROM due_done WHERE ${sameReminder})`).run(owner.install_id, owner.partition_id);
-    });
+    }
+    const insert = this.db.prepare(`INSERT OR IGNORE INTO due_entries
+      SELECT ?, ?, ?, ?, ?, 'overview', ? WHERE NOT EXISTS
+      (SELECT 1 FROM due_done WHERE ${scope} AND entry_key = ? AND due_at = ?)`);
+    const at = this.now().toISOString();
+    let first = true;
+    for (const page of stage.reminders()) {
+      if (!first) yield;
+      first = false;
+      this.write(() => {
+        for (const entry of page) {
+          const time = iso(entry.due_at);
+          insert.run(owner.install_id, owner.plugin_id, owner.partition_id, entry.entry_key, time, at, ...ids, entry.entry_key, time);
+        }
+      });
+    }
   }
 
   /** Clears an installation's entries, in one partition (it was disabled there) or in all of them (it was uninstalled). */

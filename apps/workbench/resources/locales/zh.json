@@ -4251,6 +4251,7 @@
     "workbench.placement.linked-to-target": "已挂到 {noun}「{target}」",
     "workbench.placement.linked-materials-used-project-still-stored-where-they": "关联资料 · 用于本项目，仍放在原来的位置",
     "workbench.placement.linked-work": "关联的工作",
+    "workbench.placement.load-more": "加载更多目标",
     "workbench.placement.loading": "正在读取…",
     "workbench.placement.location-unavailable": "位置读不到",
     "workbench.placement.long-pin": "长文件只能固定选区",

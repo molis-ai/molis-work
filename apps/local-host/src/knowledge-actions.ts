@@ -319,6 +319,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       } catch (error) { dispatch.dispose(); throw error; }
     },
     close: async () => {
+      service.close();
       closed = true;
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();

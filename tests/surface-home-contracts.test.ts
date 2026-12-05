@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService, compileActionSchema, sampleRetainedActionDirectory, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, bindActionHandler, defineSubjectContextAction, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { definePresentationOverviewAction, readPresentationOverview, definePresentationValuesAction, type PresentationOverviewDeclaration, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, definePresentationOverviewAction, definePresentationValuesAction, type PresentationOverviewDeclaration, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import { PLACEMENT_PROVIDER_ID, placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription, type SurfaceGroup, type SurfaceInstallationRef, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assertSurfaceDescription, isPresentationOverviewReader, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -32,6 +33,12 @@ test("SSC-18 overview declarations require the common free read protocol and an 
   const manifest = { plugin_uuid: owner, actions: [overview, formAction], ui: { views: [{ view_id: "stage", slot: "stage" }], locales: NOTES_LOCALES },
     presentation: { objects: [], overview: declaration } };
   assert.equal(overview.action.execution?.cost, "none");
+  // SLIM-20-L1s: manifest parsing and directory discovery both copy the next_cursor type array.
+  const copied = structuredClone(overview);
+  assert.equal(isPresentationOverviewReader(copied), true);
+  const schema = PRESENTATION_OVERVIEW_OUTPUT_SCHEMA;
+  assert.equal(isPresentationOverviewReader({ ...copied, action: { ...copied.action, output_schema: { ...schema,
+    properties: { ...schema.properties, next_cursor: { type: ["string", "number"] } } } } }), false);
   assert.equal(isPresentationOverviewReader(overview), true);
   assert.deepEqual(validatePresentationDeclaration(manifest), []);
   // One home: a plugin's page does not stand in for it (decision 62). A Manifest that still names one is refused, not read around.
@@ -208,7 +215,7 @@ function registerComposer(actions: ActionService, plugin: SurfacePlugin, afterSa
           correct: async () => { throw new Error("unexpected correction"); } },
         home: {
           overview: (view, signal, assertCurrent) => readPresentationOverview(page => readers.invoke({ ...overview, provider_id: view.provider.provider_id }, page,
-            { ...context, signal, assert_authority_current: assertCurrent })),
+            { ...context, signal, assert_authority_current: assertCurrent }), signal),
           acceptsEmptyInput: view => compileActionSchema(view.action.input_schema)({}) === true,
           retainCatalog: () => () => undefined, hiddenAboveLabel: () => { throw new Error("unexpected count"); },
         },

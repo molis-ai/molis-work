@@ -159,7 +159,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     bind(pptActions.outlinePages, async (_input, caller) => {
       if (!ports.listPages) return { documents: [], unavailable_reason: t.text("ppt.actions.pages-unavailable") };
       try { return { documents: await ports.listPages(caller), unavailable_reason: null }; }
-      catch (error) { return { documents: [], unavailable_reason: error instanceof Error ? error.message : t.text("ppt.actions.pages-unreadable") }; }
+      catch (error) { caller.signal?.throwIfAborted(); return { documents: [], unavailable_reason: error instanceof Error ? error.message : t.text("ppt.actions.pages-unreadable") }; }
     }),
     bind(pptActions.outline, async (input, caller) => {
       const asked = input.read_version ?? ports.read(store => store.get(input.id)).version;

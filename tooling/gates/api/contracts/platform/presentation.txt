@@ -479,5 +479,3 @@ export declare function isPresentationValuesAction(action: {
         cost?: string;
     };
 }): boolean;
-
-export declare function readPresentationOverview(read: (request: PageRequest) => Promise<PresentationOverviewPage>): Promise<PresentationOverview>;

@@ -424,3 +424,5 @@ Workspace text and binary reads preserve the complete linked file. Incremental r
 Text inference forwards complete prompts and system messages to the selected model. Callers choose their material budgets. Authorization and cancellation are checked on dispatch and return.
 
 Ordinary material uploads may exceed the archive budget. ZIP and DOCX imports count expanded bytes and decoded output across their archive entries. Notification delivery preserves producer fields through its transaction and deduplicates by sender, generation and key.
+
+The acceptance JSON transport buffers up to 256 KiB. Workspace text reads hash and decode fixed-size chunks, preserving multibyte characters across chunk boundaries.

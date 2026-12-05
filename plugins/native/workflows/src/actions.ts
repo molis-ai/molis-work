@@ -53,7 +53,7 @@ export interface WorkflowStationInfo {
 export interface WorkflowContentPorts {
   stations(): Promise<readonly WorkflowStationInfo[]>;
   resolveStation(station: WorkflowChain["stations"][number]): Promise<WorkflowChain["stations"][number]>;
-  listStartItems(plugin: string): Promise<readonly WorkflowStartItem[]>;
+  listStartItems(plugin: string, signal: AbortSignal): Promise<readonly WorkflowStartItem[]>;
   createBlank(plugin: string, title: string, content?: WorkflowContentBinding): Promise<WorkflowStepItem>;
   read(item: WorkflowStepItem, content?: WorkflowContentBinding): Promise<WorkflowPayload>;
   /** Receivers return the same item for the same request id: a workflow's is the one for an instance and a step (`workflowRequestId`). */
@@ -243,10 +243,10 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       await commit(caller, store => store.delete(input.id));
       return changed({ ok: true as const });
     }),
-    bind(workflowsActions.stationItems, async (input, content) => {
+    bind(workflowsActions.stationItems, async (input, content, caller) => {
       const info = (await content.stations()).find(station => station.plugin === input.plugin);
       if (!info?.supported) throw workflowsErrors.invalid("这个插件暂不能串进流程");
-      return { items: await content.listStartItems(input.plugin), can_start_blank: info.can_start_blank };
+      return { items: await content.listStartItems(input.plugin, caller.signal!), can_start_blank: info.can_start_blank };
     }),
     bind(workflowsActions.start, async (input, content, caller, reach) => {
       const stored = ports.read(store => store.get(input.id));

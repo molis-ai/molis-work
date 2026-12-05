@@ -211,6 +211,6 @@ Workspace file reads return complete text or bytes within the runtime representa
 
 Acceptance reads return the named subjects in order. Send all stated requirements and the evidence for each delivered version. The acceptance owner checks the references and the acting person.
 
-Authors choose the length of directory labels and translations, the number of entries in a kit report, and the number of source files in a Home page. Origin and role checks still apply to every entry. Read project material history with `PageRequest` and follow `next_cursor` until it is null.
+Pass the action or view AbortSignal to readPages and collectPages. Prefer readPages when a consumer can handle one page at a time. Authors choose the length of directory labels and translations, the number of entries in a kit report, and the number of source files in a Home page. Origin and role checks still apply to every entry. Read project material history with `PageRequest` and follow `next_cursor` until it is null.
 
 A plugin questionnaire can declare `max_length` on a text field and `max_count` on a multiple-reference field. Omitting these fields leaves the size to the caller. Context actions receive the selection in order, including each fragment’s full text and any truncation flag its owner supplied.

@@ -63,6 +63,7 @@ export interface PlacementAssociation {
 export type PlacementAssociationType = "used_in" | "attached" | "derived_from" | "derived_into" | "copied_from" | "copied_into";
 
 export interface PlacementAttachKindView {
+    next_cursor?: string;
     kind: string;
     noun: string;
     open_view?: string;
@@ -186,6 +187,10 @@ export interface PlacementSpaceView {
 
 export type PlacementSubject = ActionSubject;
 
+export interface PlacementTargetPage extends PageRequest {
+    target_kind?: string;
+}
+
 export interface ProjectCopyAsset {
     readonly key: string;
     readonly value: unknown;
@@ -262,7 +267,7 @@ export declare const placementAttachActions: {
     targets: ActionDefinition<{
         project_id: string;
         object: PlacedObject;
-    }, {
+    } & PlacementTargetPage, {
         kinds: PlacementAttachKindView[];
     }>;
     attach: ActionDefinition<{

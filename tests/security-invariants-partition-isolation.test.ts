@@ -1444,7 +1444,7 @@ test("UPP-06 S-partition-isolation AP-01 mainOverviewLibrary, attentionOverviewL
   const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("never woken"); } } });
   try {
     const forgedAttention = { partition_id: a, install_id: ATTENTION_OVERVIEW_SOURCE, plugin_id: ATTENTION_OVERVIEW_SOURCE, path: dbAPath, kinds: ["notification"] as const, table: "attention" as const };
-    assert.equal(services.overview.refresh(forgedAttention), null, "readAttentionLibrary refuses symlinked molis-work.db");
+    assert.deepEqual(services.overview.refresh(forgedAttention).next(), { done: true, value: null }, "readAttentionLibrary refuses symlinked molis-work.db");
     const items = allPageItems(page => services.readOverview(runtimePerson([], null), [forgedAttention], () => ({ readable: [a], grants: [] }), page));
     assert.deepEqual(items, []);
   } finally { services.close(); }

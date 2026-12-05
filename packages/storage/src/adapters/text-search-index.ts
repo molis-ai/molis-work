@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { prepareFtsStatement } from "./fts-statement.js";
 import { existsSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
@@ -33,17 +34,21 @@ const WORD = /[\p{L}\p{N}]/u;
 interface Normalized { text: string; map: number[] }
 /** NFKC + lower case, one code point at a time, remembering where each output unit came from. */
 export function normalizeSearchText(value: string): Normalized {
-  let text = "";
   const map: number[] = [];
+  return { text: foldSearchText(value, map), map };
+}
+
+function foldSearchText(value: string, map?: number[]): string {
+  let text = "";
   let offset = 0;
   for (const char of value) {
     const folded = char.normalize("NFKC").toLowerCase();
-    for (let index = 0; index < folded.length; index += 1) map.push(offset);
+    if (map) for (let index = 0; index < folded.length; index += 1) map.push(offset);
     text += folded;
     offset += char.length;
   }
-  map.push(offset);
-  return { text, map };
+  map?.push(offset);
+  return text;
 }
 
 type Run = { kind: "cjk" | "word"; text: string };
@@ -62,7 +67,7 @@ function runs(normalized: string): Run[] {
 /** The tokens an FTS5 unicode61 column receives, space separated. */
 export function searchTokens(value: string): string {
   const tokens: string[] = [];
-  for (const run of runs(normalizeSearchText(value).text)) {
+  for (const run of runs(foldSearchText(value))) {
     if (run.kind === "word") { tokens.push(run.text); continue; }
     const chars = [...run.text];
     for (const char of chars) tokens.push(char);
@@ -76,7 +81,7 @@ interface QueryPlan { expression: string; runs: string[] }
 export function searchQueryPlan(query: string): QueryPlan | null {
   const clauses: string[] = [];
   const checks: string[] = [];
-  for (const run of runs(normalizeSearchText(query).text)) {
+  for (const run of runs(foldSearchText(query))) {
     checks.push(run.text);
     if (run.kind === "word") { clauses.push(`"${run.text}"*`); continue; }
     const chars = [...run.text];
@@ -98,14 +103,14 @@ export function relatedQueryPlan(query: string): string | null {
 
 /** The terms of the loose ranking, as normalized text: CJK adjacent pairs, and words (matched by prefix). */
 function relatedTerms(query: string): Run[] {
-  const terms = new Map<string, Run>(), frequency = new Map<string, number>();
-  const add = (term: Run) => { terms.set(term.text, term); frequency.set(term.text, (frequency.get(term.text) ?? 0) + 1); };
-  for (const run of runs(normalizeSearchText(query).text)) {
+  const terms = new Map<string, Run>();
+  const add = (term: Run) => { terms.set(term.text, term); };
+  for (const run of runs(foldSearchText(query))) {
     if (run.kind === "word") { add(run); continue; }
     const chars = [...run.text];
     for (let index = 1; index < chars.length; index += 1) add({ kind: "cjk", text: `${chars[index - 1]}${chars[index]}` });
   }
-  return [...terms.values()].sort((a, b) => frequency.get(a.text)! - frequency.get(b.text)! || b.text.length - a.text.length);
+  return [...terms.values()];
 }
 
 type Row = Record<string, unknown>;
@@ -262,7 +267,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
       );
       CREATE TABLE search_documents (
         doc_id INTEGER PRIMARY KEY, source_key TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, project_id TEXT,
-        revision TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, content TEXT NOT NULL, updated_at TEXT, open_json TEXT, content_policy TEXT NOT NULL, content_truncated INTEGER NOT NULL,
+        revision TEXT NOT NULL, title TEXT NOT NULL, folded_title TEXT NOT NULL, folded_text TEXT NOT NULL, summary TEXT NOT NULL, content TEXT NOT NULL, updated_at TEXT, open_json TEXT, content_policy TEXT NOT NULL, content_truncated INTEGER NOT NULL,
         UNIQUE (source_key, kind, object_id)
       );
       CREATE INDEX search_documents_project ON search_documents (project_id);
@@ -287,9 +292,9 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
     ...(row.content_truncated === 1 ? { content_truncated: true } : {}), content_policy: row.content_policy === "context" ? "context" : "summary" });
 
   const selectDocId = prepareFtsStatement(db, "SELECT doc_id FROM search_documents WHERE source_key = ? AND kind = ? AND object_id = ?");
-  const insertDocument = prepareFtsStatement(db, `INSERT INTO search_documents (source_key, kind, object_id, project_id, revision, title, summary, content, updated_at, open_json, content_policy, content_truncated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const updateDocument = prepareFtsStatement(db, `UPDATE search_documents SET project_id = ?, revision = ?, title = ?, summary = ?, content = ?, updated_at = ?, open_json = ?, content_policy = ?, content_truncated = ? WHERE doc_id = ?`);
+  const insertDocument = prepareFtsStatement(db, `INSERT INTO search_documents (source_key, kind, object_id, project_id, revision, title, folded_title, folded_text, summary, content, updated_at, open_json, content_policy, content_truncated)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const updateDocument = prepareFtsStatement(db, `UPDATE search_documents SET project_id = ?, revision = ?, title = ?, folded_title = ?, folded_text = ?, summary = ?, content = ?, updated_at = ?, open_json = ?, content_policy = ?, content_truncated = ? WHERE doc_id = ?`);
   const deleteFts = prepareFtsStatement(db, "DELETE FROM search_fts WHERE rowid = ?");
   const insertFts = prepareFtsStatement(db, "INSERT INTO search_fts (rowid, title, body) VALUES (?, ?, ?)");
   const deleteDocument = prepareFtsStatement(db, "DELETE FROM search_documents WHERE doc_id = ?");
@@ -298,6 +303,23 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
     for (const row of ids) { deleteFts.run(Number(row.doc_id)); deleteDocument.run(Number(row.doc_id)); }
     return ids.length;
   };
+
+  // FTS relevance is query-dependent. Rank compact keys once for each query and its readable sources;
+  // a continuation seeks the ordering index and reads document bodies only as it advances. No cursor pins a DB handle.
+  db.exec(`CREATE TEMP TABLE search_order (
+    series INTEGER NOT NULL, rank REAL NOT NULL, stamp REAL NOT NULL, title TEXT NOT NULL, doc_id INTEGER NOT NULL,
+    source_key TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, revision TEXT NOT NULL,
+    PRIMARY KEY (series, rank, stamp, title, doc_id)
+  ) WITHOUT ROWID`);
+  const orders = new Map<string, number>();
+  let sequence = 0;
+  const dropOrder = prepareFtsStatement(db, "DELETE FROM temp.search_order WHERE series = ?");
+  // Reclaim abandoned cursor scratch space using SQLite's configured page-cache budget. The current
+  // query can always exceed that budget on disk and any reclaimed cursor can seek its keys again.
+  const pageSize = Number(db.prepare("PRAGMA temp.page_size").get()!.page_size);
+  const cache = Number(db.prepare("PRAGMA cache_size").get()!.cache_size);
+  const cachePages = cache < 0 ? Math.ceil(-cache * 1024 / pageSize) : cache;
+  const scratchPages = () => Number(db.prepare("PRAGMA temp.page_count").get()!.page_count) - Number(db.prepare("PRAGMA temp.freelist_count").get()!.freelist_count);
 
   return {
     sources: () => (prepareFtsStatement(db, "SELECT * FROM search_sources ORDER BY source_key").all() as Row[]).map(fromSource),
@@ -317,15 +339,17 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
     upsert: documents => transaction(() => {
       for (const document of documents) {
         const { title, summary, content } = document;
+        const foldedTitle = foldSearchText(title);
+        const foldedText = [foldedTitle, foldSearchText(summary), foldSearchText(content)].join("\n");
         const openJson = document.open ? JSON.stringify(document.open) : null;
         const existing = selectDocId.get(document.source_key, document.kind, document.object_id) as Row | undefined;
         let docId: number;
         if (existing) {
           docId = Number(existing.doc_id);
-          updateDocument.run(document.project_id, document.revision, title, summary, content, document.updated_at, openJson, document.content_policy, Number(!!document.content_truncated), docId);
+          updateDocument.run(document.project_id, document.revision, title, foldedTitle, foldedText, summary, content, document.updated_at, openJson, document.content_policy, Number(!!document.content_truncated), docId);
           deleteFts.run(docId);
         } else {
-          docId = Number(insertDocument.run(document.source_key, document.kind, document.object_id, document.project_id, document.revision, title, summary, content,
+          docId = Number(insertDocument.run(document.source_key, document.kind, document.object_id, document.project_id, document.revision, title, foldedTitle, foldedText, summary, content,
             document.updated_at, openJson, document.content_policy, Number(!!document.content_truncated)).lastInsertRowid);
         }
         insertFts.run(docId, searchTokens(title), searchTokens(`${summary}\n${content}`));
@@ -353,27 +377,59 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
     },
     search: (input: SearchIndexQuery) => {
       const plan = searchQueryPlan(input.query);
-      const allowed = input.sources.filter((source, index, all) => all.findIndex(other => other.source_key === source.source_key) === index);
-      if (!plan || !allowed.length) return { matches: [], total: 0 };
-      const kinds = input.kinds?.length ? [...new Set(input.kinds)] : [];
-      // A caller sees a source's documents; reader-provided content only for kinds it can read itself.
-      const scope: string[] = [], params: string[] = [];
-      for (const source of allowed) {
-        const readable = [...new Set(source.readable_kinds)];
-        scope.push(`(d.source_key = ?${readable.length ? ` AND (d.content_policy = 'summary' OR d.kind IN (${readable.map(() => "?").join(",")}))` : " AND d.content_policy = 'summary'"})`);
-        params.push(source.source_key, ...readable);
+      type Position = [number, number, string, number];
+      let after: Position | undefined;
+      if (input.cursor != null) {
+        let value: unknown;
+        try { value = JSON.parse(input.cursor); } catch { /* invalid cursor */ }
+        if (!Array.isArray(value) || value.length !== 5 || value[0] !== input.query || !Number.isFinite(value[1])
+          || !Number.isFinite(value[2]) || typeof value[3] !== "string" || !Number.isSafeInteger(value[4])) {
+          throw new ActionError("actions.input_invalid", "搜索游标无效");
+        }
+        after = [value[1], value[2], value[3], value[4]];
       }
-      const rows = prepareFtsStatement(db, `SELECT d.*, bm25(search_fts, 8.0, 1.0) AS rank FROM search_fts JOIN search_documents d ON d.doc_id = search_fts.rowid
-        WHERE search_fts MATCH ? AND (${scope.join(" OR ")})${kinds.length ? ` AND d.kind IN (${kinds.map(() => "?").join(",")})` : ""}
-        ORDER BY rank`).iterate(plan.expression, ...params, ...kinds);
-      const whole = normalizeSearchText(input.query.trim().replace(/\s+/gu, " ")).text;
+      if (!plan || !input.sources.length) return { matches: [], next_cursor: null };
+      const whole = foldSearchText(input.query.trim().replace(/\s+/gu, " "));
+      const scope = JSON.stringify(input.sources), kinds = JSON.stringify(input.kinds ?? []);
+      const orderKey = JSON.stringify([input.query, scope, kinds]);
+      let series = orders.get(orderKey);
+      orders.delete(orderKey);
+      if (!after || series === undefined) {
+        if (series !== undefined) dropOrder.run(series);
+        while (orders.size && scratchPages() > cachePages) {
+          const oldest = orders.entries().next().value!;
+          dropOrder.run(oldest[1]);
+          orders.delete(oldest[0]);
+        }
+        series = ++sequence;
+        // Match source and kind permissions before ranking. A changed grant selects a different ordering.
+        prepareFtsStatement(db, `INSERT INTO temp.search_order
+            SELECT ?6, bm25(search_fts, 8.0, 1.0) - 6 * (instr(d.folded_title, ?1) > 0)
+              - 2 * (instr(d.folded_title, ?1) = 1)
+              - 2 * EXISTS (SELECT 1 FROM json_each(?2) WHERE instr(d.folded_title, value) > 0),
+              -coalesce(julianday(d.updated_at), 0), d.title, d.doc_id, d.source_key, d.kind, d.object_id, d.revision
+            FROM search_fts JOIN search_documents d ON d.doc_id = search_fts.rowid
+            WHERE search_fts MATCH ?3 AND EXISTS (SELECT 1 FROM json_each(?4) a
+              WHERE d.source_key = json_extract(a.value, '$.source_key') AND (d.content_policy = 'summary'
+                OR d.kind IN (SELECT value FROM json_each(a.value, '$.readable_kinds'))))
+              AND (?5 = '[]' OR d.kind IN (SELECT value FROM json_each(?5)))
+              AND NOT EXISTS (SELECT 1 FROM json_each(?2) WHERE instr(d.folded_text, value) = 0)`)
+            .run({ "?1": whole, "?2": JSON.stringify(plan.runs), "?3": plan.expression, "?4": scope, "?5": kinds, "?6": series });
+      }
+      orders.set(orderKey, series);
+      const position = "o.rank, o.stamp, o.title, o.doc_id";
+      const rows = prepareFtsStatement(db, `SELECT d.doc_id, d.source_key, d.kind, d.object_id, d.project_id, d.revision, d.title, d.summary,
+        d.content, d.content_policy, d.content_truncated, d.updated_at, d.open_json, o.rank, o.stamp FROM temp.search_order o
+        CROSS JOIN search_documents d ON d.doc_id = o.doc_id AND d.source_key = o.source_key AND d.kind = o.kind
+          AND d.object_id = o.object_id AND d.revision = o.revision
+        WHERE o.series = ? ${after ? `AND (${position}) > (?, ?, ?, ?)` : ""} ORDER BY ${position}`).iterate(series, ...(after ?? []));
       const matches: SearchIndexMatch[] = [];
+      let last: Position | undefined;
       for (const row of rows) {
+        if (matches.length === input.limit) return { matches, next_cursor: JSON.stringify([input.query, ...last!]) };
         const document = fromDocument(row);
         const fields = { title: normalizeSearchText(document.title), summary: normalizeSearchText(document.summary), content: normalizeSearchText(document.content) };
-        const haystack = `${fields.title.text}\n${fields.summary.text}\n${fields.content.text}`;
-        // Pairs matched by FTS must also be real substrings of the original text.
-        if (!plan.runs.every(run => haystack.includes(run))) continue;
+        last = [Number(row.rank), Number(row.stamp), document.title, Number(row.doc_id)];
         // The whole query, when it appears as written, places and highlights the hit better than its parts.
         const needles = (field: Normalized) => whole && field.text.includes(whole) ? [whole] : plan.runs;
         const found = { title: occurrences(fields.title, needles(fields.title)), summary: occurrences(fields.summary, needles(fields.summary)),
@@ -383,13 +439,13 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
         const original = document[field];
         // A title-only hit shows where the body begins; a body hit shows the text around it.
         const view = field === "title" ? snippetOf(document.summary || document.content, null, []) : snippetOf(original, first[0], found[field]);
-        const bonus = (fields.title.text.includes(whole) ? 6 : 0) + (fields.title.text.startsWith(whole) ? 2 : 0) + (found.title.length ? 2 : 0);
         matches.push({ source_key: document.source_key, kind: document.kind, object_id: document.object_id, project_id: document.project_id, revision: document.revision,
-          title: document.title, updated_at: document.updated_at, open: document.open, score: -Number(row.rank) + bonus, snippet: view.snippet, highlights: view.highlights,
+          title: document.title, updated_at: document.updated_at, open: document.open, score: -Number(row.rank), snippet: view.snippet, highlights: view.highlights,
           locator: { field, offset: first[0], length: first[1] - first[0], text: original.slice(first[0], first[1]) } });
       }
-      matches.sort((a, b) => b.score - a.score || String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? "")) || a.title.localeCompare(b.title));
-      return { matches: matches.slice(input.offset, input.offset + input.limit), total: matches.length };
+      orders.delete(orderKey);
+      dropOrder.run(series);
+      return { matches, next_cursor: null };
     },
     related: (projectId, query, limit, snippets = false) => relatedDocuments(db, projectId, query, limit, snippets),
     clear: () => transaction(() => {

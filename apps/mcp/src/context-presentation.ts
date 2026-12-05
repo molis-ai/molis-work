@@ -1,6 +1,6 @@
 import type { MolisWorkRuntimeContextHost, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkRuntimeContextResolution } from "@molis-ai/molis-work-contracts/modules/private-work-context";
-import { ActionError, objectLink, type ActionSubject, type ResumeItem, type ResumeSummary } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, objectLink, type ResumeItem, type ResumeSummary } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mcpWebUrl } from "./goal-presentation.js";
 import type { McpPresentationErrorFactory } from "./goal-presentation.js";
 
@@ -15,8 +15,8 @@ export type McpResumeSection = { plugin_id: string; plugin: string } & ({ summar
 export interface McpContextPresentationPorts {
   connection: RuntimeProjectConnectionState;
   readGuidance(connection: ProjectConnection): Promise<McpGuidanceFacts>;
-  /** Every resume summary declared in the project, by plugin, each asked with the host's focus when it is of a kind that plugin names. */
-  readResumeSections(connection: ProjectConnection, focus: ActionSubject | null): Promise<readonly McpResumeSection[]>;
+  /** Every resume summary declared in the project, by plugin. */
+  readResumeSections(connection: ProjectConnection): Promise<readonly McpResumeSection[]>;
   createError: McpPresentationErrorFactory;
   contextSignal?(): AbortSignal;
 }
@@ -45,16 +45,14 @@ export function createMcpContextPresenter(ports: McpContextPresentationPorts) {
     const guidance = connection ? await readOptional(() => ports.readGuidance(connection)) : { value: null };
     checkContext();
     const projectGuidance = guidance.value;
-    const hostFocus = host.focus ?? null;
-    const facts = connection ? await readOptional(() => ports.readResumeSections(connection, hostFocus)) : { value: null };
+    const facts = connection ? await readOptional(() => ports.readResumeSections(connection)) : { value: null };
     checkContext();
     // Each item carries the address that opens it, written by the one address writer; a Runtime never composes one.
     const item = (projectId: string, entry: ResumeItem) => ({ ...entry,
       url: mcpWebUrl(objectLink(projectId, { surface: entry.open.surface, id: entry.open.id, title: entry.title }), webBaseUrl, ports.createError) });
     const resume = connection ? facts.value ? { sections: facts.value.map(section => "error" in section ? section : {
       plugin_id: section.plugin_id, plugin: section.plugin, title: section.summary.title,
-      focus: section.summary.focus ? { ...item(connection.project_id, section.summary.focus),
-        source: hostFocus && section.summary.focus.subject.kind === hostFocus.kind && section.summary.focus.subject.id === hostFocus.id ? "host_focus" : "owner_order" } : null,
+      focus: section.summary.focus ? item(connection.project_id, section.summary.focus) : null,
       next: section.summary.next.map(entry => item(connection.project_id, entry)) }) } : null
       : { sections: [] };
     return JSON.stringify({

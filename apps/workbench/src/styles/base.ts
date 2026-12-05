@@ -29,7 +29,7 @@ export const STYLES = `
   .workspace { position: relative; min-width: 0; min-height: 0; width: 100%; height: 100%; overflow: hidden; display: grid; grid-template-columns: var(--tree-width, clamp(280px, 22vw, 360px)) 5px minmax(0, 1fr); }
   .tree-pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: auto auto minmax(0, 1fr) 48px; background: color-mix(in srgb, var(--rail) 36%, var(--paper)); border-right: 1px solid var(--line-strong); container-type: inline-size; }
   .tree-resizer { position: relative; z-index: 3; cursor: col-resize; background: color-mix(in srgb, var(--rail) 36%, var(--paper)); touch-action: none; }
-  .tree-resizer::before, .tui-resizer::before { content: ""; position: absolute; inset: 0 -5px; }
+  .tree-resizer::before { content: ""; position: absolute; inset: 0 -5px; }
   .tree-resizer::after { content: ""; position: absolute; inset: 0 auto 0 2px; width: 1px; background: var(--line-strong); }
   .tree-resizer:hover::after, .tree-resizer:focus-visible::after, .tree-resizer.is-dragging::after { width: 2px; background: var(--blue); }
   .tree-chrome { position: relative; z-index: 4; padding: 12px 12px 8px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--rail) 55%, var(--paper)); display: grid; gap: 8px; }
@@ -132,90 +132,6 @@ export const STYLES = `
   .tree-footer { padding: 0 24px; border-top: 1px solid var(--line); display: flex; align-items: center; color: var(--ink-soft); background: color-mix(in srgb, var(--rail) 55%, var(--paper)); }
   .tree-footer small { margin-left: auto; color: var(--muted); }
   .document-pane { min-width: 0; overflow: auto; background: var(--paper); }
-  .workspace.is-desktop-tui { grid-template-columns: var(--tree-width, clamp(280px, 22vw, 360px)) 5px minmax(0, 1fr) 5px var(--tui-width, 480px); }
-  .tui-resizer { position: relative; z-index: 3; cursor: col-resize; background: var(--rail); touch-action: none; }
-  .tui-resizer::after { content: ""; position: absolute; inset: 0 2px 0 auto; width: 1px; background: var(--line-strong); }
-  .tui-resizer:hover::after, .tui-resizer:focus-visible::after { width: 2px; background: var(--line-strong); }
-  .tui-resizer.is-dragging::after { width: 2px; background: var(--blue); }
-  .tui-pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: 56px 40px minmax(0, 1fr); background: color-mix(in srgb, var(--rail) 70%, var(--paper)); container-type: inline-size; }
-  .tui-tabs { min-width: 0; padding: 0 8px 0 12px; display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--rail) 70%, var(--paper)); }
-  .tui-tab-list { min-width: 0; flex: 1; height: 100%; display: flex; align-items: center; gap: 4px; overflow: auto; }
-  .tui-tab { max-width: 168px; height: 28px; padding: 0 8px 0 12px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 400; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; white-space: nowrap; transition: background 130ms var(--ease-quint), color 130ms var(--ease-quint); }
-  .tui-tab:hover { color: var(--ink); background: var(--nav-hover); }
-  .tui-tab.is-active { color: var(--ink); background: var(--nav-active); box-shadow: none; }
-  .tui-tab.is-exited { color: var(--faint); }
-  .tui-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .tui-tab-close { width: 22px; height: 22px; flex: 0 0 22px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--faint); display: grid; place-items: center; }
-  .tui-tab-close svg { width: 12px; height: 12px; }
-  .tui-tab-close:hover { color: var(--red); background: var(--red-soft); }
-  .tui-tab-readonly { flex: 0 0 auto; color: var(--faint); font-size: 12px; font-weight: 400; }
-  .tui-add { height: 28px; flex: 0 0 auto; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font: inherit; font-size: 12px; font-weight: 400; white-space: nowrap; transition: background 130ms var(--ease-quint), color 130ms var(--ease-quint); }
-  .tui-add:hover:not(:disabled), .tui-add[aria-expanded="true"] { color: var(--ink); background: var(--nav-hover); }
-  .tui-add:disabled { color: var(--faint); cursor: not-allowed; }
-  .tui-collapse { width: 28px; height: 28px; flex: 0 0 auto; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; transition: background 130ms var(--ease-quint), color 130ms var(--ease-quint); }
-  .tui-collapse:hover { color: var(--ink); background: var(--nav-hover); }
-  .tui-collapse svg { width: 14px; height: 14px; }
-  .workspace.is-desktop-tui.is-tui-collapsed { grid-template-columns: var(--tree-width, clamp(280px, 22vw, 360px)) 5px minmax(0, 1fr) 0 0; }
-  .workspace.is-tui-collapsed .tui-resizer, .workspace.is-tui-collapsed .tui-pane { visibility: hidden; pointer-events: none; }
-  .tui-expand { display: none; }
-  .workspace.is-tui-collapsed .tui-expand { position: absolute; top: 50%; right: 0; z-index: 8; width: 36px; min-height: 112px; padding: 16px 0; border: 1px solid var(--line-strong); border-right: 0; border-radius: 8px 0 0 8px; background: color-mix(in srgb, var(--rail) 40%, var(--paper)); box-shadow: var(--lift-2); color: var(--ink); transform: translateY(-50%); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
-  .workspace.is-tui-collapsed .tui-expand:hover { color: var(--ink); background: var(--nav-hover); }
-  .workspace.is-tui-collapsed .tui-expand:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-  .workspace.is-tui-collapsed .tui-expand svg { width: 16px; height: 16px; }
-  .tui-expand-label { display: none; }
-  .workspace.is-tui-collapsed .tui-expand-label { display: block; writing-mode: vertical-rl; font-size: 12px; font-weight: var(--weight-control, 500); letter-spacing: .12em; line-height: 1; }
-  .tui-stage { min-width: 0; min-height: 0; overflow: hidden; padding: 12px 12px 12px; display: grid; grid-template-areas: "guard" "actions" "terminal"; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; }
-  .tui-parent-guard { grid-area: guard; min-width: 0; max-height: min(42vh, 360px); overflow: auto; padding: 12px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--amber-soft); display: grid; gap: 12px; }
-  .tui-parent-guard[hidden] { display: none; }
-  .tui-parent-guard-copy { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; align-items: start; }
-  .tui-parent-guard-copy > svg { width: 16px; height: 16px; margin-top: 4px; color: var(--amber); }
-  .tui-parent-guard-copy > div { min-width: 0; display: grid; gap: 4px; }
-  .tui-parent-guard-copy strong { font-size: 15px; }
-  .tui-parent-guard-copy p, .tui-child-choices > p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
-  .tui-child-choices { display: grid; gap: 4px; }
-  .tui-child-choice { min-width: 0; padding: 8px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--ink); text-decoration: none; display: flex; align-items: center; gap: 12px; }
-  .tui-child-choice:hover { border-color: var(--amber); background: var(--paper); }
-  .tui-child-choice > span { min-width: 0; flex: 1; display: grid; gap: 4px; }
-  .tui-child-choice strong, .tui-child-choice small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tui-child-choice strong { font-size: 12px; }
-  .tui-child-choice small { color: var(--muted); font-size: 12px; }
-  .tui-child-choice b { flex: 0 0 auto; color: var(--amber); font-size: 12px; display: inline-flex; align-items: center; gap: 4px; }
-  .tui-child-choice b svg { width: 12px; height: 12px; }
-  .tui-pane[data-tui-read-only="true"] .tui-chrome { opacity: .7; }
-  .tui-chrome { grid-area: actions; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 8px; }
-  .tui-chrome-actions { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .tui-chrome button:not(.mw-btn) { min-height: 28px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--paper); color: var(--ink); font: inherit; font-size: 12px; font-weight: 400; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: background 130ms var(--ease-quint), border-color 130ms var(--ease-quint), color 130ms var(--ease-quint), transform 130ms var(--ease-quint); }
-  .tui-chrome button:not(.mw-btn):hover:not(:disabled) { border-color: var(--line-strong); background: var(--nav-hover); color: var(--ink); }
-  .tui-chrome button:not(.mw-btn):active:not(:disabled) { transform: scale(.98); }
-  .tui-chrome button:not(.mw-btn):disabled { color: var(--faint); cursor: default; }
-  .tui-status { margin: 0 0 0 auto; min-width: 8rem; flex: 1 1 12rem; color: var(--muted); font-size: 11px; font-weight: 400; display: flex; align-items: center; gap: 8px; line-height: 1.4; }
-  .tui-status:empty { display: none; }
-  .tui-terminal { grid-area: terminal; position: relative; min-width: 0; min-height: 140px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--ink) 55%, var(--terminal)); border-radius: 6px; background: var(--terminal); }
-  .tui-terminal .tui-xterm { position: absolute; inset: 10px 12px 12px; opacity: 0; transition: opacity 250ms var(--ease-quint); }
-  .tui-terminal .tui-xterm.is-ready { opacity: 1; }
-  .tui-empty { position: absolute; inset: 0; z-index: 1; min-height: 0; padding: 32px 24px; color: color-mix(in srgb, var(--terminal-ink) 72%, var(--terminal)); display: grid; place-content: center; justify-items: center; text-align: center; gap: 8px; }
-  .tui-empty-mark { width: 36px; height: 36px; margin-bottom: 4px; border-radius: 6px; color: color-mix(in srgb, var(--terminal-ink) 48%, var(--terminal)); background: color-mix(in srgb, var(--terminal-ink) 8%, var(--terminal)); display: grid; place-items: center; }
-  .tui-empty-mark svg { width: 20px; height: 20px; stroke-width: 1.6; }
-  .tui-empty p { margin: 0; max-width: 28ch; font-size: 13px; line-height: 1.5; }
-  .tui-empty strong { color: var(--terminal-ink); font-size: 15px; font-weight: var(--weight-control, 500); }
-  .tui-menu { position: absolute; z-index: 20; top: 44px; right: 10px; width: min(320px, calc(100% - 20px)); padding: 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); box-shadow: var(--lift-3); display: grid; gap: 12px; opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-6px); transition: opacity 250ms var(--ease-quint), transform 250ms var(--ease-quint); }
-  .tui-menu.is-open { opacity: 1; visibility: visible; pointer-events: auto; transform: none; }
-  .tui-menu > strong { font-size: 13px; letter-spacing: -.015em; }
-  .tui-menu p { margin: 0; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.45; }
-  .tui-menu label { display: grid; gap: 4px; color: var(--ink); font-size: 12px; font-weight: var(--weight-control, 500); }
-  .tui-menu input, .tui-menu select { min-height: 32px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--paper); }
-  .tui-runtime-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .tui-runtime-choices button { min-height: 34px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--paper); cursor: pointer; text-align: left; padding: 0 12px; font-weight: 400; transition: background 130ms var(--ease-quint), border-color 130ms var(--ease-quint), color 130ms var(--ease-quint); }
-  .tui-runtime-choices button[data-tui-kind="generic"] { grid-column: 1 / -1; }
-  .tui-runtime-choices button:hover, .tui-runtime-choices button.is-selected { border-color: var(--line-strong); background: var(--nav-active); color: var(--ink); }
-  .tui-runtime-choices button:disabled { border-color: var(--line); background: var(--page); color: var(--faint); cursor: not-allowed; display: grid; }
-  .tui-runtime-choices button:disabled small { color: var(--faint); font-size: 11px; font-weight: 400; opacity: .85; }
-  .tui-menu-missing { padding: 8px 8px; border-radius: 5px; background: var(--amber-soft); color: var(--amber); }
-  .tui-menu-actions { display: flex; justify-content: flex-end; gap: 8px; }
-  @container (max-width: 380px) {
-    .tui-add span, .tui-chrome [data-tui-copy] span { display: none; }
-    .tui-add, .tui-chrome [data-tui-copy] { width: 28px; padding: 0; justify-content: center; }
-  }
   .document-section { padding: 24px 0; border-bottom: 1px solid var(--line); scroll-margin-top: 58px; }
   .section-heading { margin: 0 0 12px; display: flex; align-items: flex-start; gap: 8px; }
   .section-heading > span { width: 22px; height: 22px; margin-top: 1px; display: grid; place-items: center; color: var(--ink-soft); }

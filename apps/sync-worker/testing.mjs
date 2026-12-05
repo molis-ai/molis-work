@@ -25,13 +25,13 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
   const options={modulesRoot:fileURLToPath(new URL('./dist/',import.meta.url)),modules:[{type:'ESModule',path:fileURLToPath(new URL('./dist/index.js',import.meta.url))},{type:'CompiledWasm',path:fileURLToPath(new URL('./dist/index_bg.wasm',import.meta.url))}],compatibilityDate:'2026-09-19',d1Persist:false,r2Persist:false,ratelimits:{SYNC_RATE_LIMIT:{namespace_id:'471982705',simple:{limit:rateLimit,period:60}}},r2Buckets:{FILES:"isolated-blobs"},d1Databases:{DB:'cloud-quota-test'},bindings:{DEPLOYMENT_MODE:mode,AUTH_ORIGIN:authOrigin,APPLICATION_ID:'work'},outboundService:async request=>{
     requests.push(request.url);assert.equal(new URL(request.url).origin,new URL(authOrigin).origin);
     if(imAuth && new URL(request.url).pathname.startsWith('/api/v1/'))return imAuth(request,Response);
-    if(signedAuth&&new URL(request.url).pathname!=='/api/v2/users/me')return signedAuth(request,Response);
+    if(signedAuth&&new URL(request.url).pathname!=='/api/v1/users/me')return signedAuth(request,Response);
     const user=request.headers.get('Authorization')?.replace('Bearer ','');
     if(user==='redirect')return new Response(null,{status:302,headers:{Location:'https://other.example.test/token-leak'}});
     if(user==='auth-503')return Response.json({error:'upstream'},{status:503});
     if(user==='auth-429')return Response.json({error:'rate_limit'},{status:429});
     if(!['alice','bob','wrong-app'].includes(user))return Response.json({error:'invalid'},{status:401});
-    // Auth V2 identity shape: the Worker reads data.user.{userId,issuer} and data.session.applicationId.
+    // Auth v1 identity shape: the Worker reads data.user.{userId,issuer} and data.session.applicationId.
     return Response.json({data:{user:{issuer:new URL(authOrigin).origin,userId:user,displayName:user,email:null},session:{applicationId:user==='wrong-app'?'other':'work'}}});
   }};
   if(signedAuth)options.bindings.SYNC_READ_AUTH='signed';

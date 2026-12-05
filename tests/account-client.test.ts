@@ -9,7 +9,7 @@ import { createAccountService, parseAccountEnvironment, validateAccountContract,
 
 const config = (): AccountEnvironmentConfig => parseAccountEnvironment({
   environmentId: "unified-local", environmentKind: "LOCAL", authOrigin: "http://127.0.0.1:8787", productOrigin: "http://127.0.0.1:4207",
-  clientId: "molis-work-unified-local", applicationId: "molis-work-unified-local-app", policyProfile: "unified-account-v2",
+  clientId: "molis-work-unified-local", applicationId: "molis-work-unified-local-app",
   redirectAllowlist: ["http://127.0.0.1:4207/account/callback"], providerMode: "MOCK", deliveryMode: "MOCK",
 });
 const control = (): AccountCallControl => ({ assertCurrent() {} });
@@ -34,7 +34,7 @@ test("WORK-01/UAS-01/26: pinned Auth snapshot hashes and all shared fixtures rem
   const fixtures = JSON.parse(fs.readFileSync(new URL("fixtures.json", directory), "utf8"));
   assert.ok(fixtures.fixtures.length >= 580);
   for (const fixture of fixtures.fixtures) assert.equal(validateAccountContract(fixture.schema, fixture.value), fixture.valid, fixture.name);
-  assert.equal(centralAccountOperationForProduct("product_checkEntitlements"), "checkEntitlements");
+  assert.throws(() => centralAccountOperationForProduct("product_checkEntitlements"), { code: "account.invalid_request" });
   assert.equal(centralAccountOperationForProduct("productUpdateProfile"), "updateProfile");
   assert.throws(() => centralAccountOperationForProduct("productCreateTransaction"), { code: "account.invalid_request" });
   assert.equal(centralAccountOperationForProduct("product_getMe"), "getMe");
@@ -59,6 +59,7 @@ test("WORK-01/UAS-25/31: anonymous Host is local-only and reads do not create cr
 });
 
 test("WORK-01/UAS-01/11: current session and user are validated and only the safe AccountView leaves the owner", async () => {
+  const snapshot = me();
   const calls: string[] = [];
   const service = client(async (url, init) => {
     assert.equal(init?.redirect, "manual"); assert.equal(init?.credentials, "omit");
@@ -66,11 +67,13 @@ test("WORK-01/UAS-01/11: current session and user are validated and only the saf
     assert.equal(headers.get("origin"), config().productOrigin);
     assert.match(headers.get("authorization")!, /^Bearer /u);
     const path = new URL(String(url)).pathname; calls.push(path);
-    return json(path.endsWith("/current") ? session() : me());
+    return json(snapshot);
   });
   const view = await service.readSession(control());
   assert.equal(view.state, "AUTHENTICATED");
-  assert.deepEqual(calls, ["/api/v2/sessions/current", "/api/v2/users/me"]);
+  assert.deepEqual(calls, ["/api/v1/users/me"]);
+  assert.deepEqual((await service.invoke("getCurrentSession", {}, control())).data, snapshot.session);
+  assert.deepEqual(calls, ["/api/v1/users/me", "/api/v1/users/me"]);
   assert.equal(validateAccountContract("AccountView", view), true);
   assert.ok(!JSON.stringify(view).includes("secretRef"));
   assert.ok(!JSON.stringify(view).includes("accessToken"));
@@ -163,7 +166,7 @@ test("WORK-01/UAS-26: fixed mutation forwards current version and idempotency ke
   let count = 0;
   const key = randomBytes(16).toString("hex");
   const service = client(async (url, init) => {
-    count += 1; assert.equal(String(url), config().authOrigin + "/api/v2/users/me/profile"); assert.equal(init?.method, "PATCH");
+    count += 1; assert.equal(String(url), config().authOrigin + "/api/v1/users/me/profile"); assert.equal(init?.method, "PATCH");
     assert.equal(new Headers(init?.headers).get("idempotency-key"), key);
     assert.deepEqual(JSON.parse(String(init?.body)), { displayName: "Changed", expectedVersion: 0 });
     return json({ ...user(), displayName: "Changed", version: 1 });
@@ -186,7 +189,7 @@ test("WUA-01 WUA-04: logout receipt is distinct from SessionView and still binds
 test("WORK-01: login methods project the Auth me snapshot without local masking", async () => {
   const methods = [{ bindingId: "binding-aaaaaaaa", type: "PHONE", maskedLabel: "Auth-owned display label", verified: true, usableForLogin: true }];
   const service = client(async (url) => {
-    assert.equal(new URL(String(url)).pathname, "/api/v2/users/me");
+    assert.equal(new URL(String(url)).pathname, "/api/v1/users/me");
     return json({ ...me(), user: { ...user(), version: 7 }, loginMethods: methods });
   });
   assert.deepEqual((await service.invoke("listLoginMethods", {}, control())).data, { loginMethods: methods, version: 7 });

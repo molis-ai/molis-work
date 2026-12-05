@@ -186,10 +186,11 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
 
   await t.test("QEA-113 a visible Goal Frame refreshes its collection without reading the hidden workspace document", { timeout: 60_000 }, async t => {
     const prefix = `/projects/${b.projectId}`;
+    await addGoal(b.origin, prefix, "FRAME-OTHER");
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1?desktop=1" }, b.sessionId));
-    // The work view loads its document first; the Goal's Frame then replaces it in the same tab and keeps it hidden.
+    // V1's work view loads its document in its own tab; another Goal's Frame opens in a second tab and keeps that document hidden.
     await openDocument(b);
-    await showFrame(b, "V1");
+    await showFrame(b, "FRAME-OTHER");
     assert.equal(await b.evaluate("document.querySelector('[data-document-pane] [data-work-surface=goals]').checkVisibility({visibilityProperty:true})"), false);
     await b.evaluate(`(() => {
       globalThis.__oldGoalDocument = document.querySelector('[data-goal-event-document]');
@@ -207,6 +208,13 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     assert.equal(await b.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__oldGoalDocument"), true);
     const reads = await b.evaluate<string[]>("globalThis.__frameRefreshes");
     assert.ok(reads.length > 0 && reads.every(path => new URLSearchParams(path).get('projection') === 'collection'), JSON.stringify(reads));
+    // Back to V1's work-view tab in the page (no navigation): the stale hidden document is read whole and replaced.
+    const tabState = await b.evaluate<any>(`JSON.parse(localStorage.getItem('molis-work-tab-workspace:${b.projectId}'))`);
+    const workTab = tabState.panes.flatMap((pane: any) => pane.tabs).find((tab: any) => tab.itemId === "V1" && tab.view === "work");
+    assert.ok(workTab, JSON.stringify(tabState));
+    await b.click(`.tab-item[data-tab-id="${workTab.id}"] .tab-item-trigger`);
+    await b.waitFor("globalThis.__frameRefreshes.some(path => !new URLSearchParams(path).has('projection'))", 12_000);
+    await b.waitFor("document.querySelector('[data-goal-event-document]') !== globalThis.__oldGoalDocument");
     assert.deepEqual(boardSnapshot(b.store, b.projectId!), after);
   });
 

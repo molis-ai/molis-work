@@ -234,6 +234,7 @@ test("S-task-grants-area TGA-02 TGA-03 TGA-04 TGA-05 TGA-10 TGA-15 TGA-18 TGA-19
   const { browser, child } = p;
   await p.place("tga", "daily", "left:24px;top:24px;width:560px");
   assert.equal(await p.placed("tga"), "shown");
+  await browser.waitFor(`document.querySelector("${AREA} [data-task-grants-row]")`);
   const motion = () => browser.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(AREA)})).animationName`);
   assert.equal(await motion(), "craft-rise", "the area's first reveal is the shared rise");
   const rows = await browser.evaluate<string[]>(`[...document.querySelectorAll("${AREA} [data-task-grants-row]")].map(row => row.dataset.taskGrantsRow)`);
@@ -344,26 +345,26 @@ test("S-task-grants-area TGA-02 TGA-03 TGA-04 TGA-05 TGA-10 TGA-15 TGA-18 TGA-19
   // TGA-10: the frame hidden (another tab), or a dialog open in the page: the area hides and does not act.
   const point = await p.centre(toggle);
   await browser.evaluate(`document.querySelector("[data-work-surface=schedule]").hidden = true`);
-  await browser.waitFor(`document.querySelector("[data-framed-area]").hidden`);
+  await browser.waitFor(`document.querySelector("[data-framed-area]") === null`);
   await p.press("", point);
   await browser.evaluate(`document.querySelector("[data-work-surface=schedule]").hidden = false`);
-  await browser.waitFor(`!document.querySelector("[data-framed-area]").hidden`);
+  await browser.waitFor(`document.querySelector("[data-framed-area]")?.hidden === false`);
   assert.equal(await motion(), "craft-fade-in", "shown again, the area fades in on the short clock and does not rise a second time (DESIGN「Motion」)");
   await child.evaluate(`(() => { const dialog = document.body.appendChild(document.createElement("dialog")); dialog.id = "tga-dialog"; dialog.showModal(); })()`);
-  await browser.waitFor(`document.querySelector("[data-framed-area]").hidden`);
+  await browser.waitFor(`document.querySelector("[data-framed-area]") === null`);
   await p.press("", point);
   await child.evaluate(`document.getElementById("tga-dialog").close()`);
-  await browser.waitFor(`!document.querySelector("[data-framed-area]").hidden`);
+  await browser.waitFor(`document.querySelector("[data-framed-area]")?.hidden === false`);
   await p.settle(250);
   assert.equal(await writes(), 1, "TGA-10 a hidden area does not act");
 
   // TGA-18: a frame narrower than 280 px: the area hides and the page's element goes back to no height.
   await browser.evaluate(`(() => { const frame = document.querySelector("iframe[data-plugin-frame=schedule]"); frame.dataset.tgaWidth = frame.style.width; frame.style.width = "260px"; frame.style.minWidth = "0"; })()`);
-  await browser.waitFor(`document.querySelector("[data-framed-area]").hidden`);
+  await browser.waitFor(`document.querySelector("[data-framed-area]") === null`);
   await child.waitFor(`document.getElementById("tga").getBoundingClientRect().height === 0`);
   await p.press("", point);
   await browser.evaluate(`(() => { const frame = document.querySelector("iframe[data-plugin-frame=schedule]"); frame.style.width = frame.dataset.tgaWidth; frame.style.minWidth = ""; })()`);
-  await browser.waitFor(`!document.querySelector("[data-framed-area]").hidden`);
+  await browser.waitFor(`document.querySelector("[data-framed-area]")?.hidden === false`);
   await child.waitFor(`document.getElementById("tga").getBoundingClientRect().height === ${WIDE}`);
   await p.settle(250);
   assert.equal(await writes(), 1, "TGA-18 an area on a frame too narrow does not act");
@@ -393,12 +394,12 @@ test("S-task-grants-area TGA-02 TGA-03 TGA-04 TGA-05 TGA-10 TGA-15 TGA-18 TGA-19
   };
   const before = await reads();
   await surface(true);
-  await browser.waitFor(`document.querySelector("[data-framed-area]").hidden`);
+  await browser.waitFor(`document.querySelector("[data-framed-area]") === null`);
   await browser.evaluate("window.tgaHoldRead = new Promise(resolve => { window.tgaReleaseRead = resolve; }); true");
   await surface(false);
   await browser.waitFor(`window.tgaSent.filter(item => item.body && item.body.mode === "read" && item.body.key === "daily").length === ${before + 1}`);
   await surface(true);
-  await browser.waitFor(`document.querySelector("[data-framed-area]").hidden`);
+  await browser.waitFor(`document.querySelector("[data-framed-area]") === null`);
   const listed = await settings<{ subjects: Array<{ plugin_install_id: string; key: string; revision: string }> }>({ mode: "list" });
   const daily = listed.subjects.find(subject => subject.key === "daily")!;
   await settings({ mode: "set", plugin_install_id: daily.plugin_install_id, key: "daily", categories: [], expected_revision: daily.revision });
@@ -442,6 +443,7 @@ test("S-task-grants-area TGA-12 TGA-13 TGA-14 TGA-17 a change sends every catego
   const reread = async (key = "daily") => {
     await p.place("tga", key, "left:24px;top:24px;width:560px");
     assert.equal(await p.placed("tga"), "shown");
+    await browser.waitFor(`document.querySelector("${AREA} [data-task-grants-row]")`);
   };
   const grantsOf = async (provider: string) => JSON.stringify((await readMcpToolPreference(browser.homeDirectory)).action_grants
     .filter(grant => grant.client_id.startsWith("agent:task:") && grant.client_id.endsWith(":daily") && grant.provider_id === provider).map(grant => [grant.capability_id, grant.generation]).sort());
@@ -566,4 +568,44 @@ test("S-task-grants-area TGA-29 at the Desktop's smallest window (460×560) the 
   // Sent is not yet written: the area's line says so once the write has answered.
   await browser.waitFor(`/下一次运行起能读到/.test(document.querySelector(${JSON.stringify(AREA)})?.querySelector(".mw-platform-area__foot .mw-alert > span")?.textContent ?? "")`);
   assert.notEqual(await p.records(), none, "the person's own press at the smallest window writes once");
+});
+
+test("only visible framed areas mount, and scrolling back remounts the first area", { timeout: 120_000 }, async t => {
+  const p = await open(t); if (!p) return;
+  const { browser, child } = p;
+  // Different widths identify the slots without exposing task keys on the trusted controls.
+  const widths = [300, 320, 340, 360, 380, 400];
+  await child.evaluate(`(async () => {
+    const list = document.body.appendChild(document.createElement("div"));
+    list.id = "scrolling-areas";
+    list.style.cssText = "position:fixed;top:20px;left:20px;width:440px;height:220px;overflow:auto";
+    const placements = ${JSON.stringify(widths)}.map((width, index) => {
+      const row = list.appendChild(document.createElement("div"));
+      row.style.height = list.clientHeight + "px";
+      const slot = row.appendChild(document.createElement("div"));
+      slot.style.width = width + "px";
+      return pageHost.taskGrants.place(slot, "scroll-" + index);
+    });
+    await Promise.all(placements);
+    return true;
+  })()`);
+  await child.waitFor(`[...document.querySelectorAll("#scrolling-areas > div > div")].every(slot => slot.clientHeight === 220)`);
+
+  const mounted = `[...document.querySelectorAll("[data-framed-area]")].map(holder =>
+    holder.checkVisibility({ visibilityProperty: true }) ? Math.round(holder.querySelector("${AREA}").getBoundingClientRect().width) : 0
+  ).sort((a, b) => a - b)`;
+  const waitForWidths = (expected: number[]) =>
+    browser.waitFor(`${mounted}.join(",") === "${expected.join(",")}"`);
+  await waitForWidths([300]);
+  await browser.evaluate(`window.firstFramedArea = document.querySelector("${AREA}"); true`);
+
+  // The viewport now straddles the fifth and sixth slots inside the plugin's own scroll container.
+  await child.evaluate(`(() => { const list = document.getElementById("scrolling-areas"); list.scrollTop = 4.5 * list.clientHeight; })()`);
+  await waitForWidths([380, 400]);
+  assert.equal(await browser.evaluate("window.firstFramedArea.isConnected"), false);
+
+  await child.evaluate(`document.getElementById("scrolling-areas").scrollTop = 0`);
+  await waitForWidths([300]);
+  assert.equal(await browser.evaluate(`document.querySelector("${AREA}") !== window.firstFramedArea`), true);
+  await browser.waitFor(`document.querySelector("${AREA} [data-task-grants-row] [data-framed-control]")`);
 });

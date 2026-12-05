@@ -114,7 +114,7 @@ function loginSteps(c: Card) {
   };
   /** A key typed in the card: an image target's is checked, saved, pinned and put on it by C2 in one pass; a service's through the connections page's own check-before-save. */
   const save = (entry: Entry) => {
-    const input = entry.area.surface.querySelector<HTMLInputElement>(KEY), value = input?.value.trim() ?? "";
+    const input = entry.area.surface?.querySelector<HTMLInputElement>(KEY), value = input?.value.trim() ?? "";
     if (!value) { input?.focus(); return; }
     void c.act(entry, async () => {
       if (entry.target.kind === "image") { const answer = await c.host<Read>(entry, { operation: "save_key", api_key: value }); if (live(entry)) c.settle(entry, answer); return; }
@@ -150,8 +150,9 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
   const close = (key: string) => { const entry = entries.get(key); if (!entry) return; stopAuth(entry); entry.area.close(); entries.delete(key); };
   scope.own(() => { opening.clear(); for (const key of [...entries.keys()]) close(key); });
   const draw = (entry: Entry) => {
-    if (!live(entry)) return;
-    const surface = entry.area.surface, typed = surface.querySelector<HTMLInputElement>(KEY)?.value ?? "";
+    const surface = entry.area.surface;
+    if (!surface || !live(entry)) return;
+    const typed = surface.querySelector<HTMLInputElement>(KEY)?.value ?? "";
     surface.dataset.stage = entry.stage;
     entry.area.redraw(connectionNeedHtml(translate, owner, entry as ConnectionNeedView & { read: Read }));
     const key = surface.querySelector<HTMLInputElement>(KEY); if (key) key.value = typed;
@@ -159,11 +160,11 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
   /** Folds the card into its one line, after the page has its answer; the focus, if it was in the card, lands on the line. */
   const fold = (entry: Entry, line: string, outcome?: UiConnectionNeedOutcome) => {
     stopAuth(entry);
-    const held = entry.area.surface.contains(document.activeElement);
+    const held = entry.area.surface?.contains(document.activeElement);
     if (outcome && !entry.answered) { entry.answered = true; send("done", entry.id, { outcome }); }
     entry.heights.narrow = entry.heights.wide = CONNECTION_NEED_HEIGHTS.line;
     entry.stage = "line"; entry.line = line; entry.busy = false; draw(entry);
-    if (held) entry.area.surface.querySelector<HTMLElement>("[role=status]")?.focus({ preventScroll: true });
+    if (held) entry.area.surface?.querySelector<HTMLElement>("[role=status]")?.focus({ preventScroll: true });
   };
   const c: Card = {
     t, scope, live, draw, host: (entry, body) => ask(entry.target, body),
@@ -237,7 +238,7 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
   /** A press on one of the card's controls: the six checks of §3.3 (18 P3), then at most one step. */
   const press = (entry: Entry, event: MouseEvent) => {
     const control = (event.target as Element).closest<HTMLElement>("[data-framed-control]");
-    if (!control || !entry.area.surface.contains(control)) return;
+    if (!control || !entry.area.surface?.contains(control)) return;
     event.preventDefault();
     const refusal = entry.area.gate(event, control);
     if (refusal?.reason === "silent" || refusal?.reason === "cramped" || entry.busy || !live(entry) || !entry.read) return;
@@ -285,14 +286,22 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
     if (!scope.alive || !scope.visible) { fail(); return; }
     if (read.connection?.state === "connected") { send("done", message.id, { outcome: { status: "connected", account: { label: read.connection.label } } }); return; }
     const heights = { narrow: CONNECTION_NEED_HEIGHTS.narrow, wide: CONNECTION_NEED_HEIGHTS.wide } as { narrow: number; wide: number };
-    const area = areas.open({ heights, onHeight: height => send("size", entries.get(key)?.id ?? message.id, { height }) });
-    if (!area) { fail(); return; }
-    area.surface.className = "mw-platform-area connection-need-area";
-    area.surface.dataset.connectionNeedArea = "";
-    area.surface.setAttribute("aria-label", wordsFor(target)("common.connection-need.connect-name-owner", { name: read.service_title, owner }));
+    let draft = "";
+    const area = areas.open({ heights, onHeight: height => send("size", entries.get(key)?.id ?? message.id, { height }),
+      mount(surface) {
+        surface.className = "mw-platform-area connection-need-area";
+        surface.dataset.connectionNeedArea = "";
+        surface.setAttribute("aria-label", wordsFor(target)("common.connection-need.connect-name-owner", { name: read.service_title, owner }));
+        surface.addEventListener("click", event => press(entry, event));
+        draw(entry);
+        const input = surface.querySelector<HTMLInputElement>(KEY);
+        if (input) input.value = draft;
+        draft = "";
+        return () => { draft = surface.querySelector<HTMLInputElement>(KEY)?.value ?? ""; };
+      },
+    });
     const entry: Entry = { id: message.id, key, target, area, heights, read, stage: "ask", accounts: [], note: "", danger: false, busy: false, answered: false };
     entries.set(key, entry);
-    area.surface.addEventListener("click", event => press(entry, event));
     send("shown", entry.id, { service: read.service_title });
     // Cancelled once on this page: asked again, only the folded line shows, opened by the person (§13.5 三第 1 条).
     if (refused.has(key)) { heights.narrow = heights.wide = CONNECTION_NEED_HEIGHTS.line; entry.stage = "line"; entry.line = t("common.connection-need.not-connected"); draw(entry); return; }
@@ -336,7 +345,7 @@ export function childConnectionNeed(port: MessagePort, scope: FrameScope): Child
     entry.restoreLabel?.();
     entry.element.style.removeProperty("height"); up({ type: "connection-need-close", id });
   };
-  const places = childPlaces(scope, (id, box) => up({ type: "connection-need-layout", id, box }), id => close(id));
+  const places = childPlaces(scope, (id, box) => up({ type: "connection-need-layout", id, box }), id => close(id), "framed");
   scope.own(() => { for (const id of [...entries.keys()]) close(id); });
   port.addEventListener("message", (event: MessageEvent<ConnectionNeedDown>) => {
     const message = event.data, entry = entries.get(message.id), kind = typeof message.type === "string" && message.type.startsWith("connection-need-") ? message.type.slice(16) : "";

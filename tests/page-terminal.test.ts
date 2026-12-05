@@ -237,5 +237,3 @@ test("Closed authentication handshake rejects pending connect and allows a fresh
   await next;
   connection.stop();
 });
-
-/** A terminal as the platform lists it (`work_terminals.list`, PEQ-17). */

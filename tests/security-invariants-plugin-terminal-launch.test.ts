@@ -336,6 +336,9 @@ test("RAC-2552b S-103 a plugin taken out of one project ends the terminals it op
   await until(async () => (await panelState(f, there.panelId)).attached === false, "the terminal in the project that took the plugin out kept running");
   assert.equal(there.platform.runtime.get(there.install.install_id).state, "running", "the instance itself was not stopped: the membership change ended the terminal");
   assert.deepEqual(await panelState(f, elsewhere.panelId), { started: false, attached: true }, "the terminal in the other project keeps running");
+  await f.withCatalog({ homeDirectory: f.home }, catalog => {
+    assert.equal(catalog.terminalPanels.get(there.panelId)?.project_id, left.project_id, "ending the terminal keeps its record: adding the plugin back can reopen it");
+  });
 });
 
 test("RAC-2553 S-103 a query, a read-only call, another audience (the plugin's own included), an action that does not declare terminal:run, no action and another installation's action are refused", { timeout: 60_000 }, async t => {
@@ -783,19 +786,21 @@ test("BTR-01 BTR-02 BTR-03 a terminal record whose arguments are damaged is refu
   const f = await open(t, [probe]), project = await f.project("终端记录损坏");
   const { folder, workspace_id } = await linkWorkspace(t, f, project);
   await grantInProject(f, project, probe);
-  const marker = f.marker(), stored = [marker, "second argument"];
-  const input = { key: "stored-record", title: "探针", program: { command: f.program, args: stored }, directory: { root: "workspace", workspace_id } };
+  // The program writes the folder it ran in to its marker and the argument after it to `<marker>.args`: a reopen runs the stored arguments.
+  const marker = f.marker(), stored = ["-c", "pwd -P > \"$0\"; printf '%s' \"$1\" > \"$0.args\"; exec /bin/cat", marker, "second argument"];
+  const input = { key: "stored-record", title: "探针", program: { command: "sh", args: stored }, directory: { root: "workspace", workspace_id } };
   const list = () => run(f, probe, "project", "query", own => own.terminal!.list({}), { project });
   const reopen = () => run(f, probe, "project", "run", own => opened(own, input), { project });
   const first = await reopen();
   assert.equal(first.outcome, "ok", first.message);
   const panelId = (first.value as { panelId: string }).panelId;
   assert.equal(await ranIn(marker), folder);
+  assert.equal(await readFile(`${marker}.args`, "utf8"), "second argument");
   const own = await pageSocket(t, f, probe.id, project);
   own.send({ type: "spawn", panelId, attachOnly: true }); await own.wait(message => message.type === "spawned");
   own.send({ type: "kill", panelId }); await own.wait(message => message.type === "exit");
   await own.close();
-  await rm(marker);
+  await rm(marker); await rm(`${marker}.args`);
 
   // Fault injection only: the reads and the restart still go through services.terminal in the running Host.
   const catalogPath = await f.withCatalog({ homeDirectory: f.home }, catalog => catalog.databasePath);
@@ -805,26 +810,29 @@ test("BTR-01 BTR-02 BTR-03 a terminal record whose arguments are damaged is refu
   const facts = () => ({
     panels: db.prepare("SELECT * FROM plugin_terminal_panels ORDER BY panel_id").all(),
     aliases: db.prepare("SELECT * FROM plugin_terminal_panel_aliases ORDER BY panel_id").all(),
+    events: db.prepare("SELECT * FROM project_events WHERE project_id = ? AND type IN ('project.terminal_opened', 'project.terminal_closed') ORDER BY event_id").all(project.project_id),
   });
   const original = facts();
   assert.equal((original.panels[0] as { launch_args: string }).launch_args, JSON.stringify(stored));
+  assert.equal(original.events.length, 1, "opening journals one terminal_opened");
   for (const damaged of ['["first",', '["first",42]']) {
     assert.equal(replaceArgs.run(damaged, panelId).changes, 1);
     const corrupted = facts();
     for (const [answer, why] of [[await list(), "list"], [await reopen(), "reopen"]] as const)
       assert.deepEqual({ outcome: answer.outcome, message: answer.message }, { outcome: "actions.execution_failed", message: "终端面板的启动参数记录无效" }, `${why} refuses ${damaged}`);
-    assert.deepEqual(facts(), corrupted, `refusing ${damaged} leaves the record as it is`);
+    assert.deepEqual(facts(), corrupted, `refusing ${damaged} leaves the panel, its aliases and the project's terminal events as they are`);
     await nothingRan(f, marker, panelId, `refusing ${damaged}`);
   }
 
   assert.equal(replaceArgs.run(JSON.stringify(stored), panelId).changes, 1);
   const restored = await list();
   assert.equal(restored.outcome, "ok", restored.message);
-  assert.deepEqual((restored.value as Array<Record<string, unknown>>).map(({ created_at: _created, ...row }) => row),
-    [{ key: "stored-record", panelId, title: "探针", runtime: "command", program: { command: f.program, args: stored }, subject: null, running: false }]);
+  assert.deepEqual(restored.value, [{ key: "stored-record", panelId, title: "探针", runtime: "command", program: { command: "sh", args: stored }, subject: null,
+    running: false, created_at: (original.panels[0] as { created_at: string }).created_at }]);
   const again = await reopen();
   assert.deepEqual({ outcome: again.outcome, value: again.value }, { outcome: "ok", value: { panelId, started: true } }, again.message);
   assert.equal(await ranIn(marker), folder, "the repaired record starts its program again");
+  assert.equal(await readFile(`${marker}.args`, "utf8"), "second argument", "with the arguments it was stored with");
   assert.deepEqual(facts(), original, "the restart reuses the original record");
 });
 

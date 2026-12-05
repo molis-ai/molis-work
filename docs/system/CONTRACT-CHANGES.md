@@ -531,7 +531,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **`plugin-sdk`：** 删 `assembleWorkTerminalPrompt`、`workTerminalDeclarationFor`、`workTerminalDeclarationProblems`。
   - **`platform/ui`、`platform/dom-events`：** 删 `StageTerminalPaneModel`、`StageTerminalChoice`、`StageTerminalReadOnlyGuard`、`renderTerminalPane`、`terminal_client`、`workspace_classes`，以及 `molis-work:work-terminal-subject-changed`、`molis-work:work-terminal-subject-ready`、`molis-work:record-panel-presence` 三个事件。
   - **Goals：** 删 `goals.work_prompt` 与页面里的终端区；`goals.subject.read` 只给事实，不带推进口吻的话。
-  - **宿主焦点整条删：** 终端不再写 `MOLIS_WORK_FOCUS_ID`／`MOLIS_WORK_FOCUS_KIND`；删 `RuntimeSessionHostSignals.focus`、`MolisWorkRuntimeContextHost.focus` 与 MCP 上下文信封的 `focus`；`resume_summary` 动作输入改为空对象 `{}`（删 `focus`），输出的 `focus` 只是主人自己挑的那一项；MCP `context_resolve` 的接续项删 `source`（`host_focus`／`owner_order`）。
+  - **宿主焦点整条删：** 终端不再写 `MOLIS_WORK_FOCUS_ID`／`MOLIS_WORK_FOCUS_KIND`；删 `RuntimeSessionHostSignals.focus`、`MolisWorkRuntimeContextHost.focus` 与 MCP 上下文信封的 `focus`；`resume_summary` 动作输入改为空对象 `{}`（删 `focus`；收到旧的 `focus` 输入按未声明字段丢弃、不报错），输出的 `focus` 只是主人自己挑的那一项；MCP `context_resolve` 的接续项删 `source`（`host_focus`／`owner_order`）。
   - **保留：** 插件自己开终端的 `services.terminal`（`terminal:run`，S-103）、`/pty` 只附着通道、页面终端零件与 `horizontal/runtime-host`。
   - **对调用方：** 插件不再写 `work_terminals`；要给个人助理的工作终端（`117-10`）提供对象上下文，用 `ui.subject_context`。
   - **快照：** `pnpm api:update` 重生成。

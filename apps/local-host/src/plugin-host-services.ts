@@ -157,7 +157,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       client: options.actions.client, plugin_caller: pluginCaller, provider_id: providerId, record: () => options.record?.(context.install_id) ?? null });
     agents = pluginAgentsFor(options.home, manifest, context, pluginCaller, () => options.record?.(context.install_id) ?? null);
     // The terminal may open in the instance's own declared files.
-    terminal = pluginTerminalFor({ home: options.home?.directory, manifest, execution: definition.execution, context, ownerFiles: ownerFiles?.client, assertActive });
+    terminal = pluginTerminalFor({ home: options.home?.directory, storedAllows: () => options.home?.storedServiceAllows(), manifest, context, ownerFiles: ownerFiles?.client, assertActive });
     // Version control by declaration and grant (S-git-plugin-command-scope); `{source_run}` reads resolve through the same checks as a
     // review's `source_run` (the reviews service's resolver over the agent host's run places).
     vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null,
@@ -169,7 +169,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       database: library?.client, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, project_database: projectLibrary?.client, model: pluginModelFor(options.home, definition, context, assertActive),
       imageGeneration,
       // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
-      localTools: pluginLocalToolsFor(definition, context, assertActive),
+      localTools: pluginLocalToolsFor(() => options.home?.storedServiceAllows(), definition, context, assertActive, options.project_id),
       materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
       sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
         { ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),

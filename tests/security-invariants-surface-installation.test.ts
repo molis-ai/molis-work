@@ -105,7 +105,7 @@ test("S-surface-composition SCS-16 the Runtime refuses a presented definition wi
   assert.deepEqual(repository.list(), []);
   const home = await mkdtemp(join(tmpdir(), "surface-catalog-unavailable-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home),
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(home),
     installInProject: async () => assert.fail("unadmitted project installation"),
     installed: async () => [], control: async () => assert.fail("unadmitted control") });
   await assert.rejects(service.preview({ bundle }, { project_id: "project", actor_id: "person" }), { code: "plugin.declaration_invalid" });

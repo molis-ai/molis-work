@@ -19,7 +19,7 @@ test("RAC-400 a project without Goals opens on its home, offers no Goals and ope
   });
   if (!b) return;
   await b.command("Page.addScriptToEvaluateOnNewDocument", { source: RECORD_ERRORS }, b.sessionId);
-  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project.project_id}/?openPlugin=goals&openItem=goal-x&openGoalView=work` }, b.sessionId));
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${project.project_id}/?openPlugin=goals&openItem=goal-x` }, b.sessionId));
   await b.waitFor("Boolean(document.querySelector('[data-plugin-tile]'))");
   const page = await b.evaluate<{ surface: string | null; tile: string | null; open: number; goalNodes: number; errors: string[] }>(`new Promise(resolve => setTimeout(() => resolve({
     surface: document.querySelector('[data-desktop-surface]')?.getAttribute('data-desktop-surface') ?? null,

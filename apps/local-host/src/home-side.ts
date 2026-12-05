@@ -10,6 +10,7 @@ import type { InProcessAdmission, PluginConsentLedger } from "@molis-ai/molis-wo
 import { PLUGIN_LIBRARY_NAME } from "./plugin-database-entries.js";
 import type { PluginOwnerFilesEntry } from "./plugin-owner-files-entries.js";
 import type { PluginPlatformEntry } from "./plugin-platform.js";
+import type { StoredServiceAllows } from "./plugin-service-allow.js";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions } from "./project-host.js";
 import { ensureSystemAgentService, releaseSystemAgentService } from "./system-agent-service.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -33,6 +34,8 @@ export interface PluginPlatformHome {
   /** What a person agreed to for the plugins of this Home: one answer for every project. */
   readonly consents: PluginConsentLedger;
   assertStorageOwner(): StorageOwner;
+  /** The person's stored service allows on the Host's one permission service, read on each call; none refuses every ask (S-103, C-09). */
+  storedServiceAllows(): StoredServiceAllows | undefined;
 }
 
 type HomeSideOptions = Pick<MolisWorkLocalHostOptions, "completeText" | "pluginFixtures" | "bundledPluginsDirectory" | "workspaceFor" | "workspacesFor" | "directoriesFor" | "prepareDirectory" | "membersWithoutCatalog">;
@@ -80,7 +83,8 @@ export function pluginHomeFor(homeDirectory: string): PluginPlatformHome {
   const directory = path.resolve(homeDirectory);
   const side = sides.get(directory);
   return { directory, ...(side?.startedAt ? { startedAt: side.startedAt } : {}), completeText: () => sides.get(directory)?.options.completeText, stores: storesWithFixtures(sides.get(directory)?.options.pluginFixtures),
-    consents: new HomeConsentLedger(directory), assertStorageOwner: homeStorageAssertion(directory) };
+    consents: new HomeConsentLedger(directory), assertStorageOwner: homeStorageAssertion(directory),
+    storedServiceAllows: () => sides.get(directory)?.host.permissions?.storedAllows };
 }
 
 function homeStorageAssertion(directory: string): () => StorageOwner {

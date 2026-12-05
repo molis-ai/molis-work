@@ -16,7 +16,7 @@ export function childSurfaceSlots(port: MessagePort, scope: FrameScope): UiPageV
     mount.reject(new DOMException("Slot closed", "AbortError"));
     send({ type: "surface-slot-close", id });
   };
-  const places = childPlaces(scope, (id, box) => send({ type: "surface-slot-layout", id, box }), close);
+  const places = childPlaces(scope, (id, box) => send({ type: "surface-slot-layout", id, box }), close, "framed");
   scope.own(() => { for (const id of mounts.keys()) close(id); });
   port.addEventListener("message", (event: MessageEvent<SurfaceSlotDown>) => {
     const message = event.data;

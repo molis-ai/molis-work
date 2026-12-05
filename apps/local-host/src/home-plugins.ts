@@ -217,7 +217,7 @@ async function startHomePlatformRuntime(input: {
   const repository = pluginInstallRecords(db);
   let livePlatform: HomePluginPlatform | undefined;
   let installationDirectory: ReturnType<typeof openPluginInstallationDirectory> | undefined;
-  const executor = new HomePluginExecutor({ ...options, storage, active: input.active, record: id => repository.get(id),
+  const executor = new HomePluginExecutor({ ...options, storedServiceAllows: home.storedServiceAllows, storage, active: input.active, record: id => repository.get(id),
     invalidateView: pluginId => livePlatform?.invalidateView(pluginId), wakeView: id => views.wake(id), installations: () => installationDirectory?.client, database: identity.databaseFor,
     ownerFiles: identity.ownerFilesFor,
     localePacks: identity.localePacks });

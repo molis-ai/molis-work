@@ -229,7 +229,7 @@ test("BL623-04 S-84 taking a signed plugin off keeps its data when the person sa
 test("BL623-06 S-84 only the person in a project reaches the three actions: an Agent, MCP, a workflow, a plugin, a call without the entry's credential and one without a project are refused, and nothing is reached", async () => {
   let reached = 0;
   const controlled: unknown[] = [];
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), installInProject: async () => undefined, installed: async () => [],
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), installInProject: async () => undefined, installed: async () => [],
     control: async (...args: unknown[]) => { reached += 1; controlled.push(args); return { state: "disabled" }; } });
   const actions = new ActionService();
   actions.registerProvider(pluginInstallProvider(service));

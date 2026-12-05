@@ -3,6 +3,7 @@
  * installed with. A code package runs in the ExtensionHost; a content package is declared and never started.
  */
 import type { PluginAgentBody, PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { AgentPromptText } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import type { PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
 
@@ -42,6 +43,8 @@ export interface InstalledRelease {
     /** A code package's files as kept (`PLUGIN_PACKAGE_FILES`): it runs in the ExtensionHost, its page from `client.mjs`. */
     readonly code?: { readonly entrySha256: string; readonly clientSha256?: string };
     readonly agentBodies?: readonly PluginAgentBody[];
+    /** A code package's Agent prompt bodies (`prompts/`), read with its Manifest before the install. */
+    readonly agentPrompts?: readonly AgentPromptText[];
     readonly blueprint?: ContentPackage['blueprint'];
     readonly localePacks?: PluginLocaleReader | null;
   };

@@ -112,15 +112,15 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   assert.deepEqual([signed.name, signed.version, signed.state, signed.publisher_label], [kept.name, kept.version, "running", null]);
   const projectStatus = `document.getElementById(${JSON.stringify("plugin-trust-description-project-" + shipped.install_id)})?.querySelector("span")`;
   const keptSummary = `document.getElementById(${JSON.stringify("plugin-trust-description-project-" + signed.install_id)})?.closest('summary')`;
-  for (const [lang, host, running, installed] of [
-    ["en", "Shipped with Molis Work", "Running", "Installed"],
-    ["ja", "Molis Work同梱", "実行中", "インストール済み"],
-    ["zh", "随 Molis Work 提供", "运行中", "已安装"],
+  for (const [lang, host, fromPackage, running, installed] of [
+    ["en", "Comes with Molis Work", "Installed from a package", "Running", "Installed"],
+    ["ja", "Molis Work 付属", "パッケージからインストール", "実行中", "インストール済み"],
+    ["zh", "Molis Work 自带", "从安装包装的", "运行中", "已安装"],
   ] as const) {
     await go(`/locale?lang=${lang}&next=${encodeURIComponent(settings)}`);
     const projectText = host + " · " + (shipped.state === "running" ? running : installed);
-    // An installed package carries no trust level (decision 70): its row says only whether it runs.
-    const signedText = running;
+    // An installed package carries no trust level (decision 70): its row says where it came from, as the platform tells it, and whether it runs.
+    const signedText = fromPackage + " · " + running;
     await page.wait(`document.documentElement.lang.startsWith(${JSON.stringify(lang)}) && ${projectStatus}?.textContent === ${JSON.stringify(projectText)} &&
       ${keptSummary}?.querySelector(".setting-copy > strong")?.textContent === ${JSON.stringify(kept.name + " · " + kept.version)} &&
       ${keptSummary}?.querySelector(".setting-copy > span").textContent === ${JSON.stringify(signedText)}`,

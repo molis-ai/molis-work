@@ -36,8 +36,20 @@ const MEASURE = `(() => {
         problems.push(name.textContent + ' wraps: ' + JSON.stringify(rects.map(rect => [rect.x, rect.y, rect.width, rect.height])));
       if (name.scrollWidth > name.clientWidth + 0.5) problems.push(name.textContent + ' is cut');
     }
-    const tiles = [...card.querySelectorAll('.install-tile')].map(tile => Math.round(box(tile).height));
+    // The author the package names is never squeezed out or cut: the chips give way first, and at the narrow step it has a line of its own (review 12-05).
+    for (const author of card.querySelectorAll('.install-sheet__author')) {
+      const b = box(author), row = box(author.parentElement);
+      if (b.width < 40 || b.bottom > row.bottom + 0.5 || author.scrollWidth > author.clientWidth + 0.5) problems.push('the author is squeezed out: ' + Math.round(b.width));
+    }
+    const tiles = [...card.querySelectorAll('.install-tile:not([data-addresses])')].map(tile => Math.round(box(tile).height));
     if (new Set(tiles).size > 1) problems.push('tiles differ in height: ' + tiles.join());
+    // A tile listing exact addresses is its name and note and one line per address, at the height the shell counts for it.
+    for (const tile of card.querySelectorAll('.install-tile[data-addresses]')) {
+      const lines = [...tile.querySelectorAll('.install-tile__addresses > li')], want = (own.width < 480 ? 52 : 56) + 16 * lines.length;
+      if (lines.length !== Number(tile.dataset.addresses)) problems.push('address lines ' + lines.length + ' for ' + tile.dataset.addresses);
+      if (Math.abs(box(tile).height - want) > 0.5) problems.push('address tile is ' + box(tile).height + ', counted ' + want);
+      for (const line of lines) if (box(line).height > 16.5 || box(line).right > box(tile).right + 0.5) problems.push(line.textContent + ' wraps or leaves its tile');
+    }
     const head = card.querySelector('[data-framed-area-head]'), foot = card.querySelector('[data-framed-area-foot]');
     if (!head || !foot) problems.push('no head or foot for the press checks');
     return { stage: card.dataset.stage, width: Math.round(own.width), height: Math.round(own.height), problems,
@@ -71,6 +83,21 @@ test("PBU-47-5 every stage of the install sheet stands in one screen at the heig
     const tiles = await evaluate<{ count: number; switches: number; unfocusable: number }>(`(() => { const tiles = [...document.querySelectorAll('#install-sheet .install-tiles .install-tile, #install-sheet .install-sheet__tiles .install-tile')];
       return { count: tiles.length, switches: document.querySelectorAll('#install-sheet .install-tile input, #install-sheet .install-tile [role=switch], #install-sheet .install-tile[data-pick]').length, unfocusable: tiles.filter(tile => tile.tabIndex !== 0).length }; })()`);
     assert.ok(tiles.count >= 6, `${at}: the permission tiles are on the board`);
+    // X-3: the sites a package reaches and the addresses an integration reaches with the person's account are each written out, a long
+    // list folded on its last line, which (brought into view and pressed) opens every address of the tile under it, inside the window and
+    // without changing the sheet's height; the ones an upgrade adds are marked new.
+    const listed = await evaluate<{ sites: string[]; account: string[]; more: string; added: number }>(`(() => { const tile = document.querySelector('[data-install-sheet-specimen="review"][data-specimen-addresses] .install-tile[data-addresses]'), service = tile.nextElementSibling;
+      return { sites: [...tile.querySelectorAll('.install-tile__addresses > [data-address] code')].map(code => code.textContent), account: [...service.querySelectorAll('[data-address] code')].map(code => code.textContent), more: tile.querySelector('[data-address-more] > button').textContent, added: tile.closest('[data-install-sheet-specimen]').querySelectorAll('.install-tile__addresses > [data-address-new]').length }; })()`);
+    assert.deepEqual({ ...listed, more: /11/.test(listed.more) }, { sites: ["calendar.example.com", "api.calendar.example.com"], account: ["https://mail.example.com", "https://files.example.com"], more: true, added: 1 }, `${at}: ${JSON.stringify(listed)}`);
+    const opened = await evaluate<{ open: boolean; all: string[]; inView: boolean; before: number; after: number }>(`(async () => { const card = document.querySelector('[data-install-sheet-specimen="review"][data-specimen-addresses]'), button = card.querySelector('[data-address-more] > button'), pop = document.getElementById(button.getAttribute('popovertarget'));
+      button.scrollIntoView({ block: 'center' }); const before = card.getBoundingClientRect().height; button.click(); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const b = pop.getBoundingClientRect(); return { open: pop.matches(':popover-open'), all: [...pop.querySelectorAll('code')].map(code => code.textContent), inView: b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth && pop.scrollHeight <= pop.clientHeight + 0.5, before, after: card.getBoundingClientRect().height }; })()`);
+    assert.deepEqual({ open: opened.open, count: opened.all.length, last: opened.all.at(-1), inView: opened.inView, same: Math.abs(opened.before - opened.after) <= 0.5 }, { open: true, count: 13, last: "hooks.example.org", inView: true, same: true }, `${at}: ${JSON.stringify(opened)}`);
+    if (shots) {
+      const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
+      await writeFile(new URL(`addresses-open-${lang}-${theme}.png`, shots), Buffer.from(shot.data, "base64"));
+    }
+    await evaluate("document.querySelector('.install-addresses:popover-open')?.hidePopover()");
     assert.deepEqual([tiles.switches, tiles.unfocusable], [0, 0], `${at}: ${JSON.stringify(tiles)}`);
     if (shots) {
       // The board scrolls inside its own column, so each figure is brought to the top of a tall window and cut out of what shows.

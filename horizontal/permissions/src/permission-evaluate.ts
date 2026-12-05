@@ -118,7 +118,9 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
     ? grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};
   // A folder set to read-only is a deny on the space: no one writes into it, the person included, until the person sets it read-write.
   if (folderMode.deny) return deny("directory_read_only", "read_only");
-  const assetEdit = capability.startsWith("asset:edit:"), localAccess = capability.startsWith("local:");
+  // The package's own use of this computer's files or network (`local:*`) and a platform service a plugin uses only on the install's agreement
+  // (`service:*`): both pass only on that stored allow (C-11), never on the person's act, the in-scope default or the tier.
+  const assetEdit = capability.startsWith("asset:edit:"), localAccess = capability.startsWith("local:") || capability.startsWith("service:");
   // The person's own act is itself the grant, past the floors and denies above; their external or destructive act needs the press on it that
   // the Host's protected entry signs into the call (`user_action`).
   if (person && !localAccess && (!ASKS.has(effect) || caller.user_action !== undefined)) return { verdict: "allow", via: "action_as_grant" };
@@ -146,7 +148,7 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
     if (manage && request.subject.kind === "plugin" && host.holdsPermission(request.subject, request.scope, manage)) return { verdict: "allow", via: "manage_permission" };
     return deny("explicit_deny", "asset_edit");
   }
-  // Local files and network pass only on the stored allow the install asked for (never steps 3–4).
+  // Local files and network, and a platform service kept for the install's agreement, pass only on the stored allow it recorded (never steps 3–4).
   if (localAccess) return deny("explicit_deny", "local_access");
   const defaults = inScope(request);
   // 3. Between enabled parts of one scope, reading and ordinary writing pass; a command or a path follows the rules for folders instead.

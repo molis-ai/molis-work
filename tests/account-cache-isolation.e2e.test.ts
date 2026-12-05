@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import type {ServerResponse} from 'node:http';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
 import {ChromeHarness} from '@molis-ai/molis-work-test-kit/browser';
-import {v2AccountPeer} from './fixtures/v2-account-peer.js';
+import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import {openGoalBrowser} from './fixtures/goal-browser.js';
 import {pageConfirmAnswerer} from './fixtures/page-dialog-answers.js';
@@ -18,7 +18,7 @@ async function until(check: () => boolean | Promise<boolean>) {
 
 test('WUA-32 WUA-35 logout clears account browser caches while preserving unrelated local data and single-window reconnect', {timeout:90_000}, async () => {
   const home=mkdtempSync(join(tmpdir(),'molis-account-cache-'));
-  const previous=process.env.MOLIS_WORK_ACCOUNT_CONFIG,auth=v2AccountPeer();
+  const previous=process.env.MOLIS_WORK_ACCOUNT_CONFIG,auth=accountPeer();
   await new Promise<void>(resolve=>auth.server.listen(0,'127.0.0.1',resolve));
   const server=createDesktopWebHost({ptyClientFilePath:()=>join(process.cwd(),'dist/web/pty-client.js')})({homeDirectory:home,controlToken:'synthetic-reconnect-owner-control'});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));

@@ -61,7 +61,7 @@ async function authorizeMockProvider(startUrl, method, outcome, accountId) {
   const cookie = response.headers.get('set-cookie').split(';')[0], authorize = response.headers.get('location');
   const html = await (await proxy.fetch(new Request(authorize, { headers: { Cookie: cookie } }))).text();
   const csrf = html.match(/name="csrf" value="([^"]+)"/)[1];
-  const accepted = await proxy.fetch(new Request(authOrigin + '/api/v2/auth/mock/' + method.toLowerCase() + '/authorize', {
+  const accepted = await proxy.fetch(new Request(authOrigin + '/api/v1/auth/mock/' + method.toLowerCase() + '/authorize', {
     method: 'POST', headers: { Origin: authOrigin, Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ state: new URL(authorize).searchParams.get('state'), csrf, accountId, outcome }),
   })); assert.equal(accepted.status, 303);
@@ -75,7 +75,7 @@ try {
   await initializeLocalRuntime(proxy,false);
   for (const file of ['unified-account-local-seed.sql', 'mock-provider-local-seed.sql']) for (const sql of readFileSync(resolve(source, 'worker', file), 'utf8')
     .replaceAll('http://127.0.0.1:4207', origin).replaceAll('http://127.0.0.1:8787', authOrigin).replace(/--[^\n]*/g, '').split(';').map(v => v.trim()).filter(Boolean)) await proxy.env.DB.prepare(sql).run();
-  const config = { environmentId: 'unified-local', environmentKind: 'LOCAL', authOrigin, productOrigin: origin, clientId: 'molis-work-unified-local', applicationId: 'molis-work-unified-local-app', policyProfile: 'unified-account-v2', redirectAllowlist: [origin + '/account/callback'], providerMode: 'MOCK', deliveryMode: 'MOCK' };
+  const config = { environmentId: 'unified-local', environmentKind: 'LOCAL', authOrigin, productOrigin: origin, clientId: 'molis-work-unified-local', applicationId: 'molis-work-unified-local-app', redirectAllowlist: [origin + '/account/callback'], providerMode: 'MOCK', deliveryMode: 'MOCK' };
   // First sign-in goes through the installation router, before there is an account Home.
   const { configureLocalAccount } = await import('../apps/local-host/dist/active-release-profile.js');
   configureLocalAccount('dev', config, 'provider-test', '');
@@ -116,7 +116,7 @@ try {
       const path = new URL(String(url)).pathname;
       if (maliciousStart && path.endsWith('/start')) return Response.json({ requestId: 'test', data: { browserStartUrl: 'https://example.test/steal' } });
       const result = await proxy.fetch(new Request(url, init));
-      if (barrier && path === '/api/v2/auth/token') { const gate = barrier; barrier = null; gate.enter(); await gate.wait; }
+      if (barrier && path === '/api/v1/auth/token') { const gate = barrier; barrier = null; gate.enter(); await gate.wait; }
       return result;
     } } }); await new Promise(r => server.listen(Number(new URL(origin).port), '127.0.0.1', r));
   }; await boot();
@@ -152,7 +152,7 @@ try {
     if (desktop) await page.evaluate('globalThis.molisWorkOpenExternalUrl=async url=>{globalThis.__openedProvider=url;}');
     const beforeTargets = new Set((await browser.command('Target.getTargets')).targetInfos.map(t => t.targetId));
     await clickText('使用 ' + name + ' 登录'); await page.wait("document.querySelector('.account-form')?.textContent.includes('浏览器')");
-    if (desktop) { const url = await page.evaluate('globalThis.__openedProvider'); assert.ok(url.startsWith(authOrigin + '/api/v2/auth/external/github/browser-start?ticket=')); providerPage = await browser.page(); await providerPage.command('Page.navigate', { url }); }
+    if (desktop) { const url = await page.evaluate('globalThis.__openedProvider'); assert.ok(url.startsWith(authOrigin + '/api/v1/auth/external/github/browser-start?ticket=')); providerPage = await browser.page(); await providerPage.command('Page.navigate', { url }); }
     else { const targets = (await browser.command('Target.getTargets')).targetInfos; const target = targets.find(t => t.type === 'page' && !beforeTargets.has(t.targetId)); assert.ok(target); providerPage = await browser.page(target.targetId); }
     // A popup starts at about:blank before the provider navigation replaces its execution context.
     // Retry only that document replacement; missing controls and other CDP errors must still fail.

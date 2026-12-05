@@ -18,11 +18,10 @@ export async function openAccount(rtt) {
     const url = new URL(req.url);
     assert.equal(url.origin, config.authOrigin);
     assert.equal(req.headers.get('authorization'), 'Bearer ' + tokens.accessToken);
-    assert.ok(['/api/v2/sessions/current', '/api/v2/users/me'].includes(url.pathname));
+    assert.equal(url.pathname, '/api/v1/users/me');
     calls.push(side + ' ' + url.pathname);
     await delay(rtt);
-    return Response.json({ requestId: 'request-baseline', data: url.pathname.endsWith('/current') ? session
-      : { user, session, loginMethods: [], passwordEnabled: false, platformCapabilities: [] } });
+    return Response.json({ requestId: 'request-baseline', data: { user, session, loginMethods: [], passwordEnabled: false, platformCapabilities: [] } });
   };
   let record = null;
   const manager = createAccountSessionManager(config, { fetch: peer('host'), storage: {

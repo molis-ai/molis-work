@@ -9,15 +9,14 @@ export interface TenantPanel {
   submit(text: string, operation: () => Promise<void>): void;
   change(path: string, body: unknown, message: string, patch?: boolean, reload?: () => Promise<void>): Promise<void>;
   load(): Promise<void>;
-  cleanup(run: () => void): void;
 }
 export const tenantRoleLabels = { OWNER: "workbench.account.owner", ADMIN: "workbench.account.admin", MEMBER: "workbench.account.member" };
 export const tenantPath = (id: string) => '/tenants/' + encodeURIComponent(id);
 export function createTenantPanel(ui: AccountUi, load: () => Promise<void>) {
-  let generation = 0, active = true, cleanup = () => {};
+  let generation = 0, active = true;
   const panel: TenantPanel = {
-    ui, load, cleanup(run) { cleanup(); cleanup = run; },
-    begin(title) { cleanup(); cleanup = () => {}; const own = ++generation; ui.form.onsubmit = e => e.preventDefault(); ui.form.replaceChildren(ui.node('h3', uiText.text(title))); ui.message.textContent = ''; return () => active && own === generation && ui.dialog.open; },
+    ui, load,
+    begin(title) { const own = ++generation; ui.form.onsubmit = e => e.preventDefault(); ui.form.replaceChildren(ui.node('h3', uiText.text(title))); ui.message.textContent = ''; return () => active && own === generation && ui.dialog.open; },
     async list<T>(path: string) {
       const values: T[] = [], seen = new Set<string>(); let cursor: string | null = null;
       do { const page: { items: T[]; nextCursor: string | null } = await ui.request(path + (path.includes('?') ? '&' : '?') + 'limit=100' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
@@ -34,5 +33,5 @@ export function createTenantPanel(ui: AccountUi, load: () => Promise<void>) {
       if (active && ui.dialog.open) { await reload(); ui.message.textContent = uiText.text(text); }
     },
   };
-  return { panel, dispose: () => { cleanup(); cleanup = () => {}; active = false; generation++; ui.form.onsubmit = null; } };
+  return { panel, dispose: () => { active = false; generation++; ui.form.onsubmit = null; } };
 }

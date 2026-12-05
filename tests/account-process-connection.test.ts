@@ -1,6 +1,6 @@
 import { newPublisher, signedPackage } from "./fixtures/code-package.js";
 import { createHash, randomUUID } from "node:crypto";
-import {v2AccountPeer} from './fixtures/v2-account-peer.js';
+import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from 'node:assert/strict';
@@ -26,7 +26,7 @@ const run=promisify(execFile);
 test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while old process credentials remain refused',async()=>{
  const home=mkdtempSync(join(tmpdir(),'account-process-'));
  let user='alice',authOrigin='';
- const peer=v2AccountPeer(()=>user),auth=peer.server;
+ const peer=accountPeer(()=>user),auth=peer.server;
  authOrigin=await listen(auth);
  const env={MOLIS_WORK_ACCOUNT_CONFIG:'',MOLIS_WORK_SECRET_BACKEND:'file'};
  const before=Object.fromEntries(Object.keys(env).map(key=>[key,process.env[key]]));Object.assign(process.env,env);

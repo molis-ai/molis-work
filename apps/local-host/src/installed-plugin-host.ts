@@ -22,7 +22,6 @@ import { closePlugin, supervisedInstall } from './plugin-platform-close.js';
 import { installedVersion, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { PluginPackageStore } from './plugin-package-store.js';
 import { isSkillPackReplacement } from './package-upgrade.js';
-import { discardPartitionLibraries } from './partition-plugin-assembly.js';
 import { installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
 import { installedRecords, isInstalledPackage, isPersonalSkillPack, packagedReleases, installedPackageRecovery } from './installed-plugin-common.js';
 import { forgetTaskGrantSubjects } from './task-grant-subjects.js';
@@ -215,10 +214,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     discardDatabase(previous, next) {
       const schema = (manifest?: PluginManifest) => manifest?.databases?.project && { declaration: manifest.databases.project, ...projectPluginPlatformExtension(manifest) };
       return stageProjectDatabaseDiscard(store.db, previous, schema(packages.installedManifest(previous)), schema(next), projectPluginSchemaInspector, store.path);
-    },
-    discardPartitionLibraries(record) {
-      // Only when the verified Manifest the installation was made from declares one; the file is named for the install record's UUID.
-      if (packages.installedManifest(record)?.databases?.partition) discardPartitionLibraries(homeDirectory, record.plugin_id);
     },
     async forget(pluginId, installId) {
       declared.release(pluginId);

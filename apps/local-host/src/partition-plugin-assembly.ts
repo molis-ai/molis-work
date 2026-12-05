@@ -1,8 +1,8 @@
-import { chmodSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { pluginErrors, type PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 
@@ -311,17 +311,104 @@ export function partitionPluginScope(home: string, partitionId: string, pluginId
   });
 }
 
+/** A library's files: its SQLite sidecars first, the database last, so a partial removal never leaves a journal or WAL beside a fresh database. */
+const LIBRARY_FILES = ["-journal", "-wal", "-shm", ""] as const;
+
+const libraryRefused = () => pluginErrors.declaration_invalid("存它数据的文件夹指向这个空间之外，为稳妥没有动；处理好后可以重试");
+
 /**
- * An uninstalled plugin's library in every partition it ran in (`databases.partition`), when the person chose not to keep its data: the file and
- * its SQLite sidecars. A partition root or `libraries` directory that is a link is skipped, so nothing outside the Home's partitions is removed.
+ * Every partition root on disk (`partitionRootsOnDisk`) where a plugin's library may sit, each checked before any is touched (S-partition-isolation,
+ * C-03). A root that is a link is skipped: it is not one of the Home's own. A root whose `libraries/` is a link or resolves anywhere else, or whose
+ * `<plugin_uuid>.db` (or a sidecar) is anything but a plain file, refuses the whole clean-up, whether or not other roots are fine: nothing is moved
+ * or removed before the refusal, which is the installation's to fix and retry.
+ */
+function checkedPartitionLibraryRoots(home: string, pluginUuid: string): string[] {
+  // Only an installed package's library is cleaned up this way, and a package installs under a UUID only.
+  if (!isPluginUuid(pluginUuid)) throw pluginErrors.declaration_invalid("只清理按插件 UUID 存放的分区库");
+  const roots = partitionRootsOnDisk(realpathSync(home)).filter(root => lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink() === false);
+  for (const root of roots) {
+    const libraries = path.join(root, PLUGIN_LIBRARIES_DIRECTORY);
+    const folder = lstatSync(libraries, { throwIfNoEntry: false });
+    if (!folder) continue;
+    if (folder.isSymbolicLink() || realpathSync(libraries) !== libraries) throw libraryRefused();
+    const file = pluginLibraryFile(root, pluginUuid);
+    for (const suffix of LIBRARY_FILES) {
+      const found = lstatSync(file + suffix, { throwIfNoEntry: false });
+      if (found && !found.isFile()) throw libraryRefused();
+    }
+  }
+  return roots;
+}
+
+/**
+ * A plugin's library in every partition (`<partition root>/libraries/<plugin_uuid>.db` and its SQLite sidecars), when its installation is
+ * uninstalled or discarded keeping no data. Named for the UUID alone, so what the Manifest declares now does not decide it: a version that stopped
+ * declaring `databases.partition` leaves no library behind. Every root is checked first (`checkedPartitionLibraryRoots`) and a refusal removes
+ * nothing; then every root is tried, and the first failure is thrown once all are tried, so the uninstall stays unfinished
+ * (`plugin.uninstall_cleanup_pending`) and a retry finishes it.
  */
 export function discardPartitionLibraries(home: string, pluginUuid: string): void {
-  for (const root of partitionRootsOnDisk(realpathSync(home))) {
-    const libraries = path.join(root, PLUGIN_LIBRARIES_DIRECTORY);
-    try { if (lstatSync(root).isSymbolicLink() || lstatSync(libraries).isSymbolicLink()) continue; } catch { continue; }
+  const failures: unknown[] = [];
+  for (const root of checkedPartitionLibraryRoots(home, pluginUuid)) {
     const file = pluginLibraryFile(root, pluginUuid);
-    for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(file + suffix, { force: true });
+    try {
+      for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true });
+    } catch (error) { failures.push(error); }
   }
+  if (failures.length > 0) throw failures[0];
+}
+
+/**
+ * The same libraries held out of reach while a reinstall that discards the kept data finishes: `restore()` puts each back (removing whatever the
+ * new installation made in its place), `close()` lets them go. Every root is checked before any is moved; a move that fails puts back what moved.
+ */
+export function stagePartitionLibraries(home: string, pluginUuid: string): { restore(): void; close(): void } {
+  const staged: { restore(): void; close(): void }[] = [];
+  try {
+    for (const root of checkedPartitionLibraryRoots(home, pluginUuid)) staged.push(stagePartitionLibrary(root, pluginUuid));
+  } catch (error) {
+    for (const part of staged.reverse()) {
+      try { part.restore(); } catch { /* The first failure is the one reported; a retry checks again. */ }
+    }
+    throw error;
+  }
+  return {
+    restore() {
+      const failures: unknown[] = [];
+      for (const part of [...staged].reverse()) {
+        try { part.restore(); } catch (error) { failures.push(error); }
+      }
+      if (failures.length > 0) throw failures[0];
+    },
+    close() {
+      const failures: unknown[] = [];
+      for (const part of staged) {
+        try { part.close(); } catch (error) { failures.push(error); }
+      }
+      if (failures.length > 0) throw failures[0];
+    },
+  };
+}
+
+function stagePartitionLibrary(root: string, pluginUuid: string): { restore(): void; close(): void } {
+  const file = pluginLibraryFile(root, pluginUuid);
+  const present = LIBRARY_FILES.filter(suffix => lstatSync(file + suffix, { throwIfNoEntry: false }));
+  if (present.length === 0) return { restore() { for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true }); }, close() {} };
+  const backup = mkdtempSync(path.join(path.dirname(file), ".discard-"));
+  const held = (suffix: string) => path.join(backup, path.basename(file) + suffix);
+  const moved: string[] = [];
+  const putBack = () => {
+    for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true });
+    for (const suffix of moved) renameSync(held(suffix), file + suffix);
+    rmSync(backup, { recursive: true, force: true });
+  };
+  try {
+    for (const suffix of present) { renameSync(file + suffix, held(suffix)); moved.push(suffix); }
+  } catch (error) {
+    putBack();
+    throw error;
+  }
+  return { restore: putBack, close() { rmSync(backup, { recursive: true, force: true }); } };
 }
 
 /** The real location of a path, through the deepest part of it that exists: a link inside a partition that points elsewhere counts as elsewhere. */

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import { homeSqlitePath, openOverviewIndex } from '@molis-ai/molis-work-storage';
 import { ActionService } from '@molis-ai/molis-work-kernel';
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createPluginRuntimeReleaseArtifact, PluginRuntime, SqlitePluginPrivateStorage, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, overviewReadAction, type OverviewReadResult, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { LocalProjectDatabase } from '@molis-ai/molis-work-app-local-host';
@@ -714,6 +714,69 @@ test('an install that fails over kept data puts the uninstalled record back exac
     await installed.lifecycle('install', v2, { consent: true });
     assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 2 }]);
     assert.equal(await client.invoke(caller, action(v2, 'read'), null), 'old data', 'the data the person kept is still there for the version that can read it');
+  } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+// The library in each partition is named for the plugin's UUID alone (`<partition>/libraries/<plugin_uuid>.db`), so an uninstall that keeps nothing
+// takes it in every partition on disk whatever the installation's Manifest declares now: none of it is left for whatever installs under the UUID
+// next. Every partition is checked first: a `libraries/` that is a link refuses the whole clean-up, nothing is removed anywhere, the uninstall
+// stays unfinished, and the retry, once the link is gone, finishes it (S-91, S-partition-isolation).
+test('S-91 S-partition-isolation an uninstall that keeps nothing removes the UUID\'s library in every partition whatever the Manifest declares; a link in one partition refuses it all and the retry finishes', mac, async () => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-partition-libraries-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  // This version declares no partition library: what an earlier version left under its UUID is still its own.
+  const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
+  const pluginId = fixture.release.pluginId, real = realpathSync(home);
+  const here = join(partitionRoot(real, fixture.projectId), 'libraries'), personal = join(partitionRoot(real, PERSONAL_SPACE_PROJECT_ID), 'libraries');
+  const outside = await mkdtemp(join(tmpdir(), 'installed-partition-outside-')), linked = join(real, 'projects', 'linked-partition');
+  const theirs = join(here, `${randomUUID()}.db`);
+  try {
+    for (const folder of [here, personal]) await mkdir(folder, { recursive: true });
+    for (const file of [join(here, `${pluginId}.db`), join(here, `${pluginId}.db-wal`), join(personal, `${pluginId}.db`), theirs, join(outside, `${pluginId}.db`)]) await writeFile(file, 'library');
+    await mkdir(linked, { recursive: true });
+    await symlink(outside, join(linked, 'libraries'));
+    const present = async () => (await Promise.all([join(here, `${pluginId}.db`), join(here, `${pluginId}.db-wal`), join(personal, `${pluginId}.db`)]
+      .map(file => readFile(file, 'utf8').then(() => true, () => false))));
+    const installed = await rig.control();
+    await assert.rejects(installed.lifecycle('uninstall', fixture.release, { keepData: false }), /指向这个空间之外/);
+    assert.deepEqual(await present(), [true, true, true], 'a link in one partition: nothing is removed in any');
+    assert.equal(await readFile(join(outside, `${pluginId}.db`), 'utf8'), 'library', 'and what the link points at is untouched');
+    assert.equal(installed.platform.runtime.get(fixture.install.install_id).last_error_code, 'plugin.uninstall_cleanup_pending', 'the uninstall stays unfinished, for the retry');
+
+    await rm(join(linked, 'libraries'));
+    await installed.lifecycle('uninstall', fixture.release, { keepData: false });
+    assert.deepEqual(await present(), [false, false, false], 'the retry takes the library and its sidecars in every partition');
+    assert.equal(await readFile(theirs, 'utf8'), 'library', 'another plugin\'s library beside it stays');
+    assert.equal(await readFile(join(outside, `${pluginId}.db`), 'utf8'), 'library');
+    assert.equal(installed.platform.runtime.get(fixture.install.install_id).last_error_code, null);
+  } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }); }
+});
+
+// A reinstall that discards the data an uninstall kept discards the library in each partition too: the new installation never reads the old rows.
+// One that fails puts the library back as it was, with the rest of the kept data.
+test('S-91 a reinstall that discards the kept data drops the library in each partition, and a failed one puts it back', mac, async () => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-discard-partition-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const fixture = await cataloguedFixture(home, 'project', true), rig = await hostWithProject(home, fixture);
+  const library = join(partitionRoot(realpathSync(home), fixture.projectId), 'libraries', `${fixture.release.pluginId}.db`);
+  const tasks = async () => {
+    if (!await readFile(library).then(() => true, () => false)) return [];
+    const db = new DatabaseSync(library, { readOnly: true });
+    try { return db.prepare(`SELECT row_id FROM ${OVERVIEW_TABLE} ORDER BY row_id`).all().map(row => row.row_id); } finally { db.close(); }
+  };
+  try {
+    const installed = await rig.control();
+    assert.equal(await rig.host.actionClient(fixture.ref).invoke(rig.caller, fixtureAction(fixture.release, 'task'), { value: 'kept' }), 'kept');
+    await installed.lifecycle('uninstall', fixture.release, { keepData: true });
+    assert.deepEqual(await tasks(), ['kept'], 'the uninstall kept the library');
+
+    const broken = fixture.next(4, { upgradesFrom: [], code: "throw new Error('broken bundle');" });
+    await assert.rejects(installed.lifecycle('install', broken, { consent: true, discardKeptData: true }), /安装没有完成/);
+    assert.deepEqual(await tasks(), ['kept'], 'a reinstall that fails puts the library back');
+
+    await installed.lifecycle('install', fixture.next(3, { upgradesFrom: [] }), { consent: true, discardKeptData: true });
+    assert.deepEqual(await tasks(), [], 'the new installation starts without the discarded rows');
+    assert.deepEqual((await readdir(join(library, '..'))).filter(name => name.startsWith('.discard-')), [], 'and nothing is left held aside');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

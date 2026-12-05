@@ -161,7 +161,7 @@ Inbox 的显式判断与 Feed 入箱事件已这样接通，参考 `plugins/nati
 
 ## 接到插件事件总线
 
-只给经 Plugin Runtime 启动的插件。总线在 `apps/local-host/src/plugin-platform.ts` 的 `createPluginPlatform`，由 `project-plugins.ts`（内置，按登记的 `project_runtime`）与 `installed-plugin-host.ts`（已安装）启动。
+只给经 Plugin Runtime 启动的插件。总线在 `apps/local-host/src/plugin-platform.ts` 的 `createPluginPlatform`，每个实例一条，由 `project-plugins.ts` 按分区装配启动。同一分区的实例共用分区主库里的事件日志，一个实例接受的事件由分区插件宿主在起实例时注入的同分区 `PartitionPeers`（`partition-plugin-host.ts`）递给同分区的其他实例（`PluginEventBus.offer`）；不要为某个插件另开投递路。端口同理：同一份 `PartitionPeers` 让同分区另一个实例里插件的输出端口也是你输入端口的来源（含 Manifest 的 `default_source`），插件照常声明 `ports`，不用知道对方在哪个实例里跑。
 
 发布者：
 
@@ -275,6 +275,8 @@ OAuth、目录连接器：[integrations.md](integrations.md)。
 ### 已授权材料的提取
 
 插件需要文字/HTML/PDF/OCR 材料时（音视频不转写，第 112 批），Host 执行的 Runtime 插件声明 `materials:read`，用 `context.services.materials.extract({ file_name, bytes }, options)`（上传的文档文件一批读出用 `readDocuments`，同属 `materials:read`）；取公开链接另声明 `materials:fetch`，用 `readSource(url, options)`（`options.allowedDomains` 可以把整次读取限在最多 20 个精确的小写域名内：首个请求、每次重定向、来源的接口、字幕与图片请求都只许这些主机，别的主机在查找和连接之前就以 `material.source.domain_not_allowed` 拒绝，列表不合格以 `plugin.materials_domains_invalid` 拒绝；不给就是所有公网主机）；`imageTextAvailable()` 随 `materials:read`，只回答本机能不能识别图片文字。读本机页面声明 `materials:fetch_local`，用 `readLocalPage(url)`（只到 `127.0.0.1`、`[::1]`、`localhost` 的 HTTP，宿主自己的端口不行）；需要再读一次用户导入的原文件，声明 `materials:original`，导入的动作里 `claimOriginal(recordKey)`，之后 `readOriginal(recordKey, { maxBytes })`、`releaseOriginal(recordKey)`，路径只由宿主入口交来、插件给不出。各项方法独立暴露，升级预检没有材料服务。只能在自己安装的、声明对应权限且 `scheduling: "concurrent"` 的动作内使用；身份、signal 和 beforeEffect 由运行时取，不从业务参数提供。上传的 Base64 用 SDK `decodeMaterialUpload` 解成已授权字节，不在插件再写校验。合同为 `contracts/services/materials`。输入已授权字节，系统解析器/原生进程归 Host；原件、SHA 引用、业务转换和引用规则留给消费者。检查 coverage 和 truncated，不能把扫描空页或截断当作全文。传递取消，异步返回后与业务写入前复查 beforeEffect。灵光的 Host 适配与 onboarding 是当前接入示例，不在插件复制解析器或绕过 Prologue 生成摘要。
+
+For intentional document imports, use `host.pickMaterialText()` in the view and post the returned value to the plugin’s route. Set `x-molis-work-pasted-field` to the body field containing the URL. The workbench bridge forwards this header only for the exact text submitted in its own picker. Inside the action, call `materials.readSource(url)`. It returns the upstream HTTP status on a successful read and includes the status in the error details on HTTP failure. Only a direct call for that paste may read a private destination. Loopback requires an explicit loopback host with exclusively loopback answers. AI and plugin self-calls use the public-address policy. Surface the Host’s proxy configuration error so the person can change their proxy and retry.
 
 Shelf 的 PDF 预览和 OCR 同样复用公共提取口。语言放在 `ocrLanguages`，逐行置信度读取页面的 `lines`；不能拿页平均值冒充每行置信度。用户提示与结果命名留在消费者，多选材料逐项提取，不按第一项忽略其他内容。异步提取完成后先复查原执行与输入 hash，再写结果；取消/撤权也不能被 catch 成失败成果。已终止执行的历史 running 标签不代表进程仍在运行，不自动恢复外部工作。
 

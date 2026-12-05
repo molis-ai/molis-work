@@ -23,8 +23,8 @@ export async function dispatchCodingDelegation(context: PluginStartContext, exec
     await execution.sessions.inputs.write(beforeWrite,target.session_id,0,{draft:task});
     if (materials.length) context.services!.storage!.set(`materials:${target.session_id}`, JSON.stringify(materials));
     // The work happens where the asking session works, with its model, unless the receiving person changes them.
-    const configuration = context.services!.storage!.get(`configuration:${record.session_id}`);
-    if (typeof configuration === "string") context.services!.storage!.set(`configuration:${target.session_id}`, configuration);
+    const configuration = execution.sessions.configuration(record.session_id);
+    if (configuration !== null) await execution.sessions.saveConfiguration(beforeWrite, target.session_id, configuration);
     const theirs = await runtimeSession(target);
     target = execution.sessions.get(projectId, target.session_id);
     dispatchStarted = true;

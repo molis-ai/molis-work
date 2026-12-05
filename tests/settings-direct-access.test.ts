@@ -74,13 +74,9 @@ test("a global settings page opened directly opens the named project's workbench
   assert.ok([first, second].some((project) => unnamed.pathname === `/projects/${project!.project_id}/`));
   const fetched = await open("/settings/appearance", {});
   assert.equal(fetched.status, 200);
-  // 能力 is part of settings too (S6b); its `project` is the scope the page shows, so it stays in the page's address.
-  assert.deepEqual(landing(await open(`/capabilities/library?project=${first!.project_id}&q=functions`)),
-    { pathname: `/projects/${first!.project_id}/`, settingsPath: `/capabilities/library?project=${first!.project_id}&q=functions`, desktop: null });
-  // MCP, connectors and Functions moved to 能力 and still go there.
-  const moved = await open("/settings/mcp");
-  assert.equal(moved.status, 302);
-  assert.equal(moved.location, "/capabilities/access");
+  // 全部能力 is a settings page too; its `project` is the scope the page shows, so it stays in the page's address.
+  assert.deepEqual(landing(await open(`/settings/library?project=${first!.project_id}&q=functions`)),
+    { pathname: `/projects/${first!.project_id}/`, settingsPath: `/settings/library?project=${first!.project_id}&q=functions`, desktop: null });
 });
 
 test("with no project yet, a global settings page is shown as it is", async t => {
@@ -93,7 +89,7 @@ test("with no project yet, a global settings page is shown as it is", async t =>
 // Batch 106: every Home has the personal space. Pages opened from it resolve and label it; the person's own project list does not show it.
 test("the personal space is a place settings pages name and show, but not a row of the person's project list", async t => {
   const { open } = await server(t, 0);
-  const library = await open(`/capabilities/library?project=${PERSONAL_SPACE_PROJECT_ID}`, {});
+  const library = await open(`/settings/library?project=${PERSONAL_SPACE_PROJECT_ID}`, {});
   assert.equal(library.status, 200);
   assert.match(library.text, new RegExp(`<option value="${PERSONAL_SPACE_PROJECT_ID}" selected>`), "the scope picker keeps the personal space chosen");
   const projects = await open("/settings/projects", {});

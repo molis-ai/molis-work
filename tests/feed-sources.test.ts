@@ -146,6 +146,17 @@ test("public Feed interruption preserves current owner failures and an uncoded r
     assert.equal(recovered.run.phase, "terminal"); assert.equal(recovered.run.recovery_count, 1);
     assert.equal(recovered.source.last_error_code, null);
     assert.equal((await service.sync(source.source_id, { idempotencyKey: "owner-code-2" })).replayed, true);
+
+    // C-04 D-19: keep the interruption record and return the Host's proxy remedy to the person who requested the web search.
+    const web = service.register({ kind: "web_query", query: "interview evidence" }).source;
+    failure = new ActionError("material.source.unavailable", "Only a SOCKS proxy is configured", {
+      kind: "invalid", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
+    });
+    const syncWeb = () => service.sync(web.source_id, { idempotencyKey: "same-web-pull" });
+    await assert.rejects(syncWeb(), { code: "material.source.unavailable", text_key: "common.error.socks-proxy" });
+    assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).last_error_code, "material.source.unavailable");
+    failure = undefined;
+    assert.equal((await syncWeb()).run.recovery_count, 1);
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 

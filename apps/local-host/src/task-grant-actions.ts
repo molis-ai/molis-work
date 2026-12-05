@@ -378,5 +378,5 @@ export function taskGrantActionProvider(ports: TaskGrantPorts): ActionProviderRe
     { capability_id: clear.capability_id, version: clear.version, handle: (caller, input) => clearSubject(ports, caller, input as TaskGrantClearRequest) },
     { capability_id: list.capability_id, version: list.version, handle: (caller, input) => listSubjects(ports, caller, input as TaskGrantListRequest) },
   ];
-  return { provider: { provider_id: TASK_GRANTS_PROVIDER_ID, title: "任务读取授权", kind: "system" }, definitions: [set, clear, list], handlers };
+  return { provider: { provider_id: TASK_GRANTS_PROVIDER_ID, title: "任务读取授权", title_text: { owner: "workbench", key: "workbench.provider.task-grants" }, kind: "system" }, definitions: [set, clear, list], handlers };
 }

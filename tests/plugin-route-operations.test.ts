@@ -69,7 +69,8 @@ test("a plugin that is not running answers 503 with its own reason, a retry need
   await withCrashedCoding(async ({ base, request }) => {
     const route = (operation: string) => `${base}/api/plugins/${CODING}/${operation}`;
     // The first request starts the project's platform; the plugin comes up crashed and says why.
-    assert.match(await (await request(base)).text(), /Plugin 当前状态 crashed 不能直接启动/);
+    // The page says it in the platform's words, not the message the start threw (12-05 security review).
+    assert.match(await (await request(base)).text(), /插件没能启动。可以点「重启」再试一次/);
     {
       const operation = "state";
       const notRunning = await request(route(operation));

@@ -19,6 +19,7 @@ import { TAB_WORKSPACE_MENUS_PART } from "./tab-workspace-menus.js";
 import { TAB_WORKSPACE_DRAG_PART } from "./tab-workspace-drag.js";
 import { UNAVAILABLE_STAGE } from "../../unavailable-plugin-stage.js";
 import { RELOAD_IN_PLACE_KEY } from "../../reload-in-place.js";
+import { KIT_SETTINGS_SECTIONS } from "../../platform-settings-registry.js";
 
 export { placeLayoutMenu } from "./tab-workspace-menus.js";
 
@@ -312,7 +313,7 @@ ${TAB_WORKSPACE_DRAG_PART}
     "project-settings": '[data-directory-open="project-settings"]',
     market: ':is([data-dock], [data-global-menu]) [data-plugin-id="market"]',
   };
-  const CAPABILITY_COVER_SECTIONS = new Set(["library", "connections", "access", "history"]);
+  const CAPABILITY_COVER_SECTIONS = new Set(${JSON.stringify(KIT_SETTINGS_SECTIONS)});
   const activeCoverOpener = () => state.exclusive === "settings" && CAPABILITY_COVER_SECTIONS.has(String(coverPlace || "").split(" ")[0]) ? "capabilities" : state.exclusive;
   const tabShareObserver = new ResizeObserver((entries) => {
     for (const entry of entries) {

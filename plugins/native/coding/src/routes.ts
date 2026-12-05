@@ -30,7 +30,7 @@ export type { CodingModelChoice } from "./models.js";
 
 /**
  * What every route and background loop of one activation runs with. Nothing in it is lent by the Host: the session store is opened from
- * `services.project_database`, models come from `services.model`, and Goal titles and Characters are read through the public actions
+ * `services.database` (its own library in the partition), models come from `services.model`, and Goal titles and Characters are read through the public actions
  * Goals and Characters answer (PG-047, PG-086, PG-091).
  */
 export interface CodingExecution {

@@ -99,14 +99,15 @@ export function partitionLibraryDescriptor(manifest: PluginManifest): HomeUpgrad
 /**
  * Where the platform's own libraries show when they cannot be used (U3 design §2.1). One that is not here stops the whole Home's
  * explanation, which is what it means for a store the platform keeps for everyone: plugin runtime records, placement, originals.
+ * A page named here is a row of the settings directory: prompts, every capability and the judgment rules open under 能力包 (kit).
  */
 const PLATFORM_LIBRARY_BLOCKS: Readonly<Record<string, UpgradeBlock>> = {
   sync: { kind: "setting", page: "sync" },
   assistant: { kind: "setting", page: "assistant" },
-  "agent-definitions": { kind: "setting", page: "library" },
-  "agent-declarations": { kind: "setting", page: "library" },
+  "agent-definitions": { kind: "setting", page: "kit" },
+  "agent-declarations": { kind: "setting", page: "kit" },
   connectors: { kind: "setting", page: "connections" },
-  functions: { kind: "setting", page: "library" },
+  functions: { kind: "setting", page: "kit" },
   characters: { kind: "setting", page: "characters" },
   memory: { kind: "setting", page: "memory" },
 };
@@ -170,7 +171,7 @@ function runtimeReceipts(home: string): readonly string[] {
 const platformFiles = (): readonly HomeUpgradeDescriptor[] => [
   { owner: "horizontal/automation-recommender", block: { kind: "projects" }, pattern: AUTOMATION_PREFERENCES_PATH, file: AUTOMATION_PREFERENCES_FILE },
   { owner: "horizontal/automation-recommender", block: { kind: "projects" }, pattern: AUTOMATION_OFFERS_PATH, file: AUTOMATION_OFFERS_FILE },
-  { owner: "apps/local-host", block: { kind: "setting", page: "access" }, pattern: join("config", "mcp-tools.json"), file: MCP_TOOL_PREFERENCE_FILE },
+  { owner: "apps/local-host", block: { kind: "setting", page: "runtimes" }, pattern: join("config", "mcp-tools.json"), file: MCP_TOOL_PREFERENCE_FILE },
   { owner: "apps/local-host", block: HOME_BLOCK, pattern: join("config", "onboarding.json"), file: ONBOARDING_FILE },
   { owner: "apps/local-host", block: { kind: "projects" }, pattern: join("config", "project-arrival.json"), file: PROJECT_ARRIVAL_FILE },
   { owner: "horizontal/appearance", block: { kind: "setting", page: "appearance" }, pattern: join("config", "ui-locale.json"), file: UI_LOCALE_FILE },

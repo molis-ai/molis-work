@@ -79,7 +79,7 @@ export function projectRuntimeSettingProvider(projectId: string, db: SqliteDatab
       return binding.handle(caller, input);
     },
   });
-  return { provider: { provider_id: ownerId, title: "项目运行时", kind: "system", project_id: projectId },
+  return { provider: { provider_id: ownerId, title: "项目运行时", title_text: { owner: "workbench", key: "workbench.provider.project-runtime" }, kind: "system", project_id: projectId },
     definitions: RUNTIME_SETTING_DEFINITIONS,
     handlers: [afterDirectoryReady(handlers.read), afterDirectoryReady(handlers.write)] };
 }

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, defineBackgroundTasksAction, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { writeMainOverviewRows } from "./fixtures/overview-rows.js";
+import { codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 
@@ -32,13 +33,14 @@ function hostTaskSource(home: TestHome, projects: readonly TestProject[]) {
 test("B2R-02 removing one installation while Home attention waits drops only its projected work", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const a = await home.createProject("A", ["coding"]), b = await home.createProject("B", ["coding"]);
+  // Coding keeps its overview rows in its own library in each partition; the Host's client joins them to the partition's overview index.
   for (const project of [a, b]) {
-    const db = new LocalProjectDatabase(project.database_path);
+    const library = codingLibrary(home.home, project.project_id);
     try {
-      await writeMainOverviewRows(home.home, db, project.project_id, codingManifest, rows => rows.upsert("background_task", {
+      await library.database.transaction(noEffect, tx => overviewRows(tx).upsert("background_task", {
         row_id: project.project_id, title: "Projected " + project.project_id, state: "waiting", waiting: true, updated_at: new Date().toISOString(),
       }));
-    } finally { db.close(); }
+    } finally { library.close(); }
   }
   const release = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), projected = Promise.withResolvers<void>();
   const index = runningPartitionPlatformServices(home.home)!.overview, readIndex = index.read.bind(index);

@@ -85,7 +85,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     bindActionHandler(mainlineItemActions.holdsCandidates, (input, caller) => holdsCandidates(caller, items, input)),
     bindActionHandler(mainlineItemActions.holdsCreate, (input, caller) => holdsCreate(caller, clientFor(caller), items, input)),
   ] : [];
-  return { provider: { provider_id: MAINLINE_PROVIDER_ID, title: "事项线与后台任务", kind: "system" },
+  return { provider: { provider_id: MAINLINE_PROVIDER_ID, title: "事项线与后台任务", title_text: { owner: "workbench", key: "workbench.provider.mainline" }, kind: "system" },
     definitions: [mainlineActions.line, mainlineActions.contains, mainlineActions.waiting, mainlineActions.place, mainlineActions.tasks, mainlineActions.command, mainlineActions.decide, mainlineActions.open,
       ...(items ? Object.values(mainlineItemActions) : [])],
     handlers: [

@@ -13,7 +13,7 @@ import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 
 test("plan changes are checked, applied through the Host's revise action, and told to the live round in plain words", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-plan-amend-")), path = join(root, "board.db"); seedDemoBoard(path);
-  const store = new LocalProjectDatabase(path), sessions = codingSessions(store);
+  const store = new LocalProjectDatabase(path), sessions = codingSessions(root, DEMO_PROJECT_ID);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "app", runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", new Date().toISOString());
   const ref = { session_id: "sdk", run_id: "r" };

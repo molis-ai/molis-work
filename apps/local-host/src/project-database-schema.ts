@@ -29,7 +29,7 @@ import {
  * them the first time the library opens with that plugin and records them in `plugin_project_databases`
  * (`project-plugin-databases.ts`). The project's root row comes first; every project table points its foreign key at it.
  * Platform project approvals (`horizontal/permissions`), project guidance (`modules/projects`), and acceptance
- * (`modules/acceptance`) live in this baseline; plugin-owned tables (Goals, Feed, Coding, Inbox, Schedule) are declared by their plugins.
+ * (`modules/acceptance`) live in this baseline; plugin-owned tables (Goals, Feed, Inbox, Schedule) are declared by their plugins.
  */
 const surfaceTracking = surfaceConfigJournal(SINGLE_PROJECT_ROOT_SQL);
 const SURFACE_CONFIG_TRACKING = personalConfigJournal(SURFACE_CONFIG_JOURNAL, surfaceTracking.table, surfaceTracking.key, surfaceTracking.eligible);

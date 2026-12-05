@@ -3384,6 +3384,7 @@
   html[data-resolved-theme="dark"] :is(body.project-preferences-page, .settings-stage) .settings-content { box-shadow: none; }
   html[data-resolved-theme="dark"] :is(body.project-preferences-page, .settings-stage) .settings-content > :is(.settings-document, .appearance-document) { background: transparent; }
   :is(body.project-preferences-page, .settings-stage) .settings-content > :is(.project-settings-page, .settings-document, .guidance-document, [data-settings-panel], [data-settings-loading]) { display: block; width: 100%; max-width: 760px; height: auto; min-height: 0; overflow: visible; margin-inline: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
+  :is(body.project-preferences-page, .settings-stage) :is(.settings-content, .settings-content > [data-settings-panel]) > .settings-breadcrumb { flex: none; margin: 0 0 16px; }
   :is(body.project-preferences-page, .settings-stage) .settings-content > p.mw-loading[data-settings-loading] { opacity: 0; animation: mw-loading-in var(--dur-hover) var(--ease-quint) var(--dur-move) both; }
   :root:not([data-craft-still]) :is(body.project-preferences-page, .settings-stage) .settings-content > [data-settings-panel] { animation: craft-fade-in var(--dur-hover) var(--ease-quint); }
   html[data-resolved-theme="dark"] :is(.project-preferences-page, .settings-stage) :is(.settings-section:not(.mw-settings-section), .guidance-settings-list, .guidance-advanced-list, .diagnostics-summary, .launcher-section) { box-shadow: inset 0 1px 0 var(--edge-highlight); }
@@ -6283,11 +6284,14 @@
     .functions-option-key[open] { grid-column: 1 / -1; grid-row: 2; padding: 0; }
   }
 
-  :is(.capabilities-page, .settings-stage) .settings-content:has(.functions-system-editor) { padding: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) .settings-content:has(.functions-system-editor) { padding: 0; overflow: hidden; }
   .functions-system-editor { position: relative; height: 100%; min-height: 0; overflow: hidden; background: var(--paper); }
-  /* In the workbench's settings these two fill the stage and scroll inside, unlike the centred settings documents. */
-  :is(.capabilities-page, .settings-stage) .settings-content > :is(.functions-system-editor, .capability-library)[data-settings-panel] { max-width: none; height: 100%; margin: 0; overflow: hidden; }
-  :is(.capabilities-page, .settings-stage) .settings-content > .capability-library[data-settings-panel] { display: flex; }
+  /* These two fill the column and scroll inside, unlike the centred settings documents, under their breadcrumb (能力包 › 全部能力).
+     What holds them is the page's content on their own page, and the one panel the workbench's stage wraps breadcrumb and page in. */
+  :is(.settings-page, .settings-stage) :is(.settings-content, .settings-content > [data-settings-panel]):has(> :is(.functions-system-editor, .capability-library)) { display: flex; flex-direction: column; min-height: 0; }
+  :is(.settings-page, .settings-stage) .settings-content > [data-settings-panel]:has(> :is(.functions-system-editor, .capability-library)) { width: 100%; max-width: none; height: 100%; margin: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) :is(.settings-content, [data-settings-panel]) > :is(.functions-system-editor, .capability-library) { max-width: none; flex: 1; height: auto; min-height: 0; margin: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) :is(.settings-content, [data-settings-panel]) > .settings-breadcrumb:has(+ :is(.functions-system-editor, .capability-library)) { margin: 0; padding: 16px 32px 0; }
   .functions-system-editor .functions-stage-chrome { container-type: inline-size; }
   .functions-system-editor .functions-stage-chrome h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* On a narrow list the title keeps one line: Help keeps its icon and its name for screen readers, and the create button its natural width. */
@@ -6303,11 +6307,12 @@
   .functions-system-editor .mw-stage-entry strong { font-size: 15px; font-weight: 500; }
   .functions-system-editor .mw-empty { padding: 32px; }
   .capability-rules-link { display: inline-block; margin: 12px 0 4px; color: var(--ink); text-underline-offset: 4px; }
-  :is(.capabilities-page, .settings-stage) .functions-settings-document { padding-bottom: 24px; margin-bottom: 32px; border-bottom: 1px solid var(--line); }
-  :is(.capabilities-page, .settings-stage) .settings-content:has(.capability-library) { padding: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) .functions-settings-document { padding-bottom: 24px; margin-bottom: 32px; border-bottom: 1px solid var(--line); }
+  :is(.settings-page, .settings-stage) .settings-content:has(.capability-library) { padding: 0; overflow: hidden; }
   .capability-library { height: 100%; min-height: 0; display: flex; flex-direction: column; }
   .capability-heading { padding: 32px 32px 16px; border-bottom: 1px solid var(--line); }
   .capability-heading h1 { margin: 0; font-size: 24px; letter-spacing: -.025em; }
+  .settings-breadcrumb + .capability-library .capability-heading { padding-top: 16px; }
   .capability-heading p { color: var(--muted); margin: 8px 0 0; }
   .capability-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 24px; }
   .capability-filters label { display: grid; gap: 8px; font-size: 12px; color: var(--muted); min-width: 0; }
@@ -6352,10 +6357,8 @@
   .mw-settings-section__rows > .capability-history > article:last-child { border-bottom: 0; }
   .capability-history article header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
   .capability-history :is(p, time) { color: var(--muted); font-size: 12px; }
-  :is(.capabilities-page, .settings-stage) :is(a, input, select, summary, button):focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+  :is(.settings-page, .settings-stage) :is(a, input, select, summary, button):focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
   .mcp-access { margin-bottom: 32px; }
-  [data-mcp-settings] .settings-heading a { color: var(--ink-soft); text-underline-offset: 3px; }
-  [data-mcp-settings] .settings-heading a:hover { color: var(--ink); }
   .mcp-access-search { margin: 0; }
   .mcp-access [hidden] { display: none !important; }
   .mcp-access-row .mw-object-row__state { max-width: 45%; white-space: normal; overflow-wrap: anywhere; }
@@ -6364,16 +6367,10 @@
   .mcp-access-feedback { color: var(--ink-soft); line-height: 1.6; overflow-wrap: anywhere; }
   .mcp-access-feedback[data-tone="error"] { color: var(--red); }
   @media (max-width: 760px) {
-    :is(.capabilities-page, .settings-stage) .mcp-access :is(button,input) { min-height: 44px; }
+    :is(.settings-page, .settings-stage) .mcp-access :is(button,input) { min-height: 44px; }
     .mcp-access-row :is(summary,button) { min-height: 44px; }
 
     .functions-system-editor .mw-stage-entry :is(.plugin-stage-fact, .plugin-stage-meta) { display: none; }
-    .capabilities-page .settings-shell { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: auto minmax(0, 1fr) !important; }
-    .capabilities-page .settings-navigation { display: block !important; padding: 4px 12px !important; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
-    .capabilities-page .settings-navigation > :is(.settings-nav-back, .settings-project-identity) { display: none; }
-    .capabilities-page .settings-nav-body { display: flex; width: max-content; gap: 4px; }
-    .capabilities-page .settings-nav-body a { min-height: 44px; padding: 8px 12px; font-size: 13px; display: flex; }
-    .capabilities-page .settings-nav-body svg { display: none; }
     .capability-heading { padding: 24px 16px 16px; }
     .capability-filters { gap: 12px; }
     .capability-filters label { flex: 1 1 40%; }
@@ -6382,7 +6379,6 @@
     .capability-index { border: 0; }
     .capability-empty { display: none; }
     .capability-library.has-selection .capability-empty { display: block; }
-    .capabilities-page .project-preferences-chrome > a { width: 44px; height: 44px; }
     .capability-library.has-selection :is(.capability-index, .capability-heading) { display: none; }
     .capability-detail { padding: 24px 16px; }
     .capability-back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 12px; color: var(--ink-soft); text-decoration: none; }
@@ -7605,41 +7601,27 @@
     :is(body.immersive-workbench:not([data-pane-embedded]), .mw-catalog-bar-stage) .bar-start .plugin-picker-all { display: inline-grid; place-items: center; color: var(--ink-soft); }
   }
 
-  /* Prompt 与 Character settings: grouped by source, each prompt expandable to edit, the default beside the person's version. */
-  .prompt-settings-notice { margin: 0 0 16px; padding: 12px 12px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); color: var(--ink-soft); font-size: 13px; }
+  /* 能力包 › 提示词: two groups of object rows (the system's, the plugins'); 编辑 opens one textarea in place under the row. */
   .prompt-settings-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
   .prompt-settings-search { flex: 1 1 220px; min-width: 0; }
-  .prompt-group-title { margin: 0 0 8px; font-size: 15px; }
-  .prompt-roles-label { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
-  .prompt-roles { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-  .prompt-role { display: inline-flex; flex-direction: column; align-items: flex-start; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; box-shadow: 0 0 0 1px var(--line); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-  .prompt-role:hover { background: var(--nav-hover); }
-  .prompt-role[aria-pressed="true"] { box-shadow: 0 0 0 1.5px var(--accent); }
   .prompt-role-focus { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; padding: 12px 12px; border-radius: 8px; background: var(--nav-hover); font-size: 13px; }
   .prompt-role-focus p { margin: 4px 0 0; color: var(--muted); }
+  .prompt-row-hint { display: flex; min-width: 0; }
+  .prompt-row-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prompt-row-state { flex: none; white-space: pre; }
+  .prompt-editor { display: grid; gap: 8px; }
+  .prompt-editor-text { width: 100%; line-height: 1.6; }
+  .prompt-editor-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+  .prompt-editor-actions > [data-prompt-reset] { margin-right: auto; }
+  .prompt-settings-foot { display: flex; align-items: flex-start; gap: 8px; margin: 24px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .prompt-settings-foot > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+  /* The registers' developer account, on 诊断 (and the assistant's own diagnostics reuse it). */
   .prompt-diagnostics-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
   .prompt-diagnostics-owner { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .prompt-diagnostics-issues { margin: 4px 0 0; padding-left: 16px; font-size: 12px; }
   .prompt-diagnostics-issue--warning { color: var(--tone-attention, var(--amber)); }
   .prompt-diagnostics-issue--info { color: var(--muted); }
   .prompt-diagnostics-heading { margin: 16px 0 0; font-size: 13px; font-weight: 500; }
-  .prompt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-  .prompt-row { padding: 8px 12px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
-  .prompt-row-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; }
-  .prompt-row-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .prompt-row-copy > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-  .prompt-row-meta { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
-  .prompt-tag, .prompt-state { font-size: 11px; padding: 1px 8px; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); color: var(--muted); white-space: nowrap; }
-  .prompt-state--user { color: var(--ink); background: var(--nav-active); }
-  .prompt-state--updated { color: var(--amber); }
-  .prompt-editor { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
-  .prompt-editor-text { width: 100%; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; line-height: 1.55; }
-  .prompt-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .prompt-editor-count { margin-left: auto; font-size: 11px; }
-  .prompt-default summary, .prompt-history summary { cursor: pointer; font-size: 12px; color: var(--muted); }
-  .prompt-default-text { max-height: 260px; overflow: auto; margin: 8px 0 0; padding: 8px; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); white-space: pre-wrap; font-size: 12px; }
-  .prompt-history-list { margin: 8px 0 0; padding-left: 16px; font-size: 12px; color: var(--ink-soft); }
-  @media (max-width: 600px) { .prompt-row-head { grid-template-columns: minmax(0, 1fr); } .prompt-row-meta { justify-content: flex-start; } }
 
   /* The project is its own mark: a letter on the copper of the brand (one hue for every project; the letter tells them apart). */
   .project-monogram {

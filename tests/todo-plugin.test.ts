@@ -1,4 +1,4 @@
-import { assertPageWords, pagePack, pageText } from "./fixtures/page-text.js";
+import { assertPageWords, pagePack, pageText, promptPlaceKeys } from "./fixtures/page-text.js";
 import { scanTree, workingTreeSnapshot, isProductSource } from "../scripts/gates/translations.mjs";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
@@ -11,6 +11,7 @@ import { deferredSurfaceClients, pluginMarketCards, pluginWorkbenchClientAsset, 
 import {
   TODO_ACTION_PERMISSIONS,
   TODO_CLIENT_FACTORY_SCRIPT,
+  TODO_INSTRUCTIONS,
   TODO_PROJECT_PLUGIN_ID,
   createTodoPlugin,
   todoManifest,
@@ -65,7 +66,7 @@ test("RAC-130 every word the Todo page says has a stable key with both languages
   assert.deepEqual(calls.filter(call => /\p{Script=Han}/u.test(call.key)), [], "the gate sees no Chinese translator keys, including aliases and embedded programs");
   const used = new Set<string>(calls.map(call => call.key));
   assert.ok(used.size > 200, "the page's keys were found");
-  assertPageWords("todo", used);
+  assertPageWords("todo", [...used, ...promptPlaceKeys(TODO_INSTRUCTIONS)]);
   const rawNames = ["取消选择", "周日", "周一", "周二", "周三", "周四", "周五", "周六", "昨天", "：", "查看", "明天", "提醒", "在等", "你", "稍后", "、", "，", "；"];
   assert.deepEqual(rawNames.filter(key => key in pagePack("todo", "en").messages), [], "raw text cannot become a Todo message key");
   assert.deepEqual(scan.problems.filter(problem => problem.includes("plugins/native/todo/")), []);

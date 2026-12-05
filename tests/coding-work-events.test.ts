@@ -27,7 +27,7 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
   const project = await home.createProject("Alpha", ["coding"]);
   await startProjectPlugins(home.host, project.reference);
   const now = Date.now(), at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
-  const store = new LocalProjectDatabase(project.database_path), coding = codingSessions(store);
+  const store = new LocalProjectDatabase(project.database_path), coding = codingSessions(home.home, project.project_id);
   try {
     for (const [id, state, when, steps] of [["s-run", "running", at(1), null], ["s-ask", "waiting-answer", at(2), null], ["s-done", "done", at(3), null], ["s-held", "done", at(4), { mine: 1, subtasks: 0, unowned: 0 }],
       ["s-old", "done", "2020-01-01T00:00:00.000Z", null]] as const) {

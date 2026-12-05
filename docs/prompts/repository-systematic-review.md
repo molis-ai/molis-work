@@ -268,6 +268,7 @@ For refresh declarations, trace an unknown topic through author checks, the effe
 - 凭据轮换、撤销、删除和账号切换是否一致；
 - 敏感内容是否泄漏到日志、事件、错误或产物；
 - 外部输入、路径、URL、重定向、进程参数和文件访问是否在真实边界校验。
+- 对资料读取，核对直接粘贴、插件自调与重定向各自的授权。用拒绝断言验证普通域名解析到回环及云元数据时没有发出请求，并核对需代理的请求能显示对应的修复提示。[安全不变量 C-04](../system/SECURITY-INVARIANTS.md)
 
 性能与诊断：
 

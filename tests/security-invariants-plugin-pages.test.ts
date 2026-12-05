@@ -777,19 +777,19 @@ test("RAC-2412 S-47 a settings address keeps only the parameters and fragment it
   assert.equal(openSettingsAddress("/settings/models?setup=1&template=balanced&provider=second&new=1&x=1#frag"),
     "/settings/models?setup=1&template=balanced&provider=second&new=1", "models keeps setup, template, provider and new; drops x and #frag");
   assert.equal(openSettingsAddress("/settings/connectors?connector=image-api&connected=notion&connection_error=cancelled&setup=s-1&x=1"),
-    "/capabilities/connections?connector=image-api&connected=notion&connection_error=cancelled&setup=s-1", "connectors (opened as the 能力 connections page) keeps connector, connected, connection_error and setup; drops x");
-  assert.equal(openSettingsAddress("/capabilities/library?kind=action&action=feed.list@1&version=2&provider=not-read&x=1"),
-    "/capabilities/library?kind=action&action=feed.list%401&version=2", "library keeps kind, action and version; drops provider (only models reads it) and x");
+    "/settings/connections?connector=image-api&connected=notion&connection_error=cancelled&setup=s-1", "connectors (opened as the 能力 connections page) keeps connector, connected, connection_error and setup; drops x");
+  assert.equal(openSettingsAddress("/settings/library?kind=action&action=feed.list@1&version=2&provider=not-read&x=1"),
+    "/settings/library?kind=action&action=feed.list%401&version=2", "library keeps kind, action and version; drops provider (only models reads it) and x");
   assert.equal(openSettingsAddress("/settings/diagnostics?call=c-1#agent-diagnostics"),
     "/settings/diagnostics?call=c-1#agent-diagnostics", "diagnostics keeps its call and its fragment");
   assert.equal(openSettingsAddress("/settings/diagnostics?call=c-1#elsewhere"),
     "/settings/diagnostics?call=c-1", "diagnostics drops a fragment it does not read");
-  assert.equal(openSettingsAddress("/capabilities/access?client=agent:prologue&client_custom=acme&q=feed&filter=all&format=html&bad=1"),
-    "/capabilities/access?client=agent%3Aprologue&client_custom=acme&q=feed&filter=all", "the access page keeps its client selector, q and filter; drops format (the page does not read it) and bad");
-  assert.equal(openSettingsAddress("/capabilities/access?client=agent:prologue&client_custom=acme&project=desk-1&q=feed&filter=all&format=html&bad=1", [], "link"),
-    "/capabilities/access?client=agent%3Aprologue&client_custom=acme&project=desk-1&q=feed&filter=all", "the same retention on the full address when a plugin page's link clicks through to the access page");
-  assert.equal(openSettingsAddress("/capabilities/rules?project=p1&rule=r-1&key=k-1&x=1"),
-    "/capabilities/rules?project=p1&rule=r-1&key=k-1", "the rules page keeps project, rule and key, drops x");
+  assert.equal(openSettingsAddress("/settings/runtimes?client=agent:prologue&client_custom=acme&q=feed&filter=all&format=html&bad=1"),
+    "/settings/runtimes?client=agent%3Aprologue&client_custom=acme&q=feed&filter=all", "the access page keeps its client selector, q and filter; drops format (the page does not read it) and bad");
+  assert.equal(openSettingsAddress("/settings/runtimes?client=agent:prologue&client_custom=acme&project=desk-1&q=feed&filter=all&format=html&bad=1", [], "link"),
+    "/settings/runtimes?client=agent%3Aprologue&client_custom=acme&project=desk-1&q=feed&filter=all", "the same retention on the full address when a plugin page's link clicks through to the access page");
+  assert.equal(openSettingsAddress("/settings/judgment-rules?project=p1&rule=r-1&key=k-1&x=1"),
+    "/settings/judgment-rules?project=p1&rule=r-1&key=k-1", "the rules page keeps project, rule and key, drops x");
   assert.equal(openSettingsAddress("/settings/coding-settings?project=p1&desktop=1&x=1", ["coding-settings"]),
     "/settings/coding-settings?project=p1&desktop=1", "a plugin settings page keeps project and desktop, drops x");
   // A plugin section may be named like an Object property: only the table's own keys count, so it gets the plugin defaults and no hash.
@@ -820,7 +820,7 @@ test("RAC-2412 S-47 the Home model dialog keeps only the parameters its page rea
   assert.equal(models.searchParams.get("x"), null, "an undeclared parameter is dropped");
   assert.equal(models.searchParams.get("embed"), "1", "the dialog still asks for the embedded document");
   assert.equal(models.hash, "", "the fragment is dropped");
-  const connectors = new URL(await homeModelAddress("/capabilities/connections?setup=s-1&connector=notion&x=1"));
+  const connectors = new URL(await homeModelAddress("/settings/connections?setup=s-1&connector=notion&x=1"));
   assert.equal(connectors.searchParams.get("setup"), "s-1");
   assert.equal(connectors.searchParams.get("connector"), "notion");
   assert.equal(connectors.searchParams.get("x"), null);
@@ -843,7 +843,7 @@ test("RAC-2412 S-47 the access declaration lists exactly what the access page re
   assert.ok(read.has("client") && read.has("client_custom"), "the reader reads the client selector");
   const shared = new Set(SETTINGS_ADDRESS_DEFAULTS.global.split(" "));
   const expected = [...read].filter(key => !shared.has(key)).sort();
-  const declared = (GLOBAL_SETTINGS_QUERY_EXTRAS.access ?? "").split(" ").filter(Boolean).sort();
+  const declared = (GLOBAL_SETTINGS_QUERY_EXTRAS.runtimes ?? "").split(" ").filter(Boolean).sort();
   assert.deepEqual(declared, expected, "the access declaration is exactly the reader's own parameters");
 });
 

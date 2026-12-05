@@ -13,7 +13,7 @@ import { agentCollaborationActions as collaboration, type AgentCollaborationWait
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SqlitePluginPrivateStorage, outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ensureProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
+import { ensureProjectPlugins, projectPluginPlatform } from "../apps/local-host/dist/project-plugins.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { continuationEvents } from "./fixtures/continuation-ready.js";
@@ -25,7 +25,7 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
   const assertCurrent = () => { controller.signal.throwIfAborted(); if (!valid) throw new ActionError("actions.forbidden", "original call revoked"); };
   const root = mkdtempSync(join(tmpdir(), "coding-follow-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
-  const sessions = codingSessions(store);
+  const sessions = codingSessions(root, DEMO_PROJECT_ID);
   let learningAdmissions = 0;
   const stopLearning = pluginActions(store, DEMO_PROJECT_ID).registry.registerProvider({ provider: { provider_id: "system.memory", title: "Memory admission fixture", kind: "system" },
     definitions: [memoryLearningActions.enqueue], handlers: [{ ...memoryLearningActions.enqueue, handle: () => { learningAdmissions++; return { outcome: "skipped", task_key: null }; } }] });
@@ -82,7 +82,8 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   try {
-    const platform = (await ensureProjectPlugins(host())).platform!;
+    // Coding runs in its own library's platform; Git in the project's.
+    const plugins = await ensureProjectPlugins(host()), platform = projectPluginPlatform(plugins, "4195638c-0ef3-4d89-9f95-e97baad5e8c8")!, git = projectPluginPlatform(plugins, "920e5488-c8d1-41dc-a336-5bcfd3581a69")!;
     // The platform's first web route announces the project as opened (BL-521), which makes Git read again once; open it
     // before the revisions below are taken, so they measure what the follower does.
     await fetch(`http://127.0.0.1:${address.port}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state`);
@@ -123,7 +124,7 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     const settled = waits;
     await new Promise(resolve => setTimeout(resolve, 200));
     assert.equal(waits, settled, "a settled round is no longer followed");
-    await platform.events.drain();
+    await platform.events.drain(); await git.events.drain();
     assert.notEqual(await count("920e5488-c8d1-41dc-a336-5bcfd3581a69"), beforeGit);
     const events = platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated");
     assert.equal(events.length, 1);
@@ -141,7 +142,7 @@ type HeldWait = { session_id: string; wait: AgentCollaborationWait; continuation
 async function codingJobs() {
   const root = mkdtempSync(join(tmpdir(), "coding-jobs-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
-  const sessions = codingSessions(store), now = () => new Date().toISOString();
+  const sessions = codingSessions(root, DEMO_PROJECT_ID), now = () => new Date().toISOString();
   // No Agent session yet: the activation has nothing to recover, so the only loop is one a round asks for.
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "s", title: "会话", runtime_id: "prologue", at: now() });
   // `reads` counts the wake loop's reads of the project's waits (no session named); `on.read` answers one in place of the table.
@@ -180,7 +181,7 @@ async function codingJobs() {
   const host = () => withFakeAgentHost({ store, homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value, observeContinuations: events.observeContinuations, agentHost,
   });
-  const platform = (await ensureProjectPlugins(host())).platform!, install = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;
+  const platform = projectPluginPlatform(await ensureProjectPlugins(host()), "4195638c-0ef3-4d89-9f95-e97baad5e8c8")!, install = platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;
   const send = (execution: { signal: AbortSignal; beforeEffect(): Promise<void>; assert_authority_current(): void }) => platform.router().dispatch({ method: "POST",
     pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/s/runs", actor_id: "web-user", execution,
     body: { task: "改一个文件", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" } });

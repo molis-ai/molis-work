@@ -1,5 +1,4 @@
-import { t as uiText, escapeHtml, format, renderAlert, renderButton, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { SETTINGS_UPDATE_CLIENT_SCRIPT } from "./scripts/settings-update.js";
+import { t as uiText, escapeHtml, format, renderAlert, renderButton, renderSettingRow, renderSettingsSection, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MolisWorkSettingsView } from "./settings-view.js";
 
 /** What the Host says about going back a version (upgrade-continuity U3 §5.2), for 设置 › 更新. */
@@ -47,8 +46,28 @@ function rollbackDialog(point: Extract<SettingsRollbackPoint, { available: true 
 }
 
 /**
- * 设置 › 更新 (U3 §5.4): the version in use and the way back to the one before. Going back is the desktop's to do (it owns the local service
- * and has to stop it), so the button is there in the desktop app; a browser gets the one command that does the same.
+ * 运行 (specs/proactive-assistant/resident-runtime-design.md §5): whether the desktop opens at login and whether Molis Work keeps running
+ * with the window closed. Both are the desktop's own (the system's login items, `config/desktop.json`), read and changed through its native
+ * commands, so the section stays hidden until the page program finds them (`molisWorkBindUpdateSettings`): a page fetched into the
+ * settings area carries no desktop marker, and a browser has no such switches at all.
+ */
+function runningSection(): string {
+  const toggle = (key: "launch_at_login" | "keep_running", title: string, description: string) => renderSettingRow({
+    name: uiText.text(title), nameAttrs: { id: `running-${key}` }, hint: uiText.text(description), label: true,
+    control: renderSwitch({ disabled: true, attrs: { "data-running-setting": key, "aria-labelledby": `running-${key}` } }),
+  });
+  return renderSettingsSection({
+    title: uiText.text("workbench.settings-running.title"), className: "settings-section", attrs: { "data-running-switches": true, hidden: true },
+    body: toggle("launch_at_login", "workbench.settings-running.launch-at-login", "workbench.settings-running.launch-at-login-hint")
+      + toggle("keep_running", "workbench.settings-running.keep-running", "workbench.settings-running.keep-running-hint")
+      + `<p class="settings-form-error" role="alert" data-running-error hidden></p>`,
+  });
+}
+
+/**
+ * 设置 › 运行与更新 (U3 §5.4; 运行 folded in by batch 113): the desktop's two running switches, the version in use and the way back to the one
+ * before. Going back is the desktop's to do (it owns the local service and has to stop it), so the button is there in the desktop app; a
+ * browser gets the one command that does the same.
  */
 export function renderUpdateSettings(view: MolisWorkSettingsView, desktopShell: boolean): string {
   const update = view.update, current = view.diagnostics.version ?? uiText.text("workbench.settings-update.unknown-version");
@@ -73,8 +92,8 @@ export function renderUpdateSettings(view: MolisWorkSettingsView, desktopShell: 
     back = card({ "aria-labelledby": "rollback-section" }, goBack(uiText.text(REASON_KEY[point.reason])));
   }
   return `<section class="settings-document" aria-labelledby="settings-title" data-update-settings>
-    <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title" tabindex="-1">${uiText("workbench.settings-update.title")}</h1></div></header>
-    ${version}${held}${back}
+    <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title" tabindex="-1">${uiText("workbench.settings-sections.running-and-updates")}</h1></div></header>
+    ${runningSection()}${version}${held}${back}
     <div data-rollback-progress hidden>${renderAlert({ tone: "info", state: "running", title: uiText.text("workbench.settings-update.going-back"), body: uiText.text("workbench.settings-update.going-back-wait") })}</div>
-  </section><script>${SETTINGS_UPDATE_CLIENT_SCRIPT}</script>`;
+  </section>`;
 }

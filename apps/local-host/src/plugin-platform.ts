@@ -143,6 +143,11 @@ export interface PluginPlatformOptions {
   installDatabase?: import("@molis-ai/molis-work-plugin-runtime").PluginRuntimeDatabase;
   /** The (plugin, partition) instance's scope when this platform runs one plugin for the per-partition assembly; its libraries are the scope's. */
   partitionScope?: import("./partition-plugin-assembly.js").PartitionPluginScope;
+  /**
+   * The definitions the partition's other instances may run: a default wiring's source among them is one the Host agrees to on its build's
+   * behalf when it installs a plugin here, as for a source in this platform's own start list (`PluginSupervisor` `peerSources`).
+   */
+  peerSources?: (pluginId: string) => PluginPlatformEntry | undefined;
 }
 
 export interface PluginPlatform {
@@ -270,6 +275,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
       actions: options.actions });
   const supervisor = new PluginSupervisor(runtime, {
     releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(installDb),
+    ...options.peerSources ? { peerSources: options.peerSources } : {},
   });
   const artifactView = supervisedArtifacts(supervisor, runtime, () => !closed && options.db.open !== false, options.partitionScope ? null : options.project_id);
   const unwatchArtifacts = installedArtifacts.watch(artifactView), unbindArtifacts = bindProjectArtifacts(options.db, artifactView);

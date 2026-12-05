@@ -97,6 +97,8 @@
     "issues.skill.issues-capture.when-to-use": "用户明确要把一个问题记下来留存；用户要看、改或删已记的个人问题。",
     "issues.skill.issues-capture.when-not-to-use": "用户要的是排查原因、修复问题或写解决方案；用户只是在描述问题而没有要记录的意思；要建团队共享的工单或任务。",
     "issues.agent-prompt.issues-name.title": "给 Issue 起标题",
+    "issues.agent-prompt.issues-name.used-by-1": "Issue 页面录入",
+    "issues.agent-prompt.issues-name.used-by-2": "Issue 重新整理",
     "issues.agent-prompt.issues-name.purpose": "按用户写下的问题描述和截图起一个标题、判一个类型；依据不足时只问一句",
     "issues.capability-library.issues-create-v1.title": "记录问题",
     "issues.capability-library.issues-delete-v1.title": "删除问题",

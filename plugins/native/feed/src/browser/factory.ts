@@ -81,7 +81,7 @@ export function feedClient(host: FeedHost): void {
       if (sequence !== refreshSequence) { await activeRefresh; check(); return; }
       // A notice that reads back what is already drawn (the poll after this page's own save) leaves the page alone:
       // redrawing it would only swap out the controls in use and the result a person was just shown.
-      if (html === drawn && !redraw) return;
+      if (html === drawn && !redraw) { if (reason === "notice") rules.hydrate(true); return; }
       redraw = false;
       const controls = page.all<FeedField>("[data-feed-search]," + FILTER_FIELDS).map(field => ({ attr: [...field.attributes].find(attr => attr.name.startsWith("data-feed-"))!.name, field, value: field.value }));
       const filterOpen = page.q("[data-feed-filter-panel]")?.hidden === false;
@@ -97,7 +97,16 @@ export function feedClient(host: FeedHost): void {
         const composer = previous.querySelector("[data-feed-rule-composer]");
         const newComposer = replacement.querySelector("[data-feed-rule-composer]");
         if (composer && newComposer) newComposer.replaceWith(composer);
+        for (const previousRow of previous.querySelectorAll<HTMLElement>("[data-feed-out-rule-row]")) {
+          const previousForm = previousRow.querySelector<HTMLElement>("[data-feed-out-rule-rechoose-form]");
+          if (!previousForm || previousForm.hidden) continue;
+          const nextRow = replacement.querySelector<HTMLElement>('[data-feed-out-rule-row="' + CSS.escape(previousRow.dataset.feedOutRuleRow!) + '"]');
+          const nextForm = nextRow?.querySelector<HTMLElement>("[data-feed-out-rule-rechoose-form]");
+          const nextOpen = nextRow?.querySelector<HTMLElement>("[data-feed-out-rule-rechoose]");
+          if (nextRow && nextForm) { nextForm.replaceWith(previousForm); if (nextOpen) nextOpen.hidden = true; nextRow.dataset.attention = previousRow.dataset.attention; }
+        }
         for (const field of previous.querySelectorAll<FeedField>("input,select,textarea")) {
+          if (field.closest("[data-feed-out-rule-rechoose-form]")) continue;
           const key = [...field.attributes].find(attr => attr.name.startsWith("data-"));
           const dirty = field instanceof HTMLSelectElement ? [...field.options].some(option => option.selected !== option.defaultSelected) : field instanceof HTMLInputElement && field.type === "checkbox" ? field.checked !== field.defaultChecked : field.value !== field.defaultValue;
           const control = key && replacement.querySelector<FeedField>("[" + key.name + '="' + CSS.escape(key.value) + '"]');
@@ -165,7 +174,7 @@ export function feedClient(host: FeedHost): void {
   });
   page.listen("click", event => {
     const target = event.target instanceof Element ? event.target : null; if (!target) return;
-    void (async () => { if (await rules.click(target)) return; if (await sources.click(target, event)) return; await stage.click(target, event); })().catch(error => page.error(error));
+    void (async () => { if (await rules.click(target)) return; if (await sources.click(target, event)) { if (target.closest('button[data-feed-view="rules"]')) rules.hydrate(true); return; } await stage.click(target, event); })().catch(error => page.error(error));
   });
   scope.whenVisible(() => { page.change(); page.all("[data-feed-rule-composer][aria-busy]").forEach(composer => { composer.inert = false; composer.removeAttribute("aria-busy"); }); scope.frame(() => { if (scope.visible) void page.refresh().catch(error => page.error(error)); }); return () => page.change(); });
   scope.own(() => page.change());

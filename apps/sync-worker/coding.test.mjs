@@ -1,12 +1,12 @@
 import {runtimePersonalSync} from '../../tests/fixtures/runtime-personal-sync.ts';
+import {codingSessions} from '../../tests/fixtures/coding-sessions.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
-import {LocalProjectDatabase,openPluginProjectLibrary} from '@molis-ai/molis-work-app-local-host';
-import {CodingSessionStore,codingManifest} from '@molis-ai/molis-work-plugin-coding';
+import {codingManifest} from '@molis-ai/molis-work-plugin-coding';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {createPrologueNodeAdapter,savedAgentHistoryView} from '@molis-ai/molis-work-service-agent-host';
 import {loopbackModel} from '@molis-ai/molis-work-test-kit';
@@ -26,7 +26,8 @@ test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cros
  const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async catalog=>{
   const p=await catalog.createProject({display_name:'Real Coding content',actor_id:'alice'});catalog.addProjectPlugin({project_id:p.project_id,plugin_id:'coding',actor_id:'alice'});return p;
  });
- const database=new LocalProjectDatabase(project.database_path);t.after(()=>database.close());const source=sessions(database);
+ // Coding keeps its sessions in its own library in the project's partition of each Home.
+ const source=codingSessions(homes[0],project.project_id);
  const task='COMPLETE-CODING-REQUEST-'.repeat(4000),content={title:'A complete saved plan',steps:[{title:'Inspect source',acceptance:'Keep every saved character'}],blockers:'',change_reason:''};
  for(let index=0;index<16;index++){
   const id='saved-session-'+index;await source.create(noEffect,{project_id:project.project_id,session_id:id,title:'Saved session '+index,runtime_id:'prologue',at:'2026-10-19T00:00:00Z'});
@@ -52,7 +53,7 @@ test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cros
  const coding=clients[0].status().collections.find(row=>row.selection.plugin_id===codingManifest.plugin_uuid&&row.selection.collection_id==='sessions');assert.ok(coding,JSON.stringify(clients[0].status()));assert.equal(clients[0].policy().selections.length,0);
  await clients[0].save({...clients[0].policy(),selections:[coding.selection]});await clients[0].run();await clients[1].run();clients.forEach(client=>assert.equal(client.status().error,null));
  const targetProject=await runtimes[1].withCatalog({homeDirectory:homes[1]},catalog=>catalog.listProjects().find(p=>p.project_id===project.project_id));assert.ok(targetProject);
- const targetDatabase=new LocalProjectDatabase(targetProject.database_path);t.after(()=>targetDatabase.close());const target=sessions(targetDatabase);
+ const target=codingSessions(homes[1],project.project_id);
  assert.equal(target.list(project.project_id).length,16);
  for(let index=0;index<16;index++){
   const id='saved-session-'+index,session=target.get(project.project_id,id),plan=target.plan(project.project_id,id);
@@ -82,4 +83,3 @@ function modelResponse(text){
 }
 
 const noEffect=async()=>{};
-const sessions=store=>new CodingSessionStore(openPluginProjectLibrary({db:store.db,path:store.path},codingManifest,()=>{},{install_id:'coding-cloud-test',installation_generation:'one'}).client);

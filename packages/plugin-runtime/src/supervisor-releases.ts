@@ -31,25 +31,26 @@ export async function persistReleaseArtifact(entry: PluginSupervisorEntry, owns:
  * The Host agrees to read a default wiring only from code its build owns, the platform's own producers included: any other source is a
  * person's to agree to. Whether a platform source is agreed to on its own is the ledger's rule (`newRows`).
  */
-const ownedSourceSignature = (entries: ReadonlyMap<string, { readonly definition: PluginDefinition }>, owns: OwnsDefinition) =>
+const ownedSourceSignature = (sources: (pluginId: string) => { readonly definition: PluginDefinition } | undefined, owns: OwnsDefinition) =>
   (pluginId: string): string | undefined => {
     const system = systemOutputSource(pluginId);
     if (system) return system.signature;
-    const source = entries.get(pluginId);
+    const source = sources(pluginId);
     return source && owns(source.definition) ? source.definition.manifest.publisher.signature : undefined;
   };
 
 /**
  * What a start installs an entry with: its own grants, or `defaultGrants`. Code the Host's build owns holds every permission its Manifest
  * declares (`hostBuildGrants`), and the Host agrees, on its build's behalf, to every declaration of the Manifest that asks for consent
- * (`entries` name the publisher signature of a default wiring's source among the start list's plugins).
+ * (`sources` name the publisher signature of a default wiring's source: one of the start list's plugins, or one the partition's other
+ * instances may run).
  */
 export function startInstallInput(entry: PluginSupervisorEntry, installs: readonly PluginInstanceRecord[],
-  entries: ReadonlyMap<string, { readonly definition: PluginDefinition }>, owns: OwnsDefinition) {
+  sources: (pluginId: string) => { readonly definition: PluginDefinition } | undefined, owns: OwnsDefinition) {
   const manifest = entry.definition.manifest;
   const input = { definition: entry.definition, deployment: entry.deployment ?? "local" as const, grants: entry.grants ?? defaultGrants(manifest, installs) };
   if (!owns(entry.definition)) return input;
-  return { ...input, consents: ownerBuildConsents(manifest, ownedSourceSignature(entries, owns)) };
+  return { ...input, consents: ownerBuildConsents(manifest, ownedSourceSignature(sources, owns)) };
 }
 
 function codedError(code: string, message: string): Error & { code: string } {

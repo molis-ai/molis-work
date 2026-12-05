@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // One FIFO for heavy local work across checkouts (docs/system/PARALLEL-DEVELOPMENT.md §5).
-// The kind describes the holder; builds, health checks and test batches contend for the same slot.
+// The kind describes the holder; builds, health checks and test batches contend for the same slots. The machine has one slot
+// unless MOLIS_WORK_SLOTS or the capacity file in the slot directory says more; one checkout never holds two slots at once,
+// because a build and a test in the same tree read each other's half-rebuilt dist.
 //
 //   node scripts/machine-slot.mjs status                    who holds each slot and who waits
+//   node scripts/machine-slot.mjs capacity [<n>]            show or set how many slots this machine has
 //   node scripts/machine-slot.mjs run <build|test|browser|health> [--label <text>] -- <command…>
-//                                                           run a command while holding the slot
+//                                                           run a command while holding a slot
 // No slot is taken in CI (CI=true), inside a test (NODE_ENV=test), in a child of a holder or with MOLIS_WORK_SLOT=off;
 // MOLIS_WORK_SLOT=on takes it anyway (the tests of this file). The slots live in MOLIS_WORK_SLOT_DIR, else <tmpdir>/molis-work-slots.
 import { spawn } from "node:child_process";
@@ -18,6 +21,26 @@ const POLL_MS = 1000;
 const ORPHAN_MS = 10_000;
 
 export const slotDirectory = () => process.env.MOLIS_WORK_SLOT_DIR || path.join(tmpdir(), "molis-work-slots");
+
+const wholeNumber = (text) => /^\s*[1-9]\d*\s*$/.test(text ?? "") ? Number(text) : undefined;
+
+/** How many heavy jobs this machine runs at once: MOLIS_WORK_SLOTS, else the capacity file, else one. */
+export function slotCapacity(directory = slotDirectory()) {
+  let saved;
+  try { saved = readFileSync(path.join(directory, "capacity"), "utf8"); } catch { saved = undefined; }
+  return wholeNumber(process.env.MOLIS_WORK_SLOTS) ?? wholeNumber(saved) ?? 1;
+}
+
+// Slot 0 keeps the original name, so a checkout still on the one-slot script shares slot 0 with everyone.
+const slotPath = (directory, index) => path.join(directory, index === 0 ? "heavy.held" : `heavy.held.${index}`);
+
+/** The checkout a holder or waiter works in: the nearest directory with pnpm-workspace.yaml, else its own directory. */
+export function checkoutOf(cwd) {
+  for (let at = path.resolve(cwd); ; at = path.dirname(at)) {
+    if (existsSync(path.join(at, "pnpm-workspace.yaml"))) return at;
+    if (path.dirname(at) === at) return path.resolve(cwd);
+  }
+}
 
 /** A nested command shares its parent's slot, even when its kind differs. */
 export function slotWanted() {
@@ -48,14 +71,26 @@ function ownerMarker(held) {
   }
 }
 
-/** The live holder and waiting tickets in arrival order. Only the head waiter reclaims an abandoned lock. */
-export function slotState(directory = slotDirectory()) {
-  const held = path.join(directory, "heavy.held");
+function readSlot(held, index) {
   const marker = ownerMarker(held);
   const info = marker && readJson(path.join(held, marker));
   const holder = info && alive(info.pid) ? info : null;
   const expired = !holder && (Boolean(info) || Date.now() - (statSync(held, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > ORPHAN_MS);
-  const abandoned = expired ? { marker } : null;
+  return { index, held, holder, abandoned: expired ? { marker } : null };
+}
+
+/**
+ * Every slot up to the capacity (and any beyond it still held), the waiting tickets in arrival order, and for slot 0 the
+ * same holder/abandoned view as before. Only the waiter a free slot is given to reclaims an abandoned lock.
+ */
+export function slotState(directory = slotDirectory()) {
+  const capacity = slotCapacity(directory);
+  const slots = [];
+  for (let index = 0; ; index += 1) {
+    const held = slotPath(directory, index);
+    if (index >= capacity && !existsSync(held)) break;
+    slots.push(readSlot(held, index));
+  }
   const queue = path.join(directory, "heavy.queue");
   mkdirSync(queue, { recursive: true });
   const waiting = [];
@@ -67,7 +102,28 @@ export function slotState(directory = slotDirectory()) {
   }
   const writing = `${queue}.writing`;
   for (const name of existsSync(writing) ? readdirSync(writing) : []) if (!alive(ownerOf(name))) rmSync(path.join(writing, name), { recursive: true, force: true });
-  return { holder, waiting, abandoned };
+  const holders = slots.filter((slot) => slot.holder).map((slot) => slot.holder);
+  return { capacity, slots, holders, holder: holders[0] ?? null, waiting, abandoned: slots[0].abandoned };
+}
+
+/**
+ * Hands free slots to waiters in arrival order. A waiter whose checkout already holds a slot (or was just given one) is passed
+ * over without holding up those behind it. A ticket from the one-slot script only ever takes slot 0, and only from the head.
+ */
+export function assignSlots({ capacity, slots, waiting }) {
+  const busy = new Set(slots.filter((slot) => slot.holder).map((slot) => slot.holder.checkout ?? checkoutOf(slot.holder.cwd)));
+  const free = slots.filter((slot) => !slot.holder && slot.index < capacity).sort((a, b) => b.index - a.index);
+  const given = new Map();
+  for (const [position, entry] of waiting.entries()) {
+    if (!free.length) break;
+    const checkout = entry.checkout ?? checkoutOf(entry.cwd);
+    if (busy.has(checkout)) continue;
+    const pick = entry.slots ? 0 : free.findIndex((slot) => slot.index === 0 && position === 0);
+    if (pick < 0) continue;
+    given.set(entry.pid, free.splice(pick, 1)[0]);
+    busy.add(checkout);
+  }
+  return given;
 }
 
 // Written whole beside the queue and renamed into it, so no reader sees it half-written (and none reads the half-written copy).
@@ -106,30 +162,31 @@ export function releaseHolder(held, marker) {
 }
 
 /**
- * Waits for `kind` in order of arrival and takes it. Resolves to a release function (also run on exit). Resolves at once, holding
+ * Waits for `kind` in order of arrival and takes a free slot. Resolves to a release function (also run on exit). Resolves at once, holding
  * nothing, when slotWanted() is false. `say` gets one line whenever the holder changes while waiting.
  */
 export async function acquireSlot(kind, { label = path.basename(process.cwd()), say = (line) => console.log(line), directory = slotDirectory() } = {}) {
   if (!KINDS.includes(kind)) throw new Error(`machine-slot: unknown slot ${kind} (${KINDS.join(", ")})`);
   if (!slotWanted()) return () => {};
-  const info = { kind, label, pid: process.pid, cwd: process.cwd(), since: Date.now() };
+  const info = { kind, label, pid: process.pid, cwd: process.cwd(), checkout: checkoutOf(process.cwd()), slots: true, since: Date.now() };
   const queue = path.join(directory, "heavy.queue");
   mkdirSync(queue, { recursive: true });
   const ticket = path.join(queue, `${String(info.since).padStart(15, "0")}-${process.pid}.json`);
   writeTicket(ticket, info);
-  const held = path.join(directory, "heavy.held");
+  let held;
   let shown = "";
   for (;;) {
-    const { holder, waiting, abandoned } = slotState(directory);
+    const state = slotState(directory);
+    const { holders, waiting } = state;
     // A place that went missing (removed from outside) is taken again with its first arrival time, so the run cannot wait forever.
     if (!waiting.some((entry) => entry.pid === process.pid)) { writeTicket(ticket, info); continue; }
-    const first = waiting[0]?.pid === process.pid;
-    if (first && !holder) {
-      if (abandoned) releaseHolder(held, abandoned.marker);
-      if (tryTake(held, ticket, { ...info, since: Date.now() })) break;
+    const slot = assignSlots(state).get(process.pid);
+    if (slot) {
+      if (slot.abandoned) releaseHolder(slot.held, slot.abandoned.marker);
+      if (tryTake(slot.held, ticket, { ...info, since: Date.now() })) { held = slot.held; break; }
     }
-    const now = holder ? describe(holder) : `nobody, ${waiting.findIndex((entry) => entry.pid === process.pid)} ahead in the queue`;
-    if (now !== shown) say(`machine-slot: waiting for the heavy slot, held by ${now}; ${waiting.length - 1} other(s) queued`);
+    const now = holders.length ? holders.map(describe).join(" | ") : `nobody, ${waiting.findIndex((entry) => entry.pid === process.pid)} ahead in the queue`;
+    if (now !== shown) say(`machine-slot: waiting for a heavy slot (${holders.length}/${state.capacity} held), held by ${now}; ${waiting.length - 1} other(s) queued`);
     shown = now;
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
@@ -149,8 +206,19 @@ export async function acquireSlot(kind, { label = path.basename(process.cwd()), 
 
 async function main(args) {
   if (args[0] === "status") {
-    const { holder, waiting } = slotState();
-    console.log(`heavy: ${holder ? `1/1 occupied; ${holder.kind} ${describe(holder)}` : "0/1 occupied; free"}${waiting.length ? `; waiting: ${waiting.map(describe).join(" | ")}` : ""}`);
+    const { capacity, holders, waiting } = slotState();
+    const held = holders.length ? holders.map((holder) => `${holder.kind} ${describe(holder)}`).join(" | ") : "free";
+    console.log(`heavy: ${holders.length}/${capacity} occupied; ${held}${waiting.length ? `; waiting: ${waiting.map(describe).join(" | ")}` : ""}`);
+    return 0;
+  }
+  if (args[0] === "capacity" && args.length <= 2) {
+    if (args[1] !== undefined) {
+      const count = wholeNumber(args[1]);
+      if (!count) { console.error("machine-slot: capacity is a whole number of at least 1"); return 2; }
+      mkdirSync(slotDirectory(), { recursive: true });
+      writeFileSync(path.join(slotDirectory(), "capacity"), `${count}\n`);
+    }
+    console.log(`heavy: ${slotCapacity()} slot(s)${process.env.MOLIS_WORK_SLOTS ? " (from MOLIS_WORK_SLOTS)" : ""}`);
     return 0;
   }
   const split = args.indexOf("--");
@@ -158,7 +226,7 @@ async function main(args) {
   const command = split < 0 ? [] : args.slice(split + 1);
   const labelAt = rest.indexOf("--label");
   if (verb !== "run" || !KINDS.includes(kind) || !command.length || (labelAt >= 0 && !rest[labelAt + 1])) {
-    console.error(`usage: machine-slot.mjs status | run <${KINDS.join("|")}> [--label <text>] -- <command…>`);
+    console.error(`usage: machine-slot.mjs status | capacity [<n>] | run <${KINDS.join("|")}> [--label <text>] -- <command…>`);
     return 2;
   }
   const release = await acquireSlot(kind, { label: labelAt >= 0 ? rest[labelAt + 1] : command.join(" ").slice(0, 60) });

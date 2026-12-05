@@ -587,6 +587,7 @@ export interface ActionInvokeTransport {
 export type ActionLocale = UiLanguageTag;
 
 export interface ActionMetadata {
+    readonly invalidates?: readonly InvalidateTopic[];
     readonly agent_scenario?: AgentActionScenario;
     readonly title: string;
     readonly title_text?: TextRef;
@@ -4422,6 +4423,7 @@ export interface PluginDatabase extends PluginDatabaseReader {
 }
 
 export interface PluginDatabaseDeclaration {
+    readonly store_name: string;
     readonly version: number;
     readonly schema: string;
     readonly read_permission: string;
@@ -4738,10 +4740,10 @@ export interface PluginExecutor {
     commitDatabaseUpgrade?(definition: PluginDefinition, change: PluginDatabaseVersionSwitch): Promise<void>;
     capturePrivateData?(installId: string): Promise<unknown> | unknown;
     restorePrivateData?(installId: string, snapshot: unknown): Promise<void> | void;
-    uninstalled?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): Promise<void> | void;
+    uninstalled?(record: PluginInstanceRecord): Promise<void> | void;
     prepareReinstall?(record: PluginInstanceRecord): void;
     prepareNewInstall?(installId: string): void;
-    keptDataDiscarded?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): void;
+    keptDataDiscarded?(record: PluginInstanceRecord): void;
 }
 
 export interface PluginExecutorHandle {
@@ -4927,10 +4929,6 @@ export interface PluginInputsClient {
     selectedGroup(): string | undefined;
 }
 
-export interface PluginInstallationCleanup {
-    readonly owner_files: boolean;
-}
-
 export interface PluginInstallationClient {
     list(): readonly PluginInstallationView[];
     get(installId: string): PluginInstallationView | null;
@@ -4972,7 +4970,6 @@ export interface PluginInstanceRecord {
     updated_at: string;
     uninstalled_at: string | null;
     retain_private_data: boolean;
-    holds_owner_files?: boolean;
 }
 
 export interface PluginIntegrationContribution {
@@ -5208,6 +5205,21 @@ export interface PluginManifest {
     upgrade_compatibility?: PluginUpgradeCompatibilityDeclaration;
     databases?: import("platform/plugin-database").PluginManifestDatabases;
     overview_projection?: import("platform/plugin-overview").PluginOverviewProjectionDeclaration;
+    home?: {
+        readonly refresh?: PluginRefreshPolicy;
+    };
+    search?: {
+        readonly sources: readonly SearchSourceDeclaration[];
+    };
+    mainline?: {
+        readonly events_action?: string;
+        readonly tasks_action?: string;
+        readonly refresh?: PluginRefreshPolicy;
+    };
+    badges?: {
+        readonly query_action?: string;
+        readonly refresh?: PluginRefreshPolicy;
+    };
     push?: import("platform/plugin-partition").PluginPushDeclaration;
     market?: import("platform/plugin-partition").PluginMarketDeclaration;
     dependencies?: readonly import("platform/plugin-partition").PluginDependencyDeclaration[];
@@ -5426,6 +5438,7 @@ export interface PluginOverviewClient {
 
 export interface PluginOverviewProjectionDeclaration {
     readonly kinds: readonly OverviewKind[];
+    readonly refresh?: PluginRefreshPolicy;
     readonly rolling_window?: true;
     readonly title_text?: TextRef;
 }
@@ -5454,6 +5467,7 @@ export interface PluginOwnerFilesClient extends PluginOwnerFilesReader {
 }
 
 export interface PluginOwnerFilesDeclaration {
+    readonly store_name: string;
     readonly entries: readonly PluginOwnerFileEntry[];
     readonly read_permission: string;
     readonly write_permission: string;
@@ -6028,7 +6042,7 @@ export type PluginTerminalProgram = {
 export interface PluginUiClient {
     register<TModel>(contribution: UiContribution<TModel>): void;
     unregister(contributionId: string): void;
-    invalidate(): void;
+    invalidate(target?: InvalidateTarget): void;
 }
 
 export interface PluginUpgradeCompatibilityDeclaration {
@@ -7308,6 +7322,9 @@ export interface SearchOpenTarget {
 
 export interface SearchSourceDeclaration {
     readonly kinds: readonly SearchSourceKind[];
+    readonly list_action?: string;
+    readonly query_action?: string;
+    readonly refresh?: PluginRefreshPolicy;
 }
 
 export interface SearchSourceKind {
@@ -9116,6 +9133,8 @@ export declare function isSearchEntriesSource(action: {
     output_type?: string;
 }): boolean;
 
+export declare const isSharedRefusalTextKey: (key: string) => boolean;
+
 export declare const isSkillAppliesTo: (value: unknown) => value is SkillAppliesTo;
 
 export declare function isSubjectReader(action: Pick<ActionDefinition["action"], "input_type" | "output_type">): boolean;
@@ -9280,6 +9299,8 @@ export declare const pluginErrors: import("platform/action-errors").ErrorCodeRai
     readonly upgrade_validation_failed: "invalid";
     readonly upgrade_validation_missing: "invalid";
 }>;
+
+export declare function pluginMayNameTextKey(key: string, textPrefix?: string): boolean;
 
 export declare function pluginRouteBase(pluginId: string): string;
 

@@ -100,7 +100,16 @@
 | #2626 | B2 · `claude/b2-drafts-group1`（草稿） | `16185fe70b` | 未评审 | 无 | 草稿工具第一组；没合 main、没测，与 main 冲突 |
 | #2422 | 统筹 · `docs/batch-113-coordinator-handoff`（草稿） | 本文件所在 | — | — | 临时材料，不合并；关之前问用户 |
 
-**X 线还有一条没推的分支 `x/113-x3-packages`**（外装包带角色材料、BL-626、BL-code-package-terminal、local_access 安装同意 `e1e66761a3`、安装单逐个列地址 `0275f8c9a3`、信任文案 E 的方案 `1204/x-trust-copy-plan-1204.md`）：写时远端没有这条分支，已催两次、没收到回报。它只在上一台机器的 X 线工作树里；换机器前要确认已推。
+### 统筹代推的快照（P、X 两线会话换机器前没回应）
+
+统筹没有动它们的工作树，只把内容推到了远端：
+
+- `x/113-x3-packages`（头 `0275f8c9a3`）已推并开草稿 PR **#2627**（外装包带角色材料、BL-626、BL-code-package-terminal、本机访问的安装同意、安装单逐个列地址）。
+- 三条快照分支，各含一个「未提交改动」的快照提交，第一父提交是当时的头。取回：`git diff <头> origin/<快照分支> | git apply`。
+  - `wip/113-x3-packages-uncommitted-1204`（基 `0275f8c9a3`）：安装单信任文案，4 个文件，方案 `1204/x-trust-copy-plan-1204.md`。
+  - `wip/113-x-2517-d0209-uncommitted-1204`（基 `b36f665cbe`）：#2517 查 D0209 的半成品，8 个文件（Goals 对话框与几条 e2e）。写完快照后 X 线会话在本机把它提交了（本机 `x/113-t-work-terminal` 比远端多 1 个提交），**以 #2517 远端头为准；头若仍是 `b36f665cbe`，就用这条快照。**
+  - `wip/113-p3-service-capability-uncommitted-1204`（基 `480f989b1e`）：P3（平台服务权限收成 `service:*`）的半成品，25 个文件、没测过。P 线修 RAC-576 的改动是否在里面没核实。
+- `claude/b1-input-drafts`（`30a1b2c5c9`，搜索框改 `type="search"`）：B1 线一条只在本机的分支，已推；是否已随别的 PR 进 main 没核实，接手后问 B1 交接或直接比对。
 
 不归本批、不要碰：#2260、#2317、#2319、#2519。
 

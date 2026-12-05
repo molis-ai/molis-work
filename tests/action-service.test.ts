@@ -128,7 +128,7 @@ test("scene binding, reverse usage and real result consumption share the same re
   assert.equal(usage.enabled, true);
   assert.equal(usage.availability.available, false);
   assert.equal(bindings.size, 1);
-  await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "another broken" }), (e: ActionError) => e.code === "actions.scene_incompatible");
+  await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "another broken" }), (e: ActionError) => e.code === "actions.binding_invalid");
   assert.equal(followed.length, 1);
 });
 
@@ -333,7 +333,7 @@ test("D-16 M1 a saved binding is judgment_deleted only on its own provider's ans
   answer = () => { throw new Error("rule store unavailable"); };
   assert.equal((await service.usages(context)).length, 2, "an owner that throws does not fail the whole usage list");
   assert.deepEqual(await goneUsage(), missing);
-  await assert.rejects(service.runScene(context, scene, gone.binding_id, { text: "throws" }), { code: "actions.scene_incompatible" });
+  await assert.rejects(service.runScene(context, scene, gone.binding_id, { text: "throws" }), { code: "actions.binding_invalid" });
   answer = () => Promise.resolve(true);
   assert.deepEqual(await goneUsage(), missing, "a late answer counts as not deleted");
   await service.runScene(context, scene, binding.binding_id, { text: "the other binding still runs" });
@@ -353,7 +353,7 @@ test("scene bindings pin the registered provider and cannot silently follow a re
   const replacement = { ...provider, provider_id: "replacement.judge" };
   service.registerProvider({ provider: replacement, definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }] });
   assert.equal((await service.usages(context))[0]!.availability.available, false);
-  await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "old reference" }), { code: "actions.scene_incompatible" });
+  await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "old reference" }), { code: "actions.binding_invalid" });
   assert.equal(consumed, 0);
   await service.bind(context, { ...binding, function: { ...binding.function, provider_id: replacement.provider_id } });
   await service.runScene(context, scene, binding.binding_id, { text: "explicit new binding" });
@@ -416,7 +416,7 @@ test("persisted consumer bindings cannot run a judgment authored for a different
   assert.equal(await service.runScene(context, scene, binding.binding_id, { text: "Original feedback" }), "consumed");
   stop(); register("replacement-scene");
   assert.equal(service.discoverScenes(context, authored)[0]!.compatible, false);
-  await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "Original feedback" }), { code: "actions.scene_incompatible" });
+  await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "Original feedback" }), { code: "actions.binding_invalid" });
   assert.equal(consumed, 1, "original persisted bindings do not delegate authored intent to a replacement provider");
   assert.deepEqual(await service.invoke(context, authored, { text: "Independent judgment" }), { follow_up: true });
 });

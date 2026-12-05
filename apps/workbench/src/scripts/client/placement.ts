@@ -117,9 +117,23 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     if (!region.children.length) { region.style.bottom = ""; region.classList.remove("is-top"); return; }
     if (!place(INTERACTIVE) && !place(PRESSABLE)) { region.style.bottom = ""; region.classList.remove("is-top"); }
   };
-  new MutationObserver(() => clearControls()).observe(region, { childList: true });
+  const dismissals = new Map();
+  const releaseCards = (leaving) => {
+    for (const [item, release] of dismissals) {
+      if (!leaving && region.contains(item)) continue;
+      dismissals.delete(item);
+      release();
+    }
+  };
+  new MutationObserver(() => {
+    releaseCards(false);
+    clearControls();
+  }).observe(region, { childList: true });
+  window.addEventListener("pagehide", (event) => {
+    if (!event.persisted) releaseCards(true);
+  });
   window.addEventListener("resize", () => clearControls());
-  const card = (title, detail, actions, tone) => {
+  const card = (title, detail, actions, tone, onDismiss) => {
     // The one toast (.mw-toast), here with a title, a line and its follow-ups; done and failed carry their mark.
     const item = node("div", undefined, "mw-toast placement-toast" + (tone ? " placement-toast--" + tone : "") + (tone === "error" ? " is-error" : ""));
     if (tone) item.dataset.mwState = tone === "error" ? "failed" : "done";
@@ -132,6 +146,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     }
     const close = node("button", "×", "mw-toast__action placement-toast-close"); close.type = "button"; close.setAttribute("aria-label", readText("workbench.placement.dismiss"));
     close.addEventListener("click", () => item.remove()); item.append(close);
+    if (onDismiss) dismissals.set(item, onDismiss);
     region.append(item);
     while (region.children.length > 3) region.firstElementChild.remove();
     const timer = setTimeout(() => item.remove(), actions && actions.length ? 14000 : 7000);

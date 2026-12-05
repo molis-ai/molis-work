@@ -1,6 +1,6 @@
 {
   "note": "Recorded per-file TypeScript diagnostics for tooling/types/tsconfig.tests.json (Batch 100-2). May only shrink; update with `node scripts/gates/test-typecheck.mjs --update --base origin/main`.",
-  "total": 3504,
+  "total": 3503,
   "files": {
     "apps/workbench/src/browser/characters/action-client.ts": 8,
     "scripts/memory-evaluation/baseline.mts": 2,
@@ -17,7 +17,6 @@
     "tests/action-cross-entry.test.ts": 6,
     "tests/action-cross-references.test.ts": 3,
     "tests/action-directory-pass.test.ts": 3,
-    "tests/action-error-model.test.ts": 1,
     "tests/action-service.test.ts": 2,
     "tests/action-sync.test.ts": 1,
     "tests/affected-tests.test.ts": 38,

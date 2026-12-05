@@ -1,5 +1,7 @@
 import type { UiPageRouteDeclaration, UiViewDeclaration } from "./ui.js";
 import type { UiHelpDeclaration } from "./ui-help.js";
+import type { PluginRefreshPolicy } from "./refresh.js";
+import type { SearchSourceDeclaration } from "./search-sources.js";
 import type { PluginEventsDeclaration } from "./plugin-events.js";
 import type { PluginPortsDeclaration } from "./plugin-wiring.js";
 import type { AgentManifest } from "./plugin-agent.js";
@@ -264,6 +266,11 @@ export interface PluginManifest {
    * the name the overview shows; no columns, no SQL. The table is `OVERVIEW_TABLE_SQL`, kept with the SDK's `overviewRows`.
    */
   overview_projection?: import("./plugin-overview.js").PluginOverviewProjectionDeclaration;
+  /** Refresh policy for this plugin's slice of the home page. */
+  home?: { readonly refresh?: PluginRefreshPolicy };
+  search?: { readonly sources: readonly SearchSourceDeclaration[] };
+  mainline?: { readonly events_action?: string; readonly tasks_action?: string; readonly refresh?: PluginRefreshPolicy };
+  badges?: { readonly query_action?: string; readonly refresh?: PluginRefreshPolicy };
   /** What this plugin can push from the personal space into a project (§7.1); the push itself arrives in batch 111. */
   push?: import("./plugin-partition.js").PluginPushDeclaration;
   /** The one market group the plugin is listed under (user 2026-11-24, eight groups). */

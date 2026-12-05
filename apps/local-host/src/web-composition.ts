@@ -57,6 +57,8 @@ export function createLocalWebComposition(platform: LocalWebPlatform, home: stri
     projectSettings,
     servePtyClient, serveWorkbenchAsset, handleArtifactNativePluginHttp,
     projectPagesHttp, handleOnboarding,
+    /** Ends undo receipts from local control clients when this Web server closes. */
+    contextualUndoLifetime: new AbortController(),
     /** This server's periodic tasks (W4-09): registered by their owners, listed in Settings › 诊断, stopped when the server closes. */
     periodicTasks,
   };

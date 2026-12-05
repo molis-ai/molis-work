@@ -1,4 +1,5 @@
 import type { TextRef } from "./ui-text.js";
+import type { PluginRefreshPolicy } from "./refresh.js";
 import type { StateRingState } from "./ui-state-rings.js";
 import type { PluginDatabaseTransaction } from "./plugin-database.js";
 
@@ -7,7 +8,7 @@ import type { PluginDatabaseTransaction } from "./plugin-database.js";
  * plugin keeps in its own partition library and updates in the same transaction as the business write it sums up (the SDK's
  * `overviewRows`). The platform reads it on a read-only connection, never by running the plugin, stamps each row with the partition and
  * installation it read it from, and keeps the result in the Home's rebuildable overview index (`horizontal/search`). Its reminder column
- * feeds the due registry (`horizontal/scheduler`), so a reminder synced from another device rings too. The Manifest only names the kinds.
+ * feeds the due registry (`horizontal/scheduler`), so a reminder synced from another device rings too.
  */
 export const OVERVIEW_KINDS = ["task", "event", "notification", "brief", "background_task", "scheduled_run"] as const;
 export type OverviewKind = (typeof OVERVIEW_KINDS)[number];
@@ -141,9 +142,10 @@ export interface OverviewRowByKind {
   scheduled_run: OverviewScheduledRunRow;
 }
 
-/** `overview_projection` in the Manifest: which kinds the plugin keeps, and an optional static one-line label for the overview. No columns, no SQL. */
+/** The overview kinds this plugin keeps, with optional refresh settings and a one-line label for its slice. */
 export interface PluginOverviewProjectionDeclaration {
   readonly kinds: readonly OverviewKind[];
+  readonly refresh?: PluginRefreshPolicy;
   /** A retained partition library needs its owner to roll the window after enablement. Receives OVERVIEW_REFRESH_ENTRY_KEY through onDue. */
   readonly rolling_window?: true;
   /** Optional static one-line label shown in the overview (checked with the same TextRef rules as other Manifest directory titles). */

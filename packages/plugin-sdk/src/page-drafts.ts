@@ -253,7 +253,7 @@ export function keepDraft(fields: Iterable<Element>, yes: boolean): void {
  * so the page waits for it before deciding which typed text is not kept. `save` clears the page's own timer, starts the save and returns
  * it, or nothing when there is nothing to save; a save that fails takes the mark off its fields itself. Stops with `signal`.
  */
-export function saveOnDraftFlush(document: Document, save: () => Promise<unknown> | null | undefined, signal?: AbortSignal): void {
+export function saveOnDraftFlush(document: EventTarget, save: () => Promise<unknown> | null | undefined, signal?: AbortSignal): void {
   document.addEventListener("molis-work:draft-flush", event => {
     const write = save();
     const detail = (event as CustomEvent<Partial<UiDraftFlushDetail> | null>).detail;

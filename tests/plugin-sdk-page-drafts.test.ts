@@ -443,7 +443,7 @@ test("formDraft never rejects: an unreadable draft or one of another shape gives
 test("saveOnDraftFlush saves at once when the platform flushes, hands that save to waitUntil settled either way, and stops with its signal", async () => {
   const page = new EventTarget(), stop = new AbortController();
   let saves = 0, outcome: "ok" | "fail" | "none" = "ok";
-  saveOnDraftFlush(page as unknown as Document, () => {
+  saveOnDraftFlush(page, () => {
     saves += 1;
     return outcome === "none" ? null : outcome === "ok" ? Promise.resolve("saved") : Promise.reject(new Error("refused"));
   }, stop.signal);
@@ -466,6 +466,6 @@ test("saveOnDraftFlush saves at once when the platform flushes, hands that save 
   page.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: null }));
   assert.equal(saves, 4, "a flush with no waitUntil still saves");
   stop.abort();
-  flush();
+  assert.equal(flush().length, 0);
   assert.equal(saves, 4, "the page's lifetime ended: no more saves");
 });

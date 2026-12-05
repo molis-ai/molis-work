@@ -321,12 +321,6 @@ export declare const PLUGIN_ROUTE_STREAM_LIMITS: Readonly<{
 
 export { PRESENTATION_VALUES_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/presentation";
 
-export interface PackagedPrompts {
-    paths: ReadonlySet<string>;
-    prompts: AgentPromptText[];
-    problems: PluginDeclarationProblem[];
-}
-
 export interface PackagedSkillBody {
     skill_id: string;
     version: number;
@@ -585,6 +579,7 @@ export interface SyncDocumentOwner<T> {
     spaceId: string;
     storage: SyncDocumentStorage;
     authorize(): void;
+    visibilityRevision?(): string;
     authorizeKey(data: T, key: string, value?: unknown): void;
     initial(): T;
     validate(value: unknown): T;
@@ -696,8 +691,6 @@ export declare function actionErrorResponse(error: unknown, options?: ActionErro
 
 export declare function actionHttpStatus(error: unknown): number;
 
-export declare function agentPromptPath(promptId: string, locale?: string): string;
-
 export declare function alignSplitRows(rows: readonly TextDiffRow[]): SplitPair[];
 
 export declare function arraySchema<const I>(items: I): {
@@ -787,6 +780,8 @@ export declare function controlledConnectorFetch<Input>(fetchImpl: (input: Input
 export declare function createActionDefinition<Input = unknown, Output = unknown>(capability_id: string, shape: ActionShape, metadata: Omit<ActionMetadata, "kind" | "scope" | "effect"> & Partial<Pick<ActionMetadata, "kind" | "scope">>, version: number): ActionDefinition<Input, Output>;
 
 export declare function createExecutionLifetime(options?: ExecutionLifetimeOptions): ExecutionLifetime;
+
+export declare function createSyncConflictIndex(revision: () => string | null): ({ after, partition, permissionRevision }: SyncConflictQuery, visible: SyncReplicaAdapter["conflicts"]) => SyncConflictWindow;
 
 export declare function createSyncConflictState(event: SyncEvent, local: unknown, localRevision: number): string;
 
@@ -1060,8 +1055,6 @@ export declare function readFields<F extends string>(value: unknown, fields: rea
 
 export declare function readLocalizedMarkdown(directory: URL, id: string, locales: readonly string[], read: (file: URL) => string): LocalizedAgentBody;
 
-export declare function readPackagedPrompts(manifest: Pick<PluginManifest, "agent" | "ui">, files: ReadonlyMap<string, Uint8Array>): PackagedPrompts;
-
 export declare function readPackagedSkills(methods: readonly AgentSkillDeclaration[], files: ReadonlyMap<string, Uint8Array>): PackagedSkills;
 
 export declare function readPromptCommand(file: {
@@ -1148,6 +1141,8 @@ export declare function syncTupleLocation(surface: string, project: boolean, ind
 export declare function textDiffRow(op: DiffOp): TextDiffRow;
 
 export declare function trackActionCardRun<T>(key: string, run: () => Promise<T>): Promise<T>;
+
+export declare function transferSyncParts(count: number, transfer: (part: number, signal: AbortSignal) => Promise<void>, parent?: AbortSignal): Promise<void>;
 
 export declare function validateAdoptsDeclaration(manifest: {
     readonly adopts?: unknown;

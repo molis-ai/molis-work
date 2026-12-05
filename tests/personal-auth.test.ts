@@ -3,9 +3,13 @@ import test from 'node:test';
 import {IncomingMessage} from 'node:http';
 import {Socket} from 'node:net';
 import {EventEmitter} from 'node:events';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {PersonalAuth,PersonalWebSessions,personalCloudConfig} from '@molis-ai/molis-work-app-local-host';
 import {createTrialAuthPeer,trialAccountConfig} from '../examples/personal-trial-tools/mock-auth.mjs';
-import {personalStorageSpace} from '@molis-ai/molis-work-storage';
+import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
+import {PersonalSync} from '@molis-ai/molis-work-module-sync-replication';
 const config=trialAccountConfig('http://127.0.0.1:8787','http://127.0.0.1:4173');
 const control={assertCurrent(){}};
 function fixture(){const values=new Map<string,string>();const store={assertWritable:()=>{},get:(k:string)=>values.get(k)??null,put:(k:string,v:string)=>{values.set(k,v);},delete:(k:string)=>{values.delete(k);}};let user='alice';const waits:{token?:()=>Promise<void>;identity?:()=>Promise<void>}={};const peer=createTrialAuthPeer({configuration:()=>config,user:()=>user,waits});const auth=new PersonalAuth(config,store,peer.fetch);return {auth,values,store,peer,waits,setUser:(v:string)=>{user=v;}};}
@@ -19,6 +23,53 @@ test('V2U-04 installation requires the complete V2 environment, with one registe
  assert.deepEqual(personalCloudConfig({MOLIS_WORK_ACCOUNT_CONFIG:JSON.stringify(config)}),config);
  assert.equal(personalCloudConfig({MOLIS_WORK_AUTH_ORIGIN:config.authOrigin,MOLIS_WORK_AUTH_CLIENT_ID:config.clientId}),null);
  assert.throws(()=>personalCloudConfig({MOLIS_WORK_ACCOUNT_CONFIG:'{}'}));
+});
+
+test('T3 production account lease shares one refresh across sync 401s and stops on a second rejection', async t=>{
+  const f=fixture();
+  t.after(()=>f.auth.suspend());
+  await login(f.auth);
+  const lease=f.auth.accountLease();
+  const oldBearer='Bearer '+await lease.accessToken();
+  let rotations=0;
+  // Login is complete. Further token exchanges at the Auth peer are refreshes.
+  f.waits.token=async()=>{rotations++;};
+  const home=mkdtempSync(join(tmpdir(),'sync-lease-401-'));
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const space=personalStorageSpace(lease.authOrigin,lease.applicationId,lease.userId);
+  ensureStorageSpace(home,space);
+  const page={items:[],more:false,next:null};
+  const firstWave=Promise.withResolvers<void>();
+  const attempts=new Map<number,(string|null)[]>();
+  const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:lease,registrations:[],
+    async fetch(input,init){
+      const url=new URL(String(input));
+      assert.equal(url.pathname,'/v1/trash');
+      const before=Number(url.searchParams.get('before'));
+      const bearer=new Headers(init?.headers).get('Authorization');
+      const sent=attempts.get(before)??[];
+      attempts.set(before,sent);
+      sent.push(bearer);
+      assert.ok(sent.length<=2,'one original request and at most one retry per page');
+      if(attempts.size===2)firstWave.resolve();
+      await firstWave.promise;
+      return bearer===oldBearer || before===2
+        ? Response.json({error:'expired'},{status:401}) : Response.json(page);
+    }});
+  t.after(()=>client.close());
+  const [recovered]=await Promise.all([
+    client.trash(1),
+    assert.rejects(client.trash(2),/登录已失效/),
+  ]);
+  assert.deepEqual(recovered,page);
+  assert.equal(rotations,1);
+  const newBearer='Bearer '+await lease.accessToken();
+  assert.ok(newBearer!==oldBearer);
+  for(const before of [1,2]){
+    const sent=attempts.get(before)!;
+    assert.equal(sent.length,2);
+    assert.ok(sent[0]===oldBearer && sent[1]===newBearer,'both retries use the single rotated token');
+  }
 });
 test('V2U-04 validated identity selects the Home; credentials stay in the secret store and restore through V2',async()=>{
  const f=fixture();assert.equal(f.auth.identity(),null);await login(f.auth);assert.equal(f.auth.identity()?.userId,'alice');

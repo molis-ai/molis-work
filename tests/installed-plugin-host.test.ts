@@ -343,7 +343,10 @@ async function hostWithProject(home: string, fixture: Awaited<ReturnType<typeof 
   };
   /** The partition members the person switched off here (「停用」), as the catalog keeps them, read while this Host is open. */
   const switchedOff = () => catalog({ homeDirectory: home }, opened => opened.disabledPartitionPlugins(projectId));
-  return { control, generated, switchOff, switchOn, switchedOff, caller: here, get host() { return host; }, reopen() { host = open(); return host; } };
+  /** Writes the package's partition membership straight into the catalog this Host holds, as a membership `set` does before it refreshes. */
+  const member = (enabled: boolean, pluginId = fixture.release.pluginId) => catalog({ homeDirectory: home }, opened => opened.setProjectPlugin(projectId, 'test-user', { plugin_id: pluginId, enabled,
+    expected_revision: opened.projectPluginMembershipWithRevision(projectId).revision }));
+  return { control, generated, switchOff, switchOn, switchedOff, member, caller: here, get host() { return host; }, reopen() { host = open(); return host; } };
 }
 
 test('a disabled installation switches versions and stays disabled, before and after a restart, and enable starts the version it is on', mac, async () => {
@@ -429,6 +432,82 @@ test('UPP-21 S-partition-isolation a signed package follows the membership read 
     assert.equal(await generated(host), 0, 'the next request after binding reads the 「停用」: nothing of it is offered');
     assert.deepEqual(listed(await control(host)), ['disabled'], 'the bound catalog reads the 「停用」 and keeps it off');
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+// P1-10: a membership `set` and a read of the partition both refresh the installed plugins (`refreshPublicActions`). When the read reaches the
+// member first and starts it, the `set` that arrives meanwhile waits for that start instead of passing it by, so it never returns before the
+// member it brought back runs. The start is held at the partition's own restore (where both refreshes meet), so the case needs no plugin process
+// and guards on every platform: while it is held the supervisor knows the member as starting, as it does while a real start is under way.
+test('P1-10 a refresh that reaches an installation another refresh is starting returns only once that start has finished', { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-refresh-join-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const fixture = await cataloguedFixture(home, 'project'), rig = await hostWithProject(home, fixture), pluginId = fixture.release.pluginId;
+  try {
+    await rig.member(false);
+    const installed = await rig.control();
+    let status: 'starting' | 'running' | undefined, starts = 0, entered!: () => void, release!: () => void, listedAgain: (() => void) | undefined;
+    const entering = new Promise<void>(resolve => { entered = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
+    const order: string[] = [];
+    const supervisor = installed.platform.supervisor, state = supervisor.state.bind(supervisor);
+    t.mock.method(supervisor, 'state', (id: string) => id === pluginId && status ? { plugin_id: id, status, install_id: fixture.install.install_id, code: null, message: null } : state(id));
+    t.mock.method(installed.recovery, 'restoreOne', async () => { starts++; status = 'starting'; entered(); await held; status = 'running'; order.push('started'); });
+    // The installations a refresh walks are read from the partition's Runtime: once the second refresh reads them, it is at the member.
+    const runtime = installed.platform.runtime, list = runtime.list.bind(runtime);
+    t.mock.method(runtime, 'list', () => { listedAgain?.(); return list(); });
+    await rig.member(true);
+    const read = installed.refreshPublicActions();
+    await entering;
+    const atMember = new Promise<void>(resolve => { listedAgain = resolve; });
+    const set = installed.refreshPublicActions().then(() => { order.push('set returned'); });
+    await atMember;
+    listedAgain = undefined;
+    await new Promise(resolve => setImmediate(resolve));
+    release();
+    await Promise.all([read, set]);
+    assert.equal(starts, 1, 'the member is started once, by the refresh that reached it first');
+    assert.deepEqual(order, ['started', 'set returned'], 'the refresh that came second returns only once the member it found starting has started');
+  } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+// P1-10: only the outermost refresh waits on a start under way. A refresh that started Y before X was a member, and one that started X after,
+// each run a refresh nested inside their start (as a start that refreshes the partition does); each nested refresh reaches the other start
+// while it is under way. Were nested refreshes to wait, the two starts would wait on each other and neither refresh would return.
+test('P1-10 refreshes nested in two starts that reach each other while both are under way do not wait on each other', { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-refresh-nested-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const fixture = await cataloguedFixture(home, 'project');
+  const second = await publishedFixture(home, 'second', false, false, undefined, { databasePath: fixture.databasePath, projectId: fixture.projectId });
+  const rig = await hostWithProject(home, fixture);
+  // A refresh goes through the installations in install-id order: X is the one it reaches first, so the refresh that starts X has not yet
+  // reached Y (already starting) when X's start begins.
+  const [first, later] = [fixture, second].sort((a, b) => a.install.install_id < b.install.install_id ? -1 : 1);
+  const x = first!.release.pluginId, y = later!.release.pluginId;
+  try {
+    await rig.member(false);
+    const installed = await rig.control();
+    const status = new Map<string, 'starting' | 'running'>(), entered = new Map<string, () => void>(), order: string[] = [];
+    const enteredOf = (id: string) => new Promise<void>(resolve => { entered.set(id, resolve); });
+    const yEntered = enteredOf(y), xEntered = enteredOf(x), both = Promise.all([xEntered, yEntered]);
+    const supervisor = installed.platform.supervisor, state = supervisor.state.bind(supervisor);
+    t.mock.method(supervisor, 'state', (id: string) => {
+      const now = status.get(id);
+      return now ? { plugin_id: id, status: now, install_id: id === x ? first!.install.install_id : later!.install.install_id, code: null, message: null } : state(id);
+    });
+    t.mock.method(installed.recovery, 'restoreOne', async (record: { plugin_id: string }) => {
+      const id = record.plugin_id;
+      status.set(id, 'starting'); entered.get(id)?.();
+      await both;
+      await installed.refreshPublicActions();
+      status.set(id, 'running'); order.push(id === x ? 'x started' : 'y started');
+    });
+    await rig.member(true, y);
+    const startingY = installed.refreshPublicActions();
+    await yEntered;
+    await rig.member(true, x);
+    const startingX = installed.refreshPublicActions();
+    await Promise.all([startingX, startingY]);
+    assert.deepEqual([...order].sort(), ['x started', 'y started'], 'both starts finish, and both refreshes return');
+  } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
 test('a quarantined installation is refused a version switch with a reason, before anything is asked of the Supervisor', mac, async () => {

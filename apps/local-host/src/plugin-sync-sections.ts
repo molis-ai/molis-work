@@ -104,7 +104,16 @@ export function createPluginSectionsBinding(port:Port,collectionId:string,defini
       approvals.authorize();
     };
     return createSqliteReplica(db,owner(db,guarded,projectId,definition,parts,validateLinked));}),
-    content:{encode:(...args)=>codec().encode(...args),decode:(...args)=>codec().decode(...args)},
+    content:{
+      encode:(...args)=>codec().encode(...args),
+      async encodeAsync(key,value){
+        const content=codec();
+        const encoded=await (content.encodeAsync?.(key,value) ?? content.encode(key,value));
+        authorize();
+        return encoded;
+      },
+      decode:(...args)=>codec().decode(...args),
+    },
     locate:key=>{const value:unknown=JSON.parse(key);return Array.isArray(value)&&typeof value[0]==='string'?'/projects/'+encodeURIComponent(value[0])+'/':null;}};
 }
 

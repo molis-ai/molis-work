@@ -4019,7 +4019,6 @@ export declare const PLUGIN_PACKAGE_FILES: {
     readonly entry: "index.mjs";
     readonly client: "client.mjs";
     readonly locales: "locales";
-    readonly prompts: "prompts";
 };
 
 export declare const PLUGIN_PROJECTS_EXIST_LIMITS: Readonly<{
@@ -5916,6 +5915,8 @@ export interface PluginSyncCollectionCopy {
 }
 
 export interface PluginSyncCollectionDefinition {
+    readonly statusScope?: 'library';
+    statusRevision?(): string | null;
     readonly copy?: PluginSyncCollectionCopy;
     readonly tracking: readonly SyncTrackedTable[];
     create(database: PluginSyncBusinessDatabase, context: PluginSyncOwnerContext): PluginSyncCollectionOwner;

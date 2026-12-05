@@ -19,6 +19,9 @@ function untilAborted<T>(pending:Promise<T>,signal:AbortSignal):Promise<T>{
   });
 }
 
+// A rejected atomic batch has no committed members. Isolate its item-level error on retry.
+export class RejectedChangeBatch extends Error {}
+
 export function syncTransport(ports:{
   endpoint():string;
   fetch():typeof fetch;
@@ -30,7 +33,16 @@ export function syncTransport(ports:{
   backoff:ReturnType<typeof syncTransportBackoff>;
   onWrite():()=>void;
 }){
-  const send=async(route:string,body?:string|Buffer,method=body===undefined?'GET':'POST',type='application/json',check=ports.assert,after?:number)=>{
+  let recovery:{authority:SyncAuthority;token:string;promise:Promise<string>}|undefined;
+  const recover=(authority:SyncAuthority,token:string)=>{
+    if(recovery?.authority===authority&&recovery.token===token)return recovery.promise;
+    const promise=authority.accessToken(token).finally(()=>{
+      if(recovery?.promise===promise)recovery=undefined;
+    });
+    recovery={authority,token,promise};
+    return promise;
+  };
+  const send=async(route:string,body?:string|Buffer,method=body===undefined?'GET':'POST',type='application/json',check=ports.assert,after?:number,partSignal?:AbortSignal)=>{
     const canSend=()=>{
       check();
       if(ports.cycleAbort?.()?.aborted)throw ports.backoff.currentError();
@@ -47,23 +59,34 @@ export function syncTransport(ports:{
     const cycleSignal=ports.cycleAbort?.();
     const signals=[authority.signal,ports.abort(),AbortSignal.timeout(timeout)];
     if(cycleSignal)signals.push(cycleSignal);
+    if(partSignal)signals.push(partSignal);
     const signal=AbortSignal.any(signals);
+    const attempt=async(token:string)=>{
+      signal.throwIfAborted();
+      canSend();
+      const finishWrite=method==='GET'?undefined:ports.onWrite();
+      try{
+        return await untilAborted(ports.fetch()(new URL(route,ports.endpoint()),{
+          method,signal,redirect:'error',headers:{Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':type}),...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
+          ...(body===undefined?{}:{body}),
+        }),signal);
+      }catch(error){
+        check();
+        partSignal?.throwIfAborted();
+        if(cycleSignal?.aborted)throw ports.backoff.currentError();
+        const backoffError=ports.backoff.offline(error);
+        ports.onBackoff?.();
+        throw backoffError;
+      }finally{finishWrite?.();}
+    };
     const token=await untilAborted(authority.accessToken(),signal);
-    canSend();
-    const finishWrite=method==='GET'?undefined:ports.onWrite();
-    let response:Response;
-    try{
-      response=await untilAborted(ports.fetch()(new URL(route,ports.endpoint()),{
-        method,signal,redirect:'error',headers:{Authorization:`Bearer ${token}`,'Content-Type':type,...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
-        ...(body===undefined?{}:{body}),
-      }),signal);
-    }catch(error){
+    let response=await attempt(token);
+    if(response.status===401){
+      void response.body?.cancel().catch(()=>undefined);
       check();
-      if(cycleSignal?.aborted)throw ports.backoff.currentError();
-      const backoffError=ports.backoff.offline(error);
-      ports.onBackoff?.();
-      throw backoffError;
-    }finally{finishWrite?.();}
+      signal.throwIfAborted();
+      response=await attempt(await untilAborted(recover(authority,token),signal));
+    }
     check();
     try{
       await untilAborted(ports.backoff.check(response,()=>{
@@ -76,8 +99,8 @@ export function syncTransport(ports:{
     }
     return {response,signal};
   };
-  const request=async<T=unknown>(route:string,body?:unknown,method=body===undefined?'GET':'POST',check=ports.assert,after?:number):Promise<T>=>{
-    const {response,signal}=await send(route,body===undefined?undefined:JSON.stringify(body),method,'application/json',check,after);
+  const requestJson=async<T>(route:string,body:string|undefined,method:string,check:()=>void,after?:number,isolateRejection=false,signalOverride?:AbortSignal):Promise<T>=>{
+    const {response,signal}=await send(route,body,method,'application/json',check,after,signalOverride);
     const text=await untilAborted(response.text(),signal);
     check();
     if(text.length>4*1024*1024)throw new Error('SYNC_RESPONSE_TOO_LARGE');
@@ -88,6 +111,7 @@ export function syncTransport(ports:{
       result=parsed as Record<string,unknown>;
     }catch{throw syncError('invalid','同步响应格式无效');}
     if(!response.ok){
+      if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch(syncResponseMessage(result.error));
       if(result.error==='SYNC_ITEM_PURGED'||result.error==='SYNC_ITEM_EXPIRED')throw syncError('invalid','云端内容已过保留期或永久删除，本机原件仍保留');
       if(result.error==='SYNC_BLOB_MISSING'||result.error==='SYNC_BLOB_CORRUPT')throw syncError('invalid',syncResponseMessage(result.error));
       if(result.error==='SYNC_QUOTA_EXCEEDED')throw syncQuotaError();
@@ -95,13 +119,35 @@ export function syncTransport(ports:{
     }
     return result as T;
   };
-  const binary=async(route:string,body:Buffer|undefined,check:()=>void)=>{
-    const {response,signal}=await send(route,body,body===undefined?'GET':'PUT','application/octet-stream',check);
+  const binary=async(route:string,body:Buffer|undefined,check:()=>void,partSignal?:AbortSignal)=>{
+    const {response,signal}=await send(route,body,body===undefined?'GET':'PUT','application/octet-stream',check,undefined,partSignal);
     if(!response.ok)throw syncError('invalid','同步附件传输失败');
-    const bytes=new Uint8Array(await untilAborted(response.arrayBuffer(),signal));
-    check();
-    if(bytes.byteLength>4*1024*1024)throw syncError('limit','同步附件分块过大');
-    return bytes;
+    const limit=4*1024*1024;
+    const reader=response.body?.getReader();
+    if(!reader)return new Uint8Array();
+    const chunks:Uint8Array[]=[];
+    let length=0;
+    try {
+      if(Number(response.headers.get('content-length'))>limit)throw syncError('limit','同步附件分块过大');
+      for(;;){
+        const part=await untilAborted(reader.read(),signal);
+        check();
+        if(part.done)break;
+        length+=part.value.byteLength;
+        if(length>limit)throw syncError('limit','同步附件分块过大');
+        chunks.push(part.value);
+      }
+      return chunks.length===1?chunks[0]!:Buffer.concat(chunks,length);
+    } catch(error) {
+      void reader.cancel(error).catch(()=>undefined);
+      throw error;
+    } finally {
+      reader.releaseLock();
+    }
   };
-  return {binary,request};
+  const request=<T=unknown>(route:string,body?:unknown,method=body===undefined?'GET':'POST',check=ports.assert,after?:number,signal?:AbortSignal)=>
+    requestJson<T>(route,body===undefined?undefined:JSON.stringify(body),method,check,after,false,signal);
+  const postChanges=<T>(body:string,isolateRejection:boolean,check:()=>void,after?:number)=>
+    requestJson<T>('/v1/changes',body,'POST',check,after,isolateRejection);
+  return {binary,request,postChanges};
 }

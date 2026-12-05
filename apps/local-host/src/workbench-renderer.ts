@@ -24,12 +24,11 @@ export function createLocalHostWorkbenchRenderer(desktop: WorkbenchRendererPorts
 /**
  * An installed package's stage in the workbench: a work surface that frames the package's own page and loads only when opened. The
  * agent-built plugins of a project and the signed packages installed in the Home are drawn with this one markup; `prefix` is the
- * route the page is served under. `icon` is the icon its Manifest's stage view picked: the tab strip draws the tab with it, and a
- * package that picked none keeps the shell's default. `installation` binds the page to the exact installation this section shows.
+ * route the page is served under. `installation` binds the page to the exact installation this section shows.
  */
-export function installedStageSection(input: { pluginId: string; surface: string; label: string; prefix: string; installation: SurfaceInstallationRef; icon?: string }): string {
+export function installedStageSection(input: { pluginId: string; surface: string; label: string; prefix: string; installation: SurfaceInstallationRef }): string {
   return renderPluginFrameSurface(renderInstalledPluginBody(input.pluginId), input.surface, input.label, true, false, INSTALLED_PLUGIN_BUNDLE, undefined, undefined, undefined, false, {
-    owner: input.pluginId, page: installedStagePath(input.prefix, input.pluginId, input.installation), icon: input.icon,
+    owner: input.pluginId, page: installedStagePath(input.prefix, input.pluginId, input.installation),
   });
 }
 

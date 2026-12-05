@@ -56,7 +56,7 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   for (const id of ids) {
     queue.request({ review_id: id, reference: { owner: { kind: "agent-review", project_id: projectId, plugin_id: provider.plugin_id, install_id: provider.plugin_install_id }, id, version: "proposal-1" },
       project_id: projectId, plugin_id: provider.plugin_id, kind: "text-edit", run: { session_id: agentSession, run_id: "run" },
-      requested_at: new Date().toISOString(), expires_at: null,
+      requested_at: new Date().toISOString(),
       document: { kind: "text-edit", target_path: id + ".md", exists: true, before_text: "旧报价", after_text: "新报价 <1200>" } });
     queue.registerDecisionHandler(id, async (input, commit) => {
       const receipt = await commit();

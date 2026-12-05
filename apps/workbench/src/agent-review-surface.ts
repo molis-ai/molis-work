@@ -134,8 +134,7 @@ export type AgentReviewPhase =
   | "done"
   | "failed"
   | "rejected"
-  | "cancelled"
-  | "expired";
+  | "cancelled";
 
 export function reviewPhase(row: Pick<AgentReviewRow, "receipt">): AgentReviewPhase {
   if (row.receipt?.effect_uncertain) return "reconcile";
@@ -195,7 +194,6 @@ const PHASE_MARK: Record<AgentReviewPhase, { state: StateRingState; tone: string
   failed: { state: "failed", tone: "blocked", label: "workbench.agent-review.approved-failed" },
   rejected: { state: "cancelled", tone: "blocked", label: "workbench.agent-review.rejected" },
   cancelled: { state: "cancelled", tone: "idle", label: "workbench.agent-review.withdrawn" },
-  expired: { state: "stale", tone: "idle", label: "workbench.agent-review.expired" },
 };
 
 export function renderAgentReviewSurface(model: AgentReviewSurfaceModel): string {
@@ -259,7 +257,7 @@ export function reviewSourceSummary(row: Pick<AgentReviewRow, "request" | "recei
 function renderRow(row: AgentReviewRow, p: AgentReviewPrimitives): string {
   const phase = reviewPhase(row);
   const mark = reviewMark(row, phase);
-  const history = ["done", "rejected", "cancelled", "expired"].includes(phase);
+  const history = ["done", "rejected", "cancelled"].includes(phase);
   const document = row.request.document;
   const documentReadable = isReviewDocumentReadable(document);
   const decidable = isDecidable(row);

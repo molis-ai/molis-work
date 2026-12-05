@@ -411,7 +411,7 @@ function pluginDocumentOf(document: AgentPluginReviewDocument): PluginReviewDocu
 /** One review as the asking installation reads it back; the outcome follows the queue's receipt. */
 function recordOf(row: AgentReviewRequest, operation: AgentPluginOperation, receipt: AgentReviewReceipt | null): PluginReviewRecord {
   const outcome: PluginReviewOutcome = !receipt ? "unknown" : receipt.effect_uncertain ? "unknown" : receipt.status === "pending" ? "pending"
-    : receipt.status === "rejected" ? "denied" : receipt.status === "cancelled" ? "cancelled" : receipt.status === "expired" ? "expired"
+    : receipt.status === "rejected" ? "denied" : receipt.status === "cancelled" ? "cancelled"
     : receipt.effect_settled ? "succeeded" : receipt.effect_error ? "failed" : "running";
   return Object.freeze({
     review_id: row.review_id, kind: operation.kind, operation_id: operation.operation_id, workspace_id: operation.workspace_id,

@@ -158,6 +158,21 @@ async function liveGitDecision(t: import("node:test").TestContext) {
   return { sdk, ports, reviews, prepare };
 }
 
+test("APR-13: the original plugin approval can dispatch once after two days", async t => {
+  const { sdk, ports, prepare } = await liveGitDecision(t);
+  let executions = 0;
+  const request = await prepare("long-review", async () => { executions++; });
+  const effect = (await sdk.effects.readRecovery()).effects.find(item => request.review_id === `prologue-plugin:${item.pending?.ref.id}`);
+  assert.ok(effect?.pending);
+  assert.equal(effect.pending.expiresAtMs, undefined);
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, "now", () => now() + 2 * 86_400_000);
+  const decision = { review_id: request.review_id, version: request.reference.version, decision: "approve" as const, actor_id: "person" };
+  assert.equal((await ports.queue.respond(decision)).effect_settled, true);
+  await assert.rejects(ports.queue.respond(decision), { code: "agent.review_already_decided" });
+  assert.equal(executions, 1);
+});
+
 test("APR-07/12: Git source read-back closes an undelivered live SDK approval without dispatch", async t => {
   const f = await liveGitDecision(t); let executed = 0;
   const review = await f.prepare("source-read-back", async () => { executed++; });

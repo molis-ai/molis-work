@@ -124,7 +124,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
 /** Validate the exact materials before any model or SDK run is started. */
 export function validateRunAttachments(request: AgentStartRequest, supportsImages: boolean) {
   const textMaterials = request.text_materials ?? [];
-  if (textMaterials.length > 36 || new Set(textMaterials.map(item => item.material_id)).size !== textMaterials.length) throw new Error("材料过多或选择重复");
+  if (new Set(textMaterials.map(item => item.material_id)).size !== textMaterials.length) throw new Error("文本材料选择重复");
   textMaterials.forEach(agentTextMaterialContent);
   const imageMaterials = request.image_materials ?? [];
   if (imageMaterials.length > 6 || new Set(imageMaterials.map(item => item.material_id)).size !== imageMaterials.length

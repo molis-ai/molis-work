@@ -943,7 +943,7 @@ for (const archived of [false, true]) test(`SAI-06/08/09: Assistant SDK child re
     }, "actual SDK child binding");
     const reviewId = `sai-original-owner-${archived}`;
     f.queue.request({ review_id: reviewId, reference: { owner: { kind: "agent-review", project_id: "board", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, id: reviewId, version: "sai-original-v1" }, project_id: "board", plugin_id: ASSISTANT_PLUGIN_ID, run: child.child_run!, kind: "text-edit",
-      document: { kind: "text-edit", target_path: "fixture", exists: false, before_text: "", after_text: "one" }, requested_at: new Date().toISOString(), expires_at: null });
+      document: { kind: "text-edit", target_path: "fixture", exists: false, before_text: "", after_text: "one" }, requested_at: new Date().toISOString() });
     let accepted = 0;
     // A delayed original execution owner tests propagation; SDK pending/bridge behavior has separate original-owner tests.
     f.queue.registerDecisionHandler(reviewId, async (_input, commit) => { deciding.resolve(); await releaseDecision.promise; const receipt = await commit(); accepted++; return receipt; });

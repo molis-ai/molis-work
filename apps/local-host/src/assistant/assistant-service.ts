@@ -44,7 +44,7 @@ import { titleFrom, recoveryView, type CapabilityTitles } from "./assistant-pres
 import { AssistantWorkReads } from "./assistant-work-reads.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
 import { AssistantOutcomes } from "./assistant-outcomes.js";
-import { AssistantRoundMaterials, assertSentMaterialsFit } from "./assistant-round-materials.js";
+import { AssistantRoundMaterials, assertSignedRoleMaterials } from "./assistant-round-materials.js";
 import { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import { AssistantBudget } from "./assistant-budget.js";
 import { AssistantNotices } from "./assistant-notices.js";
@@ -286,7 +286,7 @@ export class AssistantService {
       if (materials.some(item => item.reference)) materials = await this.materials.readReferences(work, materials);
       const methods = await this.materials.chosenMethods(work, materials);
       if (input.reask !== undefined) methods.chosen.push(await reaskMaterial(work, input.reask, this.store.rounds(work.work_id), (await this.ports.host()).adapter(RUNTIME)));
-      assertSentMaterialsFit(methods.chosen);
+      assertSignedRoleMaterials(methods.chosen);
       await caller.beforeStart?.();
       assertSendCurrent(stillCurrent);
       assertInput();

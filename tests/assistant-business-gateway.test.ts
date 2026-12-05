@@ -30,6 +30,8 @@ import { AssistantStore, type StoredWork } from "../apps/local-host/dist/assista
 import { AssistantService, presentActivity, TOOL_ACTIVITY_VERBS } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { actionKey, assistantAuthority, assistantProjectPrompts } from "../apps/local-host/dist/assistant/assistant-authority.js";
 import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, prologueActionGateway, readableInput } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
+import { createRoundState } from "@molis-ai/molis-work-service-agent-host/testing";
+import { roundGateway } from "../horizontal/agent-host/dist/adapters/prologue-round-gateway.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { endingReviewAnswer, reviewAnswer } from "./fixtures/ending-review.js";
 import { roundParts } from "./fixtures/round-parts.js";
@@ -1294,19 +1296,42 @@ test("a capability's fields put beside its identity are refused with its contrac
   } finally { await f.close(); }
 });
 
-test("a change its owner has not answered by the gateway's own deadline ends in words that say it may have happened", { timeout: 20_000 }, async () => {
+test("a round registers the runtime timeout for gateway tools and honours a fixed action's own timeout", () => {
+  const runtime = { tools: { limits: { maxTimeoutMs: 180_000 } }, hooks: { register() {} } };
+  const view = { ...write, action: { ...write.action, execution: { timeout_ms: 120_000 } },
+    provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as ActionView;
+  const client = { discover: async () => [view], invoke: async () => ({ saved: true }) };
+  for (const [mode, milliseconds] of [["gateway", 180_000], ["fixed", 120_000]] as const) {
+    const actionInput = mode === "gateway" ? { action_gateway: { client, operate: true } } : { actions: { tools: [view], client } };
+    const round = roundGateway({ state: createRoundState(), runtime, options: {} } as never,
+      { ...actionInput, character: { tools: [] }, session_id: mode } as never, false, () => false, undefined, undefined);
+    const tool = round.actionTools?.pack.tools?.find(item => mode === "gateway"
+      ? item.registration.name === "change-capability" : item.registration.name.startsWith("molis-action-"));
+    assert.equal(tool?.registration.timeoutMs, milliseconds);
+  }
+});
+
+test("a dispatched change still waits after a minute and reports an unknown outcome if the runtime stops it", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const view = { capability_id: "fixture.notes.write", version: 1, operation: "command", provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" },
     action: write.action, availability: { available: true } } as unknown as ActionView;
-  let seen: AbortSignal | undefined;
-  const client = { discover: async () => [view], invoke: (_ref: unknown, _input: unknown, signal?: AbortSignal) => { seen = signal; return new Promise(() => {}); } };
-  const { executors } = prologueActionGateway({ client, operate: true } as never, 10_500);
-  const started = Date.now();
-  await assert.rejects((executors["change-capability"] as any)({ args: { capability_id: "fixture.notes.write", version: 1, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "x" } } }),
+  let dispatch!: (signal: AbortSignal) => void, finish!: (result: unknown) => void;
+  const dispatched = new Promise<AbortSignal>(resolve => { dispatch = resolve; });
+  const ownerResult = new Promise<unknown>(resolve => { finish = resolve; });
+  const client = { discover: async () => [view], invoke: (_ref: unknown, _input: unknown, signal: AbortSignal) => { dispatch(signal); return ownerResult; } };
+  const { executors } = prologueActionGateway({ client, operate: true } as never, 65_000);
+  const runtime = new AbortController();
+  const result = executors["change-capability"]!({ signal: runtime.signal, args: { capability_id: "fixture.notes.write", version: 1, provider_id: view.provider.provider_id, input: { text: "x" } } } as never);
+  const ownerSignal = await dispatched;
+  t.mock.timers.tick(61_000);
+  assert.equal(ownerSignal.aborted, false);
+  runtime.abort();
+  await assert.rejects(Promise.resolve(result),
     // GATEWAY-MODEL-CODE-01: the SDK preserves an unknown operation, with the original reason and instructions.
     (error: any) => error.code === "EFFECT_RECONCILE_REQUIRED" && /^actions\.outcome_unknown: /.test(error.message)
       && /may or may not have taken effect.*Do not submit it again/.test(error.message));
-  assert.ok(Date.now() - started < 7_000, "well before the runtime's own limit");
-  assert.equal(seen?.aborted, true, "the owner is told to stop");
+  assert.equal(ownerSignal.aborted, true, "the owner receives the runtime's cancellation");
+  finish({ saved: true });
 });
 
 test("plain text or JSON text for an object contract is passed on as written and refused with what arrived; only an input left out is {} (adoption §6.0g)", async () => {
@@ -1390,6 +1415,36 @@ test("an input the contract accepts and its owner refuses carries the owner's ow
   await assert.rejects(prologueActionGateway({ client: { discover: async () => [view], check: fits, invoke: owner, offer: owner }, operate: true } as never)
     .executors["suggest-action"]!({ args: { title: "记下", summary: "记一条笔记", ...reference, input: { text: "x" } } } as never),
     (error: { code?: string; message: string }) => error.code === "HOST_RESPONSE_INVALID" && error.message.startsWith(`actions.input_invalid: ${refusal}`));
+});
+
+test("S12 D-09: find-capabilities pages through same-name providers and can invoke a match on the last page", async () => {
+  const providers = Array.from({ length: 11 }, (_, index) => `51356ef3-5972-4da7-acd6-${String(index).padStart(12, "0")}`);
+  const views = providers.map(provider_id => ({ ...write, provider: { kind: "plugin", provider_id, title: "Notes" }, availability: { available: true } }) as ActionView);
+  let calls = 0;
+  const { executors } = prologueActionGateway({ operate: true, client: {
+    discover: async () => ++calls % 2 ? [...views].reverse() : views,
+    invoke: async ref => ref.provider_id,
+  } });
+  const find = async (args: Record<string, unknown>) => JSON.parse(await executors["find-capabilities"]!({ args } as never) as string) as {
+    found: number; shown: number; next_cursor: string | null; capabilities: { provider_id: string; capability_id: string; version: number }[];
+  };
+  const first = await find({ query: "Notes" });
+  assert.ok(first.next_cursor);
+  const second = await find({ query: "Notes", cursor: first.next_cursor });
+  assert.equal(first.found, providers.length);
+  assert.equal(second.next_cursor, null);
+  assert.deepEqual([...first.capabilities, ...second.capabilities].map(row => row.provider_id), providers);
+  const { provider_id, capability_id, version } = second.capabilities.at(-1)!;
+  const answer = await executors["change-capability"]!({ args: { capability_id, version, provider_id, input: { text: "x" } } } as never);
+  assert.equal(JSON.parse(answer as string), providers.at(-1));
+  const all = await find({ query: "Notes", page_size: providers.length });
+  assert.deepEqual(all.capabilities.map(row => row.provider_id), providers);
+  assert.equal(all.next_cursor, null);
+  const removed = first.capabilities.at(-1)!.provider_id;
+  views.splice(views.findIndex(view => view.provider.provider_id === removed), 1);
+  assert.deepEqual((await find({ query: "Notes", cursor: first.next_cursor })).capabilities, second.capabilities);
+  await assert.rejects(find({ query: "write", cursor: first.next_cursor }), /cursor/);
+  assert.deepEqual((await find({ query: "no-such-provider" })).capabilities, []);
 });
 
 // AI handbook §9.5 A2: a capability that is there but cannot run now is found with its owner's reason and nothing to call

@@ -213,7 +213,6 @@ export type AgentHostErrorCode =
   // Host-owned review queue
   | "agent.review_unknown"
   | "agent.review_already_decided"
-  | "agent.review_expired"
   | "agent.review_not_approved"
   // Approval bridge between a Runtime's pending effect and the queue
   | "agent.pending_unknown"

@@ -1005,7 +1005,6 @@
     "workbench.agent-review.executed": "已执行",
     "workbench.agent-review.execution-bounds": "执行边界",
     "workbench.agent-review.execution-scope": "执行范围",
-    "workbench.agent-review.expired": "已过期",
     "workbench.agent-review.extra-scope": "超出本轮允许范围，还需访问：",
     "workbench.agent-review.extra-scope-once": "超出本轮默认范围，额外申请访问上方路径或网络；批准仅对本次操作生效",
     "workbench.agent-review.feedback": "修改意见（可选）",
@@ -9470,7 +9469,6 @@
     "workbench.blueprints.error.change-target-mismatch": "只能修改同一项设置的建议内容",
     "workbench.blueprints.error.owner-not-in-preview": "只能选择预览里列出的设置来源",
     "workbench.brought-text.beginning-only": "{title}（只带了开头）",
-    "workbench.brought-text.round-too-full": "这一轮选的方法和材料太多，一次带不下：请分几次发",
     "workbench.package-install-card.permission-count": {
       "plural_arg": "count",
       "forms": {

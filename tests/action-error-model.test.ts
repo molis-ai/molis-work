@@ -584,7 +584,6 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
     kind: "tool-operation",
     document: browserDoc,
     requested_at: "2026-11-24T00:00:00.000Z",
-    expires_at: null,
   });
   queue.request({
     review_id: "rev-legacy-fixture",
@@ -595,7 +594,6 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
     kind: "tool-operation",
     document: { kind: "tool-operation", tool: "surface-act", summary: "legacy", fields: [{ label: "网站", value: "https://legacy.test" }, { label: "注意", value: "上传提醒" }, { label: "应用", value: "Test App" }] },
     requested_at: "2026-11-24T00:00:01.000Z",
-    expires_at: null,
   });
 
   const server = createServer((request, response) => {

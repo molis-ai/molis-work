@@ -695,3 +695,5 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **快照：** 无公开 API 变化。
 
 - **第 113 批 C1（2026-12-05）**。插件可在视图、首页、搜索源、总览、主线和徽标声明 `refresh`，从 SDK 导入刷新、失效与游标分页类型。原 `mode` 与刷新输入的 `scope/view_id` 收口为触发条件、可选动作和 `topics`。命令成功后缺省刷新自身，显式 `invalidates: []` 表示不刷新。服务端的 `invalidate()` 仍可无参调用。前端宿主合同新增可选 `onRefresh` 与 `invalidate`。宿主到外壳的 `ShellEventFrame` 从 contracts 的 `/platform/shell-events` 导入。该批次由 X1 接入事件投递。[刷新合同](../../packages/contracts/src/platform/refresh.ts)
+
+- **第 113 批 P1（2026-12-05）**。Agent 审查请求及助理待审卡移除 `expires_at`，回执移除 `expired` 及其对应的宿主错误码。Git 操作结果、插件审查结果和 Coding 变更集同步移除该状态。调用方读取原提案的 `decisions`，原执行方撤回后显示 `cancelled`。模型工具 `find-capabilities` 接受可选的 `cursor` 与 `page_size`，用返回的 `next_cursor` 延续同一查询，末页返回 `null`。[Agent 审查合同](../../packages/contracts/src/services/agent-host-reviews.ts)

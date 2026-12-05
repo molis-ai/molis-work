@@ -32,7 +32,6 @@ export const agentErrors = defineErrorCodes("agent", {
   plan_not_admitted: "invalid",
   pinned_revision_mismatch: "conflict",
   review_already_decided: "invalid",
-  review_expired: "invalid",
   review_not_approved: "invalid",
   review_not_permitted: "forbidden",
   review_unknown: "invalid",

@@ -45,7 +45,7 @@ test("WLHR-01: Coding reports pending IDs for its bound Agent session; the workb
   const owner = { kind: "agent-review" as const, project_id, plugin_id: view.provider.plugin_id, install_id: view.provider.plugin_install_id };
   for (const [id, session_id, install_id] of [["edit-quote", runtimeSessionId, owner.install_id], ["edit-other", "other-session", owner.install_id], ["edit-old", runtimeSessionId, "other-install"]]) {
     queue.request({ review_id: id, reference: { owner: { ...owner, install_id }, id, version: "proposal-1" }, project_id, plugin_id: owner.plugin_id,
-      kind: "text-edit", run: { session_id, run_id: "test-run" }, requested_at: at, expires_at: null,
+      kind: "text-edit", run: { session_id, run_id: "test-run" }, requested_at: at,
       document: { kind: "text-edit", target_path: id + ".md", exists: true, before_text: "Before", after_text: "New quote" } });
     queue.registerDecisionHandler(id, async (_input, commit) => await commit());
   }

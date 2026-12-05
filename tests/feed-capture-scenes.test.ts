@@ -149,7 +149,7 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
     } finally { clearTimeout(timer); release(); }
     await assert.rejects(manualPending, { code: "actions.binding_changed" });
     assert.equal(f.history().length, 2, "manual processing must report invalidated work, not claim it was applied");
-    await race(() => stop(), "actions.scene_incompatible");
+    await race(() => stop(), "actions.binding_invalid");
     assert.equal((await scenes.usages(f.caller)).find(use => use.binding_id === feedSceneBindingId(rule.rule_id))!.availability.available, false);
     await actions.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: { name: "失效后仍能编辑", enabled: false } });
     await assert.rejects(actions.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: { enabled: true } }), { code: "actions.binding_invalid" });
@@ -197,7 +197,7 @@ test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run aft
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
   await assert.rejects(host.sceneClient(project.reference).runScene(caller, feedCaptureScene, feedSceneBindingId(saved.rule_id), {
     rule_id: saved.rule_id, item_id: item.item_id,
-  }), { code: "actions.scene_incompatible", text_key: "common.scene-mismatch.judgment_provider_changed" });
+  }), { code: "actions.binding_invalid", text_key: "common.scene-mismatch.judgment_provider_changed" });
   assert.deepEqual(await home.web.get(rules), { rules: [saved] }, "no new rule and the existing binding revision is unchanged");
   assert.deepEqual(history(), before, "no judgment record was written");
   assert.equal(invoked, 1, "neither the removed judgment nor its replacement ran");

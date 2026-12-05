@@ -489,6 +489,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **`apps/local-host`：** 路由回答体的出口（`sharedRefusalWords`）改用 `isSharedRefusalTextKey`，删 `PLUGIN_BODY_TEXT_PREFIXES`；抛出的出口照旧读已登记的键——插件的键已在门上滤过，两条出口同一判据。
   - **对调用方：** 插件借用宿主句子或别家键的拒绝改显示它自己的 message（按语言再兜底成按类的一句）；插件转抛宿主动作的失败时同样不再带宿主的话。仓内插件无此用法。不新增错误码。
   - **快照：** `pnpm api:update` 重生 `contracts/platform/actions.txt`。
+  - **`kernel` 的 `runScene`：** 已存绑定跑不了时与使用位置、`describe` 同码：规则已删是 `actions.judgment_deleted`，其余（判断停了、出处变了、不再合这个场景）是 `actions.binding_invalid`，场景不匹配码照旧放在 `text_key`；原来这里报 `actions.scene_incompatible`（#2600 评审遗留）。本机宿主的场景客户端在跑之前与消费前的自查同样这样说（判断找不到时取这条绑定在使用位置上的回答，删没删由规则主人答）。新绑定、保存与目标列表仍是 `actions.scene_incompatible`。
 - **2026-12-04 第 113 批 C7：来源的拉取拿到本人选的账号 `ConnectorCallControl.account`，安装确认单带回集成包的来源**（S-95、S-104；统筹 12-04 裁定账号放在每次调用的 `control` 上、自带与外装同一个对象）：只新增可选成员、恢复 X-2a 暂撤的告知，开发前阶段不留兼容。
   - **`contracts/services/connector-host`：** `ConnectorCallControl` 加可选 `account?: SourceAccountClient`；新接口 `SourceAccountClient { request(Omit<PluginConnectionRequest, "record_key" | "signal">), describe() }`。只在来源的拉取（`poll`）上给，来源检查（`health`）在 N9 才给。只许 GET、HEAD；没有槽名、记录键、连接 ID 与令牌，调用结束后函数不再可用。
   - **`contracts/platform/plugin-integrations`：** `connection_services[].origins` 的说明改为「已装集成包、平台请求表没有的服务」才算数，跟着安装记录走（不再写发布者）。形状不变。

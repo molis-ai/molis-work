@@ -351,7 +351,7 @@ function overviewProblems(value: unknown, actions: readonly Record<string, unkno
   const action = ownAction(actions, value.capability_id, value.version);
   if (!action) problems.push(`${at} 要指向本 Manifest 自己的一个动作（capability_id 和 version 都要对上）`);
   else if (!isPresentationOverviewReader(action)) {
-    problems.push(`${at} 指向的动作 ${String(value.capability_id)} 要符合 definePresentationOverviewAction 的读取合同，接受空输入，返回 summary、subjects 和 start，不调用模型、不外发或计费`);
+    problems.push(`${at} 指向的动作 ${String(value.capability_id)} 要符合 definePresentationOverviewAction 的读取合同，接受空输入，返回 summary、items、next_cursor 和 start，不调用模型、不外发或计费`);
   }
   if (value.note !== undefined) problems.push(...textProblems(value.note, `${at}.note`));
   return [...problems, ...startProblems(value.start, `${at}.start`, actions, ui)];

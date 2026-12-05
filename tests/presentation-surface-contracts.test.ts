@@ -196,7 +196,7 @@ test("SCS-09 SSC-18 readers accept extra schema fields and annotations while kee
   const valuesOutput = { ...PRESENTATION_VALUES_OUTPUT_SCHEMA, description: "Rendered values",
     properties: { ...PRESENTATION_VALUES_OUTPUT_SCHEMA.properties, more: { type: "boolean" } } };
   const overviewInput = { type: "object", properties: { locale } };
-  const overviewOutput = { ...PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, required: ["start", "subjects", "summary"],
+  const overviewOutput = { ...PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, required: ["start", "next_cursor", "items", "summary"],
     properties: { ...PRESENTATION_OVERVIEW_OUTPUT_SCHEMA.properties, more: { type: "boolean" } } };
   const check = (valuesInputSchema: unknown, valuesOutputSchema: unknown, overviewInputSchema: unknown, overviewOutputSchema: unknown) =>
     presenting(declaration, ownActions.map(action => action === ownValues

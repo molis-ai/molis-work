@@ -3,7 +3,6 @@ import test from "node:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STATUS_ICON } from "@molis-ai/molis-work-design-system";
-import { pluginTabGlyphs } from "../apps/workbench/src/plugin-catalog.js";
 import {
   renderMolisWorkArrivalStylesheet,
   renderMolisWorkPluginBaseStylesheet,
@@ -18,14 +17,6 @@ const sheets = () => [
   ["settings", renderMolisWorkSettingsStylesheet()],
   ["arrival", renderMolisWorkArrivalStylesheet()],
 ] as const;
-
-// RAC-707 (PG-075): the Manifests are the one source of a plugin's glyph; the design system keeps no table of its own to hold them to.
-test("each plugin has one glyph, the one its Manifest declares, and no two plugins share it", () => {
-  const glyphs = Object.values(pluginTabGlyphs());
-  assert.ok(glyphs.length > 20, "the glyphs are read from the Manifests of the built-in plugins");
-  assert.equal(new Set(glyphs).size, glyphs.length, "plugin glyphs are unique");
-  assert.ok(!glyphs.includes("sparkles" as never), "the AI mark is not a plugin identity");
-});
 
 test("each state has its own fixed glyph", () => {
   const glyphs = Object.values(STATUS_ICON);

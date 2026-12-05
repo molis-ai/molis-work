@@ -171,7 +171,7 @@ export const TAB_WORKSPACE_MENUS_PART = `  const svg = (name) => '<svg aria-hidd
     const where = (plugin) => placeText(plugin, paneId);
     const row = ({ id }) => {
       const name = ops.pluginTitle(id), place = where(id), wrap = document.createElement("div"), beside = document.createElement("button");
-      const item = menuRow(name, tabIcon(id), go(() => openPlugin(id)), { key: "open-" + id, data: { plusOpen: id } });
+      const item = menuRow(name, iconOf(id), go(() => openPlugin(id)), { key: "open-" + id, data: { plusOpen: id } });
       item.style.setProperty("--group-color", "var(--hue-" + pluginGroups.hueOf(id) + ")");
       item.setAttribute("aria-keyshortcuts", "Alt+Enter");
       // A plugin that did not start keeps its row, with the amber point it carries wherever it is named (07-1 S4b).
@@ -185,7 +185,7 @@ export const TAB_WORKSPACE_MENUS_PART = `  const svg = (name) => '<svg aria-hidd
       return wrap;
     };
     const offered = directory.filter((entry) => Number.isInteger(entry.order)).sort((a, b) => a.order - b.order);
-    const recent = pluginGroups.recent().map((entry, index) => menuRow(entry.record.tab ? entry.record.title : ops.pluginTitle(entry.record.plugin), tabIcon(entry.record.plugin),
+    const recent = pluginGroups.recent().map((entry, index) => menuRow(entry.record.tab ? entry.record.title : ops.pluginTitle(entry.record.plugin), iconOf(entry.record.plugin),
       go(() => pluginGroups.reopen(entry)), { key: "reopen", keys: index ? "" : keyName("⌘⇧T", "Ctrl+Shift+T") }));
     const find = document.createElement("label"), list = document.createElement("div"), foot = document.createElement("p");
     find.className = "mw-input-group tab-menu-find"; find.innerHTML = svg("search") + '<input class="mw-input" type="search" autocomplete="off">';
@@ -264,7 +264,7 @@ export const TAB_WORKSPACE_MENUS_PART = `  const svg = (name) => '<svg aria-hidd
           color: tab.pinned || tab.kind === "system" ? "" : group ? GROUP_COLOR[group.color] || GROUP_COLOR.grey : "var(--hue-" + pluginGroups.hueOf(tab.plugin) + ")" };
         sections.push(section);
       }
-      const row = menuRow(tabLabel(tab), tab.kind === "plugin" ? tabIcon(tab.plugin) : "", go(tab), { data: { allTab: tab.id } });
+      const row = menuRow(tabLabel(tab), tab.kind === "plugin" ? iconOf(tab.plugin) : "", go(tab), { data: { allTab: tab.id } });
       if (tab.id === pane.activeTabId || pluginGroups.shows(pane, tab)) row.setAttribute("aria-current", "true");
       if (section.color) row.style.setProperty("--group-color", section.color);
       // The list carries the strip's marks: struck through when the record is gone, the amber point when its plugin did not start.

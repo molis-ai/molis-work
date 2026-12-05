@@ -15,7 +15,16 @@ test("RAC-2340 platform Artifact navigation and declared surfaces remain reachab
   assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.project_plugin_id === "artifacts"), false);
   const nav = railEntries([], []);
   assert.deepEqual(nav.map(entry => [entry.id, entry.chosen]), [["artifacts", false], ["sessions", false]]);
-  assert.deepEqual(clientPluginDirectory([]), [{ id: "artifacts", accepts_objects: true, hue: "pink" }, { id: "sessions", accepts_objects: false, hue: "indigo" }]);
+  const tabs = clientPluginDirectory([]);
+  assert.deepEqual(tabs.map(entry => entry.id).sort(), ["home", "market", ...nav.map(entry => entry.id)].sort());
+  const directory = new Map(tabs.map(entry => [entry.id, entry]));
+  assert.equal(directory.get("home")?.icon, "home");
+  assert.equal(directory.get("market")?.icon, "grid");
+  for (const [id, icon, acceptsObjects, hue] of [["artifacts", "package", true, "pink"], ["sessions", "history", false, "indigo"]] as const) {
+    const entry = directory.get(id);
+    assert.ok(entry);
+    assert.deepEqual([entry.icon, entry.accepts_objects, entry.hue], [icon, acceptsObjects, hue]);
+  }
   const host = createWorkbenchUiHost([]);
   assert.equal(host.list().length, 2);
   const html = host.mountDeclared({ contribution_id: "io.molis.work.native.artifacts.reference.v1", surface: "reference",

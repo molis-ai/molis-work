@@ -7755,6 +7755,7 @@
     "workbench.settings-work-records.cause-action-exit": "アクションツールの入力と結果はアクション出口で記録済みです",
     "workbench.settings-work-records.cause-compaction": "コンテキスト圧縮の内部リクエストはランタイムから個別報告しません",
     "workbench.settings-work-records.cause-owner-history": "同意履歴の完全な記録は権限ストア側で保持しています",
+    "workbench.settings-work-records.cause-host-diagnostic": "項目の内容を含めず、このコンピューターの診断ログにだけ残します",
     "workbench.settings-work-records.cause-dwell-minute": "滞在とスクロールは対象ごと・1分単位で集計し、秒単位では記録しません",
     "workbench.settings-work-records.cause-report-self": "報告チャネル自体を再帰的に記録することはありません",
     "workbench.settings-work-records.cause-truncated": "長すぎる内容{count}件は冒頭と要約のみを保持しました",

@@ -10,7 +10,7 @@ export interface GoalDecisionAttentionPort {
 
 interface GoalDecisionAttentionPorts {
   attention: GoalDecisionAttentionPort;
-  /** The plugin id every entry it writes is recorded under (Attention's `owner_plugin_id`); it reads and closes only those. */
+  /** The plugin id every entry it writes is recorded under (Attention's `owner_plugin_uuid`); it reads and closes only those. */
   owner: string;
   listProposals(projectId: string): GoalTreeProposalRecord[];
   goalExists(projectId: string, goalId: string): boolean;
@@ -39,7 +39,7 @@ export class GoalDecisionAttentionSync {
     }
     for (const goalId of pending) this.ensureOpen(projectId, goalId, false);
     for (const entry of this.ports.attention.query.list(projectId)) {
-      if (entry.owner_plugin_id !== this.ports.owner || entry.subject_type !== "goal_decision") continue;
+      if (entry.owner_plugin_uuid !== this.ports.owner || entry.subject_type !== "goal_decision") continue;
       if (pending.has(entry.subject_id)) continue;
       if (entry.status === "open" || entry.status === "in_progress") {
         this.ports.attention.commands.setStatus(projectId, entry.entry_id, "done");
@@ -63,13 +63,16 @@ export class GoalDecisionAttentionSync {
 
   private ensureOpen(projectId: string, goalId: string, reopenDismissed: boolean): void {
     if (!this.ports.goalExists(projectId, goalId)) return;
-    const { entry } = this.ports.attention.commands.create({
+    const { entry: written } = this.ports.attention.commands.create({
       project_id: projectId,
-      owner_plugin_id: this.ports.owner,
+      owner_plugin_uuid: this.ports.owner,
       subject_type: "goal_decision",
       subject_id: goalId,
       reason: "goal_decision",
     });
+    // The status in effect: the person's handling of what they saw, until Goals writes again (which reopens it for a new decision).
+    const entry = this.ports.attention.query.findForSubject(projectId, "goal_decision", goalId, this.ports.owner)
+      .find(found => found.entry_id === written.entry_id) ?? written;
     if (entry.status === "open" || entry.status === "in_progress") return;
     if (entry.status === "dismissed" && !reopenDismissed) return;
     this.ports.attention.commands.setStatus(projectId, entry.entry_id, "open");

@@ -303,7 +303,7 @@ export { ensureProjectPlugins, projectPluginPlatform, projectPluginProblem, refr
 export { existingPartitionPluginHost, partitionChanged, type PartitionPluginInstance } from "./partition-plugin-host.js";
 export { homelessInstallDatabase, installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 export { assembledPerPartition, openPartitionPluginLibrary, PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, partitionPluginScope, type PartitionPluginAssemblyOptions, type PartitionPluginHandle, type PartitionPluginLease, type PartitionPluginLifecycleEvent, type PartitionPluginScope, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
-export { forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, mainOverviewLibrary, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries, runningPartitionPlatformServices, personSettingsInstallations, type OverviewInstallation, type PartitionPlatformServicesOptions } from "./partition-platform-services.js";
+export { forgetAttentionHandlingEverywhere, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, mainOverviewLibrary, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries, runningPartitionPlatformServices, personSettingsInstallations, type OverviewInstallation, type PartitionPlatformServicesOptions } from "./partition-platform-services.js";
 export { onPartitionReminder, REMINDER_LATE_MS, tellPartitionReminder, type PartitionReminder } from "./partition-reminders.js";
 export { openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
 export { announceConnectionChanged } from "./connection-change-events.js";
@@ -421,6 +421,7 @@ export { attentionChanged, onAttentionChange, onAttentionChangeOf } from "./atte
 export { handleBrowserHttp } from "./browser/browser-http.js";
 export { attachMolisWorkBrowserSocket } from "./browser/browser-socket.js";
 export { forgetMainOverviewRows, pluginOverviewFor } from "./plugin-overview-service.js";
+export { attentionOwnersOf, attentionReader, attentionSurfaceEntries, type AttentionOwnerSource, type AttentionReader } from "./attention-reader.js";
 export { backgroundWorkUnderWay, homeBackgroundTaskOf, homeBackgroundTasks, homeOverviewRows, overviewRowsFor, homeScheduledRuns, hostBackgroundTasks, scheduledRunsOf, type HomeScheduledRuns, hostOverviewSource, REPORTED_ENDED_SHOWN_MS, type HomeOverviewPartition, type HomeOverviewSource, type HomeRun, type HomeRunsOwner } from "./home-overview.js";
 export type { HomeBackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
 export { startWebProjectSchedulers } from "./web-project-schedulers.js";
@@ -460,6 +461,7 @@ export { createProjectChunkedContent } from "./project-chunked-content.js";
 
 // Trusted embedders compile declared baselines and bind their existing account/copy lease.
 export { pluginSyncDatabaseDeclaration, pluginSyncNamespace } from "./plugin-sync-database.js";
+export { attentionSyncBindings } from "./attention-sync.js";
 
 export type { LocalWebCatalogRunner } from "./web-project-settings.js";
 

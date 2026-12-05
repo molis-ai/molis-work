@@ -13,6 +13,7 @@ import { person, ref } from "./fixtures/home-sandbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import { SLOT_ACTIONS, SLOT_ELEMENT, signedObjectSlot } from "./fixtures/signed-surface-slot.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored Inbox reference in the trusted parent", { skip: process.platform !== "darwin", timeout: 150_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null);
@@ -45,7 +46,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   const page = /"page_id":"([^"]+)"/u.exec(html)?.[1];
   assert.ok(page);
   const endpoint = prefix + "/api/contextual/surface-slot";
-  const reserve = { intent: "reserve", mount_id: 1, slot_id: "references.originals", subjects: [{ kind: "inbox_entry", id: entry.entry_id }] };
+  const reserve = { intent: "reserve", mount_id: 1, slot_id: "references.originals", subjects: [{ kind: "inbox_entry", id: attentionEntryKey(entry) }] };
   assert.equal((await request(endpoint, reserve, page)).status, 403, "the ordinary child transport cannot call a trusted slot");
   const foreign = await request(endpoint, { ...reserve, slot_id: "inbox.origin" }, page, true);
   assert.equal(foreign.status, 403, "the actual signed stage cannot borrow another contribution's declaration");
@@ -164,7 +165,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   assert.deepEqual([feed.getInboxEntry(projectId, entry.entry_id).status, feed.getInboxEntry(projectId, entry.entry_id).revision], [status, written.revision]);
   const inbox = await pluginFrameBrowser(t, b, "inbox");
   await b.click('[data-plugin-strip] [data-plugin-id="inbox"]');
-  const inboxEntry = '[data-inbox-row][data-inbox-entry-id="' + entry.entry_id + '"]';
+  const inboxEntry = '[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"]';
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === ${JSON.stringify(status)}`);
   await inbox.click(inboxEntry);
   await inbox.click('[data-inbox-detail="' + entry.entry_id + '"] [data-inbox-action="open"]');

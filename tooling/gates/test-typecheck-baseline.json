@@ -241,7 +241,7 @@
     "tests/fixtures/coding-surface.ts": 1,
     "tests/fixtures/creative-pin-authority.ts": 6,
     "tests/fixtures/declared-rules.ts": 1,
-    "tests/fixtures/feed-assembly.ts": 2,
+    "tests/fixtures/feed-assembly.ts": 1,
     "tests/fixtures/goal-application.ts": 1,
     "tests/fixtures/goal-browser.ts": 2,
     "tests/fixtures/home-context-host.ts": 3,

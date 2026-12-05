@@ -12,7 +12,7 @@ import { installedIdentities, installedIn, readHolders, sameInstallScope, type I
 import { forgetPluginImageBindings, hasPluginImageBindings } from "./plugin-image-generation-service.js";
 import { removeInstallationFiles, type PluginOwnerFilesScope } from "./plugin-sandbox-owner-files.js";
 import { noteRetained } from "./uninstall-retained.js";
-import { forgetInstallationPlatformRecords, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
+import { forgetAttentionHandlingEverywhere, forgetInstallationPlatformRecords, forgetPartitionAttentionHandling, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
 
 export interface DiscardCleanupContext {
   /** All scopes whose kept data is being discarded in this confirmation transaction . */
@@ -94,7 +94,14 @@ export function forgetRetainedInstallationRecords(home: string, projectId: strin
   const excludeScopes = options?.excludeScopes?.length ? options.excludeScopes : [scope];
   observationPluginDataCleared(home, record, projectId ?? undefined);
   forgetInstallationRules(home, record, projectId, holders, excludeScopes);
-  if (projectId) forgetInstallJudgmentsIn(home, record.install_id, projectId);
+  if (projectId) {
+    forgetInstallJudgmentsIn(home, record.install_id, projectId);
+    // The person's handling of its Attention entries goes with its entries (batch 113 item 20).
+    forgetPartitionAttentionHandling(home, projectId, record.plugin_id);
+  } else {
+    // A Home-level plugin's entries were in every partition its library was in: the handling goes from each of them.
+    forgetAttentionHandlingEverywhere(home, record.plugin_id);
+  }
   const installedElsewhere = installedElsewhereExcluding(holders, record.install_id, excludeScopes);
   forgetRetainedPlatformRecords(home, record.install_id, projectId ?? undefined, installedElsewhere);
   return forgetInstallationAttachments(home, record.plugin_id, record.install_id, projectId);

@@ -3,6 +3,7 @@ import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop"
 import { buildFeedReaderUiModel, feedManifest, feedUiContribution, feedSourcePresentationId, FEED_UI_CONTRIBUTION_ID, type FeedItemRecord, type FeedSnapshot, type FeedStageData } from "@molis-ai/molis-work-plugin-feed";
 import { gmailSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
 import { rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 export { countGoalDecisions } from "@molis-ai/molis-work-plugin-goals";
 export type MolisWorkWebView = ReturnType<typeof buildMolisWorkWebView>;
 export type { WebSettingsProject, WebInstallationDiagnostics, MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
@@ -38,7 +39,7 @@ function ownerStageFacts(view: MolisWorkWebView & { feed?: FeedSnapshot; feed_so
     const record = entry.subject_type === "feed_item" ? facts.feed_items.find(item => item.item_id === entry.subject_id)
       : entry.subject_type === "source_fault" ? facts.sources.find(source => source.source_id === entry.subject_id)
       : [...view.goals, ...view.archived_goals, ...view.trashed_goals].find(goal => goal.goal.goal_id === entry.subject_id)?.goal;
-    return { entry_id: entry.entry_id, title: record ? "title" in record ? record.title : record.name : null,
+    return { entry_key: attentionEntryKey(entry), title: record ? "title" in record ? record.title : record.name : null,
       source_label: record && "source_label" in record ? record.source_label || record.source_kind : record && "name" in record ? record.name : null };
   });
   return { ...view, stage_data: { feed, inbox: { entries: attention_entries, subjects, judgments: attention_entries.flatMap(entry => entry.next_judgment ? [entry.next_judgment] : []) }, ...view.stage_data } };

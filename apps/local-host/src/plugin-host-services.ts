@@ -304,14 +304,14 @@ function openProjectTables(options: PluginHostExecutorOptions, definition: Plugi
   return openPluginProjectLibrary(options.projectLibrary, definition.manifest, permission => { assertActive(); context.requireGrant(permission); }, context, options.home?.directory);
 }
 
-/** `services.attention` and `services.contextLedger` (PG-087, S9-0b): the project's Inbox entries and reference edges, joined to the plugin's own transaction. */
+/** `services.attention` and `services.contextLedger` (PG-087, S9-0b): the partition's Attention, read from each owner, and the project's reference edges. */
 function projectServices(options: PluginHostExecutorOptions, manifest: PluginManifest, context: PluginStartContext,
   database: PluginProjectDatabase | undefined, assertActive: () => void) {
   const ports = { project_id: options.project_id, actor_id: options.actor_id, connection: options.projectLibrary?.db, journal: options.projectLibrary?.journal?.writer };
   const record = () => options.record?.(context.install_id) ?? null;
-  const attention = pluginAttentionFor(manifest, context, database, ports, assertActive, record);
-  const contextLedger = pluginContextLedgerFor(manifest, context, database, ports, assertActive, record);
   const home = options.home?.directory;
+  const attention = pluginAttentionFor(manifest, context, database, ports, home, assertActive, record);
+  const contextLedger = pluginContextLedgerFor(manifest, context, database, ports, assertActive, record);
   // The rows are the instance's own installation's (`pluginOverviewFor` checks it on every write), so one joiner serves them all.
   const joiner = home ? overviewWriteJoiner(home, options.project_id, context.install_id,
     () => mainOverviewLibrary(home, options.project_id, context.install_id, manifest)) : undefined;

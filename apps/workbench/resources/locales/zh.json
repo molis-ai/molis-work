@@ -7920,6 +7920,7 @@
     "workbench.settings-work-records.cause-action-exit": "动作工具的输入与结果已在动作出口记下",
     "workbench.settings-work-records.cause-compaction": "上下文压缩内部请求不由运行时单独上报",
     "workbench.settings-work-records.cause-owner-history": "同意记录由权限库自己保留完整历史",
+    "workbench.settings-work-records.cause-host-diagnostic": "只记在这台电脑的诊断日志里，不含条目内容",
     "workbench.settings-work-records.cause-dwell-minute": "停留与滚动按对象按分钟汇总，不记单次看了几秒",
     "workbench.settings-work-records.cause-report-self": "上报通道本身不再递归记一条记录",
     "workbench.settings-work-records.cause-truncated": "{count} 次超长内容只保留了前段与摘要",

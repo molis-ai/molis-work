@@ -9,6 +9,7 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 test("RAC-2518 RAC-2519 a held Inbox compose response survives hide and same-mount reopen with its request and editable draft",{timeout:90000},async t=>{
   let calls=0;
@@ -84,7 +85,7 @@ for (const width of [1440, 390]) {
     const source = createLocalFeedSourceService(store.db, projectId).register({ kind: "research_library", repository: "fixture/observations", research_source: "summary" }).source;
     const item = feed.ingestItem({ source, externalId: "pages-ui-material", title: "产品研究摘要", summary: "仅阅读研究摘要，尚未核对全文", occurredAt: new Date().toISOString(), attention: false }).item;
     const entry = feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual").entry;
-    const inboxRow = `[data-inbox-row][data-inbox-entry-id="${entry.entry_id}"]`;
+    const inboxRow = `[data-inbox-row][data-inbox-entry-key="${attentionEntryKey(entry)}"]`;
     const composeTrigger = '[data-inbox-compose-open=""]';
     await command("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 950, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);

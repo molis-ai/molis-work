@@ -22,6 +22,7 @@ import { LOCAL_PERSON_ACTOR_ID, sceneConfigurationActions, type ActionSceneTarge
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 // Several MCP clients, each its own Host process: about 88 s on the Linux CI runner. The budget only stops a hang.
 test("formal MCP Home judgment and subject actions share Web facts and revocable authority", { timeout: 180_000 }, async t => {
@@ -116,7 +117,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     const now = new Date();
     const window = { from: new Date(now.getTime() - 86400000).toISOString(), to: new Date(now.getTime() + 86400000).toISOString(), now: now.toISOString() };
     const events = await call<HomeEventsResult>(homeActions.events.capability_id, window);
-    const homeItem = events.events.find(event => event.subject.kind === "inbox_entry" && event.subject.id === entry.entry_id)!;
+    const homeItem = events.events.find(event => event.subject.kind === "inbox_entry" && event.subject.id === attentionEntryKey(entry))!;
     assert.ok(homeItem); assert.equal(homeItem.content, "真实原文传入判断");
     const navigation = { window, source: homeItem.source, event_id: homeItem.event_id, target: homeItem.open };
     assert.deepEqual(await call(homeActions.openEvent.capability_id, navigation), { target: homeItem.open });
@@ -129,7 +130,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     assert.equal((await call<HomeEventsResult>(homeActions.events.capability_id, window)).events.some(event => event.id === homeItem.id), false);
     assert.equal((await sdk.callTool({ name: molisWorkActionToolName(homeActions.openEvent), arguments: navigation })).isError, true);
     await served.grant(clientId, project.project_id, eventGrant);
-    const result = await call(homeActions.evaluate.capability_id, { subjects: [{ kind: "inbox_entry", id: entry.entry_id }] });
+    const result = await call(homeActions.evaluate.capability_id, { subjects: [{ kind: "inbox_entry", id: attentionEntryKey(entry) }] });
     const recommendation = result.judgments[0]!.suggested_behavior_ids[0]!;
     assert.match(recommendation, /^offer\./);
     assert.equal(result.judgments.length, 1); assert.match(inputs[0]!, /真实原文传入判断/);
@@ -140,7 +141,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     const readHome = async () => (await readPersonEvents()).events.find(event => event.id === homeItem.id)!;
     assert.deepEqual((await readHome()).suggested_behavior_ids, [recommendation], "Home reads the same current recommendation as MCP");
     await served.revoke(clientId, project.project_id, views(["functions.rule.system_pick_home_dock"]));
-    assert.equal((await sdk.callTool({ name, arguments: { subjects: [{ kind: "inbox_entry", id: entry.entry_id }] } })).isError, true);
+    assert.equal((await sdk.callTool({ name, arguments: { subjects: [{ kind: "inbox_entry", id: attentionEntryKey(entry) }] } })).isError, true);
     assert.deepEqual((await call(homeActions.recommendations.capability_id, {})).judgments, []);
     assert.equal(inputs.length, 1, "revoked caller cannot execute, and retains no recommendation derived from an unavailable judgment");
     assert.deepEqual((await readHome()).suggested_behavior_ids, [recommendation], "MCP revocation does not revoke the local user's independent authority");
@@ -154,7 +155,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     const statusView = views([inboxActions.setStatus.capability_id]);
     await served.revoke(clientId, project.project_id, statusView);
     await served.grant(clientId, project.project_id, views([homeActions.offers, homeActions.execute, inboxActions.offers].map(definition => definition.capability_id)));
-    const subject = { subject: { kind: "inbox_entry", id: entry.entry_id }, request_id: "mcp-home-complete" };
+    const subject = { subject: { kind: "inbox_entry", id: attentionEntryKey(entry) }, request_id: "mcp-home-complete" };
     const deniedOffers = await call<HomeActionOffers>(homeActions.offers.capability_id, subject);
     assert.equal(deniedOffers.offers.find(offer => offer.offer_id === "inbox.done")!.availability.available, false);
     await served.grant(clientId, project.project_id, statusView);
@@ -163,10 +164,10 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     assert.equal(availability.available, true);
     const execution = { ...subject, offer };
     const completed = await call<{ result: { entry: { status: string; revision: number } } }>(homeActions.execute.capability_id, execution);
-    assert.equal(completed.result.entry.status, "done"); assert.equal(completed.result.entry.revision, entry.revision + 1);
+    assert.equal(completed.result.entry.status, "done"); assert.equal(completed.result.entry.revision, entry.revision, "the handling is kept apart from the owner's row (S3)");
     const web = await (await fetch(`${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json() as { entries: Array<{ entry_id: string; status: string; revision: number }> };
     const actual = web.entries.find(row => row.entry_id === entry.entry_id)!;
-    assert.equal(actual.status, "done"); assert.equal(actual.revision, entry.revision + 1);
+    assert.equal(actual.status, "done"); assert.equal(actual.revision, entry.revision);
     assert.equal((await sdk.callTool({ name: molisWorkActionToolName(homeActions.execute), arguments: execution })).isError, true, "the expired offer cannot execute twice");
     const [captureJudgment] = views(["functions.rule.system_admit_inbox"]);
     await served.grant(clientId, project.project_id, [captureJudgment!]);
@@ -208,14 +209,14 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     assert.equal((await sdk.callTool({ name: molisWorkActionToolName(functionContextActions.configure), arguments: initialConfig })).isError, true, "stale MCP configurations cannot overwrite the owner revision");
     await served.grant(clientId, project.project_id, views([inboxActions.evaluateJudgment.capability_id, "feed.items.content"]));
     const inboxEntry = await host.withProject(reference, runtime => createLocalFeedApplication(runtime.store.db).listInboxEntries(project.project_id).find(entry => entry.subject_id === captureItem.item_id)!);
-    const inboxJudgment = await call(inboxActions.evaluateJudgment.capability_id, { entry_ids: [inboxEntry.entry_id] });
+    const inboxJudgment = await call(inboxActions.evaluateJudgment.capability_id, { entry_keys: [attentionEntryKey(inboxEntry)] });
     assert.deepEqual((await call(inboxActions.recommendations.capability_id, {})).judgments, inboxJudgment.judgments);
     // The page's own view (the board) carries each entry's next judgment, read with the person's authority.
     const readInbox = async () => {
       const view = await (await fetch(`${prefix}/api/board`)).json() as { stage_data: { inbox: InboxStageData } };
       const stage = view.stage_data.inbox;
       assert.ok(stage.entries.some(entry => entry.entry_id === inboxEntry.entry_id), "the Web projection retains the original Inbox entry");
-      return stage.judgments.find(record => record.subject.id === inboxEntry.entry_id) ?? null;
+      return stage.judgments.find(record => record.subject.id === attentionEntryKey(inboxEntry)) ?? null;
     };
     assert.equal((await readInbox())?.judgment_id, inboxJudgment.judgments[0]!.judgment_id);
     await served.revoke(clientId, project.project_id, views(["functions.rule.system_pick_inbox_next"]));

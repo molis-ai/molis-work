@@ -12,5 +12,5 @@ export function inboxJudgmentTrigger(options: { actions: ActionClient; projectId
   return createInboxJudgmentTrigger({ projectId: options.projectId, context: options.context,
     available: async caller => (await options.actions.discover(caller)).some(view => view.capability_id === evaluate.capability_id
       && view.version === evaluate.version && view.availability.available),
-    evaluate: (entryId, caller) => bindActionClient(options.actions, () => caller).invoke(evaluate, { entry_ids: [entryId] }) });
+    evaluate: (entryKey, caller) => bindActionClient(options.actions, () => caller).invoke(evaluate, { entry_keys: [entryKey] }) });
 }

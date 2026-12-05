@@ -2,7 +2,7 @@
 
 状态：2026-12-05 对齐 Auth 统一后的 v1，冻结合同版本 2.0.0。下文按日期保留此前的交付记录，旧登录、订阅和席位操作已退役。
 
-- **WUA-25 / WUA-26** Work 只登记现行租户和审计操作。旧订阅、席位与权益路由不向 Auth 发送请求。见 `tests/security-invariants-account-host.test.ts` 和 `tests/account-entitlements.test.ts`。
+- **WUA-25 / WUA-26** Work 只登记现行租户和审计操作。旧订阅、席位与权益路由不向 Auth 发送请求。见 `tests/security-invariants-account-host.test.ts` 和 `tests/security-invariants-account-billing.test.ts`。
 - **WUA-21** 所有权交接和成员移除以 Auth 的成员关系为准。订阅和席位由账号中心接入 Billing。见 `scripts/account-tenants.test.mjs`。
 - **WUA-01 / WUA-03** 用 Auth 同步脚本核验合同与 DTO，Work 使用 `/api/v1/users/me` 同时读取身份和当前会话。见 `tests/account-client.test.ts`。
 

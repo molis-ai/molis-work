@@ -17,7 +17,7 @@ import { isTrustedReplyLanguagePrompt } from "../reply-language.js";
 import { promptConfigJournal } from './prompt-overrides-replica.js';
 import {
   AGENT_PROMPT_MAX_CHARS, agentDefinitionErrors,
-  type AgentDefinitionRegistration, type AgentDefinitionSource, type AgentPromptRegistration, type AgentPromptRevision, type AgentPromptUse,
+  type AgentDefinitionRegistration, type AgentDefinitionSource, type AgentPromptRegistration, type AgentPromptUse,
   type AgentPromptView, type AgentRoleRegistration, type AgentRoleView, type AgentDefinitionsDiagnostics,
   type AgentSkillRegistration, type AgentSkillView, type SignedAgentReference, type SignedAgentMaterial,
 } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -247,12 +247,6 @@ export class AgentDefinitions {
         version: role.version, name: role.name, purpose: role.purpose, execution: role.execution, workspace: role.workspace, subagent: Boolean(role.subagent),
         prompt_keys, edited };
     }));
-  }
-
-  history(key: string): AgentPromptRevision[] {
-    this.registered(key);
-    return (this.db.prepare("SELECT revision, body, base_version, at, actor_id, action, default_ref FROM prompt_history WHERE key = ? ORDER BY revision DESC").all(key) as unknown as Array<Omit<AgentPromptRevision, "default_ref"> & { default_ref: string | null }>)
-      .map(({ default_ref, ...row }) => ({ ...row, ...(default_ref ? { default_ref: storedRef(default_ref) } : {}) }));
   }
 
   /** Save the person's version. `expected` is the revision they edited (null when they edited the default). */

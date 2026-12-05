@@ -1,5 +1,5 @@
 import { renderSettingRow, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderAgentDiagnostics } from "./settings-agent-diagnostics.js";
+import { renderAgentDiagnostics, renderPromptRegistryDiagnostics } from "./settings-agent-diagnostics.js";
 import { renderCallRow, type CallRowView } from "./call-row.js";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
 import type { MolisWorkSettingsView, WebPeriodicTask } from "./settings-view.js";
@@ -100,8 +100,7 @@ export function renderDiagnosticsSettings(view: MolisWorkSettingsView, p: Diagno
       ${renderSettingRow({ name: uiText.text("workbench.settings-call-diagnostics.projects"), hint: uiText.text("workbench.settings-call-diagnostics.how-many-projects-exist-device"),
         control: `<span class="setting-number">${diagnostics.project_count}</span>` })}
       <details class="settings-data-disclosure"><summary><span class="setting-copy"><strong>${uiText("workbench.settings-call-diagnostics.local-paths")}</strong><span>${uiText("workbench.settings-call-diagnostics.view-install-release-directories")}</span></span>${icon("chevron-down")}</summary><dl class="settings-data-list"><div><dt>Home</dt><dd>${escapeHtml(diagnostics.home_directory)}</dd></div><div><dt>Release</dt><dd>${escapeHtml(diagnostics.release_directory ?? uiText.text("workbench.settings-call-diagnostics.not-found"))}</dd></div></dl></details>
-      ${renderSettingRow({ name: uiText.text("workbench.settings-call-diagnostics.prompt-character-registry"), hint: uiText.text("workbench.settings-call-diagnostics.see-what-each-source-registered-what-not-effect"),
-        control: `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="/settings/prompts#diagnostics">${uiText("workbench.settings-call-diagnostics.developer-diagnostics")}</a>` })}
+      ${renderPromptRegistryDiagnostics()}
       ${renderAgentDiagnostics({ readText })}` })}
     ${renderPeriodicTasks(view.periodic_tasks, p)}
     ${renderSettingsSection({ title: uiText.text("workbench.settings-call-diagnostics.launchers"), id: "launcher-title", className: "settings-section", body: launchers })}

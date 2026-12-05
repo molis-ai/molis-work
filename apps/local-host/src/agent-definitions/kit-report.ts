@@ -50,8 +50,8 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
   const rolesOf = (prompt: AgentPromptRegistration): KitRoleRef[] => prompt.kind === "instruction"
     ? prompt.role_id ? [{ kind: "plugin", owner_id: owner.owner_id, role_id: prompt.role_id }] : []
     : owner.roles.filter(role => role.prompt_ids.includes(prompt.prompt_id)).map(roleRef);
-  const prompts = owner.prompts.map((prompt): KitReportedEntry => {
-    const view = definitions.prompt(`${owner.owner_id}/${prompt.prompt_id}`);
+  // A protected prompt is not shown in settings (here, the 能力包 page) at all; its protection stays on every write path.
+  const prompts = owner.prompts.map(prompt => ({ prompt, view: definitions.prompt(`${owner.owner_id}/${prompt.prompt_id}`) })).filter(({ view }) => view.override_policy !== "protected").map(({ prompt, view }): KitReportedEntry => {
     const copy = display?.prompts[prompt.prompt_id];
     return { ...common, kind: "prompt", entry_id: `${placed.pack}/${view.key}`, name: (copy?.title ?? prompt.title).slice(0, 200), description: (copy?.purpose ?? prompt.purpose).slice(0, 2000),
       version: { label: say.version(prompt.version), ...(view.default_updated && view.user ? { change: { kind: "default_updated" as const, base_version: view.user.base_version, default_version: prompt.version } } : {}) },

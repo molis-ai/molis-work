@@ -14,7 +14,7 @@ export function appearanceHead(current: WorkbenchAppearance | undefined): string
   const ref = ({ id, revision }: UiDefinitionRef) => `${id}@${revision}`;
   const { skin, font } = current.snapshot;
   const scopes = { uiSkin: ref(skin), uiFont: ref(font.scheme), uiMono: ref(font.mono) };
-  return `<script type="application/json" id="ui-environment" data-selection-revision="${current.selection_revision ?? ""}" data-selection="${escapeHtml(appearanceJson(current.selection))}" data-stylesheet="${escapeHtml(current.stylesheet ?? "")}">${appearanceJson(current.snapshot)}</script>`
+  return `<script type="application/json" id="ui-environment" data-selection="${escapeHtml(appearanceJson(current.selection))}" data-stylesheet="${escapeHtml(current.stylesheet ?? "")}">${appearanceJson(current.snapshot)}</script>`
     + `<script>Object.assign(document.documentElement.dataset,${appearanceJson(scopes)})</script>`
     + (current.stylesheet ? `<link rel="stylesheet" data-ui-appearance-sheet href="${escapeHtml(current.stylesheet)}">` : "");
 }

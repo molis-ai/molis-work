@@ -589,9 +589,11 @@ export declare const UI_VIEW_RAILS: readonly ["core", "extend"];
 
 export declare const UI_VIEW_SLOTS: readonly ["navigator", "stage", "settings", "island", "side"];
 
+export interface UiAppearanceApplied {
+    readonly selection: UiAppearanceSelection;
+}
+
 export interface UiAppearanceApplyInput {
-    readonly expected_revision: number;
-    readonly request_id: string;
     readonly choice: UiAppearanceChoice;
 }
 
@@ -606,21 +608,6 @@ export type UiAppearanceChoice = {
 } | {
     readonly kind: "restore";
 };
-
-export interface UiAppearanceGetInput {
-    readonly request_id?: string;
-}
-
-export interface UiAppearanceReceipt {
-    readonly request_id: string;
-    readonly selection_revision: number;
-    readonly selection: UiAppearanceSelection;
-}
-
-export interface UiAppearanceRecovery {
-    readonly applied: UiAppearanceReceipt;
-    readonly undone?: UiAppearanceReceipt;
-}
 
 export interface UiAppearanceSelection {
     readonly skin: UiDefinitionRef;
@@ -637,21 +624,14 @@ export interface UiAppearanceSkin extends UiAppearanceBuiltin {
     readonly recommended_font: UiDefinitionRef;
 }
 
-export interface UiAppearanceUndoInput {
-    readonly expected_revision: number;
-    readonly applied_request_id: string;
-}
-
 export interface UiAppearanceView {
     readonly selection: UiAppearanceSelection | null;
-    readonly selection_revision: number | null;
     readonly effective_selection: UiAppearanceSelection;
     readonly builtins: {
         readonly skins: readonly UiAppearanceSkin[];
         readonly fonts: readonly UiAppearanceBuiltin[];
     };
     readonly problems: readonly UiEnvironmentProblem[];
-    readonly recovery?: UiAppearanceRecovery;
 }
 
 export interface UiClientMount {
@@ -1122,6 +1102,8 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
     readonly search?: string;
     readonly view: UiPageView<Element>;
     openView(selection: UiViewSelection): void;
+    onRefresh?(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
+    invalidate?(target?: InvalidateTarget): void;
     invalidateView(): void;
     connectionSlot(request: UiConnectionSlotRequest<Element>): Promise<UiConnectionSlotChoice | null>;
     connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: {
@@ -1499,6 +1481,9 @@ export interface UiViewCreateEntry {
 
 export interface UiViewDeclaration {
     readonly view_id: string;
+    readonly refresh?: PluginRefreshPolicy;
+    readonly keep_alive?: boolean;
+    readonly deep_link_aliases?: readonly string[];
     readonly slot: UiViewSlot;
     readonly title: string;
     readonly title_text?: TextRef;
@@ -1557,9 +1542,8 @@ export interface WorkbenchDocumentRenderRequest {
 }
 
 export declare const appearanceSelectionActions: {
-    readonly get: ActionDefinition<UiAppearanceGetInput, UiAppearanceView>;
-    readonly apply: ActionDefinition<UiAppearanceApplyInput, UiAppearanceReceipt>;
-    readonly undo: ActionDefinition<UiAppearanceUndoInput, UiAppearanceReceipt>;
+    readonly get: ActionDefinition<Record<string, never>, UiAppearanceView>;
+    readonly apply: ActionDefinition<UiAppearanceApplyInput, UiAppearanceApplied>;
 };
 
 export declare function declaresOwner(declaration: object): boolean;

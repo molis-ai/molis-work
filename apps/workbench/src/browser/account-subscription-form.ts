@@ -1,6 +1,7 @@
 import type { Subscription, PlanVersion, SeatPool } from "@molis-ai/molis-work-contracts/services/account";
 import type { TenantPanel } from "./account-tenant-panel.js";
 import { dateField, reasonField, subscriptionPath } from "./account-billing-fields.js";
+import { pageConfirm } from "./page-dialog.js";
 
 const uiText = globalThis.t;
 export type SubscriptionMode = 'create' | 'change' | 'period' | 'renew' | 'status';
@@ -61,7 +62,7 @@ export async function subscriptionForm(panel: TenantPanel, mode: SubscriptionMod
     const body = mode === 'create' ? { owner: {kind:scope!.value,id:target!.value.trim()}, planId:chosen!.planId,planVersion:chosen!.planVersion,startsAt:starts!.iso(),endsAt:ends!.iso(),reason:reason.value.trim(),...(scope!.value === 'TENANT' ? {seatQuantities} : {}) } : {
       expectedVersion:s!.version,reason:reason.value.trim(),...(mode === 'change' ? {plan:{planId:chosen!.planId,planVersion:chosen!.planVersion},...(s!.owner.kind === 'TENANT' ? {seatQuantities}: {})} : mode === 'period' ? {startsAt:starts!.iso(),endsAt:ends!.iso()} : mode === 'renew' ? {endsAt:ends!.iso()} : {enabled:!s!.enabled}),
     };
-    if (!window.confirm(uiText.text("workbench.account-subscription-form.apply-these-changes-no-payment-involved"))) return;
+    if (!await pageConfirm({ title: uiText.text("workbench.account-subscription-form.apply-these-changes-no-payment-involved") })) return;
     await change(s ? subscriptionPath(s.subscriptionId) + (mode === 'renew' ? '/renew' : '') : '/platform/subscriptions', body, 'workbench.account.subscription-updated', Boolean(s && mode !== 'renew'), reload);
   });
 }

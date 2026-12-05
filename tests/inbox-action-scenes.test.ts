@@ -196,10 +196,14 @@ test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and 
     // M1: "deleted" is the rule store's answer, not a guess from the rule being unregistered.
     assert.deepEqual(await trigger(), { available: false, code: "actions.judgment_deleted", reason: "scene mismatch: judgment_deleted",
       text_key: "common.scene-mismatch.judgment_deleted" });
+    // Running the saved binding says the same as its use place: the Host's pre-check and the kernel give one answer.
+    const run = () => host.sceneClient(reference).runScene(caller, inboxNextScene, binding!.binding_id, { entry_id: "not-read" });
+    await assert.rejects(run(), { code: "actions.judgment_deleted", text_key: "common.scene-mismatch.judgment_deleted" });
     assert.deepEqual((await read()).binding, binding, "deleting the rule leaves the binding as it was");
     const unfinished = service.createChoice({ function_key: target.function_key });
     assert.deepEqual(await trigger(), { available: false, code: "actions.binding_invalid", reason: "scene mismatch: judgment_missing",
       text_key: "common.scene-mismatch.judgment_missing" }, "a rule of this key still being filled in is not deleted");
+    await assert.rejects(run(), { code: "actions.binding_invalid", text_key: "common.scene-mismatch.judgment_missing" });
     service.delete(unfinished.id);
     const again = service.createFrom({ definition, samples });
     assert.notEqual(again.id, target.id);
@@ -366,7 +370,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
       "the trigger action reflects the missing judgment, not just the saved binding");
     // M1: a plugin judgment that stopped is not a deleted rule; nothing but the rule store says "deleted".
     await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }), { code: "actions.binding_invalid" });
-    await assert.rejects(scenes.runScene(caller, inboxNextScene, binding.binding_id, { entry_key: attentionEntryKey(entry) }), { code: "actions.scene_incompatible" });
+    await assert.rejects(scenes.runScene(caller, inboxNextScene, binding.binding_id, { entry_key: attentionEntryKey(entry) }), { code: "actions.binding_invalid" });
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

@@ -1,6 +1,5 @@
 import { CONNECTOR_EXPERIENCE_STYLES } from "./settings-connectors.js";
-export const APPEARANCE_RECOVERY_STYLES = `
-  .appearance-recovery { font-family: var(--font); }
+export const APPEARANCE_NOTICE_STYLES = `
   .appearance-notice.mw-toast { position: fixed; inset-inline: 0; margin-inline: auto; bottom: 22px; z-index: 31; max-width: min(38em, calc(100vw - 24px)); }
   body.immersive-workbench > .appearance-notice { bottom: calc(var(--dock-h, 0px) + 14px); }
   .appearance-notice [data-appearance-dismiss] { padding-inline: 8px; }
@@ -54,14 +53,10 @@ export const SETTINGS_STYLES = `
   .appearance-pick-row { display: grid; gap: 8px; }
   .appearance-options { display: flex; flex-wrap: wrap; gap: 8px; }
   .appearance-options button[aria-pressed="true"] { color: var(--accent-strong); background: var(--nav-active); box-shadow: inset 0 0 0 1px var(--accent); }
-  .appearance-controls > .appearance-proof-open { display: none; }
-  .appearance-proof-sheet .mw-form__footer:empty { display: none; }
-  .appearance-proof-sheet .mw-form__body { padding-block-start: 0; }
-  .appearance-proof-sheet .mw-look-proof { margin: 0; }
+  .appearance-restore { padding-block: 14px 0; border-top: 1px solid var(--line); }
+  /* Narrow: the specimen goes under the choices; a click already shows the look on the whole page, so nothing needs to open it. */
   @container appearance-document (max-width: 650px) {
-    .appearance-choices { --appearance-use-sheet: 1; grid-template-columns: minmax(0, 1fr); }
-    .appearance-choices > [data-appearance-proof-home] { display: none; }
-    .appearance-controls > .appearance-proof-open:not([hidden]) { display: inline-flex; }
+    .appearance-choices { grid-template-columns: minmax(0, 1fr); }
   }
   .settings-record-title { min-width: 0; display: flex; align-items: flex-start; gap: 12px; }
   .settings-record-title h3 { margin: 0; font-size: 13px; font-weight: var(--weight-control, 500); }

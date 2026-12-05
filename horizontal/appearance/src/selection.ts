@@ -1,26 +1,26 @@
-import { isDeepStrictEqual } from "node:util";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { UiAppearanceApplyInput, UiAppearanceReceipt, UiAppearanceSelection, UiAppearanceUndoInput, UiAppearanceView, UiEnvironmentProblem } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiAppearanceApplied, UiAppearanceApplyInput, UiAppearanceSelection, UiAppearanceView, UiEnvironmentProblem } from "@molis-ai/molis-work-contracts/platform/ui";
 import { BASELINE_SPEC } from "@molis-ai/molis-work-design-system";
 import { resolveUiEnvironment, type UiEnvironmentInput } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { atomicWriteFileSync, readStorageSpace } from "@molis-ai/molis-work-storage";
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { builtinAppearance, type ResolvedAppearance } from "./builtins.js";
 import { appearanceErrors } from "./errors.js";
-import { createStateFile, findApplication, type AppearanceState } from "./state.js";
-import { appearanceDocument } from './replication.js';
+import { appearanceDocument } from "./replication.js";
+import { readAppearanceRow, writeAppearanceRow } from "./state.js";
 
+type Catalog = ReturnType<typeof builtinAppearance>;
 type Projection = { readonly selection: UiAppearanceSelection; readonly appearance: ResolvedAppearance; readonly problems: readonly UiEnvironmentProblem[] };
-type CurrentProjection = { readonly selection_revision: number | null; readonly projection: Projection };
-type Transition = { receipt: UiAppearanceReceipt; state?: AppearanceState; effect: "applied" | "undone" };
+/** The stored choice (null when none, or when it cannot be read) and what the Home shows for it. */
+type Current = { readonly chosen: UiAppearanceSelection | null; readonly projection: Projection };
 
-function effective(state: AppearanceState, catalog: ReturnType<typeof builtinAppearance>): Projection {
-  const chosen = catalog.resolve(state.selection);
-  if (chosen.appearance) return { selection: state.selection, appearance: chosen.appearance, problems: catalog.problems };
-  const problems = [...catalog.problems, ...chosen.problems];
-  const previous = catalog.resolve(state.last_recoverable);
-  return previous.appearance
-    ? { selection: state.last_recoverable, appearance: previous.appearance, problems }
-    : { selection: catalog.baselineSelection, appearance: catalog.baseline, problems };
+/** A choice that no longer resolves falls back to the baseline and says why; the stored choice is left as it was. */
+function effective(chosen: UiAppearanceSelection | null, catalog: Catalog): Projection {
+  const baseline = { selection: catalog.baselineSelection, appearance: catalog.baseline };
+  if (!chosen) return { ...baseline, problems: catalog.problems };
+  const resolved = catalog.resolve(chosen);
+  return resolved.appearance
+    ? { selection: chosen, appearance: resolved.appearance, problems: catalog.problems }
+    : { ...baseline, problems: [...catalog.problems, ...resolved.problems] };
 }
 
 function display({ selection, appearance: { definition, skin, font, mono }, problems }: Projection, locale: UiEnvironmentInput["locale"]) {
@@ -30,109 +30,79 @@ function display({ selection, appearance: { definition, skin, font, mono }, prob
   return { snapshot, skin, font, mono } as const;
 }
 
-function nextRevision(state: AppearanceState, expected: number): number {
-  if (state.selection_revision !== expected) throw appearanceErrors.revision_changed("外观已在别处更新，请读取当前选择。", { selection_revision: state.selection_revision });
-  if (expected === Number.MAX_SAFE_INTEGER) throw appearanceErrors.revision_exhausted("外观修订已到上限。");
-  return expected + 1;
-}
+const aborted = (error: unknown, caller: ActionExecutionContext) =>
+  (error instanceof Error && error.name === "AbortError") || (caller.signal?.aborted === true && error === caller.signal.reason);
 
-function requireAvailable(catalog: ReturnType<typeof builtinAppearance>, selection: UiAppearanceSelection): void {
-  const { problems } = catalog.resolve(selection);
-  if (problems.length) throw appearanceErrors.selection_unavailable("这个外观组合已不可用。", { problems });
-}
-
-export function createSelection(home: string, assertOpen: () => void, changed: (revision: number) => void) {
-  let stateFile: ReturnType<typeof createStateFile> | undefined;
-  let cached: CurrentProjection | undefined;
-  const file = () => stateFile ??= createStateFile(home, builtinAppearance().baselineSelection);
-  const changedBySync = (revision: number) => {
+/**
+ * The Home's appearance choice (113 ⑩): read it, set it. Setting is idempotent and the last value written wins, so there is no revision,
+ * receipt or undo ledger; going back is setting the earlier value again.
+ */
+export function createSelection(home: string, assertOpen: () => void, changed: () => void) {
+  let cached: Current | undefined;
+  const changedBySync = () => {
     cached = undefined;
-    changed(revision);
+    changed();
   };
 
-  function read() {
+  function read(): Current {
     assertOpen();
-    const catalog = builtinAppearance(), stateFile = file(), seen = stateFile.read();
-    if (seen.status === "current" || seen.status === "absent") {
-      const state = seen.status === "current" ? seen.value : stateFile.empty;
-      return { state, projection: effective(state, catalog) };
+    const catalog = builtinAppearance();
+    try {
+      const { selection } = readAppearanceRow(home);
+      return cached = { chosen: selection, projection: effective(selection, catalog) };
+    } catch (error) {
+      // Nothing to cache: the next read tries the block again.
+      const detail = error instanceof Error ? error.message : undefined;
+      return { chosen: null, projection: { selection: catalog.baselineSelection, appearance: catalog.baseline,
+        problems: [...catalog.problems, { code: "appearance.state_unreadable", subject: "home.db#appearance_selection", ...(detail ? { detail } : {}) }] } };
     }
-    const reason = seen.status === "unreadable" ? undefined : String(seen.found);
-    return { state: null, projection: { selection: catalog.baselineSelection, appearance: catalog.baseline,
-      problems: [...catalog.problems, { code: `appearance.state_${seen.status}`, subject: "interface/state.json", ...(reason ? { detail: reason } : {}) }] } };
-  }
-
-  function refresh() {
-    const { state, projection } = read();
-    cached = { selection_revision: state?.selection_revision ?? null, projection };
-    return { state, ...cached };
   }
 
   function current(locale: UiEnvironmentInput["locale"]) {
     assertOpen();
-    const { selection_revision, projection } = cached ?? refresh();
-    return { selection_revision, selection: projection.selection, ...display(projection, locale) } as const;
+    const { projection } = cached ?? read();
+    return { selection: projection.selection, ...display(projection, locale) } as const;
   }
 
-  async function commit(caller: ActionExecutionContext, update: (state: AppearanceState, catalog: ReturnType<typeof builtinAppearance>) => Transition): Promise<UiAppearanceReceipt> {
+  async function commit(caller: ActionExecutionContext, selection: UiAppearanceSelection): Promise<UiAppearanceApplied> {
     assertOpen();
-    // Definition and resource I/O belongs outside the commit section. The checked installation is immutable.
-    const catalog = builtinAppearance(), stateFile = file();
+    const catalog = builtinAppearance();
+    const { problems } = catalog.resolve(selection);
+    if (problems.length) throw appearanceErrors.selection_unavailable("这个外观组合已不可用。", { problems });
     await caller.beforeEffect();
-    caller.assert_authority_current?.();
-    caller.signal?.throwIfAborted();
-    assertOpen();
-
-    const before = stateFile.read();
-    const previous = stateFile.writable(before);
-    const { receipt, state, effect } = update(previous, catalog);
-    if (!state) return structuredClone(receipt);
+    // Runs again inside the write's transaction, so a call cancelled or revoked by then writes nothing (C-09).
+    const check = () => {
+      caller.assert_authority_current?.();
+      caller.signal?.throwIfAborted();
+      assertOpen();
+    };
+    check();
     const space = readStorageSpace(home);
     cached = undefined;
-    const withoutSync = (seen: ReturnType<typeof stateFile.read>) =>
-      seen.status === "current" ? { status: seen.status, value: { ...seen.value, sync: null } } : seen;
     try {
-      if (space?.kind === 'personal' && space.ownerUserId) {
-        appearanceDocument(home, stateFile, space.spaceId, space.ownerUserId, () => {
-          caller.assert_authority_current?.();
-          caller.signal?.throwIfAborted();
-          assertOpen();
-        }, () => {}).update(previous, state);
-      } else atomicWriteFileSync(stateFile.path, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600, durable: true });
-    }
-    catch (error) {
-      if (error instanceof ActionError || (error instanceof Error && error.name === "AbortError") || (caller.signal?.aborted && error === caller.signal.reason)) {
-        throw error;
+      if (space?.kind === "personal" && space.ownerUserId) {
+        appearanceDocument(home, space.spaceId, space.ownerUserId, check, () => {}).update(selection);
+      } else {
+        writeAppearanceRow(home, check, current => ({ selection, sync: current.sync }));
       }
-      // The error can be after rename. The exact actor, request and effect must have its receipt in the formal file.
-      const after = stateFile.read();
-      const intended = findApplication(state, caller.actor_id, receipt.request_id);
-      const found = after.status === "current" ? findApplication(after.value, caller.actor_id, receipt.request_id) : undefined;
-      if (!found || !isDeepStrictEqual(receipt, found[effect]) || !isDeepStrictEqual(intended?.choice, found.choice)) {
-        const details = { request_id: receipt.request_id };
-        if (isDeepStrictEqual(withoutSync(before), withoutSync(after))) throw appearanceErrors.write_failed("外观未保存。", details);
-        throw new ActionError("actions.outcome_unknown", "无法确认外观是否已保存，请按原请求查询。", { details });
-      }
+    } catch (error) {
+      if (error instanceof ActionError || aborted(error, caller)) throw error;
+      throw appearanceErrors.write_failed("外观未保存。", {});
     }
-    cached = { selection_revision: receipt.selection_revision, projection: effective(state, catalog) };
-    changed(receipt.selection_revision);
-    return structuredClone(receipt);
+    cached = { chosen: selection, projection: effective(selection, catalog) };
+    changed();
+    return { selection: structuredClone(selection) };
   }
 
   return {
     replica: (spaceId: string, actor: string, authorize: () => void) =>
-      appearanceDocument(home, file(), spaceId, actor, () => {
+      appearanceDocument(home, spaceId, actor, () => {
         assertOpen();
         authorize();
       }, changedBySync).replica,
-    get(actor?: string, requestId?: string): UiAppearanceView {
-      const { state, selection_revision, projection } = refresh();
-      const found = state && actor !== undefined && requestId !== undefined ? findApplication(state, actor, requestId) : undefined;
-      return structuredClone({
-        selection: state?.selection ?? null, selection_revision, effective_selection: projection.selection,
-        builtins: builtinAppearance().builtins, problems: projection.problems,
-        ...(found ? { recovery: { applied: found.applied, ...(found.undone ? { undone: found.undone } : {}) } } : {}),
-      });
+    get(): UiAppearanceView {
+      const { chosen, projection } = read();
+      return structuredClone({ selection: chosen, effective_selection: projection.selection, builtins: builtinAppearance().builtins, problems: projection.problems });
     },
 
     current,
@@ -145,44 +115,8 @@ export function createSelection(home: string, assertOpen: () => void, changed: (
       return display({ selection, appearance, problems: catalog.problems }, locale);
     },
 
-    apply(input: UiAppearanceApplyInput, caller: ActionExecutionContext): Promise<UiAppearanceReceipt> {
-      const { choice, expected_revision, request_id } = structuredClone(input);
-      return commit(caller, (state, catalog) => {
-        const found = findApplication(state, caller.actor_id, request_id);
-        if (found) {
-          if (found.applied.selection_revision !== expected_revision + 1 || !isDeepStrictEqual(found.choice, choice)) {
-            throw appearanceErrors.request_reused("同一请求标识已经用来提交不同的外观选择。");
-          }
-          return { receipt: found.applied, effect: "applied" };
-        }
-        const revision = nextRevision(state, expected_revision);
-        const selection = choice.kind === "restore" ? catalog.baselineSelection : choice.selection;
-        requireAvailable(catalog, selection);
-        const receipt = { request_id, selection_revision: revision, selection };
-        return { receipt, effect: "applied", state: { ...state, selection_revision: revision, selection,
-          last_recoverable: effective(state, catalog).selection, undo_selection: state.selection,
-          applications: [...state.applications, { actor_id: caller.actor_id, choice, applied: receipt }],
-        } };
-      });
-    },
-
-    undo({ expected_revision, applied_request_id }: UiAppearanceUndoInput, caller: ActionExecutionContext): Promise<UiAppearanceReceipt> {
-      return commit(caller, (state, catalog) => {
-        const found = findApplication(state, caller.actor_id, applied_request_id);
-        if (!found) throw appearanceErrors.application_missing("找不到本人的这次外观应用。");
-        if (expected_revision !== found.applied.selection_revision) {
-          throw appearanceErrors.revision_changed("撤销必须使用原应用的修订。", { selection_revision: state.selection_revision });
-        }
-        if (found.undone) return { receipt: found.undone, effect: "undone" };
-        const revision = nextRevision(state, expected_revision), selection = state.undo_selection;
-        if (!selection) throw appearanceErrors.selection_unavailable("找不到可撤销的原外观。");
-        requireAvailable(catalog, selection);
-        const receipt = { request_id: applied_request_id, selection_revision: revision, selection };
-        return { receipt, effect: "undone", state: { ...state, selection_revision: revision, selection,
-          last_recoverable: effective(state, catalog).selection, undo_selection: null,
-          applications: state.applications.map(row => row === found ? { ...row, undone: receipt } : row),
-        } };
-      });
+    apply({ choice }: UiAppearanceApplyInput, caller: ActionExecutionContext): Promise<UiAppearanceApplied> {
+      return commit(caller, choice.kind === "restore" ? builtinAppearance().baselineSelection : structuredClone(choice.selection));
     },
   };
 }

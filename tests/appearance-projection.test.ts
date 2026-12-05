@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { withPageText } from "./fixtures/page-text.js";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,10 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SPEC, baselinePackageFile, PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { fontFaceRules, parseFontScheme, parseUiSpecFile } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { APPEARANCE_STATE_PATH, createAppearanceOwner } from "@molis-ai/molis-work-service-appearance";
+import { APPEARANCE_HOME_TABLES, createAppearanceOwner } from "@molis-ai/molis-work-service-appearance";
+import { registerHomeTables, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+
+registerHomeTables(APPEARANCE_HOME_TABLES);
 
 test("FSS-05 FSS-26 component metadata is one validated definition with a real catalog specimen for every kind", () => {
   const document = withPageText("zh", [], renderPrimitiveCatalog);
@@ -31,11 +34,10 @@ test("FSS-01 FSS-16 FSS-27 candidates are read-only, with the same typography th
   const dispatcher = new ActionService(), unregister = dispatcher.registerProvider(owner.provider());
   const action = bindActionClient(dispatcher, () => ({ actor_id: "appearance-reader", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null,
     permissions: [APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION] }));
-  t.after(async () => { unregister(); owner.close(); await rm(home, { recursive: true, force: true }); });
+  t.after(async () => { unregister(); owner.close(); releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
 
   const locale = { tag: "en", source: "explicit" } as const;
   const start = owner.current(locale);
-  assert.equal(start.selection_revision, 0);
   assert.deepEqual(start.snapshot.problems, []);
   const select = { skin: { id: "folio", revision: 1 }, font: { policy: "follow-skin" }, mono: { id: "system-menlo", revision: 1 } } as const;
   const trial = owner.preview(select, locale);
@@ -49,18 +51,18 @@ test("FSS-01 FSS-16 FSS-27 candidates are read-only, with the same typography th
   assert.ok(css.ok);
   assert.equal(css.value.match(/@font-face/gu)?.length, 9);
   assert.ok(Buffer.byteLength(css.value, "utf8") <= 32_911, "the nine approved declarations fit the font CSS budget");
-  assert.equal(owner.current(locale).selection_revision, 0);
-  assert.equal(existsSync(join(home, APPEARANCE_STATE_PATH)), false);
+  assert.deepEqual(owner.current(locale), start, "a trial changes nothing the Home shows");
+  assert.equal((await action.invoke(actions.get, {})).selection, null, "a trial stores no choice");
   assert.throws(() => owner.preview({ ...select, mono: { id: "system-menlo", revision: 2 } }, locale), { code: "appearance.selection_unavailable" });
 
-  let notified: number | undefined;
-  owner.subscribe(revision => { notified = owner.current(locale).selection_revision ?? undefined; assert.equal(notified, revision); });
-  const receipt = await action.invoke(actions.apply, { expected_revision: 0, request_id: "use-folio", choice: { kind: "selection", selection: select } });
-  assert.equal(notified, 1);
-  assert.deepEqual(owner.current(locale), { selection_revision: 1, selection: select, ...trial });
-  await action.invoke(actions.undo, { expected_revision: receipt.selection_revision, applied_request_id: receipt.request_id });
-  assert.equal(notified, 2);
-  assert.deepEqual(owner.current(locale), { ...start, selection_revision: 2 });
+  const seen: unknown[] = [];
+  owner.subscribe(() => { seen.push(owner.current(locale).selection); });
+  await action.invoke(actions.apply, { choice: { kind: "selection", selection: select } });
+  assert.deepEqual(seen, [select], "a listener told of the change reads the committed choice");
+  assert.deepEqual(owner.current(locale), { selection: select, ...trial });
+  await action.invoke(actions.apply, { choice: { kind: "restore" } });
+  assert.deepEqual(seen, [select, start.selection]);
+  assert.deepEqual(owner.current(locale), start);
 
   const reading = owner.preview({ skin: start.snapshot.skin, font: { policy: "pinned", scheme: { id: "relaxed-reading", revision: 1 } }, mono: null }, locale);
   assert.equal(reading.font.tokens.font, BASELINE_FONT.tokens.font);

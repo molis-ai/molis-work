@@ -112,18 +112,6 @@ export type { ArtifactReferrer } from "@molis-ai/molis-work-contracts/platform/a
 export type { ArtifactReferrersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ArtifactReferrersResult } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-
-export interface AttentionEntriesWriter {
-    get(sql: string, parameters?: readonly PluginSqlValue[]): unknown;
-    run(sql: string, parameters?: readonly PluginSqlValue[]): unknown;
-}
-
-export type AttentionEntryCheck = {
-    readonly entry: AttentionOwnedEntry;
-} | {
-    readonly problem: string;
-};
-
 export type { BackgroundTask } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { BackgroundTaskCommand } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -230,6 +218,8 @@ export type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/a
 export type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export type { InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export type { IntakeStart } from "@molis-ai/molis-work-contracts/platform/actions";
+export type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+export type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 export type { ItemAttachPosition } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { ItemMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -346,6 +336,9 @@ export interface PackagedSkills {
     problems: PluginDeclarationProblem[];
 }
 
+export type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+export type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+
 export interface PageRouteMatch {
     readonly route_id: string;
     readonly kind: "page" | "fragment" | "refresh_document";
@@ -419,6 +412,9 @@ export type { PluginOriginalRequest } from "@molis-ai/molis-work-contracts/platf
 export type { PluginPrivateStorage } from "@molis-ai/molis-work-contracts/platform/plugin";
 export type { PluginProjectDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
 export type { PluginProjectDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+export type { PluginRefreshInput } from "@molis-ai/molis-work-contracts/platform/refresh";
+export type { PluginRefreshOutput } from "@molis-ai/molis-work-contracts/platform/refresh";
+export type { PluginRefreshPolicy } from "@molis-ai/molis-work-contracts/platform/refresh";
 export type { PluginScheduleClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 export type { PluginScheduleJob } from "@molis-ai/molis-work-contracts/platform/plugin";
 export type { PluginScheduleRegisterInput } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -472,6 +468,8 @@ export declare const QUESTION_REASK: Readonly<{
 
 export { RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 export { RUN_MISSED_KEPT_MS } from "@molis-ai/molis-work-contracts/platform/actions";
+export type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+export type { RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 export type RoleTemplateInspectionOptions = {
     readonly source: "draft";
@@ -721,8 +719,6 @@ export declare function assembleWorkTerminalPrompt(input: {
     readonly source_context?: string;
 }): string;
 
-export declare function assertAttentionEntryInput(input: object): void;
-
 export { assertDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function assertJson(value: unknown, fail: JsonSchemaFailure): asserts value is JsonValue;
@@ -735,9 +731,6 @@ export declare function assertManifest(manifest: PluginManifest): void;
 
 export { assertRunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { assertWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
-
-export declare function attentionEntries(tx: AttentionEntriesWriter | PluginDatabaseTransaction, declaration: PluginAttentionDeclaration | undefined): PluginAttentionEntriesWriter;
-
 export { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindArtifactCompare } from "@molis-ai/molis-work-contracts/platform/actions";
 export { bindArtifactContinue } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -773,8 +766,6 @@ export declare function cardSubject(view: Pick<ActionView, "action" | "operation
     kind: string;
     id: string;
 } | null;
-
-export declare function checkAttentionEntry(row: unknown, declaration: PluginAttentionDeclaration | undefined): AttentionEntryCheck;
 
 export declare function checkOverviewRow(kind: unknown, row: unknown): OverviewRowCheck;
 

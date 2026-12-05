@@ -20,10 +20,10 @@ function sheetLinks(bundle: string): string {
 }
 
 /** HTML from a plugin remains inert data until placed in its opaque frame, including closing-script sequences. */
-export function renderPluginFrameSurface(html: string, id: string, title: string, hidden = true, settings = false, bundle = id, mount?: UiClientMount, pluginId?: string, producer?: string, integrated = false, installed?: { readonly owner: string; readonly page: string; readonly icon?: string }, help?: UiHelpDeclaration): string {
+export function renderPluginFrameSurface(html: string, id: string, title: string, hidden = true, settings = false, bundle = id, mount?: UiClientMount, pluginId?: string, producer?: string, integrated = false, installed?: { readonly owner: string; readonly page: string }, help?: UiHelpDeclaration): string {
   const directory = mount?.target_slot_id === "workbench.directory";
   const metadata = mount ? ` data-plugin-client="${escapeHtml(bundle)}" data-plugin-owner="${escapeHtml(pluginId ?? "")}" data-plugin-contribution="${escapeHtml(mount.contribution_id)}" data-plugin-surface="${escapeHtml(mount.surface)}" data-plugin-slot="${escapeHtml(mount.target_slot_id)}"${producer ? ` data-plugin-producer="${escapeHtml(producer)}"` : ""}` : "";
-  const installedSource = installed ? ` id="installed-plugin-stage-${escapeHtml(id)}" data-installed-plugin="${escapeHtml(installed.owner)}" data-plugin-page-source="${escapeHtml(installed.page)}"${installed.icon ? ` data-installed-plugin-icon="${escapeHtml(installed.icon)}"` : ""}` : "";
+  const installedSource = installed ? ` id="installed-plugin-stage-${escapeHtml(id)}" data-installed-plugin="${escapeHtml(installed.owner)}" data-plugin-page-source="${escapeHtml(installed.page)}"` : "";
   const resolvedHelp = help ?? (!directory && !installed ? WORKBENCH_SURFACE_CATALOG.find(entry => entry.project_plugin_id === bundle || (pluginId && entry.manifest.plugin_uuid === pluginId))?.manifest.ui.help : undefined);
   const helpNode = resolvedHelp ? `<script type="application/json" data-plugin-help>${JSON.stringify(resolvedHelp).replaceAll("<", "\\u003c")}</script>` : "";
   const content = mount && !integrated ? html.replace(/^(\s*<[a-z][a-z0-9-]*)\b/u, "$1 data-ui-client-root") : html;

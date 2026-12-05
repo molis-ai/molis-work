@@ -440,6 +440,16 @@ const pages: Record<string, Draw> = {
 // empty `data-assistant-block="agreements"` section and its label go. Putting back only that one line after the `path` section
 // (`aria-label="AI 记下的约定"`, +119 zh; `"What the AI noted as agreed"`, +138 en) reproduced all 16 old page-* hashes and lengths;
 // nothing else moved. The 16 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
+// Batch 113 U stage three (#2623: the settings directory regrouped into six groups, the /capabilities root retired, 能力 → 能力包):
+// main 2369816e19 and this branch merged with it were both built and drawn with MOLIS_WORK_GOLDEN_DUMP=1 and compared token by token
+// after the same markup() stripping. Main matched every record. The differences are all in the shell's settings list and the
+// capability entry: rows relabelled (输入与输出 → 文件夹, 授权与放行 → 权限与放行, 模型设置 → 模型, 网页搜索 and AI 与执行工具 →
+// 外部 AI 工具, 本机目录 → 运行与更新 plus a 诊断 row, 对外接入 and 授权管理 → one 权限与放行 row under a new 权限 group heading;
+// en alike: Folders, Permissions, External AI tools, Running and updates, Diagnostics), four row icons (shield → lock, search →
+// terminal, grid → sparkles, folder → refresh), 同步 moved up within its group, and the bar's capability links now go to
+// /settings/kit and read 能力包 / AI kits instead of /capabilities/library and 能力 / 插件 / Capabilities / Plugins. The 16 page-*
+// draws lose 1815 characters in zh and 1948 in en (desktop: 2170 and 2313); settings-general, -guidance and -rules lose 4 in zh and
+// 21 in en (the two relabelled rows and one icon). The 22 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
 const RECORDED = new URL("golden.json", GOLDEN);
 interface Recorded { sha256: string; length: number }
 const recorded: Record<string, Recorded> = record ? {} : JSON.parse(readFileSync(RECORDED, "utf8"));

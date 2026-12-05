@@ -100,7 +100,7 @@ test("SRB-02 SRB-06: search indexes only external_session metadata for the local
     const zeroBudget = new SearchService({
       index: sharedIndex,
       budgetMs: 0,
-      freshMs: 60_000,
+
       indexer: async () => ({ client: homeClient, caller: personHome }),
     });
     const immediate = await zeroBudget.query({ client: homeClient, caller: personHome }, { query: "OmegaSecretTitle" });

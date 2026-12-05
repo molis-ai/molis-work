@@ -113,6 +113,9 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localWebActionContext } from "./local-web-actions.js";
 import { HomePluginHost } from "./home-plugins.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
+import { onAttentionChangeOf } from "./attention-changes.js";
+import { settledPluginRefresh } from "./plugin-refresh.js";
 import { commandFromPluginPage, homePluginActions, withPreparedActions } from "./plugin-actions-client.js";
 import { homePluginEntries } from "./plugin-registry.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -217,6 +220,7 @@ export class MolisWorkLocalHost {
   readonly surfaceSearch: ReturnType<typeof projectSurfaceSearch>;
   readonly surfaceOperation: ReturnType<typeof projectSurfaceContext>;
   readonly projectCatalogActions: ReturnType<typeof registerHostPlatformProviders>;
+  private stopShellEvents?: () => void;
   private personalPlanningHome?: string;
   /** Tools of remote MCP connections in 服务连接, as Home actions; absent without a Home. */
   readonly connectorMcp?: ConnectorMcpDirectory;
@@ -318,6 +322,16 @@ export class MolisWorkLocalHost {
     this.surfacePosition = projectSurfacePosition(position);
     this.surfaceSearch = projectSurfaceSearch(position);
     const home = options.homeDirectory;
+    if (home) {
+      const pages = pluginPagesFor(home);
+      const attention = onAttentionChangeOf(project => pages.events.attention(project));
+      const search = pages.events.listen(frame => {
+        if (frame.kind !== "invalidate" || !frame.topics.includes("search")) return;
+        const live = pages.refreshOwner(frame.plugin_uuid, frame.partition_id);
+        if (live) this.search?.changed(live.owner.provider_id, frame.partition_id, frame.revision);
+      });
+      this.stopShellEvents = () => { attention(); search(); };
+    }
     if (home) this.assistantStore = assistantStoreFor(home);
     if (home) this.homePlugins = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, ownerClosing: () => !!this.closing.started,
       registry: this.host.actionRegistry(), client: homePluginActions(this.host), entries: homePluginEntries(),
@@ -715,7 +729,7 @@ export class MolisWorkLocalHost {
 
   close(): Promise<void> {
     return closeHomeStorageLifetime(this, this.closing, [
-        ["page-drafts", () => this.draftReferences.close()], ["search", () => this.search?.close()], ["placement", () => this.placement?.close()],
+        ["shell-events", () => this.stopShellEvents?.()], ["page-drafts", () => this.draftReferences.close()], ["search", () => this.search?.close()], ["placement", () => this.placement?.close()],
         ["projects", async () => {
           if (!this.host) return;
           await this.host.close();
@@ -783,20 +797,26 @@ function hostCatalogOwner(host: MolisWorkLocalHost, home: string) {
 }
 
 function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "homePlugins" | "observation">, home: () => string | undefined): Required<CallReports> {
-  return { observed: (caller, action, observation) => host.observation?.observed(caller, action, observation), settled: (caller, action, outcome) => {
+  return { observed: (caller, action, observation) => {
+    try { host.observation?.observed(caller, action, observation); }
+    finally {
+      const directory = home();
+      if (directory && action.plugin && observation.outcome.ok && !observation.aborted)
+        settledPluginRefresh(pluginPagesFor(directory), caller, action, observation);
+    }
+  }, settled: (caller, action, outcome) => {
     host.callLog?.record(caller, action, outcome);
     // Only a completed business command invalidates its views; a refusal or a cancelled call has no effect to refresh. The plugin's pages read
     // again wherever it ran: a Home instance's, and its instance in the call's project (batch 109, user 2026-11-28), with no `services.ui.invalidate`.
     // In the project, a command that plugin's own page sent is left to that page, which reads itself again (BL-131; batch 113 coordinating session, 2026-11-29): the
     // view revision is one per plugin, so its other open windows follow through the page's own `invalidateView()` until batch 113's refresh protocol.
-    const provider = action.provider_id, projectId = caller.project_id, askedByPage = commandFromPluginPage(caller);
+    const provider = action.provider_id, projectId = caller.project_id, askedByPage = caller.user_action && commandFromPluginPage(caller, action.plugin?.uuid);
     if (outcome.ok && action.operation === "command" && provider) {
-      host.search?.changed(provider, projectId);
       // A scheduled wakeup has its pages told only once its owner's receipt is checked, and none if it was revoked or cancelled meanwhile
       // (plugin-scheduler-owner.ts); every other command that succeeded tells them.
       refreshAfterScheduledAction(caller, action, () => {
         host.homePlugins?.invalidateView(provider);
-        if (projectId) partitionCommandCompleted(home(), projectId, provider, askedByPage);
+        if (projectId) partitionCommandCompleted(home(), projectId, provider, askedByPage?.plugin_id);
       });
     }
   } };

@@ -1,7 +1,8 @@
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
-import { collapsePage } from "./view.js";
+import { collapsePage, pageRefreshTransport } from "./view.js";
+import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { slowSurface } from "../../scripts/client/slow-surface.js";
 import { accountTransition } from "../account-transition.js";
 import { pagePlacement } from "./placement.js";
@@ -278,18 +279,42 @@ function bindFrameDocument(frame: HTMLIFrameElement, scope: FrameScope, document
   frame.srcdoc = documentFor(challenge);
 }
 
-async function openFrameGrant(root: HTMLElement, pack: FramePack, scope: FrameScope, route: (path: string) => string,
+async function openFrameGrant(root: HTMLElement, pack: Pick<FramePack, "plugin_id" | "view_id" | "projection" | "authorization">, scope: FrameScope, route: (path: string) => string,
   mount: import("@molis-ai/molis-work-contracts/platform/ui").UiClientMount | null, leaving: () => Extract<FrameUp, {type: "on-closing"}>["action"]) {
   const projected = pack.projection ? await molisWorkRequest<{ authorization: NonNullable<FramePack["authorization"]>; page: { mode: string; plugin_id: string } }>(
     pack.projection, { control: true, headers: { accept: "application/json" }, signal: scope.signal }) : null;
   if (pack.projection && (!projected?.authorization?.page_id || !projected.authorization.storage_scope
     || projected.page?.mode !== "code" || projected.page.plugin_id !== pack.plugin_id)) throw new Error("Invalid installed view");
-  const grant = pack.authorization ?? projected?.authorization ?? await molisWorkRequest<{ page_id: string; storage_scope: string }>(route("/api/host/plugin-pages"), { body: { plugin_id: pack.plugin_id, ...(mount ? { mount, ...(root.dataset.pluginProducer ? { producer: root.dataset.pluginProducer } : {}) } : {}) }, scope });
+  const grant = pack.authorization ?? projected?.authorization ?? await molisWorkRequest<NonNullable<FramePack["authorization"]>>(route("/api/host/plugin-pages"), { body: { plugin_id: pack.plugin_id, ...(pack.view_id ? { view_id: pack.view_id } : {}), ...(mount ? { mount, ...(root.dataset.pluginProducer ? { producer: root.dataset.pluginProducer } : {}) } : {}) }, scope });
   scope.own(() => {
     const closing = leaving();
     void molisWorkRequest(route("/api/host/plugin-pages/" + encodeURIComponent(grant.page_id)), { method: "DELETE", body: closing ? { closing } : {}, keepalive: true }).catch(() => { /* Host shutdown already revokes the activation. */ });
   });
   return { grant, page: projected?.page };
+}
+
+function trustedMount(root: HTMLElement, plugin: string) {
+  const { pluginContribution, pluginSurface, pluginSlot, pluginOwner } = root.dataset;
+  if (!pluginContribution || !pluginSurface || !pluginSlot) return null;
+  if (pluginOwner !== plugin) throw new Error("View owner changed");
+  return { contribution_id: pluginContribution, surface: pluginSurface, target_slot_id: pluginSlot };
+}
+
+/** A shell-rendered page uses the same grant, transport and SDK callbacks as an isolated page. */
+export async function mountShellPageRefresh(root: HTMLElement, scope: FrameScope, plugin: string,
+  route: (path: string) => string, failed: (error: unknown) => void) {
+  const mountRoot = root.closest<HTMLElement>("[data-plugin-contribution][data-plugin-slot]") ?? root;
+  const { grant } = await openFrameGrant(mountRoot, { plugin_id: plugin }, scope, route, trustedMount(mountRoot, plugin), () => null);
+  scope.assertCurrent();
+  const transport = pageRefreshTransport(root, scope, plugin, grant, route, () => scope.visible,
+    event => handlers.receive(event), () => handlers.revoke(), failed);
+  const handlers = createRefreshHandlers(scope.signal, transport.subscribe, failed);
+  handlers.setVisible(scope.visible);
+  scope.whenVisible(() => {
+    handlers.setVisible(true);
+    return () => handlers.setVisible(false);
+  });
+  return { onRefresh: handlers.onRefresh, invalidate: transport.invalidate };
 }
 
 /**
@@ -359,10 +384,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   // The person's「重新加载」on the still-loading note ends this attempt; its scope closes, so a late ready of it lands nowhere.
   const reload = new Error("View reloaded");
   try {
-  const mount = root.dataset.pluginContribution && root.dataset.pluginSurface && root.dataset.pluginSlot
-    ? { contribution_id: root.dataset.pluginContribution, surface: root.dataset.pluginSurface, target_slot_id: root.dataset.pluginSlot } : null;
+  const mount = trustedMount(root, pack.plugin_id);
   const clientMount = root.hasAttribute("data-plugin-integrated") ? null : mount;
-  if (mount && root.dataset.pluginOwner !== pack.plugin_id) throw new Error("View owner changed");
   directoryLayout(root);
   let closing: Extract<FrameUp, {type: "on-closing"}>["action"] = null;
   const { grant, page } = await openFrameGrant(root, pack, scope, route, mount, () => closing);
@@ -445,6 +468,11 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const flushShelf = relayShelfEvents(pack.plugin_id, scope, port, () => childReady);
   const environment = frameEnvironment(port, scope, root, frame);
   const { visible } = environment;
+  const refresh = pageRefreshTransport(root, scope, pack.plugin_id, grant, route, visible,
+    event => port.postMessage({ type: "refresh", ...event } satisfies FrameDown),
+    () => port.postMessage({ type: "refresh-revoke" } satisfies FrameDown), error => {
+    if (scope.alive) host.showToast?.(error instanceof Error ? error.message : String(error), true);
+  });
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
   // One registry of framed areas a page: the reads area and the connection card share its four places, layer and checks (§13.5).
   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
@@ -538,6 +566,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     if (message.type === "return-go" || message.type === "return-arrived" || message.type === "return-abort") { returns.receive(message); return; }
+    if (message.type === "refresh-subscribe") { refresh.subscribe(message.active); return; }
+    if (message.type === "invalidate") { refresh.invalidate(message.target); return; }
     if (message.type === "fetch" || message.type === "abort" || message.type === "pull") { void requests(message); return; }
     if (message.type === "draft") {
       if (transition.preparing && draftsPrepared) { port.postMessage({type: "draft-result", id: message.id, error: "Account is switching"}); return; }

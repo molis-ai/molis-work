@@ -39,7 +39,7 @@ interface SearchHostPorts {
 export interface SearchHost {
   readonly service: SearchService;
   /** A command of this provider succeeded (from any entry). */
-  changed(providerId: string, projectId: string | null): void;
+  changed(providerId: string, projectId: string | null, revision?: string): void;
   /** Drop indexed entries for a provider immediately when its read scope may have narrowed, then refresh in the background. */
   clearProvider(providerId: string, projectId: string | null): void;
   /** A provider was registered or withdrawn: install, enable, upgrade, disable, uninstall. */
@@ -114,7 +114,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
   };
   return {
     service,
-    changed: (providerId, projectId) => { service.markChanged(providerId, projectId); knowledge.changed(projectId); },
+    changed: (providerId, projectId, revision) => { service.markChanged(providerId, projectId, revision); knowledge.changed(projectId); },
     clearProvider: (providerId, projectId) => { service.clearProvider(providerId, projectId); knowledge.changed(projectId); },
     providerChanged: provider => service.markRegistration(provider.provider_id, provider.project_id ?? null),
     projectClosed: projectId => { knowledge.projectClosed(projectId); },

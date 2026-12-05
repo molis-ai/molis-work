@@ -6,6 +6,9 @@ import { homePageRequestBound } from "./home-page-authority.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { repeatingFailure } from "./host-log.js";
 
+import type { ShellEvents } from "./shell-events.js";
+import { captureWebSessionAuthority, webSurfaceSession } from "./web-sessions.js";
+
 const attentionPartFailures = repeatingFailure("attention", "part_failed");
 
 /** Where each part of what waits on the person is read; every reader belongs to the part's owner. */
@@ -29,14 +32,9 @@ export interface AttentionSources {
    * beat of its own (specs/work-line contract-design §11).
    */
   mainline?: {
-    line(item?: string | null): Promise<{ table: unknown }>;
+    line(item?: string | null, slice?: { plugin: string; partition: string | null; now: string }): Promise<{ table: unknown }>;
     summary?(): Promise<{ has_items: boolean; current: string | null; source_kinds?: string[] }>;
   } | null;
-  /**
-   * Hear that something this page shows may have changed (`attention-changes.ts`): the page's one stream (`GET /api/attention/events`)
-   * says so with no content, and the page reads `/api/attention` again. The returned function stops it.
-   */
-  changes?(listener: () => void): () => void;
 }
 
 /**
@@ -47,7 +45,6 @@ export interface AttentionSources {
  * the page keeps what it last showed for that part; Home also marks its background list incomplete. The others still answer.
  */
 export async function handleAttentionHttp(request: IncomingMessage, response: ServerResponse, url: URL, sources: AttentionSources): Promise<boolean> {
-  if (request.method === "GET" && url.pathname === "/api/attention/events" && sources.changes) { attentionEvents(request, response, sources.changes); return true; }
   if (request.method !== "GET" || url.pathname !== "/api/attention") return false;
   const part = async <T>(name: string, read: () => T | Promise<T>): Promise<T | null> => {
     try {
@@ -62,6 +59,10 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
   const surface = url.searchParams.get("surface") || null;
   const item = url.searchParams.get("item")?.trim() || null;
   const absent = Promise.resolve(null), mainline = sources.mainline;
+  const plugin = url.searchParams.get("line_source"), now = url.searchParams.get("line_at"), partition = url.searchParams.get("line_partition");
+  if (plugin && now && partition !== null && Number.isFinite(Date.parse(now)) && mainline) {
+    sendLocalWebJson(response, 200, { line: await part("line", () => mainline.line(item, { plugin, now, partition: partition || null })) }); return true;
+  }
   const [background_tasks, notices, plugin_events_pending, board_cursor, line, mainline_summary] = await Promise.all([
     sources.backgroundTasks ? part("background_tasks", () => sources.backgroundTasks!()) : absent, part("notices", () => sources.notices(surface)),
     sources.pluginEventsPending ? part("plugin_events_pending", () => sources.pluginEventsPending!()) : Promise.resolve(0), sources.boardCursor ? part("board_cursor", () => sources.boardCursor!()) : absent,
@@ -72,18 +73,25 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
   return true;
 }
 
-/**
- * `GET /api/attention/events`: the word that what waits on the person may have changed (WLN-27, user decision 2026-11-15), as one
- * `changed` event with no content; the page reads `/api/attention` again on it. The stream opens with one, so a page that comes back
- * reads at once, and the page tells a lost connection from the stream ending: there is no beat. A plugin's page has no such stream:
- * the line and the tasks are not in its answer either.
- */
-function attentionEvents(request: IncomingMessage, response: ServerResponse, changes: NonNullable<AttentionSources["changes"]>): void {
-  if (pluginPageRequest(request) || homePageRequestBound(request)) { sendLocalWebJson(response, 403, { error: readErrorWord("common.error.forbidden"), code: "actions.forbidden" }); return; }
+/** Every delivery checks the Home session again, including history replay. The cursor is host transport metadata. */
+export function serveShellEvents(request: IncomingMessage, response: ServerResponse, events: Pick<ShellEvents, "subscribe">,
+  canReadPartition: (id: string) => boolean): void {
+  if (pluginPageRequest(request) || homePageRequestBound(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
+    sendLocalWebJson(response, 403, { error: readErrorWord("common.error.forbidden"), code: "actions.forbidden" }); return;
+  }
+  const current = captureWebSessionAuthority(), session = webSurfaceSession();
+  current();
   response.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" });
   response.flushHeaders();
-  const send = () => { if (!response.writableEnded) response.write("event: changed\ndata: {}\n\n"); };
-  const stop = changes(send);
-  response.once("close", stop);
-  send();
+  const cursor = request.headers["last-event-id"];
+  const end = () => response.end();
+  const stop = events.subscribe(cursor === undefined ? undefined : Number(cursor), frame => {
+    try {
+      current();
+      if (frame.kind !== "reset" && frame.partition_id !== null && !canReadPartition(frame.partition_id)) return;
+    } catch { end(); return; }
+    if (!response.writableEnded) response.write(`id: ${frame.seq}\nevent: ${frame.kind}\ndata: ${JSON.stringify(frame)}\n\n`);
+  });
+  session?.addEventListener("abort", end, { once: true });
+  response.once("close", () => { stop(); session?.removeEventListener("abort", end); });
 }

@@ -1,3 +1,5 @@
+import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import type { InvalidateTarget, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { SkillPickConsumer } from "@molis-ai/molis-work-contracts/services/skills";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
@@ -39,11 +41,11 @@ export interface FrameHost {
   positionNavigationFrom?(root: HTMLElement): (result: unknown) => boolean;
   positionChanged?(): void;
 }
-export interface FramePack { id: string; plugin_id: string; bundle: string; assets: string[];
+export interface FramePack { id: string; plugin_id: string; view_id?: string; bundle: string; assets: string[];
   recordRow?: { selector: string; idDataset: string };
   searchRow?: { selector: string; idDataset: string };
   projection?: string;
-  authorization?: { page_id: string; storage_scope: string } }
+  authorization?: { page_id: string; storage_scope: string; refresh?: PageRefreshScope } }
 export interface FrameConfig {
   task?: Readonly<Record<string, string>>;
   mount: UiClientMount | null;
@@ -125,6 +127,7 @@ export type PackageInstallDown = { type: "package-install-size"; id: number; hei
 export type ReturnUp = { type: "return-go"; id: number; need: unknown; carry?: unknown } | { type: "return-arrived"; id: number } | { type: "return-abort"; id: number };
 export type ReturnDown = { type: "return-result"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiReturnOutcome | null; error?: string };
 export type FrameUp =
+  | { type: "refresh-subscribe"; active: boolean } | { type: "invalidate"; target?: InvalidateTarget }
   | { type: "task-open"; id: number; input: Readonly<Record<string, string>> }
   | { type: "task-close" }
   | { type: "frame-asset-layout"; handle: string; slots: Array<{ reference: UiFrameAssetReference; box: { x: number; y: number; width: number; height: number } | null }> }
@@ -165,6 +168,7 @@ export type FrameUp =
   | { type: "link"; url: string; download: boolean } | { type: "context"; value: string | null; expanded: string | null }
   | { type: "storage"; area: "localStorage" | "sessionStorage"; key: string; value: string | null };
 export type FrameDown =
+  | { type: "refresh"; trigger: RefreshTrigger; target?: InvalidateTarget } | { type: "refresh-revoke" }
   | { type: "task-opened"; id: number; error?: string }
   /** The person pressed 「撤销」 on a toast this page showed; `token` names the `undo` the page kept. */
   | { type: "toast-undo"; token: string }
@@ -207,7 +211,7 @@ declare global {
   var molisPageTerminal: UiPageTerminal;
   var molisWorkControlHeaders: UiRequest["headers"];
   var molisWorkbenchPluginFactories: Record<string, (host: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>) => void>;
-  var molisPluginFrames: { assets: typeof frameAssets; mount(root: HTMLElement, host: FrameHost, pack: FramePack): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
+  var molisPluginFrames: { pageRefresh: typeof import("./parent.js").mountShellPageRefresh; assets: typeof frameAssets; mount(root: HTMLElement, host: FrameHost, pack: FramePack): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
   var molisFrameUi: () => {
     mountPluginClient(root: HTMLElement): FrameScope | null;
     interaction: typeof import("@molis-ai/molis-work-design-system").createInteractionClient;

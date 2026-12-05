@@ -47,6 +47,13 @@ export declare function composing(event: {
 
 export declare function contentHtml(markup: string, ownerDocument?: Document): string;
 
+export declare function createRefreshHandlers(signal: AbortSignal, subscribed: (active: boolean) => void, failed: (error: unknown) => void): {
+    onRefresh(handler: Handler): () => void;
+    receive(event: Notice): void;
+    setVisible(value: boolean): void;
+    revoke: () => void;
+};
+
 export declare function durationMs(raw: string, fallback: number): number;
 
 export declare function followScroll(panel: Element, run: () => void): () => void;
@@ -97,6 +104,10 @@ export declare const statusOf: (error: unknown) => number | undefined;
 export declare function textCell(className: string, text: string): HTMLSpanElement;
 
 // Declarations the exports above refer to, which no entry exports itself:
+
+type Handler = (event: RefreshEvent) => void | Promise<void>;
+
+type Notice = Omit<RefreshEvent, "signal">;
 
 type PluginRequestHost = Pick<UiPluginClientHost, "pluginRoute"> & Partial<Pick<UiPluginClientHost, "route" | "readRefusal">>;
 

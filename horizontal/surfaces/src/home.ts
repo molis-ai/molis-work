@@ -166,7 +166,7 @@ function cardPlans(read: ComposeRead, home: SurfaceHomePorts, groups: ReadonlyMa
     }
     if (overview) {
       const start = startsFor(overview, read, home, considered, used);
-      return { owner, order, state: "ok", card: { ...card, summary: overview.summary, ...(overview.note ? { note: overview.note } : {}), ...(start.length ? { start } : {}),
+      return { owner, order, state: "ok", card: { ...card, ...(overview.answer.revision === undefined ? {} : { revision: overview.answer.revision }), summary: overview.summary, ...(overview.note ? { note: overview.note } : {}), ...(start.length ? { start } : {}),
         ...(overview.lede ? { lede: overview.lede } : {}) } };
     }
     const undeclared = entries.some(plugin => plugin.state === "running" && !plugin.home.unavailable) && entries.every(plugin => !plugin.presentation?.overview);

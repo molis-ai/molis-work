@@ -177,6 +177,12 @@ export function webRequestAuthenticated(request: IncomingMessage, control: strin
   return controlTokenMatches(control, request.headers["x-molis-work-control-token"]);
 }
 
+/** Verify the request against the control credential captured by WebSessions.bind. */
+export function boundWebRequestAuthenticated(request: IncomingMessage): boolean {
+  const bound = requestSessions.get(request);
+  return !!bound && webRequestAuthenticated(request, bound.expected);
+}
+
 /** The request's transport credential was captured before the renderer received its page proof. */
 export function webManagementAuthenticated(request: IncomingMessage): boolean {
   const bound = requestSessions.get(request);

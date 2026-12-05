@@ -1,0 +1,118 @@
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { pageSessionScope } from "../account-cache-key.js";
+
+type Status = "open" | "lost" | "gone";
+type Reader = { frame(frame: ShellEventFrame): void; status?(status: Status): void };
+interface Stream { readers: Set<Reader>; start(): void; stop(): void; reconnect(): void }
+declare global { interface Window { molisShellStreams?: Map<string, Stream> } }
+
+/** Also embedded in the pre-bundle attention reader. Keep dependencies explicit. */
+export function subscribeShellEvents(reader: Reader, path = "/api/events", account = pageSessionScope(document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content)) {
+  const streams = window.molisShellStreams ??= new Map();
+  const key = JSON.stringify(["molis-work-events", account, path]);
+  let bus = streams.get(key);
+  if (!bus) {
+    const readers = new Set<Reader>();
+    let last: number | undefined;
+    const channel = account !== null && typeof BroadcastChannel === "function" && navigator.locks ? new BroadcastChannel(key) : undefined;
+    let lease: AbortController | undefined, connection: AbortController | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined, delay = 1000, lost = false;
+    const project = () => document.querySelector<HTMLElement>(".chooser")?.dataset.selected || document.body.dataset.projectId || null;
+    let goneProject: string | null | undefined;
+    const status = (value: Status) => { for (const item of readers) item.status?.(value); };
+    const receive = (frame: ShellEventFrame) => {
+      if (!frame || !Number.isSafeInteger(frame.seq) || (frame.kind !== "reset" && last !== undefined && frame.seq <= last)) return;
+      last = frame.seq;
+      for (const item of readers) item.frame(frame);
+    };
+    if (channel) channel.onmessage = ({ data }) => {
+      if (data === "lost") status("lost");
+      else if (data === "open") status("open");
+      else if (data?.status === "gone") gone(data.project);
+      else receive(data);
+    };
+    const release = () => { clearTimeout(retry); connection?.abort(); connection = undefined; lease?.abort(); lease = undefined; };
+    const gone = (id: string | null) => {
+      if (id !== project()) return;
+      goneProject = id;
+      release();
+      status("gone");
+    };
+    const connect = async (holding: AbortSignal) => {
+      if (holding.aborted) return;
+      const controller = new AbortController();
+      connection = controller;
+      const openingProject = project();
+      const signal = AbortSignal.any([holding, controller.signal]);
+      let heard = false;
+      try {
+        // A new leader which joined after the last frame can recover its predecessor's cursor too.
+        let cursor = last;
+        if (cursor === undefined && channel) try {
+          const saved = localStorage.getItem(key);
+          if (saved !== null && Number.isSafeInteger(Number(saved))) cursor = Number(saved);
+        } catch { /* in-memory cursor still works */ }
+        const response = await molisWorkRequest<Response>(path, { as: "response", control: true, signal, headers: {
+          accept: "text/event-stream", ...(cursor === undefined ? {} : { "last-event-id": String(cursor) }),
+        } });
+        if (signal.aborted) return;
+        if (response.status === 404 && (await response.json().catch(() => null))?.code === "catalog.project_not_found") {
+          if (!signal.aborted) {
+            channel?.postMessage({ status: "gone", project: openingProject });
+            gone(openingProject);
+          }
+          return;
+        }
+        if (!response.ok || !response.body) throw new Error("Stream unavailable");
+        channel?.postMessage("open"); status("open");
+        const stream = response.body.getReader(), decoder = new TextDecoder();
+        let buffer = "";
+        while (!signal.aborted) {
+          const part = await stream.read(); if (part.done || signal.aborted) break;
+          buffer += decoder.decode(part.value, { stream: true });
+          let end: number;
+          while ((end = buffer.indexOf("\n\n")) >= 0) {
+            const block = buffer.slice(0, end); buffer = buffer.slice(end + 2);
+            const line = block.split("\n").find(value => value.startsWith("data: "));
+            if (!line) continue;
+            const frame: ShellEventFrame = JSON.parse(line.slice(6));
+            if (!Number.isSafeInteger(frame.seq)) continue;
+            heard = true; lost = false; delay = 1000;
+            if (channel) try { localStorage.setItem(key, String(frame.seq)); } catch { /* volatile transport */ }
+            channel?.postMessage(frame); receive(frame);
+          }
+        }
+      } catch { /* The next leader or connection resumes from the last complete frame. */ }
+      finally {
+        if (!signal.aborted) {
+          if (!lost) { lost = true; status("lost"); channel?.postMessage("lost"); }
+          if (!heard) delay = Math.max(delay, 30_000);
+          retry = setTimeout(() => void connect(holding), delay);
+          delay = Math.min(delay * 2, 120_000);
+        }
+      }
+    };
+    const start = () => {
+      if (document.hidden || goneProject === project()) { release(); return; }
+      if (lease) return;
+      const held = new AbortController(); lease = held;
+      const lead = async () => {
+        if (held.signal.aborted) return;
+        void connect(held.signal);
+        await new Promise<void>(resolve => held.signal.addEventListener("abort", () => resolve(), { once: true }));
+      };
+      if (channel) void navigator.locks.request(key, { signal: held.signal }, lead).catch(() => {});
+      else void lead();
+    };
+    document.addEventListener("visibilitychange", start);
+    window.addEventListener("pagehide", release);
+    window.addEventListener("pageshow", start);
+    bus = { readers, start, reconnect() { release(); delay = 1000; lost = false; start(); }, stop() {
+      release(); channel?.close(); document.removeEventListener("visibilitychange", start);
+      window.removeEventListener("pagehide", release); window.removeEventListener("pageshow", start); streams.delete(key);
+    } };
+    streams.set(key, bus);
+  }
+  bus.readers.add(reader); bus.start();
+  return { reconnect: bus.reconnect, close() { bus.readers.delete(reader); if (!bus.readers.size) bus.stop(); } };
+}

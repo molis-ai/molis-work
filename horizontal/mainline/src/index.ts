@@ -1,3 +1,4 @@
+import { rankWorkLineEvents, placedWorkLineEvent, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, resolveActionSubject, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProvider, type ActionReference,
@@ -241,6 +242,7 @@ export const isWorkEventSource = ({ action }: Pick<ActionView, "action">): boole
 export type GatheredWorkEvent = WorkEvent & { id: string; source: Required<ActionReference>; origin: WorkEventCollection["source"] };
 /** What one registrant said in a read, or why it said nothing. The error itself stays in the process: a reader that shows it chooses what of it to show. */
 export interface WorkEventSourceAnswer {
+  revision?: string;
   view: ActionView;
   source: Required<ActionReference>;
   events?: GatheredWorkEvent[];
@@ -255,19 +257,29 @@ const EVENT_SOURCE_MILLISECONDS = 5_000;
  * id said twice, or an object kind the registrant did not declare, voids that registrant's answer. Nothing is discovered here:
  * the caller passes the registrants it found in its own directory, so a registrant it cannot see is not asked.
  */
-export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<ActionClient, "invoke">, window: WorkEventWindow, sources: readonly ActionView[]): Promise<WorkEventSourceAnswer[]> {
+export type WorkEventSliceReader = (view: ActionView, window: WorkEventWindow, read: (signal?: AbortSignal) => Promise<WorkEventCollection>,
+  late: () => boolean) => Promise<WorkEventCollection>;
+
+export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<ActionClient, "invoke">, window: WorkEventWindow, sources: readonly ActionView[], slice?: WorkEventSliceReader): Promise<WorkEventSourceAnswer[]> {
   assertWorkEventWindow(window);
   return await Promise.all(sources.map(async (view): Promise<WorkEventSourceAnswer> => {
     const source = referenceOf(view);
     if (!view.availability.available) return { view, source, failure: { kind: "unavailable", code: view.availability.code, reason: view.availability.reason } };
     try {
-      const result = await beforeDeadline(caller.signal, signal => client.invoke({ ...caller, signal }, source, window), EVENT_SOURCE_MILLISECONDS, "事件读取超时，请重试") as WorkEventCollection;
+      const read = (signal = caller.signal) => client.invoke({ ...caller, signal }, source, window) as Promise<WorkEventCollection>;
+      let late = false;
+      // The line stops waiting at five seconds. Only cancellation or revocation stops the provider's work.
+      const result = await beforeDeadline(caller.signal, budget => {
+        const started = performance.now();
+        return slice ? slice(view, window, (signal = budget) => read(signal), () => late || performance.now() - started >= EVENT_SOURCE_MILLISECONDS) : read(budget);
+      }, EVENT_SOURCE_MILLISECONDS, "事件读取超时，请重试").finally(() => { late = true; });
+
       const ids = new Set<string>();
       for (const event of result.events) {
         if (ids.has(event.event_id) || !view.action.subject_kinds.includes(event.subject.kind)) throw new ActionError("actions.event_invalid", "插件事项身份重复或超出已声明的对象类型");
         ids.add(event.event_id);
       }
-      return { view, source, events: result.events.map(event => ({ ...event, id: JSON.stringify([source.provider_id, source.capability_id, event.event_id]), source, origin: result.source })) };
+      return { view, source, ...(result.revision === undefined ? {} : { revision: result.revision }), events: result.events.map(event => ({ ...event, id: JSON.stringify([source.provider_id, source.capability_id, event.event_id]), source, origin: result.source })) };
     } catch (error) {
       caller.signal?.throwIfAborted();
       return { view, source, failure: { kind: "failed", code: codeOf(error), error } };
@@ -275,10 +287,7 @@ export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<A
   }));
 }
 
-const FAMILY: ReadonlyMap<string, string> = new Map(STATE_RING_FAMILIES.flatMap(family => family.states.map(state => [state, family.key] as const)));
 /** A task not waiting on the person is under way while its ring is one of these looks; anything else has stopped moving. */
-const UNDER_WAY: ReadonlySet<string> = new Set(["running", "waiting", "syncing", "retrying"]);
-const WING = { occurred: "done", active: "now", today: "next" } as const;
 const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 const sameSubject = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
 
@@ -298,39 +307,30 @@ export async function workLineContains(caller: ActionCallContext, client: Action
  * happened (newest nearest), what is ahead by when it starts or falls due (soonest nearest), what is beside now with what waits
  * first. A registrant that is off in the project says nothing; one that cannot answer is an issue by its code (WLN-37, WLN-38).
  */
-export async function readWorkLine(caller: ActionCallContext, client: ActionClient, request: WorkLineReadRequest, items?: MainlineItemPorts, reviews?: TaskReviewPorts): Promise<WorkLineReadResult> {
-  const { item: itemId, ...window } = request;
+export async function readWorkLine(caller: ActionCallContext, client: ActionClient, request: WorkLineReadRequest, items?: MainlineItemPorts, reviews?: TaskReviewPorts, slice?: WorkEventSliceReader): Promise<WorkLineReadResult> {
+  const { item: itemId, source_plugin_uuid, source_partition_id, ...window } = request;
   assertWorkEventWindow(window);
   const reader: ActionCallContext = { ...caller, query_only: true };
   const directory = await client.discover(reader);
   if (itemId !== undefined && !items) throw mainlineErrors.source_unavailable("这里读不到主线的事项");
   const scope = itemId !== undefined ? await itemLineScope(caller, client, items!, itemId, directory) : undefined;
-  const [answers, wholeTable] = await Promise.all([gatherWorkEvents(reader, client, window, directory.filter(isWorkEventSource)), readBackgroundTasks(caller, client, directory, reviews)]);
+  const selected = source_plugin_uuid === undefined ? directory : directory.filter(view => view.provider.plugin_id === source_plugin_uuid && (view.provider.project_id ?? null) === source_partition_id);
+  const [answers, wholeTable] = await Promise.all([gatherWorkEvents(reader, client, window, selected.filter(isWorkEventSource), slice), readBackgroundTasks(caller, client, selected, reviews)]);
   const table = scope ? { ...wholeTable, tasks: wholeTable.tasks.filter(task => taskBelongsToItem(task, scope.item.item_id, scope.subjects)) } : wholeTable;
-  const behind = new Map<string, BackgroundTaskRow[]>();
-  for (const task of table.tasks) for (const served of task.serves) behind.set(subjectKey(served), [...behind.get(subjectKey(served)) ?? [], task]);
   const issues: MainlineIssue[] = answers.flatMap(answer => !answer.failure || answer.failure.code === "actions.plugin_disabled" ? [] : [{ source: answer.source, title: answer.view.action.title, code: answer.failure.code }]);
   const gathered = answers.flatMap(answer => answer.events ?? []).filter(event => !scope || inScope(scope, event.subject));
-  if (scope) gathered.push(...await heldEvents(reader, client, scope, window, directory, gathered));
-  const events = gathered.map((event): WorkLineEvent => {
-    const tasks = behind.get(subjectKey(event.subject)) ?? [];
-    const waiting = tasks.filter(task => task.waiting).length, running = tasks.filter(task => !task.waiting && UNDER_WAY.has(FAMILY.get(task.state) ?? "")).length;
-    const state = waiting ? "answer" : running ? "running" : event.state;
-    return { ...event, wing: waiting || running ? "now" : WING[event.placement], rank: 0, ...(state ? { line_state: state } : {}), waiting: event.needs_attention || waiting > 0,
-      tasks: { running, waiting, refs: tasks.map(task => task.subject) } };
-  });
-  const ahead = (event: WorkLineEvent) => event.scheduled_at ?? event.occurred_at;
-  const order: Record<WorkLineEvent["wing"], (a: WorkLineEvent, b: WorkLineEvent) => number> = {
-    done: (a, b) => compareCodeUnits(b.occurred_at, a.occurred_at),
-    now: (a, b) => Number(b.waiting) - Number(a.waiting) || compareCodeUnits(b.occurred_at, a.occurred_at),
-    next: (a, b) => compareCodeUnits(ahead(a), ahead(b)),
-  };
+  if (scope) gathered.push(...await heldEvents(reader, client, scope, window, selected, gathered));
+  const bySubject = workLineTasksBySubject(table);
+  const events = gathered.map(event => placedWorkLineEvent({
+    ...event, wing: "now", rank: 0, waiting: false, tasks: { running: 0, waiting: 0, refs: [] },
+  }, bySubject, WORK_LINE_UNDER_WAY_STATES));
   if (scope?.next) events.push(suggestionOf(scope, window, events));
-  for (const wing of ["done", "now", "next"] as const) {
-    events.filter(event => event.wing === wing).sort((a, b) => Number(!!b.suggestion) - Number(!!a.suggestion) || order[wing](a, b) || compareCodeUnits(a.id, b.id)).forEach((event, rank) => { event.rank = rank; });
-  }
-  const WINGS = ["done", "now", "next"];
-  return { events: events.sort((a, b) => WINGS.indexOf(a.wing) - WINGS.indexOf(b.wing) || a.rank - b.rank), table, issues: [...issues, ...table.issues, ...scope?.issues ?? []] };
+  const revisions = new Map(answers.map(answer => [answer.view, answer.revision]));
+  const slices = selected.flatMap(view => view.availability.available && view.provider.plugin_id && (isWorkEventSource(view) || isTaskSource(view)) ? [{
+    ...referenceOf(view), plugin_uuid: view.provider.plugin_id, partition_id: view.provider.project_id ?? null,
+    ...(revisions.get(view) === undefined ? {} : { revision: revisions.get(view) }),
+  }] : []);
+  return { ...(slices.length ? { slices } : {}), events: rankWorkLineEvents(events), table, issues: [...issues, ...table.issues, ...scope?.issues ?? []] };
 }
 
 const inScope = (scope: ItemLineScope, subject: ActionSubject) => scope.subjects.has(subjectKey(subject));
@@ -338,7 +338,7 @@ const inScope = (scope: ItemLineScope, subject: ActionSubject) => scope.subjects
 /** The task table as the mainline counts it (`mainline.read` with `counts`): waiting on the person, or under way by the line's own rule. */
 export async function readItemTasks(caller: ActionCallContext, client: ActionClient, directory?: readonly ActionView[]) {
   const table = await readBackgroundTasks(caller, client, directory);
-  return { tasks: table.tasks.map(task => ({ subject: task.subject, serves: task.serves, waiting: task.waiting, running: !task.waiting && UNDER_WAY.has(FAMILY.get(task.state) ?? "") })) };
+  return { tasks: table.tasks.map(task => ({ subject: task.subject, serves: task.serves, waiting: task.waiting, running: !task.waiting && WORK_LINE_UNDER_WAY_STATES.includes(task.state) })) };
 }
 
 /** The source's next step, first ahead of now; it opens where the source object opens on the line, when it is there. */

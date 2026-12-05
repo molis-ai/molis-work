@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor, captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -18,10 +18,10 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
  * A project plugin with one view (unless `views` is false) and a command whose handler makes its pages read again; with `tells: false` it
  * leaves that to the Host.
  */
-function viewProbe(name: string, views = true, options: { readonly tells?: boolean } = {}) {
+function viewProbe(name: string, views = true, options: { readonly tells?: boolean; readonly invalidates?: readonly import("@molis-ai/molis-work-contracts/platform/refresh").InvalidateTopic[] } = {}) {
   const id = testPluginUuid(`com.example.${name}`), write = `${name}:write`, contexts: PluginStartContext[] = [], atStart: unknown[] = [];
   const touch: ActionDefinition<Record<string, never>, string> = { capability_id: `${name}.touch`, version: 1, operation: "command",
-    action: { title: "改动", description: "改了以后让自己的页面重新读取", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [write],
+    action: { ...(options.invalidates ? { invalidates: options.invalidates } : {}), title: "改动", description: "改了以后让自己的页面重新读取", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [write],
       subject_kinds: [], input_schema: { type: "object" } } };
   const view = { contribution_id: `${id}.list`, kind: "embedded" as const, label: "列表", slots: [] };
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
@@ -91,12 +91,31 @@ test("PG061-03 the call is bound to its activation: after a restart the old one 
   assert.notEqual(await revision(probe), before, "the running activation's call counts");
 });
 
-test("PG061-04 a plugin whose Manifest declares no view is refused", { timeout: 60_000 }, async t => {
+test("PG061-04 X1-07 an active plugin with no view quietly skips invalidation", { timeout: 60_000 }, async t => {
   const probe = viewProbe("viewsnone", false), { revision } = await viewRig(t, [probe]);
   const before = await revision(probe);
-  assert.deepEqual(probe.atStart.map(item => (item as { code?: string }).code), ["ui_host.plugin_denied"], "refused during start too");
-  assert.throws(() => probe.current().invalidate(), { code: "ui_host.plugin_denied" });
+  assert.deepEqual(probe.atStart, ["quiet"]);
+  assert.doesNotThrow(() => probe.current().invalidate());
   assert.equal(await revision(probe), before);
+});
+
+test("X1-07 a viewless plugin can invalidate its aggregate slices while its own view stays quiet", { timeout: 60_000 }, async t => {
+  const probe = viewProbe("aggregaterefresh", false), marker = viewProbe("viewmarker");
+  probe.definition.manifest = { ...probe.definition.manifest, home: {} };
+  const { s, project, revision } = await viewRig(t, [probe, marker]);
+  const before = await revision(probe); await revision(marker);
+  const frames: unknown[] = [], published = Promise.withResolvers<void>();
+  t.after(pluginPagesFor(s.home).events.listen(frame => {
+    if (frame.kind !== "invalidate") return;
+    if (frame.plugin_uuid === probe.id) frames.push([frame.partition_id, frame.topics]);
+    if (frame.plugin_uuid === marker.id) published.resolve();
+  }));
+  const aggregates = ["home", "search", "mainline", "badges", "overview"] as const;
+  probe.current().invalidate({ topics: ["self", "view:missing", ...aggregates] });
+  marker.current().invalidate();
+  await published.promise;
+  assert.equal(await revision(probe), before);
+  assert.deepEqual(frames, [[project.project_id, aggregates]]);
 });
 
 test("PG061-05 PG061-03 BL411-04 a project instance moves its route's revision until it is stopped, and the new activation counts", { timeout: 60_000 }, async t => {
@@ -150,4 +169,100 @@ test("BL-schedule-view-refresh-followups MR21-10 after a command the Host has th
   homePlugins.invalidateView = () => { throw new Error("the plugin is being stopped"); };
   try { assert.equal(await invoke(), "touched", "a refresh that fails does not turn the command into a failure"); }
   finally { Reflect.deleteProperty(homePlugins, "invalidateView"); }
+});
+
+test("X1-06 successful commands default to self, empty invalidates stays quiet and targeted service writes coalesce", async t => {
+  const probe = viewProbe("commandrefresh", true, { tells: false }), silent = viewProbe("silentrefresh", true, { tells: false, invalidates: [] });
+  const definition = silent.definition.manifest.actions![0]!;
+  const { s, project, revision } = await viewRig(t, [probe, silent]);
+  await revision(probe); await revision(silent);
+  const pages = pluginPagesFor(s.home);
+  const received: Extract<import("@molis-ai/molis-work-contracts/platform/shell-events").ShellEventFrame, { kind: "invalidate" }>[] = [];
+  t.after(pages.events.listen(frame => { if (frame.kind === "invalidate") received.push(frame); }));
+  const caller = await s.host.localPersonContext(project.reference), client = s.host.actionClient(project.reference);
+  await client.invoke(caller, probe.definition.manifest.actions![0]!, {}); await client.invoke(caller, definition, {});
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(received.map(frame => [frame.plugin_uuid, frame.partition_id, frame.topics]), [[probe.id, project.project_id, ["self"]]]);
+  received.length = 0;
+  probe.current().invalidate({ topics: ["home"], subjects: [{ kind: "note", id: "one" }] });
+  probe.current().invalidate({ topics: ["search"], subjects: [{ kind: "note", id: "two" }] });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(received.map(({ topics, subjects }) => ({ topics, subjects })), [{ topics: ["home", "search"], subjects: [{ kind: "note", id: "one" }, { kind: "note", id: "two" }] }]);
+  assert.throws(() => probe.current().invalidate({ topics: ["home"], reason: "界".repeat(90_000) }),
+    { code: "actions.input_too_large" }, "the in-process service has the same metadata budget as the page route");
+  const broad = Promise.withResolvers<(typeof received)[number]>();
+  t.after(pages.events.listen(frame => { if (frame.kind === "invalidate" && frame.revision === "batch") broad.resolve(frame); }));
+  for (const prefix of ["first", "second"]) {
+    probe.current().invalidate({ topics: ["search"], subjects: [{ kind: "note", id: prefix + "界".repeat(3000) }], revision: "batch" });
+  }
+  const merged = await broad.promise;
+  assert.deepEqual([merged.topics, merged.subjects], [["search"], undefined]);
+
+});
+
+test("X1-04 a direct page command skips its sender and a separate command during that run has no page origin", { timeout: 60_000 }, async t => {
+  const direct = viewProbe("directorigin", true, { tells: false }), peer = viewProbe("peerorigin", true, { tells: false });
+  let nested: () => Promise<unknown>;
+  const start = direct.definition.start;
+  direct.definition.start = async context => {
+    const contribution = await start(context);
+    if (contribution.kind !== "app") throw new Error("missing fixture app");
+    return { ...contribution, actions: [{ ...direct.definition.manifest.actions![0]!, async handle(call) {
+      await call.beforeEffect(); await nested(); return "touched";
+    } }] };
+  };
+  const { s, project, revision } = await viewRig(t, [direct, peer]);
+  await revision(direct); await revision(peer);
+  const caller = await s.host.localPersonContext(project.reference);
+  nested = () => s.host.actionClient(project.reference).invoke(caller, peer.definition.manifest.actions![0]!, {});
+  const post = (path: string, body: unknown, page?: string) => fetch(s.origin + "/projects/" + project.project_id + "/api/host/" + path, {
+    method: "POST", body: JSON.stringify(body), headers: { origin: s.origin, "content-type": "application/json",
+      "x-molis-work-control-token": s.controlToken, "x-molis-work-idempotency-key": randomUUID(), ...(page ? { "x-molis-plugin-page": page } : {}) },
+  });
+  const opened = await post("plugin-pages", { plugin_id: direct.id });
+  assert.equal(opened.status, 200);
+  const { page_id, refresh } = await opened.json();
+  const origins = new Map<string, string | undefined>(), both = Promise.withResolvers<void>();
+  t.after(pluginPagesFor(s.home).events.listen(frame => {
+    if (frame.kind !== "invalidate" || frame.plugin_uuid !== peer.id && frame.plugin_uuid !== direct.id) return;
+    origins.set(frame.plugin_uuid, frame.origin_page);
+    if (origins.size === 2) both.resolve();
+  }));
+  const action = direct.definition.manifest.actions![0]!;
+  const result = await post("plugin-page-actions", { reference: { capability_id: action.capability_id, version: action.version }, input: {} }, page_id);
+  assert.equal(result.status, 200, await result.clone().text());
+  await both.promise;
+  assert.equal(origins.get(direct.id), refresh.origin_page);
+  assert.equal(origins.get(peer.id), undefined);
+});
+
+test("X1-06 a declared refresh query publishes only changed output, using its revision and returned topics", async t => {
+  const probe = viewProbe("readrefresh"), original = probe.definition.start;
+  const action: ActionDefinition<{ topics: string[]; trigger: string }, { changed: boolean; revision: string; refreshed_at: string; invalidated_topics: string[] }> = {
+    capability_id: "readrefresh.reload", version: 1, operation: "query",
+    action: { title: "Reload", description: "Read the fixture revision", kind: "query", effect: "read", scope: "project", audiences: ["user"],
+      permissions: [], subject_kinds: [], input_schema: { type: "object" } },
+  };
+  const manifest = probe.definition.manifest;
+  probe.definition.manifest = { ...manifest, actions: [...manifest.actions!, action], ui: { ...manifest.ui,
+    views: manifest.ui.views!.map(view => ({ ...view, refresh: { action: action.capability_id } })) } };
+  let changed = false, revision = "one";
+  probe.definition.start = async context => {
+    const contribution = await original(context);
+    assert.equal(contribution.kind, "app");
+    if (contribution.kind !== "app") throw new Error("missing fixture app");
+    return { ...contribution, actions: [...contribution.actions ?? [], { ...action, handle: async () => ({
+      changed, revision, refreshed_at: "2026-12-05T00:00:00Z", invalidated_topics: ["home"],
+    }) }] };
+  };
+  const rig = await viewRig(t, [probe]); await rig.revision(probe);
+  const bus = pluginPagesFor(rig.s.home).events, client = rig.s.host.actionClient(rig.project.reference), caller = await rig.s.host.localPersonContext(rig.project.reference);
+  const results: unknown[] = [];
+  t.after(bus.listen(frame => { if (frame.kind === "invalidate" && frame.plugin_uuid === probe.id) results.push([frame.topics, frame.revision]); }));
+  const invoke = async () => { await client.invoke(caller, action, { trigger: "manual", topics: ["self"] }); await new Promise<void>(resolve => setImmediate(resolve)); };
+  await invoke(); assert.deepEqual(results, []);
+  changed = true; await invoke(); await invoke();
+  assert.deepEqual(results, [[["home"], "one"]]);
+  changed = false; revision = "two"; await invoke(); assert.equal(results.length, 1);
+  changed = true; await invoke(); assert.deepEqual(results, [[["home"], "one"], [["home"], "two"]]);
 });

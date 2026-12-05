@@ -38,7 +38,7 @@ async function fixture(t: test.TestContext) {
   });
   let now = 1_000_000;
   const index = openTextSearchIndex({ homeDirectory: home });
-  const search = new SearchService({ index, clock: () => now, freshMs: 3_000, budgetMs: 5_000, refreshDelayMs: 5, indexer: async () => ({ client: actions, caller: person }) });
+  const search = new SearchService({ index, clock: () => now, budgetMs: 5_000, refreshDelayMs: 5, indexer: async () => ({ client: actions, caller: person }) });
   t.after(async () => { await search.close(); index.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const publish = (artifactId: string, title: string, content: Parameters<typeof artifacts.commands.registerVersion>[0]["content"]) => artifacts.commands.registerVersion({
     project_id: projectId, actor_id: person.actor_id, artifact_id: artifactId, version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,

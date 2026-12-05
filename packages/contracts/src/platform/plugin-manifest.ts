@@ -22,6 +22,12 @@ export function pluginRouteBase(pluginId: string): string {
   return pluginId.startsWith(PLATFORM_ID_PREFIX) ? "/api/platform/" + pluginId.slice(PLATFORM_ID_PREFIX.length) : "/api/plugins/" + pluginId;
 }
 
+/** The view that opens a plugin's stage: its `stage` view, else its directory entry. */
+export function stageOpeningView(manifest: PluginManifest): UiViewDeclaration | undefined {
+  const views = manifest.ui?.views ?? [];
+  return views.find(view => view.slot === "stage") ?? views.find(view => view.slot === "navigator");
+}
+
 /** Manifest `local_access`: which of the two the plugin's own code does, and why, in the plugin's own words. */
 export interface PluginLocalAccessDeclaration {
   readonly files?: boolean;

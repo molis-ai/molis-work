@@ -8,6 +8,12 @@ Manifest 写完不等于底栏插件切换里有入口：内置插件还要在�
 
 自动记忆形成的来源主人协议是 `memory.learning.enqueue/run/form@1`（定义经 contracts 的 services/memory 导出）。它仅面向 plugin，JSON 只传引用，不开放模型工具或 MCP。当前 Host executor 通过真实 session.context.services.actions.invoke 重新进入当前安装；不直调 handler，不自动 enable。owner 在尚未返回的嵌套 form 内提供 `assert_memory_sources_current` 同步收紧检查，Memory 选定实际来源并集后绑定。旧、新检查求交，Promise/thenable 拒绝；不把它放入 payload、后台作业或插件 callback view。原 beforeEffect、grant、issued 身份和最终 Storage/ledger 围栏仍全部成立。queued 重启用当前正常装配，running 未知结果不自动重放。
 
+## Refresh delivery
+
+The trusted shell shares one authenticated `/api/events` stream across tabs. Frames and shell-rendered pages register `host.onRefresh` on their page port. The host checks each reader’s partition access on live delivery and replay. The page grant binds an invalidation to the sending installation, partition and page. The sender reads its own change immediately. Other pages of that installation receive matching topics. A captured embedded installation can send object references (`kind` and `id`) to its containing page within the same partition. A large subject list becomes a whole-topic invalidation. Other plugins coordinate through their declared event subscriptions and refresh triggers.
+
+A successful command defaults to `["self"]`. An explicit empty list suppresses the notification. Only the command directly invoked by the page carries its echo identifier. A committed sync change invalidates the affected installation and partition. Scheduled commands wait for the accepted receipt. A running plugin without views can call `services.ui.invalidate()` silently. Stopping a plugin or revoking its authority aborts in-flight refreshes and discards pending output.
+
 ## 内置插件：经 Plugin Runtime 装配
 
 **所有插件逻辑完全一致、不干涉原则与跨能力默认放行（决定 70）**：官方内置、创作台生成（特化 Coding Agent ＋ Advanced Settings ＋ Isolated Test Sandbox）与外部安装插件共用同一套独立分区库（`WAL + synchronous=NORMAL` + 懒打开）、运行于同一单扩展进程（ExtensionHost，密钥/DB/权限全留在 `local-host` 守住 `C-02`）、采用同一按需懒加载 `srcdoc` iframe 渲染（无限分屏仅挂载当前可见 N 格，无官方同源 vs 第三方双轨），运行期与安装期**零插件签名与发布者信任分级**（仅展示层可带可选官方标签）、唯一 UUID 身份且**无插件版本号**（升级视作新插件，确有迁移需求由新插件声明前代 UUID 调用平台轻量可选迁移工具）。**平台不干涉插件的使用过程、行为、决定与表现**（不盲注全局 DOM/滚动条劫持脚本、不以审美/格式/`query` 纯洁性/微限额拒载或弃果）；**插件不替用户做判断**。同分区已启用插件调用其他已启用插件、工具、平台服务、技能或已连 MCP **默认以插件权限为准放行（`scope_default`）**，仅守 `C-01..C-12` 硬安全底线（彻底取消 `capabilities.consumes` 二次白名单、目标权限重复申报与 25+ 微权限税）。持久对象确有复杂流转状态时，可按需自愿在 Manifest 申报 `state_machines`（简单数据模型可省略，见[状态与转换](state-machine.md)）。`memory_scene` 支持热注册生效、免重启软件；停用插件即时生效加撤销提示；权限与跨时间授权全部收口至平台统一轻量权限服务层（UnifiedPermissionService，默认长期有效、卸载重装不清理、自然行为即授权、手动撤权 `C-09` 即刻停写）。

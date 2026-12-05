@@ -38,7 +38,10 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   return {
     provider: { provider_id: providerId, plugin_install_id: installId, plugin_id: manifest.plugin_uuid, title: manifest.name, text_prefix: words.prefix, kind: "plugin",
       ...(nameText ? { title_text: nameText } : {}), ...(projectId ? { project_id: projectId } : {}) },
-    definitions: manifest.actions ?? [], handlers: (contribution.actions ?? []).map(h => {
+    definitions: (manifest.actions ?? []).map(definition => {
+      const source = manifest.search?.sources.find(item => item.list_action === definition.capability_id);
+      return source ? { ...definition, action: { ...definition.action, search_source: source } } : definition;
+    }), handlers: (contribution.actions ?? []).map(h => {
       const definition = manifest.actions!.find(d => d.capability_id === h.capability_id && d.version === h.version)!;
       // The Plugin's services ask which action is running; the Host answers, the Plugin does not say. The call's own `beforeEffect`
       // returning is one way it passes its last authority check (`PluginActionScope.checked`).

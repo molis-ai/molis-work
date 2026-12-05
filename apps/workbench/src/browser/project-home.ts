@@ -1,3 +1,6 @@
+import { subscribeShellEvents } from "./shell-event-stream.js";
+import { replaceHomeSlice } from "./home-slice.js";
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reconcileSurfaceRows } from "./project-home-rows.js";
 import { bindPersonalTasks } from "./personal-tasks.js";
@@ -216,7 +219,7 @@ export function mountHome(host: HomeHost) {
     if (peek.open) peek.close();
   };
   const cancel = (release: boolean) => {
-    reading?.abort(); reading = null; clicking?.abort(); clicking = null;
+    sliceRead?.abort(); reading?.abort(); reading = null; clicking?.abort(); clicking = null;
     closePeek(); placement.close(false); needsRead = true;
     if (!release) return;
     drop();
@@ -242,15 +245,68 @@ export function mountHome(host: HomeHost) {
     if (version) version.innerHTML = page.version;
   }
 
+  const pendingSlices = new Map<string, Extract<ShellEventFrame, { kind: "invalidate" }>>();
+  const dirtySlices = new Map<string, { plugin: string; partition: string | null }>();
+  let applying = false, sliceRead: AbortController | undefined;
+  const applySlices = async () => {
+    if (applying || reading || !display || !visible()) return;
+    applying = true;
+    try {
+      while (!reading && display && visible() && pendingSlices.size) {
+        const [key, frame] = pendingSlices.entries().next().value!;
+        pendingSlices.delete(key);
+        const owner = frame.plugin_uuid;
+        if (!display.slice_partitions?.[owner]?.includes(frame.partition_id)) continue;
+        const revision = display.groups.find(group => group.owner_plugin_id === owner && group.plugin_card)?.plugin_card?.revision;
+        if (frame.revision !== undefined && revision === frame.revision && display.overview_partitions?.[owner] === frame.partition_id && !dirtySlices.has(key)) continue;
+        const request = sliceRead = new AbortController();
+        const slice = await host.read<SurfaceHomeDisplay>("", { slice: owner, slice_partition: frame.partition_id }, request.signal);
+        if (!visible() || !display || request.signal.aborted) { releaseText(slice); continue; }
+        const previous: SurfaceHomeDisplay = display;
+        const merged = replaceHomeSlice(previous, slice, owner, frame.partition_id);
+        if (merged.surface_text?.length) await host.words(merged.surface_text, request.signal).catch(() => undefined);
+        if (!visible() || display !== previous || request.signal.aborted) { releaseText(slice); continue; }
+        const retained = new Set(merged.surface_text?.map(text => text.ref));
+        releaseText({ ...previous, surface_text: previous.surface_text?.filter(text => !retained.has(text.ref)) });
+        display = merged;
+        dirtySlices.delete(key);
+        paint(display); primary.apply(); corrections.afterPaint();
+      }
+    } catch (error) {
+      if (!sliceRead?.signal.aborted && visible()) { if (unsafe(error)) drop(); caption("refresh-failed", "refresh"); }
+    } finally { applying = false; sliceRead = undefined; }
+  };
+  const onHomeRefresh = (event: Event) => {
+    const { trigger } = (event as CustomEvent).detail;
+    if (trigger === "manual") void sync(true);
+    else void applySlices();
+  };
+  root.addEventListener("molis-work:view-refresh", onHomeRefresh);
+  const stream = subscribeShellEvents({ frame(frame) {
+    if (frame.kind === "reset") {
+      for (const group of display?.groups ?? []) {
+        const plugin = group.owner_plugin_id, partition = plugin && display?.overview_partitions?.[plugin];
+        if (plugin && partition !== undefined && group.plugin_card?.revision !== undefined)
+          dirtySlices.set(JSON.stringify([plugin, partition]), { plugin, partition });
+      }
+      return;
+    }
+    if (frame.kind !== "invalidate" || !frame.topics.includes("home") || (frame.partition_id !== null && frame.partition_id !== host.projectKey)) return;
+    if (display && !display.slice_partitions?.[frame.plugin_uuid]?.includes(frame.partition_id)) return;
+    pendingSlices.set(JSON.stringify([frame.plugin_uuid, frame.partition_id]), frame);
+    void applySlices();
+  } });
+
   async function sync(invalidate = false) {
     needsRead = true;
     if (!visible()) return;
     if (invalidate) cancel(true);
-    reading?.abort();
+    sliceRead?.abort(); reading?.abort();
     const request = reading = new AbortController();
     if (!display) caption("loading");
     try {
-      const result = await host.read<SurfaceHomeDisplay>("", {}, request.signal);
+      const verify = [...dirtySlices.values()];
+      const result = await host.read<SurfaceHomeDisplay>("", verify.length ? { verify } : {}, request.signal);
       if (request.signal.aborted || reading !== request || !visible()) { releaseText(result); return; }
       // Without the owners' words the drawing falls back to the unavailable mark; the response itself stays good.
       if (result.surface_text?.length) await host.words(result.surface_text, request.signal).catch(() => undefined);
@@ -263,6 +319,7 @@ export function mountHome(host: HomeHost) {
         if (JSON.stringify(previous) !== JSON.stringify(next)) closePeek();
       }
       releaseText(display); display = result; needsRead = false;
+      for (const { plugin, partition } of verify) dirtySlices.delete(JSON.stringify([plugin, partition]));
       if (!before) {
         placement.close(false);
         paint(result);
@@ -284,7 +341,7 @@ export function mountHome(host: HomeHost) {
         placement.close(false);
       }
       caption("refresh-failed", "refresh");
-    } finally { if (reading === request) reading = null; }
+    } finally { if (reading === request) { reading = null; void applySlices(); } }
   }
 
   async function act(key: string, focus: HTMLElement) {
@@ -434,6 +491,8 @@ export function mountHome(host: HomeHost) {
   return {
     sync: syncAll,
     dispose() {
+      root.removeEventListener("molis-work:view-refresh", onHomeRefresh);
+      stream.close(); sliceRead?.abort(); pendingSlices.clear();
       releasePersonalTasks();
       unwatch();
       primary.stop();

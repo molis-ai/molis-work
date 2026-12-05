@@ -1,3 +1,5 @@
+import { refreshOnDelivery } from "./plugin-refresh.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
@@ -230,7 +232,7 @@ export class PluginHostExecutor implements PluginExecutor {
       const contribution = await runWithPluginText(context, () => session.starting(() => definition.start(session.context)));
       this.sessions.set(context.install_id, { session, definition });
       this.executions.set(context.install_id, execution);
-      return { contribution: pluginTextViews(contribution, context) };
+      return { contribution: pluginTextViews(refreshOnDelivery(contribution, definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context) };
     } catch (error) {
       await session.dispose();
       throw error;

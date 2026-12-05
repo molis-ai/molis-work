@@ -186,6 +186,7 @@ export interface SurfaceOutlineNode {
 }
 
 export interface SurfacePluginCard {
+    revision?: string;
     summary?: OwnedTextRef;
     note?: OwnedTextRef;
     start?: SurfaceHomeStart[];

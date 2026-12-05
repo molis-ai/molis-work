@@ -14,7 +14,7 @@ import type { AssistantBoardSamples } from "../../assistant-board-samples.js";
  *   is on the board beside the failure.
  * - The bell's notices come through the page's own attention reader, which the frame runs as the workbench does: the
  *   stand-in answers its `/api/attention` read with the samples' notices and no background tasks, and says once on its
- *   `/api/attention/events` stream that there is something to read.
+ *   `/api/events` stream that there is something to read.
  * - Every other request to `/api/` is refused too: nothing in the frame reaches the real Host.
  * - The island's per-viewer memory (`molis.assistant.*`: the open work, its tabs, drafts) is kept in memory, so the frame never
  *   changes what the workbench on this computer remembers; theme and density stay the page's own.
@@ -130,9 +130,9 @@ window.molisWorkUiTransport = (input, init) => {
   }
   // The Host's word that something here may have changed (WLN-27): the page reads its attention on each word and on none else, so
   // the stand-in says it once on connecting and then stays quiet until the page closes the stream.
-  if (url.origin === location.origin && url.pathname === PREFIX + "/api/attention/events" && method === "GET") {
+  if (url.origin === location.origin && url.pathname === PREFIX + "/api/events" && method === "GET") {
     const body = new ReadableStream<Uint8Array>({ start(controller) {
-      controller.enqueue(new TextEncoder().encode("event: changed\ndata: {}\n\n"));
+      controller.enqueue(new TextEncoder().encode(`id: 1\nevent: attention\ndata: ${JSON.stringify({ seq: 1, kind: "attention", partition_id: S.project.id })}\n\n`));
       init?.signal?.addEventListener("abort", () => { try { controller.close(); } catch { /* already closed */ } });
     } });
     return Promise.resolve(new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }));

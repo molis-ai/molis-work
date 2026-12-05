@@ -1,8 +1,8 @@
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { ActionError, findSubjectReader, isSubjectReader, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
-import type { SurfaceDescription, SurfaceGroup, SurfaceItem } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
+import type { SurfaceDescription, SurfaceGroup, SurfaceInstallationRef, SurfaceItem } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { isPresentationOverviewReader, isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { readSurfaceValues } from "@molis-ai/molis-work-service-surfaces";
 import type { HomeDirectoryEntry } from "./surface-home-directory.js";
 import type { withSurfaceSample } from "./surface-read-sample.js";
@@ -118,6 +118,15 @@ function surfaceActionGroups(sample: HomeReadSample, groups: readonly SurfaceGro
   return groups.map(group => ({ ...group, items: group.items.map(item => ({ ...item, actions: item.actions.filter(action => action.ref !== "hand_off") })) }));
 }
 
+/** The one overview reader whose result a card shows; a card without exactly one has no words of its own to take. */
+export function homeCardSource(sample: HomeReadSample, owner: string): SurfaceInstallationRef | undefined {
+  const readers = [...sample.views].filter(view => view.provider.plugin_id === owner && isPresentationOverviewReader(view));
+  const reader = readers.length === 1 ? readers[0]! : undefined;
+  const scope = reader?.provider.project_id ? "project" : "home";
+  return reader && sample.catalog.entries.find(entry => entry.plugin.plugin_id === owner && entry.installation.scope === scope
+    && entry.installation.install_id === reader.provider.plugin_install_id)?.installation;
+}
+
 export async function projectHomeDisplay(sample: HomeReadSample, signal: AbortSignal, invoke: ReadValues): Promise<SurfaceHomeDisplay> {
   const { description, catalog } = sample;
   const ids = new Set(description.groups.flatMap(group => [...(group.owner_plugin_id ? [group.owner_plugin_id] : []),
@@ -128,7 +137,16 @@ export async function projectHomeDisplay(sample: HomeReadSample, signal: AbortSi
     .map(entry => [entry.plugin.plugin_id, entry.route!.shell]));
   // An object may stand in two groups (waiting, and in its owner's outline): it is read and listed once.
   const rows = await displayRows(sample, [...new Map(description.groups.flatMap(group => group.items).map(item => [key(item.subject), item])).values()], signal, invoke);
-  return { ...description, groups: [...surfaceActionGroups(sample, description.groups)], ...(sample.position ? { position: sample.position } : {}),
+  const slice_partitions: Record<string, (string | null)[]> = {};
+  for (const { plugin } of catalog.entries) if (ids.has(plugin.plugin_id)) {
+    (slice_partitions[plugin.plugin_id] ??= []).push(plugin.scope === "home" ? null : catalog.partition);
+  }
+  const overview_partitions: Record<string, string | null> = {};
+  for (const id of ids) {
+    const source = homeCardSource(sample, id);
+    if (source) overview_partitions[id] = source.scope === "home" ? null : catalog.partition;
+  }
+  return { ...description, slice_partitions, overview_partitions, groups: [...surfaceActionGroups(sample, description.groups)], ...(sample.position ? { position: sample.position } : {}),
     display: { owners, shell_keys, rows } };
 }
 

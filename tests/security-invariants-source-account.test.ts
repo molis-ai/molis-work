@@ -464,6 +464,8 @@ test("S-95 C7: an upgrade's preview marks the origins the installed version lack
   assert.ok(code("connector.plugin_requests.origin_refused")(added.error), String(added.error));
   assert.equal(f.seen.length, sent, "a newly declared origin receives nothing before the person has seen and confirmed it");
   assert.equal((await request(`${ORIGIN}/feed`)).error, undefined, "the installed origin keeps working");
+  assert.deepEqual(f.seen.slice(-1).map(({ host, authorization }) => ({ host, authorization })), [{ host: new URL(ORIGIN).host, authorization: `Bearer ${BEARER}` }],
+    "the installed origin still receives the person's credential while the upgrade waits");
   await install.confirm({ preview_id: preview.preview_id, consent: true }, who);
   const confirmed = await request(`${ADDED}/feed`);
   assert.equal(confirmed.error, undefined, String(confirmed.error));

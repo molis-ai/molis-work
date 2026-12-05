@@ -1919,6 +1919,7 @@ export declare const goalEntryActions: {
                 capability_id: string;
                 version: number;
             };
+            invalidates?: readonly import("@molis-ai/molis-work-plugin-sdk").InvalidateTopic[];
             agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
             title: string;
             title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
@@ -1931,7 +1932,6 @@ export declare const goalEntryActions: {
             external?: true;
             draft?: true;
             plugin?: false;
-            space?: "personal";
             scheduling?: "concurrent";
             authorship?: "session";
             execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
@@ -2006,6 +2006,7 @@ export declare const goalEntryActions: {
         action: {
             audiences: readonly ["user"];
             subject_kinds: string[];
+            invalidates?: readonly import("@molis-ai/molis-work-plugin-sdk").InvalidateTopic[];
             agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
             title: string;
             title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
@@ -2018,7 +2019,6 @@ export declare const goalEntryActions: {
             external?: true;
             draft?: true;
             plugin?: false;
-            space?: "personal";
             scheduling?: "concurrent";
             authorship?: "session";
             execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
@@ -2111,6 +2111,7 @@ export declare const goalEntryActions: {
                 capability_id: string;
                 version: number;
             };
+            invalidates?: readonly import("@molis-ai/molis-work-plugin-sdk").InvalidateTopic[];
             agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
             title: string;
             title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
@@ -2123,7 +2124,6 @@ export declare const goalEntryActions: {
             external?: true;
             draft?: true;
             plugin?: false;
-            space?: "personal";
             scheduling?: "concurrent";
             authorship?: "session";
             execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
@@ -2198,6 +2198,7 @@ export declare const goalEntryActions: {
         action: {
             audiences: readonly ["user"];
             subject_kinds: string[];
+            invalidates?: readonly import("@molis-ai/molis-work-plugin-sdk").InvalidateTopic[];
             agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
             title: string;
             title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
@@ -2210,7 +2211,6 @@ export declare const goalEntryActions: {
             external?: true;
             draft?: true;
             plugin?: false;
-            space?: "personal";
             scheduling?: "concurrent";
             authorship?: "session";
             execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
@@ -2299,6 +2299,7 @@ export declare const goalEntryActions: {
             }];
             readonly audiences: readonly ["user"];
             readonly subject_kinds: string[];
+            readonly invalidates?: readonly import("@molis-ai/molis-work-plugin-sdk").InvalidateTopic[];
             readonly agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
             readonly title: string;
             readonly title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
@@ -2311,7 +2312,6 @@ export declare const goalEntryActions: {
             readonly external?: true;
             readonly draft?: true;
             readonly plugin?: false;
-            readonly space?: "personal";
             readonly authorship?: "session";
             readonly execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
             readonly permissions: readonly string[];
@@ -2393,6 +2393,7 @@ export declare const goalEntryActions: {
                 capability_id: string;
                 version: number;
             };
+            readonly invalidates?: readonly import("@molis-ai/molis-work-plugin-sdk").InvalidateTopic[];
             readonly agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
             readonly title: string;
             readonly title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
@@ -2405,7 +2406,6 @@ export declare const goalEntryActions: {
             readonly external?: true;
             readonly draft?: true;
             readonly plugin?: false;
-            readonly space?: "personal";
             readonly authorship?: "session";
             readonly execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
             readonly audiences: readonly import("@molis-ai/molis-work-contracts/platform/actions").ActionAudience[];

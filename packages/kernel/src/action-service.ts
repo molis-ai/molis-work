@@ -791,13 +791,12 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     return false;
   }
 
-  /** `stored` names a saved binding being run: judged by `storedBindingMismatch`, the one place usages and describe judge it too. */
+  /** `stored` names a saved binding being run: judged and worded by `storedBindingMismatch` / `storedBindingUnavailable`, as usages and describe do. */
   private requireCompatible(context: ActionCallContext, scene: RegisteredScene, ref: ActionReference, stored = false): ActionView {
     const directory = scene.definition.recommendation_source === "subject-offers" ? this.discover(context) : undefined;
     const fn = directory ? actionDirectoryLookup(directory)(ref) : this.discoverForProviderCheck(context, ref);
     const mismatch = stored ? this.storedBindingMismatch(context, scene, fn, ref, directory) : actionSceneMismatch(scene.definition, fn, ref, directory, scene.provider);
-    if (mismatch) assertAvailable(sceneMismatchUnavailable(mismatch.code === "judgment_deleted" ? "actions.judgment_deleted"
-      : stored && !ref.provider_id ? "actions.binding_invalid" : "actions.scene_incompatible", mismatch));
+    if (mismatch) assertAvailable(stored ? storedBindingUnavailable(mismatch) : sceneMismatchUnavailable("actions.scene_incompatible", mismatch));
     assertAvailable(fn!.availability);
     return fn!;
   }

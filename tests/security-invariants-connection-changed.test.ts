@@ -216,13 +216,14 @@ test("RAC-493a PW-6 PW-4 S-54 connectors.connection.availability answers a plugi
   assert.deepEqual(await ask(holder, account.connection_id), { connection_id: account.connection_id, available: false });
   assert.deepEqual(await ask(holder, "no-such-connection"), { connection_id: "no-such-connection", available: false }, "an unknown connection is not told apart from an unusable one");
   await assert.rejects(ask(holder, "Bad Id!"), { code: "actions.input_invalid" });
-  // 113 P 0a: the Host's permission service decides, not the permission the Manifest names. PW-6: in its own project a plugin that never
-  // declared connections:observe is answered the same yes or no; PW-4: once the person denies it the action, it is refused and the action does not run.
-  assert.deepEqual(await ask(without, account.connection_id), { connection_id: account.connection_id, available: false });
+  // 113 P (#2613): until P3 asks the permission service in the caller's own space, a Home action is reached only while the calling plugin holds
+  // every permission it names (the transitional gate, `permission-host.ts` `actionPermission`); availability names connections:observe.
+  // So a plugin that never declared it is refused, and the action does not run. P3 removes the gate and asserts this again under its own rule.
+  await assert.rejects(ask(without, account.connection_id), { code: "actions.plugin_permission" }, "a plugin without connections:observe is refused");
+  // PW-4: the permission service decides past the gate: once the person denies the holder the action, it is refused too.
   await served.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
-    { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `plugin:${without.id}`, capability: capability.action(connectorManagementActions.availability.capability_id), origin: "explicit_grant", effect: "deny" });
-  await assert.rejects(ask(without, account.connection_id), { code: "actions.plugin_permission" }, "PW-4 a plugin the person denied is refused");
-  assert.deepEqual(await ask(holder, account.connection_id), { connection_id: account.connection_id, available: false }, "the other plugin is not");
+    { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `plugin:${holder.id}`, capability: capability.action(connectorManagementActions.availability.capability_id), origin: "explicit_grant", effect: "deny" });
+  await assert.rejects(ask(holder, account.connection_id), { code: "actions.plugin_permission" }, "PW-4 a plugin the person denied is refused");
   // Nobody but a plugin is an audience of the action, and a plugin's identity is the Host's to issue.
   const direct = (context: ActionCallContext) => client.invoke(context, connectorManagementActions.availability as ActionDefinition<{ connection_id: string }, unknown>, { connection_id: account.connection_id });
   for (const audience of ["user", "agent", "mcp", "workflow"] as const) {

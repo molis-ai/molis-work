@@ -12,7 +12,7 @@ import { parsePortableImageKey, portableColumns as columns, validateImageValue }
 export const imagesTracking: PluginSyncCollectionDefinition["tracking"] = [{table:"jobs",key:[{scope:"projectId"},{literal:"image"},{column:"id"}]}];
 /** One partition's images (batch 108): a key names its partition (`[partition, "image", id]`), and a key of another partition is refused here. */
 export function imagesCollection(files:PluginOwnerFilesReader,partition:string):PluginSyncCollectionDefinition {
- return {tracking:imagesTracking,copy:imagesCopy,create(db,context) {
+ return {statusScope: "library", tracking:imagesTracking,copy:imagesCopy,create(db,context) {
  const local=(projectId:string,id:string)=>{if(projectId!==partition)throw imagesErrors.invalid('图片标识属于其他项目');const row=db.prepare('SELECT * FROM jobs WHERE id=?').get(id);return row&&Object.assign(row,{project_id:partition});};
  return {
   authorizeKey(key){context.project(parsePortableImageKey(key).projectId);},

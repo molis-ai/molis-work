@@ -21,7 +21,7 @@
 | [src/route-handlers.ts](src/route-handlers.ts) | HTTP 参数与动作客户端的薄适配 |
 | [src/actions.ts](src/actions.ts) | 能力合同、对象上下文、具体动作准备及业务端口 |
 | [src/scenes.ts](src/scenes.ts) | 判断场景、事件上下文准备和结果消费校验 |
-| [src/scene-runtime.ts](src/scene-runtime.ts) | 下一步场景的判断：哪些已发布规则可绑定、哪些建议仍成立、怎样记录；跑在 `services.scenes` 与 `services.judgments` 上，Feed 条目的正文由 `inbox.judgment.evaluate` 先读到、暂存给这一次运行的回调（PG-034） |
+| [src/scene-runtime.ts](src/scene-runtime.ts) | 下一步场景的判断：哪些判断规则可绑定、哪些建议仍成立、怎样记录；跑在 `services.scenes` 与 `services.judgments` 上，Feed 条目的正文由 `inbox.judgment.evaluate` 先读到、暂存给这一次运行的回调（PG-034） |
 
 舞台由本包 [ui.ts](src/ui.ts) 按 `inbox.stage.read` 的结果绘制；[route-handlers.ts](src/route-handlers.ts) 把页面的 HTTP 请求转成本插件自己的动作，路由在 Manifest 的 `routes` 里声明，挂在 `/api/plugins/<plugin_uuid>/` 下。
 

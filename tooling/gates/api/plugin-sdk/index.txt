@@ -579,6 +579,7 @@ export interface SyncDocumentOwner<T> {
     spaceId: string;
     storage: SyncDocumentStorage;
     authorize(): void;
+    visibilityRevision?(): string;
     authorizeKey(data: T, key: string, value?: unknown): void;
     initial(): T;
     validate(value: unknown): T;
@@ -644,6 +645,8 @@ export type { UiTerminalEvent } from "@molis-ai/molis-work-contracts/platform/ui
 export type { UiTerminalMountOptions } from "@molis-ai/molis-work-contracts/platform/ui";
 export type { UiTerminalView } from "@molis-ai/molis-work-contracts/platform/ui";
 export { WORK_EXECUTOR_ROLES } from "@molis-ai/molis-work-contracts/platform/actions";
+export { WORK_TERMINAL_PATH } from "@molis-ai/molis-work-contracts/platform/actions";
+export { WORK_TERMINAL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -660,6 +663,10 @@ export type { WorkItemNextResult } from "@molis-ai/molis-work-contracts/platform
 export type { WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkItemRelatedInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
+export type { WorkTerminalObjectDeclaration } from "@molis-ai/molis-work-contracts/platform/actions";
+export type { WorkTerminalPanelRow } from "@molis-ai/molis-work-contracts/platform/actions";
+export type { WorkTerminalPromptInput } from "@molis-ai/molis-work-contracts/platform/actions";
+export type { WorkTerminalPromptView } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function actionCardRunInFlight(key: string): boolean;
 
@@ -690,6 +697,17 @@ export declare function arraySchema<const I>(items: I): {
     type: "array";
     items: I;
 };
+
+export declare function assembleWorkTerminalPrompt(input: {
+    readonly subject: ActionSubject;
+    readonly title: string;
+    readonly instruction?: string;
+    readonly instruction_with_untrusted_source?: string;
+    readonly current_facts?: string;
+    readonly project_guidance_prefix?: string;
+    readonly source_contexts?: SubjectContextAnswer["contexts"];
+    readonly source_context?: string;
+}): string;
 
 export { assertDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -763,6 +781,8 @@ export declare function createActionDefinition<Input = unknown, Output = unknown
 
 export declare function createExecutionLifetime(options?: ExecutionLifetimeOptions): ExecutionLifetime;
 
+export declare function createSyncConflictIndex(revision: () => string | null): ({ after, partition, permissionRevision }: SyncConflictQuery, visible: SyncReplicaAdapter["conflicts"]) => SyncConflictWindow;
+
 export declare function createSyncConflictState(event: SyncEvent, local: unknown, localRevision: number): string;
 
 export declare function createSyncDocument<T>(owner: SyncDocumentOwner<T>): SyncDocument<T>;
@@ -831,6 +851,7 @@ export { defineTaskServesAction } from "@molis-ai/molis-work-contracts/platform/
 export { defineWorkEventsAction } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkExecutorAction } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkExecutorActions } from "@molis-ai/molis-work-contracts/platform/actions";
+export { defineWorkTerminalPromptAction } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkflowContentActions } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function dismissActionCard<Card extends ActionCard>(card: Card, store: CardStore<Card>): Card;
@@ -900,6 +921,8 @@ export declare function isProjectReadQuery(definition: {
 export declare function isRecord(value: unknown): value is Record<string, unknown>;
 
 export declare function isTimeZone(value: string): boolean;
+
+export { isWorkTerminalPromptAction } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export declare function joinLines(lines: readonly DiffLine[]): string;
 
@@ -1119,6 +1142,8 @@ export declare function textDiffRow(op: DiffOp): TextDiffRow;
 
 export declare function trackActionCardRun<T>(key: string, run: () => Promise<T>): Promise<T>;
 
+export declare function transferSyncParts(count: number, transfer: (part: number, signal: AbortSignal) => Promise<void>, parent?: AbortSignal): Promise<void>;
+
 export declare function validateAdoptsDeclaration(manifest: {
     readonly adopts?: unknown;
     readonly actions?: unknown;
@@ -1143,6 +1168,14 @@ export declare function wallClockIn(at: number, zone: string | undefined): {
 export { withinDueReminderWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinRunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 export { withinWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+export { workTerminalActions } from "@molis-ai/molis-work-contracts/platform/actions";
+
+export declare function workTerminalDeclarationFor(manifest: PluginManifest, kind: string): {
+    readonly declaration: WorkTerminalObjectDeclaration;
+    readonly action: ActionDefinition;
+} | undefined;
+
+export declare function workTerminalDeclarationProblems(parsed: PluginManifest): string[];
 
 export declare function zonedParts(timeZone: string | undefined, { seconds, shortOffset }?: {
     seconds?: boolean;

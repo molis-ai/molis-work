@@ -48,7 +48,7 @@ export function pluginEvidenceFor(manifest: PluginManifest, context: PluginStart
     if (!scope || !("definition" in scope)) throw new ActionError("actions.forbidden", "回收证据正文只能在本插件自己的动作里使用");
     if (!scope.definition.action.permissions.includes(PLUGIN_EVIDENCE_COLLECT_PERMISSION)) throw new ActionError("actions.forbidden", "这个动作没有声明 evidence:collect");
     if (pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "只读调用里不能回收证据正文");
-    scope.caller.signal?.throwIfAborted();
+    scope.signal?.throwIfAborted();
     return { permissions: [PLUGIN_EVIDENCE_COLLECT_PERMISSION] };
   };
   /** Right before a ledger write: the calling action's `beforeEffect`, so a call stopped while it worked writes nothing. */
@@ -77,7 +77,7 @@ export function pluginEvidenceFor(manifest: PluginManifest, context: PluginStart
       const scope = currentPluginInvocation();
       if (scope) {
         assertCapturedPluginActionCurrent(scope, context);
-        scope.caller.signal?.throwIfAborted();
+        scope.signal?.throwIfAborted();
       }
       await beforeWrite();
       return { held: withLedger(ledger => ledger.hold(who, refs)) };

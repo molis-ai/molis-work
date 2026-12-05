@@ -30,8 +30,8 @@ function pageHtml(): string {
 ${embed(pageTextScriptForPacks("zh", packs))}
 ${embed(MICRO_INTERACTION_CLIENT_SCRIPT)}
 var records = {
-  "fn-1": { id: "fn-1", name: "旧名称", function_key: "old_key", instructions: "旧说明", status: "draft", primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null },
-  "fn-2": { id: "fn-2", name: "另一条", function_key: "other_key", instructions: "另一说明", status: "draft", primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null }
+  "fn-1": { id: "fn-1", name: "旧名称", function_key: "old_key", instructions: "旧说明",  primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null },
+  "fn-2": { id: "fn-2", name: "另一条", function_key: "other_key", instructions: "另一说明",  primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null }
 };
 window.__posts = [];
 window.__delay = null;
@@ -42,7 +42,7 @@ window.__handle = async (method, path, body) => {
   if (method === "GET" && one && records[decodeURIComponent(one[1])]) return { status: 200, body: { function: records[decodeURIComponent(one[1])] } };
   if (method === "POST" && path === "/api/functions") {
     window.__posts.push({ path, body });
-    const created = { id: "fn-created-" + window.__posts.length, name: body.primitive, function_key: body.primitive + window.__posts.length, instructions: "", status: "draft", primitive: body.primitive, criteria: body.primitive === "score" ? ["低", "高"] : body.primitive === "noul" ? { true_description: "", false_description: "" } : [{ key: "yes", description: "" }, { key: "no", description: "" }], updated_at: "t-created", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null };
+    const created = { id: "fn-created-" + window.__posts.length, name: body.primitive, function_key: body.primitive + window.__posts.length, instructions: "",  primitive: body.primitive, criteria: body.primitive === "score" ? ["低", "高"] : body.primitive === "noul" ? { true_description: "", false_description: "" } : [{ key: "yes", description: "" }, { key: "no", description: "" }], updated_at: "t-created", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null };
     records[created.id] = created;
     return { status: 200, body: { function: created } };
   }
@@ -61,12 +61,9 @@ window.__handle = async (method, path, body) => {
     window.__posts.push({ path, body });
     if (window.__delay) await window.__delay;
     const current = records[id];
-    if (!String(body.name || "").trim()) return { status: 400, body: { error: "名称须为 1 到 80 个字", code: "functions.invalid" } };
-    if (body.expected_updated_at !== current.updated_at) return { status: 409, body: { error: "这条规则在别处改过，先读取最新内容再提交", code: "functions.draft_stale" } };
-    current.name = body.name;
-    current.function_key = body.function_key;
-    current.instructions = body.instructions;
-    current.criteria = body.criteria;
+    if ("name" in body && !String(body.name || "").trim()) return { status: 400, body: { error: "名称须为 1 到 80 个字", code: "functions.invalid" } };
+    // A save sends only the fields that changed (D-16); the rest of the rule stays as it was, as the service keeps it.
+    for (const field of ["name", "function_key", "instructions", "criteria"]) if (field in body) current[field] = body[field];
     current.updated_at = "t-saved-" + window.__posts.length;
     return { status: 200, body: { function: current } };
   }
@@ -94,9 +91,7 @@ window.__read = () => ({
   instructions: document.querySelector("[data-functions-instructions]").value,
   note: document.querySelector("[data-functions-note]").textContent,
   noteHidden: document.querySelector("[data-functions-note]").hidden,
-  band: document.querySelector("[data-functions-band]").textContent,
   posts: window.__posts.map((post) => post.body),
-  revision: records["fn-1"] && records["fn-1"].updated_at,
   dialog: Boolean(document.querySelector("[data-functions-create-dialog]").open)
 });
 window.__type = (field, value) => {
@@ -104,11 +99,6 @@ window.__type = (field, value) => {
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
   return input.value;
-};
-window.__conflict = () => {
-  records["fn-1"].name = "别人改的";
-  records["fn-1"].updated_at = "t-other";
-  return records["fn-1"].updated_at;
 };
 window.__clickRow = (id) => {
   document.querySelector('[data-function-id="' + id + '"]').click();
@@ -152,9 +142,9 @@ window.__shortcutDisabled = () => {
 </script></body>`;
 }
 
-test("failed function saves keep the typed fields and shortcut submit uses the focused type", { timeout: 60_000 }, async (t) => {
+test("failed rule saves keep the typed fields, a trial runs once at a time, switching rules mid-save keeps each its own, and shortcut submit uses the focused type", { timeout: 60_000 }, async (t) => {
   const chrome = locateTestChrome();
-  if (!chrome) { t.skip("Chrome is required for the Functions draft retention check"); return; }
+  if (!chrome) { t.skip("Chrome is required for the rule editor check"); return; }
   const directory = await mkdtemp(join(tmpdir(), "molis-functions-draft-"));
   const html = pageHtml();
   const server = createServer((_request, response) => {
@@ -191,9 +181,14 @@ test("failed function saves keep the typed fields and shortcut submit uses the f
   };
   await waitFor("window.__booted === true && document.querySelector('[data-function-id=\"fn-1\"]')");
   assert.equal(await evaluate("window.__bootError || ''"), "");
+  // Opening a row reads the rule before it fills the editor; typing waits for that, or the fill would overwrite what was typed.
+  const opened = (id: string, name: string) => `document.querySelector('[data-function-id="${id}"]')?.getAttribute('aria-selected') === 'true' && document.querySelector('[data-functions-name]').value === ${JSON.stringify(name)}`;
+  // A save is over once the fixture has answered it and the status line says how it went.
+  const saveSettled = (name: string, statusKey: string) => `window.__posts.at(-1)?.body.name === ${JSON.stringify(name)} && document.querySelector('[data-functions-save-status]').textContent === globalThis.t.text(${JSON.stringify(statusKey)})`;
   await evaluate("window.__clickRow('fn-1')");
+  await waitFor(opened("fn-1", "旧名称"));
   assert.equal(await evaluate("window.__type('name', '')"), "");
-  await new Promise((resolve) => setTimeout(resolve, 700));
+  await waitFor(saveSettled("", "workbench.client-records.not-saved-fix-issue-retry") + " && !document.querySelector('[data-functions-note]').hidden");
   const kept = await evaluate<any>("window.__read()");
   assert.equal(kept.name, "");
   assert.equal(kept.key, "old_key");
@@ -202,7 +197,7 @@ test("failed function saves keep the typed fields and shortcut submit uses the f
   assert.equal(kept.posts.at(-1).name, "");
 
   assert.equal(await evaluate("window.__type('name', '修好了')"), "修好了");
-  await new Promise((resolve) => setTimeout(resolve, 700));
+  await waitFor(saveSettled("修好了", "workbench.client-records.saved"));
   const fixed = await evaluate<any>("window.__read()");
   assert.equal(fixed.name, "修好了");
   assert.equal(fixed.posts.at(-1).name, "修好了");
@@ -226,40 +221,15 @@ test("failed function saves keep the typed fields and shortcut submit uses the f
   assert.equal(previewed.posts.filter((post) => post.input === "一段不计费的试跑").length, 1);
   assert.equal(await evaluate("document.querySelector('[data-functions-preview]').disabled"), false);
 
-  const revision = previewed.revision;
-  await evaluate("window.__conflict()");
-  await evaluate("window.__type('name', '我的新名称')");
-  await sleep(700);
-  const conflicted = await read();
-  assert.equal(conflicted.name, "我的新名称");
-  assert.equal(conflicted.instructions, "旧说明");
-  // The stale save is answered in place (spec §2.7): the alert says so and offers the latest version; nothing typed is lost.
-  assert.match(conflicted.band, /这条规则在别处改过/);
-  assert.equal(conflicted.posts.at(-1).expected_updated_at, revision);
-  await evaluate("window.__type('instructions', '我还留着的说明')");
-  await sleep(700);
-  const stillLocal = await read();
-  assert.equal(stillLocal.name, "我的新名称");
-  assert.equal(stillLocal.instructions, "我还留着的说明");
-  // While the change elsewhere waits on the user, auto-save rests: no second save onto the stale version.
-  assert.equal(stillLocal.posts.length, conflicted.posts.length);
-
-  // Navigation must retain a conflicting draft until the user resolves it.
-  await evaluate("window.__clickRow('fn-2')");
-  await sleep(400);
-  assert.equal((await read()).name, "我的新名称");
-  assert.match((await read()).band, /这条规则在别处改过/);
-
-  // Start the independent in-flight-save scenario with fresh fixture data. The conflicting input above is kept for this tab
-  // (session storage) and would come back on reload, so the tab forgets it first.
-  await evaluate("sessionStorage.clear()");
+  // Start the independent in-flight-save scenario with fresh fixture data.
   await command("Page.reload", {}, sessionId);
   await waitFor("window.__booted === true && window.__posts.length === 0 && document.querySelector('[data-function-id=\"fn-1\"]')");
   const beforeRace = (await read()).posts.length;
   await evaluate("window.__armDelay()");
   await evaluate("window.__clickRow('fn-1')");
+  await waitFor(opened("fn-1", "旧名称"));
   await evaluate("window.__type('name', 'A草稿')");
-  await sleep(700);
+  await waitFor(`window.__posts.length > ${beforeRace}`);
   const racing = await read();
   assert.ok(racing.posts.length > beforeRace);
   assert.equal(await evaluate("window.__clickRow('fn-2')"), "A草稿");

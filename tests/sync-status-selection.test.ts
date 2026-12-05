@@ -171,3 +171,99 @@ test('T5 SQLite conflict pages bound owner reads and restart on a committed chan
     assert.throws(()=>client.listConflicts(namespace), /owner revoked/);
   } finally { client.close(); }
 });
+
+test('T6 merges interleaved journals with exact totals, stable cursors and partition switches', async t => {
+  const { pagedPartitionedReplica, withConflictPartition } = await import('@molis-ai/molis-work-app-local-host');
+  const owners = new Map<string, ReturnType<typeof createSqliteReplica>>();
+  const databases: DatabaseSync[] = [];
+  for (const id of ['odd', 'even']) {
+    const db = new DatabaseSync(':memory:');
+    databases.push(db);
+    t.after(() => db.close());
+    db.exec(replicaSchemaSql());
+    initializeReplica(db);
+    const insert = db.prepare('INSERT INTO replica_conflicts VALUES(?,?,?,?)');
+    for (let i=id==='odd'?1:0; i<201; i+=2) insert.run(String(i).padStart(3,'0'),'{}','retained',Number(i>=101));
+    const replica = createSqliteReplica(db,{authorize(){},read:()=>null,apply(){}});
+    replica.conflicts = () => { throw new Error('unexpected full journal read'); };
+    owners.set(id,replica);
+  }
+  let active = true;
+  const adapter = pagedPartitionedReplica({home:'.', namespace:'test', authorize(){assert.ok(active);},
+    partitions:()=>[...owners.keys()], partition:id=>id, partitionTitle:id=>id,
+    withPartition:(id,run)=>run(owners.get(id)!)});
+  const page = (after?:ReplicaConflictCursor) => readReplicaConflictPage(adapter,after)!;
+  const first = page(), second = page(first.nextConflict!), last = page(second.nextConflict!);
+  assert.deepEqual([first.decisionCount,first.waitingCount],[101,100]);
+  assert.deepEqual([first.conflicts.length, second.conflicts.length, last.conflicts.length, last.nextConflict],[100,100,1,null]);
+  assert.deepEqual([...first.conflicts,...second.conflicts,...last.conflicts].map(row=>Number(row.key)),Array.from({length:201},(_,i)=>i));
+  const filtered = withConflictPartition('even',()=>page(first.nextConflict!));
+  assert.ok(filtered.restarted);
+  assert.deepEqual([filtered.decisionCount,filtered.waitingCount,filtered.conflicts[0].key],[51,50,'000']);
+  assert.throws(()=>withConflictPartition('foreign',()=>page()));
+  databases[1].prepare('UPDATE replica_conflicts SET waiting=0 WHERE key=?').run('200');
+  assert.equal(page(first.nextConflict!).restarted,true);
+  owners.delete('odd');
+  assert.equal(page(first.nextConflict!).decisionCount,52);
+  active=false;
+  assert.throws(()=>page());
+});
+
+test('T6 a failed or aborted cycle closes all borrowed owner connections and rejects late uses', async () => {
+  const { syncOwnerConnection, withSyncOwnerConnections } = await import('@molis-ai/molis-work-app-local-host');
+  const borrow = syncOwnerConnection<DatabaseSync>();
+  const control = new AbortController();
+  let opens = 0;
+  const open = () => { opens++; return new DatabaseSync(':memory:'); };
+  let db: DatabaseSync;
+  await assert.rejects(withSyncOwnerConnections('.',control.signal, async () => {
+    db=borrow('project',open).db;
+    assert.equal(borrow('project',open).db,db);
+    control.abort(); await Promise.resolve();
+    assert.equal(db.isOpen,false);
+    assert.throws(()=>borrow('project',open));
+    throw new Error('cycle failed');
+  }), /cycle failed/);
+  const separate = borrow('project',open);
+  assert.equal(opens,2);
+  separate.release();
+  assert.equal(separate.db.isOpen,false);
+});
+
+test('T6 warm GET /api/sync polls open zero SQLite handles with the project owners selected', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { stdout } = await promisify(execFile)(process.execPath,['scripts/bench-personal-sync/poll.mjs'],{env:{...process.env,POLLS:'2'}});
+  const rows = stdout.trim().split('\n').map(line=>JSON.parse(line));
+  assert.equal(rows.length,3);
+  assert.ok(rows[0].opens.length>0);
+  for(const row of rows.slice(1)){
+    assert.equal(row.selected,3);
+    assert.deepEqual(row.opens,[]);
+  }
+});
+
+test('T6 settings joins simultaneous catalog refreshes and invalidates on a local mutation', async t => {
+  const { LocalPersonalSync } = await import('@molis-ai/molis-work-app-local-host');
+  const home=mkdtempSync(join(tmpdir(),'sync-directory-'));
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const space=personalStorageSpace('https://auth.example','fixture','alice');
+  ensureStorageSpace(home,space);
+  let calls=0,active=true,title='Before';
+  const check=()=>assert.ok(active);
+  const registration:SyncRegistration={selection:{plugin_id:'6af539f5-69ea-4d94-bdf4-599498ac1785',publisher_id:'example',publisher_signature:'sig',collection_id:'items',schema_version:1},
+    title,async refresh(){},async prepare(){},withReplica(){throw new Error('unselected');}};
+  const client=new LocalPersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example',registrations:[],
+    authority:{signal:new AbortController().signal,assertCurrent:check,async accessToken(){throw new Error('offline');}},
+    discover:async()=>{calls++;await Promise.resolve();return [{...registration,title}];}},
+    {home,check,available:()=>'',projectJournals:new Set()});
+  t.after(()=>client.close());
+  await Promise.all([client.settingsStatus(),client.settingsStatus()]);
+  assert.equal((await client.settingsStatus()).collections[0].title,'Before');
+  assert.equal(calls,1);
+  title='After';client.notifyLocalChange();
+  assert.equal((await client.settingsStatus()).collections[0].title,'After');
+  assert.equal(calls,2);
+  active=false;
+  await assert.rejects(client.settingsStatus());
+});

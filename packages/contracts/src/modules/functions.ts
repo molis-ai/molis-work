@@ -8,13 +8,13 @@ export const modulesFunctionsContract = {
   ssot: "specs/archive/functions-independent-authoring/spec.md",
 } as const satisfies ContractDescriptor;
 
-/** The provider every published rule is registered under, and the prefix of its capability id: the one place a rule's key is read from a reference. */
+/** The provider every saved rule is registered under (D-16: a rule is live once saved), and the prefix of its capability id: the one place a rule's key is read from a reference. */
 export const FUNCTIONS_PROVIDER_ID = "system.functions";
-export const PUBLISHED_FUNCTION_PREFIX = "functions.published.";
+export const RULE_FUNCTION_PREFIX = "functions.rule.";
 /** The Functions rule a judgment reference names, if it names one; scene judgments are filed under that rule's key. */
-export function publishedFunctionKey(reference: { readonly provider_id?: string; readonly capability_id: string }): string | null {
-  return reference.provider_id === FUNCTIONS_PROVIDER_ID && reference.capability_id.startsWith(PUBLISHED_FUNCTION_PREFIX)
-    ? reference.capability_id.slice(PUBLISHED_FUNCTION_PREFIX.length) : null;
+export function ruleFunctionKey(reference: { readonly provider_id?: string; readonly capability_id: string }): string | null {
+  return reference.provider_id === FUNCTIONS_PROVIDER_ID && reference.capability_id.startsWith(RULE_FUNCTION_PREFIX)
+    ? reference.capability_id.slice(RULE_FUNCTION_PREFIX.length) : null;
 }
 // A plugin's own scenes and options (Feed's capture, Inbox's next step) are declared and exported by that plugin (M9); this contract
 // keeps the platform's scene (Home) and the general shapes.
@@ -31,7 +31,6 @@ export const FUNCTIONS_DEFAULT_MODEL = "jev-latest";
 export const FUNCTIONS_MAX_SAMPLES = 8;
 
 export type JudgmentRulePrimitive = "noul" | "choice" | "score";
-export type JudgmentRuleStatus = "draft" | "published";
 export type JudgmentRuleCredentialSource = "ui" | "env" | "none";
 export type JudgmentRuleOutcome = "ok" | "needs_review";
 
@@ -76,8 +75,6 @@ interface JudgmentRuleRecordBase {
   readonly id: string;
   readonly name: string;
   readonly function_key: string;
-  readonly status: JudgmentRuleStatus;
-  readonly version: number | null;
   readonly model: string;
   readonly instructions: string;
   readonly scene_id: string | null;
@@ -89,7 +86,11 @@ interface JudgmentRuleRecordBase {
   readonly config_hash: string;
   readonly last_preview: JudgmentRulePreviewRecord | null;
   readonly samples: readonly JudgmentRuleSample[];
-  readonly published_at: string | null;
+  /**
+   * The plugin (or the Host's own provider) that declared this rule for its scene; null for a rule someone wrote. A declared rule is kept
+   * as declared: it is neither changed nor deleted (`functions.declared_fixed`), and a person who wants it different saves a rule of their own.
+   */
+  readonly declared_by: string | null;
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -168,7 +169,6 @@ export interface JudgmentRuleSummary {
   readonly function_key: string;
   readonly name: string;
   readonly primitive: JudgmentRulePrimitive;
-  readonly version: number;
   readonly model: string;
 }
 
@@ -183,7 +183,6 @@ export interface JudgmentRuleInvokeResult {
   readonly suggested_behavior_ids?: readonly string[];
   readonly status: JudgmentRuleOutcome;
   readonly function_key: string;
-  readonly version: number;
   readonly model: string;
   readonly config_hash: string;
   readonly primitive: JudgmentRulePrimitive;
@@ -215,7 +214,8 @@ export interface JudgmentRecord {
   readonly recommended_actions?: JudgmentRuleInvokeResult["recommended_actions"];
   readonly judgment_id: string;
   readonly function_key: string;
-  readonly function_version: number;
+  /** The judging rule's `config_hash` when it judged, so a later look can tell which content it used; null for a judgment action that is not a rule. */
+  readonly function_config_hash: string | null;
   readonly subject: JudgmentSubject;
   readonly scene_id: string | null;
   readonly outcome: JudgmentRuleOutcome;

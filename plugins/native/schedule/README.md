@@ -66,7 +66,7 @@ node --import tsx --test tests/schedule-plugin.test.ts tests/schedule-conversati
   - 其他插件自有业务闹钟由 Scheduler 叫醒它们自己的能力；通用提醒由本插件拥有，使用 `reminders.add/cancel`，同一插件重装不能接管旧安装的提醒。
   - 提醒同时绑定安装 ID 与 Runtime 安装世代；重装复用存储 ID 也不能取消或投递旧世代提醒，投递失败并记下原因，提醒保留。
   - 重装前设下的提醒在详情核对内容、当前安装版本与发布方后，经公开 `schedule.reminders.recover` 明确恢复。预期安装 ID/世代只防止过期确认，实际目标由公共安装目录重新读取；普通启用不补权。恢复沿用原 job、时间、收据和固定间隔，过期补提醒一次，不运行插件代码；重复确认不能重新开启后来暂停的任务。
-  - 错过的一次性提醒满七天（或本人点「跳过」）只结束、不删除：提醒记录里记下 `skippedAt`，闹钟停着，列表上标「已跳过」、写「原定」时间；详情里选新时间经 `schedule.reminders.reschedule` 重新定时（同一个 job，时间带时区、不早于现在、一年以内），之后照常提醒、送达即结束。标记只写一次，之后的对账轮不再改动它。
+  - 错过的一次性提醒满七天（或本人点「跳过」）只结束、不删除：提醒记录里记下 `skippedAt`，闹钟停着，列表上标「已跳过」、写「原定」时间；详情里选新时间经 `schedule.reminders.reschedule` 重新定时（同一个 job，时间带时区、还没过去（容许一分钟误差）、一年以内），之后照常提醒、送达即结束。标记只写一次，之后的对账轮不再改动它。
     - 已跳过的提醒不能用 `schedule.jobs.set_enabled` 重新打开（报 `schedule.job_invalid`，提示改用重新定时）：它的时间已过，打开后只会停在过去的时间上永远不响；要再提醒只经 `reschedule` 给新时间。
     - 详情里「删除」经 `schedule.reminders.delete`（`destructive`）删掉一条已跳过的提醒，与插件自己取消走同一条删除路（取消闹钟、删提醒记录），不再二次确认；还会按时提醒的不在这里删。
     - 跳过的提醒仍计入每个安装 200 条。满了再加一条（含「恢复旧提醒」交给当前安装）时，先删掉这个安装里最早跳过的那条腾位置；还会按时提醒的永远不会被挤掉，没有已跳过的可删就照旧报 `schedule.job_invalid`（`tests/schedule-missed-runs.test.ts`）。

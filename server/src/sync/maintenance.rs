@@ -38,18 +38,18 @@ async fn cascade_expired_projects(db: &D1Database, scope: Option<&str>) -> ApiRe
     let mark_children = format!(
         "UPDATE sync_heads
          SET deleted_at=COALESCE(deleted_at,(
-               SELECT p.deleted_at FROM sync_heads p
+               SELECT p.deleted_at FROM sync_heads p INDEXED BY sync_heads_purged_key
                WHERE p.space=sync_heads.space AND p.purged_at IS NOT NULL
                  AND p.key=json_extract(sync_heads.key,'$[0]') AND {PROJECT_CATALOG_NS}
                LIMIT 1
              )),
              purged_at=unixepoch()*1000
          WHERE (space,namespace,key) IN (
-           SELECT c.space,c.namespace,c.key FROM sync_heads c
+           SELECT c.space,c.namespace,c.key FROM sync_heads c INDEXED BY sync_heads_purge
            WHERE c.purged_at IS NULL AND (? IS NULL OR c.space=?)
              AND json_valid(c.key) AND json_type(c.key)='array'
              AND EXISTS(
-               SELECT 1 FROM sync_heads p
+               SELECT 1 FROM sync_heads p INDEXED BY sync_heads_purged_key
                WHERE p.space=c.space AND p.namespace<>c.namespace AND p.purged_at IS NOT NULL
                  AND p.key=json_extract(c.key,'$[0]')
                  AND json_valid(p.namespace)
@@ -60,11 +60,11 @@ async fn cascade_expired_projects(db: &D1Database, scope: Option<&str>) -> ApiRe
          )"
     );
     let release_child_events = "WITH cascaded AS (
-        SELECT c.space,c.namespace,c.key FROM sync_heads c
+        SELECT c.space,c.namespace,c.key FROM sync_heads c INDEXED BY sync_heads_purge
         WHERE c.purged_at IS NOT NULL AND (? IS NULL OR c.space=?)
           AND json_valid(c.key) AND json_type(c.key)='array'
           AND EXISTS(
-            SELECT 1 FROM sync_heads p
+            SELECT 1 FROM sync_heads p INDEXED BY sync_heads_purged_key
             WHERE p.space=c.space AND p.namespace<>c.namespace AND p.purged_at IS NOT NULL
               AND p.key=json_extract(c.key,'$[0]')
               AND json_valid(p.namespace)
@@ -75,8 +75,8 @@ async fn cascade_expired_projects(db: &D1Database, scope: Option<&str>) -> ApiRe
         ORDER BY c.revision LIMIT 50
       )
       DELETE FROM sync_events WHERE revision IN (
-        SELECT e.revision FROM cascaded c JOIN sync_events e
-          ON e.space=c.space AND e.namespace=c.namespace AND e.key=c.key
+        SELECT e.revision FROM cascaded JOIN sync_events e
+          ON e.space=cascaded.space AND e.namespace=cascaded.namespace AND e.key=cascaded.key
       )";
     db.batch(vec![
         db.prepare(&mark_children).bind(&args)?,
@@ -92,19 +92,19 @@ async fn prune(db: &D1Database, scope: Option<&str>) -> ApiResult<()> {
     let args = [scope_val.clone(), scope_val];
     db.batch(vec![
         db.prepare("UPDATE sync_heads SET purged_at=unixepoch()*1000 WHERE (space,namespace,key) IN (
-            SELECT space,namespace,key FROM sync_heads
+            SELECT space,namespace,key FROM sync_heads INDEXED BY sync_heads_expiry
             WHERE deleted_at<=unixepoch()*1000-2592000000 AND purged_at IS NULL
               AND (? IS NULL OR space=?)
             ORDER BY revision LIMIT 20)").bind(&args)?,
         db.prepare("WITH pending AS (
-            SELECT h.space,h.namespace,h.key,h.revision FROM sync_heads h
+            SELECT h.space,h.namespace,h.key,h.revision FROM sync_heads h INDEXED BY sync_heads_expiry
             WHERE purged_at IS NOT NULL AND deleted_at IS NOT NULL AND (? IS NULL OR space=?)
               AND EXISTS(SELECT 1 FROM sync_events e WHERE e.space=h.space AND e.namespace=h.namespace AND e.key=h.key AND e.revision<>h.revision)
             ORDER BY h.revision LIMIT 20
         )
         DELETE FROM sync_events WHERE revision IN (
-            SELECT e.revision FROM pending p JOIN sync_events e
-              ON e.space=p.space AND e.namespace=p.namespace AND e.key=p.key AND e.revision<>p.revision
+            SELECT e.revision FROM pending JOIN sync_events e
+              ON e.space=pending.space AND e.namespace=pending.namespace AND e.key=pending.key AND e.revision<>pending.revision
         )").bind(&args)?,
     ]).await?;
     cascade_expired_projects(db, scope).await?;
@@ -114,16 +114,32 @@ async fn enqueue(db: &D1Database, scope: Option<&str>) -> ApiResult<()> {
     // Replaced long-lived owner graphs remain protected for 30 days from replacement, while
     // intermediate continuous edits expire after their 24-hour retention window.
     // Pinned conflict branches and deleted heads keep their complete retained body for 30 days.
-    db.prepare("DELETE FROM sync_events WHERE revision IN (SELECT e.revision FROM sync_events e JOIN sync_heads h ON h.space=e.space AND h.namespace=e.namespace AND h.key=e.key WHERE h.deleted_at IS NULL AND e.revision<>h.revision AND NOT EXISTS(SELECT 1 FROM sync_history_pins p WHERE p.space=e.space AND p.namespace=e.namespace AND p.revision=e.revision) AND NOT EXISTS(SELECT 1 FROM sync_version_retention r WHERE r.space=e.space AND r.namespace=e.namespace AND r.revision=e.revision AND r.retained_until>unixepoch()*1000) AND (e.created_at<unixepoch()*1000-2592000000 OR (e.action='write' AND e.value<>'null' AND e.created_at<unixepoch()*1000-86400000 AND EXISTS(SELECT 1 FROM sync_version_retention r WHERE r.space=e.space AND r.namespace=e.namespace AND r.revision=e.revision AND r.retained_until<=unixepoch()*1000))) AND (? IS NULL OR e.space=?) ORDER BY e.revision LIMIT 20)")
+    db.prepare("DELETE FROM sync_events WHERE revision IN (
+        SELECT r.revision FROM sync_version_retention r INDEXED BY sync_version_retention_deadline
+        CROSS JOIN sync_events e ON e.revision=r.revision
+        CROSS JOIN sync_heads h ON h.space=r.space AND h.namespace=r.namespace AND h.key=r.key
+        WHERE r.retained_until<=unixepoch()*1000 AND (? IS NULL OR r.space=?)
+          AND h.deleted_at IS NULL AND e.revision<>h.revision
+          AND (e.created_at<unixepoch()*1000-2592000000 OR
+               (e.action='write' AND e.value<>'null' AND e.created_at<unixepoch()*1000-86400000))
+          AND NOT EXISTS(SELECT 1 FROM sync_history_pins p WHERE p.space=r.space AND p.namespace=r.namespace AND p.revision=r.revision)
+        ORDER BY r.retained_until,r.revision LIMIT 20)")
       .bind(&[scope.map_or(JsValue::NULL,JsValue::from_str),scope.map_or(JsValue::NULL,JsValue::from_str)])?.run().await?;
+    // Keep live receipts and replay evidence for 30 days after the body is removed.
     // Enqueue new and interrupted claims together without a D1 round-trip per generation.
     let scope = scope.map_or(JsValue::NULL, JsValue::from_str);
     let args = [scope.clone(), scope];
     db.batch(vec![
+        db.prepare("DELETE FROM sync_receipts WHERE rowid IN (
+            SELECT rowid FROM sync_receipts WHERE expires_at<=unixepoch()*1000 AND (? IS NULL OR space=?)
+            ORDER BY expires_at LIMIT 20)").bind(&args)?,
+        db.prepare("DELETE FROM sync_gc_jobs WHERE rowid IN (
+            SELECT rowid FROM sync_gc_jobs WHERE state='done' AND (? IS NULL OR space=?)
+            ORDER BY attempts,space,digest LIMIT 20)").bind(&args)?,
         db.prepare("UPDATE sync_blobs SET deleting=1 WHERE (space,digest) IN (
             SELECT b.space,b.digest FROM sync_blobs b
             WHERE b.deleting=0 AND b.created_at<unixepoch()*1000-86400000 AND (? IS NULL OR b.space=?)
-              AND NOT EXISTS(SELECT 1 FROM sync_events e,json_each(e.attachments) a WHERE e.space=b.space AND json_extract(a.value,'$.digest')=b.digest)
+              AND NOT EXISTS(SELECT 1 FROM sync_event_blobs ref WHERE ref.space=b.space AND ref.digest=b.digest)
             ORDER BY b.created_at LIMIT 20)").bind(&args)?,
         db.prepare("INSERT OR IGNORE INTO sync_gc_jobs(space,digest,generation)
             SELECT b.space,b.digest,b.generation FROM sync_blobs b WHERE b.deleting=1 AND (? IS NULL OR b.space=?)

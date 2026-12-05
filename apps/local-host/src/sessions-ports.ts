@@ -20,7 +20,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
-import { LOCAL_SEARCH_PATH_SYNTAX, localSearchPath, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { hostSearchPath, LOCAL_SEARCH_PATH_SYNTAX, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import {
   identifySessionDirectory,
   identifySessionDirectoryAsync,
@@ -429,13 +429,11 @@ export function createHostSessionsPorts(
 ): SessionsPorts {
   const homeRoot = path.resolve(options.homeRoot ?? os.homedir());
   const sourceEnv = options.env ?? process.env;
-  // The Host's own PATH, then the Home's search path (the person's login and toolchain directories, read after the login environment), unless
-  // the caller handed in the environment it stands for. A relative entry is never searched (C-06).
+  // The Host's search path for the clients it starts (`hostSearchPath`), unless the caller handed in the environment it stands for.
   const searchPath = async (): Promise<string> => {
     if (options.commandPath !== undefined) return options.commandPath;
     if (options.env) return sourceEnv.PATH ?? "";
-    const directories = [...(sourceEnv.PATH ?? "").split(path.delimiter), ...(await localSearchPath()).split(path.delimiter)];
-    return [...new Set(directories.filter(directory => path.isAbsolute(directory)))].join(path.delimiter);
+    return hostSearchPath(sourceEnv.PATH ?? "");
   };
 
   const defaultPorts: SessionsPorts = {

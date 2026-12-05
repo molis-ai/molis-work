@@ -1,6 +1,9 @@
 export {
   MolisWorkPtyHost,
   buildPtyEnvironment,
+  HOST_SEARCH_PATH_ENV,
+  hostSearchPath,
+  hostSearchPathNow,
   loadNodePty,
   localSearchPath,
   resolveNvmBinDirectory,

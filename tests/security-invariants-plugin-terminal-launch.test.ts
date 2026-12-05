@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -704,7 +704,8 @@ const TERMINAL_STARTUP_CODE = ["LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIB
   "PNPM_CONFIG_PNPMFILE", "pnpm_config_global_pnpmfile", "PNPM_CONFIG_NPM_PATH", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT",
   "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_PARAMETERS", "GIT_EXEC_PATH", "RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER",
   "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_HOME", "COREPACK_HOME", "COREPACK_NPM_REGISTRY", "YARN_YARN_PATH", "YARN_RC_FILENAME", "GOFLAGS", "GOENV",
-  "GOTOOLCHAIN", "GRADLE_USER_HOME", "PROMPT_COMMAND"];
+  "GOTOOLCHAIN", "GRADLE_USER_HOME", "PROMPT_COMMAND", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME",
+  "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_STATE_HOME", "XDG_CACHE_HOME"];
 // A terminal's clean table, which keeps what the Host application itself runs in out of terminals, from the login environment and the caller
 // alike: one or more per key and prefix.
 const TERMINAL_EXCLUDED = ["CI", "CONTINUOUS_INTEGRATION", "XPC_SERVICE_NAME", "__CFBundleIdentifier", "VSCODE_GIT_IPC_HANDLE", "VSCODE_INSPECTOR_OPTIONS",
@@ -720,7 +721,8 @@ const TERMINAL_KEPT = ["RUST_LOG", "PIP_INDEX_URL", "JAVA_HOME", "GOPATH"];
 test("C-06 S-103 a terminal's caller cannot hand it a name on C-06's list or in the clean table; the clean table keeps the Host application's environment out from the login shell; the login environment is otherwise carried as it is", async t => {
   for (const name of TERMINAL_STARTUP_CODE) await t.test(`caller ${name}`, () => {
     const env = buildPtyEnvironment({ [name]: "from-caller" }, { PATH: "/usr/bin" });
-    assert.equal(env[name], undefined, `${name} does not reach the terminal from its caller`);
+    // A terminal always has the person's home directory, from their login shell or the account.
+    assert.equal(env[name], name === "HOME" ? homedir() : undefined, `${name} does not reach the terminal from its caller`);
   });
   for (const name of TERMINAL_EXCLUDED) await t.test(`clean table ${name}`, () => {
     const env = buildPtyEnvironment({ [name]: "from-caller" }, { PATH: "/usr/bin", [name]: "from-login" });

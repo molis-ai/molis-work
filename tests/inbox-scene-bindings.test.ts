@@ -22,7 +22,7 @@ function bindings() {
   }) };
 }
 const binding = (over: Partial<ActionSceneBinding> = {}): ActionSceneBinding => ({ binding_id: `${SCENE}:${PROJECT}`, scene_id: SCENE, scene_version: 1, project_id: PROJECT,
-  function: { capability_id: "functions.published.one", version: 1, provider_id: "system.functions" }, enabled: true, title: "Inbox 下一步", ...over });
+  function: { capability_id: "functions.rule.one", version: 1, provider_id: "system.functions" }, enabled: true, title: "Inbox 下一步", ...over });
 
 test("RAC-518: Inbox declares the table and the permission it stores with, and nothing else of Functions' store", () => {
   assert.equal(inboxManifest.databases?.project, INBOX_PROJECT_DATABASE);

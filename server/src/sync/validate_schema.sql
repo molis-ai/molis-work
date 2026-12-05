@@ -1,4 +1,4 @@
-SELECT (SELECT version FROM sync_schema) = 1 AND NOT EXISTS (
+SELECT EXISTS(SELECT 1 FROM sync_schema WHERE version=1) AND NOT EXISTS (
     SELECT 1 FROM json_each(?1) expected
     WHERE NOT EXISTS (
         SELECT 1 FROM sqlite_master actual

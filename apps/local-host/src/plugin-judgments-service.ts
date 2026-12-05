@@ -3,7 +3,7 @@ import {
   PLUGIN_JUDGMENTS_READ_PERMISSION, PLUGIN_JUDGMENTS_WRITE_PERMISSION, pluginErrors,
   type PluginInstanceRecord, type PluginJudgmentInput, type PluginJudgmentsClient, type PluginManifest, type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { publishedFunctionKey } from "@molis-ai/molis-work-module-judgment-rules";
+import { ruleFunctionKey } from "@molis-ai/molis-work-module-judgment-rules";
 import { withFunctionsService } from "./judgment-rules-host.js";
 import { gateFor } from "./plugin-attention-service.js";
 
@@ -49,7 +49,7 @@ export function pluginJudgmentsFor(manifest: PluginManifest, context: PluginStar
       if (!kindsOf(input.scene_id).has(input.subject.kind)) throw new ActionError("actions.forbidden", "场景没有声明这种对象");
       if (input.subject.project_id !== ports.project_id) throw new ActionError("actions.scope_mismatch", "判断的对象不属于这个项目");
       return ledger(service => service.recordSceneJudgment({
-        function_key: publishedFunctionKey(input.function) ?? input.function.capability_id, function_version: input.function.version,
+        function_key: ruleFunctionKey(input.function) ?? input.function.capability_id,
         subject: input.subject, scene_id: input.scene_id, scene_provenance: input.scene_provenance,
         outcome: input.outcome, suggested_behavior_ids: input.suggested_behavior_ids, error_code: input.error_code, install_id: context.install_id,
       }));

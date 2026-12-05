@@ -404,7 +404,7 @@ function createMiniDom() {
     insertBefore(n: MiniNode, ref: MiniNode) { const i = this.children.indexOf(ref); n.parentNode = this; if (i >= 0) this.children.splice(i, 0, n); else this.children.push(n); }
     before(...nodes: MiniNode[]) { if (!this.parentNode) return; for (const n of nodes) this.parentNode.insertBefore(n, this); }
     replaceChildren(...nodes: MiniNode[]) { this.children = []; this.#text = ""; this.append(...nodes); }
-    get firstElementChild() { return this.children.find((child): child is MiniNode => child instanceof MiniNode) ?? null; }
+    get firstElementChild(): MiniNode | null { return this.children.find((child): child is MiniNode => child instanceof MiniNode) ?? null; }
     /** As much of the parser as a design-system shell needs: empty elements written `<tag class="…"></tag>`. */
     set innerHTML(html: string) {
       this.replaceChildren(...[...html.matchAll(/<([a-z][\w-]*)(?:\s+class="([^"]*)")?\s*><\/\1>/g)].map(([, tag, names]) => {

@@ -12,9 +12,10 @@ import { assertSqliteLibraryReady } from "@molis-ai/molis-work-storage";
 import { pinnedArtifactRoot, type ProjectArtifactRoot } from "./plugin-artifact-root.js";
 import type { ArtifactHomeLibrary } from "./plugin-artifact-row-library.js";
 import { artifactRowReplication } from "./plugin-artifact-row-sql.js";
-import { openHomePluginDatabaseConnection } from "./plugin-database.js";
+import { openHomePluginLibrary } from "./plugin-database.js";
 import { openPartitionPluginLibrary, type PartitionPluginScope } from "./partition-plugin-assembly.js";
 import { overviewWriteJoiner, partitionOverviewLibraries } from "./partition-platform-services.js";
+import { attentionChanged } from "./attention-changes.js";
 
 /** A plugin library the Host opened, with the services it gives: the client every call goes through, its sync and its pins, if any. */
 export interface OpenedPluginDatabase {
@@ -22,27 +23,23 @@ export interface OpenedPluginDatabase {
 }
 
 /**
- * A plugin's library in the Home. The Host owns both connections; read calls use SQLite read-only enforcement, not only a SQL
- * keyword filter. The rules every call follows are the client's (`pluginDatabaseClient`), the same as in the project's library.
+ * A Home-level plugin's library, `<Home>/libraries/<plugin_uuid>.db`. The Host owns both connections; read calls use SQLite read-only
+ * enforcement, not only a SQL keyword filter. The UUID is the one the Host started the plugin under. The rules every call follows are the
+ * client's (`pluginDatabaseClient`), the same as in a partition's library.
  */
-export function openPluginDatabase(home: string, declaration: PluginDatabaseDeclaration, authorize: (permission: string) => void, instance: PluginInstance,
-  manifest?: PluginManifest): OpenedPluginDatabase {
-  if (!/^[a-z][a-z0-9-]*$/u.test(declaration.store_name)) throw new Error("插件库名称必须是可信的单个目录名");
+export function openPluginDatabase(home: string, pluginUuid: string, declaration: PluginDatabaseDeclaration, authorize: (permission: string) => void,
+  instance: PluginInstance, manifest?: PluginManifest): OpenedPluginDatabase {
   authorize("storage:private");
   const business = manifest?.databases?.home;
-  const writer = openHomePluginDatabaseConnection(home, declaration);
-  let reader: ReturnType<typeof openReadOnlyHomeSqlite>;
-  try {
-    writer.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 1000;");
-    reader = openReadOnlyHomeSqlite(home, declaration.store_name);
-  } catch (error) { writer.close(); throw error; }
-  const close = () => { try { reader.close(); } finally { writer.close(); } };
-  return libraryServices({ home, declaration, business, writer, reader, root: undefined, manifest, authorize, instance, close });
+  const connections = openHomePluginLibrary(home, pluginUuid, declaration);
+  try { connections.writer.exec("PRAGMA busy_timeout = 1000;"); } catch (error) { connections.close(); throw error; }
+  return libraryServices({ home, declaration, business, writer: connections.writer, reader: connections.reader, root: undefined, manifest, authorize, instance,
+    close: connections.close });
 }
 
 /**
  * `services.database` of a plugin that declares a library in each partition (`databases.partition`, U2): its own partition's library,
- * `<partition root>/libraries/<store>.db`, and nothing else (S-partition-isolation). The partition comes from the scope the Host derived from
+ * `<partition root>/libraries/<plugin_uuid>.db`, and nothing else (S-partition-isolation). The partition comes from the scope the Host derived from
  * the call's trusted project, never from the plugin; its sync collections are bound to that partition, and its pins join that partition's
  * main database (`pinned_rows`).
  */
@@ -55,7 +52,7 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   const realHome = realpathSync(home);
   const root = pinnedArtifactRoot(business, business.pinned_rows, manifest.plugin_uuid);
   const declaration = pluginSyncDatabaseDeclaration(manifest, business);
-  const path = scope.libraryPath(declaration.store_name);
+  const path = scope.libraryPath();
   scope.assertOwnPath(path);
   const open = () => openPartitionPluginLibrary(scope, realHome, declaration);
   const lease = borrow?.(path, open);
@@ -69,8 +66,15 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   // just wrote arms the timer. Its writes through the project's journal (`events`, `idempotency_records`) touch no overview row and do not.
   const overviewChanged = manifest.overview_projection?.kinds.length ? overviewWriteJoiner(realHome, scope.partition_id, scope.install_id,
     () => partitionOverviewLibraries(realHome, [{ partition_id: scope.partition_id, plugins: [{ install_id: scope.install_id, manifest }] }])[0]) : undefined;
+  // An Attention owner's entries are in this library (batch 113 item 20): a committed write says the partition's Attention may have
+  // changed, and the next read reads it again. Saying it for a write that touched no entry costs one read.
+  const attentionOwner = (manifest.attention?.subjects.length ?? 0) > 0;
+  const changed = overviewChanged || attentionOwner ? (hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">) => {
+    overviewChanged?.(hooks);
+    if (attentionOwner) hooks.afterCommit(() => attentionChanged(scope.partition_id));
+  } : undefined;
   return libraryServices({ home: realHome, declaration, business, writer: connections.writer, reader: connections.reader, root, path,
-    partitionId: scope.partition_id, manifest, authorize, instance, close: connections.close, ...(overviewChanged ? { changed: overviewChanged } : {}) });
+    partitionId: scope.partition_id, manifest, authorize, instance, close: connections.close, ...(changed ? { changed } : {}) });
 }
 
 /** A library whose rows record pins joins the partition's main database in one commit: SQLite does that only in rollback-journal mode. */
@@ -115,7 +119,7 @@ function libraryServices(options: {
 
 function artifactRowLibrary(home: string, path: string, declaration: PluginDatabaseDeclaration, root: ProjectArtifactRoot,
   triggers: ReadonlyMap<string, string>, manifest: PluginManifest, partitionId: string): ArtifactHomeLibrary {
-  return { home, path, storeName: declaration.store_name, identity: snapshotFileStat(path), root, triggers, version: declaration.version,
+  return { home, path, pluginUuid: manifest.plugin_uuid, identity: snapshotFileStat(path), root, triggers, version: declaration.version,
     readPermission: declaration.read_permission, writePermission: declaration.write_permission, partition_id: partitionId,
     replication: artifactRowReplication(manifest, declaration, root.declaration.table) };
 }

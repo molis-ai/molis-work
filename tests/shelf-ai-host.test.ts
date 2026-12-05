@@ -97,7 +97,7 @@ test("Shelf Action -> registered prompt override -> shared Prologue -> result an
   assert.match(sent, /OVERRIDDEN_SHELF/); assert.match(sent, /周五交付/); assert.doesNotMatch(sent, /把完整结果写成文件|\/shelf\/files/);
   assert.equal(definitions.uses.list(registered.key).length, 1);
   assert.match(openTestShelfStore(f.home).readFile(outcome.result!.item_id).bytes.toString(), /周五/);
-  const saved = JSON.parse(readFileSync(join(f.home, "shelf", "catalog.json"), "utf8"));
+  const saved = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
   assert.deepEqual(saved.jobs[0].execution, JSON.parse(JSON.stringify(outcome.job.execution)));
 }));
 
@@ -124,7 +124,7 @@ test("every recipe reaches its registered instruction; JSON alone uses JSON file
   for (const invalid of ["not json", "[]", "null"]) {
     f.answer(() => invalid);
     await assert.rejects(f.actions.invoke(a.generate, { recipe: "extract_structure", item_id: item.item_id, option_id: "json" }));
-    const saved = JSON.parse(readFileSync(join(f.home, "shelf", "catalog.json"), "utf8"));
+    const saved = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
     assert.equal(saved.jobs[0].status, "failed"); assert.ok(saved.jobs[0].execution.run_ref.id);
   }
   f.answer(() => "已写入 summary.md");
@@ -176,7 +176,7 @@ test("discovery has separate model cost/permissions, AI cannot borrow local extr
 
 test("a model switched off while it answers is a withdrawal: the Host withholds the answer and Shelf writes nothing", async () => fixture(async f => {
   const { item } = await f.actions.invoke(a.admit, { text: "Original facts", title: "fact"});
-  const unchanged = () => JSON.parse(readFileSync(join(f.home, "shelf", "catalog.json"), "utf8")).jobs.every((job: { status: string }) => job.status === "running");
+  const unchanged = () => JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8")).jobs.every((job: { status: string }) => job.status === "running");
   const switchOff = (off: (modelId: string, request: Request) => boolean) => f.answer(request => {
     const provider = f.catalog.models.list()[0]!;
     f.catalog.models.upsert({ ...provider, models: provider.models.map(model => off(model.model_id, request) ? { ...model, enabled: false } : model) });
@@ -260,6 +260,6 @@ for (const mode of ["cancel", "revoke"] as const) test(`Shelf ${mode} during a r
   release.resolve(); await rejected;
   const snapshot = await f.actions.invoke(a.snapshot, {});
   assert.equal(snapshot.results.length, 0);
-  const saved = JSON.parse(readFileSync(join(f.home, "shelf", "catalog.json"), "utf8"));
+  const saved = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
   assert.equal(saved.jobs[0].status, "running"); assert.equal(saved.jobs[0].error, null);
 }));

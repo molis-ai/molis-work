@@ -58,6 +58,7 @@ function reasonCause(reason: string | null | undefined, count: number): string {
   if (reason === "kept_by_action_exit") return readText("workbench.settings-work-records.cause-action-exit");
   if (reason === "runtime_reports_loop_turns_only") return readText("workbench.settings-work-records.cause-compaction");
   if (reason === "owner_keeps_history") return readText("workbench.settings-work-records.cause-owner-history");
+  if (reason === "host_diagnostic_only") return readText("workbench.settings-work-records.cause-host-diagnostic");
   if (reason === "dwell_summed_per_minute") return readText("workbench.settings-work-records.cause-dwell-minute");
   if (reason === "report_channel_itself") return readText("workbench.settings-work-records.cause-report-self");
   if (reason === "truncated") return readText("workbench.settings-work-records.cause-truncated", { count: fmtNum(count || 1) });

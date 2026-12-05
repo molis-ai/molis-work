@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { IMAGES_ACTION_PERMISSIONS, imagesActions } from "@molis-ai/molis-work-plugin-images";
+import { IMAGES_ACTION_PERMISSIONS, imagesActions, IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -63,7 +63,7 @@ test("generating an image is unavailable to the Assistant until an image service
 test("W5-01-IMGPORT-01 Images startup opens its owned store; directory availability does not write business data", async t => {
   const f = await fixture(t);
   await f.availability(imagesActions.start.capability_id, AGENT);
-  const path = partitionLibraryFile(f.home, "a", "images");
+  const path = partitionLibraryFile(f.home, "a", IMAGES_PLUGIN_ID);
   assert.ok(existsSync(path), "the partition's instance opens and recovers Images before publishing its actions");
   const contents = () => [path, path + "-wal"].map(file => existsSync(file) ? readFileSync(file) : null);
   const before = contents();

@@ -1,6 +1,9 @@
-import { isRecord } from "./json-value.js";
+import { canonicalJsonText, isRecord } from "./json-value.js";
 import { ATTENTION_CATEGORIES, isAttentionName } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { PLUGIN_ATTENTION_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import {
+  ATTENTION_SYNC_COLLECTION, ATTENTION_SYNC_COLLECTION_ID, PLUGIN_ATTENTION_WRITE_PERMISSION,
+} from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 // The shape of a Manifest's `attention` (PG-087, S9-0b): the kinds of subject the plugin's own objects are, which is what lets it add
 // an Inbox entry about one. Only the shape and the permission are checked here; what an entry may say, and when it may be written, is
@@ -52,6 +55,22 @@ function waitingProblems(waiting: unknown, subjects: ReadonlySet<string>): strin
     if (typeof subject !== "string" || !subjects.has(subject)) problems.push("attention.waiting 只能列 attention.subjects 里声明过的对象种类");
     else if (seen.has(subject)) problems.push(`attention.waiting 重复：${subject}`);
     else seen.add(subject);
+  }
+  return problems;
+}
+
+/**
+ * An owner with its own library carries its entries between devices by listing the platform's `ATTENTION_SYNC_COLLECTION` in its
+ * `sync.collections`, as it lists its own. The id is the platform's: a collection of that id is exactly that one, and only an owner of
+ * Attention with its own library declares it.
+ */
+export function attentionSyncDeclarationProblems(manifest: PluginManifest): string[] {
+  const declared = manifest.sync?.collections.find(collection => collection.id === ATTENTION_SYNC_COLLECTION_ID);
+  if (!declared) return [];
+  const problems: string[] = [];
+  if (canonicalJsonText(declared) !== canonicalJsonText(ATTENTION_SYNC_COLLECTION)) problems.push(`同步集合 ${ATTENTION_SYNC_COLLECTION_ID} 要原样使用平台的 ATTENTION_SYNC_COLLECTION`);
+  if (!manifest.attention?.subjects.length || manifest.databases?.partition === undefined) {
+    problems.push(`同步集合 ${ATTENTION_SYNC_COLLECTION_ID} 只给声明了 attention.subjects、并有自己分区库的插件`);
   }
   return problems;
 }

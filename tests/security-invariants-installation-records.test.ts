@@ -63,7 +63,7 @@ for (const execution of ["native", "sandbox"] as const) {
       valuesOnStart.push(previous);
       if (previous === null || previous === undefined) storage.set("private-marker", marker);
     };
-    const project = ownerFilesProject(r.home, probe);
+    const project = ownerFilesProject(r.home);
     r.closeBeforeRemove(() => project.close());
     const runtime = project.platform.runtime, definition = probe.withoutFiles();
     const install = async (discard = false) => {
@@ -201,7 +201,7 @@ for (const scope of ["project", "home"] as const) for (const execution of ["nati
     };
     let project: ReturnType<typeof ownerFilesProject> | undefined, projectFile: string | undefined, host: HomePluginHost | undefined;
     const open = async () => {
-      if (scope === "project") { project = ownerFilesProject(r.home, probe, projectFile ? { file: projectFile } : {}); projectFile = project.file; return project.platform.runtime; }
+      if (scope === "project") { project = ownerFilesProject(r.home, projectFile ? { file: projectFile } : {}); projectFile = project.file; return project.platform.runtime; }
       const actions = new ActionService();
       host = new HomePluginHost({ home: r.home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries: [] });
       return (await host.ready()).runtime;

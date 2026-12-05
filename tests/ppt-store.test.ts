@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DatabaseSync } from "node:sqlite";
-import { ownPptStores, PPT_DATABASE, pptManifest } from "@molis-ai/molis-work-plugin-ppt";
+import { ownPptStores, PPT_DATABASE, pptManifest, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
 // W5-01-PPT-STORE-01: the unique declaration is the library in each partition (U2), and the narrow SQL port reads and writes through one store.
@@ -26,7 +26,7 @@ test("W5-01-PPT-STORE-01: one PPT declaration and one SQL port under the partiti
 test("W5-01-PPT-STORE-02: a failed copy or receive leaves no half deck or receipt", async t => {
   const home = await mkdtemp(join(tmpdir(), "ppt-store-rollback-"));
   const store = openPptStore(home, "a"), target = openPptStore(home, "b");
-  const db = new DatabaseSync(partitionLibraryFile(home, "a", "ppt")), targetDb = new DatabaseSync(partitionLibraryFile(home, "b", "ppt"));
+  const db = new DatabaseSync(partitionLibraryFile(home, "a", PPT_PLUGIN_ID)), targetDb = new DatabaseSync(partitionLibraryFile(home, "b", PPT_PLUGIN_ID));
   t.after(async () => { db.close(); targetDb.close(); store.close(); target.close(); await rm(home, { recursive: true, force: true }); });
   const source = store.create({ title: "Source" });
   // A copy into another partition is put there from the source's export: a put whose receipt fails leaves the target as it was.

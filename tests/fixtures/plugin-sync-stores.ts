@@ -1,6 +1,6 @@
-import {existsSync} from "node:fs";
+import {existsSync, realpathSync} from "node:fs";
 import { DatabaseSync } from 'node:sqlite';
-import { homeSqlitePath, readStorageSpace, ensureStorageSpace } from '@molis-ai/molis-work-storage';
+import { pluginLibraryFile, readStorageSpace, ensureStorageSpace } from '@molis-ai/molis-work-storage';
 import type { AggregateReplicaContext, AggregateCopyContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { PluginManifest, PluginStartContext, PluginSyncBinding } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -38,8 +38,8 @@ export function ownerSyncFixture(home:string,manifest:PluginManifest,bindings:(c
  const instance={install_id:manifest.plugin_uuid+'-test',installation_generation:'one'};
  const scope=partition===undefined?undefined:partitionPluginScope(home,partition,manifest.plugin_uuid,instance.install_id);
  const declaration=scope?manifest.databases!.partition!:manifest.databases!.home!;
- const connection=scope?openPartitionPluginDatabase(scope,home,manifest,check,instance):openPluginDatabase(home,pluginSyncDatabaseDeclaration(manifest,declaration),check,instance,manifest);
- const db=new DatabaseSync(scope?scope.libraryPath(declaration.store_name):homeSqlitePath(home,declaration.store_name));db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=1000;');
+ const connection=scope?openPartitionPluginDatabase(scope,home,manifest,check,instance):openPluginDatabase(home,manifest.plugin_uuid,pluginSyncDatabaseDeclaration(manifest,declaration),check,instance,manifest);
+ const db=new DatabaseSync(scope?scope.libraryPath():pluginLibraryFile(realpathSync(home),manifest.plugin_uuid));db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=1000;');
  const sql={get:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).get(...parameters as never[]),all:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).all(...parameters as never[]),run:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).run(...parameters as never[])};
  const atomically=<T>(run:()=>T):T=>{check();if(db.isTransaction)return run();db.exec('BEGIN IMMEDIATE');try{const result=run();db.exec('COMMIT');return result;}catch(error){db.exec('ROLLBACK');throw error;}};
  const context={...instance,...(partition===undefined?{}:{project_id:partition}),plugin_id:manifest.plugin_uuid,version:manifest.version,deployment:'local',grants:manifest.permissions.map(p=>p.permission),actor_id:space.ownerUserId??'local-person',
@@ -70,10 +70,10 @@ export const openCogniaSyncStore=(home:string,partition="personal")=>openCogniaS
 export function openPagesStore(home:string,partition:string){const o=ownerSyncFixture(home,pagesManifest,pagesBindings,partition);return attached(o,new PagesStore(o.sql,partition,new Map(),o.atomically,o.close));}
 export function openWorkflowsStore(home:string,partition:string){const o=ownerSyncFixture(home,workflowsManifest,workflowBindings,partition);return attached(o,new WorkflowsStore(o.sql,partition,o.close));}
 export function openIssuesSyncStore(home:string,owner:string,partition="personal"){const o=ownerSyncFixture(home,issuesManifest,issueBindings,partition);return {...o,store:new IssueStore(o.client,owner)};}
-export const openFormCopyOwner=(home:string,partition:string,scope:AggregateCopyContext)=>{if(scope.direction==='source'&&!existsSync(partitionPluginScope(home,partition,'form','form-test').libraryPath('form')))return null;const store=openFormStore(home,partition);return {owner:store.copy(scope),close:()=>store.close()};};
-export const openDatasetCopyOwner=(home:string,partition:string,scope:AggregateCopyContext)=>{if(scope.direction==='source'&&!existsSync(partitionPluginScope(home,partition,'dataset','dataset-test').libraryPath('dataset')))return null;const store=openDatasetStore(home,partition);return {owner:store.copy(scope),close:()=>store.close()};};
-export const openPptCopyOwner=(home:string,partition:string,scope:AggregateCopyContext)=>{if(scope.direction==='source'&&!existsSync(partitionPluginScope(home,partition,'ppt','ppt-test').libraryPath('ppt')))return null;const store=openPptStore(home,partition);return {owner:store.copy(scope),close:()=>store.close()};};
-export const openLingguangCopyOwner=(home:string,partition:string,scope:AggregateCopyContext)=>{if(scope.direction==='source'&&!existsSync(partitionPluginScope(home,partition,'lingguang','lingguang-test').libraryPath('lingguang')))return null;const store=openLingguangStore(home,partition);return {owner:store.copy(scope),close:()=>store.close()};};
+export const openFormCopyOwner=(home:string,partition:string,scope:AggregateCopyContext)=>{if(scope.direction==='source'&&!existsSync(partitionPluginScope(home,partition,formManifest.plugin_uuid,formManifest.plugin_uuid+'-test').libraryPath()))return null;const store=openFormStore(home,partition);return {owner:store.copy(scope),close:()=>store.close()};};
+export const openDatasetCopyOwner=(home:string,partition:string,scope:AggregateCopyContext)=>{if(scope.direction==='source'&&!existsSync(partitionPluginScope(home,partition,datasetManifest.plugin_uuid,datasetManifest.plugin_uuid+'-test').libraryPath()))return null;const store=openDatasetStore(home,partition);return {owner:store.copy(scope),close:()=>store.close()};};
+export const openPptCopyOwner=(home:string,partition:string,scope:AggregateCopyContext)=>{if(scope.direction==='source'&&!existsSync(partitionPluginScope(home,partition,pptManifest.plugin_uuid,pptManifest.plugin_uuid+'-test').libraryPath()))return null;const store=openPptStore(home,partition);return {owner:store.copy(scope),close:()=>store.close()};};
+export const openLingguangCopyOwner=(home:string,partition:string,scope:AggregateCopyContext)=>{if(scope.direction==='source'&&!existsSync(partitionPluginScope(home,partition,lingguangManifest.plugin_uuid,lingguangManifest.plugin_uuid+'-test').libraryPath()))return null;const store=openLingguangStore(home,partition);return {owner:store.copy(scope),close:()=>store.close()};};
 
 type CopyPort={owner:ProjectCopyOwner;close():void};
 const COPY_KINDS={form:['320281a5-951e-4d88-8059-982a0578e75e:form'],dataset:['2c190cf4-acdf-4090-b805-ddfbc6327da3:dataset'],ppt:['a1be8c16-c50b-45ea-9235-3bc9a4df9e89:presentation'],lingguang:['1664eed4-14e6-4a1d-816d-0583cff24bab:spark','1664eed4-14e6-4a1d-816d-0583cff24bab:conversation']} as const;

@@ -104,10 +104,10 @@ export async function imageRuntimeFixture(t: TestContext, options: {
     /** Starts (or returns) the partition's instance, as the Host does when the partition is opened. */
     start: partition,
     /** The partition's Images library file. */
-    library: (projectId = "project-a") => scopeOf(projectId).libraryPath("images"),
+    library: (projectId = "project-a") => scopeOf(projectId).libraryPath(),
     /** The partition's generated picture files, by name. */
-    assets: (projectId = "project-a") => { const path = join(partitionRoot(home, projectId), "plugin-files", first.scope.install_id, "images", "assets"); return existsSync(path) ? readdirSync(path) : []; },
-    assetsDirectory: (projectId = "project-a") => join(partitionRoot(home, projectId), "plugin-files", first.scope.install_id, "images", "assets"),
+    assets: (projectId = "project-a") => { const path = join(partitionRoot(home, projectId), "plugin-files", imagesManifest.plugin_uuid, "assets"); return existsSync(path) ? readdirSync(path) : []; },
+    assetsDirectory: (projectId = "project-a") => join(partitionRoot(home, projectId), "plugin-files", imagesManifest.plugin_uuid, "assets"),
     clearProject: async (projectId: string) => {
       const started = running.get(projectId);
       running.delete(projectId);

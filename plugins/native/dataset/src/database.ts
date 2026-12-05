@@ -36,10 +36,10 @@ const DATASET_SCHEMA = `
   ${SOURCE_BINDINGS_SCHEMA}
 `;
 /**
- * Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/dataset.db`), so no row names
+ * Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/<plugin_uuid>.db`), so no row names
  * its project; deleting a project takes its whole library with every saved version. A pinned version is recorded on the table it came from.
  */
-export const DATASET_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "dataset", deletion: { label: { key: "dataset.project-deletion.data" }, order: 30 }, version: 1,
+export const DATASET_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "dataset.project-deletion.data" }, order: 30 }, version: 1,
   read_permission: "dataset:read", write_permission: "dataset:write", schema: DATASET_SCHEMA,
   pinned_rows: { table: "datasets", id_column: "id", version_column: "version", artifact_id_column: "artifact_id",
     artifact_version_column: "artifact_version", write_columns: ["updated_at"], pending_column: "publication_pending_json" } };

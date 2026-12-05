@@ -27,7 +27,7 @@ test("UPP-04 Todo is a plugin of each partition like any other: on the rail afte
   assert.deepEqual(railEntries(["goals", "todo", "inbox"]).map(entry => [entry.id, entry.label, entry.glyph]),
     [["goals", "Goals", "target"], ["todo", "待办", "list"], ["inbox", "Inbox", "inbox"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]]);
   assert.ok(pluginMarketCards(builtinMarketDirectory()).some(entry => entry.id === TODO_PROJECT_PLUGIN_ID));
-  assert.equal(todoManifest.databases?.partition?.store_name, "todo");
+  assert.equal(typeof todoManifest.databases?.partition?.schema, "string");
   assert.equal(todoManifest.databases?.home, undefined);
   assert.equal(homeStores().get("todo"), undefined, "Todo keeps nothing in the Home");
 }));
@@ -160,7 +160,7 @@ test("待办整理师 and both organizing methods are registered with the Host w
   const { registerPluginAgentDefinitions } = await import("../apps/local-host/dist/plugin-instructions.js");
   const home = mkdtempSync(join(tmpdir(), "todo-agent-definitions-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  registerPluginAgentDefinitions({ directory: home, completeText: () => undefined, stores: homeStores() }, createTodoPlugin(), "todo-install");
+  registerPluginAgentDefinitions({ directory: home, completeText: () => undefined }, createTodoPlugin(), "todo-install");
   const todo = homeAgentDefinitions(home).registrations().filter(entry => entry.owner_id === "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
   assert.equal(todo.length, 1);
   assert.deepEqual(todo[0]!.roles!.map(role => [role.name, role.workspace, role.execution]), [["待办整理师", "business", "operate"]]);

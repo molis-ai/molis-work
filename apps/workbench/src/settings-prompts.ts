@@ -64,7 +64,6 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
   const LAYER = { base: "workbench.settings-prompts.product-rules", role: "workbench.settings-prompts.role", project: "workbench.settings-prompts.project", task: "workbench.settings-prompts.task" };
   const EXECUTION = { "read-only": "workbench.settings-prompts.read-only", "text-edit": "workbench.settings-prompts.can-edit-text", "workspace-write": "workbench.settings-prompts.can-edit-files-run-commands", operate: "workbench.settings-prompts.can-use-business-capabilities" };
   const short = (signature) => String(signature).replace(/^ed25519:sha256:/, "").slice(0, 12);
-  const signedVersion = (ref) => ref ? ref.source.plugin_id + " · " + ref.source.plugin_version + (ref.source.publisher_signature ? " · " + short(ref.source.publisher_signature) : "") : "";
   const sourceTitle = (source) => source.kind === "system" ? globalThis.t.text("workbench.settings-prompts.system") + " · " + source.title : globalThis.t.text("workbench.settings-prompts.plugin") + " · " + source.title + (source.plugin_version ? " " + source.plugin_version : "")
     + (source.publisher_signature ? " · " + short(source.publisher_signature) : "")
     + (source.state === "disabled" ? " · " + globalThis.t.text("workbench.settings-prompts.disabled-not-called-now") : "");
@@ -247,7 +246,7 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
       // The shipped text stays readable beside the person's, so a newer default can be compared and taken over by hand.
       const shipped = el("details", "prompt-default");
       shipped.open = prompt.default_updated;
-      shipped.append(el("summary", "", prompt.default_updated ? globalThis.t.text("workbench.settings-prompts.default-updated-version", { version: prompt.default_ref ? signedVersion(prompt.default_ref) : prompt.default_version }) + " · " + globalThis.t.text("workbench.settings-prompts.view-new-default") : globalThis.t.text("workbench.settings-prompts.view-default-text")));
+      shipped.append(el("summary", "", prompt.default_updated ? globalThis.t.text("workbench.settings-prompts.default-updated-version", { version: prompt.default_version }) + " · " + globalThis.t.text("workbench.settings-prompts.view-new-default") : globalThis.t.text("workbench.settings-prompts.view-default-text")));
       shipped.append(el("pre", "prompt-default-text", prompt.default_body));
       box.append(shipped);
     }
@@ -260,8 +259,8 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
         const data = cachedDetail ?? await api("/prompt?key=" + encodeURIComponent(prompt.key));
         const list = el("ul", "prompt-history-list");
         if (!data.history.length) list.append(el("li", "settings-muted", globalThis.t.text("workbench.settings-prompts.not-edited-yet")));
-        data.history.forEach((row) => list.append(el("li", "", "#" + row.revision + " · " + (row.action === "reset" ? globalThis.t.text("workbench.settings-prompts.restore-default") : globalThis.t.text("common.control.save")) + " · " + globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: row.at, style: "datetime-with-seconds" } }) + (row.default_ref ? " · " + signedVersion(row.default_ref) : ""))));
-        if (data.uses.length) list.append(el("li", "settings-muted", globalThis.t.text("workbench.settings-prompts.last-used", { at: globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: data.uses[0].at, style: "datetime-with-seconds" } }) }) + " · " + (data.uses[0].user_revision ? globalThis.t.text("workbench.settings-prompts.version-revision", { revision: data.uses[0].user_revision }) : globalThis.t.text("workbench.settings-prompts.default")) + (data.uses[0].source_ref ? " · " + signedVersion(data.uses[0].source_ref) : "")));
+        data.history.forEach((row) => list.append(el("li", "", "#" + row.revision + " · " + (row.action === "reset" ? globalThis.t.text("workbench.settings-prompts.restore-default") : globalThis.t.text("common.control.save")) + " · " + globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: row.at, style: "datetime-with-seconds" } }))));
+        if (data.uses.length) list.append(el("li", "settings-muted", globalThis.t.text("workbench.settings-prompts.last-used", { at: globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: data.uses[0].at, style: "datetime-with-seconds" } }) }) + " · " + (data.uses[0].user_revision ? globalThis.t.text("workbench.settings-prompts.version-revision", { revision: data.uses[0].user_revision }) : globalThis.t.text("workbench.settings-prompts.default"))));
         history.append(list);
       } catch (failure) { history.append(problem(failure)); }
     });
@@ -277,7 +276,7 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     const meta = el("div", "prompt-row-meta");
     let badge = stateBadge(prompt);
     meta.append(el("span", "prompt-tag", globalThis.t.text(prompt.kind === "agent" && prompt.layer ? LAYER[prompt.layer] || prompt.layer : KIND[prompt.kind] || prompt.kind)),
-      el("span", "prompt-tag", globalThis.t.text("workbench.settings-prompts.version-2", { version: prompt.default_ref ? signedVersion(prompt.default_ref) : prompt.default_version })), badge);
+      el("span", "prompt-tag", globalThis.t.text("workbench.settings-prompts.version-2", { version: prompt.default_version })), badge);
     const edit = el("button", "mw-btn mw-btn--secondary mw-btn--sm", open === prompt.key ? globalThis.t.text("workbench.settings-prompts.collapse") : globalThis.t.text(isProtected(prompt) ? "workbench.settings-prompts.view" : "workbench.settings-prompts.view-edit")); edit.type = "button";
     edit.setAttribute("aria-expanded", String(open === prompt.key));
     edit.addEventListener("click", () => { open = open === prompt.key ? null : prompt.key; paint(); });

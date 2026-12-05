@@ -56,7 +56,8 @@ test("SKL-41-2-AU-20: the text count and the leave bar (batch 41) are board part
   const bar = renderLeaveBar({ text: "「周报」有没保存的改动。", actions: "<b>保存再走</b>" });
   assert.match(bar, /^<div class="mw-leave-bar" data-slot="leave-bar" role="group" aria-labelledby="mw-leave-bar-text" tabindex="-1"><p class="mw-leave-bar__text" id="mw-leave-bar-text">「周报」有没保存的改动。<\/p><div class="mw-leave-bar__actions"><b>保存再走<\/b><\/div><\/div>$/);
   const board = runWithLocale("zh", () => renderPrimitiveCatalog()), english = runWithLocale("en", () => renderPrimitiveCatalog());
-  assert.ok(board.indexOf('id="sticky-detail"') < board.indexOf('id="text-count"') && board.indexOf('id="text-count"') < board.indexOf('id="leave-bar"'));
+  // The count is a way of showing (展示逻辑) and the bar a kind of feedback (反馈与浮层): each has its section in its own chapter.
+  for (const id of ["sticky-detail", "text-count", "leave-bar"]) assert.ok(board.includes(`<section class="mw-catalog__section" id="${id}"`), id);
   assert.match(sectionOf(board, "text-count"), /data-over/);
   assert.match(sectionOf(english, "leave-bar"), /Keep writing/);
   for (const id of ["text-count", "leave-bar"]) assert.deepEqual(sectionOf(english, id).replace(/<style>[\s\S]*?<\/style>/g, "").match(/[㐀-鿿]+/gu) ?? [], [], `no Chinese is left in ${id}`);
@@ -64,8 +65,8 @@ test("SKL-41-2-AU-20: the text count and the leave bar (batch 41) are board part
 
 test("CPK-01: the board has its sections, in order, with English for every word and tokens only", () => {
   const board = runWithLocale("zh", () => renderPrimitiveCatalog());
-  const at = SECTIONS.map((id) => board.indexOf(`id="${id}"`));
-  assert.ok(at.every((index, n) => index > 0 && (n === 0 || index > at[n - 1]!)), "every new part has its section, in order");
+  // The board is read by chapter (lists, patterns, display…), so a part's place is its chapter's; what is checked is that each has its section.
+  for (const id of SECTIONS) assert.ok(board.includes(`<section class="mw-catalog__section" id="${id}"`), `${id} has its section`);
   assert.match(sectionOf(board, "sticky-detail"), /<div class="mw-list-detail" data-list-detail data-sticky-detail>/);
   // Batch 42's four parts: the adopt bar with its states, the replay grid with both versions, the ask row and the placeholder list.
   assert.match(sectionOf(board, "adopt-bar"), /class="mw-adopt-bar"/);

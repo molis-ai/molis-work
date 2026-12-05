@@ -39,8 +39,7 @@ export const DESKTOP_TITLEBAR_STYLES = `  /* The Goal document pane. It comes be
     body[data-desktop-shell="true"] {
       --desktop-project-header-height: calc(var(--desktop-titlebar-height) * 2);
     }
-    body[data-desktop-shell="true"] .tree-pane,
-    body[data-desktop-shell="true"] .workspace.is-desktop-tui[data-navigator-view="graph"] .tree-pane {
+    body[data-desktop-shell="true"] .tree-pane {
       padding-top: 0 !important;
       box-sizing: border-box;
     }

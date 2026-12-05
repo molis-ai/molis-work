@@ -455,7 +455,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const environment = frameEnvironment(port, scope, root, frame);
   const { visible } = environment;
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
-  // One registry of framed areas a page: the reads area and the connection card share its four places, layer and checks (§13.5).
+  // The page's framed areas share one trusted layer and the same visibility and press checks.
   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
   const surfaceSlot = pageSurfaceSlots(port, scope, areas, grant.page_id, JSON.stringify([grant.storage_scope, mount ?? pack.id]), route, host, root);
   const taskGrants = pageTaskGrants(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title);

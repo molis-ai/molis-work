@@ -1,7 +1,7 @@
 # UI Platform
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：全员插件 UI 100% 统一为按需懒加载 `srcdoc` iframe（无限分屏仅挂可见 N 格，`A2`，废除 `pageClient` 与 `FRAMED_AREA_LIMIT=4`），Tab/图标/深链/侧栏 100% 改由运行期动态目录与 `S01..S22` Opt-In Manifest 驱动，单一声明式项目首页（`D6-03`）与统一聊天底座（`D6-04`）接入单条 leader-elected 复用 SSE（`B-09`），组件板 `/__ui/catalog` 仅限开发态并从生产构建剥离（`BLIND-27`）。
+> 核心收口：全员插件 UI 100% 统一为按需懒加载 `srcdoc` iframe（无限分屏仅挂可见 N 格，`A2`，废除 `pageClient`）。插件页面可按需预留框区，只有进入可见范围的框区才挂载。Tab/图标/深链/侧栏 100% 改由运行期动态目录与 `S01..S22` Opt-In Manifest 驱动，单一声明式项目首页（`D6-03`）与统一聊天底座（`D6-04`）接入单条 leader-elected 复用 SSE（`B-09`），组件板 `/__ui/catalog` 仅限开发态并从生产构建剥离（`BLIND-27`）。
 > 本文中涉及旧 `plugin-styles` 硬拦、静态插件表与常驻生产组件板的旧述仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步更新。
 
 ## 1. 分工
@@ -148,7 +148,7 @@ revision 由插件自己推动：服务端在改了页面显示的内容以后�
 
 页面手里有一个签名包、想请用户装到这里时，调用 `host.packageInstall(place, { bundle }, { signal })`：外壳在 `place` 所在位置画安装单（一屏：包名与版本、发布者、装到哪里、它要的全部权限（安装即授权，没有逐项开关）；不收密钥，密钥只在连接卡片里填，S-57），预览、用户的选择和每一次写入都在外壳与 Host 里完成，页面的脚本读不到也按不到。页面只拿到结果：`installed`（插件编号与版本）、`cancelled` 或 `failed`（拒绝的错误码）。Host 像对待设置里导入的包一样验签；装什么、要什么权限只看包本身。合同在 `@molis-ai/molis-work-contracts/platform/ui` 的 `UiPackageInstallTarget` 与 `UiPackageInstallOutcome`，边界见 `docs/system/security-invariants/S-package-install-sheet.md`。插件创作台发布后的「安装」页签就是这样装的，没有自己的安装、升级或卸载界面；停用、启用、卸载在「设置」的「插件」里。模型设置更新的通知由外壳传给各视图，再由插件按自身权限重读状态。
 
-页面终端有两样平台件，都在 `dist/web/pty-client.js`（`apps/workbench/src/terminal-client.ts`）：`molisTerminalRenderer` 画一个面板的屏幕（xterm、键盘、回放、主题、尺寸），`molisPageTerminal` 是页面拿到的通道。插件框架里的页面由框架经父页的受限通道给；工作台自己画的页面（Characters 的执行记录等）由 `terminal/page-terminal.ts` 的 `createPageTerminal` 在外壳自己的 `/pty` 通道上给出同一个 `UiPageTerminal`。页面只能 `attach` / `write` / `resize` / `kill` 后端已经建好的面板：通道在入口处拒绝别的命令（`spawn`、认证、缺 `panelId`、空命令），并按字段重建消息，页面不能起进程，也带不出额外字段；框架里已有 `molisPageTerminal` 时不覆盖（`tests/page-terminal.test.ts`）。终端客户端随各自的客户端包发，工作台的终端入口与 `terminal/` 不 import 任何插件包、不含插件 id；对象工作终端已泛化为平台统一的 `system.work-terminal`（PEQ-17，支持任意声明了 `work_terminals` 的内置或签名第三方插件对象，经受保护路由与 `/pty` 附着通道运行，`startWorkTerminalClient`）。
+页面终端有两样平台件，都在 `dist/web/pty-client.js`（`apps/workbench/src/terminal-client.ts`）：`molisTerminalRenderer` 画一个面板的屏幕（xterm、键盘、回放、主题、尺寸），`molisPageTerminal` 是页面拿到的通道。插件框架里的页面由框架经父页的受限通道给；工作台自己画的页面（Characters 的执行记录等）由 `terminal/page-terminal.ts` 的 `createPageTerminal` 在外壳自己的 `/pty` 通道上给出同一个 `UiPageTerminal`。页面只能 `attach` / `write` / `resize` / `kill` 后端已经建好的面板：通道在入口处拒绝别的命令（`spawn`、认证、缺 `panelId`、空命令），并按字段重建消息，页面不能起进程，也带不出额外字段；框架里已有 `molisPageTerminal` 时不覆盖（`tests/page-terminal.test.ts`）。终端客户端随各自的客户端包发，工作台的终端入口与 `terminal/` 不 import 任何插件包、不含插件 id；按对象开的工作终端这一层已按决定 77 删除，人用的工作终端入口以后在个人助理里（`117-10`）。
 
 隔离页面的 `host.terminal.mount(element, { panelId, onEvent })` 按需加载平台已有终端资源。返回的视图提供 `focus()`、`fit()` 和 `dispose()`；卸载视图不停止已接受的进程，停止须显式发送 `kill`。共享滚动、流式文字与复制反馈在子页面中初始化；`navigator.clipboard.writeText` 也接到同一受限复制通道，宿主仍检查真实用户激活，不提供剪贴板读取。
 

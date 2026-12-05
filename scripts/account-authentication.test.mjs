@@ -19,7 +19,7 @@ const proxy=await getRustProxy({AUTH_ORIGIN:authOrigin,PROVIDER_STATE_KEY:random
 const home=await mkdtemp(join(tmpdir(),'work03-auth-')),control=randomBytes(32).toString('hex');
 process.env.MOLIS_WORK_SECRET_BACKEND='file';process.env.MOLIS_WORK_ENCRYPTION_KEY='';
 let host,server,browser,exchangeGate,capabilityReply;
-const config={environmentId:'unified-local',environmentKind:'LOCAL',authOrigin,productOrigin:origin,clientId:'molis-work-unified-local',applicationId:'molis-work-unified-local-app',policyProfile:'unified-account-v2',redirectAllowlist:[origin+'/account/callback'],providerMode:'MOCK',deliveryMode:'MOCK'};
+const config={environmentId:'unified-local',environmentKind:'LOCAL',authOrigin,productOrigin:origin,clientId:'molis-work-unified-local',applicationId:'molis-work-unified-local-app',redirectAllowlist:[origin+'/account/callback'],providerMode:'MOCK',deliveryMode:'MOCK'};
 const allSecrets=[];
 async function api(path,body,status=200,headers={}) {
   const response=await fetch(origin+'/api/account'+path,{method:body===undefined?'GET':'POST',headers:{Origin:origin,'x-molis-work-control-token':control,...(body===undefined?{}:{'content-type':'application/json','x-molis-work-idempotency-key':crypto.randomUUID()}),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -35,7 +35,7 @@ async function verify(tx,target) {const sent=await step(tx,{step:'REQUEST_CHALLE
 try {
  await initializeLocalRuntime(proxy,false);
  for(const sql of readFileSync(resolve(source,'worker/unified-account-local-seed.sql'),'utf8').replaceAll('http://127.0.0.1:4207',origin).replace(/--[^\n]*/g,'').split(';').map(v=>v.trim()).filter(Boolean))await proxy.env.DB.prepare(sql).run();
- host=createMolisWorkLocalHost({homeDirectory:home,completeText:null});server=createDesktopWebCore({ptyClientFilePath:()=>join(home,'unused.js')})({homeDirectory:home,localHost:host,controlToken:control,account:{environment:config,fetch:async(url,init)=>{const req=new Request(url,init);if(capabilityReply&&new URL(req.url).pathname==='/api/v2/auth/capabilities')return capabilityReply();const response=await proxy.fetch(req);if(exchangeGate&&new URL(req.url).pathname==='/api/v2/auth/token'){const gate=exchangeGate;exchangeGate=undefined;gate.enter();await gate.wait;}return response;}}});await new Promise(r=>server.listen(port,'127.0.0.1',r));
+ host=createMolisWorkLocalHost({homeDirectory:home,completeText:null});server=createDesktopWebCore({ptyClientFilePath:()=>join(home,'unused.js')})({homeDirectory:home,localHost:host,controlToken:control,account:{environment:config,fetch:async(url,init)=>{const req=new Request(url,init);if(capabilityReply&&new URL(req.url).pathname==='/api/v1/auth/capabilities')return capabilityReply();const response=await proxy.fetch(req);if(exchangeGate&&new URL(req.url).pathname==='/api/v1/auth/token'){const gate=exchangeGate;exchangeGate=undefined;gate.enter();await gate.wait;}return response;}}});await new Promise(r=>server.listen(port,'127.0.0.1',r));
  assert.deepEqual((await api('/auth/capabilities')).methods,['ACCOUNT_PASSWORD','EMAIL_CODE','PHONE_OTP','GOOGLE','GITHUB']);
  const email='work03@example.test',password=randomBytes(20).toString('base64url');allSecrets.push(password);
  let tx=await create('EMAIL_SIGNUP','EMAIL_CODE');let verified=await verify(tx,email);assert.equal(verified.nextStep,'EMAIL_SIGNUP');
@@ -43,7 +43,7 @@ try {
  tx=await create('LOGIN','EMAIL_PASSWORD');await step(tx,{step:'PASSWORD_LOGIN',email,password:'incorrect-pass'},403);await step(tx,{step:'PASSWORD_LOGIN',email,password});assert.equal((await step(tx,{step:'COMPLETE'})).account.user.userId,user);await end();
  tx=await create('LOGIN','PHONE_OTP');await verify(tx,'+8613800000603');await step(tx,{step:'CODE_LOGIN'});assert.equal((await step(tx,{step:'COMPLETE'})).account.state,'AUTHENTICATED');await end();
  // Advance only this synthetic email's resend cooldown; production limit checks stay enabled.
- await proxy.env.DB.prepare('UPDATE auth_rate_bucket SET expires_at=0 WHERE bucket_hash=?').bind(createHash('sha256').update('v2-delivery-resend:EMAIL:'+email).digest('hex')).run();
+ await proxy.env.DB.prepare('UPDATE auth_rate_bucket SET expires_at=0 WHERE bucket_hash=?').bind(createHash('sha256').update('delivery:resend:EMAIL:'+email).digest('hex')).run();
  tx=await create('PASSWORD_RESET','EMAIL_CODE');await verify(tx,email);assert.equal((await step(tx,{step:'COMPLETE'})).operationReady,true);const replacement=randomBytes(20).toString('base64url');allSecrets.push(replacement);
  await api('/password/reset',{resetHandle:tx.handle,newPassword:replacement});assert.equal((await api('/session')).state,'ANONYMOUS');
  tx=await create('LOGIN','EMAIL_PASSWORD');await step(tx,{step:'PASSWORD_LOGIN',email,password},403);await step(tx,{step:'PASSWORD_LOGIN',email,password:replacement});await step(tx,{step:'COMPLETE'});await end();

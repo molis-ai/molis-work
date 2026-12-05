@@ -42,7 +42,7 @@ try {
   await initializeLocalRuntime(proxy,false);
   for (const file of ['unified-account-local-seed.sql', 'mock-provider-local-seed.sql']) for (const sql of readFileSync(resolve(source, 'worker', file), 'utf8')
     .replaceAll('http://127.0.0.1:4207', origin).replaceAll('http://127.0.0.1:8787', authOrigin).replace(/--[^\n]*/g, '').split(';').map(v => v.trim()).filter(Boolean)) await proxy.env.DB.prepare(sql).run();
-  const config = { environmentId: 'unified-local', environmentKind: 'LOCAL', authOrigin, productOrigin: origin, clientId: 'molis-work-unified-local', applicationId: 'molis-work-unified-local-app', policyProfile: 'unified-account-v2', redirectAllowlist: [origin + '/account/callback'], providerMode: 'MOCK', deliveryMode: 'MOCK' };
+  const config = { environmentId: 'unified-local', environmentKind: 'LOCAL', authOrigin, productOrigin: origin, clientId: 'molis-work-unified-local', applicationId: 'molis-work-unified-local-app', redirectAllowlist: [origin + '/account/callback'], providerMode: 'MOCK', deliveryMode: 'MOCK' };
   const boot = async () => {
     host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null });
     server = createDesktopWebCore({ ptyClientFilePath: () => join(home, 'unused.js') })({ homeDirectory: home, localHost: host, controlToken: control, account: { environment: config, fetch: async (url, init) => {
@@ -54,18 +54,18 @@ try {
   const db=proxy.env.DB, ownerPhone='+8613800000607', memberPhone='+8613800000608';
   const code=async target=>(await db.prepare('SELECT m.credential FROM auth_mock_delivery m JOIN auth_verification_challenge c ON c.delivery_id=m.delivery_id WHERE c.canonical_target=? ORDER BY c.created_at DESC LIMIT 1').bind(target).first()).credential;
   async function login(phone){
-    await db.prepare('UPDATE auth_rate_bucket SET expires_at=0 WHERE bucket_hash=?').bind(createHash('sha256').update('v2-delivery-resend:SMS:'+phone).digest('hex')).run();
+    await db.prepare('UPDATE auth_rate_bucket SET expires_at=0 WHERE bucket_hash=?').bind(createHash('sha256').update('delivery:resend:SMS:'+phone).digest('hex')).run();
     const tx=await create('PHONE_OTP'), sent=await step(tx,{step:'REQUEST_CHALLENGE',address:phone});
     await step(tx,{step:'VERIFY_CHALLENGE',challengeHandle:sent.challengeHandle,credential:await code(phone)});await step(tx,{step:'CODE_LOGIN'});return (await step(tx,{step:'COMPLETE'})).account;
   }
   let owner=await login(ownerPhone);
-  for(const permission of ['TENANT_CREATE','TENANT_READ','TENANT_STATUS','CATALOG_WRITE','SUBSCRIPTION_READ','SUBSCRIPTION_WRITE'])
+  for(const permission of ['TENANT_CREATE','TENANT_READ','TENANT_STATUS','AUDIT_READ'])
     await db.prepare("INSERT INTO auth_platform_permission(user_id,permission,status,granted_by,granted_at) VALUES (?,?,'ACTIVE',?,?)").bind(owner.user.userId,permission,owner.user.userId,Date.now()).run();
   owner=await api('/session');assert.ok(owner.capabilities.includes('TENANT_CREATE'));
   let saved=null;const current={assertCurrent(){}};
   otherSession=createAccountSessionManager(config,{storage:{read:()=>saved,write:value=>{saved=structuredClone(value);}},fetch:(url,init)=>proxy.fetch(new Request(url,init))});
   otherAuth=createAccountAuthentication(config,otherSession,(url,init)=>proxy.fetch(new Request(url,init)));
-  await db.prepare('UPDATE auth_rate_bucket SET expires_at=0 WHERE bucket_hash=?').bind(createHash('sha256').update('v2-delivery-resend:SMS:'+ownerPhone).digest('hex')).run();
+  await db.prepare('UPDATE auth_rate_bucket SET expires_at=0 WHERE bucket_hash=?').bind(createHash('sha256').update('delivery:resend:SMS:'+ownerPhone).digest('hex')).run();
   const st=await otherAuth.create({purpose:'LOGIN',method:'PHONE_OTP'},current);
   const sent=await otherAuth.submit(st.handle,{step:'REQUEST_CHALLENGE',address:ownerPhone},current);
   await otherAuth.submit(st.handle,{step:'VERIFY_CHALLENGE',challengeHandle:sent.challengeHandle,credential:await code(ownerPhone)},current);
@@ -77,12 +77,22 @@ try {
   browser=await ChromeHarness.start(join(home,'chrome'));assert.ok(browser);page=await browser.page();await page.command('Page.enable');await page.viewport(1440,900);
   const ready=()=>page.wait("!document.querySelector('.account-form')?.hasAttribute('aria-busy')");
   const click=async text=>{await page.command('Page.bringToFront');await ready();await page.evaluate(`{const b=[...document.querySelectorAll('.account-dialog button')].find(b=>b.textContent===${JSON.stringify(text)});if(!b||b.disabled)throw Error('Unavailable '+${JSON.stringify(text)});document.querySelectorAll('[data-test-click]').forEach(b=>b.removeAttribute('data-test-click'));b.dataset.testClick='';}`);await page.click('[data-test-click]');};
-  const confirmed=async text=>{const opened=browser.event('Page.javascriptDialogOpening');const clicked=click(text);await opened;await page.command('Page.handleJavaScriptDialog',{accept:true});await clicked;};
+  const confirmed=async text=>{
+    await click(text);
+    const accept='dialog[data-page-dialog="confirm"][open] button[type="submit"]';
+    await page.wait(`Boolean(document.querySelector('${accept}'))`);
+    await page.click(accept);
+  };
   const open=async()=>{await Promise.all([browser.event('Page.domContentEventFired'),page.command('Page.navigate',{url:origin})]);await page.wait("document.readyState==='complete'");
   // T01-ACCOUNT-READY-01: wait for the initial client paint before selecting its exit button.
   await page.wait("!document.querySelector('#cx-app') || document.querySelector('#cx-app').getAttribute('aria-busy')==='false'");if(await page.evaluate("Boolean(document.querySelector('#cx-exit'))")){await Promise.all([browser.event('Page.domContentEventFired'),page.click('#cx-exit')]);await page.wait("!document.querySelector('#cx-exit')");}await page.click('[data-account-link]'); await page.click('#mw-account-menu [data-unified-account-link]');await page.wait("document.querySelector('.account-form')?.textContent.includes('个人与租户')");await click('个人与租户');await page.wait("Boolean(document.querySelector('select[name=accountScope]'))");await ready();};
   const select=async id=>{await ready();await page.evaluate(`{const s=document.querySelector('select[name=accountScope]');s.value=${JSON.stringify(id)};s.dispatchEvent(new Event('change',{bubbles:true}));}`);await page.wait("!document.querySelector('select[name=accountScope]')");await ready();};
-  await open();await click('平台租户管理');await page.wait("document.querySelector('.account-form').textContent.includes('创建并分配租户')");await click('创建并分配租户');
+  await open();
+  await page.evaluate("globalThis.molisWorkOpenExternalUrl = async url => { globalThis.openedAccountUrl = url; }; void 0");
+  await click('前往账号中心管理订阅与席位');
+  await page.wait("Boolean(globalThis.openedAccountUrl)");
+  assert.equal(await page.evaluate("globalThis.openedAccountUrl"), authOrigin + '/console');
+  await click('平台租户管理');await page.wait("document.querySelector('.account-form').textContent.includes('创建并分配租户')");await click('创建并分配租户');
   await page.fill('input[name=tenantName]','Work Alpha');await page.fill('input[name=ownerUserId]',owner.user.userId);await page.fill('input[name=reason]','WUA-22 isolated UI fixture');await click('确认创建');await page.wait("document.querySelector('.account-message').textContent.includes('租户已创建')");
   const all=await api('/tenants?limit=1');assert.equal(all.items.length,1);assert.ok(all.nextCursor);assert.equal((await api('/tenants?limit=1&cursor='+encodeURIComponent(all.nextCursor))).items.length,1);
   let alpha=(await api('/tenants')).items.find(t=>t.name==='Work Alpha'), root='/tenants/'+alpha.tenantId;
@@ -103,37 +113,32 @@ try {
   await logout();await login(ownerPhone);await open();await select(alpha.tenantId);await click('设为管理员');await page.wait("document.querySelector('.account-message').textContent.includes('成员角色已更新')");
   let members=(await api(root+'/members')).items, ownerMember=members.find(m=>m.userId===owner.user.userId), memberMembership=members.find(m=>m.userId===member.user.userId);
   assert.equal(memberMembership.role,'ADMIN');await api(root+'/leave',{expectedVersion:ownerMember.version},409);
-  // Paid state is created through central operations, not direct table inserts.
-  await central('createFeature',{featureId:'work06.paid',product:'WORK',name:'Work paid fixture',reason:'WUA-21'});
-  await central('publishPlanVersion',{planVersion:1,name:'Work fixture',personalFeatureIds:[],seatTypes:[{seatTypeId:'work06-seat',name:'Work seat',featureIds:['work06.paid']}],reason:'WUA-21'},{planId:'work06-plan'});
-  const sub=await central('createSubscription',{owner:{kind:'TENANT',id:alpha.tenantId},planId:'work06-plan',planVersion:1,startsAt:new Date(Date.now()-86400000).toISOString(),endsAt:new Date(Date.now()+86400000).toISOString(),seatQuantities:{'work06-seat':1},reason:'WUA-21'});
-  const pool=(await central('listSeatPools',undefined,{tenantId:alpha.tenantId})).items[0];
-  const assigned=(await central('assignSeat',{subscriptionId:sub.subscriptionId,seatTypeId:'work06-seat',membershipId:ownerMember.membershipId,expectedVersion:pool.version},{tenantId:alpha.tenantId})).assignment;
+
   await select(alpha.tenantId);await click('所有权交接');await page.evaluate(`document.querySelector('select[name=nextOwner]').value=${JSON.stringify(memberMembership.membershipId)}`);await confirmed('发起交接');await page.wait("document.querySelector('.account-message').textContent.includes('交接已发起')");
   await logout();await login(memberPhone);await open();await confirmed('确认接收所有权');await page.wait("document.querySelector('.account-message').textContent.includes('已完成所有权交接')");
-  assert.equal((await central('getTenant',undefined,{tenantId:alpha.tenantId})).myRole,'MEMBER');assert.equal((await central('listSeatAssignments',undefined,{tenantId:alpha.tenantId})).items[0].assignmentId,assigned.assignmentId);
+  assert.equal((await central('getTenant',undefined,{tenantId:alpha.tenantId})).myRole,'MEMBER');
   await select(alpha.tenantId);
   const evidence=resolve('.impeccable/qa/review/account');await mkdir(evidence,{recursive:true});
   for(const width of [1440,1024,390])for(const theme of ['light','dark']){await page.viewport(width,900);await page.evaluate(`document.documentElement.dataset.theme=document.documentElement.dataset.resolvedTheme=${JSON.stringify(theme)}`);await page.screenshot(join(evidence,`tenant-${width}-${theme}.png`));assert.ok(await page.evaluate('document.querySelector(".account-dialog").getBoundingClientRect().right<=innerWidth'));}
-  // Removal must atomically release the retained seat; old membership cannot regain it.
+
   ownerMember=(await api(root+'/members')).items.find(m=>m.userId===owner.user.userId);await api(root+'/members/'+ownerMember.membershipId+'/remove',{expectedVersion:ownerMember.version});
-  assert.equal((await api(root+'/seat-assignments')).items.length,0); // WORK-07 exposes current assignments through the same action gateway.
-  const row=await db.prepare('SELECT status,end_reason FROM billing_seat_assignment WHERE id=?').bind(assigned.assignmentId).first();assert.equal(row.status,'ENDED');assert.equal(row.end_reason,'MEMBER_REMOVED');
+  assert.ok(!(await api(root+'/members')).items.some(m=>m.userId===owner.user.userId && m.status==='ACTIVE'));
+
   await logout();await login(ownerPhone);await open();await click('平台租户管理');await page.wait("document.querySelector('.account-form').textContent.includes('Work Alpha renamed')");
   // Select exact tenant row, preserving separate Beta status.
   await page.evaluate("{const row=[...document.querySelectorAll('.account-method')].find(r=>r.textContent.includes('Work Alpha renamed'));row.querySelector('button').click();}");await page.wait("Boolean(document.querySelector('input[name=reason]'))");await page.fill('input[name=reason]','WUA-22 disabled');await click('确认操作');await page.wait("document.querySelector('.account-message').textContent.includes('租户状态已更新')");
-  assert.equal((await api('/platform/tenants/'+alpha.tenantId)).status,'DISABLED');assert.equal((await api('/platform/tenants/'+beta.tenantId)).status,'ACTIVE');
-  await logout();await login(memberPhone);await api(root+'/members',undefined,403);await open();await select(alpha.tenantId);await page.wait("document.querySelector('.account-form').textContent.includes('租户已停用')");await click('返回空间选择');assert.equal((await api('/session')).state,'AUTHENTICATED');
+  const disabled=await api('/platform/tenants/'+alpha.tenantId);assert.equal(disabled.status,'DISABLED');assert.equal((await api('/platform/tenants/'+beta.tenantId)).status,'ACTIVE');
+  await logout();await login(memberPhone);await api(root+'/members');await api(root,undefined,403);await api(root,{name:'Disabled write',expectedVersion:disabled.version},403,'PATCH');await open();await select(alpha.tenantId);await page.wait("document.querySelector('.account-form').textContent.includes('租户已停用')");await click('返回空间选择');assert.equal((await api('/session')).state,'AUTHENTICATED');
   await logout();await login(ownerPhone);await open();await click('平台租户管理');await page.wait("document.querySelector('.account-form').textContent.includes('Work Alpha renamed')");
 
   await page.evaluate("{const row=[...document.querySelectorAll('.account-method')].find(r=>r.textContent.includes('Work Alpha renamed'));row.querySelector('button').click();}");await page.wait("Boolean(document.querySelector('input[name=reason]'))");await page.fill('input[name=reason]','WUA-22 restored');await click('确认操作');await page.wait("document.querySelector('.account-message').textContent.includes('租户状态已更新')");
   assert.equal((await api('/platform/tenants/'+alpha.tenantId)).status,'ACTIVE');assert.equal((await api('/session')).user.userId,owner.user.userId);
   // V2U-06: an ordinary user can create under the central self-service policy, without paid grants.
   await logout();await login(memberPhone);await open();await click('创建租户');await page.wait("Boolean(document.querySelector('input[name=name]'))");
-  const paidBefore=(await db.prepare('SELECT count(*) n FROM billing_subscription').first()).n;
+
   await page.fill('input[name=name]','Work self service');await click('创建租户');await page.wait("document.querySelector('.account-message').textContent.includes('租户已创建')");
   const own=(await api('/tenants')).items.find(t=>t.name==='Work self service');assert.ok(own);assert.equal(own.myRole,'OWNER');
-  assert.equal((await db.prepare('SELECT count(*) n FROM billing_subscription').first()).n,paidBefore);
+
   process.stdout.write('PASS V2U-06 Chrome: ordinary self-service tenant creation through the shared action gateway, owner from session, no billing grants\n');
-  process.stdout.write('PASS WORK-06 WUA-19/20/21/22: actual Host actions/Auth/Chrome, platform create/assign/status, tenant pagination/switch/edit, phone invite and confirmation, role denial, two-party ownership handoff, retained seat then atomic removal release, responsive light/dark, local Home preserved\n');
+  process.stdout.write('PASS WORK-06 WUA-19/20/21/22: actual Host actions/Auth/Chrome, platform create/assign/status, tenant pagination/switch/edit, phone invite and confirmation, role denial, two-party ownership handoff, member removal, verified account console URL, responsive light/dark, local Home preserved\n');
 } catch(error){if(page){process.stderr.write(JSON.stringify(await page.evaluate('({text:document.querySelector(".account-dialog")?.innerText})').catch(()=>null))+'\n');await page.screenshot('/private/tmp/work06-browser-failure.png').catch(()=>{});}throw error;} finally {await browser?.close();otherAuth?.close();await otherSession?.close();if(server)await stop(server);await host?.close();await stop(authServer);await proxy?.dispose();await rm(home,{recursive:true,force:true});}

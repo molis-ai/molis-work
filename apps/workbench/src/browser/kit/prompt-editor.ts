@@ -51,7 +51,6 @@ export function mountKitPromptEditor(container: HTMLElement, promptKey: string, 
     if (!container.isConnected || container.dataset.kitPromptToken !== token) return;
     container.replaceChildren();
     const { prompt, editor } = data;
-    const expectedRevision = prompt.user ? prompt.user.revision : null;
 
     const form = el("div", "kit-prompt-form");
     form.dataset.kitPromptKey = prompt.key;
@@ -146,7 +145,6 @@ export function mountKitPromptEditor(container: HTMLElement, promptKey: string, 
         () => request("/prompt?key=" + encodeURIComponent(prompt.key), {
           mode: "simplified",
           guidance: guidance.value,
-          expected_revision: expectedRevision,
         }),
         "workbench.settings-prompts.saved-takes-effect-next-turn",
       );
@@ -155,7 +153,7 @@ export function mountKitPromptEditor(container: HTMLElement, promptKey: string, 
     resetBtn.addEventListener("click", () => {
       void runAction(
         resetBtn,
-        () => request("/prompt/reset?key=" + encodeURIComponent(prompt.key), { expected_revision: expectedRevision }),
+        () => request("/prompt/reset?key=" + encodeURIComponent(prompt.key), {}),
         "workbench.settings-prompts.restored-default-toast",
       );
     });
@@ -188,7 +186,6 @@ export function mountKitPromptEditor(container: HTMLElement, promptKey: string, 
           mode: "full",
           body: fullArea.value,
           validate_format: true,
-          expected_revision: expectedRevision,
         }),
         "workbench.settings-prompts.saved-takes-effect-next-turn",
       );

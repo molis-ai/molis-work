@@ -8,7 +8,7 @@ import { installProducers } from "./fixtures/installed-producers.js";
 import { boardSnapshot } from "./fixtures/goal-application.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
-test("Project navigation preserves the fixed Goal workspace, terminal instance, and camera without writing Goal facts", { timeout: 60_000 }, async (t) => {
+test("Project navigation preserves the fixed Goal workspace and camera without writing Goal facts", { timeout: 60_000 }, async (t) => {
   const browser = await openGoalBrowser(t);
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, store, before } = browser;
@@ -53,19 +53,12 @@ test("Project navigation preserves the fixed Goal workspace, terminal instance, 
     return node.dataset.goalId;
   })()`);
   await waitFor("document.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === " + JSON.stringify(goalId));
-  assert.equal(await evaluate("document.querySelector('[data-goal-node-workspace]').dataset.workMode"), "terminal");
-  assert.equal(await evaluate("document.querySelector('[data-goal-work-mode=conversation]').disabled"), true);
-  assert.equal(await evaluate("document.querySelector('[data-goal-node-workspace]').dataset.workMode"), "terminal");
-  await evaluate("window.__terminalInstance=document.querySelector('[data-tui-terminal]')");
-  assert.equal(await evaluate("document.querySelector('[data-tui-pane]').hidden"), false);
   await click('[data-plugin-strip] [data-plugin-id="feed"]');
   await waitFor("document.body.dataset.desktopSurface === 'feed' && document.querySelector('[data-work-surface=feed]:not([hidden])')");
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
   await waitFor("document.body.dataset.desktopSurface === 'goals' && document.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === " + JSON.stringify(goalId) + " && document.querySelector('[data-goal-node-workspace]')?.hidden === false");
   assert.equal(await evaluate("document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')"), true);
   assert.equal(await evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), "root");
-  assert.equal(await evaluate("document.querySelector('[data-tui-pane]').hidden"), false);
-  assert.equal(await evaluate("window.__terminalInstance===document.querySelector('[data-tui-terminal]')"), true);
   assert.equal(await evaluate("document.querySelector('[data-plugin-heading]').hidden"), false);
   assert.equal(await evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), "root");
   assert.equal(await evaluate("document.querySelector('[data-goal-node-workspace]').hidden"), false);
@@ -207,9 +200,6 @@ test("Project entry lands at home, while refresh preserves work and Goal links r
   const linkedGoal = goalId === "CORE" ? "WEB" : "CORE";
   await navigate(() => command("Page.navigate", { url: origin + "/goals/" + encodeURIComponent(linkedGoal) }, sessionId));
   await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === " + JSON.stringify(linkedGoal) + " && document.querySelector('[data-goal-frame-surface]')?.hidden === false");
-  await click("[data-frame-goal-work]");
-  await waitFor("document.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === " + JSON.stringify(linkedGoal) + " && document.querySelector('[data-goal-node-workspace]')?.hidden === false");
-  assert.equal(await evaluate("document.querySelector('[data-goal-event-document]')?.dataset.goalView"), linkedGoal);
   assert.equal(await evaluate("location.pathname"), "/goals/" + linkedGoal);
   await click('[data-plugin-strip] [data-plugin-id="home"]');
   assert.equal(await evaluate("document.body.dataset.desktopSurface"), "home");

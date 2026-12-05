@@ -25,6 +25,7 @@
 | <a id="rel-1-item-2"></a>`REL-1-2` · 公开产品页、OAuth 隐私政策、服务条款与域名验证 | 工程起草写明「本机优先存储、令牌经 `auth.molis.ai` 中转不落库、Google Limited Use 与数据删除方式」的应用隐私政策与服务条款；用户定法律主体并发布至 `molis.ai`，完成域名 DNS 验证 | 法律主体由用户定 |
 | <a id="rel-1-item-3"></a>`REL-1-3` · 正式外部连接应用（快慢分流，长审不卡 M1） | **按[决定 70](../decisions.md#decision-70)（`D-55`）M1 与 39 家重审 OAuth 解绑——M1 首发快审／免审核心组**：配置**细粒度 GitHub App**（按仓库最小权限同时满足 Feed 通知与 `115-9`（原 `67-1A`） Coding 推送／PR／评论，替代宽泛 OAuth `repo`）、Linear、Notion、飞书自建应用，以及 **IMAP／CalDAV 与 Google Drive `drive.file` 窄权限**，部署最新 `molis-oauth` Worker 并填入 `OAUTH_APP_*`。**并行重审滚动上架组（不阻塞 `REL-5` 发包）**：Google Calendar／Gmail／Drive 受限权限（CASA 评估）、Microsoft 发布者验证、Slack Marketplace、Figma 等 39 家慢审服务按服务独立推进，审过一家即在云端经纪滚动启用一家 | `REL-1-2`；各服务仅挡自身正式托管一键登录，不挡 M1 安装包与 IMAP／CalDAV／MCP／自有凭据路径 |
 | <a id="rel-1-item-4"></a>`REL-1-4` · 自研 `@prologue/sdk` 随安装包再分发内部授权落档 | 作为 `molis-ai` 自家双仓组件，由用户确认并在发布档案中留存 `@prologue/sdk` 随桌面安装包再分发的明确许可记录（结清 `c-end-readiness.md` §6 第 1 条） | 用户本人确认落档 |
+| <a id="rel-1-item-5"></a>`REL-1-5` · 对外公开 `@molis-ai/molis-work-plugin-sdk` 发布面净身拆分（2026-12-02 逐模块审计拍板 `SDK-06`） | 在正式对外发布第三方插件作者 SDK 前，将目前寄生在 `packages/plugin-sdk` 中的仓内产品共享工具（助理/Coding `action-cards`、首页草稿 `home-page`、角色模板 `role-template`、蓝图 `blueprints`、问卷规则 `question-*`、`prompt-commands`、Coding 聊天条等内部 UI 部件）抽离至仓内私有共享包，使公开 `plugin-sdk` 仅保留外部插件作者 API 并清零 31 处跨层 `contracts/services/*` 与 `modules/*` 引用 | 对外发布公开作者 SDK 前（不阻塞 113 与内部开发） |
 
 <a id="rel-1-audit"></a>
 
@@ -56,6 +57,7 @@
 2. `REL-1-2` 公开产品页、覆盖 OAuth 本机存储与 Limited Use 的隐私政策与服务条款起草（#rel-1-item-2）
 3. `REL-1-3` 按决定 70（D-55）快慢分流正式连接应用准备：M1 与 39 家重审 OAuth 解绑，先带细粒度 GitHub App（兼顾 Feed 与 115-9［原 67-1A］Coding PR）、Linear、Notion、飞书自建应用＋IMAP／CalDAV、Google Drive `drive.file` 等免审／快审核心服务进 M1，Google CASA／Slack 等慢审项滚动上架不卡发包（#rel-1-item-3）
 4. `REL-1-4` 自研 `@prologue/sdk` 随安装包再分发许可记录落档（#rel-1-item-4）
+5. `REL-1-5` 对外公开 `@molis-ai/molis-work-plugin-sdk` 发布面净身拆分：将寄生在公开 SDK 中的仓内产品共享工具（助理/Coding 卡片、角色模板、蓝图、首页草稿、问卷规则、Coding UI 条等）抽离至仓内私有共享包，清零 31 处跨层 `contracts/services/*` 与 `modules/*` 引用（2026-12-02 审计 SDK-06）（#rel-1-item-5）
 
 本批硬边界：
 - 随包原生签名盘点严格对齐 44B、112-1 与 119-6［原 75-B］（不含已删 better_sqlite3.node 与 jelly-whisper，仅含 Node、node-pty、molis-material、Computer Helper.app 及 NSServices／App Intents 声明）。

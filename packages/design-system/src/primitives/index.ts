@@ -46,7 +46,7 @@ export {
   type MwBriefOptions,
 } from "./arrival.js";
 export { registerCatalogBoardText, resolveCatalogSay, type CatalogSay } from "./catalog-parts.js";
-export { renderPrimitiveCatalog, catalogIndexGroup, PRIMITIVE_CATALOG_IDS, type CatalogExtraChapter, type CatalogPluginIcon } from "./catalog.js";
+export { renderPrimitiveCatalog, CATALOG_CHAPTER_IDS, isCatalogChapterId, PRIMITIVE_CATALOG_IDS, type CatalogChapterId, type CatalogHostSections, type CatalogHref, type CatalogOptions, type CatalogPage, type CatalogPluginIcon } from "./catalog.js";
 export { ITEM_ROW_STYLES, MARK_STYLES } from "./catalog-patterns.js";
 
 export { SKILL_PACK_BOARD_STYLES } from "./catalog-skill-packs.js";

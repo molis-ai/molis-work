@@ -86,9 +86,9 @@ export function pagePackageInstall(
   };
   scope.own(close);
   const draw = (entry: Entry, focus = false) => {
-    if (!live(entry)) return;
-    const surface = entry.area.surface,
-      held = focus && surface.contains(document.activeElement);
+    const surface = entry.area.surface;
+    if (!surface || !live(entry)) return;
+    const held = focus && surface.contains(document.activeElement);
     surface.dataset.stage = entry.stage;
     entry.area.redraw(packageInstallHtml(translate, owner(), {
       ...entry, note: entry.note && t(entry.note), line: entry.line && t(entry.line), failure: entry.failure && t(entry.failure),
@@ -172,8 +172,9 @@ export function pagePackageInstall(
     entry.busy = false;
     draw(entry);
     // The button that was pressed is gone: the focus it left lands on what came of it.
-    if (document.activeElement === document.body || entry.area.surface.contains(document.activeElement))
-      entry.area.surface.querySelector<HTMLElement>("[data-install-focus]")?.focus({ preventScroll: true });
+    const surface = entry.area.surface;
+    if (surface && (document.activeElement === document.body || surface.contains(document.activeElement)))
+      surface.querySelector<HTMLElement>("[data-install-focus]")?.focus({ preventScroll: true });
   };
   const steps: Record<string, (entry: Entry) => void> = {
     later: (entry) => fold(entry, "common.package-install.kept-for-later", { status: "cancelled" }),
@@ -193,7 +194,7 @@ export function pagePackageInstall(
   /** A press on one of the sheet's controls: the checks of §3.3 (18 P3), then at most one step. */
   const press = (entry: Entry, event: MouseEvent) => {
     const control = (event.target as Element).closest<HTMLElement>("[data-framed-control]");
-    if (!control || !entry.area.surface.contains(control)) return;
+    if (!control || !entry.area.surface?.contains(control)) return;
     const name = control.dataset.framedControl!,
       refusal = entry.area.gate(event, control);
     event.preventDefault();
@@ -238,14 +239,16 @@ export function pagePackageInstall(
           : PACKAGE_INSTALL_HEIGHTS.loading;
       },
     };
-    const area = areas.open({ heights, whole: true, onHeight: (height) => send("size", message.id, { height }) });
-    if (!area) {
-      fail();
-      return;
-    }
-    area.surface.className = "mw-platform-area install-sheet";
-    area.surface.dataset.installSheet = "";
-    area.surface.setAttribute("aria-label", t("common.package-install.install-confirmation-owner", { owner: owner() }));
+    const area = areas.open({
+      heights, whole: true, onHeight: (height) => send("size", message.id, { height }),
+      mount(surface) {
+        surface.className = "mw-platform-area install-sheet";
+        surface.dataset.installSheet = "";
+        surface.setAttribute("aria-label", t("common.package-install.install-confirmation-owner", { owner: owner() }));
+        surface.addEventListener("click", (event) => press(entry, event));
+        draw(entry);
+      },
+    });
     const entry: Entry =
       (held.entry =
       current =
@@ -262,7 +265,6 @@ export function pagePackageInstall(
           code: "unknown",
           width: 0,
         });
-    area.surface.addEventListener("click", (event) => press(entry, event));
     send("shown", entry.id);
     void read(entry);
   };
@@ -314,6 +316,7 @@ export function childPackageInstall(port: MessagePort, scope: FrameScope): Child
     scope,
     (id, box) => up({ type: "package-install-layout", id, box }),
     (id) => close(id),
+    "framed",
   );
   scope.own(() => {
     for (const id of [...entries.keys()]) close(id);

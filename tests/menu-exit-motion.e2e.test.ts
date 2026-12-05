@@ -8,7 +8,7 @@ test("VUX-36 VUX-22 menus remain drawn while closing, open immediately, and leav
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog#motion` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=all#motion` }, sessionId));
   await waitFor("document.querySelector('.mw-motion-menu > .mw-menu')");
   await evaluate(`(async () => {
     document.documentElement.removeAttribute('data-craft-still');

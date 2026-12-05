@@ -14,6 +14,8 @@ import { withPluginInteraction } from "./plugin-interaction-answer.js";
 import { answerPluginRouteStream } from "./plugin-route-stream.js";
 import { hostErrors } from "./host-errors.js";
 import { readLocalWebJson, sendLocalWebJson } from "./web-http.js";
+import { runningPluginText } from "./running-plugin-text.js";
+import { withPluginRefusalWords } from "./ui-error-words.js";
 
 /** Host lifecycle entries are never provided by a plugin page, even if its Manifest reuses one of these paths. */
 export const PLUGIN_MANAGEMENT_OPERATIONS = new Set(["retry", "enable", "disable", "uninstall", "restart", "release-quarantine", "upgrade"]);
@@ -187,13 +189,16 @@ export async function dispatchRuntimePluginRoute(
   const input = { method: request.method ?? "GET", pathname: url.pathname, actor_id: actorId,
     query: Object.fromEntries(url.searchParams), body, granted, execution: controls.execution };
   const stop = () => controls.stop?.();
+  // The plugin whose route this is refuses in its own words: the reader is this installation's running activation, found from the route
+  // the Host called, never from what the answer says (`withPluginRefusalWords`).
+  const words = () => runningPluginText(platform, { plugin_id: pluginId, ...(active.install_id ? { install_id: active.install_id } : {}) })?.reader;
   if (match.stream) return answerPluginRouteStream(response, async emit => {
     const result = await router.dispatch({ ...input, emit, stopped: stop });
     controls.execution?.assert_authority_current?.();
     if (result) await hooks.afterDispatch?.(result);
     controls.execution?.assert_authority_current?.();
     return result;
-  }, stop);
+  }, stop, words);
   const result = await router.dispatch(input);
   if (!result) return false;
   controls.execution?.assert_authority_current?.();
@@ -208,7 +213,7 @@ export async function dispatchRuntimePluginRoute(
       "content-disposition": disposition + "; filename*=UTF-8''" + encodeURIComponent(result.filename ?? "material"),
       "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "cache-control": "no-store" });
     response.end(bytes);
-  } else sendLocalWebJson(response, result.status, withPluginInteraction(result.body));
+  } else sendLocalWebJson(response, result.status, withPluginInteraction(withPluginRefusalWords(result.status, result.body, words())));
   return true;
 }
 

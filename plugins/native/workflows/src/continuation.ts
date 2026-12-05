@@ -1,6 +1,6 @@
-import type { ActionDefinition, ActionExecutionContext, ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WorkflowContentPorts, workflowsActions } from "./actions.js";
-import { advanceInstance, handoffKey, isActionStation, nextUpdatedAt, type WorkflowInstance, type WorkflowStepItem, type WorkflowPayload, type WorkflowStation } from "./model.js";
+import { advanceInstance, handoffKey, isActionStation, nextUpdatedAt, type WorkflowArrival, type WorkflowInstance, type WorkflowStepItem, type WorkflowStation } from "./model.js";
 import { recordStoppedDelivery, type WorkflowsStore, type WorkflowsStores } from "./store.js";
 import { workflowRequestId } from "./content-client.js";
 import { workflowsErrors } from "./error.js";
@@ -8,7 +8,7 @@ import { workflowStepFact, type WorkflowStepReport } from "./observation.js";
 
 type Input = typeof workflowsActions.continue extends ActionDefinition<infer I, unknown> ? I : never;
 type Pending = NonNullable<WorkflowInstance["steps"][number]["pending"]>;
-type Arrival = { payload?: WorkflowPayload; result?: unknown; result_presentation?: ActionResultPresentation };
+type Arrival = WorkflowArrival;
 interface Dependencies<Reach> {
   projectId: string;
   read: WorkflowsStores["read"];

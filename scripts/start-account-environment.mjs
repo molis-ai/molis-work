@@ -19,7 +19,7 @@ await assertPortAvailable(port);
 const entry = new URL('../dist/web/server.js', import.meta.url);
 if (!existsSync(entry)) throw new Error('Run pnpm install --frozen-lockfile and pnpm build first.');
 
-const capabilities = new URL('/api/v2/auth/capabilities', account.authOrigin);
+const capabilities = new URL('/api/v1/auth/capabilities', account.authOrigin);
 capabilities.searchParams.set('clientId', account.clientId);
 const response = await fetch(capabilities, {
   headers: { Origin: account.productOrigin },

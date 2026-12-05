@@ -1,7 +1,7 @@
 // The catalog board's composed patterns: button groups, tag input, drop zone, stat tiles, item and settings rows, and the data
 // table. They live on the board first: the styles below are the board's own (not in the served sheets), read the interface's semantic
 // tokens with Soft Workbench's values as fallbacks, and move into the page sheets with the first product page that uses them.
-import { icon, renderButton, renderCheckbox, renderInput, renderInputGroup, renderProgress, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, renderButton, renderCheckbox, renderInput, renderInputGroup, renderProgress, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderMenu, renderMenuItem } from "./overlay.js";
 import { resolveCatalogSay, section, specimen, type CatalogSay } from "./catalog-parts.js";
 
@@ -162,7 +162,7 @@ export function buttonGroupSection(say: CatalogSay = resolveCatalogSay()): strin
     renderMenuItem({ label: "PDF", iconName: "file" }) + renderMenuItem({ label: "Markdown", iconName: "text" }) + renderMenuItem({ label: say("workbench.catalog-board.ex.pat-web-page"), iconName: "globe" }),
     moreOptions,
   ));
-  return section("button-group", "Button Group / Split Button", `<div class="mw-catalog__specimens">${specimen(say("workbench.catalog-board.ex.pat-grouped"),
+  return section("button-group", escapeHtml(say("workbench.catalog-board.ds.title-button-group")), `<div class="mw-catalog__specimens">${specimen(say("workbench.catalog-board.ex.pat-grouped"),
     group(say("workbench.catalog-board.ex.pat-history"), icons([[say("workbench.catalog-board.ex.pat-undo"), "undo"], [say("workbench.catalog-board.ex.pat-redo"), "redo"]]))
     + group(say("workbench.catalog-board.ex.pat-pagination"), icons([[say("workbench.catalog-board.ex.pat-previous"), "chevron-left"], [say("workbench.catalog-board.ex.pat-next"), "chevron-right"]]))
     + group(say("workbench.catalog-board.ex.pat-file-actions"), renderButton({ label: say("workbench.catalog-board.ex.pat-copy"), variant: "secondary", icon: "copy" }) + renderButton({ label: say("workbench.catalog-board.ex.pat-pin"), variant: "secondary", icon: "pin" }) + renderButton({ label: say("workbench.catalog-board.ex.pat-share"), variant: "secondary", icon: "share" })),
@@ -182,7 +182,7 @@ export function tagInputSection(say: CatalogSay = resolveCatalogSay()): string {
     say("workbench.catalog-board.ex.pat-tag-customer"),
     say("workbench.catalog-board.ex.pat-tag-tbd"),
   ];
-  return section("tag-input", "Tag Input", `<div class="mw-catalog__specimens">${specimen(say("workbench.catalog-board.ex.pat-tags"), `<div class="mw-tags mw-input-group" data-tags>${
+  return section("tag-input", escapeHtml(say("workbench.catalog-board.ds.title-tag-input")), `<div class="mw-catalog__specimens">${specimen(say("workbench.catalog-board.ex.pat-tags"), `<div class="mw-tags mw-input-group" data-tags>${
     initialTags.map(tag).join("")
   }${renderInput({ placeholder: say("workbench.catalog-board.ex.pat-tag-placeholder"), attrs: { "aria-label": say("workbench.catalog-board.ex.pat-tag-add-label"), "data-tags-input": "" } })}</div><div class="mw-tags__suggest">${suggestedTags.map(suggest).join("")}</div>`)}</div>`);
 }
@@ -199,7 +199,7 @@ export function dropZoneSection(say: CatalogSay = resolveCatalogSay()): string {
   const interviewName = say("workbench.catalog-board.ex.pat-file-interview");
   const sketchName = say("workbench.catalog-board.ex.pat-file-sketch");
   const reportName = say("workbench.catalog-board.ex.pat-file-annual-report");
-  return section("drop-zone", "Drop Zone", `<div class="mw-catalog__specimens">${specimen(say("workbench.catalog-board.ex.pat-drop-specimen"), zone(" data-drop-live", "upload", pick, say("workbench.catalog-board.ex.pat-drop-meta")))}${
+  return section("drop-zone", escapeHtml(say("workbench.catalog-board.ds.title-drop-zone")), `<div class="mw-catalog__specimens">${specimen(say("workbench.catalog-board.ex.pat-drop-specimen"), zone(" data-drop-live", "upload", pick, say("workbench.catalog-board.ex.pat-drop-meta")))}${
     specimen(say("workbench.context-onboarding.compact"), compact)}${
     specimen(say("workbench.catalog-board.ex.pat-upload"), `<ul class="mw-uploads" data-drop-list>${
       upload("note", interviewName, renderProgress({ value: 62, label: say("workbench.catalog-board.ex.pat-upload-progress", { name: interviewName, percent: 62 }) }), `<small>62%</small>${ghostIcon(say("workbench.catalog-board.ex.pat-upload-cancel", { name: interviewName }), "x")}`)
@@ -223,7 +223,7 @@ export function statSection(say: CatalogSay = resolveCatalogSay()): string {
   const delta = (tone: "success" | "danger", up: boolean, text: string) =>
     `<p class="mw-stat__delta"><span class="mw-badge mw-badge--${tone}">${icon(up ? "chevron-up" : "chevron-down")}${text}</span>${vsLastWeek}</p>`;
   const tile = (label: string, value: string, body: string) => `<article class="mw-stat"><p>${label}</p><strong>${value}</strong>${body}</article>`;
-  return section("stat", "Stat", `<div class="mw-catalog__specimens">${specimen(say("workbench.catalog-board.ex.pat-stat-cards"), `<div class="mw-stats"><div>${
+  return section("stat", escapeHtml(say("workbench.catalog-board.ds.title-stat")), `<div class="mw-catalog__specimens">${specimen(say("workbench.catalog-board.ex.pat-stat-cards"), `<div class="mw-stats"><div>${
     tile(say("workbench.catalog-board.ex.pat-stat-done-week"), "128", delta("success", true, "12%") + trend([62, 70, 66, 74, 81, 77, 88, 93, 90, 104, 114, 128], say("workbench.catalog-board.ex.pat-stat-done-trend")))
     + tile(say("workbench.catalog-board.ex.pat-stat-failed-runs"), "7", delta("danger", true, "3") + trend([4, 6, 3, 5, 4, 2, 3, 5, 4, 3, 4, 7], say("workbench.catalog-board.ex.pat-stat-failed-trend")))
     + tile(say("workbench.catalog-board.ex.pat-stat-avg-duration"), `4.2<small>${say("workbench.catalog-board.ex.pat-unit-min")}</small>`, delta("success", false, "8%") + trend([7.1, 6.8, 6.9, 6.2, 5.9, 6.1, 5.4, 5.2, 4.9, 4.8, 4.6, 4.2], say("workbench.catalog-board.ex.pat-stat-duration-trend")))
@@ -244,7 +244,7 @@ export function rowsSection(say: CatalogSay = resolveCatalogSay()): string {
     + item("database", customersName, say("workbench.catalog-board.ex.pat-row-meta-customers"), renderStatusMark({ label: say("workbench.assistant-delivery.failed"), state: "failed", tone: "blocked" }) + renderButton({ label: say("common.control.retry"), variant: "ghost", size: "sm" }))
   }</ul>`;
   // A settings page's rows have their own section on the board (settings rows: the SDK's renderSettingRow and its kin).
-  return section("rows", "Item Row", `<div class="mw-catalog__specimens">${specimen(say("workbench.catalog-board.ex.pat-items"), items)}</div>`);
+  return section("rows", escapeHtml(say("workbench.catalog-board.ds.title-rows")), `<div class="mw-catalog__specimens">${specimen(say("workbench.catalog-board.ex.pat-items"), items)}</div>`);
 }
 
 type FileRow = { name: string; mark: PluginIconName; where: string; status: Parameters<typeof renderStatusMark>[0]; updated: string; minutes: number; size: string; bytes: number };
@@ -277,5 +277,5 @@ export function dataTableSection(say: CatalogSay = resolveCatalogSay()): string 
   const loading = `<div class="mw-dt mw-dt--small" aria-busy="true"><div class="mw-dt__scroll"><table><thead><tr><th>${say("workbench.catalog-board.ex.pat-dt-col-name")}</th><th>${say("workbench.catalog-board.ex.pat-dt-col-updated")}</th></tr></thead><tbody>${[72, 54, 64].map(skeleton).join("")}</tbody></table></div></div>`;
   const empty = `<div class="mw-dt mw-dt--small"><div class="mw-dt__bar"><div>${search(sampleQuery)}</div></div><div class="mw-dt__empty"><span class="mw-mark">${icon("search")}</span><p>${say("workbench.catalog-board.ex.pat-dt-empty-match", { query: sampleQuery })}</p>${
     renderButton({ label: say("workbench.catalog-board.ex.pat-dt-clear-search"), variant: "secondary" })}</div></div>`;
-  return section("data-table", "Data Table", `<div class="mw-catalog__specimens">${specimen(say("workbench.catalog-board.ex.pat-dt-specimen-files"), table)}${specimen(say("workbench.catalog-board.ex.pat-dt-specimen-loading"), loading)}${specimen(say("workbench.catalog-board.ex.pat-dt-specimen-empty"), empty)}</div>`);
+  return section("data-table", escapeHtml(say("workbench.catalog-board.ds.title-data-table")), `<div class="mw-catalog__specimens">${specimen(say("workbench.catalog-board.ex.pat-dt-specimen-files"), table)}${specimen(say("workbench.catalog-board.ex.pat-dt-specimen-loading"), loading)}${specimen(say("workbench.catalog-board.ex.pat-dt-specimen-empty"), empty)}</div>`);
 }

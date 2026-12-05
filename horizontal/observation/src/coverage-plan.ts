@@ -118,6 +118,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // The shell's own stages (apps/workbench work-records.ts), through its route: what the focused pane shows, the lists it presents (search
   // results, the context toolbar, the Assistant's starters, a Home item's offers) in the order shown, and how finding a chosen result went.
   // Choosing, taking or putting away an action is the Host call it makes, the exit's record; clicking is never adopting or reading.
+  // Contextual creation and undo use the owner's action exit. Dismissing the completion card only releases its in-memory token.
   ...["open", "dwell", "candidates", "locate"].map(name => ({ owner: "shell", fact: `ui.${name}`, entries: ["workbench"], state: "complete" } as const)),
   // Time on an object and scrolling are summed per object per minute (design §9 D3): one look's own seconds are not kept.
   { owner: "shell", fact: "ui.dwell.single_look", entries: ["workbench"], state: "by_rule", reason: "dwell_summed_per_minute" },

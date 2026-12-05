@@ -440,6 +440,7 @@ test("IMETA-02 IMETA-03 product-version upgrade and rollback preserve the existi
     assert.match(upgraded.next_steps.message, /needs_repair/);
     assert.match(upgraded.next_steps.message, /service_install_command/);
     assert.match(upgraded.next_steps.message, /service_restart_command/);
+    assert.deepEqual(upgraded.next_steps.service_restart_command, [upgraded.launchers.cli, "service", "restart", "--home", home]);
     assert.equal(
       (JSON.parse(await readFile(join(home, "config", "installation.json"), "utf8")) as { version: string }).version,
       "2.0.0",

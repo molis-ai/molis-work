@@ -2,7 +2,7 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { LocalHost, LocalProjectDatabase, createPluginPlatform, homeStores, openHomePluginStore, partitionPluginScope, installHostUiText, registeredBuiltinText, runWithLocale, seedDemoBoard, DEMO_PROJECT_ID, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, createPluginPlatform, openHomePluginStore, partitionPluginScope, installHostUiText, registeredBuiltinText, runWithLocale, seedDemoBoard, DEMO_PROJECT_ID, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { projectDirectories, withoutRoles } from "./plugin-actions.js";
 import { parseArtifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -60,7 +60,7 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
         remaining: 0, owner_truncated: false, round_chars_left: null } satisfies KnowledgeReadResponse;
     } }] });
   if (!options.ownRoles) withoutRoles({ registry: service });
-  const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", db: store.db, artifacts, processItems, ui: new UiHost(), home: { directory: home, completeText: () => undefined, stores: homeStores() },
+  const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", db: store.db, artifacts, processItems, ui: new UiHost(), home: { directory: home, completeText: () => undefined },
     actions: { registry: service, client: service, project_id: DEMO_PROJECT_ID }, capabilities: (options.wrapCapabilities ?? (client => client))(local.client(reference)),
     localePacks: definition => registeredBuiltinText(definition.manifest), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
     installDatabase: installs.db, partitionScope });

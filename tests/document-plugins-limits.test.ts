@@ -141,7 +141,7 @@ test("AI actions of Form, Dataset, PPT and 灵光 recheck the grant right before
  */
 test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.outline_ai at validateResult, before the write's first SQL", async t => {
   for (const withdrawn of [true, false]) await t.test(withdrawn ? "withdrawn" : "control", async st => {
-    const home = await mkdtemp(join(tmpdir(), "ppt-result-guard-")), library = openPluginDatabase(home, PPT_DATABASE, () => {});
+    const home = await mkdtemp(join(tmpdir(), "ppt-result-guard-")), library = openPluginDatabase(home, PPT_PLUGIN_ID, PPT_DATABASE, () => {});
     st.after(async () => { library.close(); await rm(home, { recursive: true, force: true }); });
     const events: string[] = [], grants = new Set(["model:invoke"]);
     let dispatched = 0;

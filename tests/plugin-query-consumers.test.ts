@@ -59,7 +59,7 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     const inboxStage = await actions.invoke(inboxActions.stage, {});
     const ownedEntry = inboxStage.entries.find(row => row.subject_id === item.item_id);
     assert.ok(ownedEntry);
-    assert.equal(inboxStage.subjects.find(row => row.entry_id === ownedEntry.entry_id)?.title, "独立材料");
+    assert.equal(inboxStage.subjects.find(row => row.entry_key === ownedEntry.entry_key)?.title, "独立材料");
     const reader = await actions.invoke(feedQueryActions.reader, { object_id: item.item_id });
     assert.equal(reader.item.body, "正文只在获得读取权限后提供");
     assert.equal(reader.inbox_active, true); assert.equal(reader.promote_available, true);
@@ -158,6 +158,7 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import type { StagePageModel, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime, deferred } from "./fixtures/home-runtime.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 // Since batch 109-3 a plugin runs once in each partition, so the selected owner is its partition instance (the Home-half case left with dual instances).
 for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RAC-2510 stage/objects retain the selected ${selected} owner and finite surfaces`, { timeout: 90_000 }, async t => {
@@ -294,7 +295,7 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
   const stage = ((await board.json()) as { stage_data: { inbox: InboxStageData } }).stage_data.inbox;
   assert.equal(stage.judgment?.name, rule.action.title); assert.equal(stage.judgment?.available, true);
   assert.equal(executions, 0);
-  const evaluated = await host.actionClient(one.reference).invoke(caller, inboxActions.evaluateJudgment, { entry_ids: [item.entry_id] }) as { judgments: unknown[] };
+  const evaluated = await host.actionClient(one.reference).invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(item)] }) as { judgments: unknown[] };
   assert.equal(evaluated.judgments.length, 1); assert.equal(executions, 1);
   const current = await request(`${base}/api/board`), snapshot = (await current.json()).stage_data.inbox;
   assert.equal(snapshot.judgments.length, 1, "stage recommendations retain the real saved binding, subject and revision filters");

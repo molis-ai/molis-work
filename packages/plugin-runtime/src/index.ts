@@ -13,7 +13,7 @@ import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
 import { pluginActionProvider, type PluginRuntimeActions } from "./action-provider.js";
 export { registerPluginOffHere } from "./action-provider.js";
-export { platformRefusal } from "./plugin-refusal-door.js";
+export { platformRefusal, refusingActivation } from "./plugin-refusal-door.js";
 import { advanceReadCheckGeneration, outsidePluginAction } from "./action-scope.js";
 import { OfferedContributions } from "./offered-contributions.js";
 import { MemoryPluginRuntimeRepository } from "./memory-repository.js";
@@ -35,6 +35,7 @@ import type {
   PluginDefinition,
   PluginDeployment,
   PluginExecutor,
+  PluginInstallationCleanup,
   PluginInstanceRecord,
   PluginLifecycleReceipt,
   PluginManifest,
@@ -116,7 +117,49 @@ export class PluginRuntime implements PluginRuntimeApi {
     this.definitions.set(key, definition);
   }
 
-  install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord) => void): PluginLifecycleReceipt {
+  /**
+   * The stores a plugin declares are named for its UUID alone (its libraries `libraries/<uuid>.db`, its files `plugin-files/<uuid>/`), so a
+   * package or version that declares them is refused, before anything is written, while they may still be another publisher's (S-46, S-64,
+   * S-75, S-91). The folder has one owner, recorded on the install row (`holds_owner_files`): a package that declares owner files is refused
+   * while another publisher's installation holds it (installed, uninstalled with its data kept, or with its discard not finished), whatever
+   * that one declares now; with no owner, or the owner its own installation, it goes ahead and becomes the owner. A package that declares a
+   * library is refused while another publisher's package under the UUID is installed or kept its data. Two signatures that declare no store
+   * still run side by side, as two installations.
+   */
+  private assertUuidStoresFree(manifest: PluginManifest): void {
+    const others = this.repository.list().filter(record => record.plugin_id === manifest.plugin_uuid && record.publisher_signature !== manifest.publisher.signature);
+    const files = manifest.owner_files === undefined ? undefined : others.find(record => record.holds_owner_files === true);
+    const libraries = manifest.databases?.home !== undefined || manifest.databases?.partition !== undefined
+      ? others.find(record => record.state !== "uninstalled" || record.retain_private_data) : undefined;
+    const other = files ?? libraries;
+    if (!other) return;
+    if (other.state !== "uninstalled") throw pluginErrors.definition_conflict("这个插件 ID 已经由另一个发布者装上了，两边不能互相替换：先卸载，再装");
+    if (other.retain_private_data) throw pluginErrors.definition_conflict("这个插件 ID 下还留着另一个发布者的插件卸载时保留的数据，不能交给这个插件：先装回原来的插件、卸载时不保留数据，再安装这一个");
+    throw pluginErrors.definition_conflict("这个插件 ID 下另一个发布者的插件文件还没清理完，不能交给这个插件：先在设置里重试那一个的卸载，再安装这一个");
+  }
+
+  /**
+   * What a cleanup of `record` may take of what is named for its UUID (S-64): the folder `plugin-files/<uuid>/` only when `record` is its
+   * owner (`holds_owner_files`), and then whenever it keeps nothing, whoever else is installed under the UUID (none of them can declare files
+   * while it holds the folder, `assertUuidStoresFree`). Another publisher's uninstall, discard or reinstall cleanup never touches it.
+   */
+  private installationCleanup(record: PluginInstanceRecord): PluginInstallationCleanup {
+    return { owner_files: record.holds_owner_files === true };
+  }
+
+  /** `record` as the owner of the folder named for its UUID when `manifest` declares owner files (`assertUuidStoresFree` let it through). */
+  private claimingOwnerFiles(record: PluginInstanceRecord, manifest: PluginManifest): PluginInstanceRecord {
+    return manifest.owner_files !== undefined && record.holds_owner_files !== true ? { ...record, holds_owner_files: true } : record;
+  }
+
+  /** An already installed row that runs `manifest` as it is: it becomes the folder's owner when `manifest` declares owner files. */
+  private claimedInPlace(record: PluginInstanceRecord, manifest: PluginManifest): PluginInstanceRecord {
+    const claimed = this.claimingOwnerFiles(record, manifest);
+    if (claimed !== record) this.repository.save(claimed);
+    return claimed;
+  }
+
+  install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => void): PluginLifecycleReceipt {
     const input = { ...given, definition: platformDefinition(given.definition) }, owner = assertInstallIdentity(input, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds);
     assertOwnedNames(input.definition.manifest, this.options.owners);
     const receipt = this.installRecord(input, owner, stageDiscard);
@@ -124,7 +167,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     return receipt;
   }
 
-  private installRecord(input: PluginInstallInput, owner: boolean, stageDiscard?: (previous: PluginInstanceRecord) => void): PluginLifecycleReceipt {
+  private installRecord(input: PluginInstallInput, owner: boolean, stageDiscard?: (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => void): PluginLifecycleReceipt {
     const manifest = input.definition.manifest;
     validateManifest(manifest);
     const installId = installIdentity(manifest);
@@ -134,6 +177,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     const current = this.repository.get(installId);
     if (current?.state === "uninstalled" && this.locks.busy(installId)) throw pluginErrors.state_invalid("Plugin 卸载尚未完成，请等待卸载完成后再安装");
     if (current?.state === "uninstalled" && current.last_error_code === UNINSTALL_PENDING) throw pluginErrors.uninstall_cleanup_pending("上次卸载还没有清理完：请先在设置里重试卸载，再安装");
+    this.assertUuidStoresFree(manifest);
     if (current && current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("不能改变已安装插件的执行信任边界");
     const digest = pluginManifestDigest(manifest);
     const follow = recordToFollow(current, manifest, digest, owner);
@@ -155,18 +199,18 @@ export class PluginRuntime implements PluginRuntimeApi {
         // same-version compatibility declaration allows the existing install.
         // Keep the stored digest untouched; this is not a version upgrade.
         this.definitions.set(definitionKey(current), input.definition);
-        return this.receipt("install", current, true);
+        return this.receipt("install", this.claimedInPlace(current, manifest), true);
       }
       throw pluginErrors.definition_conflict("同一 Plugin ID、Version 和签名不能对应不同 Manifest；请递增版本");
     }
     if (follow) {
       this.register(input.definition);
-      const moved = followHostBuild(follow, input.deployment, manifest, digest, entrypoint, this.now());
+      const moved = this.claimingOwnerFiles(followHostBuild(follow, input.deployment, manifest, digest, entrypoint, this.now()), manifest);
       this.repository.save(moved);
       return this.receipt("install", moved, false);
     }
     const grants = installationGrants(current, owner ? manifest : input.definition.manifest, owner, input.grants);
-    prepareInstallationData(this.executor, installId, current, manifest, owner, input.discard_kept_data === true);
+    prepareInstallationData(this.executor, installId, current, manifest, owner, input.discard_kept_data === true, record => this.installationCleanup(record));
     this.register(input.definition);
     if (current && current.version !== manifest.version && current.state !== "uninstalled") {
       if (!(manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(current.version)) {
@@ -184,7 +228,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (current.deployment !== input.deployment) {
         throw pluginErrors.state_invalid("已有安装不能通过启动改变部署环境");
       }
-      return this.receipt("install", current, true);
+      return this.receipt("install", this.claimedInPlace(current, manifest), true);
     }
     if (current && current.state !== "uninstalled") {
       if (
@@ -192,7 +236,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         && current.deployment === input.deployment
         && sameStrings(current.grants, grants)
       ) {
-        return this.receipt("install", current, true);
+        return this.receipt("install", this.claimedInPlace(current, manifest), true);
       }
       throw pluginErrors.state_invalid("已有安装不能通过重复 install 静默改变部署环境或 grant");
     }
@@ -218,8 +262,12 @@ export class PluginRuntime implements PluginRuntimeApi {
       updated_at: now,
       uninstalled_at: null,
       retain_private_data: input.retain_private_data ?? current?.retain_private_data ?? true,
+      // The folder stays this installation's through a reinstall over the data it kept; one that discards it, or follows an uninstall that kept
+      // nothing, owns it again only by declaring owner files.
+      ...manifest.owner_files !== undefined || (current?.state === "uninstalled" && current.retain_private_data && current.holds_owner_files === true
+        && input.discard_kept_data !== true) ? { holds_owner_files: true } : {},
     };
-    saveInstalled(this.repository, this.executor, record, current, input.discard_kept_data === true, stageDiscard);
+    saveInstalled(this.repository, this.executor, record, current, input.discard_kept_data === true, kept => this.installationCleanup(kept), stageDiscard);
     return this.receipt("install", record, false);
   }
 
@@ -254,6 +302,8 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (current.plugin_id !== target.plugin_uuid || current.publisher_signature !== target.publisher.signature) {
         throw pluginErrors.definition_conflict("升级目标必须属于同一插件和发布者签名");
       }
+      // A version that starts declaring a store is held to the same rule as a package installed with one (S-64, S-91).
+      this.assertUuidStoresFree(target);
       assertStartIdentity(input.definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds);
       const restoration = assertPresentationAdmitted(target, this.options.assertPresentation, { rollback: rollbackCode });
       if (current.version === target.version && current.manifest_digest !== pluginManifestDigest(target)) {
@@ -304,11 +354,15 @@ export class PluginRuntime implements PluginRuntimeApi {
 
         restoration?.beforeCommit();
         input.assertCurrent?.();
-        const upgraded = versionChangeRecord(stopped, target, { deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at: this.now() });
+        // Another publisher's package under the UUID may have been installed while this one stopped and checked its data: checked again with
+        // no wait before the row is written, so the folder and the libraries never get two owners (S-64, S-91). A library switch, which writes
+        // the row in its own commit, checks once more there.
+        this.assertUuidStoresFree(target);
+        const upgraded = this.claimingOwnerFiles(versionChangeRecord(stopped, target, { deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at: this.now() }), target);
         this.register(input.definition);
         if (databaseChange) {
           await commitInstalledVersion(this.executor, this.repository, input.definition, {
-            previous: databaseChange, current: stopped, next: upgraded, assertCurrent: input.assertCurrent,
+            previous: databaseChange, current: stopped, next: upgraded, assertCurrent: () => { input.assertCurrent?.(); this.assertUuidStoresFree(target); },
           }, stored => { committedDatabase = stored; });
         } else this.repository.save(upgraded);
         recoverable = upgraded;
@@ -339,12 +393,14 @@ export class PluginRuntime implements PluginRuntimeApi {
         // A partition library switch refused before its commit point changed no library: the executor tries every library on a copy and puts
         // back any it moved before refusing (ruling (a), batch 109-3). The earlier release runs on, as after any refused switch.
         const unchanged = databaseChange?.databases?.partition !== undefined && error instanceof ActionError && error.code === "plugin.upgrade_validation_failed";
-        const rollback: PluginInstanceRecord = interruption && !dataRollbackError ? current : {
+        const reverted: PluginInstanceRecord = interruption && !dataRollbackError ? current : {
           ...stopped,
           state: dataRollbackError ? "disabled" : databaseChange && !unchanged && current.state !== "disabled" ? "crashed" : stopped.state,
           last_error_code: dataRollbackError ? "plugin.upgrade_rollback_failed" : safeErrorCode(error),
           updated_at: this.now(),
         };
+        // A version that claimed the folder may have written to it before failing: the installation stays its owner.
+        const rollback = recoverable.holds_owner_files === true && reverted.holds_owner_files !== true ? { ...reverted, holds_owner_files: true } : reverted;
         if (!holdsInstalledEdition(currentInstall(), databaseChange ? stopped : recoverable)) throw error;
         this.repository.save(rollback);
         if (oldDefinition && !dataRollbackError && (!databaseChange || interruption || unchanged) && current.state !== "disabled") {
@@ -643,7 +699,9 @@ export class PluginRuntime implements PluginRuntimeApi {
     }
     this.revokeContext(installId);
     const at = this.now();
-    const updated = replayed || pending ? current : restore ? cloneRecord(restore) : {
+    // An install taken back hands the folder's ownership back with the row it replaced: the same installation may have written to it.
+    const restored = restore && current.holds_owner_files === true ? { ...cloneRecord(restore), holds_owner_files: true } : restore && cloneRecord(restore);
+    const updated = replayed || pending ? current : restored ? restored : {
       ...current,
       state: "uninstalled" as const,
       retain_private_data: options.retain_private_data ?? current.retain_private_data,
@@ -653,13 +711,18 @@ export class PluginRuntime implements PluginRuntimeApi {
     };
     if (!replayed && !pending) this.repository.save(updated);
     try {
-      await this.executor.uninstalled?.(updated);
+      await this.executor.uninstalled?.(updated, this.installationCleanup(updated));
       if (!restore) { options.assertCurrent?.(); await options.cleanup?.(updated); }
     } finally {
       forgetUninstalledDefinitions(this.definitions, current);
     }
-    if (!host) return this.receipt("uninstall", updated, replayed);
-    const done = { ...updated, last_error_code: null, updated_at: this.now() };
+    // The folder is gone with the data the uninstall did not keep: the installation is no longer its owner (S-64).
+    const released = !updated.retain_private_data && updated.holds_owner_files === true ? withoutOwnerFiles(updated) : updated;
+    if (!host) {
+      if (released !== updated) this.repository.save(released);
+      return this.receipt("uninstall", released, replayed);
+    }
+    const done = { ...released, last_error_code: null, updated_at: this.now() };
     this.repository.save(done);
     return this.receipt("uninstall", done, false);
   }
@@ -749,6 +812,12 @@ export class PluginRuntime implements PluginRuntimeApi {
   private now(): string {
     return (this.options.now?.() ?? new Date()).toISOString();
   }
+}
+
+/** `record` after the folder named for its UUID went with an uninstall or discard that kept nothing: it is no longer the folder's owner. */
+function withoutOwnerFiles(record: PluginInstanceRecord): PluginInstanceRecord {
+  const { holds_owner_files: _released, ...rest } = record;
+  return rest;
 }
 
 function forgetUninstalledDefinitions(definitions: Map<string, PluginDefinition>, current: PluginInstanceRecord): void {

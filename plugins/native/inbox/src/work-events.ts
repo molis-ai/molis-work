@@ -1,4 +1,5 @@
 import { defineWorkEventsAction, assertWorkEventWindow, type WorkEventWindow, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { InboxBriefs, InboxContentPorts } from "./content-actions.js";
 
 export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", 1, ["inbox_entry"], "Inbox 事件", ["inbox:read", "feed:read"]);
@@ -20,7 +21,7 @@ export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf:
         }));
         goalLabel = titles.join("、");
       }
-      const current = ports.entry(entry.entry_id);
+      const key = attentionEntryKey(entry), current = ports.entry(key);
       if (current.revision !== entry.revision || (current.status !== "open" && current.status !== "in_progress")) return null;
       const item = items.get(entry.subject_id), source = sources.get(entry.subject_id);
       const sourceFault = entry.subject_type === "source_fault";
@@ -28,8 +29,8 @@ export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf:
       const sourceLabel = entry.subject_type === "feed_item" ? item?.source_label || "Feed" : sourceFault ? source?.name || "来源" : "Goals";
       const target = sourceFault && source ? { kind: "group" as const, surface: "feed", id: source.source_id, title: source.name, label: "查看来源" }
         : related ? { kind: "item" as const, surface: entry.subject_type === "goal_decision" ? "goals" : "feed", id: entry.subject_id, title: related.title, label: "打开事项" }
-        : { kind: "item" as const, surface: "inbox", id: entry.entry_id, title, label: "查看事项" };
-      return { event_id: "inbox:" + entry.entry_id, subject: { kind: "inbox_entry", id: entry.entry_id }, occurred_at: entry.created_at, placement: "active",
+        : { kind: "item" as const, surface: "inbox", id: key, title, label: "查看事项" };
+      return { event_id: "inbox:" + key, subject: { kind: "inbox_entry", id: key }, occurred_at: entry.created_at, placement: "active",
         category: sourceFault || ["github", "gmail", "youtube_channel"].includes(item?.source_kind || "") ? "organization" : "personal",
         title, summary: sourceFault ? "来源需要处理" : entry.subject_type === "goal_decision" ? "等待决定" : item?.summary || sourceLabel,
         content: sourceFault && typeof entry.detail?.user_action === "string" ? entry.detail.user_action

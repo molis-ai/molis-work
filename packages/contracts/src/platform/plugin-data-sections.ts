@@ -66,13 +66,14 @@ function fallbackDataSections(
 ): PluginDataSectionDeclaration[] {
   // A partition's own library is that project's data, exported with the project like its main library's.
   const partition = manifest.databases?.partition;
-  const scopes = [...(["project", "home"] as const).flatMap(scope => manifest.databases?.[scope] ? [[scope, manifest.databases[scope]!] as const] : []),
-    ...partition ? [["project", partition] as const] : []];
+  // A section is named by where its library is, so a plugin's sections never take their names from the plugin (its UUID is `plugin_id`).
+  const scopes = [...(["project", "home"] as const).flatMap(scope => manifest.databases?.[scope] ? [[scope, scope, manifest.databases[scope]!] as const] : []),
+    ...partition ? [["partition", "project", partition] as const] : []];
   if (scopes.length > 0) {
-    return scopes.map(([scope, db]) => ({ plugin_id: manifest.plugin_uuid, section_id: db.store_name, title: manifest.name, scope, schema_version: db.version, tables: [], files }));
+    return scopes.map(([section, scope, db]) => ({ plugin_id: manifest.plugin_uuid, section_id: section, title: manifest.name, scope, schema_version: db.version, tables: [], files }));
   }
   return manifest.owner_files
-    ? [{ plugin_id: manifest.plugin_uuid, section_id: manifest.owner_files.store_name, title: manifest.name, scope: defaultScope(manifest), schema_version: 1, tables: [], files }]
+    ? [{ plugin_id: manifest.plugin_uuid, section_id: "files", title: manifest.name, scope: defaultScope(manifest), schema_version: 1, tables: [], files }]
     : [];
 }
 

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { checkedOwnerFilesBase, createLibraryPool, derivedIndex, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, ensureStorageSpace, forgetHomeProject, ownerFilesBase, removeOwnerFiles, stageOwnerFiles, openHomeDatabase, openPartitionLibrary, partitionLibraryFile, readDatabaseSpace, registerHomeTables,
+import { checkedOwnerFilesBase, createLibraryPool, derivedIndex, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, ensureStorageSpace, forgetHomeProject, ownerFilesBase, removeOwnerFiles, stageOwnerFiles, openHomeDatabase, openPartitionLibrary, pluginLibraryFile, readDatabaseSpace, registerHomeTables,
   releaseHeldHomeSqlite, homeTransaction, runLibraryTransaction, withHomeDatabase, withHomeTransaction, type LibraryTransactionHooks } from "@molis-ai/molis-work-storage";
 
 const UUID = "0b9d6c1e-5f1a-4c77-9a0e-3c1f2d4e5a60";
@@ -33,23 +33,23 @@ function until(condition: () => boolean, limitMs = 10_000): Promise<void> {
   });
 }
 
-test("SLIM-05 113-4① the library file lives at libraries/<name>.db and only single safe names are accepted", () => {
-  assert.equal(partitionLibraryFile("/p", UUID), join("/p", "libraries", `${UUID}.db`));
-  assert.equal(partitionLibraryFile("/p", "goals-notes"), join("/p", "libraries", "goals-notes.db"));
-  for (const bad of ["", "..", "../x", "a/b", "a\\b", "Upper", UUID.toUpperCase(), "-lead", "a.b", "a\0b", ".hidden"]) {
-    assert.throws(() => partitionLibraryFile("/p", bad), { code: "actions.input_invalid" }, JSON.stringify(bad));
+test("SLIM-05 113-4① a plugin library lives at libraries/<plugin_uuid>.db: any name that is not a UUID, however safe it looks, is refused", () => {
+  assert.equal(pluginLibraryFile("/p", UUID), join("/p", "libraries", `${UUID}.db`));
+  for (const bad of ["", "..", "../x", "a/b", "a\\b", "Upper", UUID.toUpperCase(), "-lead", "a.b", "a\0b", ".hidden", "notes", "goals-notes",
+    `${UUID}/../x`, `../${UUID}`, `${UUID}.db`]) {
+    assert.throws(() => pluginLibraryFile("/p", bad), { code: "actions.input_invalid" }, JSON.stringify(bad));
   }
 });
 
 test("SLIM-05 113-4① a refused library name creates neither the directory nor a file", t => {
   const { home, partitionRoot } = scratch(t);
-  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: "../escape" }), { code: "actions.input_invalid" });
+  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: "../escape" }), { code: "actions.input_invalid" });
   assert.equal(existsSync(join(partitionRoot, "libraries")), false);
 });
 
 test("SLIM-05 113-4① the writer is WAL with synchronous NORMAL and foreign keys on, and the reader cannot write", t => {
   const { home, partitionRoot } = scratch(t);
-  const library = openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID, initialize: notes });
+  const library = openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID, initialize: notes });
   t.after(() => library.close());
   assert.equal((library.writer.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode, "wal");
   assert.equal((library.writer.prepare("PRAGMA synchronous").get() as { synchronous: number }).synchronous, 1);
@@ -57,18 +57,18 @@ test("SLIM-05 113-4① the writer is WAL with synchronous NORMAL and foreign key
   library.writer.prepare("INSERT INTO notes VALUES (?, ?)").run("a", "hello");
   assert.deepEqual({ ...(library.reader.prepare("SELECT body FROM notes WHERE id = ?").get("a") as object) }, { body: "hello" });
   assert.throws(() => library.reader.prepare("INSERT INTO notes VALUES ('b', 'no')").run(), /readonly/i);
-  assert.equal(statSync(partitionLibraryFile(partitionRoot, UUID)).mode & 0o077, 0);
+  assert.equal(statSync(pluginLibraryFile(partitionRoot, UUID)).mode & 0o077, 0);
 });
 
 test("SLIM-05 113-4① initialize runs on each open, is idempotent across reopen, and data survives", t => {
   const { home, partitionRoot } = scratch(t);
   let runs = 0;
   const initialize = (db: DatabaseSync) => { runs += 1; notes(db); };
-  const first = openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: "notes", initialize });
+  const first = openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID, initialize });
   first.writer.prepare("INSERT INTO notes VALUES ('a', 'kept')").run();
   first.close();
   first.close();
-  const second = openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: "notes", initialize });
+  const second = openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID, initialize });
   t.after(() => second.close());
   assert.equal(runs, 2);
   assert.deepEqual({ ...(second.reader.prepare("SELECT body FROM notes").get() as object) }, { body: "kept" });
@@ -76,7 +76,7 @@ test("SLIM-05 113-4① initialize runs on each open, is idempotent across reopen
 
 test("SLIM-05 113-4① the library is bound to the Home's storage space", t => {
   const { home, partitionRoot } = scratch(t);
-  const library = openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID });
+  const library = openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID });
   t.after(() => library.close());
   const space = ensureStorageSpace(home);
   assert.deepEqual(readDatabaseSpace(library.reader), space);
@@ -85,7 +85,7 @@ test("SLIM-05 113-4① the library is bound to the Home's storage space", t => {
 test("SLIM-05 113-4① C-09 a partition that no longer exists is not recreated by opening its library", t => {
   const { home, partitionRoot } = scratch(t);
   rmSync(partitionRoot, { recursive: true });
-  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID }), { code: "actions.forbidden" });
+  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID }), { code: "actions.forbidden" });
   assert.equal(existsSync(partitionRoot), false);
 });
 
@@ -93,11 +93,11 @@ test("SLIM-05 113-4① C-11 a library from another Home's space is refused befor
   const { root, home, partitionRoot } = scratch(t);
   const other = join(root, "other-home");
   mkdirSync(other);
-  openPartitionLibrary({ homeDirectory: other, partitionRoot, libraryName: UUID }).close();
-  rmSync(partitionLibraryFile(partitionRoot, UUID) + "-wal", { force: true });
-  rmSync(partitionLibraryFile(partitionRoot, UUID) + "-shm", { force: true });
+  openPartitionLibrary({ homeDirectory: other, partitionRoot, pluginUuid: UUID }).close();
+  rmSync(pluginLibraryFile(partitionRoot, UUID) + "-wal", { force: true });
+  rmSync(pluginLibraryFile(partitionRoot, UUID) + "-shm", { force: true });
   let initialized = false;
-  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID, initialize: () => { initialized = true; } }));
+  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID, initialize: () => { initialized = true; } }));
   assert.equal(initialized, false);
 });
 
@@ -106,7 +106,7 @@ test("SLIM-05 113-4① a libraries directory that is a link out of the partition
   const outside = join(root, "outside");
   mkdirSync(outside);
   symlinkSync(outside, join(partitionRoot, "libraries"));
-  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID }), { code: "actions.forbidden" });
+  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID }), { code: "actions.forbidden" });
   assert.deepEqual(readdirSync(outside), []);
 });
 
@@ -115,8 +115,8 @@ test("SLIM-05 113-4① a library file that is a link out of the partition is ref
   const outside = join(root, "outside");
   mkdirSync(outside);
   mkdirSync(join(partitionRoot, "libraries"));
-  symlinkSync(join(outside, "x.db"), partitionLibraryFile(partitionRoot, UUID));
-  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID }), { code: "actions.forbidden" });
+  symlinkSync(join(outside, "x.db"), pluginLibraryFile(partitionRoot, UUID));
+  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID }), { code: "actions.forbidden" });
   assert.deepEqual(readdirSync(outside), []);
 });
 
@@ -129,18 +129,18 @@ test("SLIM-05 113-4① C-03 a -wal or -shm that is a link out of the partition i
     writeFileSync(target, "outside the partition");
     chmodSync(target, 0o644);
     mkdirSync(join(partitionRoot, "libraries"));
-    symlinkSync(target, partitionLibraryFile(partitionRoot, UUID) + suffix);
-    assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID }), { code: "actions.forbidden" }, suffix);
+    symlinkSync(target, pluginLibraryFile(partitionRoot, UUID) + suffix);
+    assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID }), { code: "actions.forbidden" }, suffix);
     assert.equal(statSync(target).mode & 0o777, 0o644, `${suffix}: the linked file's mode is untouched`);
     assert.equal(readFileSync(target, "utf8"), "outside the partition", `${suffix}: the linked file's bytes are untouched`);
-    assert.equal(existsSync(partitionLibraryFile(partitionRoot, UUID)), false, `${suffix}: no library was made`);
+    assert.equal(existsSync(pluginLibraryFile(partitionRoot, UUID)), false, `${suffix}: no library was made`);
   }
 });
 
 test("SLIM-05 113-4① a failing initialize closes the writer and leaves the library openable later", t => {
   const { home, partitionRoot } = scratch(t);
-  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: "notes", initialize: () => { throw new Error("boom"); } }), /boom/);
-  const again = openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: "notes", initialize: notes });
+  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID, initialize: () => { throw new Error("boom"); } }), /boom/);
+  const again = openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: UUID, initialize: notes });
   again.close();
 });
 
@@ -245,13 +245,13 @@ test("SLIM-05 113-4① a connection whose close throws is forgotten and reported
 
 test("SLIM-05 113-4① the pool drives real partition libraries and leaves no open handle after idle", async t => {
   const { home, partitionRoot } = scratch(t);
-  const pool = createLibraryPool({ homeDirectory: home, idleMs: 20, open: (name: string) => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: name, initialize: notes }) });
+  const pool = createLibraryPool({ homeDirectory: home, idleMs: 20, open: (name: string) => openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: name, initialize: notes }) });
   t.after(() => pool.closeAll());
   assert.equal(existsSync(join(partitionRoot, "libraries")), false);
-  pool.with("notes", library => library.writer.prepare("INSERT INTO notes VALUES ('a', 'x')").run());
-  assert.equal(existsSync(partitionLibraryFile(partitionRoot, "notes")), true);
+  pool.with(UUID, library => library.writer.prepare("INSERT INTO notes VALUES ('a', 'x')").run());
+  assert.equal(existsSync(pluginLibraryFile(partitionRoot, UUID)), true);
   await until(() => pool.openCount() === 0);
-  const body = pool.with("notes", library => (library.reader.prepare("SELECT body FROM notes").get() as { body: string }).body);
+  const body = pool.with(UUID, library => (library.reader.prepare("SELECT body FROM notes").get() as { body: string }).body);
   assert.equal(body, "x");
 });
 
@@ -260,31 +260,31 @@ test("SLIM-05 113-4① releaseHeldHomeSqlite closes the pooled libraries of that
   const other = scratch(t);
   const alias = join(root, "alias");
   symlinkSync(home, alias);
-  const mine = createLibraryPool({ homeDirectory: alias, idleMs: 60_000, open: (name: string) => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: name, initialize: notes }) });
-  const theirs = createLibraryPool({ homeDirectory: other.home, idleMs: 60_000, open: (name: string) => openPartitionLibrary({ homeDirectory: other.home, partitionRoot: other.partitionRoot, libraryName: name, initialize: notes }) });
+  const mine = createLibraryPool({ homeDirectory: alias, idleMs: 60_000, open: (name: string) => openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: name, initialize: notes }) });
+  const theirs = createLibraryPool({ homeDirectory: other.home, idleMs: 60_000, open: (name: string) => openPartitionLibrary({ homeDirectory: other.home, partitionRoot: other.partitionRoot, pluginUuid: name, initialize: notes }) });
   t.after(() => { mine.closeAll(); theirs.closeAll(); });
-  const lease = mine.acquire("notes");
-  theirs.with("notes", library => library.writer.prepare("INSERT INTO notes VALUES ('b', 'y')").run());
+  const lease = mine.acquire(UUID);
+  theirs.with(UUID, library => library.writer.prepare("INSERT INTO notes VALUES ('b', 'y')").run());
   releaseHeldHomeSqlite(home);
   assert.equal(mine.openCount(), 0, "the restore or revocation path leaves none of this Home's libraries open");
   assert.equal(lease.connection.writer.isOpen, false);
   assert.equal(theirs.openCount(), 1, "another Home's pool is not touched");
   lease.release();
-  assert.equal(mine.with("notes", library => library.writer.isOpen), true, "the next acquire reopens");
+  assert.equal(mine.with(UUID, library => library.writer.isOpen), true, "the next acquire reopens");
 });
 
 test("SLIM-05 113-4① a disposed pool closes its libraries, leaves its Home's registry and refuses to open again", t => {
   const { home, partitionRoot } = scratch(t);
-  const open = (name: string) => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: name, initialize: notes });
+  const open = (name: string) => openPartitionLibrary({ homeDirectory: home, partitionRoot, pluginUuid: name, initialize: notes });
   const kept = createLibraryPool({ homeDirectory: home, idleMs: 60_000, open });
   t.after(() => kept.closeAll());
   const ended = createLibraryPool({ homeDirectory: home, idleMs: 60_000, open });
-  const lease = ended.acquire("notes");
+  const lease = ended.acquire(UUID);
   ended.dispose();
   assert.equal(ended.openCount(), 0);
   assert.equal(lease.connection.writer.isOpen, false);
-  assert.throws(() => ended.acquire("notes"), /disposed/);
-  kept.with("notes", library => library.writer.prepare("INSERT INTO notes VALUES ('a', 'x')").run());
+  assert.throws(() => ended.acquire(UUID), /disposed/);
+  kept.with(UUID, library => library.writer.prepare("INSERT INTO notes VALUES ('a', 'x')").run());
   releaseHeldHomeSqlite(home);
   assert.equal(kept.openCount(), 0, "the Home's remaining pool is still released");
 });
@@ -617,13 +617,13 @@ test("SLIM-05 C-03 an owner's files are <root>/plugin-files/<owner>/, made owner
   assert.equal(readFileSync(join(outside, "plugin-files", "victim", "kept.txt"), "utf8"), "not yours", "never what it points at");
 });
 
-test("SLIM-05 a platform package's owner name in an installation's form is refused before its folder is made", t => {
-  // Installations own `plugin-install-<32 hex>` folders (`installIdentity`); a platform package's constant never takes that form.
-  const partitionRoot = realpathSync(scratch(t).partitionRoot), installation = "plugin-install-" + "0123456789abcdef".repeat(2);
-  assert.throws(() => ensurePlatformOwnerFilesBase(partitionRoot, installation), { code: "actions.input_invalid" });
-  assert.equal(existsSync(join(partitionRoot, "plugin-files", installation)), false, "nothing is made");
+test("SLIM-05 a platform package's owner name in a plugin's UUID form is refused before its folder is made", t => {
+  // Plugins own `plugin-files/<plugin_uuid>/` folders; a platform package's constant never takes that form.
+  const partitionRoot = realpathSync(scratch(t).partitionRoot);
+  assert.throws(() => ensurePlatformOwnerFilesBase(partitionRoot, UUID), { code: "actions.input_invalid" });
+  assert.equal(existsSync(join(partitionRoot, "plugin-files", UUID)), false, "nothing is made");
   assert.equal(ensurePlatformOwnerFilesBase(partitionRoot, "plugin-studio"), join(partitionRoot, "plugin-files", "plugin-studio"));
-  assert.equal(ensureOwnerFilesBase(partitionRoot, installation), join(partitionRoot, "plugin-files", installation), "an installation still opens its own");
+  assert.equal(ensureOwnerFilesBase(partitionRoot, UUID), join(partitionRoot, "plugin-files", UUID), "a plugin still opens its own");
 });
 
 test("SLIM-05 staging an owner's files holds them out of reach until restore puts them back or close lets them go", t => {

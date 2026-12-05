@@ -2,12 +2,11 @@ import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration } from "@mo
 import { CODING_SCHEMA_SQL } from "./store.js";
 
 /**
- * Coding's own library in each partition (`<partition>/libraries/coding.db`, `databases.partition`): the sessions, their plan drafts,
+ * Coding's own library in each partition (`<partition>/libraries/<plugin_uuid>.db`, `databases.partition`): the sessions, their plan drafts,
  * saved histories and open questions. Only this plugin reads and writes them; deleting a project takes the whole file. The platform's
  * overview table sits beside the sessions and is written in the same transaction as the session it sums up (`store.ts`).
  */
 export const CODING_DATABASE: PartitionPluginDatabaseDeclaration = {
-  store_name: "coding",
   deletion: { label: { key: "coding.project-deletion.data" }, order: 75 },
   version: 1,
   schema: `${CODING_SCHEMA_SQL}

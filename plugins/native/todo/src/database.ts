@@ -3,11 +3,11 @@ import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration } from "@mo
 /**
  * The Todo library's one current schema (repository-anti-corruption §4.1), the organizer's tables included: new stores are created from it,
  * existing ones must already be at its version. Each partition (the personal space or a project) has its own copy
- * (`<partition>/libraries/todo.db`, specs/unified-partition-plugins §4.2, batch 108), so no row names its project and there is no
+ * (`<partition>/libraries/<plugin_uuid>.db`, specs/unified-partition-plugins §4.2, batch 108), so no row names its project and there is no
  * "where does it belong" to keep: deleting a project takes its whole library. The platform's overview table sits beside the todos and is
  * written in the same transaction (`overview.ts`); its reminder column is what makes a reminder ring.
  */
-export const TODO_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "todo", deletion: { label: { key: "todo.project-deletion.data" }, order: 60 },
+export const TODO_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "todo.project-deletion.data" }, order: 60 },
   version: 1, read_permission: "todo:read", write_permission: "todo:write", schema: `
   CREATE TABLE todo_items (
     id TEXT PRIMARY KEY,

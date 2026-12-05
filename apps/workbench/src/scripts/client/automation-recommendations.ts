@@ -7,6 +7,7 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
   const part = name => dialog.querySelector("[data-automation-" + name + "]");
   const status = part("progress"), error = part("error"), result = part("result");
   const save = part("save"), retry = part("retry");
+  const destination = part("destination"), select = destination.querySelector("select");
   const saveLabel = key => { save.querySelector("[data-slot=button-label]").textContent = text(key); };
   const setStatus = key => { status.textContent = key ? text(key) : ""; };
   let request, report, entry, sending = false, navigating = false, saved;
@@ -32,7 +33,7 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
       });
     }
     return link("open-role", path, {
-      owner: next.owner_id, role: next.role_id, install: next.install_id, version: next.plugin_version,
+      owner: next.owner_id, role: next.role_id,
     });
   }
   function suggestion(row) {
@@ -87,7 +88,8 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
     const at = entry;
     request?.abort();
     const signal = begin();
-    report = undefined; error.hidden = true; save.hidden = true; retry.hidden = true;
+    report = undefined; saved = undefined; saveLabel("save");
+    error.hidden = true; save.hidden = true; retry.hidden = true; destination.hidden = true;
     setStatus("loading"); result.replaceChildren();
     try {
       const loaded = await molisWorkRequest(route(), { signal });
@@ -125,21 +127,45 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
     if (report) setStatus("preference-saved");
   });
   retry.onclick = () => { void load(); };
+  function saveReport(pluginUuid) {
+    if (sending) return;
+    destination.hidden = true;
+    save.hidden = false;
+    return change("save", pluginUuid ? { plugin_uuid: pluginUuid } : {}, value => {
+      if (value.status === "selection_required") {
+        const placeholder = new Option(text("choose-plugin"), "", true, true);
+        placeholder.disabled = true;
+        const names = new Set(), repeated = new Set();
+        for (const { name } of value.candidates) {
+          if (names.has(name)) repeated.add(name);
+          names.add(name);
+        }
+        const options = document.createDocumentFragment();
+        options.append(placeholder);
+        for (const { name, plugin_uuid } of value.candidates) {
+          options.append(new Option(repeated.has(name) ? text("plugin-with-id", { name, id: plugin_uuid }) : name, plugin_uuid));
+        }
+        select.replaceChildren(options);
+        setStatus(); save.hidden = true; destination.hidden = false;
+        select.focus();
+        destination.querySelector("[data-mw-select-trigger]")?.click();
+        return;
+      }
+      saved = value.open;
+      setStatus("saved"); saveLabel("open-document");
+    });
+  }
+  select.onchange = () => { if (select.value) void saveReport(select.value); };
   save.onclick = () => {
     if (saved) {
       location.href = prefix(entry.project) + "/?" + new URLSearchParams({ openPlugin: saved.surface, openItem: saved.id, openTitle: saved.title || text("title") });
       return;
     }
-    void change("save", {}, value => {
-      saved = value.open;
-      setStatus("saved"); saveLabel("open-document");
-    });
+    void saveReport();
   };
   function open(project, trigger) {
     if (!project || project === "personal" || dialog.open) return;
     entry = { project, trigger };
-    saved = undefined;
-    saveLabel("save");
     dialog.showModal(); void load();
   }
   result.onclick = event => {

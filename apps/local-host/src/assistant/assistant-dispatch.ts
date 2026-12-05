@@ -1,7 +1,7 @@
 import { assistantOverviewGrants } from "./assistant-settings-actions.js";
 import { assertSubtaskRun } from "./assistant-subtask-binding.js";
 import { numberArg, t as uiText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { MethodHandoff } from "./assistant-signed-materials.js";
+import type { MethodHandoff } from "./assistant-method-materials.js";
 import { threadReplyMaterials } from "./assistant-thread-types.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import { withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";

@@ -11,6 +11,7 @@ import {ownerSyncFixture} from './fixtures/plugin-sync-stores.js';
 import {bindPersonalSpaceAuthority} from '@molis-ai/molis-work-app-local-host';
 import { ensureStorageSpace, personalStorageSpace, bindDatabaseSpace, retainLocalReplicaSnapshot } from '@molis-ai/molis-work-storage';
 import { partitionLibraryFile } from './fixtures/plugin-home-stores.js';
+import { IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
 
 test('S-128 PCSYNC-IMG-READ-01/02 restored images are readable without a local service, never authority to generate',async t=>{
  const root=mkdtempSync(join(tmpdir(),'images-read-sync-'));
@@ -68,7 +69,7 @@ test('S-128 PCSYNC-12 Images refuses the old structure and a wrong version with 
   const root=mkdtempSync(join(tmpdir(),'sync-old-schema-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
   const home=join(root,'images'),space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
   // The personal space's library (batch 108: each partition keeps its own), written by hand at the old structure or a newer version.
-  const stored=ensureStorageSpace(home,space),file=partitionLibraryFile(home,'personal','images');mkdirSync(dirname(file),{recursive:true,mode:0o700});
+  const stored=ensureStorageSpace(home,space),file=partitionLibraryFile(home,'personal', IMAGES_PLUGIN_ID);mkdirSync(dirname(file),{recursive:true,mode:0o700});
   const db=new DatabaseSync(file);db.exec(schema);bindDatabaseSpace(db,stored);db.exec(`PRAGMA user_version = ${version}`);db.close();const before=readFileSync(file);
   assert.throws(()=>ownerSyncFixture(home,imagesManifest,createImagesSyncBindings,'personal'),{code});assert.deepEqual(readFileSync(file),before);
  }

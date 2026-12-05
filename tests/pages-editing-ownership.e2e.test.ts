@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 
 const body = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 async function fixture(t: TestContext, completion: Parameters<typeof openGoalBrowser>[3] = null) {
@@ -247,7 +248,7 @@ for (const lost of [false, true]) test(`QEA-71: an edited translation candidate 
   await translation(f, "Translated model candidate");
   const candidate = ".pages-pop:not([hidden]) textarea";
   await f.frame.evaluate(`{const area=document.querySelector(${JSON.stringify(candidate)});area.value='My edited translation';area.dispatchEvent(new Event('input',{bubbles:true}));}`);
-  const alter = (sql: string) => { const db = openPartitionLibraryDatabase(f.homeDirectory, f.projectId!, "pages"); try { db.exec(sql); } finally { db.close(); } };
+  const alter = (sql: string) => { const db = openPartitionLibraryDatabase(f.homeDirectory, f.projectId!, PAGES_PLUGIN_ID); try { db.exec(sql); } finally { db.close(); } };
   if (!lost) alter("CREATE TRIGGER refuse_translation BEFORE INSERT ON pages BEGIN SELECT RAISE(ABORT, 'fixture translation storage unavailable'); END");
   await f.frame.evaluate(`(() => {
     const original=window.molisWorkRequest,target=${JSON.stringify(f.path.slice(0, f.path.lastIndexOf('/')))};

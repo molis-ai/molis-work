@@ -11,14 +11,14 @@ const lock = (page: SchedulePage, busy: boolean) => {
   page.recovering = busy;
   recoveryForm.setAttribute("aria-busy", String(busy));
   recoveryForm.querySelectorAll("button").forEach(button => { button.disabled = busy; });
-  required<HTMLButtonElement>(recoveryForm, "[type=submit]").disabled = busy || !recovery?.input;
+  required<HTMLButtonElement>(recoveryForm, "[type=submit]").disabled = busy || !recovery?.canSubmit;
 };
 
 /** Fills the dialog from the reminder's detail: what it says, and who it would be handed to. */
 export function readRecovery(page: SchedulePage, jobId: string): void {
   const { workbench, recoveryForm } = page, detail = detailOf(workbench, jobId);
   const button = detail?.querySelector<HTMLElement>("[data-schedule-reminder-recover]");
-  page.recovery = { jobId, input: button ? { expected_installation_id: button.dataset.installationId ?? "", expected_generation: button.dataset.generation ?? "" } : null };
+  page.recovery = { jobId, canSubmit: Boolean(button) };
   required(recoveryForm, "[data-schedule-recovery-text]").textContent = detail?.querySelector("[data-schedule-reminder-text]")?.textContent ?? "";
   required(recoveryForm, "[data-schedule-recovery-target]").textContent = detail?.querySelector("[data-schedule-reminder-target]")?.textContent || uiText.text("schedule.recovery.gone");
   lock(page, false);
@@ -46,13 +46,13 @@ export function wireRecovery(page: SchedulePage): void {
   });
   recoveryForm.addEventListener("submit", async event => {
     event.preventDefault();
-    if (page.recovering || !page.recovery?.input) return;
-    const { jobId, input } = page.recovery;
+    if (page.recovering || !page.recovery?.canSubmit) return;
+    const { jobId } = page.recovery;
     lock(page, true); showMessage(recoveryError, "");
     try {
-      await post(page.host, "/jobs/" + encodeURIComponent(jobId) + "/recover-reminder", input, uiText.text("schedule.error.restore-reminder"));
+      await post(page.host, "/jobs/" + encodeURIComponent(jobId) + "/recover-reminder", {}, uiText.text("schedule.error.restore-reminder"));
       // If refreshing fails, keep the review visible but never submit the old confirmation again.
-      page.recovery.input = null;
+      page.recovery.canSubmit = false;
       await refreshStage(page, jobId, "job", true);
       recoveryDialog.close();
     } catch (error) { showMessage(recoveryError, messageOf(error) || uiText.text("schedule.error.restore-reminder")); }

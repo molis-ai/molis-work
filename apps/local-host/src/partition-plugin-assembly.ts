@@ -1,16 +1,17 @@
-import { chmodSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { pluginErrors, type PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
-import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, ownerFilesBase } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 
 type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 
 // The one assembly (specs/unified-partition-plugins §4.2 第 2 条, batch 106): an instance per (plugin, partition), started when its partition
 // is opened, a due entry fires, a push or a synchronized write arrives, and stopped again when idle, so the number of running instances follows
 // the partitions in use, not the number of projects. Each instance is handed its own partition's files and nothing else (S-partition-isolation):
-// its libraries under `<partition root>/libraries/`, its plugin files under `<partition root>/plugin-files/<install>/`. Which plugins a partition
+// its library at `<partition root>/libraries/<plugin_uuid>.db`, its plugin files under `<partition root>/plugin-files/<plugin_uuid>/`. Which plugins a partition
 // runs is `partition_plugins` (`partitions.plugins.set@1`); which are installed is the Home's one install table (`plugin-runtime.db`).
 //
 // Since batch 109 it is the only plugin assembly (`partition-plugin-host.ts` builds one for each Home). Its start/stop unit is an instance:
@@ -43,10 +44,8 @@ export interface PartitionPluginScope {
   readonly install_id: string;
   /** The partition's root, resolved (`partitionRoot`). */
   readonly root: string;
-  /** `<partition root>/libraries/<store>.db` (U2). */
-  libraryPath(storeName: string): string;
-  /** `<partition root>/plugin-files/<install>/`. */
-  ownerFilesRoot(): string;
+  /** `<partition root>/libraries/<plugin_uuid>.db` (U2): named by the plugin's UUID alone, so no two plugins share one. */
+  libraryPath(): string;
   /** Refuses a path that is not under this partition's root once links are resolved: another partition's library or files among them. */
   assertOwnPath(candidate: string): string;
 }
@@ -58,11 +57,8 @@ export interface PartitionPluginHandle {
 
 export interface PartitionPluginAssemblyOptions<Handle extends PartitionPluginHandle = PartitionPluginHandle> {
   readonly home: string;
-  /**
-   * The library name the plugin declares in `databases.partition`, or null when it is not assembled per partition. Two plugins enabled in one
-   * partition may not declare the same name: the file is `<partition root>/libraries/<name>.db`, so one would open the other's data.
-   */
-  library(pluginId: string): string | null;
+  /** Whether the plugin declares `databases.partition`, so it runs as its own instance per partition; its library is named by its UUID. */
+  partitioned(pluginId: string): boolean;
   /** The plugins enabled in this partition, as `partition_plugins` holds them now. */
   members(partitionId: string): Promise<readonly string[]> | readonly string[];
   /** The plugin's installation in the Home's one install table, or null when it is not installed. */
@@ -136,13 +132,11 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
 
   /**
    * The instance of this plugin in this partition, started if it is not running. Refused when the plugin is not assembled per partition, is not
-   * installed, or is not enabled in this partition: a partition never runs a plugin it did not choose. Refused too when another plugin enabled
-   * here declares the same library name (S-partition-isolation).
+   * installed, or is not enabled in this partition: a partition never runs a plugin it did not choose.
    */
   async acquire(pluginId: string, partitionId: string, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
     if (pluginId === PARTITION_MAIN_GROUP) return this.acquireGroup(partitionId, reason);
-    const library = this.options.library(pluginId);
-    if (library === null) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
+    if (!this.options.partitioned(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
     const record = this.options.installation(pluginId);
     if (!record) throw new ActionError("actions.plugin_unavailable", "这个插件没有安装");
     const key = keyOf(pluginId, partitionId);
@@ -152,9 +146,6 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       const seen = this.stops;
       const members = await this.options.members(partitionId);
       if (!members.includes(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件没有在这里启用");
-      if (members.some(other => other !== pluginId && this.options.library(other) === library)) {
-        throw new ActionError("actions.forbidden", "这里启用的另一个插件申报了同名的库，两个都不打开，免得一个读到另一个的数据");
-      }
       // The instance being stopped finishes stopping first, so two instances of one pair never run at once.
       const stopping = this.stopping.get(key);
       if (stopping) await stopping.catch(() => {});
@@ -305,7 +296,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 
-/** The scope of one (plugin, partition) instance: every path is derived from `partitionRoot`, never from the plugin. */
+/** The scope of one (plugin, partition) instance: every path is derived from `partitionRoot` and the plugin's UUID, never named by the plugin. */
 export function partitionPluginScope(home: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
   if (!SEGMENT.test(installId)) throw new ActionError("actions.plugin_unavailable", "安装 ID 不是一个普通的目录名");
   const root = partitionRoot(realpathSync(home), partitionId);
@@ -318,29 +309,109 @@ export function partitionPluginScope(home: string, partitionId: string, pluginId
   };
   return Object.freeze({
     partition_id: partitionId, plugin_id: pluginId, install_id: installId, root,
-    libraryPath: (storeName: string) => partitionLibraryPath(root, storeName),
-    ownerFilesRoot: () => ownerFilesBase(root, installId),
+    libraryPath: () => pluginLibraryFile(root, pluginId),
     assertOwnPath: inside,
   });
 }
 
-/** `<partition root>/libraries/<store>.db` (U2): the one place a partition's own library's path is made, from a partition root `partitionRoot` gave. */
-export function partitionLibraryPath(root: string, storeName: string): string {
-  if (!/^[a-z][a-z0-9-]*$/u.test(storeName)) throw new ActionError("actions.plugin_unavailable", "插件库名称必须是可信的单个目录名");
-  return path.join(root, "libraries", `${storeName}.db`);
+/** A library's files: its SQLite sidecars first, the database last, so a partial removal never leaves a journal or WAL beside a fresh database. */
+const LIBRARY_FILES = ["-journal", "-wal", "-shm", ""] as const;
+
+const libraryRefused = () => pluginErrors.declaration_invalid("存它数据的文件夹指向这个空间之外，为稳妥没有动；处理好后可以重试");
+
+/**
+ * Every partition root on disk (`partitionRootsOnDisk`) where a plugin's library may sit, each checked before any is touched (S-partition-isolation,
+ * C-03). A root that is a link is skipped: it is not one of the Home's own. A root whose `libraries/` is a link or resolves anywhere else, or whose
+ * `<plugin_uuid>.db` (or a sidecar) is anything but a plain file, refuses the whole clean-up, whether or not other roots are fine: nothing is moved
+ * or removed before the refusal, which is the installation's to fix and retry.
+ */
+function checkedPartitionLibraryRoots(home: string, pluginUuid: string): string[] {
+  // Only an installed package's library is cleaned up this way, and a package installs under a UUID only.
+  if (!isPluginUuid(pluginUuid)) throw pluginErrors.declaration_invalid("只清理按插件 UUID 存放的分区库");
+  const roots = partitionRootsOnDisk(realpathSync(home)).filter(root => lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink() === false);
+  for (const root of roots) {
+    const libraries = path.join(root, PLUGIN_LIBRARIES_DIRECTORY);
+    const folder = lstatSync(libraries, { throwIfNoEntry: false });
+    if (!folder) continue;
+    if (folder.isSymbolicLink() || realpathSync(libraries) !== libraries) throw libraryRefused();
+    const file = pluginLibraryFile(root, pluginUuid);
+    for (const suffix of LIBRARY_FILES) {
+      const found = lstatSync(file + suffix, { throwIfNoEntry: false });
+      if (found && !found.isFile()) throw libraryRefused();
+    }
+  }
+  return roots;
 }
 
 /**
- * An uninstalled plugin's library in every partition it ran in (`databases.partition`), when the person chose not to keep its data: the file and
- * its WAL/SHM. A partition root or `libraries` directory that is a link is skipped, so nothing outside the Home's partitions is removed.
+ * A plugin's library in every partition (`<partition root>/libraries/<plugin_uuid>.db` and its SQLite sidecars), when its installation is
+ * uninstalled or discarded keeping no data. Named for the UUID alone, so what the Manifest declares now does not decide it: a version that stopped
+ * declaring `databases.partition` leaves no library behind. Every root is checked first (`checkedPartitionLibraryRoots`) and a refusal removes
+ * nothing; then every root is tried, and the first failure is thrown once all are tried, so the uninstall stays unfinished
+ * (`plugin.uninstall_cleanup_pending`) and a retry finishes it.
  */
-export function discardPartitionLibraries(home: string, storeName: string): void {
-  for (const root of partitionRootsOnDisk(realpathSync(home))) {
-    const libraries = path.join(root, "libraries");
-    try { if (lstatSync(root).isSymbolicLink() || lstatSync(libraries).isSymbolicLink()) continue; } catch { continue; }
-    const file = partitionLibraryPath(root, storeName);
-    for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
+export function discardPartitionLibraries(home: string, pluginUuid: string): void {
+  const failures: unknown[] = [];
+  for (const root of checkedPartitionLibraryRoots(home, pluginUuid)) {
+    const file = pluginLibraryFile(root, pluginUuid);
+    try {
+      for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true });
+    } catch (error) { failures.push(error); }
   }
+  if (failures.length > 0) throw failures[0];
+}
+
+/**
+ * The same libraries held out of reach while a reinstall that discards the kept data finishes: `restore()` puts each back (removing whatever the
+ * new installation made in its place), `close()` lets them go. Every root is checked before any is moved; a move that fails puts back what moved.
+ */
+export function stagePartitionLibraries(home: string, pluginUuid: string): { restore(): void; close(): void } {
+  const staged: { restore(): void; close(): void }[] = [];
+  try {
+    for (const root of checkedPartitionLibraryRoots(home, pluginUuid)) staged.push(stagePartitionLibrary(root, pluginUuid));
+  } catch (error) {
+    for (const part of staged.reverse()) {
+      try { part.restore(); } catch { /* The first failure is the one reported; a retry checks again. */ }
+    }
+    throw error;
+  }
+  return {
+    restore() {
+      const failures: unknown[] = [];
+      for (const part of [...staged].reverse()) {
+        try { part.restore(); } catch (error) { failures.push(error); }
+      }
+      if (failures.length > 0) throw failures[0];
+    },
+    close() {
+      const failures: unknown[] = [];
+      for (const part of staged) {
+        try { part.close(); } catch (error) { failures.push(error); }
+      }
+      if (failures.length > 0) throw failures[0];
+    },
+  };
+}
+
+function stagePartitionLibrary(root: string, pluginUuid: string): { restore(): void; close(): void } {
+  const file = pluginLibraryFile(root, pluginUuid);
+  const present = LIBRARY_FILES.filter(suffix => lstatSync(file + suffix, { throwIfNoEntry: false }));
+  if (present.length === 0) return { restore() { for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true }); }, close() {} };
+  const backup = mkdtempSync(path.join(path.dirname(file), ".discard-"));
+  const held = (suffix: string) => path.join(backup, path.basename(file) + suffix);
+  const moved: string[] = [];
+  const putBack = () => {
+    for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true });
+    for (const suffix of moved) renameSync(held(suffix), file + suffix);
+    rmSync(backup, { recursive: true, force: true });
+  };
+  try {
+    for (const suffix of present) { renameSync(file + suffix, held(suffix)); moved.push(suffix); }
+  } catch (error) {
+    putBack();
+    throw error;
+  }
+  return { restore: putBack, close() { rmSync(backup, { recursive: true, force: true }); } };
 }
 
 /** The real location of a path, through the deepest part of it that exists: a link inside a partition that points elsewhere counts as elsewhere. */
@@ -362,12 +433,12 @@ function resolveExisting(candidate: string): string {
 }
 
 /**
- * Opens one of an instance's own libraries, `<partition root>/libraries/<store>.db`, with its declaration's one current schema (U2): a writer and a
+ * Opens an instance's own library, `<partition root>/libraries/<plugin_uuid>.db`, with its declaration's one current schema (U2): a writer and a
  * read-only reader, bound to the Home's storage space. The path is the scope's, checked again after the directory exists, so a link swapped in under
  * the partition root cannot lead the library elsewhere.
  */
 export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: string, declaration: PluginDatabaseDeclaration): { writer: LibraryConnection; reader: LibraryConnection; close(): void } {
-  const file = scope.libraryPath(declaration.store_name);
+  const file = scope.libraryPath();
   // Checked before the directory is made (a link swapped in must not have it made elsewhere) and again after.
   scope.assertOwnPath(path.dirname(file));
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });

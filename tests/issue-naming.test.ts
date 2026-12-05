@@ -41,7 +41,7 @@ function model(answer: (call: Call) => unknown, state: PluginModelAvailability =
 const data = (call: Call) => JSON.parse(/\nBEGIN_ISSUE_[0-9a-f]+\n(.*)\nEND_ISSUE_/s.exec(call.prompt.data)![1]!) as { description: string; page: string | null; title_language: "zh" | "en" | "ja"; screenshots: { count: number; attached: boolean } };
 
 async function issues(t: TestContext) {
-  const home = await mkdtemp(join(tmpdir(), "issue-naming-")), db = openPluginDatabase(home, ISSUES_DATABASE, () => {});
+  const home = await mkdtemp(join(tmpdir(), "issue-naming-")), db = openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {});
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(db.client, "owner");
   return { store, drafts: new IssueCaptures(store), count: () => Number(db.client.get("SELECT count(*) AS n FROM issues")!.n) };

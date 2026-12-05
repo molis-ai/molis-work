@@ -11,7 +11,9 @@ export function signalContentReplicationDefinition():ProjectReplicaDefinition{
   {name:'signal_revisions',columns:'signal_id revision content_hash draft_json accepted_at'.split(' '),keys:['signal_id','revision']},
   {name:'signal_events',columns:'event_id signal_id source_id type revision at'.split(' '),keys:['event_id']},
  ],journalTypes:[],receiptOperations:[],sequenceFields:[],validate,
- contentRefs(rows,projectId){validate(rows,projectId);const refs=new Set<string>();for(const row of rows.signal_revisions!){const draft=parseDraft(row.draft_json,projectId);for(const ref of draft.content_refs??[])refs.add(ref);}return [...refs].sort();},
+ // A copy may lack the column (decision 105): its rows keep this device's draft, whose bodies are already here.
+ // Where the copy carries both the draft and its hash, they must agree before any body is fetched or sent.
+ contentRefs(rows,projectId){const refs=new Set<string>();for(const row of rows.signal_revisions!){if(typeof row.draft_json!=='string')continue;const draft=parseDraft(row.draft_json,projectId);if(Object.hasOwn(row,'content_hash')&&row.content_hash!==signalContentHash(draft))invalid();for(const ref of draft.content_refs??[])refs.add(ref);}return [...refs].sort();},
  };
 }
 function date(v:unknown):boolean{return typeof v==='string'&&Number.isFinite(Date.parse(v));}

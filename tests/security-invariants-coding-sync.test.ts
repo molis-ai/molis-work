@@ -139,10 +139,10 @@ test('S-116 PCSYNC-01/14 malformed Coding owner content cannot create a project,
 test('S-116 PCSYNC-06 late revocation rolls back imported rows and high-water marks together',async t=>{
  const f=await fixture(t),p=f.project.project_id;(await f.create(0));(await f.plan(0));(await f.stores[0]!.inputs.write(noEffect,'session',0,{draft:'Keep this input'}));f.send();const before=f.stores[1]!.plan(p,'session');
  (await f.stores[0]!.rename(noEffect,p,'session','Must roll back','2026-10-19T00:01:00Z'));const event={...f.replicas[0]!.next()!,revision:2};
- // The import runs on the Host's own connection to Coding's library, so the revocation is hooked where a trigger would fire: right after the
- // imported session row is written, inside the import's transaction.
+ // The import runs on the Host's own connection to Coding's library, so the revocation is hooked where a trigger would fire. The session is
+ // already there, so the copy updates its row in place (decision 105) and revocation lands right after that write, inside the import's transaction.
  const run=StatementSync.prototype.run;let written=false;
- StatementSync.prototype.run=function(this:StatementSync,...args:Parameters<typeof run>){const result=Reflect.apply(run,this,args);if(/^\s*INSERT\b[^;]*?\bINTO\s+"?coding_sessions\b/iu.test(this.sourceSQL)){written=true;f.revoke();}return result;};
+ StatementSync.prototype.run=function(this:StatementSync,...args:Parameters<typeof run>){const result=Reflect.apply(run,this,args);if(/^\s*(?:INSERT\b[^;]*?\bINTO|UPDATE)\s+"?coding_sessions\b/iu.test(this.sourceSQL)){written=true;f.revoke();}return result;};
  try{assert.throws(()=>f.replicas[1]!.receive(event),/REVOKED/);}finally{StatementSync.prototype.run=run;}
  assert.ok(written,'the session row was written before the revocation was seen');f.allow();
  assert.equal(f.stores[1]!.get(p,'session').title,'Saved session');assert.deepEqual(f.stores[1]!.plan(p,'session'),before);assert.equal(f.stores[1]!.planRevision(p,'session'),1);

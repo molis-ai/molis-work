@@ -1,6 +1,7 @@
 import { inputSchemaFor } from "./action-input.js";
 import type { ActionSubject } from "./action-subject.js";
 import { ActionError } from "./action-errors.js";
+import { actionDotPathValue } from "./action-undo.js";
 import type { ActionCallContext, ActionClient, ActionDefinition, ActionReference, ActionView, ExactActionReference, RetainedActionAuthority } from "./actions.js";
 
 export const SUBJECT_REFERENCE_TYPE = "molis.subject-reference.v1";
@@ -119,7 +120,7 @@ export function actionResultSubject(action: Pick<ActionDefinition["action"], "ki
   { subject: ActionSubject; revision: string | null } | null {
   if (action.kind === "query" || action.kind === "navigation" || action.subject_kinds.length !== 1) return null;
   const kind = action.subject_kinds[0]!;
-  const at = (value: unknown, path: string): unknown => path.split(".").reduce<unknown>((node, key) => node && typeof node === "object" ? (node as Record<string, unknown>)[key] : undefined, value);
+  const at = actionDotPathValue;
   const token = (value: unknown): string | null => typeof value === "number" && Number.isFinite(value) ? String(value) : typeof value === "string" && value ? value : null;
   if (action.result_subject) {
     const id = at(output, action.result_subject.id);
@@ -146,8 +147,7 @@ export function actionInputRevision(
   expectedId: string,
 ): string | number | undefined {
   if (!input || typeof input !== "object" || Array.isArray(input) || !expectedId) return undefined;
-  const at = (value: unknown, path: string): unknown =>
-    path.split(".").reduce<unknown>((node, key) => node && typeof node === "object" ? (node as Record<string, unknown>)[key] : undefined, value);
+  const at = actionDotPathValue;
   const rev = (value: unknown): string | number | undefined =>
     typeof value === "number" && Number.isFinite(value) ? value : typeof value === "string" && value ? value : undefined;
   if (action.input_subject) {

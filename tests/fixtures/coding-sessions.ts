@@ -7,7 +7,7 @@ import type { PluginDatabase } from "@molis-ai/molis-work-contracts/platform/plu
 export const noEffect = async (): Promise<void> => {};
 
 /**
- * Coding's session store over its own library in one partition (`<partition>/libraries/coding.db`, `databases.partition`), through the
+ * Coding's session store over its own library in one partition (`<partition>/libraries/<plugin_uuid>.db`, `databases.partition`), through the
  * Host's own `services.database` client (`openPartitionPluginDatabase`, the one the per-partition assembly lends the running Coding): the
  * tables are the library's baseline, and every statement is checked against it. This is how a test seeds or reads what a running Coding
  * keeps; Coding itself is given its own client when it starts. The client also joins the partition's overview index after each write, as
@@ -20,7 +20,7 @@ export const noEffect = async (): Promise<void> => {};
 export function codingLibrary(home: string, partition: string): { sessions: CodingSessionStore; database: PluginDatabase; path: string; close(): void } {
   const scope = partitionPluginScope(home, partition, codingManifest.plugin_uuid, installIdentity(codingManifest));
   const library = openPartitionPluginDatabase(scope, home, codingManifest, () => {}, { install_id: scope.install_id, installation_generation: "1" });
-  return { sessions: new CodingSessionStore(library.client), database: library.client, path: scope.libraryPath("coding"), close: () => library.close() };
+  return { sessions: new CodingSessionStore(library.client), database: library.client, path: scope.libraryPath(), close: () => library.close() };
 }
 
 /** {@link codingLibrary}'s session store alone. */

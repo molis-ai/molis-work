@@ -1,7 +1,8 @@
-import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PartitionSyncContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { attentionSyncBindings, declaresAttentionSync } from "./attention-sync.js";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { PERSONAL_SPACE_DIRECTORY, ProjectsModule, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
+import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-plugin-definition.js";
@@ -18,7 +19,7 @@ import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-re
 import { BUILTIN_PLUGIN_REGISTRY, builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import {
   ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, forgetInstallationPlatformRecords, forgetPartitionMainOverviewRows,
-  markPartitionChanged, partitionOverviewLibraries, PartitionPlatformServices, registerPartitionDue, type OverviewInstallation,
+  markPartitionChanged, partitionIdsOnDisk, partitionOverviewLibraries, PartitionPlatformServices, registerPartitionDue, type OverviewInstallation,
 } from "./partition-platform-services.js";
 import { onAttentionChangeOf } from "./attention-changes.js";
 import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
@@ -26,7 +27,6 @@ import { pluginReachable, projectReachablePlugins } from "./project-action-avail
 import { partitionPluginMembers, type PartitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { REMINDER_LATE_MS, tellPartitionReminder } from "./partition-reminders.js";
 import { dueWakeupRecord, partitionLifecycleRecords } from "./partition-observation.js";
 import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
@@ -249,15 +249,6 @@ export function partitionCommandCompleted(home: string | undefined, partitionId:
   existingPartitionPluginHost(home)?.invalidateProviderViews(partitionId, providerId, askedByPage);
 }
 
-/** The partitions whose roots are on disk, by id. */
-function partitionIdsOnDisk(home: string): string[] {
-  return partitionRootsOnDisk(home).flatMap(root => {
-    const name = path.basename(root);
-    if (name.startsWith(".")) return [];
-    return [root === path.join(home, PERSONAL_SPACE_DIRECTORY) ? PERSONAL_SPACE_PROJECT_ID : name];
-  });
-}
-
 /** A restore replaced the Home's files: every partition's libraries are read into the overview again on its next open, and nothing starts. */
 export function homeRestored(home: string): void {
   for (const partitionId of partitionIdsOnDisk(home)) partitionChanged(home, partitionId);
@@ -269,6 +260,26 @@ export function homeRestored(home: string): void {
  */
 export function installationChanged(home: string, installId: string): void {
   for (const partitionId of partitionIdsOnDisk(home)) partitionChanged(home, partitionId, installId);
+}
+
+/**
+ * The same installation is about to be switched: its overview is marked in every partition and nothing is read, so the mark is still on
+ * disk when the Runtime commits. Read now, it would be cleared from the libraries as they were before the switch, and a Host that stops
+ * between the commit and {@link installationChanged} would never read what the switch wrote. A partition whose mark fails does not keep
+ * the ones after it unmarked; every failure is thrown together, as one AggregateError, once every partition was tried.
+ */
+export function installationMarked(home: string, installId: string): void {
+  const services = existingPartitionPluginHost(home)?.services;
+  const failures: unknown[] = [];
+  for (const partitionId of partitionIdsOnDisk(home)) {
+    try {
+      if (services) services.overview.markDirty(partitionId, installId);
+      else markPartitionChanged(home, partitionId, installId);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw new AggregateError(failures, "plugin installation could not be marked in every partition");
 }
 
 /** The provider its instance in a partition registers, by the one rule every installation's provider follows (`resolveActionProviderId`). */
@@ -299,7 +310,7 @@ export class PartitionPluginHost {
   constructor(readonly home: string, private readonly startInstance: StartInstance) {
     this.assembly = new PartitionPluginAssembly<PartitionPluginInstance>({
       home,
-      library: pluginId => this.entries.get(pluginId)?.definition.manifest.databases?.partition?.store_name ?? null,
+      partitioned: pluginId => this.entries.get(pluginId)?.definition.manifest.databases?.partition !== undefined,
       members: async partitionId => (await this.members(partitionId)).members,
       installation: pluginId => {
         const entry = this.entries.get(pluginId);
@@ -326,9 +337,11 @@ export class PartitionPluginHost {
 
   syncOwner(pluginId: string) {
     const definition = this.entries.get(pluginId)?.definition;
-    if (!definition?.partitionSync || definition.execution === "sandbox") return null;
+    // The owner's own collections, and the platform's for its attention entries when it lists that collection (batch 113 item 20).
+    if (!definition || (!definition.partitionSync && !declaresAttentionSync(definition.manifest)) || definition.execution === "sandbox") return null;
     const installId = installIdentity(definition.manifest);
-    return { definition, bindings: definition.partitionSync, installId,
+    const bindings = (context: PartitionSyncContext) => [...(definition.partitionSync?.(context) ?? []), ...attentionSyncBindings(definition.manifest, context)];
+    return { definition, bindings, installId,
       record: () => this.closed ? null : pluginInstallRecords(this.installDatabase()).get(installId) };
   }
 

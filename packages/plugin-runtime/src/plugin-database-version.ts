@@ -6,7 +6,7 @@ import { outsidePluginAction } from "./action-scope.js";
 import { holdsInstalledEdition } from "./install-rules.js";
 
 const sameDatabase = (old: PluginDatabaseDeclaration, next: PluginDatabaseDeclaration) =>
-  old.store_name === next.store_name && old.version === next.version && old.schema === next.schema;
+  old.version === next.version && old.schema === next.schema;
 
 /** Check only installed editions here. Shipped libraries already go through Home maintenance before activation. */
 export function installedDatabaseChange(current: PluginInstanceRecord, target: PluginManifest, previous: PluginManifest | undefined,
@@ -20,8 +20,8 @@ export function installedDatabaseChange(current: PluginInstanceRecord, target: P
   for (const scope of ["project", "home", "partition"] as const) {
     const old = previous.databases?.[scope], next = target.databases?.[scope];
     if (!old || next && sameDatabase(old, next)) continue;
-    if (rollback || !migratable || !next || old.store_name !== next.store_name || old.version >= next.version) {
-      throw pluginErrors.upgrade_validation_failed("改变已安装库的结构须保留库名、提高库版本，并申报可迁移来源和连续升级段");
+    if (rollback || !migratable || !next || old.version >= next.version) {
+      throw pluginErrors.upgrade_validation_failed("改变已安装库的结构须提高库版本，并申报可迁移来源和连续升级段");
     }
     const sources = new Set(next.upgrades?.map(step => step.from));
     if (next.version - old.version > sources.size) throw pluginErrors.upgrade_validation_failed("已安装库的升级段不连续");

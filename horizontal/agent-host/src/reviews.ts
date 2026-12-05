@@ -2,7 +2,6 @@ import { agentErrors } from "./errors.js";
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BACKGROUND_TASK_MAX_HELD_REVIEWS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
 
   AgentReviewDecisionInput,
@@ -540,7 +539,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
         || reference.owner.project_id !== owner.project_id || reference.owner.plugin_id !== owner.plugin_id
         || reference.owner.install_id !== owner.install_id || this.#status(row) !== "pending") continue;
       const ids = matches.get(run.session_id) ?? [];
-      if (ids.length < BACKGROUND_TASK_MAX_HELD_REVIEWS) ids.push(review_id);
+      ids.push(review_id);
       matches.set(run.session_id, ids);
     }
     return Array.from(matches, ([session_id, ids]) => ({ session_id, ids }));

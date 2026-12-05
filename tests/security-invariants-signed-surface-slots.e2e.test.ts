@@ -13,6 +13,8 @@ import { person, ref } from "./fixtures/home-sandbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import { SLOT_ACTIONS, SLOT_ELEMENT, signedObjectSlot } from "./fixtures/signed-surface-slot.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 
 test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored Inbox reference in the trusted parent", { skip: process.platform !== "darwin", timeout: 150_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null);
@@ -45,14 +47,14 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   const page = /"page_id":"([^"]+)"/u.exec(html)?.[1];
   assert.ok(page);
   const endpoint = prefix + "/api/contextual/surface-slot";
-  const reserve = { intent: "reserve", mount_id: 1, slot_id: "references.originals", subjects: [{ kind: "inbox_entry", id: entry.entry_id }] };
+  const reserve = { intent: "reserve", mount_id: 1, slot_id: "references.originals", subjects: [{ kind: "inbox_entry", id: attentionEntryKey(entry) }] };
   assert.equal((await request(endpoint, reserve, page)).status, 403, "the ordinary child transport cannot call a trusted slot");
   const foreign = await request(endpoint, { ...reserve, slot_id: "inbox.origin" }, page, true);
   assert.equal(foreign.status, 403, "the actual signed stage cannot borrow another contribution's declaration");
   const originalSlot = await request(endpoint, { ...reserve, mount_id: 2 }, page, true);
   assert.equal(originalSlot.status, 200);
   const { slot } = await originalSlot.json() as { slot: string };
-  assert.equal(await client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save, version: 1 }), { id: entry.entry_id }), true,
+  assert.equal(await client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save, version: 1 }), { id: attentionEntryKey(entry) }), true,
     "the original signed package stores the reference");
   // The workbench opens an installed package's stage under its plugin UUID.
   const surfaceId = id;
@@ -81,7 +83,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   const doc = "document.querySelector(" + JSON.stringify(stage) + ")";
   const area = '[data-framed-area] .surface-slot-body';
   const one = (selector: string) => doc + "?.querySelector(" + JSON.stringify(selector) + ")";
-  const content = area + ' [data-home-subject-id="' + entry.entry_id + '"]';
+  const content = area + ' [data-home-subject-id="' + attentionEntryKey(entry) + '"]';
   try { await b.waitFor(`${one(content)}?.innerText.includes(${JSON.stringify(title)})`, 10_000); }
   catch (cause) {
     const state = await b.evaluate(`(() => {const holder = document.querySelector(${JSON.stringify(stage)});
@@ -140,8 +142,12 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
     const { status: actual, revision } = feed.getInboxEntry(projectId, entry.entry_id);
     throw new Error(JSON.stringify({ state, actual, revision, answer: answer?.body?.slice(0, 250), requests: [...requests.values()] }), { cause });
   }
-  const written = feed.getInboxEntry(projectId, entry.entry_id);
-  assert.deepEqual([written.status, written.revision], [status, entry.revision + 1]);
+  // The person's handling is the platform's record, read through the platform's own reader; the owner's row is not written
+  // (S-attention-handling: the handling lives only in attention_dispositions).
+  const handling = () => { const record = new AttentionDispositions(store.db).get(projectId, entry.owner_plugin_uuid, entry.entry_id); return record && [record.status, record.seen_revision]; };
+  const ownerRow = () => { const row = feed.getInboxEntry(projectId, entry.entry_id); return [row.status, row.revision]; };
+  assert.deepEqual(ownerRow(), [entry.status, entry.revision], "the owner's row is as it was");
+  assert.deepEqual(handling(), [status, entry.revision], "the platform records the person's handling of the revision they saw");
 
   const carrier = new URL(await b.evaluate<string>("document.querySelector(" + JSON.stringify(stage) + ").dataset.pluginPageSource"), b.origin);
   const originalInstallation = JSON.parse(carrier.searchParams.get("installation")!);
@@ -161,16 +167,17 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   await b.waitFor(`${one(area)}?.textContent.includes('暂时读不到') && !${one(content)}`, 15_000);
   assert.deepEqual(await b.evaluate(`[document.querySelectorAll(${JSON.stringify(stage)}).length, document.querySelectorAll(${JSON.stringify(frames)}).length]`), [1, 1],
     "the switcher reopens the same single original stage");
-  assert.deepEqual([feed.getInboxEntry(projectId, entry.entry_id).status, feed.getInboxEntry(projectId, entry.entry_id).revision], [status, written.revision]);
+  assert.deepEqual(ownerRow(), [entry.status, entry.revision], "the owner's row is still as it was");
+  assert.deepEqual(handling(), [status, entry.revision], "the person's handling is still the platform's record");
   const inbox = await pluginFrameBrowser(t, b, "inbox");
   await b.click('[data-plugin-strip] [data-plugin-id="inbox"]');
-  const inboxEntry = '[data-inbox-row][data-inbox-entry-id="' + entry.entry_id + '"]';
+  const inboxEntry = '[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"]';
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === ${JSON.stringify(status)}`);
   await inbox.click(inboxEntry);
-  await inbox.click('[data-inbox-detail="' + entry.entry_id + '"] [data-inbox-action="open"]');
+  await inbox.click('[data-inbox-detail="' + attentionEntryKey(entry) + '"] [data-inbox-action="open"]');
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === "open"`);
-  const reactivated = feed.getInboxEntry(projectId, entry.entry_id);
-  assert.deepEqual([reactivated.status, reactivated.revision], ["open", written.revision + 1]);
+  assert.deepEqual(ownerRow(), [entry.status, entry.revision], "reopening from the Inbox does not write the owner's row either");
+  assert.deepEqual(handling(), ["open", entry.revision], "the platform records the reopening");
   await b.reloadPage();
   await b.click("[data-plugin-picker-toggle]");
   await b.click('[data-plugin-picker-popover] [data-work-surface-open="' + surfaceId + '"]');

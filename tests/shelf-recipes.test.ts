@@ -32,7 +32,7 @@ test("every AI recipe preserves source identity, uses frozen copies, and stores 
     await control.beforeEffect?.();
     // The model reads the frozen copy through Shelf's own files; on disk that copy is read-only.
     const copy = `${input.root}/${input.sources[0]!.relative_path}`;
-    assert.equal(statSync(join(home, "shelf", copy)).mode & 0o222, 0);
+    assert.equal(statSync(join(home, "plugin-files", "system.shelf", copy)).mode & 0o222, 0);
     assert.match(Buffer.from(input.files.read(copy)!).toString("utf8"), /12 万元/);
     return { text: input.recipe === "extract_structure" && input.option_id === "json" ? '{"amount":120000}' : "# 摘要\n\n总价 12 万元。", execution: shelfTestReceipt };
   });
@@ -54,12 +54,12 @@ test("every AI recipe preserves source identity, uses frozen copies, and stores 
       assert.deepEqual(out.job.execution, shelfTestReceipt);
       assert.equal(out.result!.name.split(".").at(-1), shelfRecipeOutputName(recipe.recipe, "markdown", choice.id).split(".").at(-1));
       assert.ok(out.result!.source_item_ids.includes(one.item_id));
-      assert.equal(existsSync(join(home, "shelf", "jobs", out.job.job_id, "prompt.txt")), false);
+      assert.equal(existsSync(join(home, "plugin-files", "system.shelf", "jobs", out.job.job_id, "prompt.txt")), false);
     }
   }
   const result = (await store.snapshot()).results[0]!;
   const job = result.job_id!; await store.deleteCopy(result.item_id);
-  assert.equal(existsSync(join(home, "shelf", "jobs", job)), false);
+  assert.equal(existsSync(join(home, "plugin-files", "system.shelf", "jobs", job)), false);
 }));
 
 test("a failed model response retains its reason and receipt without a fake deliverable", async () => fixture(async home => {
@@ -71,7 +71,7 @@ test("a failed model response retains its reason and receipt without a fake deli
   const failed = (await store.snapshot()).results[0]!;
   assert.equal(failed.status, "failed"); assert.equal(failed.relative_path, ""); assert.deepEqual(failed.source_item_ids, [item.item_id]);
   assert.throws(() => store.readFile(failed.item_id), { code: "shelf.missing_output" });
-  const catalog = JSON.parse(readFileSync(join(home, "shelf", "catalog.json"), "utf8"));
+  const catalog = JSON.parse(readFileSync(join(home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
   assert.deepEqual(catalog.jobs[0].execution, shelfTestReceipt);
 }));
 

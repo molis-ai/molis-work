@@ -1,6 +1,6 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDeployment, PluginExecutor, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDeployment, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
 
 import { pluginManifestDigest } from "./identity.js";
@@ -37,7 +37,8 @@ export function installationGrants(current: PluginInstanceRecord | null, manifes
 }
 
 /** Every reinstall first revokes its earlier installation's authorization; private cleanup follows the existing retention choice. */
-export function prepareInstallationData(executor: PluginExecutor, installId: string, previous: PluginInstanceRecord | null, manifest: PluginManifest, owner: boolean, discard: boolean): void {
+export function prepareInstallationData(executor: PluginExecutor, installId: string, previous: PluginInstanceRecord | null, manifest: PluginManifest, owner: boolean, discard: boolean,
+  cleanupOf: (record: PluginInstanceRecord) => PluginInstallationCleanup): void {
   const refusal = keptDataRefusal(previous, manifest, owner, discard);
   if (refusal) throw pluginErrors.kept_data_incompatible(refusal);
   if (!previous) { prepareNewInstall(executor, installId); return; }
@@ -49,7 +50,7 @@ export function prepareInstallationData(executor: PluginExecutor, installId: str
       if (executor.uninstalled) throw pluginErrors.state_invalid("Plugin 的宿主没有同步数据清理能力，暂不能重装这个不保留数据的安装");
       return;
     }
-    executor.keptDataDiscarded(previous);
+    executor.keptDataDiscarded(previous, cleanupOf(previous));
   }
   catch (error) {
     if (error instanceof ActionError) throw error;
@@ -70,12 +71,14 @@ function prepareNewInstall(executor: PluginExecutor, installId: string): void {
  * A signed package lifecycle can stage an explicit discard before the candidate row is saved, then restore it if starting fails.
  * A standalone Runtime runs its executor's synchronous cleanup before returning the installation.
  */
-export function saveInstalled(repository: PluginRuntimeRepository, executor: PluginExecutor, record: PluginInstanceRecord, replaced: PluginInstanceRecord | null, discard: boolean, stageDiscard?: (previous: PluginInstanceRecord) => void): void {
+export function saveInstalled(repository: PluginRuntimeRepository, executor: PluginExecutor, record: PluginInstanceRecord, replaced: PluginInstanceRecord | null, discard: boolean,
+  cleanupOf: (record: PluginInstanceRecord) => PluginInstallationCleanup, stageDiscard?: (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => void): void {
   const kept = discard && replaced?.state === "uninstalled" && replaced.retain_private_data ? replaced : undefined;
-  if (kept && stageDiscard) stageDiscard(kept);
+  const cleanup = kept ? cleanupOf(kept) : undefined;
+  if (kept && stageDiscard) stageDiscard(kept, cleanup!);
   repository.save(record);
   if (kept && !stageDiscard) {
-    try { executor.keptDataDiscarded?.(kept); }
+    try { executor.keptDataDiscarded?.(kept, cleanup!); }
     catch (error) {
       repository.save(kept);
       throw error;

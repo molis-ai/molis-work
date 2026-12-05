@@ -5,10 +5,8 @@ import { isRecord } from "./json-value.js";
 // as this plugin's own is for the Host to check when it starts the plugin. `parsePluginManifest` is the one caller.
 import { partitionDeletionProblems, pinnedRowsProblems } from "./partition-library-declarations.js";
 
-/** The name a plugin's store goes by, the same rule as a library in the Home. */
-const STORE_NAME = /^[a-z][a-z0-9-]*$/u;
 const SCOPES = ["project", "home", "partition"] as const;
-const DECLARATION_FIELDS = new Set(["store_name", "version", "schema", "read_permission", "write_permission", "upgrades"]);
+const DECLARATION_FIELDS = new Set(["version", "schema", "read_permission", "write_permission", "upgrades"]);
 const STEP_FIELDS = new Set(["from", "sql", "reduces_rows"]);
 /** A partition's own library may name the table its pinned 成果 versions are recorded on, and what a project's deletion says of it. */
 const PARTITION_FIELDS = new Set([...DECLARATION_FIELDS, "pinned_rows", "deletion"]);
@@ -35,9 +33,6 @@ function declarationProblems(scope: (typeof SCOPES)[number], declaration: unknow
   const fields = scope === "partition" ? PARTITION_FIELDS : DECLARATION_FIELDS;
   const unknown = Object.keys(declaration).filter(field => !fields.has(field));
   if (unknown.length > 0) problems.push(`${path} 不认这些字段：${unknown.join("、")}`);
-  if (typeof declaration.store_name !== "string" || !STORE_NAME.test(declaration.store_name)) {
-    problems.push(`${path}.store_name 必须是小写字母开头、只含小写字母、数字和连字符的名字`);
-  }
   if (typeof declaration.version !== "number" || !Number.isSafeInteger(declaration.version) || declaration.version < 1) {
     problems.push(`${path}.version 必须是正整数`);
   }

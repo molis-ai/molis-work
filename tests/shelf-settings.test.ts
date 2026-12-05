@@ -108,7 +108,7 @@ test("an old catalog without the new settings is refused and left unchanged", as
   await withHome(async (home) => {
     const store = openTestShelfStore(home);
     await store.admit({ filename: "旧.md", bytes: Buffer.from("旧材料", "utf8"), mime: "text/markdown" });
-    const catalogPath = join(home, "shelf", "catalog.json");
+    const catalogPath = join(home, "plugin-files", "system.shelf", "catalog.json");
     const catalog = JSON.parse(readFileSync(catalogPath, "utf8")) as Record<string, unknown>;
     catalog.settings = { drop_wheel_enabled: false };
     for (const item of catalog.items as Record<string, unknown>[]) {
@@ -149,7 +149,7 @@ test("a folder comes in whole: children stay in place and a recipe gets the tree
 
     const outcome = await store.runJob({ recipe: "summarize", item_id: folder.item_id });
     assert.equal(outcome.result?.name, "summary.md");
-    const staged = join(home, "shelf", "jobs", outcome.job.job_id, "input", "报价材料", "附件", "明细.md");
+    const staged = join(home, "plugin-files", "system.shelf", "jobs", outcome.job.job_id, "input", "报价材料", "附件", "明细.md");
     assert.equal(readFileSync(staged, "utf8"), "人力 8 万，硬件 4 万。");
   });
 });
@@ -158,7 +158,7 @@ test("a catalog whose jobs predate multi-material runs is refused and left uncha
   await withHome(async (home) => {
     const store = openTestShelfStore(home);
     const item = await store.admit({ filename: "旧.md", bytes: Buffer.from("旧材料", "utf8"), mime: "text/markdown" });
-    const catalogPath = join(home, "shelf", "catalog.json");
+    const catalogPath = join(home, "plugin-files", "system.shelf", "catalog.json");
     const catalog = JSON.parse(readFileSync(catalogPath, "utf8")) as Record<string, unknown>;
     catalog.jobs = [{
       job_id: "job_old",
@@ -248,7 +248,7 @@ test("ONB-22/29 Shelf writes only the declared device group, restores inheritanc
       assert.deepEqual(await write.handle(caller,request),{values:[current]});
       assert.deepEqual(await result(key),fallback);
     }
-    const catalog=join(home,"shelf","catalog.json"), before=readFileSync(catalog,"utf8");
+    const catalog=join(home,"plugin-files", "system.shelf","catalog.json"), before=readFileSync(catalog,"utf8");
     for(const [key,value] of [["shelf.model",{provider_id:"missing",model_id:"no-model"}],["shelf.action_bar",{hidden:[]}]] as const) {
       const current=await result(key);
       await assert.rejects(async () => write.handle(caller,{key,layer:"personal",expected_revision:current.revision,request_id:"invalid",change:{set:value}}),{code:"shelf.invalid"});

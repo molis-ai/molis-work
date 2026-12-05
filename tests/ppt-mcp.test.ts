@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { PPT_ACTION_PERMISSIONS, PPT_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { PPT_ACTION_PERMISSIONS, PPT_PROJECT_PLUGIN_ID, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
@@ -44,7 +44,7 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
     presentation=(await call(reader,'get',{id})).presentation;assert.equal(presentation.version,3);
     assert.ok(['Writer 0','Writer 1'].includes(presentation.title));
     assert.deepEqual(JSON.parse((await call(reader,'export',{id})).content),{...presentation,slides:presentation.slides.map(slideContent)});
-    const db=openPartitionLibraryDatabase(home,projects.a.project_id,'ppt');
+    const db=openPartitionLibraryDatabase(home,projects.a.project_id, PPT_PLUGIN_ID);
     try{
       const sentinel = (await call(writer, 'create', { title: 'Constraint fixture' })).presentation;
       const fixedSentinel = (await call(writer, 'promote', { id: sentinel.id })).presentation;

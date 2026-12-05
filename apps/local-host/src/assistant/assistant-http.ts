@@ -5,7 +5,7 @@ import { pluginPageRequest } from "../plugin-page-authority.js";
 import { computerHolderFor } from "../computer/computer-surfaces.js";
 import { assertHumanReview } from "../computer/computer-policy.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
-import { bindSignedRoleInstallations } from "../signed-role-installations.js";
+import { scopedRoles } from "../plugin-role-offers.js";
 import { assistantLineAcceptance } from "../acceptance-review.js";
 import { assistantLineRegistration, assistantLineSource, personTaskTable } from "./assistant-line-actions.js";
 import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
@@ -209,17 +209,17 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       actor_id, audit_actor_id: "assistant:" + workId, actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [],
     }, candidates),
     // Role material from the Home's registry of Agent definitions; Skills from the shared catalog, read as the person.
-    methods: { roles: () => definitions().signedRoles(),
-      readSigned: (install, ref) => definitions().signedMaterial(install, ref, modelRoundLocale(ports.homeDirectory)),
-      recordSignedUse: (material, caller) => definitions().recordSignedUse(material, caller),
-      recordSkillUse: use => definitions().skills.recordUse(use),
-      bindSigned: async (project, installs) => {
-        // One read of each record source for every installation a list names (09 §3.4), never one per role.
+    methods: {
+      roles: async project => {
+        // One read of each record source for every role offered (09 §3.4), never one per role.
         const projectRows = project ? await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db)) : undefined;
         const homeRows = () => ports.localHost.homePlugins?.installations() ?? [];
-        return bindSignedRoleInstallations(project?.project_id ?? null, projectRows, homeRows, installs,
-          () => assistantErrors.invalid("角色资料的安装来源已失效，请重新选择"));
+        return scopedRoles(project?.project_id ?? null, projectRows, homeRows, definitions().offeredRoles(),
+          () => assistantErrors.invalid("这个角色已不再提供，请重新选择"));
       },
+      readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId, modelRoundLocale(ports.homeDirectory)),
+      recordRoleUse: (material, caller) => definitions().recordRoleUse(material, caller),
+      recordSkillUse: use => definitions().skills.recordUse(use),
       skills: async project => (await skillReader(project, [])).invoke(skillCatalogActions.list, { applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),
       readSkills: (work, refs, categories) => readWorkSkills(store, work, categories, async () =>
         (await skillReader(work.project_ref, refs)).invoke(skillCatalogActions.readBodies, { refs: [...refs] }).then(read => read.results)) },

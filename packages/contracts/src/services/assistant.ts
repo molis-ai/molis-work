@@ -2,7 +2,7 @@ import type { AssistantSubtaskBinding } from "./assistant-subtasks.js";
 export type { AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-subtasks.js";
 import type { CharacterRoleVersionRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
 import type { MaterialRef } from "../platform/project-materials.js";
-import type { SignedAgentReference, SignedAgentInstallation, SkillRef } from "./agent-definitions.js";
+import type { SkillRef } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
 import type { AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-memory.js";
 export type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, AssistantRoundMemory } from "./assistant-memory.js";
@@ -640,19 +640,19 @@ export interface AssistantUsage {
 
 /**
  * What the person chose with “/” for one round (specs/capability-pack/contract-design.md §2.2): a Skill of the shared catalog by its exact
- * reference, or a signed package's role material by its signed default and installation. Nothing else names a method.
+ * reference, or a running Plugin's role material by the Plugin's id (its `plugin_uuid`) and the role's id. Nothing else names a method.
  */
 export type AssistantMethodSelection =
   | { kind: "skill"; ref: SkillRef }
-  | { kind: "role"; /** `signed/<role_id>`. */ method_id: string; version?: number; default_ref: SignedAgentReference; installation: SignedAgentInstallation };
+  | { kind: "role"; plugin_id: string; role_id: string };
 
 /**
- * What a work in this scope may follow: a Skill the shared catalog (`skills.catalog.list@1`) offers the Assistant here, or a signed
- * package's role material.
+ * What a work in this scope may follow: a Skill the shared catalog (`skills.catalog.list@1`) offers the Assistant here, or the role
+ * material of a Plugin running here.
  */
 export type AssistantMethod =
   | { kind: "skill"; skill: SkillCatalogEntry }
-  | (Extract<AssistantMethodSelection, { kind: "role" }> & { plugin_id: string; plugin_title: string; version: number; name: string; summary: string });
+  | (Extract<AssistantMethodSelection, { kind: "role" }> & { plugin_title: string; name: string; summary: string });
 
 /**
  * `material`: new items elsewhere (Feed, Inbox…) that share a Goal with the work — a light notice, merged per work.

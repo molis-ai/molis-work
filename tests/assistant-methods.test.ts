@@ -13,7 +13,7 @@ import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMate
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { AssistantService, AssistantStore, assistantAuthority, assistantServiceFor, homeAgentDefinitions, homeStores, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, assistantAuthority, assistantServiceFor, homeAgentDefinitions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
 import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
@@ -79,7 +79,7 @@ test("a method a Plugin offers for business work is declared with business tools
   try {
     const registry = homeAgentDefinitions(home);
     assert.equal(registry.methods().find(method => method.owner_id === PAGES_ID), undefined, "nothing of Pages' until it runs (PG-051)");
-    registerPluginAgentDefinitions({ directory: home, completeText: () => undefined, stores: homeStores() }, createPagesPlugin(), "pages-install");
+    registerPluginAgentDefinitions({ directory: home, completeText: () => undefined }, createPagesPlugin(), "pages-install");
     const listed = registry.methods().find(method => method.key === `${PAGES_ID}/meeting-notes`);
     assert.ok(listed, "Pages' method is registered with the Host, from its running definition");
     assert.equal(listed.source.kind, "plugin");
@@ -179,14 +179,12 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
   const counts = { bind: 0, bound: 0, skills: 0, readSkills: 0, refs: 0 };
   const skills = Array.from({ length: 20 }, (_, index) => entry(index));
   const roles = Array.from({ length: 20 }, (_, index) => ({ install_id: `r${index}`, owner_id: `o${index}`, source: { kind: "plugin" as const, plugin_id: `o${index}`, plugin_version: "1.0.0", title: "包", publisher_signature: "sig" },
-    role_id: `role-${index}`, version: 1, name: `角色 ${index}`, purpose: "p", default_ref: { kind: "role" as const, entry_id: `role-${index}`, source: { kind: "plugin" as const, plugin_id: `o${index}`, plugin_version: "1.0.0", publisher_signature: "sig" } } }));
+    role_id: `role-${index}`, version: 1, name: `角色 ${index}`, purpose: "p" }));
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { pages: async () => [], host: async () => { throw new Error("no round"); }, authority: async () => { throw new Error("no round"); },
     methods: {
-      roles: () => roles,
-      bindSigned: async (_project, installs) => { counts.bind++; counts.bound += installs.length;
-        return new Map(installs.map(item => [item.install_id, { installation: { install_id: item.install_id, installation_generation: "g", project_id: null }, assertCurrent: () => {} }])); },
-      readSigned: () => { throw new Error("not read"); }, recordSignedUse: () => {}, recordSkillUse: () => {},
+      roles: async () => { counts.bind++; counts.bound += roles.length; return roles.map(role => ({ role, project_id: null, assertCurrent: () => {} })); },
+      readRole: () => { throw new Error("not read"); }, recordRoleUse: () => {}, recordSkillUse: () => {},
       skills: async () => { counts.skills++; return skills; },
       readSkills: async (_project, refs) => { counts.readSkills++; counts.refs += refs.length; return refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做法" })); },
     } }, "web-user");
@@ -243,10 +241,9 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
     authority: async () => { throw new Error("no round"); },
     timeZone: "Asia/Shanghai",
     methods: {
-      roles: () => [],
-      bindSigned: async () => new Map(),
-      readSigned: () => { throw new Error("not read"); },
-      recordSignedUse: () => {},
+      roles: async () => [],
+      readRole: () => { throw new Error("not read"); },
+      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => [...skills, manualSkill],
       readSkills: async () => [],
@@ -284,20 +281,20 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const second = await roundMaterials([]);
   assert.equal(second.materials.find(m => m.material_id === "situation")!.text, firstSituation, "situation stays cache-identical within the same minute");
   const role = (text: string): AssistantMaterial => ({ material_id: "r1", kind: "method", title: "角色", explicit: true, text,
-    method: { kind: "role", method_id: "signed/r1", installation: { install_id: "i1" } } as AssistantMaterial["method"] });
+    method: { kind: "role", plugin_id: "p1", role_id: "r1" } });
   // Decision 58 / S-skill-delegation: the catalog and its handles travel together, even with many explicit materials.
   const flood = Array.from({ length: 32 }, (_, i) => ({ material_id: `extra-${i}`, kind: "text" as const, title: `材料 ${i}`, explicit: true, text: `正文 ${i}` }));
   const complete = await roundMaterials([role("完整角色"), ...flood]);
   assert.deepEqual(complete.materials.map(item => item.material_id),
-    [...first.materials.map(item => item.material_id), ...flood.map(item => `material-${item.material_id}`), "signed-r1"]);
+    [...first.materials.map(item => item.material_id), ...flood.map(item => `material-${item.material_id}`), "role-r1"]);
   assert.deepEqual(complete.materials.filter(item => item.material_id.startsWith("material-extra-")).map(item => item.text.split("\n\n").at(-1)), flood.map(item => item.text));
   assert.equal(complete.materials.at(-1)?.text, "完整角色");
   assert.deepEqual(complete.skillHandles, first.skillHandles);
-  // U-LIM: a signed role and its header must still fit one runtime material.
-  const roleRoom = AGENT_TEXT_MATERIAL_CHARS - JSON.stringify({ title: "角色", material_id: "signed-r1" }).length - 2;
-  const signedWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "signed-r1");
-  assert.equal(signedWhole?.text.length, roleRoom, "a role that fills one material goes whole");
-  assert.doesNotThrow(() => agentTextMaterialContent(signedWhole!), "and the runtime takes it as it is");
+  // U-LIM: a plugin role and its header must still fit one runtime material.
+  const roleRoom = AGENT_TEXT_MATERIAL_CHARS - JSON.stringify({ title: "角色", material_id: "role-r1" }).length - 2;
+  const roleWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "role-r1");
+  assert.equal(roleWhole?.text.length, roleRoom, "a role that fills one material goes whole");
+  assert.doesNotThrow(() => agentTextMaterialContent(roleWhole!), "and the runtime takes it as it is");
   assert.ok(roleRoom + 1 < CONVERSATION_ATTACHMENT_LIMITS.material_text_chars, "a role longer than one material is still within brought text's bound");
   // P1AH4-05: the same rejection is translated at the exit, including when the reader changes language.
   await assert.rejects(roundMaterials([role("角".repeat(roleRoom + 1))]), (e: unknown) => {
@@ -428,10 +425,9 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
       }),
     }),
     methods: {
-      roles: () => [],
-      bindSigned: async () => new Map(),
-      readSigned: () => { throw new Error("not read"); },
-      recordSignedUse: () => {},
+      roles: async () => [],
+      readRole: () => { throw new Error("not read"); },
+      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => [autoSkill],
       readSkills: async () => [],
@@ -494,10 +490,9 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
       actions: async () => ({ discover: async () => [], invoke: async () => ({ results: [] }) }),
     }),
     methods: {
-      roles: () => [],
-      bindSigned: async () => new Map(),
-      readSigned: () => { throw new Error("not read"); },
-      recordSignedUse: () => {},
+      roles: async () => [],
+      readRole: () => { throw new Error("not read"); },
+      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => currentMethods,
       readSkills: async (_project, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: methodBody(ref) })),

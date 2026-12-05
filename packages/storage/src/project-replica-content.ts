@@ -1,8 +1,8 @@
 import type {ProjectReplicaDefinition,ProjectReplicaRows} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import {defineErrorCodes} from '@molis-ai/molis-work-contracts/platform/actions';
-import {readFields} from '@molis-ai/molis-work-plugin-sdk';
-import {createProjectReplicaSection,validateProjectReplicaRows} from './project-replica.js';
-import {createSqliteReplica,namespacedReplicaDatabase,type ReplicaDatabase} from './replica.js';
+import {splitFields} from '@molis-ai/molis-work-plugin-sdk';
+import {createProjectReplicaSection,receiveProjectReplicaRows,withProjectReplicaExtras,type ProjectReplicaExtras} from './project-replica.js';
+import {createSqliteReplica,namespacedReplicaDatabase,readReplicaExtras,writeReplicaExtras,type ReplicaDatabase} from './replica.js';
 import {readDatabaseSpace} from './space.js';
 
 const errors=defineErrorCodes('storage',{sync_sections_invalid:'invalid',sync_sections_scope:'forbidden',sync_sections_limit:'too_large'});
@@ -12,12 +12,51 @@ const errors=defineErrorCodes('storage',{sync_sections_invalid:'invalid',sync_se
  */
 export const PROJECT_SECTIONS_INLINE_ENCODING={format:1} as const;
 
-/** Complete pure owner validation before project creation; target identity and execution guards remain transactional. */
+/** What a project sections copy carried beyond this version's declaration, kept by key and sent back with it (decision 105). */
+export interface ProjectSectionsExtras {envelope?:Record<string,unknown>;project?:Record<string,unknown>;facts?:Record<string,unknown>;parts?:Record<string,ProjectReplicaExtras>}
+
+/**
+ * The envelope every project sections copy shares, read as this version knows it (decision 105). `format`, `spaceId`, `project` (`id`,
+ * `title`), `facts` and the owner's `required` fields (its journal) must be there; each declared part it carries is read with
+ * `receiveProjectReplicaRows`, and a part it lacks is left out for the sections to keep. Anything else comes back as `extras`.
+ * The caller checks the size of the whole copy, extras included.
+ */
+export function receiveProjectSections(value:unknown,definitions:readonly ProjectReplicaDefinition[],context:{spaceId:string;projectId:string},refuse:{invalid():never;mismatch():never},required:readonly string[]=[]){
+ const named=['format','spaceId','project','facts',...required],wire=splitFields(value,named,refuse.invalid);
+ if(named.some(field=>!Object.hasOwn(wire.fields,field)))refuse.invalid();
+ const project=splitFields(wire.fields.project,['id','title'],refuse.invalid),title=project.fields.title;
+ if(wire.fields.format!==PROJECT_SECTIONS_INLINE_ENCODING.format||wire.fields.spaceId!==context.spaceId||project.fields.id!==context.projectId||typeof title!=='string'||!title.trim()||title.length>120)refuse.mismatch();
+ const facts=splitFields(wire.fields.facts,definitions.map(d=>d.id),refuse.invalid);
+ const parts:Record<string,ProjectReplicaRows>={},kept:Record<string,ProjectReplicaExtras>={};
+ for(const d of definitions){
+  if(!Object.hasOwn(facts.fields,d.id))continue;
+  const received=receiveProjectReplicaRows(facts.fields[d.id],d,context.projectId);
+  parts[d.id]=received.rows;if(received.extras)kept[d.id]=received.extras;
+ }
+ const extras:ProjectSectionsExtras={};
+ if(Object.keys(wire.rest).length)extras.envelope=wire.rest;
+ if(Object.keys(project.rest).length)extras.project=project.rest;
+ if(Object.keys(facts.rest).length)extras.facts=facts.rest;
+ if(Object.keys(kept).length)extras.parts=kept;
+ return {fields:wire.fields,title:title as string,facts:parts,extras:Object.keys(extras).length?extras:undefined};
+}
+
+/** A sections copy with what it kept merged back: declared fields win, unknown envelope fields, parts and tables go back as they came. */
+export function withProjectSectionsExtras<T extends {project:{id:string;title:string};facts:Record<string,unknown>}>(wire:T,definitions:readonly ProjectReplicaDefinition[],extras:ProjectSectionsExtras|undefined):T{
+ if(!extras)return wire;
+ const facts:Record<string,unknown>={...extras.facts};
+ for(const d of definitions){
+  if(!Object.hasOwn(wire.facts,d.id))continue;
+  const kept=extras.parts&&Object.hasOwn(extras.parts,d.id)?extras.parts[d.id]:undefined;
+  Object.defineProperty(facts,d.id,{value:withProjectReplicaExtras(d,wire.facts[d.id] as ProjectReplicaRows,kept),enumerable:true,writable:true,configurable:true});
+ }
+ return {...extras.envelope,...wire,project:{...extras.project,...wire.project},facts};
+}
+
+/** Pure check before a Host creates a missing project: envelope, scope and every present cell. Owner validation runs on apply, on the completed rows. */
 export function validateProjectContentReplication(value:unknown,definitions:readonly ProjectReplicaDefinition[],context:{spaceId:string;projectId:string;authorize():void}){
- context.authorize();size(value);const wire=readFields(value,['format','spaceId','project','facts'], invalid);const project=readFields(wire.project,['id','title'], invalid);
- if(wire.format!==PROJECT_SECTIONS_INLINE_ENCODING.format||wire.spaceId!==context.spaceId||project.id!==context.projectId||typeof project.title!=='string'||!project.title.trim()||project.title.length>120)invalid();
- const facts=readFields(wire.facts,definitions.map(d=>d.id), invalid);const rows=definitions.map(d=>{const part=validateProjectReplicaRows(facts[d.id],d,context.projectId);d.validate(part,context.projectId);return part;});
- context.authorize();return rows;
+ context.authorize();size(value);const received=receiveProjectSections(value,definitions,context,{invalid,mismatch:invalid});
+ context.authorize();return received;
 }
 /** Transactional project replication of explicit owner sections, without discovery or execution. */
 export function createProjectContentReplicaFactory(definitions:readonly ProjectReplicaDefinition[],namespace:string,kind:string){
@@ -25,21 +64,26 @@ export function createProjectContentReplicaFactory(definitions:readonly ProjectR
  return (db:ReplicaDatabase,context:{spaceId:string;projectId:string;title:string;authorize():void;conflictState?:import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncConflictState})=>{
   const bound=readDatabaseSpace(db);if(bound?.kind!=='personal'||bound.spaceId!==context.spaceId)throw errors.sync_sections_scope('项目同步空间不匹配');
   const sections=definitions.map(d=>createProjectReplicaSection(db,d,context.projectId));
+  const replica=namespacedReplicaDatabase(db,namespace);
   const key=JSON.stringify([context.projectId,kind,context.projectId]);
   const check=(input:string)=>{if(input!==key)throw errors.sync_sections_scope('项目同步资产不匹配');};
-  return createSqliteReplica(namespacedReplicaDatabase(db,namespace),{authorize:context.authorize,conflictState:context.conflictState,
-   read(input){check(input);const facts=Object.fromEntries(definitions.map((d,i)=>[d.id,sections[i]!.validate(sections[i]!.read())]));if(!Object.values(facts).some(part=>Object.values(part).some(rows=>rows.length)))return null;const wire={...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:context.projectId,title:context.title},facts};size(wire);return wire;},
-   readReceived(input,value){check(input);const rows=validateProjectContentReplication(value,definitions,context);
-    const project=readFields(readFields(value,['project'],invalid).project,['title'],invalid);
-    return {...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:context.projectId,title:project.title},facts:Object.fromEntries(definitions.map((d,i)=>[d.id,rows[i]]))};},
+  const wire=(title:string,facts:Record<string,ProjectReplicaRows>)=>({...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:context.projectId,title},facts});
+  return createSqliteReplica(replica,{authorize:context.authorize,conflictState:context.conflictState,
+   read(input){check(input);const facts=Object.fromEntries(definitions.map((d,i)=>[d.id,sections[i]!.validate(sections[i]!.read())]));if(!Object.values(facts).some(part=>Object.values(part).some(rows=>rows.length)))return null;const value=withProjectSectionsExtras(wire(context.title,facts),definitions,readReplicaExtras(replica,key) as ProjectSectionsExtras|undefined);size(value);return value;},
+   readReceived(input,value){check(input);const received=validateProjectContentReplication(value,definitions,context);return withProjectSectionsExtras(wire(received.title,received.facts),definitions,received.extras);},
    apply(input,value){check(input);db.exec('PRAGMA defer_foreign_keys=ON');
-    if(value===null){[...sections].reverse().forEach(section=>section.clear(true));return;}
-    const pure=validateProjectContentReplication(value,definitions,context);const rows=definitions.map((_d,i)=>sections[i]!.validate(pure[i]));
-    [...sections].reverse().forEach(section=>section.clear());sections.forEach((section,i)=>section.write(rows[i] as ProjectReplicaRows));
+    if(value===null){[...sections].reverse().forEach((section,i)=>section.write(empty(definitions[definitions.length-1-i]!)));writeReplicaExtras(replica,key,undefined);return;}
+    const received=validateProjectContentReplication(value,definitions,context);
+    const rows=definitions.map((d,i)=>sections[i]!.validate(sections[i]!.fillFrom(received.facts[d.id]??{})));
+    sections.forEach((section,i)=>section.write(rows[i]!));
     if(db.prepare('PRAGMA foreign_key_check').get())invalid();
+    writeReplicaExtras(replica,key,received.extras as Record<string,unknown>|undefined);
    },
   });
  };
 }
+/** Every declared table empty: writing it removes the section. */
+export function emptyProjectReplicaRows(definition:ProjectReplicaDefinition):ProjectReplicaRows{return Object.fromEntries(definition.tables.map(table=>[table.name,[]]));}
+const empty=emptyProjectReplicaRows;
 function size(value:unknown):void{if(Buffer.byteLength(JSON.stringify(value))>100000000)throw errors.sync_sections_limit('项目内容超过同步容量上限');}
 function invalid():never{throw errors.sync_sections_invalid('项目同步内容、归属或关联无效');}

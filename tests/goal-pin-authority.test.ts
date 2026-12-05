@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
+import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { goalsActions, goalsArtifactInputActions, goalsDeliverableActions, GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
@@ -43,7 +43,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         const subject = { kind: "pages_document", id: created.document.id }, artifactId = "pages-" + created.document.id;
         // The parent must check again once Pages commits its own atomic pin.
         const pagesReturned = () => {
-          const pages = openSqliteConnection(partitionLibraryFile(home, projectId, "pages"), { readonly: true });
+          const pages = openSqliteConnection(partitionLibraryFile(home, projectId, PAGES_PLUGIN_ID), { readonly: true });
           try { return pages.prepare("SELECT artifact_version FROM pages WHERE id=?").get(created.document.id)?.artifact_version === 1; }
           finally { pages.close(); }
         };

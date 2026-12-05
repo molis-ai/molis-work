@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
-import { formActions as actions, formContentActions, FORM_ACTION_PERMISSIONS, FORM_ANSWER_FORMAT } from "@molis-ai/molis-work-plugin-form";
+import { formActions as actions, formContentActions, FORM_ACTION_PERMISSIONS, FORM_ANSWER_FORMAT, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import type { HostCompleteText, MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
@@ -115,7 +115,7 @@ test("a question list saved with the version it read keeps what another writer a
 test("Form deletion rolls back earlier rows when an undeclared trigger refuses the final delete", async t => {
   const f = await fixture(t);
   let { form } = await f.bound.invoke(actions.create, { title: "Old form" });
-  const db = openPartitionLibraryDatabase(f.home, f.ref.project_id, "form");
+  const db = openPartitionLibraryDatabase(f.home, f.ref.project_id, FORM_PLUGIN_ID);
   try {
     form = (await f.bound.invoke(actions.update, { id: form.id, questions })).form;
     await f.bound.invoke(actions.submit, { id: form.id, answers, request_id: "kept-submission" });
@@ -133,7 +133,7 @@ test("BSH-03 Form refuses the joined row write and the next pin uses the edited 
   const { form } = await bound.invoke(actions.create, { title: "Initial draft" });
   const id = form.id, sentinel = (await bound.invoke(actions.create, { title: "Constraint fixture" })).form;
   await bound.invoke(actions.promote, { id: sentinel.id });
-  const db = openPartitionLibraryDatabase(home, ref.project_id, "form");
+  const db = openPartitionLibraryDatabase(home, ref.project_id, FORM_PLUGIN_ID);
   try {
     db.exec("CREATE UNIQUE INDEX fail_publication ON forms ((1)) WHERE artifact_version > 0");
     await assert.rejects(bound.invoke(actions.promote, { id }), /UNIQUE constraint failed/u);

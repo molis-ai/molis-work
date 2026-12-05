@@ -99,7 +99,7 @@ export function passivePartitionSync(
   }
   const statusRevision = () => {
     check();
-    scope.assertOwnPath(scope.libraryPath(manifest.databases!.partition!.store_name));
+    scope.assertOwnPath(scope.libraryPath());
     return observe?.(allowed) ?? null;
   };
   const visible = () => use(binding => binding.replica.conflicts());

@@ -6,8 +6,8 @@ import {openPluginOwnerFiles} from './plugin-owner-files.js';
 import {ownerFilePaths,ownerFileNode,ownerFileHasCode} from './plugin-owner-files-paths.js';
 
 /** Reuse the owner-file boundary; a document binding never accepts an absolute destination. */
-export function syncDocumentFiles(home:string,declaration:PluginOwnerFilesDeclaration,read:()=>void,write:()=>void):NonNullable<SyncDocumentStorage['files']>{
- const paths=ownerFilePaths(home,declaration),files=openPluginOwnerFiles(home,declaration);
+export function syncDocumentFiles(base:string,declaration:PluginOwnerFilesDeclaration,read:()=>void,write:()=>void):NonNullable<SyncDocumentStorage['files']>{
+ const paths=ownerFilePaths(base,declaration),files=openPluginOwnerFiles(base,declaration);
  return Object.freeze({
   stat(relative:string){read();const {stat}=paths.inspect(relative);return stat?{kind:stat.isFile()?'file' as const:'directory' as const,size:stat.size,modifiedAt:stat.mtimeMs}:null;},
   read(relative:string){read();return files.read(relative);},

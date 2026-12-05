@@ -44,7 +44,7 @@ const projectRole = {
   layer: "project", state: "active", revision: "member-revision-4", current: projectVersion, origin: null,
   sections: { work_style: follow, capabilities: follow },
 } satisfies CharacterRole;
-const packageSource = { kind: "package", plugin_id: "b46b38cf-2a54-4c20-a7e8-aeadb47025b9", version: "1.2.0" } satisfies BlueprintSource;
+const packageSource = { kind: "package", plugin_id: "b46b38cf-2a54-4c20-a7e8-aeadb47025b9" } satisfies BlueprintSource;
 const draftSource = { kind: "draft", draft_id: "weekly-draft", revision: 1 } satisfies BlueprintSource;
 const packageOrigin = { source: packageSource, part_id: "writer" } satisfies BlueprintPartOrigin;
 const draftOrigin = { source: draftSource, part_id: "writer" } satisfies BlueprintPartOrigin;
@@ -156,13 +156,13 @@ test("RSC-C03 adoption keeps source identity separate from the role's own origin
   accepts(BLUEPRINT_SOURCE_SCHEMA, packageSource, draftSource);
   rejects(BLUEPRINT_SOURCE_SCHEMA,
     { ...packageSource, draft_id: "other-source" },
-    { ...packageSource, version: "" },
     { ...draftSource, revision: Number.MAX_SAFE_INTEGER + 1 },
     { ...draftSource, revision: 0 },
   );
   accepts(BLUEPRINT_PART_ORIGIN_SCHEMA, packageOrigin, draftOrigin);
-  // An installation or an actor written beside the source is dropped: the source's identity is its declared fields only.
-  drops(BLUEPRINT_SOURCE_SCHEMA, [{ ...packageSource, installation_id: "forged-installation" }, packageSource]);
+  // An installation, a version or an actor written beside the source is dropped: the source's identity is its declared fields only
+  // (a package is its `plugin_uuid`; Plugins have no version, decision 70).
+  drops(BLUEPRINT_SOURCE_SCHEMA, [{ ...packageSource, installation_id: "forged-installation" }, packageSource], [{ ...packageSource, version: "1.2.0" }, packageSource]);
   rejects(BLUEPRINT_PART_ORIGIN_SCHEMA, { ...packageOrigin, part_id: "" });
   drops(BLUEPRINT_PART_ORIGIN_SCHEMA, [{ ...draftOrigin, actor_id: "forged-actor" }, draftOrigin]);
   accepts(CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA, created, reused);

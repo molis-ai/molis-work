@@ -1,6 +1,6 @@
 import { choosableRoles, roleKey } from "./assistant-characters.js";
 import { format, say } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { signedRoleData, SIGNED_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-signed-materials.js";
+import { roleData, PLUGIN_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { findSubjectReader, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -27,9 +27,9 @@ import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import { MATERIAL_PART_UNITS, materialParts } from "./assistant-material-parts.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
-/** One chosen or listed method, whatever else the page sent with it: a Skill by its installation and id, a role by its installation and entry. */
+/** One chosen or listed method, whatever else the page sent with it: a Skill by its exact reference, a role by its Plugin id and role id. */
 function methodKey(method: AssistantMethodSelection | AssistantMethod): string {
-  if (method.kind === "role") return `role\0${method.installation.install_id}\0${method.method_id}`;
+  if (method.kind === "role") return `role\0${method.plugin_id}\0${method.role_id}`;
   // The shared comparison key (`/skill-ref`): a Skill's identity is its whole exact reference, not an id two versions share.
   return `skill\0${skillRefKey("skill" in method ? method.skill.ref : method.ref)}`;
 }
@@ -41,7 +41,7 @@ function chunked(base: Pick<AgentTextMaterial, "title">, id: string, text: strin
     title: parts.length === 1 ? base.title : `${base.title}（${index + 1}/${parts.length}）`, text: part }));
 }
 
-/** The person's materials in send order. Long text is split across parts, and signed roles travel separately. */
+/** The person's materials in send order. Long text is split across parts, and plugin roles travel separately. */
 function sentMaterialParts(materials: readonly AssistantMaterial[]): AgentTextMaterial[] {
   return materials.filter(material => material.method?.kind !== "role").flatMap(material => {
     const formatted = formatSentMaterialBlock(material);
@@ -49,20 +49,20 @@ function sentMaterialParts(materials: readonly AssistantMaterial[]): AgentTextMa
   });
 }
 
-/** Check signed roles before recording the send, including follow-ups that go straight to an existing run. */
-export function assertSignedRoleMaterials(materials: readonly AssistantMaterial[]): void {
+/** Check plugin roles before recording the send, including follow-ups that go straight to an existing run. */
+export function assertRoleMaterials(materials: readonly AssistantMaterial[]): void {
   for (const material of materials) {
-    if (material.method?.kind === "role") signedPart(material);
+    if (material.method?.kind === "role") rolePart(material);
   }
 }
 
 /**
- * A chosen role as the runtime takes it: signed data, so one whole material it cannot split. A role is read from its signed
- * installation, not brought text, so its limit is the runtime's one material (`AGENT_TEXT_MATERIAL_CHARS`, header as
+ * A chosen role as the runtime takes it: Plugin data, so one whole material it cannot split. A role is read from the Plugin that
+ * offers it, not brought text, so its limit is the runtime's one material (`AGENT_TEXT_MATERIAL_CHARS`, header as
  * `agentTextMaterialContent` writes it), not `material_text_chars`.
  */
-function signedPart(material: AssistantMaterial): AgentTextMaterial {
-  const part = { material_id: `signed-${material.material_id}`, title: material.title, text: material.text ?? "" };
+function rolePart(material: AssistantMaterial): AgentTextMaterial {
+  const part = { material_id: `role-${material.material_id}`, title: material.title, text: material.text ?? "" };
   if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", undefined, { key: "workbench.brought-text.empty-role" });
   agentTextMaterialContent(part);
   return part;
@@ -106,7 +106,7 @@ async function readWorkItemContextMaterial(
 
 /**
  * What the person chose with “/”: each body goes with this round, said as their choice. The Skills they chose are this round's named
- * list, read together in one catalog read; role material is read from its signed installation.
+ * list, read together in one catalog read; role material is read from the Plugin that offers it.
  */
 async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole" | "readSkills">, work: StoredWork, materials: AssistantMaterial[]): Promise<{ chosen: AssistantMaterial[]; handoffs: MethodHandoff[]; categories: Set<string> }> {
   const handoffs: MethodHandoff[] = [], categories = new Set<string>();
@@ -129,8 +129,8 @@ async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole"
     }
     const role = await reads.readRole(work, chosen);
     handoffs.push(role.handoff);
-    out.push({ ...material, title: "角色资料", method: { kind: "role", method_id: role.method_id, version: role.version, name: role.name, plugin_title: role.plugin_title,
-      default_ref: role.default_ref, installation: role.installation, effective: role.effective, user_revision: role.user_revision }, text: signedRoleData(role) });
+    out.push({ ...material, title: "角色资料", method: { kind: "role", plugin_id: role.plugin_id, role_id: role.role_id, name: role.name, plugin_title: role.plugin_title,
+      effective: role.effective, user_revision: role.user_revision }, text: roleData(role) });
   }
   return { chosen: out, handoffs, categories };
 }
@@ -257,8 +257,8 @@ export class AssistantRoundMaterials {
       const skillRead = skillCatalogActions.readBodies;
       const resourceRead = skillCatalogActions.readResource;
       const methodsHeader = [
-        `目录说明：kind=skill 用 read-capability 调用 ${SKILLS_PROVIDER_ID} / ${skillRead.capability_id}@${skillRead.version}（input {"refs":["sN"]}），资源用 ${resourceRead.capability_id}@${resourceRead.version}（input {"ref":"sN","path":"..."}），每轮最多 ${SKILL_ROUND_AUTO_LIMIT} 个；kind=role 用 ${ASSISTANT_METHOD_ACTIONS.read.provider_id} / ${ASSISTANT_METHOD_ACTIONS.read.capability_id}@${ASSISTANT_METHOD_ACTIONS.read.version}（附完整 default_ref 与 installation）。`,
-        SIGNED_MATERIAL_NOTICE,
+        `目录说明：kind=skill 用 read-capability 调用 ${SKILLS_PROVIDER_ID} / ${skillRead.capability_id}@${skillRead.version}（input {"refs":["sN"]}），资源用 ${resourceRead.capability_id}@${resourceRead.version}（input {"ref":"sN","path":"..."}），每轮最多 ${SKILL_ROUND_AUTO_LIMIT} 个；kind=role 用 ${ASSISTANT_METHOD_ACTIONS.read.provider_id} / ${ASSISTANT_METHOD_ACTIONS.read.capability_id}@${ASSISTANT_METHOD_ACTIONS.read.version}（input {"plugin_id":"...","role_id":"..."}，取目录里该行的值）。`,
+        PLUGIN_MATERIAL_NOTICE,
       ].join("\n");
       const maxRowsUnits = Math.max(1000, MATERIAL_PART_UNITS - methodsHeader.length - 1);
       const methodChunks: object[][] = [];
@@ -305,8 +305,8 @@ export class AssistantRoundMaterials {
         const page = formatPageContextLines(context);
         dynamic.push(...chunked({ title: page.title }, "page", page.text), ...await landingMaterials(this.ports, work.scope.kind === "personal" ? null : work.scope.project_id, context));
       }
-      const signed = materials.filter(material => material.method?.kind === "role").map(signedPart);
-      return { materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials), ...signed], told,
+      const roles = materials.filter(material => material.method?.kind === "role").map(rolePart);
+      return { materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials), ...roles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };
     } catch (error) { directory.control?.dispose(); throw error; }
   }

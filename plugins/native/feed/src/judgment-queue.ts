@@ -1,9 +1,10 @@
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { FeedApplicationPorts } from "./application-ports.js";
 import type { FeedItemRecord, InboxEntryRecord } from "./projection.js";
 
-interface QueuedEntry { project_id: string; entry_id: string }
+interface QueuedEntry { project_id: string; owner_plugin_uuid: string; entry_id: string }
 
 /** What the queue reads when it judges: the records as they are now, and which out rules ask for a judgment of an item. */
 interface JudgmentReads {
@@ -127,7 +128,7 @@ export class JudgmentQueue {
       if (entry.status !== "open" && entry.status !== "in_progress") return;
       await judgeEach([
         () => this.ports.inboxJudgment?.(entry, caller),
-        () => this.ports.homeJudgment?.({ kind: "inbox_entry", id: entry.entry_id, project_id: entry.project_id }, caller),
+        () => this.ports.homeJudgment?.({ kind: "inbox_entry", id: attentionEntryKey(entry), project_id: entry.project_id }, caller),
       ], run => run());
     }, untried);
   }

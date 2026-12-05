@@ -48,3 +48,5 @@ export interface FormDraftOptions {
 export declare function formDraft(store: DraftStore, key: string, root: HTMLElement, options?: FormDraftOptions): FormDraft;
 
 export declare function keepDraft(fields: Iterable<Element>, yes: boolean): void;
+
+export declare function saveOnDraftFlush(document: EventTarget, save: () => Promise<unknown> | null | undefined, signal?: AbortSignal): void;

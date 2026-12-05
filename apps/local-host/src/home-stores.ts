@@ -5,12 +5,11 @@ import { PERSON_SETTINGS_HOME_STORE } from "@molis-ai/molis-work-service-person-
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
 import { HOME_SECURITY_DIRNAME, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
+import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { homeRestoreLeftovers } from "./home-backup.js";
 import { NATIVE_SESSION_FILE } from "./personal-native-session.js";
 import { APPEARANCE_HOME_TABLES, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
-import { pluginSyncDatabaseDeclaration } from './plugin-sync-database.js';
 import { ARTIFACTS_HOME_STORE } from "@molis-ai/molis-work-module-artifacts";
-import { shippedParts } from "./plugin-registry.js";
 import { CHARACTERS_HOME_STORE } from "@molis-ai/molis-work-module-characters";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { HOME_PAGES_HOME_TABLES } from "@molis-ai/molis-work-service-home";
@@ -31,7 +30,7 @@ import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation"
 import { EXTERNAL_SESSIONS_HOME_STORE } from "@molis-ai/molis-work-service-sessions";
 import { CONTEXT_ONBOARDING_HOME_STORE, CONTEXT_ONBOARDING_HOME_TABLES } from "./context-onboarding-store.js";
 import { HOME_PLUGIN_RUNTIME_HOME_STORE } from "./home-plugin-store.js";
-import { INSTALLED_LIBRARIES_HOME_STORE, installedLibrarySnapshots } from "./installed-plugin-libraries.js";
+import { INSTALLED_LIBRARIES_HOME_STORE } from "./installed-plugin-libraries.js";
 import { ORIGINAL_FILES_HOME_STORE } from "./material-original-files.js";
 import { CONVERSATION_ATTACHMENTS_HOME_STORE } from "./material-attachments.js";
 import { DIRECTORY_GRANTS_HOME_STORE } from "./plugin-directory-store.js";
@@ -56,9 +55,8 @@ const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ 
 
 /**
  * Every store of a Home (W4-11, docs/system/HOME-DATA.md): the Host's own, those of the modules and services it composes,
- * and the shipped plugins' (each declared by its plugin and carried by its catalog entry, and the library its Manifest
- * declares, `databases.home`). `uninstall --purge-user-data` removes all of them (decision #20); a plugin may be given a library only if the
- * library is registered here as its own. Built on first use: the stores are declared in modules that may import this one.
+ * and the folder every Home-level plugin library sits in (`libraries/<plugin_uuid>.db`). `uninstall --purge-user-data` removes all of them
+ * (decision #20). Built on first use: the stores are declared in modules that may import this one.
  */
 export function homeStores(homeDirectory?: string): HomeStoreRegistry {
   const registered = registry ??= homeStoreRegistry([
@@ -90,16 +88,8 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
       MEMORY_FORGETTING_HOME_STORE, TEXT_SEARCH_HOME_STORE,
       KNOWLEDGE_CARDS_HOME_STORE, ...at(HOME_SECURITY_DIRNAME)),
     ...owned("modules/local-collab", DISCUSSION_HOME_STORE),
-    ...shippedParts().flatMap(entry => {
-      const declared = entry.manifest.databases?.home;
-      const library = declared && pluginSyncDatabaseDeclaration(entry.manifest, declared);
-      return [
-        ...entry.home_store ? [{ ...entry.home_store, owner: entry.manifest.plugin_uuid }] : [],
-        ...library ? [{ path: library.store_name, owner: entry.manifest.plugin_uuid,
-          // The plugin's steps go with its library: the upgrade process runs them through the plugin's checks (platform-upgrade-stores.ts).
-          library: { baseline: { version: library.version, schema: library.schema, ...library.upgrades ? { upgrades: library.upgrades } : {} } } }] : [],
-      ];
-    }),
+    // Every Home-level plugin library, shipped or installed, at `libraries/<plugin_uuid>.db` (`pluginLibraryFile`): named by its owner's UUID.
+    ...owned("apps/local-host", ...at(PLUGIN_LIBRARIES_DIRECTORY)),
     ...owned("horizontal/appearance", ...at(UI_LOCALE_RELATIVE_PATH)),
     ...owned("horizontal/agent-host", ...at("agent-runtime")),
     ...owned("horizontal/automation-recommender", ...at(AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH)),
@@ -113,8 +103,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("apps/desktop", ...at("directory-access", "config/desktop.json")),
   ]);
   if (homeDirectory === undefined) return registered;
-  // A Home also holds the libraries installed plugins made (named by their ledger) and what a restore set aside or staged.
-  return homeStoreRegistry([...registered.stores, ...installedLibrarySnapshots(homeDirectory, registered).map(row => ({ path: row.store_name, owner: row.plugin_id })),
-    ...homeRestoreLeftovers(homeDirectory).map(path => ({ path, owner: "apps/local-host" }))]);
+  // A Home also holds what a restore set aside or staged.
+  return homeStoreRegistry([...registered.stores, ...homeRestoreLeftovers(homeDirectory).map(path => ({ path, owner: "apps/local-host" }))]);
 }
 let registry: HomeStoreRegistry | undefined;

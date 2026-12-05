@@ -5,6 +5,7 @@ import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { probeAction, registerProbe } from "./fixtures/plugin-home-artifact-probe.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 
 test("BSH-02 · the real Host refuses a registered root with a mutable foreign-key target", async t => {
   // This process reads the Home store registry for the first time with this declaration already registered.
@@ -19,5 +20,5 @@ test("BSH-02 · the real Host refuses a registered root with a mutable foreign-k
   // Dataset runs as its own instance in the partition (batch 107): the refused declaration starts none there.
   assert.equal(await home.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, project.project_id, probeManifestId)), null);
   assert.equal(started, false);
-  assert.equal(existsSync(partitionLibraryFile(home.home, project.project_id, "dataset")), false);
+  assert.equal(existsSync(partitionLibraryFile(home.home, project.project_id, DATASET_PLUGIN_ID)), false);
 });

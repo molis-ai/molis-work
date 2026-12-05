@@ -8,8 +8,7 @@ import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/mo
 import { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { openSqliteConnection } from "@molis-ai/molis-work-storage";
-import { join } from "node:path";
+import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, overviewReadAction, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
@@ -64,9 +63,9 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
   } });
   const briefId = saved.brief.brief_id, options = saved.version!.next;
   await call(source, workBriefActions.setNext, { brief_id: briefId, option_id: options[1]!.option_id, state: "later" });
-  // Since batch 109 the brief lives in each partition's own library (`databases.partition`), with no project column.
+  // Since batch 109 the brief lives in each partition's own library (`databases.partition`), with no project column; the file is named by the plugin's UUID.
   const sql = <T>(device: typeof source, run: (db: ReturnType<typeof openSqliteConnection>) => T) => {
-    const db = openSqliteConnection(join(partitionRoot(device.home, device.project().project_id), "libraries", "work-brief.db"));
+    const db = openSqliteConnection(pluginLibraryFile(partitionRoot(device.home, device.project().project_id), WORK_BRIEF_PLUGIN_ID));
     try { return run(db); } finally { db.close(); }
   };
   const count = (query: string, ...parameters: string[]) => sql(target, db => (db.prepare(query).get(...parameters) as { n: number }).n);

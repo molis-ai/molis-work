@@ -9,7 +9,7 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, type HomePluginDatabaseDeclaration, type PluginDataExportResult, type PluginDataSectionDeclaration, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { homeSqlitePath, openBaselineHomeSqlite } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, homeSqlitePath, openBaselineHomeSqlite, openPartitionLibrary, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
 
@@ -18,21 +18,27 @@ const LEDGER_BASELINE = { version: 1, schema: `
     CREATE TABLE IF NOT EXISTS plugin_home_libraries (
       plugin_id TEXT PRIMARY KEY,
       publisher_signature TEXT NOT NULL,
-      store_name TEXT NOT NULL UNIQUE,
       version INTEGER NOT NULL CHECK (version >= 1),
       schema_digest TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
   ` };
-/** A ledger-owned Home library, as the Host makes one when an installed plugin that declares it starts (`openInstalledPluginLibrary`):
- * the library under its own baseline, and the ledger's row naming the publisher of the install record. */
-function ledgerLibrary(home: string, owner: { plugin_id: string; publisher_signature: string }, declaration: HomePluginDatabaseDeclaration): void {
-  openBaselineHomeSqlite(home, declaration.store_name, declaration).close();
+/** A Home library of an installed plugin, at `<Home>/libraries/<plugin_uuid>.db`, as the Host makes one when the plugin starts: the library
+ * under its own baseline, bound to the Home's storage space, without the ledger's row. */
+function homeLibrary(home: string, pluginUuid: string, declaration: HomePluginDatabaseDeclaration): string {
+  const root = realpathSync(home), file = pluginLibraryFile(root, pluginUuid);
+  openPartitionLibrary({ homeDirectory: root, partitionRoot: root, pluginUuid, initialize: db => applySqliteBaseline(db, file, declaration) }).close();
+  return file;
+}
+/** The same library and the ledger's row for it, naming the publisher of the install record (`openInstalledPluginLibrary`). */
+function ledgerLibrary(home: string, owner: { plugin_id: string; publisher_signature: string }, declaration: HomePluginDatabaseDeclaration): string {
+  const file = homeLibrary(home, owner.plugin_id, declaration);
   const ledger = openBaselineHomeSqlite(home, "plugin-libraries", LEDGER_BASELINE);
   try {
-    ledger.prepare("INSERT INTO plugin_home_libraries (plugin_id, publisher_signature, store_name, version, schema_digest, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(owner.plugin_id, owner.publisher_signature, declaration.store_name, declaration.version, createHash("sha256").update(declaration.schema).digest("hex"), new Date().toISOString());
+    ledger.prepare("INSERT INTO plugin_home_libraries (plugin_id, publisher_signature, version, schema_digest, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(owner.plugin_id, owner.publisher_signature, declaration.version, createHash("sha256").update(declaration.schema).digest("hex"), new Date().toISOString());
   } finally { ledger.close(); }
+  return file;
 }
 
 test("RAC-306 V-30 owner files are readable and writable by the Host's user only: created, read-only and read-write nodes carry no group or other bits, whatever the umask", async t => {
@@ -181,21 +187,18 @@ test("SHF-IO-S06 atomic rename failure keeps old bytes and removes only its temp
 
 test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, unowned Home DB, and non-partitioned Home tables without project_id under project scope", async t => {
   const ownedDecl: HomePluginDatabaseDeclaration = {
-    store_name: "p06data",
     version: 1,
     read_permission: "p06data:read",
     write_permission: "p06data:write",
     schema: "CREATE TABLE p06_notes (id INTEGER PRIMARY KEY, label TEXT NOT NULL); CREATE TABLE p06_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;",
   };
   const unownedDecl: HomePluginDatabaseDeclaration = {
-    store_name: "p06unowned",
     version: 1,
     read_permission: "p06unowned:read",
     write_permission: "p06unowned:write",
     schema: "CREATE TABLE orphan_rows (id INTEGER PRIMARY KEY, body TEXT NOT NULL);",
   };
   const quarantinedDecl: HomePluginDatabaseDeclaration = {
-    store_name: "p06quarantined",
     version: 1,
     read_permission: "p06q:read",
     write_permission: "p06q:write",
@@ -349,12 +352,10 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   );
 
   // 3. Unowned Home DB file on disk without a plugin-libraries ledger row is refused.
-  const unownedDbPath = homeSqlitePath(f.home, unownedDecl.store_name);
-  mkdirSync(join(f.home, unownedDecl.store_name), { recursive: true });
+  const unownedDbPath = homeLibrary(f.home, unownedId, unownedDecl);
   {
     const db = new DatabaseSync(unownedDbPath);
     try {
-      db.exec(unownedDecl.schema);
       db.prepare("INSERT INTO orphan_rows(id, body) VALUES (1, 'forged')").run();
     } finally {
       db.close();
@@ -367,9 +368,9 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   );
 
   // 4. Ledger-owned non-partitioned Home DB without project_id column: refused under project scope, deterministic under Home scope.
-  ledgerLibrary(f.home, { plugin_id: ownedId, publisher_signature: ownedManifest.publisher.signature }, ownedDecl);
+  const ownedDbPath = ledgerLibrary(f.home, { plugin_id: ownedId, publisher_signature: ownedManifest.publisher.signature }, ownedDecl);
   {
-    const db = new DatabaseSync(homeSqlitePath(f.home, ownedDecl.store_name));
+    const db = new DatabaseSync(ownedDbPath);
     try {
       db.prepare("INSERT INTO p06_notes(id, label) VALUES (10, 'second'), (2, 'first')").run();
       db.prepare("INSERT INTO p06_kv(k, v) VALUES ('b', 'two'), ('a', 'one')").run();
@@ -388,24 +389,27 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   assert.deepEqual(items.find(item => item.table === "p06_notes")?.rows.map(row => row.label), ["first", "second"]);
   assert.deepEqual(items.find(item => item.table === "p06_kv")?.rows.map(row => row.k), ["a", "b"]);
 
-  // 5. Cross-publisher mismatch in plugin-libraries ledger is refused.
-  {
+  // 5. Cross-publisher mismatch in plugin-libraries ledger is refused, and so is a ledger row whose structure is not the plugin's current declaration.
+  const editLedger = (sql: string, ...values: string[]) => {
     const ledgerDb = new DatabaseSync(homeSqlitePath(f.home, "plugin-libraries"));
-    try {
-      ledgerDb.prepare("UPDATE plugin_home_libraries SET publisher_signature = 'other-publisher' WHERE plugin_id = ?").run(ownedId);
-    } finally {
-      ledgerDb.close();
-    }
-  }
+    try { ledgerDb.prepare(sql).run(...values); } finally { ledgerDb.close(); }
+  };
+  editLedger("UPDATE plugin_home_libraries SET publisher_signature = 'other-publisher' WHERE plugin_id = ?", ownedId);
   await assert.rejects(
     homeClient.invoke(homePerson, exportRef, { plugin_id: ownedId }),
     (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
     "cross-publisher Home DB ledger mismatch is refused",
   );
+  editLedger("UPDATE plugin_home_libraries SET publisher_signature = ?, schema_digest = ? WHERE plugin_id = ?", ownedManifest.publisher.signature, "0".repeat(64), ownedId);
+  await assert.rejects(
+    homeClient.invoke(homePerson, exportRef, { plugin_id: ownedId }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
+    "a ledger row whose structure differs from the declaration is refused",
+  );
 
   // 6. P1-2: project-scoped export refuses Home-level owner_files for built-in Shelf, third-party Home sandbox plugins,
   //    and non-builtin execution: "host" plugins (never falling back to real homeDirectory).
-  const shelfDir = join(f.home, "shelf");
+  const shelfDir = join(f.home, "plugin-files", "system.shelf");
   mkdirSync(shelfDir, { recursive: true });
   writeFileSync(join(shelfDir, "catalog.json"), JSON.stringify({ copies: [{ id: "cross-project-secret" }] }));
   assert.ok(
@@ -424,7 +428,6 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   const hostExecFilesId = "ee8d5152-0ef7-4328-825b-4aa26333ffcc";
   const multiInstallId = "08bb4f73-4d6a-4168-9915-19e936493774";
   const hardenedDbDecl: HomePluginDatabaseDeclaration = {
-    store_name: "p23multi",
     version: 1,
     read_permission: "p23multi:read",
     write_permission: "p23multi:write",
@@ -442,22 +445,22 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     ],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     runtime: { scope: "home" },
-    owner_files: { store_name: "files", entries: [{ name: "notes", kind: "directory" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
+    owner_files: { entries: [{ name: "notes", kind: "directory" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
   };
   const hostExecFilesManifest: PluginManifest = {
     ...homeSandboxFilesManifest,
     plugin_uuid: hostExecFilesId, name: "Host Exec Forged",
     publisher: { publisher_id: "third-party", signature: "sig-host-exec-forged" },
-    owner_files: { store_name: "shelf", entries: [{ name: "catalog.json", kind: "file" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
+    owner_files: { entries: [{ name: "catalog.json", kind: "file" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
   };
   const multiActiveManifest: PluginManifest = {
     ...makeManifest(multiInstallId, "sig-multi-active", hardenedDbDecl),
-    owner_files: { store_name: "files", entries: [{ name: "notes", kind: "directory" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
+    owner_files: { entries: [{ name: "notes", kind: "directory" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
   };
   const multiRetainedManifest: PluginManifest = {
     ...makeManifest(multiInstallId, "sig-multi-old", hardenedDbDecl),
     version: "0.9.0",
-    owner_files: { store_name: "files", entries: [{ name: "notes", kind: "directory" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
+    owner_files: { entries: [{ name: "old-notes", kind: "directory" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
   };
 
   {
@@ -495,7 +498,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   }
 
   // Write real Home sandbox owner_files for homeSandboxFilesId and multiInstallId.
-  const hsNotesDir = join(f.home, "plugin-files", "install-p12-home-sandbox", "files", "notes");
+  const hsNotesDir = join(f.home, "plugin-files", homeSandboxFilesId, "notes");
   mkdirSync(hsNotesDir, { recursive: true });
   writeFileSync(join(hsNotesDir, "cross.txt"), "home-only-secret");
   const hsHomeExport = await homeClient.invoke(homePerson, exportRef, { plugin_id: homeSandboxFilesId }) as PluginDataExportResult;
@@ -520,22 +523,22 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
 
   // 7. P2-3: multi-install selection prefers active over uninstalled-retained regardless of install_id order,
   //    (A project library keeps no install rows since batch 109-3, so there is no project-only install to borrow a publisher from.)
-  ledgerLibrary(f.home, { plugin_id: multiInstallId, publisher_signature: "sig-multi-active" }, hardenedDbDecl);
+  const multiDbFile = ledgerLibrary(f.home, { plugin_id: multiInstallId, publisher_signature: "sig-multi-active" }, hardenedDbDecl);
   {
-    const mdb = new DatabaseSync(homeSqlitePath(f.home, hardenedDbDecl.store_name));
+    const mdb = new DatabaseSync(multiDbFile);
     try { mdb.prepare("INSERT INTO m_items(id, label) VALUES (1, 'active-row')").run(); } finally { mdb.close(); }
   }
-  const activeNotesDir = join(f.home, "plugin-files", "install-aaa-active", "files", "notes");
-  const oldNotesDir = join(f.home, "plugin-files", "install-zzz-retained", "files", "notes");
+  // Both installations share the UUID's one folder; the active one's declaration decides what is read from it.
+  const activeNotesDir = join(f.home, "plugin-files", multiInstallId, "notes");
+  const oldNotesDir = join(f.home, "plugin-files", multiInstallId, "old-notes");
   mkdirSync(activeNotesDir, { recursive: true });
   mkdirSync(oldNotesDir, { recursive: true });
   writeFileSync(join(activeNotesDir, "from-active.txt"), "active-file");
   writeFileSync(join(oldNotesDir, "from-old.txt"), "stale-file");
   const multiExport = await homeClient.invoke(homePerson, exportRef, { plugin_id: multiInstallId }) as PluginDataExportResult;
-  assert.deepEqual(multiExport.sections[0]?.files?.map(file => file.path), ["notes/from-active.txt"], "active install's sandbox files win over later install_id retained row");
+  assert.deepEqual(multiExport.sections[0]?.files?.map(file => file.path), ["notes/from-active.txt"], "the active install's declaration wins over a later install_id retained row");
 
   // 8. P2-3: verifyInstalledHomeLibrary refuses hardlinks, symlinks, tampered user_version, and foreign storage space.
-  const multiDbFile = homeSqlitePath(f.home, hardenedDbDecl.store_name);
   const hardCopy = join(f.home, "p23-hardlink-outside.db");
   linkSync(multiDbFile, hardCopy);
   try {

@@ -12,6 +12,8 @@ import {ensureStorageSpace,personalStorageSpace,type AggregateCopyContext} from 
 
 
 import type {ProjectCopyAsset,ProjectCopyIdentity} from '@molis-ai/molis-work-contracts/services/placement';
+// Each plugin's library is named for its UUID (`libraries/<plugin_uuid>.db`).
+const PLUGIN_UUIDS={form:'320281a5-951e-4d88-8059-982a0578e75e',dataset:'2c190cf4-acdf-4090-b805-ddfbc6327da3',ppt:'a1be8c16-c50b-45ea-9235-3bc9a4df9e89',lingguang:'1664eed4-14e6-4a1d-816d-0583cff24bab'} as const;
 
 type Wire={record:Record<string,string|number|null>;children:Record<string,Record<string,string|number|null>[]>;project:{id:string;title:string};spaceId:string};
 function homes(t:import('node:test').TestContext){
@@ -24,10 +26,10 @@ function homes(t:import('node:test').TestContext){
 for(const [name,open] of [['form',openFormStore],['dataset',openDatasetStore],['ppt',openPptStore],['lingguang',openLingguangStore]] as const)test('project copy '+name+' uses the local owner, independent IDs, stable retry and rejects an edited target',t=>{
  const f=homes(t),source=open(f.source,'original'),unselected=open(f.source,'unselected'),target=open(f.target,'copied');t.after(()=>{source.close();unselected.close();target.close();});const original=source.create({title:'Original'});unselected.create({title:'Must stay local'});
  source.update(original.id,{title:'Keep literal source ID '+original.id});
- const a=source.copy(f.context('source')),b=target.copy(f.context('target')),before=readFileSync(partitionLibraryFile(f.source,'original',name));assert.throws(()=>source.replica(f.context('source')),/同步空间不匹配/,'copy does not enable personal sync on a local Home');
+ const a=source.copy(f.context('source')),b=target.copy(f.context('target')),before=readFileSync(partitionLibraryFile(f.source,'original',PLUGIN_UUIDS[name]));assert.throws(()=>source.replica(f.context('source')),/同步空间不匹配/,'copy does not enable personal sync on a local Home');
  const exported=a.snapshot('original');assert.equal(exported.length,1);assert.throws(()=>a.snapshot('unselected'),/FOREIGN_PROJECT/);const copied=a.fork(exported[0]!,f.identity),again=a.fork(exported[0]!,f.identity);assert.deepEqual(copied,again);const wire=copied.value as Wire;
  assert.notEqual(wire.record.id,original.id);assert.equal('project_id' in wire.record,false,'a partition library row names no project');assert.equal(wire.project.id,'copied');assert.equal(wire.spaceId,f.identity.targetSpaceId);assert.equal(wire.record.title,'Keep literal source ID '+original.id,'text is not searched/replaced for IDs');
- b.apply(copied);b.apply(copied);assert.equal(target.list().length,1);assert.equal(target.get(String(wire.record.id)).title,wire.record.title);assert.deepEqual(readFileSync(partitionLibraryFile(f.source,'original',name)),before,'source database bytes do not change');
+ b.apply(copied);b.apply(copied);assert.equal(target.list().length,1);assert.equal(target.get(String(wire.record.id)).title,wire.record.title);assert.deepEqual(readFileSync(partitionLibraryFile(f.source,'original',PLUGIN_UUIDS[name])),before,'source database bytes do not change');
  assert.throws(()=>a.apply(copied));assert.throws(()=>b.apply(exported[0]!));target.update(String(wire.record.id),{title:'Independent later edit'});assert.throws(()=>b.apply(copied),/目标副本已经变化/);assert.equal(target.get(String(wire.record.id)).title,'Independent later edit');
  f.revoke();assert.throws(()=>a.snapshot('original'),/REVOKED/);assert.throws(()=>b.apply(copied),/REVOKED/);
 });
@@ -60,9 +62,9 @@ for(const [name,open] of [['form',openFormStore],['dataset',openDatasetStore],['
 
 for(const [name,open,factory] of [['form',openFormStore,openFormCopyOwner],['dataset',openDatasetStore,openDatasetCopyOwner],['ppt',openPptStore,openPptCopyOwner],['lingguang',openLingguangStore,openLingguangCopyOwner]] as const)test('project copy '+name+' preview uses an existing read-only source and closed handles cannot write',t=>{
  const f=homes(t),ctx=f.context('source'),entries=readdirSync(f.source);assert.equal(factory(f.source,'original',ctx),null);assert.deepEqual(readdirSync(f.source),entries,'preview cannot initialize a missing source store');
- const store=open(f.source,'original'),saved=store.create({title:'Keep every original byte'});store.close();const filename=partitionLibraryFile(f.source,'original',name),before=readFileSync(filename),files=readdirSync(dirname(partitionLibraryFile(f.source,'original',name)));
+ const store=open(f.source,'original'),saved=store.create({title:'Keep every original byte'});store.close();const filename=partitionLibraryFile(f.source,'original',PLUGIN_UUIDS[name]),before=readFileSync(filename),files=readdirSync(dirname(partitionLibraryFile(f.source,'original',PLUGIN_UUIDS[name])));
  const inherited=Object.create(ctx) as AggregateCopyContext,port=factory(f.source,'original',inherited)!;assert.ok(port);t.after(()=>port.close());const assets=port.owner.snapshot('original');assert.equal(assets.length,1);assert.equal((assets[0]!.value as Wire).record.id,saved.id);
  ctx.direction='target';ctx.spaceId=f.identity.targetSpaceId;assert.equal((port.owner.snapshot('original')[0]!.value as Wire).spaceId,f.identity.sourceSpaceId,'opened scope does not follow a reused mutable context');
- port.close();port.close();assert.throws(()=>port.owner.snapshot('original'),/原复制接口已关闭/);assert.throws(()=>port.owner.apply(assets[0]!),/原复制接口已关闭/);assert.deepEqual(readFileSync(filename),before);assert.deepEqual(readdirSync(dirname(partitionLibraryFile(f.source,'original',name))),files);
+ port.close();port.close();assert.throws(()=>port.owner.snapshot('original'),/原复制接口已关闭/);assert.throws(()=>port.owner.apply(assets[0]!),/原复制接口已关闭/);assert.deepEqual(readFileSync(filename),before);assert.deepEqual(readdirSync(dirname(partitionLibraryFile(f.source,'original',PLUGIN_UUIDS[name]))),files);
  // Production source binding is passive and tested via openRuntimeProjectCopyDirectory; there is no source pathname opener.
 });

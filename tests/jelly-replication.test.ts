@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { ensureStorageSpace, personalStorageSpace, type AggregateReplicaContext } from "@molis-ai/molis-work-storage";
 import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { JellyItem, JellyNote } from "@molis-ai/molis-work-plugin-jelly";
+import { JELLY_PLUGIN_ID } from "@molis-ai/molis-work-plugin-jelly";
 
 const at = "2026-10-01T08:00:00.000Z";
 const note = (id: string, title: string): JellyNote => ({ id, title, body: `${title} 的正文`, day: null, revision: 1, created_at: at, updated_at: at, other_title: null, body_marks: [] });
@@ -53,7 +54,7 @@ test("Jelly syncs one row per key, a note and an entry travelling on their own, 
   assert.equal(f.replicas[1]!.next(), null, "what arrived is not sent back");
   // UPP-35: an entry that arrived is in the receiving partition's overview as it would be had it been written there (batch 108).
   const overviewEvents = (home: string) => {
-    const db = openPartitionLibraryDatabase(home, "personal", "jelly");
+    const db = openPartitionLibraryDatabase(home, "personal", JELLY_PLUGIN_ID);
     try { return db.prepare("SELECT row_id, title FROM molis_overview_rows WHERE kind = 'event'").all().map(row => ({ ...row as { row_id: string; title: string } })); }
     finally { db.close(); }
   };
@@ -100,7 +101,7 @@ test("B2R-04 a synced deletion also fills a free reminder slot on the receiving 
   });
   const sync = () => f.drain().forEach(event => f.replicas[1]!.receive(event));
   sync();
-  const target = openPartitionLibraryDatabase(f.homes[1]!, "personal", "jelly");
+  const target = openPartitionLibraryDatabase(f.homes[1]!, "personal", JELLY_PLUGIN_ID);
   try {
     const next = () => target.prepare<[], { remind_at: string }>("SELECT remind_at FROM molis_overview_rows WHERE kind = 'event' AND row_id = 'slot-500'").get()?.remind_at;
     assert.equal(next(), undefined);

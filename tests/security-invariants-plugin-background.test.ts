@@ -190,7 +190,7 @@ for (const revoked of [false, true]) {
 for (const cancelled of [false, true]) {
   test(`S-18 RAC-51 RAC-52 accepted file work ${cancelled ? "cannot persist after explicit cancellation" : "persists with its bounded control after HTTP ends"}`, async t => {
     const name = "backgroundfiles", probe = backgroundProbe(name, "project"), entered = deferred(), release = deferred(), finished = deferred();
-    probe.definition.manifest = { ...probe.definition.manifest, owner_files: { store_name: name, entries: [{ name: "assets", kind: "directory" }],
+    probe.definition.manifest = { ...probe.definition.manifest, owner_files: { entries: [{ name: "assets", kind: "directory" }],
       read_permission: `${name}:read`, write_permission: `${name}:write` } };
     // Only a per-partition plugin, with a library of its own in each partition, keeps files there (batch 108, §4.2③).
     withPartitionLibrary(probe, { read: `${name}:read`, write: `${name}:write` });

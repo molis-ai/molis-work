@@ -6,7 +6,8 @@ import { shelfCatalogOwner } from './sync-owner.js';
 import { shelfErrors } from './errors.js';
 
 export type { CatalogFile, StoredItem } from './catalog-shape.js';
-export const SHELF_DOCUMENT_PATH = 'shelf/catalog.json';
+/** Relative to Shelf's own folder (its declared `owner_files`). */
+export const SHELF_DOCUMENT_PATH = 'catalog.json';
 export interface ShelfSyncOptions { spaceId: string; storage: SyncDocumentStorage; authorize(): void }
 
 /** Business data and replication metadata are committed by the same atomic document CAS. */

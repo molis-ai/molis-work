@@ -10,10 +10,9 @@ import {
 import {
   installIdentity, pluginManifestDigest, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase,
 } from "@molis-ai/molis-work-plugin-runtime";
-import { describeSqliteBaseline, homeSqlitePath, openHomeSqliteFile, openReadOnlyHomeSqlite, readDatabaseSpace, readStorageSpace, snapshotFileStat, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { describeSqliteBaseline, openHomeSqliteFile, pluginLibraryFile, readDatabaseSpace, readStorageSpace, snapshotFileStat, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { homeStores } from "./home-stores.js";
-import { installedHomeLibraryName, installedLibrarySnapshots } from "./installed-plugin-libraries.js";
+import { installedLibrarySnapshots } from "./installed-plugin-libraries.js";
 import { installedPluginManifest } from "./plugin-installation-directory.js";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 import { shippedParts } from "./plugin-registry.js";
@@ -40,6 +39,9 @@ export interface PluginDataExportPorts {
 
 interface DiscoveredScopeRecord {
   readonly manifest: PluginManifest;
+  /** The UUID the install record holds: a Home library is this installation's only when it is named for it. */
+  readonly pluginId: string;
+  /** The publisher the install record holds: a Home library is this installation's only when the ledger records the same one. */
   readonly publisherSignature: string;
   readonly sandboxInstallId?: string;
   readonly active: boolean;
@@ -128,6 +130,7 @@ function collectManifests(homeDirectory: string, projectDb?: SqliteDatabase): Ma
       if (existing?.builtin) continue;
       const candidate: DiscoveredScopeRecord = {
         manifest,
+        pluginId: row.plugin_id,
         publisherSignature: row.publisher_signature,
         ...(row.execution === "sandbox" ? { sandboxInstallId: row.install_id } : {}),
         active: row.state !== "uninstalled",
@@ -247,10 +250,9 @@ function readOwnerFileSnapshots(
   if (projectId !== null && isHomeScoped) {
     throw new ActionError("actions.scope_mismatch", `插件 ${manifest.plugin_uuid} 的 Home 级文件不按项目隔离，不能在项目范围内导出`);
   }
-  const installation = builtinPartition ? installIdentity(manifest) : scopeRecord?.sandboxInstallId;
-  const base = installation ? checkedOwnerFilesBase(ownerFilesRoot(homeDirectory, section.scope === "project" ? projectId : null), installation)
-    : discovered.builtin ? homeDirectory : null;
-  if (!base || !existsSync(base)) return { files: [], truncated: false };
+  // A root holds one installation per UUID, so its files are the UUID's folder (`pluginOwnerFilesFor`), shipped or installed alike.
+  const base = checkedOwnerFilesBase(ownerFilesRoot(homeDirectory, section.scope === "project" ? projectId : null), manifest.plugin_uuid);
+  if (!existsSync(base)) return { files: [], truncated: false };
   const reader = openPluginOwnerFiles(base, declaration);
   const files: PluginDataFileSnapshot[] = [];
   let truncated = false;
@@ -296,52 +298,36 @@ function verifyInstalledHomeLibrary(
   manifest: PluginManifest,
   dbDecl: HomePluginDatabaseDeclaration,
 ): VerifiedInstalledHomeLibrary | null {
-  const reserved = homeStores();
-  if (!installedHomeLibraryName(dbDecl.store_name, reserved)) {
-    throw new ActionError("actions.forbidden", "插件声明的 Home 库名称不在允许范围内");
+  const owner = discovered.home?.pluginId, publisherSignature = discovered.home?.publisherSignature;
+  if (!owner || owner !== manifest.plugin_uuid || !publisherSignature) {
+    throw new ActionError("actions.forbidden", "缺少插件的 Home 安装记录，拒绝导出 Home 库");
   }
-  const publisherSignature = discovered.home?.publisherSignature;
-  if (!publisherSignature) {
-    throw new ActionError("actions.forbidden", "缺少插件 Home 安装发布者归属信息，拒绝导出 Home 库");
-  }
-  const snapshots = installedLibrarySnapshots(realHome, reserved);
-  const byStore = snapshots.find(row => row.store_name === dbDecl.store_name);
-  if (byStore && byStore.plugin_id !== manifest.plugin_uuid) {
-    throw new ActionError("actions.forbidden", "该 Home 库属于其他插件，拒绝导出");
-  }
-  const byPlugin = snapshots.find(row => row.plugin_id === manifest.plugin_uuid);
-  const file = homeSqlitePath(realHome, dbDecl.store_name);
+  const row = installedLibrarySnapshots(realHome).find(entry => entry.plugin_id === owner);
+  const file = pluginLibraryFile(realHome, owner);
   const present = lstatSync(file, { throwIfNoEntry: false }) !== undefined;
-  if (!byPlugin) {
-    if (present) {
-      throw new ActionError("actions.forbidden", "Home 库缺少账本归属记录，拒绝导出");
-    }
+  if (!row) {
+    if (present) throw new ActionError("actions.forbidden", "Home 库缺少账本归属记录，拒绝导出");
     return null;
   }
   const digest = createHash("sha256").update(dbDecl.schema).digest("hex");
-  if (
-    byPlugin.publisher_signature !== publisherSignature
-    || byPlugin.store_name !== dbDecl.store_name
-    || byPlugin.version !== dbDecl.version
-    || byPlugin.schema_digest !== digest
-  ) {
-    throw new ActionError("actions.forbidden", "Home 库账本归属或结构与当前插件不符，拒绝导出");
+  if (row.publisher_signature !== publisherSignature || row.version !== dbDecl.version || row.schema_digest !== digest) {
+    throw new ActionError("actions.forbidden", "Home 库账本记下的归属或结构与当前插件不符，拒绝导出");
   }
   if (!present) return null;
   const stat = snapshotFileStat(file);
-  return { file, stat, version: byPlugin.version };
+  return { file, stat, version: row.version };
 }
 
 /**
- * The rows of a project's own library of a plugin (`databases.partition`): `<project root>/libraries/<store>.db`, read-only. The file is that
+ * The rows of a project's own library of a plugin (`databases.partition`): `<project root>/libraries/<plugin_uuid>.db`, read-only. The file is that
  * project's alone, so no row is filtered by a project column; a project in which the plugin never opened has nothing to export.
  */
-function readPartitionLibraryItems(homeDirectory: string, discovered: DiscoveredPluginData, declaration: PluginDatabaseDeclaration,
+function readPartitionLibraryItems(homeDirectory: string, discovered: DiscoveredPluginData,
   tables: readonly string[], projectId: string): ReturnType<typeof readTableItems> {
   const manifest = discovered.builtinManifest;
   if (!discovered.builtin || !manifest) throw new ActionError("actions.forbidden", "第三方插件的分区独立库暂不支持导出");
   const scope = partitionPluginScope(homeDirectory, projectId, manifest.plugin_uuid, installIdentity(manifest));
-  const file = scope.assertOwnPath(scope.libraryPath(declaration.store_name));
+  const file = scope.assertOwnPath(scope.libraryPath());
   if (!existsSync(file)) return { items: [], truncated: false };
   const db = openHomeSqliteFile(file, { readOnly: true });
   try { return readTableItems(db, tables); } finally { db.close(); }
@@ -372,7 +358,7 @@ function readSectionSnapshot(
   if (section.scope === "project") {
     if (!projectDb || !projectId) throw exportErrors.plugin_data_project_required("导出项目级插件数据需要指定 project_id");
     const result = manifest.databases?.project ? readTableItems(projectDb, tables, projectId)
-      : readPartitionLibraryItems(homeDirectory, discovered, dbDecl, tables, projectId);
+      : readPartitionLibraryItems(homeDirectory, discovered, tables, projectId);
     const truncated = result.truncated || fileData.truncated;
     return {
       plugin_id: section.plugin_id, section_id: section.section_id, schema_version: section.schema_version, title: section.title,
@@ -397,14 +383,14 @@ function readSectionSnapshot(
       };
     }
   }
-  const file = homeSqlitePath(realHome, homeDecl.store_name);
-  if (!existsSync(file)) {
+  const file = pluginLibraryFile(realHome, manifest.plugin_uuid);
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
     return {
       plugin_id: section.plugin_id, section_id: section.section_id, schema_version: section.schema_version, title: section.title,
       items: [], ...fileFields, ...(fileData.truncated ? { truncated: true } : {}),
     };
   }
-  const db = openReadOnlyHomeSqlite(realHome, homeDecl.store_name);
+  const db = openHomeSqliteFile(file, { readOnly: true });
   try {
     if (verifiedInstalled) {
       const after = snapshotFileStat(verifiedInstalled.file);

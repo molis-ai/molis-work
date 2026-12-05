@@ -281,12 +281,9 @@ export class FeedApplication {
 
 }
 
-/**
- * The entries Feed's application lists and acts on: the unassigned ones the host's Attention Module still holds, and its own once the
- * platform's service records the owner. Another plugin's entries (a Goal's decision) are that plugin's, and Feed does not find them.
- */
+/** The entries Feed's application acts on are its own; another plugin's (a Goal's decision) are that plugin's, and Feed does not find them. */
 function isFeedEntry(entry: AttentionEntryRecord): boolean {
-  return entry.owner_plugin_id === null || entry.owner_plugin_id === FEED_PLUGIN_ID;
+  return entry.owner_plugin_uuid === FEED_PLUGIN_ID;
 }
 
 function requireFeedEntry(entry: AttentionEntryRecord): AttentionEntryRecord {

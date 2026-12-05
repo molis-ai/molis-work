@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { generatePagesFromMaterials, ownPagesStores } from "@molis-ai/molis-work-plugin-pages";
+import { generatePagesFromMaterials, ownPagesStores, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 
 const record = { request_id: "lease-1", project_id: "a", request_hash: "hash", status: "running" as const, document_id: null, inputs: [], instructions: "Keep", title: "Lease", error: null, updated_at: new Date().toISOString() };
@@ -23,12 +23,12 @@ test("a running generation from another process keeps its lease; an ended attemp
     assert.notEqual(next.updated_at, mine.updated_at);
     // An attempt this process never started (another process, or a restart) keeps the lease until it ages out.
     const foreign = new Date(Date.now() + 1000).toISOString();
-    const db = openPartitionLibraryDatabase(home, record.project_id, "pages");
+    const db = openPartitionLibraryDatabase(home, record.project_id, PAGES_PLUGIN_ID);
     try { db.prepare("UPDATE page_generations SET updated_at = ?, record_json = json_set(record_json, '$.updated_at', ?) WHERE request_id = ?").run(foreign, foreign, "lease-1"); }
     finally { db.close(); }
     assert.throws(() => store.beginGeneration(record), /仍在生成/);
     const aged = new Date(Date.now() - 181_000).toISOString();
-    const again = openPartitionLibraryDatabase(home, record.project_id, "pages");
+    const again = openPartitionLibraryDatabase(home, record.project_id, PAGES_PLUGIN_ID);
     try { again.prepare("UPDATE page_generations SET updated_at = ?, record_json = json_set(record_json, '$.updated_at', ?) WHERE request_id = ?").run(aged, aged, "lease-1"); }
     finally { again.close(); }
     assert.equal(store.beginGeneration(record).status, "running");

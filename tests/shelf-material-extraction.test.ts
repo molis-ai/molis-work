@@ -38,7 +38,7 @@ for (const stop of ["cancel", "revoke", "withdraw", "copy-change", "job-cancel"]
     try {
       const { item } = await service.invoke(caller, a.admit, { filename: "source.pdf", bytes_base64: pdf.toString("base64"), mime: "application/pdf" });
       assert.match(item.preview_text!, /Preserve the original PDF/);
-      const store = openTestShelfStore(home), copy = join(home, "shelf", item.relative_path), before = (await store.snapshot()).results;
+      const store = openTestShelfStore(home), copy = join(home, "plugin-files", "system.shelf", item.relative_path), before = (await store.snapshot()).results;
       paused = true;
       pending = service.invoke(context, a.extract, { recipe: "extract_text", item_id: item.item_id });
       const code = stop === "cancel" ? undefined : stop === "revoke" ? "actions.forbidden" : stop === "withdraw" ? "actions.provider_changed" : "shelf.cancelled";
@@ -62,7 +62,7 @@ for (const stop of ["cancel", "revoke", "withdraw", "copy-change", "job-cancel"]
       } else {
         await rejected;
         assert.deepEqual((await store.snapshot()).results, before);
-        assert.deepEqual(await readdir(join(home, "shelf", "jobs", job.job_id, "output")), []);
+        assert.deepEqual(await readdir(join(home, "plugin-files", "system.shelf", "jobs", job.job_id, "output")), []);
       }
       assert.deepEqual((await store.snapshot()).running_jobs, []);
       if (stop === "copy-change") await writeFile(copy, pdf);
@@ -92,7 +92,7 @@ test("PDF admission cancellation after parsing leaves no saved copy", async () =
   try {
     await entered.promise; controller.abort(); release.resolve(); await rejected;
     // The folders appear with the first write now, not when the shelf is opened: a shelf nothing was saved to may not have `files/` yet.
-    const copies = join(home, "shelf", "files");
+    const copies = join(home, "plugin-files", "system.shelf", "files");
     assert.deepEqual(existsSync(copies) ? await readdir(copies) : [], []);
   } finally { controller.abort(); release.resolve(); await Promise.allSettled([pending, rejected]); dispose(); await rm(home, { recursive: true, force: true }); }
 });
@@ -173,7 +173,7 @@ test("an old running record without a live execution is preserved without replay
     const store = openTestShelfStore(home, ports);
     const item = await store.admit({ filename: "source.pdf", bytes: pdf });
     const completed = await store.runJob({ recipe: "extract_text", item_id: item.item_id });
-    const file = join(home, "shelf", "catalog.json"), catalog = JSON.parse(readFileSync(file, "utf8"));
+    const file = join(home, "plugin-files", "system.shelf", "catalog.json"), catalog = JSON.parse(readFileSync(file, "utf8"));
     catalog.jobs.push({ ...completed.job, job_id: "interrupted", status: "running", result_item_id: null, finished_at: null });
     await writeFile(file, JSON.stringify(catalog));
     const before = readFileSync(file, "utf8"), reopened = openTestShelfStore(home, ports);

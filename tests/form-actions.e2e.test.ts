@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
@@ -236,7 +237,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await click('[data-form-tab=editor]');await idle();
   assert.equal(await evaluate("document.querySelector('[data-form-title]').value"),'其他客户端修改');
   // The root-program guard refuses this trigger before either write. This exercises the failure UI and explicit retry.
-  const db=openPartitionLibraryDatabase(homeDirectory,projectId!,'form');
+  const db=openPartitionLibraryDatabase(homeDirectory,projectId!, FORM_PLUGIN_ID);
   try{
     db.exec("CREATE TRIGGER fail_form_ui BEFORE UPDATE OF artifact_version ON forms WHEN NEW.artifact_version > OLD.artifact_version BEGIN SELECT RAISE(ABORT, 'fixture association failed'); END");
     await click('[data-form-artifact-bar]');await idle();assert.equal(read().forms[0]!.publication_pending,undefined);assert.equal(read().forms[0]!.artifact_version,0);

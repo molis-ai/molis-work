@@ -137,13 +137,6 @@ export function pluginAgentRegistration(definition: PluginDefinition, source: Ag
   for (const item of instructions) if (item.owner_id !== owner) throw new Error(`插件 ${owner} 不能登记别人的指令`);
   const { methods, notes } = declaredMethods(definition.manifest.methods ?? [], bodies);
   const declared = agent ? agentRegistration(owner, source, agent, definition.agent_prompts ?? [], { prompts: definition.agent_prompt_names }) : { prompts: [], roles: [] };
-  if (source.kind === "plugin" && source.publisher_signature) {
-    const signedSource = { kind: "plugin" as const, plugin_id: source.plugin_id, plugin_version: source.plugin_version, publisher_signature: source.publisher_signature };
-    for (const role of declared.roles) for (const id of role.prompt_ids) {
-      const prompt = declared.prompts.find(item => item.prompt_id === id);
-      if (prompt) { prompt.default_ref = { source: signedSource, kind: "role", entry_id: role.role_id }; role.purpose = prompt.purpose; }
-    }
-  }
   const registration: AgentDefinitionRegistration = { owner_id: owner, source, prompts: [...declared.prompts, ...instructions.map(instructionRegistration)], roles: declared.roles,
     ...(methods.length ? { methods } : {}), ...(notes.length ? { notes } : {}) };
   assertInstructionRoles(registration);

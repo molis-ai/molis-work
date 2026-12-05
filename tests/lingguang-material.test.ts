@@ -3,7 +3,7 @@ import test from "node:test";
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { lingguangActions as actions, LINGGUANG_ACTION_PERMISSIONS, createLingguangActionHandlers } from "@molis-ai/molis-work-plugin-lingguang";
+import { lingguangActions as actions, LINGGUANG_ACTION_PERMISSIONS, createLingguangActionHandlers, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 import { jellyContentActions, JELLY_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-jelly";
 
 import { serveLingguang } from "./fixtures/lingguang-runtime.js";
@@ -22,7 +22,7 @@ test("reading a file streams its progress and text; nothing is kept until the pe
   // Nothing of the upload is kept: no raw copy under 灵光 (or Jelly) that no one reads and nothing cleans up. 灵光 keeps only its library
   // in the project's partition (U2), and nothing in the Home.
   assert.equal(existsSync(join(f.home, "lingguang")), false);
-  assert.deepEqual(readdirSync(dirname(partitionLibraryFile(f.home, f.project.project_id, "lingguang"))).filter(name => !/\.db(-journal|-wal|-shm)?$/u.test(name)), []);
+  assert.deepEqual(readdirSync(dirname(partitionLibraryFile(f.home, f.project.project_id, LINGGUANG_PLUGIN_ID))).filter(name => !/\.db(-journal|-wal|-shm)?$/u.test(name)), []);
   assert.equal(existsSync(join(f.home, "jelly", "imports")), false);
   const refused = (await lines(await f.request("/material", { file_name: "bad.exe", data_base64: "AA==" }))).at(-1)!;
   // The error event is written by the SDK from the failure's kind. The file reader's refusals have kinds since W3-02-F: 415 misdescribes who failed and has none, so a

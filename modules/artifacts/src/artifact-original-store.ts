@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import type { ProjectDataDeclaration } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { HomeStoreDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /**
  * The 成果库's originals that are too big to sit in a version's record (onboarding limits, user 2026-10-22): one file per content
@@ -16,7 +16,7 @@ import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform
 export const ARTIFACT_ORIGINAL_INLINE_MAX_BYTES = 6_000_000;
 
 /** This store in the Home's store registry: `artifacts/projects/<project>/originals/<sha256>`. */
-export const ARTIFACTS_HOME_STORE: NonNullable<PluginRegistration["home_store"]> = { path: "artifacts" };
+export const ARTIFACTS_HOME_STORE: HomeStoreDeclaration = { path: "artifacts" };
 
 /**
  * What the 成果库 keeps in the Home for a project, for the project's deletion: the project's directory of originals. It is the

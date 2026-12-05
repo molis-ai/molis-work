@@ -11,7 +11,7 @@ import { readResearchLibrary } from "@molis-ai/molis-work-integration-catalog";
 import { generatePagesFromMaterials, ownPagesStores, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanData, FEED_PLAN_DRAFT_TARGET } from "@molis-ai/molis-work-plugin-feed";
+import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanData, FEED_PLAN_DRAFT_TARGET, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
@@ -22,6 +22,7 @@ import { registration as inboxRegistration } from "@molis-ai/molis-work-plugin-i
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 /** Feed's own words, so a refused plan carries its sentence. */
 const feedText = (t: { after(fn: () => void): void }) => t.after(installTextForTest({ locale: "zh", packs: [pagePack("feed", "zh")] }));
@@ -124,7 +125,7 @@ test("explicit auto admission separates positive, negative and review outcomes a
     const snapshot = feed.snapshot(DEMO_PROJECT_ID), context = feedInformationPlanContext({ sources: snapshot.sources, items: snapshot.feed_items,
       attention_entries: snapshot.attention_entries, titleOf: () => undefined }, DEMO_PROJECT_ID, { prompt: "整理" });
     // An action naming another project's entries is not offered to run; the paid answer is kept and shown (spec slimming §5.4).
-    const held = checkedFeedInformationPlan({ message: "ok", action: { kind: "draft_pages", entry_ids: ["other-project"], title: "t", instructions: "i" } }, context);
+    const held = checkedFeedInformationPlan({ message: "ok", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "other-project" })], title: "t", instructions: "i" } }, context);
     assert.equal(held.action, null); assert.match(held.message, /^ok\n\n/);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
@@ -198,7 +199,7 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
   const feed = createLocalFeedApplication(store.db, {
     captureJudgment: async (item, caller) => note("capture", item.item_id, caller),
     homeJudgment: async (subject, caller) => note(`home-${subject.kind}`, subject.id, caller),
-    inboxJudgment: async (entry, caller) => note("inbox", entry.entry_id, caller),
+    inboxJudgment: async (entry, caller) => note("inbox", attentionEntryKey(entry), caller),
   });
   try {
     const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "research_library", repository: "fixture/receive", research_source: "queue" }).source;
@@ -222,13 +223,13 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
     assert.equal(feed.getFeedItem(DEMO_PROJECT_ID, received.item_id).source_label, "工作流程", "W4-6-05 a workflow audience files under 「工作流程」");
 
     assert.deepEqual(judged.slice().sort(), [`capture:${received.item_id}:workflow-user`, `home-feed_item:${received.item_id}:workflow-user`,
-      `home-inbox_entry:${ownEntry.entry_id}:workflow-user`, `inbox:${ownEntry.entry_id}:workflow-user`].sort(),
+      `home-inbox_entry:${attentionEntryKey(ownEntry)}:workflow-user`, `inbox:${attentionEntryKey(ownEntry)}:workflow-user`].sort(),
       "the receive judges its own item and the entry its ingest created, as its caller, and nothing another producer queued");
 
     judged.length = 0;
     await feed.flushPendingJudgments();
     assert.deepEqual(judged.slice().sort(), [background, admitted].flatMap(item => [`capture:${item.item_id}:background`, `home-feed_item:${item.item_id}:background`])
-      .concat(`home-inbox_entry:${backgroundEntry.entry_id}:background`, `inbox:${backgroundEntry.entry_id}:background`).sort(),
+      .concat(`home-inbox_entry:${attentionEntryKey(backgroundEntry)}:background`, `inbox:${attentionEntryKey(backgroundEntry)}:background`).sort(),
       "what the other producer queued is still there for it, under its own authority");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
@@ -286,10 +287,12 @@ test("BL-b44-information-plan-to-feed: an open Inbox entry older than the recent
   const context = feedInformationPlanContext({ sources: [{ source_id: "s1", name: "来源", enabled: true }], items: [{ item_id: "new", source_id: "s1", title: "新消息" }],
     attention_entries: [{ entry_id: "e-old", subject_type: "feed_item", subject_id: "old", status: "in_progress" }, { entry_id: "e-done", subject_type: "feed_item", subject_id: "new", status: "done" }],
     titleOf: id => id === "old" ? "旧消息" : undefined }, "project-a", { prompt: "整理" });
-  assert.deepEqual(context.inbox, [{ entry_id: "e-old", item_id: "old", title: "旧消息" }], "only open entries, titled by their own item");
-  assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_ids: ["e-old"], title: "t", instructions: "i" } }, context).action?.kind, "draft_pages");
+  const feedKey = (entry_id: string) => attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id });
+  assert.deepEqual(context.inbox, [{ entry_key: feedKey("e-old"), item_id: "old", title: "旧消息" }], "only open entries, titled by their own item, named by Inbox's key");
+  assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_keys: ["e-old"], title: "t", instructions: "i" } }, context).action, null, "a bare id is not a key");
+  assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "draft_pages", entry_keys: [feedKey("e-old")], title: "t", instructions: "i" } }, context).action?.kind, "draft_pages");
   // What is not this project's (a closed entry, a source that is not here) is not offered to run, and what the model said is still shown.
-  for (const action of [{ kind: "draft_pages", entry_ids: ["e-done"], title: "t", instructions: "i" }, { kind: "configure_filter", source_id: "s9", sample_item_id: "new", name: "n", instructions: "i" },
+  for (const action of [{ kind: "draft_pages", entry_keys: [feedKey("e-done")], title: "t", instructions: "i" }, { kind: "configure_filter", source_id: "s9", sample_item_id: "new", name: "n", instructions: "i" },
     { kind: "delete_everything" }, { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "", instructions: "i" }]) {
     const plan = checkedFeedInformationPlan({ message: "m", action }, context);
     assert.equal(plan.action, null); assert.match(plan.message, /^m\n\n/);
@@ -317,10 +320,10 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
       },
     });
     const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as never;
-    reply = { message: "可以整理", action: { kind: "draft_pages", entry_ids: ["e1"], title: "周报", instructions: "按事实整理" } };
+    reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "周报", instructions: "按事实整理" } };
     const offered = await handler.handle(caller, { prompt: "整理" }) as { action: { kind: string } | null };
     assert.equal(offered.action?.kind, "draft_pages");
-    reply = { message: "可以整理", action: { kind: "draft_pages", entry_ids: ["e1"], title: "长".repeat(81), instructions: "按事实整理" } };
+    reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "长".repeat(81), instructions: "按事实整理" } };
     const held = await handler.handle(caller, { prompt: "整理" }) as { action: unknown; message: string };
     assert.equal(held.action, null); assert.match(held.message, /^可以整理\n\n/);
     assert.equal(checked.length, 2);

@@ -19,7 +19,6 @@ export const shelfSurface: HostSurfaceRegistration = {
   sync: { copies: shelfSyncDocument },
   project_plugin_id: SHELF_PROJECT_PLUGIN_ID,
   manifest: shelfManifest,
-  home_store: { path: "shelf" },
   runtime: { create: createHomeShelfPlugin, package_name: "@molis-ai/molis-work-module-shelf/surface", factory_export: "createHomeShelfPlugin" },
   workbench: {
     order: 8,

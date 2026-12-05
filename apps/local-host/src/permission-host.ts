@@ -1,12 +1,11 @@
 import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionSubjectOf, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
-import { createPermissionService, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
+import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { heldPermissions } from "./plugin-callers.js";
@@ -123,10 +122,9 @@ export interface HostPermissions {
  */
 export function createHostPermissions(home: string | undefined, enabled: HostEnabledPlugins): HostPermissions {
   let stop: (() => void) | undefined;
-  const memory = home ? undefined : new DatabaseSync(":memory:");
-  memory?.exec(PERMISSIONS_HOME_TABLES.schema);
+  const memory = home ? undefined : memoryPermissionDatabase();
   const service = createPermissionService({
-    database: memory ? work => work(memory) : work => withHomeDatabase(home!, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
+    database: memory ? memory.database : work => withHomeDatabase(home!, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
     host: hostPermissionAnswers(enabled),
     ...home ? { invalidations: (stale: () => void) => {
       stop = onHeldHomeSqliteReleased(covers => { if (covers(home)) stale(); });

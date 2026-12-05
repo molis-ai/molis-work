@@ -35,6 +35,8 @@ const REPLICA_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS replica_outbox (key TEXT PRIMARY KEY, through_seq INTEGER NOT NULL, operation TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS replica_conflicts (key TEXT PRIMARY KEY, event TEXT NOT NULL, reason TEXT NOT NULL, waiting INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS replica_resolutions (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, choice TEXT NOT NULL, local_json TEXT NOT NULL, remote_json TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS replica_extras (key TEXT PRIMARY KEY, json TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS replica_reasserts (key TEXT PRIMARY KEY, through_seq INTEGER NOT NULL, held INTEGER NOT NULL DEFAULT 0);
   `;
 /** Complete journal fragment, included in its owner's versioned baseline. */
 export function replicaSchemaSql(namespace?:string):string {
@@ -69,6 +71,24 @@ export function queueReplicaChange(db: ReplicaDatabase, key: string): void {
   db.prepare('INSERT INTO replica_changes(key) VALUES (?)').run(key);
 }
 
+/**
+ * What the last copy applied for `key` carried that this version does not name (decision 105): an owner that syncs keeps it and puts
+ * it back into the copy it sends, so a device on an older version never drops what a newer one added. Stored and read as one JSON
+ * value only: its keys never become a column name or SQL. It travels inside the copy, so the copy's own byte limit counts it.
+ */
+export function readReplicaExtras(db: ReplicaDatabase, key: string): Record<string, unknown> | undefined {
+  const row = db.prepare('SELECT json FROM replica_extras WHERE key=?').get(key);
+  if (!row) return undefined;
+  const value: unknown = JSON.parse(String(row.json));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw syncError('invalid', '同步保留内容无效，原数据已保留', { sync_key: key });
+  return value as Record<string, unknown>;
+}
+/** Write in the owner's apply transaction; `undefined` (nothing unknown, or the key deleted) removes the row. */
+export function writeReplicaExtras(db: ReplicaDatabase, key: string, extras: Record<string, unknown> | undefined): void {
+  if (extras === undefined) { db.prepare('DELETE FROM replica_extras WHERE key=?').run(key); return; }
+  db.prepare('INSERT INTO replica_extras(key,json) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET json=excluded.json').run(key, JSON.stringify(extras));
+}
+
 /** Save a complete owner preimage before a local deletion. Call in the same owner transaction as deletion.
  * No server event/revision is invented; unuploaded originals remain durable until an explicit recovery decision.
  */
@@ -92,12 +112,13 @@ export function replicaTransaction<T>(db: ReplicaDatabase, run: () => T): T {
   catch(error) { rollbackPreservingError(error, () => db.exec('ROLLBACK TO replica_write; RELEASE replica_write')); throw error; }
 }
 
-export type ReplicaReceiveDisposition = 'ignore' | 'cursor' | 'acknowledge' | 'conflict' | 'apply';
+/** `own`: a key only this device writes (`ownedLocally`) arrived from elsewhere; it moves head and cursor and nothing else. */
+export type ReplicaReceiveDisposition = 'ignore' | 'cursor' | 'acknowledge' | 'own' | 'conflict' | 'apply';
 export interface SqliteReplica extends SyncReplicaAdapter {
   /** Read-only observation for asynchronous Host preparation; receive always decides again in its transaction. */
   inspectReceive(event: SyncEvent, options?: {retry?: boolean}): ReplicaReceiveDisposition;
 }
-function receiveDecision(db: ReplicaDatabase, serial: ReturnType<typeof replicaSerialization>, event: SyncEvent, options?: {retry?: boolean}, mergesConcurrent=false): {kind: ReplicaReceiveDisposition; through?: number} {
+function receiveDecision(db: ReplicaDatabase, serial: ReturnType<typeof replicaSerialization>, event: SyncEvent, options?: {retry?: boolean}, mergesConcurrent=false, ownedLocally?: (key:string)=>boolean): {kind: ReplicaReceiveDisposition; through?: number} {
   if(!Number.isSafeInteger(event.revision)||event.revision<1||typeof event.key!=='string')throw new Error('SYNC_INVALID_EVENT');
   const cursor=Number(db.prepare('SELECT cursor FROM replica_state WHERE id=1').get()!.cursor);
   const head=Number(db.prepare('SELECT revision FROM replica_heads WHERE key=?').get(event.key)?.revision??0);
@@ -109,6 +130,7 @@ function receiveDecision(db: ReplicaDatabase, serial: ReturnType<typeof replicaS
     if(canonical(mutation)!==canonical({operationId:event.operationId,key:event.key,base:event.base,value:event.value}))throw syncError('invalid','同步回执与待提交内容不一致',{sync_key:event.key});
     return {kind:'acknowledge',through:Number(out!.through_seq)};
   }
+  if(ownedLocally?.(event.key))return {kind:'own'};
   if(db.prepare('SELECT 1 FROM replica_conflicts WHERE key=? AND waiting=0').get(event.key))return {kind:'conflict'};
   // A local change not yet sent meets another device's copy. An owner whose merge loses neither side takes it (its own refusal is still a
   // conflict) and the local change goes out afterwards as the merged copy; with a copy of ours in flight, or any other owner, it is a conflict.
@@ -162,10 +184,18 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
    */
   mergesConcurrent?: boolean;
   /**
-   * Another device's copy as this version reads it: only the fields this version names, a fresh value. A held conflict and the recovery
-   * copy keep this instead of what arrived, so fields this version does not know are never stored. Throws where the copy cannot be read.
+   * Another device's copy as this version reads it, checked: a fresh value with the fields this version names and, kept as they came,
+   * the ones it does not (decision 105), so choosing that copy in a held conflict applies and keeps them again. A held conflict and the
+   * recovery copy keep this instead of what arrived. Throws where the copy cannot be read; it is then held as it came.
    */
   readReceived?(key: string, value: unknown): unknown;
+  /**
+   * Keys only this device writes, such as a row keyed by its own device. Another copy of one (from the server, or a device that shares
+   * this one's identity after a copied Home or a restored backup) never applies and never becomes a conflict: it moves head and cursor,
+   * and this device's row goes out again on the new base, once. A second such copy before this device changes the row again only
+   * marks the key held (`replica_reasserts.held`, no content), so two devices that share an identity cannot keep resending.
+   */
+  ownedLocally?(key: string): boolean;
 }): SqliteReplica {
   const serial=replicaSerialization(()=>owner.authorize(),owner.protection);
   const comparison=(key:string,event:SyncEvent,local:unknown)=>{
@@ -198,6 +228,21 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       const reason=kind==='too_large'?'limit':kind==='forbidden'?'scope':kind&&kind!=='invalid'?'busy':'invalid';
       throw syncError(reason,replicaFailureMessage(error),{sync_key:key});}
   };
+  const owned=owner.ownedLocally?(key:string)=>{const result=owner.ownedLocally!(key);if(typeof result!=='boolean')throw syncError('invalid','本机专属判断无效');return result;}:undefined;
+  // A key only this device writes was rewritten elsewhere. A change of ours already waiting goes out on the new base by itself; with
+  // none, our row is queued once, and only when the copy differs from it. Until this device changes the row again, a second rewrite
+  // only marks the key held: two devices that share an identity (a copied Home, a restored backup) stop after one resend each.
+  const reassert=(event:SyncEvent)=>{
+    if(db.prepare('SELECT 1 FROM replica_changes WHERE key=? UNION ALL SELECT 1 FROM replica_outbox WHERE key=?').get(event.key,event.key))return;
+    if(canonical(event.value)===canonical(read(event.key)))return;
+    if(db.prepare('SELECT 1 FROM replica_reasserts WHERE key=?').get(event.key)){db.prepare('UPDATE replica_reasserts SET held=1 WHERE key=?').run(event.key);return;}
+    const queued=db.prepare('INSERT INTO replica_changes(key) VALUES (?) RETURNING seq').get(event.key)!;
+    db.prepare('INSERT INTO replica_reasserts(key,through_seq) VALUES (?,?)').run(event.key,Number(queued.seq));
+  };
+  // A change of this device's own, sent after the resend, ends the hold.
+  const settleReassert=(key:string,through:number)=>db.prepare('DELETE FROM replica_reasserts WHERE key=? AND through_seq<?').run(key,through);
+  // Once this device's deletion is accepted, what the last copy carried beyond this version's fields goes with it.
+  const settleDeletion=(key:string,value:unknown)=>{if(value===null)writeReplicaExtras(db,key,undefined);};
   const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
@@ -206,7 +251,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     ...(owner.locate?{locate(key:string){owner.authorize();const target=owner.locate!(key);owner.authorize();return target;}}:{}),
     hasProjectChanges:projectId=>projectChanges(db,projectId,owner.authorize,owner.belongsToProject,serial),
     inspectReceive(event,options){return replicaTransaction(db,()=>{
-      authorizeReplicaValue(owner,event.key,event.value);const decision=receiveDecision(db,serial,event,options,owner.mergesConcurrent);owner.authorize();return decision.kind;
+      authorizeReplicaValue(owner,event.key,event.value);const decision=receiveDecision(db,serial,event,options,owner.mergesConcurrent,owned);owner.authorize();return decision.kind;
     });},
     acknowledge(key,operationId,revision){replicaTransaction(db,()=>{
       authorizeReplicaValue(owner,key);if(!Number.isSafeInteger(revision)||revision<1)throw syncError('invalid','同步回执版本无效');
@@ -215,7 +260,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       const mutation=serial.read(out.operation,key,'outbox') as SyncMutation;authorizeReplicaValue(owner,key,mutation.value);
       if(mutation.operationId!==operationId||mutation.key!==key||revision<=mutation.base)throw syncError('invalid','同步回执与待提交内容不一致');
       db.prepare('DELETE FROM replica_changes WHERE key=? AND seq<=?').run(key,Number(out.through_seq));
-      db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);
+      db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);settleReassert(key,Number(out.through_seq));settleDeletion(key,mutation.value);
       db.prepare('INSERT INTO replica_heads VALUES (?,?) ON CONFLICT(key) DO UPDATE SET revision=MAX(revision,excluded.revision)').run(key,revision);owner.authorize();
     });},
     next(options) { return replicaTransaction(db,()=>{
@@ -234,13 +279,16 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     }); },
     receive(event,options) { replicaTransaction(db,()=>{
       authorizeReplicaValue(owner,event.key,event.value);
-      const decision=receiveDecision(db,serial,event,options,owner.mergesConcurrent);
+      const decision=receiveDecision(db,serial,event,options,owner.mergesConcurrent,owned);
       if(decision.kind==='ignore')return;
       if(decision.kind==='cursor'){db.prepare('UPDATE replica_state SET cursor=MAX(cursor,?) WHERE id=1').run(event.revision);owner.authorize();return;}
       if(decision.kind==='acknowledge'){
         db.prepare('DELETE FROM replica_changes WHERE key=? AND seq<=?').run(event.key,decision.through!);
         db.prepare('DELETE FROM replica_outbox WHERE key=?').run(event.key);
+        settleReassert(event.key,decision.through!);settleDeletion(event.key,event.value);
         setHead(event);
+      } else if(decision.kind==='own') {
+        setHead(event);reassert(event);
       } else if(decision.kind==='conflict') {
         conflict(event,'两台设备修改了同一项，双方内容均已保留');
       } else {

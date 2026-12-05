@@ -379,7 +379,8 @@ test("SQLD-02 BL-home-library-second-statement a plugin's library in the Home is
   raw.prepare("INSERT INTO t VALUES ('first'); DELETE FROM t").run();
   assert.deepEqual((raw.prepare("SELECT v FROM t").all() as { v: string }[]).map(row => row.v), ["kept", "first"], "the driver compiles only the first and says nothing");
   const home = directory(t);
-  const library = openPluginDatabase(home, { store_name: "conformance-probe", version: 1, read_permission: "probe:read", write_permission: "probe:write", schema: "CREATE TABLE t (v TEXT NOT NULL);" },
+  const pluginUuid = "5d0f4b52-8f8e-4c1a-9a43-1f0c2a7e6b31";
+  const library = openPluginDatabase(home, pluginUuid, { version: 1, read_permission: "probe:read", write_permission: "probe:write", schema: "CREATE TABLE t (v TEXT NOT NULL);" },
     () => {}, { install_id: "conformance-probe", installation_generation: "1" });
   t.after(() => library.close());
   const { client } = library, TWO = /more than one statement/u;
@@ -387,7 +388,7 @@ test("SQLD-02 BL-home-library-second-statement a plugin's library in the Home is
   await assert.rejects(client.transaction(async () => {}, tx => tx.run("INSERT INTO t (v) VALUES ('first'); DELETE FROM t")), TWO);
   assert.throws(() => client.all("SELECT v FROM t; DELETE FROM t"), TWO);
   await client.transaction(async () => {}, tx => tx.run("INSERT INTO t (v) VALUES ('one'); -- 尾注\n"));
-  const file = new DatabaseSync(join(home, "conformance-probe", "conformance-probe.db"), { readOnly: true });
+  const file = new DatabaseSync(join(home, "libraries", `${pluginUuid}.db`), { readOnly: true });
   try { assert.deepEqual(file.prepare("SELECT v FROM t ORDER BY rowid").all().map(row => row.v), ["kept", "one"]); } finally { file.close(); }
 });
 

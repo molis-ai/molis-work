@@ -2,12 +2,11 @@ import path from "node:path";
 import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
 import { closeAssistantService } from "./assistant/assistant-http.js";
 import { pluginErrors, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { homeStoreRegistry, type HomeStore, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import type { HostCompleteText } from "./host-complete-text.js";
-import { homeStores } from "./home-stores.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import type { InProcessAdmission, PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { PLUGIN_LIBRARY_NAME } from "./plugin-database-entries.js";
 import type { PluginOwnerFilesEntry } from "./plugin-owner-files-entries.js";
 import type { PluginPlatformEntry } from "./plugin-platform.js";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions } from "./project-host.js";
@@ -28,8 +27,6 @@ export interface PluginPlatformHome {
    * Host or from the web path, whichever comes first, and both read the same injection here.
    */
   completeText(): HostCompleteText | null | undefined;
-  /** The Home's stores (W4-11): a plugin is given a library only when the library is registered here as its own. */
-  readonly stores: HomeStoreRegistry;
   /** What a person agreed to for the plugins of this Home: one answer for every project. */
   readonly consents: PluginConsentLedger;
   assertStorageOwner(): StorageOwner;
@@ -51,6 +48,20 @@ export function bindPluginCatalog(host: MolisWorkLocalHost, home: string, catalo
 
 export function pluginCatalogFor(home: string): LocalWebCatalogRunner | undefined {
   return sides.get(path.resolve(home))?.catalog;
+}
+
+/**
+ * Which plugins a partition of this Home enables now, as its Host's catalog judges them at this moment (`currentProjectPluginReach`):
+ * undefined where no Host with a catalog serves the Home (every installation is then here). A judge's `undefined` is a plugin the catalog
+ * does not list (an installed package): it is here where it is installed.
+ */
+export function partitionPluginReachNow(home: string, partitionId: string): ((pluginId: string) => boolean | undefined) | undefined {
+  return sides.get(path.resolve(home))?.host.currentProjectPluginReach(partitionId);
+}
+
+/** The Home's one permission service (`UnifiedPermissionService`), as its Host holds it now; undefined where no Host serves the Home in this process. */
+export function homePermissionServiceNow(home: string): UnifiedPermissionService | undefined {
+  return sides.get(path.resolve(home))?.host.permissions?.service;
 }
 
 /** True while this Home's Host has no catalog bound and was built with `membersWithoutCatalog` (a Host whose Home never has a catalog: a test's, the demo seed's, the development door's). */
@@ -79,7 +90,7 @@ export function releaseHomeSide(host: MolisWorkLocalHost): void {
 export function pluginHomeFor(homeDirectory: string): PluginPlatformHome {
   const directory = path.resolve(homeDirectory);
   const side = sides.get(directory);
-  return { directory, ...(side?.startedAt ? { startedAt: side.startedAt } : {}), completeText: () => sides.get(directory)?.options.completeText, stores: storesWithFixtures(sides.get(directory)?.options.pluginFixtures),
+  return { directory, ...(side?.startedAt ? { startedAt: side.startedAt } : {}), completeText: () => sides.get(directory)?.options.completeText,
     consents: new HomeConsentLedger(directory), assertStorageOwner: homeStorageAssertion(directory) };
 }
 
@@ -98,29 +109,11 @@ export function pluginAgentRuntime(home: PluginPlatformHome) {
 }
 
 /**
- * The Home's stores, and the library each test fixture of this Host is given registered as that fixture's own. Only a plain
- * name no one has registered is: one the Host, a module, a shipped plugin or an earlier fixture has stays theirs, and the
- * start list's check (`assertDatabaseEntries`) refuses the fixture with the reason.
+ * A plugin a Host is given for a test or a probe: a definition, or a start-list entry holding one, with the build it archives as an
+ * installed release when the test reads what the platform trusts of an installation (its archived Manifest). Its library in the Home is
+ * the one its Manifest declares (`databases.home`).
  */
-export function storesWithFixtures(fixtures: HomeSideOptions["pluginFixtures"]): HomeStoreRegistry {
-  const registry = homeStores(), own = new Map<string, HomeStore>();
-  for (const fixture of fixtures?.project ?? []) {
-    const entry = "manifest" in fixture ? { definition: fixture } : fixture, database = entry.definition.manifest.databases?.home;
-    const names = new Set([database?.store_name, entry.definition.manifest.owner_files?.store_name]);
-    for (const name of names) {
-      if (!name || registry.get(name) || own.has(name) || !PLUGIN_LIBRARY_NAME.test(name)) continue;
-      own.set(name, { path: name, owner: entry.definition.manifest.plugin_uuid,
-        ...(database?.store_name === name ? { library: { baseline: database } } : {}) });
-    }
-  }
-  return own.size ? homeStoreRegistry([...registry.stores, ...own.values()]) : registry;
-}
-
-/**
- * A plugin a Host is given for a test or a probe: a definition, or a start-list entry holding one. Its library in the Home is the one its
- * Manifest declares (`databases.home`).
- */
-export type PluginFixture = PluginDefinition | PluginOwnerFilesEntry;
+export type PluginFixture = PluginDefinition | (PluginOwnerFilesEntry & Pick<PluginPlatformEntry, "releaseArtifact">);
 
 /**
  * The test fixtures the Host bound to this Home was given, as start entries for a project's platform. A fixture is not

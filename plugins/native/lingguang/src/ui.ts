@@ -106,7 +106,7 @@ export function renderLingguangWorkbench(_model: LingguangUiModel): string {
         <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-lingguang-ask-bring>${uiText("lingguang.assistant.bring")}</button>
         <p class="lingguang-note">${uiText("lingguang.assistant.note")}</p>
       </form>
-      <div class="lingguang-editor" data-lingguang-pane="editor">
+      <div class="lingguang-editor" data-lingguang-pane="editor" data-draft-kept>
         <input class="mw-input lingguang-title" data-lingguang-title autocomplete="off" aria-label="${uiText("lingguang.editor.title-label")}" placeholder="${uiText("lingguang.editor.title-placeholder")}">
         <textarea class="mw-textarea lingguang-body" data-lingguang-body rows="12" aria-label="${uiText("lingguang.editor.body-label")}" placeholder="${uiText("lingguang.editor.body-placeholder")}"></textarea>
       </div>

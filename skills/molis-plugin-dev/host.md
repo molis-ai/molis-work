@@ -28,7 +28,7 @@ A successful command defaults to `["self"]`. An explicit empty list suppresses t
 
 ### 统一分区与 Home 范围插件
 
-**所有有状态插件统一走独立分区库与单扩展进程（决定 70）**：第 109 批起构建内已无普通 Home 级插件与双实例插件，全部有状态插件（含最后 6 个原留主库的内置插件、创作台与外部插件）一律在 Manifest 声明 `databases.partition`（写法与现役 `databases.project` 相同：`store_name`、`version`、`schema`、`read_permission`、`write_permission`；没有 `databases.home`；按插件唯一 UUID 建独立分区 SQLite 文件，开启 `WAL + synchronous=NORMAL` + 懒打开长连接），彻底淘汰 `databases.project`、内置并回 `molis-work.db` 特例、发布者签名账本、`HOST_BUILD_TRUST` 信任档位与双宿主分裂。
+**所有有状态插件统一走独立分区库与单扩展进程（决定 70）**：第 109 批起构建内已无普通 Home 级插件与双实例插件，全部有状态插件（含最后 6 个原留主库的内置插件、创作台与外部插件）一律在 Manifest 声明 `databases.partition` (fields: `version`, `schema`, `read_permission`, `write_permission`; there is no library name to pick and no `databases.home`. The platform names the file for the plugin's UUID alone, `<partition root>/libraries/<plugin_uuid>.db`, and opens it in `WAL + synchronous=NORMAL`, lazily, on a long-lived connection)，彻底淘汰 `databases.project`、内置并回 `molis-work.db` 特例、发布者签名账本、`HOST_BUILD_TRUST` 信任档位与双宿主分裂。
 
 个人数据（跨项目一致、没有项目也能用）放在个人空间这个分区（`personal`）里，和项目里的数据同一种写法：插件在每个启用它的分区各跑一个实例，实例只拿到自己分区的库与文件（[partitions.md](partitions.md)、S-partition-isolation）。插件不写 `runtime: { scope: "home" }`，也没有 Home 库、Home 实例或「双实例」：这些已随第 109-3 批删除；Home 范围只留给平台自己的用途（集成包的来源登记、本人的个人技能包）。随宿主发布的内置插件只写 `registration` 的 `project_runtime`，由每分区装配按登记启动。实际例子是 `plugins/native/issues`。删项目时平台删掉这个分区的整份库，插件不写清除代码，也没有 `project_rows`（确认框那一行写 `databases.partition.deletion.label`）。
 
@@ -46,7 +46,7 @@ A successful command defaults to `["self"]`. An explicit empty list suppresses t
 
 ### 主人文件树
 
-在 Manifest 里声明 `owner_files: { store_name, entries, read_permission, write_permission }`（宿主条目上不再写），其中 entries 固定顶层文件或目录；文件夹在实例所在分区的 `<分区根>/plugin-files/<安装>/<store_name>/`，路径只由平台求，删分区随之删除，别的分区的文件夹拿不到（S-partition-isolation）。条目不能叫库文件（`<库名>.db*`）。`services.ownerFiles` 提供 `stat/read/list` 与 `await write(writer => …)`；写回调可以是异步的，writer 活到回调落定为止，动作之内每个原语重查原动作和原调用者的权限，原调用结束、取消、撤权、停用或卸载后即拒，回调落定后保存下来的 writer 也一律失效；动作之外（`start`、`start` 里设的定时器、路由）凭当前授权决定，手动撤权、停用、卸载后拒绝，别的实例的动作里和场景里一律拒绝。Writer 支持 mkdir、独占 create/copy、存在文件 replace、原子替换、树删除与固定访问模式（只读 0o400/0o500、读写 0o600/0o700，不留组和其他人的位），接受 Unicode 相对路径但拒绝链接、硬链接和特殊节点。声明目录顶层不能删除。
+Declare `owner_files: { entries, read_permission, write_permission }` in the Manifest (never on a Host entry); `entries` fixes the top-level files or folders. Your folder is `<partition root>/plugin-files/<plugin_uuid>/` of the partition the instance runs in, with the entries directly inside: the platform alone works the path out from your UUID, makes the folder on your first write, deletes it with the partition, and never hands you another partition's (S-partition-isolation). There is no folder name to pick.`services.ownerFiles` 提供 `stat/read/list` 与 `await write(writer => …)`；写回调同步完成，动作之内每个原语重查原动作和原调用者的权限，不能保存 writer 或跨 await 使用；动作之外（`start`、`start` 里设的定时器、路由）凭当前授权决定，手动撤权、停用、卸载后拒绝，别的实例的动作里和场景里一律拒绝。Writer 支持 mkdir、独占 create/copy、存在文件 replace、原子替换、树删除与固定访问模式（只读 0o400/0o500、读写 0o600/0o700，不留组和其他人的位），接受 Unicode 相对路径但拒绝链接、硬链接和特殊节点。声明目录顶层不能删除。
 
 没有启动钩子：初始文件由插件在自己的 `start` 里用 `await services.ownerFiles.write(…)` 写（写 grant 有效才写）。Writer 的每次调用各自是一笔写入，失败或在等待中被结束都不回滚之前已写的字节：异步回调可能在两步之间被取消、撤权或停用打断，要紧的写用 `replaceFileAtomic` 一步完成，或放在等待之前。原子替换在 rename 前失败保留原文件，树删除先预检；没有多文件事务或抵御同 OS 用户并发替换父目录的承诺。平台置物架也使用此服务，Home 实例在自己的 `start` 里放一次首次示例（见[置物架的 Home 实例](../../modules/shelf/src/surface/home-plugin.ts)）；Images 用它存生成的图片（`images:files:write`），在自己的 `start` 里回收没人引用的图片。详情见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#home-主人的私有文件树)。
 
@@ -190,7 +190,7 @@ Workbench 标签选中是另一种纯 UI 通知：Host 在当前插件根节点�
 
 ## 信息整理的 Host 组合
 
-Inbox 的 `GET/POST /api/plugins/<plugin_uuid>/pages` 由 Plugin Runtime 的路由层注入当前项目（路由写在 Inbox 的 Manifest `routes`，处理器只把 HTTP 转成插件自己的动作）。POST 接收 `request_id`、`entry_ids`、`title`、`instructions`；Host 从 Attention 解析 Feed 正文，再调用 Pages 包的 `generatePagesFromMaterials`。Pages 自己保存输入快照、生成收据和文档，同一请求不能替换要求或覆盖后续编辑。失败可恢复，生成成功不自动完成 Inbox。
+Inbox 的 `GET/POST /api/plugins/<plugin_uuid>/pages` 由 Plugin Runtime 的路由层注入当前项目（路由写在 Inbox 的 Manifest `routes`，处理器只把 HTTP 转成插件自己的动作）。POST 接收 `request_id`、`entry_keys`（Inbox 对事项的键，由 contracts 的 `attentionEntryKey` 拼出：主人插件 UUID 加主人自己的 `entry_id`，只用 `attentionEntryOfKey` 拆）、`title`、`instructions`；Host 从 Attention 解析 Feed 正文，再调用 Pages 包的 `generatePagesFromMaterials`。Pages 自己保存输入快照、生成收据和文档，同一请求不能替换要求或覆盖后续编辑。失败可恢复，生成成功不自动完成 Inbox。
 
 `POST /api/assistant/plan` 只产生规则或写作方案。Workbench 确认按钮调用既有判断规则 / Feed / Inbox 动作；不是外部 MCP，也没有第二份规则或文稿状态。真实写作模型由 `hostCompleteText` 提供；缺配置或网络失败明确报错，不能返回占位文稿。具体配置、实操与边界见 [闭环规格](../../specs/archive/feed-inbox-pages-loop/spec.md)。
 
@@ -245,7 +245,7 @@ OAuth、目录连接器：[integrations.md](integrations.md)。
 | 凭据 | secret 引用 |
 | 给别的插件的瞬时协调 | 事件总线（仅经 Plugin Runtime 启动的插件，≤16 KiB） |
 
-卸载停代码和 binding；已形成的 Goal/Artifact/Signal 引用仍可显示。私人独立分区库默认不跟卸载清掉（`uninstall --purge-user-data` 才逐分区删）。**无论是否清除业务数据，卸载与重装同一插件 UUID 均绝不清理 `UnifiedPermissionService` 中已授予的长期权限**（仅用户主动手动撤销才失效）。
+卸载停代码和 binding；已形成的 Goal/Artifact/Signal 引用仍可显示。私人独立分区库默认不跟卸载清掉（`uninstall --purge-user-data` 才逐分区删）；卸载插件时选不留数据、或重装时放弃保留的数据，平台按插件 UUID 逐分区删掉 `libraries/<plugin_uuid>.db`，不看当时 Manifest 是否还声明 `databases.partition`。**无论是否清除业务数据，卸载与重装同一插件 UUID 均绝不清理 `UnifiedPermissionService` 中已授予的长期权限**（仅用户主动手动撤销才失效）。
 
 ## 验证这一步
 

@@ -1,5 +1,6 @@
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginAttentionClient, PluginContextLedgerClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginAttentionClient, PluginAttentionEntriesWriter, PluginContextLedgerClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ContextAccess, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { GoalDecisionAttentionPort } from "./goal-decision-attention.js";
 import type { GoalsEventInput, GoalsIdempotencyInput, GoalsJournal } from "./module/repository.js";
@@ -37,25 +38,47 @@ export function journalOver(sqlite: PluginSqlite, projectId: string): GoalsJourn
   };
 }
 
-/** Goal-decision Attention over `services.attention`: entries are recorded under Goals' id, and a write joins the call's transaction. */
+/**
+ * Goal-decision Attention over `services.attention`: entries are Goals' own, and a write joins the call's transaction (Goals' tables are
+ * in the shared project library: `services.attention.join`, deleted with that form by the Goals-move PR of batch 113 item 20).
+ */
 export function attentionOver(sqlite: PluginSqlite, attention: PluginAttentionClient, projectId: string): GoalDecisionAttentionPort {
-  const subject = (owner: string | null | undefined, subject_type: Parameters<GoalDecisionAttentionPort["query"]["findForSubject"]>[1], subject_id: string) =>
-    ({ owner_plugin_id: owner ?? GOALS_PLUGIN_ID, subject_type, subject_id });
+  const own = (owner: string): string => {
+    if (owner !== GOALS_PLUGIN_ID) throw new ActionError("actions.forbidden", "Goals 只能处理自己的提醒");
+    return owner;
+  };
+  const write = <T>(operation: string, body: (writer: PluginAttentionEntriesWriter<AttentionEntryRecord>) => T): T => {
+    if (!attention.join) throw new ActionError("actions.execution_failed", "Goals 的提醒没有可写入的共享库");
+    return attention.join(sqlite.joined(operation), body);
+  };
   return {
     query: {
-      list(wanted) { same(wanted, projectId); return attention.list(); },
-      findForSubject(wanted, subjectType, subjectId, owner) { same(wanted, projectId); return attention.findForSubject(subject(owner, subjectType, subjectId)); },
+      list(wanted) {
+        same(wanted, projectId);
+        const entries: AttentionEntryRecord[] = [];
+        let cursor: string | undefined;
+        do {
+          const page = attention.list(cursor === undefined ? undefined : { cursor });
+          entries.push(...page.items.filter(entry => entry.owner_plugin_uuid === GOALS_PLUGIN_ID));
+          cursor = page.next_cursor ?? undefined;
+        } while (cursor !== undefined);
+        return entries;
+      },
+      findForSubject(wanted, subject_type, subject_id, owner) {
+        same(wanted, projectId);
+        return attention.findForSubject({ owner_plugin_uuid: own(owner), subject_type, subject_id });
+      },
     },
     commands: {
       create(input) {
         same(input.project_id, projectId);
+        own(input.owner_plugin_uuid);
         const { subject_type, subject_id, reason, detail, entry_id } = input;
-        return attention.join(sqlite.joined("写入提醒"), writer => writer.create({ ...subject(input.owner_plugin_id, subject_type, subject_id), reason,
-          ...(detail ? { detail } : {}), ...(entry_id ? { entry_id } : {}) }));
+        return write("写入提醒", writer => writer.create({ subject_type, subject_id, reason, ...(detail ? { detail } : {}), ...(entry_id ? { entry_id } : {}) }));
       },
       setStatus(wanted, entryId, status, expectedRevision) {
         same(wanted, projectId);
-        return attention.join(sqlite.joined("改提醒状态"), writer => writer.setStatus(entryId, status, expectedRevision));
+        return write("改提醒状态", writer => writer.setStatus(entryId, status, expectedRevision));
       },
     },
   };

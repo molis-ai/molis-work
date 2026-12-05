@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { bindDatabaseSpace, describeSqliteSchema, ensureStorageSpace, readDatabaseSpace, sqliteBaselineTriggers, STORAGE_SPACE_SCHEMA_SQL } from "@molis-ai/molis-work-storage";
-import { openPartitionPluginDatabase, openPluginDatabase, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
+import { openPartitionPluginDatabase, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
 import { PAGES_DATABASE, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { FORM_DATABASE, formManifest } from "@molis-ai/molis-work-plugin-form";
 import { ISSUES_DATABASE, issuesManifest } from "@molis-ai/molis-work-plugin-issues";
@@ -13,20 +13,19 @@ import { ISSUES_DATABASE, issuesManifest } from "@molis-ai/molis-work-plugin-iss
 // Pages and Form (batch 107) and Issues (batch 108) keep a library in each partition, opened there.
 const PARTITION = "project-clean";
 const cases = [
-  { declaration: PAGES_DATABASE, manifest: pagesManifest, table: "pages", seed: "INSERT INTO pages (id,title,body_json,created_at,updated_at,version) VALUES ('kept','title','{}','t','t',1)" },
-  { declaration: FORM_DATABASE, manifest: formManifest, table: "forms", seed: "INSERT INTO forms (id,title,description,status,questions_json,created_at,updated_at,version) VALUES ('kept','title','description','draft','[]','t','t',1)" },
-  { declaration: ISSUES_DATABASE, manifest: issuesManifest, table: "issues", seed: "INSERT INTO issues VALUES ('kept','title','bug','description','{}','[]','owner','manual','t','t',1)" },
+  { declaration: PAGES_DATABASE, manifest: pagesManifest, name: "pages", table: "pages", seed: "INSERT INTO pages (id,title,body_json,created_at,updated_at,version) VALUES ('kept','title','{}','t','t',1)" },
+  { declaration: FORM_DATABASE, manifest: formManifest, name: "form", table: "forms", seed: "INSERT INTO forms (id,title,description,status,questions_json,created_at,updated_at,version) VALUES ('kept','title','description','draft','[]','t','t',1)" },
+  { declaration: ISSUES_DATABASE, manifest: issuesManifest, name: "issues", table: "issues", seed: "INSERT INTO issues VALUES ('kept','title','bug','description','{}','[]','owner','manual','t','t',1)" },
 ];
 const instance = { install_id: "isolated-current", installation_generation: "1" };
 const shape = (sql: string) => { const db = new DatabaseSync(":memory:"); try { db.exec(sql); return describeSqliteSchema(db); } finally { db.close(); } };
-for (const { declaration, manifest, table, seed } of cases) {
+for (const { declaration, manifest, name, table, seed } of cases) {
   const baseline = pluginSyncDatabaseDeclaration(manifest, declaration);
-  const partitioned = manifest.databases?.partition === declaration;
+  assert.equal(manifest.databases?.partition, declaration);
   const scope = (home: string) => partitionPluginScope(home, PARTITION, manifest.plugin_uuid, instance.install_id);
-  const open = (home: string, authorize: (permission: string) => void) => partitioned
-    ? openPartitionPluginDatabase(scope(home), home, manifest, authorize, instance) : openPluginDatabase(home, baseline, authorize, instance, manifest);
-  const where = (home: string) => partitioned ? scope(home).libraryPath(declaration.store_name) : join(home, declaration.store_name, `${declaration.store_name}.db`);
-  const name = declaration.store_name, sql = baseline.schema;
+  const open = (home: string, authorize: (permission: string) => void) => openPartitionPluginDatabase(scope(home), home, manifest, authorize, instance);
+  const where = (home: string) => scope(home).libraryPath();
+  const sql = baseline.schema;
   test(`RAC-2368 ${name} opens and reopens its current complete declared schema at 1`, () => {
     const home = mkdtempSync(join(tmpdir(), `clean-home-${name}-`)), file = where(home), permissions: string[] = [];
     try {

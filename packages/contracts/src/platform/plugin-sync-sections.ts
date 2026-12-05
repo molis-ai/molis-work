@@ -21,6 +21,7 @@ export interface SyncSectionDefinition extends SyncSectionDeclaration {
   project?(rows: ProjectReplicaRows, projectId: string): ProjectReplicaRows;
   beforeClear?(local: ProjectReplicaRows, projectId: string): void;
   restore?(rows: ProjectReplicaRows, local: ProjectReplicaRows, projectId: string): ProjectReplicaRows;
+  /** Read on the copy as it came, before `validate`: a row may lack a column (see `ProjectReplicaDefinition.contentRefs`). */
   contentRefs?(rows: ProjectReplicaRows, projectId: string): readonly string[];
 }
 export interface SyncSectionsDeclaration {

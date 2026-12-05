@@ -72,7 +72,7 @@ test("SPC-C03/SPC-C07: draft and pack actions wrap the Blueprint body and preser
   const draft = { draft: { source, blueprint: body, locale: "en" } };
   assert.equal(validateResult(draftSave)(draft), true);
   assert.equal(validateResult(draftRead)(draft), true);
-  assert.equal(validateResult(draftRead)({ draft: { ...draft.draft, source: { kind: "package", plugin_id: "scene", version: "1" } } }), false);
+  assert.equal(validateResult(draftRead)({ draft: { ...draft.draft, source: { kind: "package", plugin_id: "scene" } } }), false);
   assertActionInput(packSave.action.input_schema, { source });
   assertActionInput(packSave.action.input_schema, { source: { kind: "adoption", adoption_id: adoption.adoption_id } });
   reject(packSave.action.input_schema, { source: { ...source, adoption_id: adoption.adoption_id } }, { source, publisher_signature: "forged" });

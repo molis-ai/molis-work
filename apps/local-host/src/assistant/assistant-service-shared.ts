@@ -16,13 +16,12 @@ import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/service
 import type { WebLocale } from "../web-locale.js";
 import type { AssistantRoundFactPorts } from "./assistant-directory.js";
 import { withinTime } from "./assistant-material-scan.js";
-import type { SignedAgentReference, SignedAgentInstallation, SignedAgentMaterial, SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import type { SignedRoleView } from "../agent-definitions/agent-definitions.js";
+import type { RoleMaterial } from "../agent-definitions/agent-definitions.js";
+import type { ScopedRole } from "../plugin-role-offers.js";
 import type { SkillUse } from "../agent-definitions/skill-settings.js";
 
-/** A signed installation in a work's scope, and the check that it still is (its record and installation) before a handoff. */
-export interface SignedBinding { installation: SignedAgentInstallation; assertCurrent(): void }
 import type { StoredWork } from "./assistant-store.js";
 import { assistantErrors } from "./assistant-errors.js";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
@@ -82,18 +81,14 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** The role a new work gets there now, as a stable choice and its title (`characters.roles.resolve`); null as above. */
   resolveRole?(project: LocalHostProjectReference | null): Promise<CharacterRoleResolution | null>;
   /**
-   * What a work may follow (specs/capability-pack/contract-design.md §2.2): the role material running signed packages offer, bound to
-   * the installations in the work's scope, and the shared Skill catalog read as the person for the Assistant.
+   * What a work may follow (specs/capability-pack/contract-design.md §2.2): the role material Plugins running in the work's scope offer,
+   * found by Plugin id and role id, and the shared Skill catalog read as the person for the Assistant.
    */
   methods?: {
-    roles(): SignedRoleView[];
-    /**
-     * The named installations that are in this scope, by install id, bound with one read of the project's and the Home's install
-     * records; `assertCurrent` holds while the installation still runs the signed `source` its roles name.
-     */
-    bindSigned(project: LocalHostProjectReference | undefined, installs: ReadonlyArray<{ install_id: string; source: SignedAgentReference["source"] }>): Promise<ReadonlyMap<string, SignedBinding>>;
-    readSigned(installId: string, ref: SignedAgentReference): SignedAgentMaterial;
-    recordSignedUse(material: SignedAgentMaterial, caller: string): void;
+    /** The roles Plugins running in this scope offer, with one read of the project's and the Home's install records. */
+    roles(project: LocalHostProjectReference | undefined): Promise<ScopedRole[]>;
+    readRole(installId: string, pluginId: string, roleId: string): RoleMaterial;
+    recordRoleUse(material: RoleMaterial, caller: string): void;
     /** The Skills the catalog offers the Assistant in this scope and the person turned on (`skills.catalog.list@1`). */
     skills(project: LocalHostProjectReference | undefined): Promise<SkillCatalogEntry[]>;
     /** The bodies of the Skills the person named for one round, in one `skills.body.read@1`. */

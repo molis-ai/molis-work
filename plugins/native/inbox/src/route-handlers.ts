@@ -26,13 +26,13 @@ export function createInboxRouteHandlers(options: InboxRouteHandlerPorts): Recor
   return {
     "inbox.list": () => run(inboxActions.list, {}),
     "inbox.entry.status": ({ params, request }) => {
-      if (!params.entry_id) throw inboxErrors.entry_not_found("Inbox Entry 不存在");
-      return run(inboxActions.setStatus, { ...request.body, entry_id: params.entry_id } as InboxStatusInput);
+      if (!params.entry_key) throw inboxErrors.entry_not_found("Inbox Entry 不存在");
+      return run(inboxActions.setStatus, { ...request.body, entry_key: params.entry_key } as InboxStatusInput);
     },
     "inbox.pages.results": () => run(inboxActions.pagesResults, {}),
     "inbox.pages.generate": ({ request }) => run(inboxActions.generatePages, request.body as unknown as InboxPagesInput),
     "inbox.judgment.read": () => run(inboxActions.readJudgment, {}),
     "inbox.judgment.write": ({ request }) => run(inboxActions.writeJudgment, request.body as { function_key: string | null }),
-    "inbox.judgment.evaluate": ({ request }) => run(inboxActions.evaluateJudgment, request.body as { entry_ids: string[] }),
+    "inbox.judgment.evaluate": ({ request }) => run(inboxActions.evaluateJudgment, request.body as { entry_keys: string[] }),
   };
 }

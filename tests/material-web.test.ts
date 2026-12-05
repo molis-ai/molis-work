@@ -9,7 +9,7 @@ import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { shelfActions, SHELF_ACTION_PERMISSIONS } from '@molis-ai/molis-work-module-shelf/surface';
 import { readMaterialWebsite } from '../apps/local-host/src/material-web.js';
-import { shelfStoreProvider, openTestShelfStore } from './shelf-direct-actions.js';
+import { shelfStoreProvider, openTestShelfStore, testShelfRoot } from './shelf-direct-actions.js';
 
 /** The Host's own page reader behind Shelf, as the Home instance's materials service runs it. */
 const hostShelf = (home: string) => shelfStoreProvider(() => openTestShelfStore(home, { readWebsite: readMaterialWebsite }));
@@ -103,7 +103,7 @@ for (const entry of ['capture', 'clipboard'] as const) for (const stop of ['canc
   test(`Shelf ${entry} ${stop} during real capture leaves no material or file and can recover`, { timeout: 20_000 }, async t => {
   const f = await fixture(t), controller = new AbortController();
   // Reading the shelf writes nothing (D6), so a new shelf may have no files folder yet: none is the same as an empty one.
-  const copies = () => readdir(join(f.home, 'shelf', 'files')).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; });
+  const copies = () => readdir(join(testShelfRoot(f.home), 'files')).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; });
   const original = (await f.store().snapshot()).materials, files = await copies();
   const clip = (await f.store().addClipboard(f.origin + '/hold'))!;
   const pending = f.service.invoke({ ...f.caller, signal: controller.signal }, entry === 'capture' ? shelfActions.capture : shelfActions.clipToMaterial,

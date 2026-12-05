@@ -6,7 +6,9 @@ import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecu
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { FeedApplication } from "./application.js";
+import { FEED_PLUGIN_ID } from "./identity.js";
 import { FEED_INFORMATION_PLAN } from "./prompts.js";
 import { FEED_STAGE_INBOX_READ } from "./query-actions.js";
 
@@ -18,7 +20,7 @@ const text = { type: "string" };
 interface PlanInput { prompt: string; selected_item_id?: string }
 export type FeedInformationPlanAction =
   | { kind: "configure_filter"; source_id: string; sample_item_id: string; name: string; instructions: string }
-  | { kind: "draft_pages"; entry_ids: string[]; title: string; instructions: string };
+  | { kind: "draft_pages"; entry_keys: string[]; title: string; instructions: string };
 export interface FeedInformationPlan {
   message: string;
   action: FeedInformationPlanAction | null;
@@ -39,7 +41,7 @@ export const feedInformationPlanAction: ActionDefinition<PlanInput, FeedInformat
     input_schema: { type: "object", properties: { prompt: { type: "string", minLength: 1, maxLength: 4000 }, selected_item_id: { type: "string", maxLength: 200 } }, required: ["prompt"] },
     output_schema: objectSchema({ message: text, action: { anyOf: [{ type: "null" },
       objectSchema({ kind: { const: "configure_filter" }, source_id: text, sample_item_id: text, name: text, instructions: text }),
-      objectSchema({ kind: { const: "draft_pages" }, entry_ids: { type: "array", items: text }, title: text, instructions: text }),
+      objectSchema({ kind: { const: "draft_pages" }, entry_keys: { type: "array", items: text }, title: text, instructions: text }),
     ] }, context: objectSchema({ project_id: text, items: { type: "integer", minimum: 0 }, inbox: { type: "integer", minimum: 0 } }) }),
   },
 };
@@ -76,7 +78,8 @@ export function feedInformationPlanContext(state: FeedInformationPlanState, proj
   const open = state.attention_entries.filter(entry => entry.subject_type === "feed_item" && ACTIVE.has(entry.status)).slice(0, INBOX_LIMIT);
   const titleOf = (itemId: string) => recent.find(item => item.item_id === itemId)?.title ?? state.titleOf(itemId) ?? "";
   const items = recent.map(item => ({ id: item.item_id, source_id: item.source_id ?? "", title: cutCharacters(redactSecrets(item.title), 200), summary: cutHead(redactSecrets(item.summary ?? ""), 1000) }));
-  const inbox = open.map(entry => ({ entry_id: entry.entry_id, item_id: entry.subject_id, title: cutCharacters(redactSecrets(titleOf(entry.subject_id)), 200) }));
+  // Feed's own entries, named by Inbox's key for them: that is what Inbox's writing action takes.
+  const inbox = open.map(entry => ({ entry_key: attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entry.entry_id }), item_id: entry.subject_id, title: cutCharacters(redactSecrets(titleOf(entry.subject_id)), 200) }));
   return { project_id: projectId, selected_item_id: items.some(item => item.id === input.selected_item_id) ? input.selected_item_id : null,
     sources: state.sources.filter(source => source.enabled).slice(0, SOURCE_LIMIT).map(source => ({ source_id: source.source_id, name: cutCharacters(redactSecrets(source.name), 200) })), items, inbox };
 }
@@ -108,10 +111,10 @@ export function checkedFeedInformationPlan(reply: unknown, context: ReturnType<t
     }
   }
   if (action?.kind === "draft_pages") {
-    const entry_ids = Array.isArray(action.entry_ids) ? [...new Set(action.entry_ids)] : [];
+    const entry_keys = Array.isArray(action.entry_keys) ? [...new Set(action.entry_keys)] : [];
     const title = field("title"), instructions = field("instructions");
-    if (title && instructions && entry_ids.length && entry_ids.every(id => typeof id === "string" && context.inbox.some(entry => entry.entry_id === id))) {
-      return { message: uiText.text("feed.information-plan.writing-ready"), action: { kind: "draft_pages", entry_ids: entry_ids as string[], title, instructions }, context: summary };
+    if (title && instructions && entry_keys.length && entry_keys.every(key => typeof key === "string" && context.inbox.some(entry => entry.entry_key === key))) {
+      return { message: uiText.text("feed.information-plan.writing-ready"), action: { kind: "draft_pages", entry_keys: entry_keys as string[], title, instructions }, context: summary };
     }
   }
   const nothing = uiText.text("feed.information-plan.no-runnable-action");

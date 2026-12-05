@@ -33,7 +33,7 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
       });
     }
     return link("open-role", path, {
-      owner: next.owner_id, role: next.role_id, install: next.install_id, version: next.plugin_version,
+      owner: next.owner_id, role: next.role_id,
     });
   }
   function suggestion(row) {

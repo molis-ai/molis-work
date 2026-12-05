@@ -7,7 +7,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { FORM_ANSWER_FORMAT } from "@molis-ai/molis-work-plugin-form";
+import { FORM_ANSWER_FORMAT, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 
@@ -90,7 +90,7 @@ test("Form standard MCP preserves submissions and publications across tool proce
   assert.equal(form.questions[0].title,"MCP 题目");
   form = (await call(writer,"publish",{id})).form;
   const share = form.share_id; assert.ok(share);
-  const db = openPartitionLibraryDatabase(home,a.project_id,"form");
+  const db = openPartitionLibraryDatabase(home,a.project_id, FORM_PLUGIN_ID);
   try {
     const sentinel = (await call(writer, "create", { title: "Constraint fixture" })).form;
     const fixedSentinel = (await call(writer, "promote", { id: sentinel.id })).form;

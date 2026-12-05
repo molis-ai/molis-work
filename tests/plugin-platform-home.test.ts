@@ -9,9 +9,7 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import {
-  homeStores, installedArtifacts, artifactTypeDeclarations, existingPartitionPluginHost,
-  DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { installedArtifacts, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
@@ -98,7 +96,7 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
           { ...action, handle: async () => `hello from ${pluginId}` },
           { ...preview, handle: async () => ({ media_type: "text/plain", text: pluginId }) },
         ] }; } };
-      const platform = createPluginPlatform({ ...parts.options, home: { directory: home, completeText: () => undefined, stores: homeStores() } });
+      const platform = createPluginPlatform({ ...parts.options, home: { directory: home, completeText: () => undefined } });
       return { ...parts, platform, definition, pluginId, typeId, action };
     });
     try {
@@ -147,7 +145,7 @@ test("a plugin platform takes a position on its Home: a Home it reaches or null;
 
     let asked = 0;
     const homes: Array<[string, Parameters<typeof createPluginPlatform>[0]["home"]]> = [
-      ["null", null], ["a Home", { directory, completeText: () => { asked += 1; return undefined; }, stores: homeStores() }]];
+      ["null", null], ["a Home", { directory, completeText: () => { asked += 1; return undefined; } }]];
     for (const [name, home] of homes) {
       const item = platformParts(directory);
       try {
@@ -220,7 +218,7 @@ test("a fixture that cannot run the way the Host runs a plugin stops the project
     const unsupported = probe({ pluginId: SECOND, execution: "sandbox" });
     const partitionFixture: PluginDefinition = { ...unsupported, manifest: { ...unsupported.manifest,
       permissions: ["storage:private", "notes:read", "notes:write"].map(permission => ({ permission, reason: "访问测试笔记" })),
-      databases: { partition: { store_name: "notes", version: 1,
+      databases: { partition: { version: 1,
         schema: "CREATE TABLE notes (id TEXT PRIMARY KEY);", read_permission: "notes:read", write_permission: "notes:write" } } } };
     const sandbox = fixtured(home, probe({ execution: "sandbox" }), partitionFixture);
     try {

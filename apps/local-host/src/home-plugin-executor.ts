@@ -4,14 +4,14 @@ import { isInstalledDefinition } from "./installed-plugin-definition.js";
 import { pluginPageActions } from "./plugin-page-actions.js";
 import { pluginPageFiles } from "./plugin-page-files.js";
 import { ActionError, type ActionClient, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors, type HomePluginDatabaseDeclaration, type PluginDefinition, type PluginExecutor, type PluginInstanceRecord, type PluginStartContext, type PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginOwnerFilesClient, StoppedServiceCalls, type SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginErrors, type HomePluginDatabaseDeclaration, type PluginDefinition, type PluginExecutor, type PluginInstallationCleanup, type PluginInstanceRecord, type PluginStartContext, type PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { StoppedServiceCalls, type SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost, createPluginUiClient, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
 import { assertPluginActionCurrent, currentPluginInvocation, outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { openPluginDatabase } from "./plugin-home-database-client.js";
-import { pluginOwnerFilesFor, removeInstallationFiles } from "./plugin-sandbox-owner-files.js";
+import { pluginOwnerFilesFor, removePluginOwnerFiles } from "./plugin-sandbox-owner-files.js";
 import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings } from "./plugin-installation-cleanup.js";
 import { readHolders } from "./plugin-holders.js";
 import { homeLibraryFor } from "./plugin-database-entries.js";
@@ -35,17 +35,13 @@ import { pluginLocalToolsFor } from "./plugin-local-tools-service.js";
 import { pluginProjectsFor } from "./plugin-projects-service.js";
 import { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
 import { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
-import { ownerFilesGiven, type PluginOwnerFilesBinding } from "./plugin-owner-files-entries.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
-import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 import { syncActivation, copyActivation } from "./sync-activation.js";
 import { refreshOnDelivery } from "./plugin-refresh.js";
 import { servicesUntilStopped } from "./plugin-stopped-services.js";
 import { awaitPluginStopHook, type PluginStopExecution } from "./plugin-stop-hook.js";
 import { pluginTextFor, pluginTextViews } from "./plugin-host-services.js";
 import { runWithPluginText } from "./web-locale.js";
-import { realpathSync } from "node:fs";
-import { join } from "node:path";
 
 /** The Home service set deliberately contains no project Artifact, event, or wiring clients (`declaresProjectCoordination`, PG-025). */
 export class HomePluginExecutor implements PluginExecutor {
@@ -56,7 +52,6 @@ export class HomePluginExecutor implements PluginExecutor {
   constructor(private readonly options: {
     home: string; actorId: string; client: ActionClient; registry: ActionRegistryPort;
     database(definition: PluginDefinition): HomePluginDatabaseDeclaration | undefined;
-    ownerFiles(definition: PluginDefinition): PluginOwnerFilesBinding | undefined;
     storage: SqlitePluginPrivateStorage;
     active(): boolean;
     record(installId: string): PluginInstanceRecord | null;
@@ -123,16 +118,12 @@ export class HomePluginExecutor implements PluginExecutor {
       const library = homeLibraryFor(definition, this.options.database(definition), record);
 
       if (library) {
-        const open = () => openPluginDatabase(this.options.home, library.declaration, authorize, context, manifest);
-        database = library.installed ? openInstalledPluginLibrary(this.options.home, library.installed, library.declaration, home.stores, open) : open();
+        const open = () => openPluginDatabase(this.options.home, library.plugin_uuid, library.declaration, authorize, context, manifest);
+        database = library.installed ? openInstalledPluginLibrary(this.options.home, library.installed, library.declaration, open) : open();
       }
-      // A plugin on the Home's start list keeps its files in the store its registry holds for it; an installed one, in its installation's folder
-      // of the Home (S-64). Either way the same client over the same port, given by the Manifest's `owner_files`.
-      const listedFiles = this.options.ownerFiles(definition);
-      const owned = listedFiles ? ownerFilesGiven(definition, listedFiles) : undefined;
-      const ownerFiles = owned ? createPluginOwnerFilesClient(manifest, owned.declaration, openPluginOwnerFiles(this.options.home, owned.declaration),
-        { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: authorize }, join(realpathSync(this.options.home), owned.declaration.store_name))
-        : pluginOwnerFilesFor({ home: { directory: this.options.home }, project_id: null }, definition, { install_id: context.install_id, installation_generation: context.installation_generation, requireGrant: authorize }, assertActive);
+      // Every plugin's files, shipped or installed, are in its own folder of the Home, `<Home>/plugin-files/<plugin_uuid>/` (S-64): the same client
+      // over the same port, given by the Manifest's `owner_files`.
+      const ownerFiles = pluginOwnerFilesFor({ home: { directory: this.options.home }, project_id: null }, definition, { install_id: context.install_id, installation_generation: context.installation_generation, requireGrant: authorize }, assertActive);
       withdrawAgentDefinitions = registerPluginAgentDefinitions(home, definition, context.install_id);
       const caller = Object.freeze({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: this.options.actorId, project_id: null,
         declaration: structuredClone({ manifest, agent_prompts: definition.agent_prompts, agent_skills: definition.agent_skills }), assertActive });
@@ -166,7 +157,7 @@ export class HomePluginExecutor implements PluginExecutor {
       const image_generation = imageGeneration ? manifest.image_generation : undefined;
       withdrawPages = pluginPagesFor(this.options.home).connect({ manifest, provider_id: context.provider_id, install_id: context.install_id, instance: context, project_id: null, actor_id: this.options.actorId, image_generation,
         release: record && isInstalledDefinition(definition) ? installedPageRelease(record) : undefined,
-        resolveFiles: owned ? pluginPageFiles(this.options.home, owned.declaration, authorize) : undefined,
+        resolveFiles: ownerFiles && manifest.owner_files && definition.execution !== "sandbox" ? pluginPageFiles(ownerFiles.base, manifest.owner_files, authorize) : undefined,
         invoke: pluginPageActions(manifest, authorized, { client: this.options.client, actions: hosted.services?.actions, caller, provider: context.provider_id }),
         assertCurrent: permission => permission ? authorize(permission) : assertActive() });
       const given = servicesUntilStopped(hosted, () => stopped, this.stoppedCalls);
@@ -209,16 +200,18 @@ export class HomePluginExecutor implements PluginExecutor {
   }
 
   capturePrivateData(installId: string): unknown { return this.options.storage.snapshotInstallationData(installId); }
-  async uninstalled(record: PluginInstanceRecord): Promise<void> {
+  async uninstalled(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): Promise<void> {
     forgetPluginAgentDefinitions(pluginHomeFor(this.options.home), record.install_id);
     // A Home-level installation's directory grants, in every project, go with it (PG-049); kept data does not keep them.
     directoryForHome(this.options.home).forgetInstallation(record.install_id, null);
     if (!record.retain_private_data) {
-      removeInstallationFiles(this.options.home, null, record.install_id);
+      // The folder named for its UUID only when this installation is its owner (S-64, `cleanup.owner_files`), in the Home and every partition:
+      // never for another publisher's package beside it.
+      if (cleanup.owner_files) removePluginOwnerFiles(this.options.home, record.plugin_id);
       forgetPluginImageBindings(this.options.home, record.plugin_id);
       // An installed plugin's own library goes too, only the one the ledger and its verified Manifest agree on (BL-915 A).
       const manifest = new PluginPackageStore(this.options.home).installedManifest(record), declared = manifest?.databases?.home;
-      const kept = removeInstalledPluginLibrary(this.options.home, record, manifest && declared ? pluginSyncDatabaseDeclaration(manifest, declared) : undefined, pluginHomeFor(this.options.home).stores);
+      const kept = removeInstalledPluginLibrary(this.options.home, record, manifest && declared ? pluginSyncDatabaseDeclaration(manifest, declared) : undefined);
       if (kept) noteRetained(null, record.install_id, { kind: "home_library", reason: kept.reason });
     }
     // Its work records in every project, and the content of the calls it answered or made, go with its data (observation-collection §6).
@@ -233,8 +226,8 @@ export class HomePluginExecutor implements PluginExecutor {
   prepareNewInstall(installId: string): void {
     forgetLeftoverInstallationBindings(this.options.home, installId, { kind: "home" }, () => readHolders(this.options.home, installId));
   }
-  keptDataDiscarded(record: PluginInstanceRecord): void {
-    discardInstallationOwnerData({ home: { directory: this.options.home }, project_id: null }, record, id => this.options.storage.deleteInstallationData(id));
+  keptDataDiscarded(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): void {
+    discardInstallationOwnerData({ home: { directory: this.options.home }, project_id: null }, record, cleanup, id => this.options.storage.deleteInstallationData(id));
   }
   restorePrivateData(installId: string, snapshot: unknown): void {
     this.options.storage.restoreInstallationData(installId, snapshot as ReturnType<SqlitePluginPrivateStorage["snapshotInstallationData"]>);

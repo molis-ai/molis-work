@@ -4,6 +4,7 @@ import type {
   AttentionStatus,
   AttentionSubjectType,
 } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 
 export type InboxUiFilter = "active" | "history";
@@ -22,6 +23,8 @@ export interface InboxSubjectRef {
 
 export interface InboxUiEntry {
   readonly next_judgment?: JudgmentRecord | null;
+  /** Inbox's key for the entry (`attentionEntryKey`): what the page, its routes and links name it by. */
+  readonly entry_key: string;
   readonly entry_id: string;
   readonly revision: number;
   readonly subject_type: AttentionSubjectType;
@@ -104,6 +107,7 @@ export function buildInboxUiEntries(
       const subject = resolve(entry);
       const active = isActiveInboxStatus(entry.status);
       return {
+        entry_key: attentionEntryKey(entry),
         entry_id: entry.entry_id,
         revision: entry.revision,
         subject_type: entry.subject_type,

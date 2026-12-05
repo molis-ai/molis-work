@@ -14,10 +14,10 @@ import { PLUGIN_NOTIFICATION_DELIVERY_ACTOR } from "@molis-ai/molis-work-contrac
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { PluginEvidenceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { captureHostLog, connectorPluginSlotActions, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, homeIntegrationRegistry, homeStores, LocalProjectDatabase, runningProjectPlatform, scheduleServiceFor, seedDemoBoard, withConnectorConnections, withFunctionsService, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, connectorPluginSlotActions, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, homeIntegrationRegistry, LocalProjectDatabase, runningProjectPlatform, scheduleServiceFor, seedDemoBoard, withConnectorConnections, withFunctionsService, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
-import { createEvidenceContentStore, createLazyFileSecretStore, homeStoreRegistry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createEvidenceContentStore, createLazyFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { goalEntryActions, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
@@ -25,6 +25,7 @@ import { createConnectionWatch, createFeedInboxHandlers, createFeedItemHandlers,
 import { nextScheduleDueAt } from "@molis-ai/molis-work-service-scheduler";
 import { artifactsActions, ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { libraryGit, publishLibrary } from "./fixtures/research-library.js";
@@ -141,7 +142,7 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     // A test of an account source has a Home of its own: the person's accounts and bindings live there, and the provider is the test's.
     // The Home holds the judgment ledger of the capture scene, and (with a provider) the person's accounts and bindings.
-    home: { directory: home, completeText: () => null, stores: homeStoreRegistry(homeStores().stores), capturePermission: () => () => {} },
+    home: { directory: home, completeText: () => null, capturePermission: () => () => {} },
     ...(options.provider ? { sourcePullIntegrations: () => homeIntegrationRegistry(home, (_integration, binding) => options.provider!(binding)) } : {}),
     ...(options.fetch ? { sourcePullFetch: options.fetch } : {}), ...(options.git ? { sourcePullGit: options.git } : {}),
     ...(options.clock ? { scheduler: scheduleServiceFor(store.db) } : {}) });
@@ -165,7 +166,9 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
         return result;
       } } : pull } });
   } };
-  const started = await running.start([{ definition: registerHostCode(feedDefinition) },
+  // Started with its release, as a bundled plugin is: Attention reads an owner's declaration from the archived Manifest.
+  const feedHosted = registerHostCode(feedDefinition);
+  const started = await running.start([{ definition: feedHosted, releaseArtifact: { capture: () => "export {}", restore: () => feedHosted } },
     ...(options.goals ? [{ definition: registerHostCode(goalsStandIn(options.goals, goalsAsked)) }] : [])]);
   // Which plugin the Runtime starts first is its own business; that each one runs is the fixture's.
   assert.deepEqual([...started.running].sort(), [feedManifest.plugin_uuid, ...(options.goals ? ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"] : [])].sort(), JSON.stringify(started));
@@ -868,7 +871,7 @@ test("BL-feed-precise-wakeup cleans up a legacy 30s interval wake job on plugin 
     const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
       artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
       privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-      home: standIn<NonNullable<Parameters<typeof createPluginPlatform>[0]["home"]>>({ directory: home, completeText: () => null, stores: homeStoreRegistry(homeStores().stores) }),
+      home: standIn<NonNullable<Parameters<typeof createPluginPlatform>[0]["home"]>>({ directory: home, completeText: () => null }),
       scheduler: scheduleServiceFor(store.db) });
     try {
       await running.start([{ definition: registerHostCode(createFeedPlugin()) }]);
@@ -1300,6 +1303,9 @@ const JUDGE = { capability_id: "feed.test.capture-judge", version: 1 };
 const JUDGE_PROVIDER = "feed-test-judgments";
 
 /** Stand-ins for what Feed does not own: a judgment the capture scene can be bound to, and the Inbox's and Home's actions that judge what Feed opens. */
+/** The Inbox and Home are given a Feed entry by its key (S-inbox-entry-key), never by its bare id. */
+const feedKey = (entryId: string) => attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entryId });
+
 async function judging(t: TestContext, options: { goals?: readonly string[] } = {}) {
   const f = await syncing(t, options);
   const seen = { judged: [] as string[], inbox: [] as string[][], home: [] as Array<Array<{ kind: string; id: string }>>, onJudge: async (_content: string) => {}, onInbox: async () => {} };
@@ -1308,12 +1314,12 @@ async function judging(t: TestContext, options: { goals?: readonly string[] } = 
       input_schema: input, output_schema: output, ...extra } as ActionDefinition["action"] });
   const judge = define(JUDGE.capability_id, "judgment", feedCaptureScene.input_schema, feedCaptureScene.result_schema, { output_type: feedCaptureScene.result_type });
   const idsInput = (key: string, items: object) => ({ type: "object", properties: { [key]: { type: "array", items } }, required: [key] });
-  const inboxEvaluate = define("inbox.judgment.evaluate", "operation", idsInput("entry_ids", { type: "string" }), { type: "object" }, { scheduling: "concurrent" });
+  const inboxEvaluate = define("inbox.judgment.evaluate", "operation", idsInput("entry_keys", { type: "string" }), { type: "object" }, { scheduling: "concurrent" });
   const homeEvaluate = define("home.judgment.evaluate", "operation", idsInput("subjects", { type: "object" }), { type: "object" }, { scheduling: "concurrent" });
   f.registry.registerProvider({ provider: { provider_id: JUDGE_PROVIDER, title: "判断", kind: "system" }, definitions: [judge, inboxEvaluate, homeEvaluate], handlers: [
     { ...judge, handle: async (_caller: ActionCallContext, input: unknown) => { const { content } = input as { content: string }; seen.judged.push(content); await seen.onJudge(content);
       return { status: "ok", suggested_behavior_ids: ["inbox.admit"] }; } },
-    { ...inboxEvaluate, handle: async (_caller: ActionCallContext, input: unknown) => { seen.inbox.push((input as { entry_ids: string[] }).entry_ids); await seen.onInbox(); return {}; } },
+    { ...inboxEvaluate, handle: async (_caller: ActionCallContext, input: unknown) => { seen.inbox.push((input as { entry_keys: string[] }).entry_keys); await seen.onInbox(); return {}; } },
     { ...homeEvaluate, handle: (_caller: ActionCallContext, input: unknown) => { seen.home.push((input as { subjects: Array<{ kind: string; id: string }> }).subjects); return {}; } },
   ] });
   const judgment = { ...JUDGE, provider_id: JUDGE_PROVIDER };
@@ -1335,8 +1341,8 @@ test("RAC-1031 a hand-in item is judged by the capture rule as the caller: the j
   assert.equal(recorded[0]!.scene_provenance?.binding_id, feedSceneBindingId(rule.rule_id));
   const entries = f.entriesOf(written.item_id);
   assert.deepEqual(entries.map(entry => entry.reason), ["source_rule"], "the rule admitted the item to the Inbox");
-  assert.deepEqual(f.seen.inbox, [[entries[0]!.entry_id]], "the Inbox judged the entry the judgment opened, as the same call");
-  assert.deepEqual(f.seen.home.flat().map(subject => `${subject.kind}:${subject.id}`).sort(), [`feed_item:${written.item_id}`, `inbox_entry:${entries[0]!.entry_id}`].sort());
+  assert.deepEqual(f.seen.inbox, [[feedKey(entries[0]!.entry_id)]], "the Inbox judged the entry the judgment opened, as the same call");
+  assert.deepEqual(f.seen.home.flat().map(subject => `${subject.kind}:${subject.id}`).sort(), [`feed_item:${written.item_id}`, `inbox_entry:${feedKey(entries[0]!.entry_id)}`].sort());
   assert.ok(f.count(`SELECT count(*) AS n FROM events WHERE type LIKE '%judgment_completed' AND actor_id = ?`, OWNER) >= 1, "the judgment is in the journal, under the caller");
   // An item no rule matches is not judged.
   await f.client.invoke(caller(JUDGING).context, feedContentActions.receive, { request_id: "plain", title: "Plain", body: "nothing here" });
@@ -1402,8 +1408,8 @@ test("RAC-1028 a notification the platform delivers is judged after its commit a
   assert.deepEqual(recorded.map(entry => [entry.subject.kind, entry.subject.id, entry.outcome]), [["feed_item", row.item_id, "ok"]]);
   const entries = f.entriesOf(row.item_id!);
   assert.equal(entries.length, 1, "the item is in the Inbox once");
-  assert.deepEqual(f.seen.inbox.flat(), [entries[0]!.entry_id], "the Inbox judged the entry the delivery opened");
-  assert.deepEqual(f.judgedSubjects(), [`feed_item:${row.item_id}`, `inbox_entry:${entries[0]!.entry_id}`].sort(), "Home judged the item and the entry");
+  assert.deepEqual(f.seen.inbox.flat(), [feedKey(entries[0]!.entry_id)], "the Inbox judged the entry the delivery opened");
+  assert.deepEqual(f.judgedSubjects(), [`feed_item:${row.item_id}`, `inbox_entry:${feedKey(entries[0]!.entry_id)}`].sort(), "Home judged the item and the entry");
 });
 
 test("RAC-1028 D4-d: a judgment that fails after a delivered notification keeps the item, the other judgments still run, and the platform logs only the code", async t => {
@@ -1418,8 +1424,8 @@ test("RAC-1028 D4-d: a judgment that fails after a delivered notification keeps 
   const entries = f.entriesOf(row.item_id!);
   assert.equal(entries.length, 1, "the item and its Inbox entry are kept");
   assert.equal(f.seen.judged.length, 1, "the capture rule judged the item");
-  assert.deepEqual(f.seen.inbox.flat(), [entries[0]!.entry_id], "the Inbox was asked, and failed");
-  assert.deepEqual(f.judgedSubjects(), [`feed_item:${row.item_id}`, `inbox_entry:${entries[0]!.entry_id}`].sort(), "Home still judged both after the Inbox failed");
+  assert.deepEqual(f.seen.inbox.flat(), [feedKey(entries[0]!.entry_id)], "the Inbox was asked, and failed");
+  assert.deepEqual(f.judgedSubjects(), [`feed_item:${row.item_id}`, `inbox_entry:${feedKey(entries[0]!.entry_id)}`].sort(), "Home still judged both after the Inbox failed");
   const failed = log.filter(line => line.event === "judgment_failed");
   assert.deepEqual(failed.map(line => [line.level, line.area, line.error, line.fields]), [["warn", "plugin_notifications", undefined,
     { project_id: DEMO_PROJECT_ID, notification_id: row.notification_id, receiver: FEED_PLUGIN_ID, error_code: "inbox.rule_store_down" }]]);
@@ -1441,8 +1447,8 @@ test("RAC-1121 RAC-1028 D4-d: a capture rule whose judgment fails after a delive
   assert.deepEqual(recorded.map(entry => [entry.subject.kind, entry.subject.id, entry.outcome, entry.error_code]), [["feed_item", row.item_id, "needs_review", "functions.model_down"]]);
   const entries = f.entriesOf(row.item_id!);
   assert.equal(entries.length, 1, "the item and its Inbox entry are kept");
-  assert.deepEqual(f.seen.inbox.flat(), [entries[0]!.entry_id], "the Inbox still judged the entry");
-  assert.deepEqual(f.judgedSubjects(), [`feed_item:${row.item_id}`, `inbox_entry:${entries[0]!.entry_id}`].sort(), "Home still judged the item and the entry");
+  assert.deepEqual(f.seen.inbox.flat(), [feedKey(entries[0]!.entry_id)], "the Inbox still judged the entry");
+  assert.deepEqual(f.judgedSubjects(), [`feed_item:${row.item_id}`, `inbox_entry:${feedKey(entries[0]!.entry_id)}`].sort(), "Home still judged the item and the entry");
   assert.deepEqual(log.filter(line => line.event === "judgment_failed"), [], "a failure the scene recorded is not the delivery's");
   assert.ok(!JSON.stringify([recorded, log]).includes("笔记正文"), "neither the ledger nor the log keeps the failure's message");
 });
@@ -1532,8 +1538,8 @@ test("RAC-1035 admitting an item to the Inbox asks the Inbox and Home to judge t
   assert.deepEqual(f.seen.inbox, [], "no rule matched, so nothing was opened yet");
   const admitted = await f.client.invoke(caller(JUDGING).context, feedInboxActions.admit, { item_id: item.item_id }) as { entry_id: string; created: boolean };
   assert.ok(admitted.created);
-  assert.deepEqual(f.seen.inbox, [[admitted.entry_id]], "the Inbox judged the admitted entry");
-  assert.ok(f.seen.home.flat().some(subject => subject.kind === "inbox_entry" && subject.id === admitted.entry_id), "Home judged it too");
+  assert.deepEqual(f.seen.inbox, [[feedKey(admitted.entry_id)]], "the Inbox judged the admitted entry");
+  assert.ok(f.seen.home.flat().some(subject => subject.kind === "inbox_entry" && subject.id === feedKey(admitted.entry_id)), "Home judged it too");
   assert.equal(f.count("SELECT count(*) AS n FROM attention_entries WHERE entry_id = ?", admitted.entry_id), 1, "judged after the commit that wrote it, so the entry was already there");
   // Ignoring the item settles its entry, and restoring it is allowed again: both write the Inbox, so both are actions that may.
   const open = () => f.count("SELECT count(*) AS n FROM attention_entries WHERE entry_id = ? AND status IN ('open', 'in_progress')", admitted.entry_id);
@@ -2155,10 +2161,10 @@ test("F-pm3-09 notification delivery judges only its own ingested item and entry
   assert.ok(f.seen.judged[0]!.includes("Body of judged-isolated"));
   const entries = f.entriesOf(row.item_id!);
   assert.equal(entries.length, 1);
-  assert.deepEqual(f.seen.inbox.flat(), [entries[0]!.entry_id], "only the notification's Inbox entry is judged");
+  assert.deepEqual(f.seen.inbox.flat(), [feedKey(entries[0]!.entry_id)], "only the notification's Inbox entry is judged");
   assert.deepEqual(
     f.judgedSubjects(),
-    [`feed_item:${row.item_id}`, `inbox_entry:${entries[0]!.entry_id}`].sort(),
+    [`feed_item:${row.item_id}`, `inbox_entry:${feedKey(entries[0]!.entry_id)}`].sort(),
     "Home judges only the notification's item and entry",
   );
 });
@@ -2183,7 +2189,7 @@ test("F-pm3-09 feed.items.inbox flushes the exact manual Inbox entry rather than
   await f.client.invoke(caller(JUDGING).context, feedItemActions.inbox, { item_id: written.item_id });
   const manualEntry = f.entriesOf(written.item_id).find(entry => entry.reason === "manual");
   assert.ok(manualEntry && manualEntry.entry_id !== initialEntries[0]!.entry_id);
-  assert.deepEqual(f.seen.inbox.flat(), [manualEntry.entry_id], "manual admission judges the manual entry, not the older source_rule entry");
+  assert.deepEqual(f.seen.inbox.flat(), [feedKey(manualEntry.entry_id)], "manual admission judges the manual entry, not the older source_rule entry");
 });
 
 test("F-pm3-09 judgeOwn rolls back items and entries queued during a throwing synchronous step", async t => {

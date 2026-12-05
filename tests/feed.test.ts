@@ -188,7 +188,10 @@ test("Feed disposition updates reject archived shortcuts", async () => {
         "done",
         completed.revision,
       );
-      assert.equal(completedAgain.revision, completed.revision, "repeat completion is idempotent");
+      // The owner's write is always a new revision, the same status included, so a repeat is shown over the person's earlier handling
+      // (whether an entry was handled is judged by revision).
+      assert.equal(completedAgain.status, "done", "a repeat completion keeps the entry done");
+      assert.equal(completedAgain.revision, completed.revision + 1, "a repeat completion by the owner is a new revision");
       const reopenedByManualInbox = feed.setDisposition(
         DEMO_PROJECT_ID,
         item.item_id,

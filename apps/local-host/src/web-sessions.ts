@@ -85,8 +85,8 @@ export class WebSessions {
     for (const session of this.sessions.values()) if (!this.valid(session)) this.remove(session);
     if (this.sessions.size >= 256) throw new Error("Web session capacity exceeded");
     const scope = webPageScope(control), id = randomBytes(32).toString("base64url");
-    // Windows sharing this cookie can elect one stream leader. Only the last (public) part names their channel.
-    const session: Session = { id, origin, scope, proof: [randomBytes(32).toString("base64url"), scope, randomBytes(16).toString("hex")].join("."),
+    // The two halves of the transport tag separately name the shared cursor/lock and the channel. Neither authenticates a request.
+    const session: Session = { id, origin, scope, proof: [randomBytes(32).toString("base64url"), scope, randomBytes(32).toString("hex")].join("."),
       expires: this.now() + this.ttl, abort: new AbortController(), live: 0 };
     this.expireAt(session, this.ttl); this.sessions.set(id, session); return session;
   }

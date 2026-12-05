@@ -10,16 +10,17 @@ export function subscribeShellEvents(reader: Reader) {
   const path = "/api/events";
   const session = document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content.split(".")[2];
   const streams = window.molisShellStreams ??= new Map();
-  const key = JSON.stringify(["molis-work-events", session, path]);
+  // Cursor and Web Lock names are enumerable at this origin. Keep the session’s channel name out of both.
+  const key = JSON.stringify(["molis-work-events", session?.slice(0, 32), path]);
   let bus = streams.get(key);
   if (!bus) {
     const readers = new Set<Reader>();
     let last: number | undefined;
-    const channel = session && typeof BroadcastChannel === "function" && navigator.locks ? new BroadcastChannel(key) : undefined;
+    const channel = session && typeof BroadcastChannel === "function" && navigator.locks ? new BroadcastChannel("molis-work-events:" + session.slice(32)) : undefined;
     let lease: AbortController | undefined, connection: AbortController | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined, delay = 1000, lost = false;
     const project = () => document.querySelector<HTMLElement>(".chooser")?.dataset.selected || document.body.dataset.projectId || null;
-    let goneProject: string | null | undefined;
+    let goneProject: string | null | undefined, suspended = false;
     const status = (value: Status) => { for (const item of readers) item.status?.(value); };
     const receive = (frame: ShellEventFrame) => {
       if (!frame || !Number.isSafeInteger(frame.seq) || (frame.kind !== "reset" && last !== undefined && frame.seq <= last)) return;
@@ -27,6 +28,7 @@ export function subscribeShellEvents(reader: Reader) {
       for (const item of readers) item.frame(frame);
     };
     if (channel) channel.onmessage = ({ data }) => {
+      if (suspended || !readers.size) return;
       if (data === "lost") status("lost");
       else if (data === "open") status("open");
       else if (data?.status === "gone") gone(data.project);
@@ -94,7 +96,7 @@ export function subscribeShellEvents(reader: Reader) {
       }
     };
     const start = () => {
-      if (document.hidden || goneProject === project()) { release(); return; }
+      if (suspended || document.hidden || goneProject === project()) { release(); return; }
       if (lease) return;
       const held = new AbortController(); lease = held;
       const lead = async () => {
@@ -105,12 +107,14 @@ export function subscribeShellEvents(reader: Reader) {
       if (channel) void navigator.locks.request(key, { signal: held.signal }, lead).catch(() => {});
       else void lead();
     };
+    const hide = () => { suspended = true; release(); };
+    const show = () => { suspended = false; start(); };
     document.addEventListener("visibilitychange", start);
-    window.addEventListener("pagehide", release);
-    window.addEventListener("pageshow", start);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", show);
     bus = { readers, start, reconnect() { release(); delay = 1000; lost = false; start(); }, stop() {
       release(); channel?.close(); document.removeEventListener("visibilitychange", start);
-      window.removeEventListener("pagehide", release); window.removeEventListener("pageshow", start); streams.delete(key);
+      window.removeEventListener("pagehide", hide); window.removeEventListener("pageshow", show); streams.delete(key);
     } };
     streams.set(key, bus);
   }

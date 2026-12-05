@@ -404,11 +404,11 @@ test("X1-02 C-09 rechecks access after an outstanding object read and cancels th
   });
   let allowed = true;
   const entered = Promise.withResolvers<void>(), pending = Promise.withResolvers<void>(), closing = Promise.withResolvers<AbortSignal>();
-  serveShellEvents(request, response, events, id => id === "other" || allowed, async (frame, signal) => {
+  serveShellEvents(request, response, events, id => id === "other" || allowed, { async readSubjects(frame, signal) {
     if (frame.revision === "revoked") { entered.resolve(); await pending.promise; }
     else { closing.resolve(signal); await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true })); }
     return frame.subjects ?? [];
-  });
+  } });
   const owner = { plugin_uuid: randomUUID(), provider_id: "test", partition_id: "first", current: () => true };
   const change = (revision: string) => events.invalidate(owner, { subjects: [{ kind: "note", id: "private" }], revision });
   change("revoked");

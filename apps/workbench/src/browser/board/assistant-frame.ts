@@ -130,7 +130,7 @@ window.molisWorkUiTransport = (input, init) => {
   }
   // The Host's word that something here may have changed (WLN-27): the page reads its attention on each word and on none else, so
   // the stand-in says it once on connecting and then stays quiet until the page closes the stream.
-  if (url.origin === location.origin && url.pathname === PREFIX + "/api/events" && method === "GET") {
+  if (url.origin === location.origin && url.pathname === "/api/events" && method === "GET") {
     const body = new ReadableStream<Uint8Array>({ start(controller) {
       controller.enqueue(new TextEncoder().encode(`id: 1\nevent: attention\ndata: ${JSON.stringify({ seq: 1, kind: "attention", partition_id: S.project.id })}\n\n`));
       init?.signal?.addEventListener("abort", () => { try { controller.close(); } catch { /* already closed */ } });

@@ -566,7 +566,7 @@ export interface UnifiedPermissionService {
    - `services.ui.invalidate(target?)` 和帧内 `host.invalidate(target?)` 的范围取自可信调用上下文。目标可含 `topics`、`subjects`、`revision` 和诊断用的 `reason`。无参等于 `{ topics: ["self"] }`。其余主题为 `view:<id>` 或 `home | overview | search | mainline | badges`。没有接收面时静默完成，停用后调用仍拒绝（`C-09`）。
    - `operation: "command"` 成功后按 `action.invalidates` 通知，缺省为 `["self"]`，显式 `[]` 表示不刷新，取代 `view_changed: false`。发起页自己重读，外壳跳过回声。帧用 `host.onRefresh` 接收 `{ trigger, target?, signal }`，同一面串行处理，隐藏时合并待办，撤权或卸载时中止。非 iframe 面在根元素接收不冒泡的 `molis-work:view-refresh`。
    - 外壳按 `navigator.locks` 选主，经 BroadcastChannel 分发一条 SSE。失效帧带 `seq, partition_id, plugin_uuid, topics` 及可选的 `subjects, revision, origin_page`。聚合面按插件、分区和修订号缓存切片，搜索按 `search` 失效与修订号重列。首页的 3 秒等待、4 路并发与主线每来源的 5 秒等待属于资源参数，迟到的切片经 SSE 补送。断线无法补发时的 `reset` 仅给可见且已注册回调的面送 `trigger: "invalidated"`、不带 target。聚合面只标脏带修订号的切片，下次打开核对。启用或停用插件的 `directory` 帧让目录原地更新。原有 attention 推送与 S21 OAuth 完成按本批范围接入。
-   - X1-02 / X1-09：实时和重放都按当前连接的读权限过滤，让对象主人核实每个对象。撤权、停用、断开后停止交付。迟到补推只发给发起读取的会话和分区；共享安装可携带宿主生成的 `reader_partition_id`。同一会话的窗口共用一条 `/api/events`。
+   - X1-02 / X1-09：实时和重放都按当前连接的读权限过滤，让对象主人核实每个对象。撤权、停用、断开后停止交付。迟到补推只发给发起读取的会话和分区；迟到帧携带宿主生成的 `reader_partition_id`，Home 自身用 `null`。同一会话的窗口共用一条 `/api/events`。
    - 后续接线逐项拆除 `/view-revision` 的 1500ms/2000ms 轮询、总览和侧栏的轮询、三套 OAuth 轮询、`system.shelf` 中继、借用 `select-item` 的失效广播和非必需的整页重载。平台自设的周期任务收口至 `PeriodicTasks` 或事件驱动的 `AbortSignal`。插件自己的定时器只做开发期提示。
    - 合同定义见 [刷新、失效与游标分页](../../packages/contracts/src/platform/refresh.ts) 和[宿主到外壳的帧](../../packages/contracts/src/platform/shell-events.ts)。C1 发布声明，X1 接入宿主，插件适配后由 C2 与 X2 清理旧链。
 

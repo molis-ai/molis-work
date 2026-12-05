@@ -89,7 +89,8 @@ export async function handleMolisWorkWebRequest(
     if (request.method === "GET" && url.pathname === "/api/events" && serverOptions.homeDirectory) {
       const reader = localPersonCaller(undefined, [], webSurfaceSession());
       serveShellEvents(request, response, pluginPagesFor(serverOptions.homeDirectory).events,
-        partition => localHost.overviewReadable(reader, [partition]).includes(partition), shellSubjectReader(localHost));
+        partition => localHost.overviewReadable(reader, [partition]).includes(partition),
+        { readSubjects: shellSubjectReader(localHost), assertAccountCurrent: serverOptions.assertAccountCurrent });
       return;
     }
     if (await homePluginsRoute.handle(context)) return;

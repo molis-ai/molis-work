@@ -106,11 +106,12 @@ export function shellSubjectReader(host: MolisWorkLocalHost): CheckSubjects {
 
 /** Every delivery checks the Home session again, including history replay. The cursor is host transport metadata. */
 export function serveShellEvents(request: IncomingMessage, response: ServerResponse, events: Pick<ShellEvents, "subscribe">,
-  canReadPartition: (id: string) => boolean, checkSubjects?: CheckSubjects): void {
+  canReadPartition: (id: string) => boolean, access: { readSubjects?: CheckSubjects; assertAccountCurrent?(): void } = {}): void {
   if (pluginPageRequest(request) || homePageRequestBound(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
     sendLocalWebJson(response, 403, { error: readErrorWord("common.error.forbidden"), code: "actions.forbidden" }); return;
   }
-  const current = captureWebSessionAuthority(), session = webSurfaceSession();
+  const sessionCurrent = captureWebSessionAuthority(), session = webSurfaceSession();
+  const current = () => { sessionCurrent(); access.assertAccountCurrent?.(); };
   current();
   response.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" });
   response.flushHeaders();
@@ -129,7 +130,7 @@ export function serveShellEvents(request: IncomingMessage, response: ServerRespo
     };
     if (!readable()) return;
     if (frame.kind === "invalidate" && frame.subjects?.length) {
-      const subjects = await checkSubjects?.(frame, signal);
+      const subjects = await access.readSubjects?.(frame, signal);
       if (!subjects?.length || !readable()) return;
       frame = { ...frame, subjects };
     }

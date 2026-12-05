@@ -735,4 +735,4 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **对调用方：** 仓内消费者（宿主、工作台、Characters 模块、测试夹具）同批改完；仓外无消费者。
   - **快照：** `pnpm api:update` 重生受影响的 contracts 快照与动作快照。
 
-- **第 113 批 C1（2026-12-05）**。插件可在视图、首页、搜索源、总览、主线和徽标声明 `refresh`，从 SDK 导入刷新、失效与游标分页类型。原 `mode` 与刷新输入的 `scope/view_id` 收口为触发条件、可选动作和 `topics`。命令成功后缺省刷新自身，显式 `invalidates: []` 表示不刷新。服务端的 `invalidate()` 仍可无参调用。前端宿主合同新增可选 `onRefresh` 与 `invalidate`。宿主到外壳的 `ShellEventFrame` 从 contracts 的 `/platform/shell-events` 导入。X1 经同一会话的唯一 `/api/events` 投递。共享安装的迟到结果可带宿主填写的 `reader_partition_id`，外壳只刷新发起读取的分区。[刷新合同](../../packages/contracts/src/platform/refresh.ts)
+- **第 113 批 C1（2026-12-05）**。插件可在视图、首页、搜索源、总览、主线和徽标声明 `refresh`，从 SDK 导入刷新、失效与游标分页类型。原 `mode` 与刷新输入的 `scope/view_id` 收口为触发条件、可选动作和 `topics`。命令成功后缺省刷新自身，显式 `invalidates: []` 表示不刷新。服务端的 `invalidate()` 仍可无参调用。前端宿主合同新增可选 `onRefresh` 与 `invalidate`。宿主到外壳的 `ShellEventFrame` 从 contracts 的 `/platform/shell-events` 导入。X1 经同一会话的唯一 `/api/events` 投递。迟到结果带宿主填写的 `reader_partition_id`（Home 自身为 `null`），外壳只刷新发起读取的分区。[刷新合同](../../packages/contracts/src/platform/refresh.ts)

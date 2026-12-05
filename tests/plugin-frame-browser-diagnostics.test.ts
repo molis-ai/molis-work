@@ -1018,6 +1018,38 @@ test("the steady-press fixture's steady time and floor are the framed area's own
   assert.equal(BODY_LEAST, FRAMED_AREA_BODY_LEAST);
 });
 
+test("X1-03 each session shares one channel without publishing its name and stops delivering after pagehide or close", () => {
+  const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/shell-event-stream.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "Shell" }).outputFiles[0]!.text;
+  const channelNames: string[] = [], locks: string[] = [];
+  const followers: Array<{ onmessage?: (message: { data: ShellEventFrame }) => void }> = [];
+  function open(session: string) {
+    const win = new EventTarget(), doc = Object.assign(new EventTarget(), { body: { dataset: {} },
+      querySelector: (selector: string) => selector.startsWith("meta") ? { content: "test-proof.account." + session } : undefined });
+    class Channel {
+      onmessage?: (message: { data: ShellEventFrame }) => void;
+      constructor(name: string) { channelNames.push(name); followers.push(this); }
+      close() {}
+    }
+    const subscribe: (reader: { frame(event: ShellEventFrame): void }) => { close(): void } =
+      runInNewContext(script + "; Shell.subscribeShellEvents", { document: doc, window: win, AbortController, clearTimeout,
+        BroadcastChannel: Channel, navigator: { locks: { async request(key: string) { locks.push(key); } } } });
+    return { win, subscribe };
+  }
+  const a = open("a".repeat(32) + "b".repeat(32)), b = open("c".repeat(32) + "d".repeat(32));
+  const seen: number[] = [], same = { frame: (event: ShellEventFrame) => seen.push(event.seq) };
+  const one = a.subscribe(same), two = a.subscribe({ frame: () => {} }), peer = b.subscribe({ frame: () => {} });
+  assert.equal(channelNames.length, 2);
+  assert.notEqual(channelNames[0], channelNames[1]);
+  assert.equal(new Set(locks).size, 2);
+  assert.ok(locks.every(key => !key.includes("test-proof") && !key.includes("b".repeat(32)) && !key.includes("d".repeat(32))));
+  const send = (seq: number) => followers[0]!.onmessage!({ data: { kind: "attention", partition_id: null, seq } });
+  send(1); a.win.dispatchEvent(new Event("pagehide")); send(2);
+  a.win.dispatchEvent(new Event("pageshow")); send(3);
+  one.close(); two.close(); send(4); peer.close();
+  assert.deepEqual(seen, [1, 3]);
+});
+
 test("X1-04 C-11/D-13 the page port filters by installation, partition, view, originating page and reset visibility", () => {
   const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/view.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "RefreshPort" }).outputFiles[0]!.text;

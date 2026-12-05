@@ -348,10 +348,15 @@ test("X1-09 C-09 C-10 C-11 late notices keep their reader and requesting partiti
   assert.deepEqual(peer, []);
   assert.deepEqual(listen(first.signal), expected);
   assert.deepEqual(listen(other.signal), []);
+  events.late(owner, "mainline", first.signal, null, "home-only");
+  const homeOnly = { kind: "invalidate", seq: 2, partition_id: null, reader_partition_id: null,
+    plugin_uuid: pluginId, topics: ["mainline"], revision: "home-only" };
+  assert.deepEqual(same, [...expected, homeOnly]);
+  assert.deepEqual(peer, []);
   first.abort();
   events.late(owner, "home", first.signal, "project-a", "after-close");
   assert.deepEqual(listen(first.signal), []);
-  assert.deepEqual(same, expected);
+  assert.deepEqual(same, [...expected, homeOnly]);
   active = false;
   events.late(owner, "home", other.signal, "project-b", "after-revocation");
   assert.deepEqual(peer, []);

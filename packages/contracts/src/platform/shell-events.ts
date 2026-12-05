@@ -7,7 +7,7 @@ export type ShellEventFrame =
       readonly seq: number;
       readonly kind: "invalidate";
       readonly partition_id: string | null;
-      /** A late projection of a shared installation belongs to the partition which requested it. */
+      /** Late projection only. The requesting partition, including null for the Home itself. */
       readonly reader_partition_id?: string | null;
       readonly plugin_uuid: string;
       readonly topics: readonly InvalidateTopic[];

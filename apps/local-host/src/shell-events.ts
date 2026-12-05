@@ -8,7 +8,7 @@ type Invalidation = Extract<ShellEventFrame, { kind: "invalidate" }>;
 type Word = Omit<Invalidation, "seq"> | { kind: "attention" | "directory"; partition_id: string | null };
 type PendingChange = { target: InvalidateTarget; origin?: string; scoped: boolean; onlyIfChanged: boolean };
 type Listener = (frame: ShellEventFrame) => void;
-type RetainedFrame = { frame: ShellEventFrame; owner?: WeakRef<RefreshOwner>; reader?: WeakRef<AbortSignal> };
+type RetainedFrame = { frame: ShellEventFrame; owner?: WeakRef<RefreshOwner>; reader?: WeakRef<AbortSignal>; localOnly?: boolean };
 export interface RefreshOwner {
   readonly plugin_uuid: string;
   readonly partition_id: string | null;
@@ -65,7 +65,6 @@ export function invalidationTarget(input: unknown): InvalidateTarget {
 export class ShellEvents {
   readonly slices = new AggregateSlices();
   private readonly history: RetainedFrame[] = [];
-  private readonly local = new Set<Listener>();
   private readonly listeners = new Set<(entry: RetainedFrame) => void>();
   private readonly pending = new Map<RefreshOwner, Map<string, PendingChange>>();
   private readonly revisions = new WeakMap<RefreshOwner, Map<InvalidateTopic, string>>();
@@ -73,11 +72,13 @@ export class ShellEvents {
   private scheduled = false;
 
   listen(listener: Listener): () => void {
-    this.local.add(listener);
-    return () => { this.local.delete(listener); };
+    const receive = (entry: RetainedFrame) => listener(entry.frame);
+    this.listeners.add(receive);
+    return () => { this.listeners.delete(receive); };
   }
   subscribe(after: number | undefined, listener: (frame: ShellEventFrame, current: () => boolean) => void, session?: AbortSignal): () => void {
-    const receive = ({ frame, owner, reader }: RetainedFrame) => {
+    const receive = ({ frame, owner, reader, localOnly }: RetainedFrame) => {
+      if (localOnly) return;
       const current = () => !session?.aborted && (!owner || owner.deref()?.current() === true)
         && (!reader || (session !== undefined && reader.deref() === session));
       if (current()) listener(frame, current);
@@ -112,7 +113,7 @@ export class ShellEvents {
     if (reader.aborted || !owner.current()) return;
     // This is the completion of one reader's request. Never coalesce it with a public invalidation.
     this.publish({ kind: "invalidate", partition_id: owner.partition_id, plugin_uuid: owner.plugin_uuid, topics: [topic],
-      ...(partition === owner.partition_id ? {} : { reader_partition_id: partition }), ...(revision === undefined ? {} : { revision }) }, owner, reader);
+      reader_partition_id: partition, ...(revision === undefined ? {} : { revision }) }, owner, reader);
   }
 
   private queue(owner: RefreshOwner, target: InvalidateTarget, origin?: string, onlyIfChanged = false): void {
@@ -158,15 +159,12 @@ export class ShellEvents {
 
   private publish(word: Word, owner?: RefreshOwner, reader?: AbortSignal, localOnly = false): void {
     const frame = { ...word, seq: ++this.seq };
-    for (const listener of this.local) {
-      if (reader?.aborted || owner && !owner.current()) return;
-      try { listener(frame); } catch { /* Each internal consumer is independent. */ }
-    }
+    const entry = { frame, owner: owner && new WeakRef(owner), reader: reader && new WeakRef(reader), localOnly };
     // A broad cache invalidation is safe inside the Host. Without identities a connection cannot prove a scoped read.
-    if (localOnly) return;
-    const entry = { frame, owner: owner && new WeakRef(owner), reader: reader && new WeakRef(reader) };
-    this.history.push(entry);
-    if (this.history.length > 256) this.history.shift();
+    if (!localOnly) {
+      this.history.push(entry);
+      if (this.history.length > 256) this.history.shift();
+    }
     for (const listener of this.listeners) {
       if (reader?.aborted || owner && !owner.current()) break;
       try { listener(entry); } catch { /* A disconnected reader cannot interrupt the others. */ }

@@ -14,6 +14,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import { SLOT_ACTIONS, SLOT_ELEMENT, signedObjectSlot } from "./fixtures/signed-surface-slot.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 
 test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored Inbox reference in the trusted parent", { skip: process.platform !== "darwin", timeout: 150_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null);
@@ -141,8 +142,12 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
     const { status: actual, revision } = feed.getInboxEntry(projectId, entry.entry_id);
     throw new Error(JSON.stringify({ state, actual, revision, answer: answer?.body?.slice(0, 250), requests: [...requests.values()] }), { cause });
   }
-  const written = feed.getInboxEntry(projectId, entry.entry_id);
-  assert.deepEqual([written.status, written.revision], [status, entry.revision + 1]);
+  // The person's handling is the platform's record, read through the platform's own reader; the owner's row is not written
+  // (S-attention-handling: the handling lives only in attention_dispositions).
+  const handling = () => { const record = new AttentionDispositions(store.db).get(projectId, entry.owner_plugin_uuid, entry.entry_id); return record && [record.status, record.seen_revision]; };
+  const ownerRow = () => { const row = feed.getInboxEntry(projectId, entry.entry_id); return [row.status, row.revision]; };
+  assert.deepEqual(ownerRow(), [entry.status, entry.revision], "the owner's row is as it was");
+  assert.deepEqual(handling(), [status, entry.revision], "the platform records the person's handling of the revision they saw");
 
   const carrier = new URL(await b.evaluate<string>("document.querySelector(" + JSON.stringify(stage) + ").dataset.pluginPageSource"), b.origin);
   const originalInstallation = JSON.parse(carrier.searchParams.get("installation")!);
@@ -162,7 +167,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   await b.waitFor(`${one(area)}?.textContent.includes('暂时读不到') && !${one(content)}`, 15_000);
   assert.deepEqual(await b.evaluate(`[document.querySelectorAll(${JSON.stringify(stage)}).length, document.querySelectorAll(${JSON.stringify(frames)}).length]`), [1, 1],
     "the switcher reopens the same single original stage");
-  assert.deepEqual([feed.getInboxEntry(projectId, entry.entry_id).status, feed.getInboxEntry(projectId, entry.entry_id).revision], [status, written.revision]);
+  assert.deepEqual(ownerRow(), [entry.status, entry.revision], "the owner's row is still as it was");
+  assert.deepEqual(handling(), [status, entry.revision], "the person's handling is still the platform's record");
   const inbox = await pluginFrameBrowser(t, b, "inbox");
   await b.click('[data-plugin-strip] [data-plugin-id="inbox"]');
   const inboxEntry = '[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"]';
@@ -170,8 +176,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   await inbox.click(inboxEntry);
   await inbox.click('[data-inbox-detail="' + attentionEntryKey(entry) + '"] [data-inbox-action="open"]');
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === "open"`);
-  const reactivated = feed.getInboxEntry(projectId, entry.entry_id);
-  assert.deepEqual([reactivated.status, reactivated.revision], ["open", written.revision + 1]);
+  assert.deepEqual(ownerRow(), [entry.status, entry.revision], "reopening from the Inbox does not write the owner's row either");
+  assert.deepEqual(handling(), ["open", entry.revision], "the platform records the reopening");
   await b.reloadPage();
   await b.click("[data-plugin-picker-toggle]");
   await b.click('[data-plugin-picker-popover] [data-work-surface-open="' + surfaceId + '"]');

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { WORKFLOWS_AI_HANDOFF } from "./prompts.js";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./error.js";
 import { cutCharacters, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -135,8 +136,8 @@ export interface WorkflowStep {
   readonly undo?: DeclaredUndo;
   /** Set before the owner's undo is sent for this step and kept until it returns: left behind, the undo's outcome is not known. */
   readonly undo_sent_at?: string;
-  /** What the owner's undo said when it failed after it was sent; only the person's "undo again" sends it once more. */
-  readonly undo_error?: string;
+  /** What the owner's undo said when it failed after it was sent, as words read in the page's language (`undoErrorText`); only the person's "undo again" sends it once more. */
+  readonly undo_error?: OwnedTextRef;
   /** Set once the owner's undo for this step returned; later steps are not touched. */
   readonly undone_at?: string;
 }
@@ -157,7 +158,7 @@ export function onlyUndoMarksMoved(previous: WorkflowInstance, latest: WorkflowI
 export function carryUndoMarks(previous: WorkflowInstance, next: WorkflowInstance, latest: WorkflowInstance): WorkflowInstance {
   return { ...next, steps: next.steps.map((step, index) => {
     const before = previous.steps[index], stored = latest.steps[index];
-    if (!before || !stored || step.undo_sent_at !== before.undo_sent_at || step.undo_error !== before.undo_error || step.undone_at !== before.undone_at) return step;
+    if (!before || !stored || step.undo_sent_at !== before.undo_sent_at || canonical(step.undo_error) !== canonical(before.undo_error) || step.undone_at !== before.undone_at) return step;
     return { ...withoutUndoMarks(step), ...(stored.undo_sent_at ? { undo_sent_at: stored.undo_sent_at } : {}), ...(stored.undo_error ? { undo_error: stored.undo_error } : {}),
       ...(stored.undone_at ? { undone_at: stored.undone_at } : {}) };
   }) };

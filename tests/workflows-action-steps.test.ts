@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPluginRuntimeReleaseArtifact, PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { SCHEDULE_ACTION_PERMISSIONS, scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { defineAction, definePlugin } from "@molis-ai/molis-work-plugin-sdk";
@@ -60,7 +60,7 @@ test("a workflow step runs any registered action — even one the Host never hea
       output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } },
     async (_context, input) => {
       await pauseDiscard?.();
-      if (refuseDiscard) throw new ActionError("fixture.tickets.changed", "工单之后又改过，不能撤回");
+      if (refuseDiscard) throw new ActionError("fixture.tickets.changed", "工单之后又改过，不能撤回", { kind: "conflict", text_key: "tickets.error.changed" });
       discarded.push(input.ticket_id);
       if (failDiscardAfterWrite) { failDiscardAfterWrite = false; throw new Error("工单系统没有应答"); }
       afterDiscard?.();
@@ -163,7 +163,8 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.equal(tickets.length, 2);
     // The owner decides whether its undo still applies: its refusal comes back as it is. Batch 113 B2 security review (12-05): once the
     // undo is sent no error proves nothing happened, so the step keeps "sent" with what the owner said, an ordinary undo sends nothing
-    // again, and only the person's "undo again" (`retry`) does.
+    // again, and only the person's "undo again" (`retry`) does. What it said is kept as words the run page reads in its current language,
+    // never the owner's own wording: the shared sentence for its kind of failure, or a Workflows sentence for an error with no kind.
     const secondTicket = ((await actions.invoke(w.instance, { id: second.instance_id })).instance.steps[1]!.result as { ticket_id: number }).ticket_id;
     refuseDiscard = true;
     await assert.rejects(actions.invoke(w.undoStep, { id: second.instance_id, step: 1 }), { code: "fixture.tickets.changed" });
@@ -171,7 +172,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     const refusedStep = (await actions.invoke(w.instance, { id: second.instance_id })).instance.steps[1]!;
     assert.equal(refusedStep.undone_at, undefined);
     assert.ok(refusedStep.undo_sent_at, "the refused undo stays marked sent");
-    assert.equal(refusedStep.undo_error, "工单之后又改过，不能撤回");
+    assert.deepEqual(refusedStep.undo_error, { owner: "workbench", key: "common.error.conflict" });
     await assert.rejects(actions.invoke(w.undoStep, { id: second.instance_id, step: 1 }), { code: "workflows.conflict", text_key: "workflows.error.undo-unconfirmed" });
     assert.deepEqual(discarded, [1]);
     // The owner took the ticket back and then failed with an error that is not its own refusal: the same, with what it said this time.
@@ -181,7 +182,9 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.deepEqual(discarded, [1, secondTicket], "the owner wrote before it failed");
     assert.ok(failed.undo_sent_at);
     assert.equal(failed.undone_at, undefined);
-    assert.equal(failed.undo_error, "工单系统没有应答");
+    assert.deepEqual(failed.undo_error, { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.result.undo-owner-unknown" });
+    const stored = JSON.stringify((await actions.invoke(w.instance, { id: second.instance_id })).instance);
+    assert.ok(!stored.includes("工单系统没有应答") && !stored.includes("工单之后又改过"), "the owner's own wording is not kept on the run");
     await assert.rejects(actions.invoke(w.undoStep, { id: second.instance_id, step: 1 }), { code: "workflows.conflict", text_key: "workflows.error.undo-unconfirmed" });
     assert.deepEqual(discarded, [1, secondTicket], "an ordinary undo does not send it again");
     const settled = (await actions.invoke(w.undoStep, { id: second.instance_id, step: 1, retry: true })).instance.steps[1]!;

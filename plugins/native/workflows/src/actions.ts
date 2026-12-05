@@ -1,7 +1,7 @@
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ActionError, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   applyFunctionRule, linkReadiness, parseChain, withPendingLinks,
   isActionStation, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
@@ -10,12 +10,30 @@ import {
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
 import { workflowsErrors } from "./error.js";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createWorkflowRunControls } from "./run-control.js";
 import { createWorkflowContinuation, handoffIndex } from "./continuation.js";
 import type { WorkflowStepReport } from "./observation.js";
 import { prepareHandoff, workflowJudgmentChoices, type WorkflowJudgmentChoice } from "./handoff.js";
 import { labelOf, readStep, reachFor, resolveStation, runActionStep, workflowActionChoices, type Reach, type WorkflowActionChoice } from "./step-runner.js";
+
+/**
+ * What the owner's failed undo said, kept as words the run page reads in its current language: a shared `common.*` key with its parameters, else
+ * the shared sentence for the kind of failure. The page reads only Workflows' own words and the shared ones, so another plugin's own key would
+ * show as unavailable there; an error with no kind (a host that stopped answering, an internal failure) keeps none of its wording.
+ */
+function undoErrorText(error: unknown): OwnedTextRef {
+  if (error instanceof ActionError) {
+    const shared = error.text_key?.startsWith("common.")
+      ? tryOwnedTextRef({ key: error.text_key, ...(error.text_args ? { args: textArgs(error.text_args) } : {}) }, WORKBENCH_TEXT_OWNER)
+      : null;
+    if (shared) return shared;
+    const kind = error.kind ?? platformErrorKind(error.code);
+    if (kind) return { owner: WORKBENCH_TEXT_OWNER.owner, key: `common.error.${kind.replaceAll("_", "-")}` };
+  }
+  return { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.result.undo-owner-unknown" };
+}
 
 /** A plugin as the chain editor sees it. Only plugins the Host can read from and hand to may join a chain. */
 export interface WorkflowStationInfo {
@@ -191,7 +209,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       // Sent: the owner may have written before it failed (a downstream refusal, a host that stopped answering), and no error code proves
       // nothing happened. The mark stays with what it said, and only the person's "undo again" (`retry`) sends it once more. Its own
       // refusals before sending (`find`, `check`) came before the mark.
-      const said = cutCharacters(error instanceof Error ? error.message : String(error), 400);
+      const said = undoErrorText(error);
       try { await caller.beforeEffect(); await markUndo(caller, input.id, input.step, step => ours(step) ? { ...step, undo_error: said } : step); }
       catch { /* stopped or no longer allowed meanwhile: the mark stays without what it said */ }
       throw error;

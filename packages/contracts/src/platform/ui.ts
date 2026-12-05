@@ -1,4 +1,5 @@
 import type { ContractDescriptor } from "./package.js";
+import type { InvalidateTarget, RefreshEvent } from "./refresh.js";
 import type { ActionAvailability, ActionReference, ActionSubject } from "./actions.js";
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
@@ -591,6 +592,10 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   readonly search?: string;
   readonly view: UiPageView<Element>;
   openView(selection: UiViewSelection): void;
+  /** Subscribe to refreshes for this surface. Returns the unsubscribe function. */
+  onRefresh?(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
+  /** Invalidate this plugin's own views or aggregate slices, skipping the originating page. */
+  invalidate?(target?: InvalidateTarget): void;
   invalidateView(): void;
   connectionSlot(request: UiConnectionSlotRequest<Element>): Promise<UiConnectionSlotChoice | null>;
   /**

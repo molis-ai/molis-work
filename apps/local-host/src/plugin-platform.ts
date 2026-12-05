@@ -99,6 +99,8 @@ export interface PluginPlatformOptions {
   processItems: ProcessItemsApplicationApi;
   ui: UiHostApi;
   privateStorageFor(context: PluginUpgradeContext, manifest: PluginManifest): PluginPrivateStorage;
+  /** The Host's permission service for the platform services this partition's plugins use (batch 113 P3, `servicePermission`). */
+  servicePermits?: import("@molis-ai/molis-work-plugin-runtime").PluginServicePermits;
   /** Test seam for `services.sourcePull`: the fetch its public-feed pulls go through. Production never passes it. */
   sourcePullFetch?: (input: string | URL, init?: RequestInit) => Promise<Response>;
   /** Test seam for `services.sourcePull.repository`: the `git` it runs. Production never passes it. */
@@ -274,7 +276,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
     { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), scope: "project", owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {},
       assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }, runtime, rollback),
-      actions: options.actions });
+      actions: options.actions, ...options.servicePermits ? { servicePermits: options.servicePermits } : {} });
   const supervisor = new PluginSupervisor(runtime, {
     releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(installDb),
   });

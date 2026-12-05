@@ -83,12 +83,13 @@ test("S-96 RAC-1060 a plugin that does not declare projects:exist is given no se
   assert.deepEqual(await createPluginProjectsClient(manifestWithout(true), port, gate).exist(["kept"]), { kept: true });
 });
 
-test("S-96 RAC-1061 a plugin the person did not grant projects:exist is refused, and is answered again once it is granted", async t => {
+// Batch 113 P3: `projects:exist` is a read service in the Host's service table, so a declaring plugin enabled in the partition is answered
+// on the partition's default, with no separate grant (was: refused until granted).
+test("S-96 RAC-1061 a plugin that declares projects:exist is answered on its partition's default, without a separate grant", async t => {
   const f = await started(t), project = await f.project("S-96 grant");
   await f.grant(["storage:private"]);
-  // The partition's runtime refuses an ungranted service itself (`plugin.grant_denied`, batch 109-3; the Home executor said actions.forbidden).
-  await assert.rejects(f.probe.client().exist([project.project_id]), { code: "plugin.grant_denied" });
-  await assert.rejects(f.exist([project.project_id]), { code: "actions.plugin_permission" }, "and the action that asks it is refused by the kernel before it runs");
+  assert.deepEqual(await f.probe.client().exist([project.project_id]), { [project.project_id]: true });
+  assert.deepEqual(await f.exist([project.project_id]), { [project.project_id]: true }, "the plugin's action that names it is admitted on the same answer");
   await f.grant();
   assert.deepEqual(await f.exist([project.project_id]), { [project.project_id]: true });
 });
@@ -197,7 +198,7 @@ test("S-96 RAC-1064 a grant revoked while the Host is looking, and a plugin that
 });
 
 // A signed package runs in the partitions it is installed in (batch 109-3; a Home scope is refused): installing it there granted what it declares.
-test("S-96 RAC-1065-SIGNED a real package queries projects only while its installation holds the permission", mac, async t => {
+test("S-96 RAC-1065-SIGNED a real package queries projects once installed, and a read service stays its partition's default when the grant is narrowed", mac, async t => {
   const served = await serveHomeRuntime(t), kept = await served.project("sandbox projects kept"), gone = await served.project("sandbox projects gone");
   const removal = await served.request(`/api/settings/projects/${gone.project_id}/delete`, { method: "POST", body: { delete_confirmed: true, idempotency_key: "sandbox-projects-delete" } });
   assert.equal(removal.status, 200, await removal.clone().text());
@@ -218,10 +219,10 @@ test("S-96 RAC-1065-SIGNED a real package queries projects only while its instal
   assert.deepEqual(answer.map(row => row.id), ["answer"]);
   assert.deepEqual(JSON.parse(answer[0]!.text), { [kept.project_id]: true, [gone.project_id]: false, "no-such-project": false });
   assert.deepEqual(await query({ ids: Array.from({ length: 201 }, (_, index) => `id-${index}`) }), [{ id: "denied", text: "plugin.projects_input_invalid" }]);
-  // An installation that does not hold it (narrowed through the Runtime's own grant(); no person-facing switch exists) is refused in the child.
+  // A read service is the partition's default (batch 113 P3): narrowing the installation's grant does not take it away; stopping does (RAC-1064).
   const { platform } = await partitionInstallation(served.host, kept, PACKAGE_PLUGIN_ID);
   await setInstallGrant(platform.runtime, install.install_id, PLUGIN_PROJECTS_EXIST_PERMISSION, false);
-  assert.deepEqual(await query(), [{ id: "denied", text: "plugin.grant_denied" }], "the plugin's code is told its grant is gone, and nothing of the Host's");
+  assert.deepEqual((await query() as Array<{ id: string }>).map(row => row.id), ["answer"], "the plugin's code is still answered in the child");
 });
 
 // The Home-scope variant is gone with the Home package runtime (batch 109-3): a signed package's installation is a partition's.
@@ -258,8 +259,8 @@ test("S-96 RAC-1065-RESTORE-project a disabled signed package keeps its install 
     assert.deepEqual(JSON.parse(answer[0]!.text), { [project.project_id]: true, unknown: false }, "the current grant reaches the plugin's code through its actual owner");
     const { platform } = await partitionInstallation(restarted, project, PACKAGE_PLUGIN_ID);
     await setInstallGrant(platform.runtime, before.install_id, PLUGIN_PROJECTS_EXIST_PERMISSION, false);
-    assert.deepEqual(await operate(target, who, await operationsOf(target, who), "notes.list", {}),
-      [{ id: "denied", text: "plugin.grant_denied" }], "the plugin's code is refused after Runtime revocation");
+    assert.deepEqual((await operate(target, who, await operationsOf(target, who), "notes.list", {}) as Array<{ id: string }>).map(row => row.id),
+      ["answer"], "a read service stays the partition's default after the installation's grant is narrowed (batch 113 P3)");
   } finally { await served.close(); await restarted.close(); }
 });
 

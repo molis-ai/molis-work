@@ -2,10 +2,20 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginRuntimeApi, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { endPluginActivation, outsidePluginAction, requirePluginPermission } from "./action-scope.js";
 
-/** Every activation owns a fresh grant snapshot and revocation cell, including Home activations. */
-export function createActivationContext(record: PluginInstanceRecord, definition: PluginDefinition, providerId: string, hostStartedAt?: string) {
+/**
+ * The Host's one answer to whether a plugin may use a platform service (batch 113 P3): its permission service, asked with `service:<permission>`
+ * and the effect the Host's service table gives it. Read live on every use, so a disable or a revoke holds from the next call (C-09).
+ */
+export type PluginServicePermits = (record: Pick<PluginInstanceRecord, "plugin_id" | "install_id" | "grants">, permission: string) => boolean;
+
+/**
+ * Every activation owns a revocation cell, including Home activations. Whether a service may be used is the Host's `permits`; a Runtime given
+ * none (a test's bare Runtime) answers from the grants the installation held when it started.
+ */
+export function createActivationContext(record: PluginInstanceRecord, definition: PluginDefinition, providerId: string, hostStartedAt?: string, permits?: PluginServicePermits) {
   let active = true;
   const grants = Object.freeze([...record.grants]);
+  const holds = (permission: string) => permits ? permits(record, permission) : grants.includes(permission);
   const context: PluginStartContext = Object.freeze({
     install_id: record.install_id,
     installation_generation: record.installation_generation,
@@ -17,16 +27,16 @@ export function createActivationContext(record: PluginInstanceRecord, definition
     ...(hostStartedAt ? { host_started_at: hostStartedAt } : {}),
     grants,
     requireGrant(permission: string) {
-      if (!active || !grants.includes(permission)) {
+      if (!active || !holds(permission)) {
         throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
       }
       requirePluginPermission(context, permission, () => undefined);
     },
   });
   return { context, definition, capturePermission(permission: string) {
-    if (!active || !grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
+    if (!active || !holds(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
     return () => {
-      if (!active || !grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
+      if (!active || !holds(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
     };
   }, revoke() { active = false; endPluginActivation(context); }, revoked() { return !active; } };
 }

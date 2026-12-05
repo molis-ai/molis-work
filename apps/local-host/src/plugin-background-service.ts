@@ -53,16 +53,15 @@ const GONE: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["uninstalled",
 
 /**
  * A job's check of the installation's record, read again each time: the same installation and generation as when the activation
- * opened (read while it starts), not uninstalled or quarantined, granting the job's permissions. Without a reader nothing is trusted
+ * opened (read while it starts), not uninstalled or quarantined; its permissions are `requireGrant`'s. Without a reader nothing is trusted
  * and every check refuses.
  */
 function installationCheck(read: (() => PluginInstanceRecord | null) | undefined) {
   const generation = read?.()?.installation_generation;
-  return (permissions: readonly string[]) => {
+  return () => {
     const current = read?.();
     if (!current || generation === undefined || current.installation_generation !== generation || GONE.has(current.state)) {
       throw new ActionError("actions.forbidden", "插件安装已变化或已卸载，后台作业不能继续");
     }
-    if (permissions.some(permission => !current.grants.includes(permission))) throw new ActionError("actions.forbidden", "插件的授权已撤销，后台作业不能继续");
   };
 }

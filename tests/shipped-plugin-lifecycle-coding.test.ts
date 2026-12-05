@@ -47,8 +47,8 @@ const CODING: Record<string, Shipped> = {
       const { selected } = await web.get<{ selected: { path: readonly string[] } | null }>(`${routes}/state`);
       return selected ? [selected.path.join("/")] : [];
     } },
-  // Stateless: no other plugin of the project embeds it, and the permission it needs is the one that reads the project's results.
-  diff: { key: "diff", plugin_id: "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb", scope: "project", joins: true, stops_when_removed: true, revoke: "artifact:read", kept: ["waiting"],
+  // Stateless: no other plugin of the project embeds it.
+  diff: { key: "diff", plugin_id: "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb", scope: "project", joins: true, stops_when_removed: true, kept: ["waiting"],
     write: async () => undefined, titles: phase },
 };
 

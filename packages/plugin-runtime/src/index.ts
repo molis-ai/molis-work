@@ -18,7 +18,8 @@ import { OfferedContributions } from "./offered-contributions.js";
 import { MemoryPluginRuntimeRepository } from "./memory-repository.js";
 import { NativePluginExecutor } from "./native-executor.js";
 import { assertRecoverableState, cloneRecord, declaresOnly, definitionKey, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeErrorMessage, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
-import { captureStartControl, createActivationContext, releaseRejectedActivation, releaseUnrecorded } from "./activation-context.js";
+import { captureStartControl, createActivationContext, releaseRejectedActivation, releaseUnrecorded, type PluginServicePermits } from "./activation-context.js";
+export type { PluginServicePermits } from "./activation-context.js";
 import { assertPluginUpgradeSteps } from "./plugin-upgrade-steps.js";
 import { commitInstalledVersion, installedDatabaseChange, validateUpgradeFor, recordUpgradeActivationFailure } from "./plugin-database-version.js";
 import type { PluginContributionSource } from "./lifecycle.js";
@@ -79,6 +80,8 @@ export class PluginRuntime implements PluginRuntimeApi {
       releaseIds?: ReleasePackages;
       /** Told what a start let through but the Host may want on record (D-07); it records and never throws, and nothing waits on it. */
       notice?: (notice: PluginStartNotice) => void;
+      /** The Host's permission service for the platform services a plugin uses (batch 113 P3). None given (a test's bare Runtime), the installation's grants answer. */
+      servicePermits?: PluginServicePermits;
       actions?: PluginRuntimeActions },
   ) {
     if (!options?.owners) throw pluginErrors.state_invalid("Runtime 需要宿主明确给出随构建发布的插件及其主人");
@@ -89,17 +92,21 @@ export class PluginRuntime implements PluginRuntimeApi {
   /** Capture the original activation, grants and optional upper bound; used by owners and route admission. */
   capturePermission(installId: string, permission: string): () => void {
     const record = this.repository.get(installId);
-    if (!record || !record.grants.includes(permission) || !["installed", "starting", "running"].includes(record.state)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
+    if (!record || !this.permits(record, permission) || !["installed", "starting", "running"].includes(record.state)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
     requireDefinition(this.definitions, record);
     const activation = this.contexts.get(installId), check = activation?.capturePermission(permission);
     const current = () => {
       const now = this.repository.get(installId);
       if (!now || now.installation_generation !== record.installation_generation || now.plugin_id !== record.plugin_id || now.publisher_id !== record.publisher_id || now.publisher_signature !== record.publisher_signature
-        || !now.grants.includes(permission) || !["installed", "starting", "running"].includes(now.state)
+        || !this.permits(now, permission) || !["installed", "starting", "running"].includes(now.state)
         || activation && this.contexts.get(installId) !== activation) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
       check?.();
     };
     check?.(); return current;
+  }
+
+  private permits(record: PluginInstanceRecord, permission: string): boolean {
+    return this.options.servicePermits ? this.options.servicePermits(record, permission) : record.grants.includes(permission);
   }
 
   /** Whether the Host's build owns this definition (`PluginOwners.owns`): its start list follows the build and agrees to its declarations. */
@@ -726,7 +733,7 @@ export class PluginRuntime implements PluginRuntimeApi {
 
   private activateContext(record: PluginInstanceRecord, definition: PluginDefinition): PluginStartContext {
     this.revokeContext(record.install_id);
-    const activation = createActivationContext(record, definition, resolveActionProviderId(record), this.startedAt);
+    const activation = createActivationContext(record, definition, resolveActionProviderId(record), this.startedAt, this.options.servicePermits);
     this.contexts.set(record.install_id, activation);
     return activation.context;
   }

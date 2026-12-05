@@ -46,7 +46,7 @@ export function gateFor(context: PluginStartContext, projectId: string, assertAc
   const holding = (permission: string) => {
     assertActive(); context.requireGrant(permission);
     const current = record();
-    if (!generation || current?.installation_generation !== generation || current.state !== "running" || !current.grants.includes(permission)) {
+    if (!generation || current?.installation_generation !== generation || current.state !== "running") {
       throw new ActionError("actions.forbidden", "所属安装已停止或撤权");
     }
   };

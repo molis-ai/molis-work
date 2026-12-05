@@ -9,7 +9,8 @@ import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { heldPermissions } from "./plugin-callers.js";
-import { currentProjectPluginPlatforms } from "./project-plugins.js";
+import { hostServiceEffect } from "./plugin-service-permissions.js";
+import { servingProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
 /**
@@ -19,7 +20,10 @@ import type { LocalProjectDatabase } from "./project-database.js";
 export interface EnabledPlugins {
   enabledPluginIds(): readonly string[];
   manifest(pluginId: string): Pick<PluginManifest, "permissions"> | undefined;
-  /** What its running installation was granted, from the supervisor's memory; nothing when it is not enabled or not running. */
+  /**
+   * What its running installation was granted, or the installation the supervisor is starting now, from the supervisor's memory; nothing
+   * when it is neither enabled and running nor being started.
+   */
   grantsOf(pluginId: string): readonly string[] | undefined;
 }
 
@@ -47,7 +51,7 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
   return {
     partition: partitionId => {
       const runtime = sources.projects.openRuntimes().find(open => open.project_id === partitionId);
-      const supervisors = runtime ? currentProjectPluginPlatforms(runtime.store, runtime.project_id).map(platform => platform.supervisor) : [];
+      const supervisors = runtime ? servingProjectPluginPlatforms(runtime.store, runtime.project_id).map(platform => platform.supervisor) : [];
       return [...supervisors, ...sources.beside?.(partitionId) ?? []];
     },
     home: () => sources.homePlugins()?.surfacePlatform()?.supervisor,
@@ -66,7 +70,10 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHo
   // The Home supervisor runs only the platform's own surfaces (plugin studio, shelf), which no partition lists in `partition_plugins`; a
   // partition member taken out stops there and leaves that partition's supervisor's set, so the next question refuses it (C-09).
   const sets = (scope: PermissionScope) => scope.kind === "partition" ? [...enabled.partition(scope.partitionId), enabled.home()] : [enabled.home()];
-  const serving = (scope: PermissionScope, pluginUuid: string) => sets(scope).filter((set): set is EnabledPlugins => set?.enabledPluginIds().includes(pluginUuid) === true);
+  // A plugin the supervisor is starting now (switching it on included) is served for its own start: `grantsOf` answers it until the start
+  // ends or is revoked (batch 113 P3).
+  const serving = (scope: PermissionScope, pluginUuid: string) => sets(scope).filter((set): set is EnabledPlugins =>
+    set !== undefined && (set.enabledPluginIds().includes(pluginUuid) || set.grantsOf(pluginUuid) !== undefined));
   return {
     enabled: (subject: PermissionSubject, scope: PermissionScope) => {
       switch (subject.kind) {
@@ -148,6 +155,34 @@ export const spaceOf = (projectId: string) => projectId === ASSISTANT_PERSONAL_O
  * a disabled, removed or revoked one does not (C-09). Only `allow` lets it through; a prompt, a refusal, or a Host without a permission
  * service is a refusal. A Home action also needs the plugin to hold the permissions it names (transitional, see below).
  */
+/**
+ * The Host's answer to "may this plugin use this platform service?" (batch 113 P3), for the Runtime of one space (a partition, or the Home
+ * when `projectId` is null): the permission service's `service:<permission>` under the effect the Host's service table gives it. Reading and
+ * ordinary writing pass for an enabled plugin of the space; running a command or a local tool, or sending out, passes only on what the plugin
+ * holds (declared in its Manifest and granted at install). A disabled or revoked plugin is refused (C-09); only `allow` lets it through, and a
+ * Host without a permission service refuses.
+ */
+export function servicePermission(service: () => UnifiedPermissionService | undefined, projectId: string | null): (record: { readonly plugin_id: string; readonly grants: readonly string[] }, permission: string) => boolean {
+  const space = projectId ? spaceOf(projectId) : null;
+  return (record, permission) => {
+    const effect = hostServiceEffect(permission);
+    // A string the plugin names itself (its own actions' permissions, its slots) is no platform service: its installation's grants answer.
+    if (effect === undefined) return record.grants.includes(permission);
+    // A held service also needs this installation's own grant: the record the Runtime asks with is what the person consented to, and it only narrows.
+    if ((effect === "exec" || effect === "external_send") && !record.grants.includes(permission)) return false;
+    const permissions = service();
+    if (!permissions) return false;
+    const principal = { kind: "plugin", plugin_uuid: record.plugin_id } as const;
+    return permissions.check({
+      scope: space ? { kind: "partition", partitionId: space } : { kind: "home" },
+      subject: permissionSubjectOf(principal),
+      caller: { principal, project_id: space },
+      capability: capability.service(permission),
+      effect,
+    }).verdict === "allow";
+  };
+}
+
 /** What of an action the question needs: which action, its effect, and for a Home action its scope and the permissions it names. */
 type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: Pick<ActionDefinition["action"], "effect" | "scope" | "permissions"> };
 

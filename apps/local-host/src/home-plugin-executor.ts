@@ -88,9 +88,12 @@ export class HomePluginExecutor implements PluginExecutor {
       return current;
     };
     const assertActive = () => { activeRecord(); };
+    // The Host's permission service answers (batch 113 P3); its refusal is the call's authority gone.
     const authorize = (permission: string) => {
-      if (!activeRecord().grants.includes(permission)) throw new ActionError("actions.forbidden", "插件安装已变化或授权已撤销");
-      context.requireGrant(permission);
+      activeRecord();
+      try { context.requireGrant(permission); } catch (error) {
+        throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "插件安装已变化或授权已撤销") : error;
+      }
     };
     const ui = createPluginUiClient(new UiHost(), context, manifest,
       { invalidate: () => this.options.invalidateView(manifest.plugin_uuid), active: () => active && this.options.active(), draw: draw => runWithPluginText(context, draw) });

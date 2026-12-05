@@ -22,7 +22,7 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
   const check = (scope: ReturnType<typeof currentPluginInvocation>) => {
     assertActive(); context.requireGrant(NOTIFICATIONS_WRITE_PERMISSION);
     const current = record();
-    if (!generation || current?.installation_generation !== generation || current.state !== "running" || !current.grants.includes(NOTIFICATIONS_WRITE_PERMISSION)) {
+    if (!generation || current?.installation_generation !== generation || current.state !== "running") {
       throw new ActionError("actions.forbidden", "通知所属安装已停止或撤权");
     }
     if (!scope || scope.caller.project_id !== projectId || pluginInvocationReadOnly(scope)) {

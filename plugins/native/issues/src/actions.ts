@@ -11,7 +11,7 @@ const title = { type: "string", minLength: 1, maxLength: 200, pattern: "\\S" }, 
 const description = { type: "string", maxLength: 100000 };
 const images = { type: "array", maxItems: ISSUE_IMAGE_LIMIT, items: object({ name: { type: "string", minLength: 1, maxLength: 200 },
   data_url: { type: "string", maxLength: Math.ceil(ISSUE_IMAGE_BYTES / 3) * 4 + 32, pattern: "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$" } }) };
-const cursor = object({ created_at: { type: "string", minLength: 1, maxLength: 40 }, id });
+const cursor = { type: ["string", "null"] };
 const properties = { id, title, type, description, image_count: { type: "integer", minimum: 0, maximum: ISSUE_IMAGE_LIMIT }, submitter_id: text, entered_via: { enum: ["manual", "assistant", "mcp"] },
   created_at: text, updated_at: text, version,
   context: object({ recorded_at: text, page: { anyOf: [{ type: "null" }, object({ url: { type: ["string", "null"] }, title: { type: ["string", "null"] }, provenance: { enum: ["host_snapshot", "client_reported"] } })] },
@@ -42,7 +42,7 @@ export const issuesActions = {
   // Saves a page's draft as a new record named by the person on that page.
   capture: action<IssueCapture, Issue>("capture", 1, "保存录入的问题", "local_write", object({ draft_id: { ...id, title: "录入草稿" }, title: { ...title, title: "标题" }, type: { ...type, title: "问题类型" } }), issue, ["user"], { undo }),
   discard: action<IssueDelete, { id: string; discarded: true }>("discard", 1, "撤销记录", "local_write", object({ id, expected_version: version }), object({ id, discarded: { const: true } }), ["user", "agent"], { description: "撤回刚记录的 Issue：只在记录后没有改过时删除；改过就不删并说明。" }),
-  list: action<IssueList, IssueListResult>("list", 1, "查看问题列表", "read", object({ type, limit: { type: "integer", minimum: 1, maximum: 100 }, cursor }, []), object({ items: { type: "array", items: object(properties), maxItems: 100 }, next_cursor: { anyOf: [{ type: "null" }, cursor] } })),
+  list: action<IssueList, IssueListResult>("list", 1, "查看问题列表", "read", object({ type, id, page_size: { type: "integer", minimum: 1, maximum: 100 }, cursor }, []), object({ items: { type: "array", items: object(properties) }, next_cursor: cursor })),
   read: action<{ id: string }, Issue>("read", 1, "查看问题详情", "read", object({ id }), issue),
   create: action<IssueCreate, Issue>("create", 1, "记录问题", "local_write", object({ title, type, description, images }, ["title", "type", "description"]), issue, undefined, { undo }),
   update: action<IssueUpdate, Issue>("update", 1, "修改问题", "local_write", object({ id, expected_version: version, title, type, description, images }, ["id", "expected_version"]), issue),

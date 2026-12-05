@@ -257,7 +257,7 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
 
 /** The running owner a page read is bound for: the person's client then reaches only that owner's own declared reads (PG-060). */
 const ownerRead = (owner: RuntimeStageOwner) => ({ manifest: owner.entry.manifest, install_id: owner.install_id, installation_generation: owner.installation_generation,
-  scope: owner.scope, assertCurrent: owner.assertCurrent, capturePermission: owner.capturePermission });
+  scope: owner.scope, assertCurrent: owner.assertCurrent });
 
 /** The person in this project, capped by one plugin's permissions and reaching each provider by its own authority (PG-008). */
 const asPerson = ({ localHost, hostReference }: ProjectRuntimeContext, permissions: readonly string[]) => bindLocalWebActions(localHost, hostReference, permissions);

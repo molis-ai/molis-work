@@ -296,6 +296,8 @@ test("56-1 BL-attention-404-by-code a deleted or unknown project answers its att
   await home.web.get(`${base}/api/attention`);
   const live = home.origin + base + "/api/events";
   assert.equal((await fetch(live, { redirect: "manual" })).status, 403);
+  const refused = await fetch(live, { redirect: "manual", headers: { origin: home.origin, "x-molis-work-control-token": "wrong-token" } });
+  assert.equal(refused.status, 403);
   const canonical = await fetch(live, { redirect: "manual", headers: { origin: home.origin, "x-molis-work-control-token": home.controlToken } });
   assert.deepEqual([canonical.status, canonical.headers.get("location")], [307, "/api/events"]);
   await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/delete`, { delete_confirmed: true, idempotency_key: "bl-attention-404-by-code" });

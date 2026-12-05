@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp, renewWebSession } from "./web-sessions.js";
+import { boundWebRequestAuthenticated, webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp, renewWebSession } from "./web-sessions.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -245,9 +245,9 @@ const SELF_GUARDED_MOUNT = /^\/im(?:\/|$)/;
 /** Account reads and the shell event bus require the same local control proof as writes.
  * Browsers omit Origin on same-origin GET; only an exact same-origin Referer may replace it.
  */
-function authorizePrivateRead(request: IncomingMessage, response: ServerResponse, host: string, controlToken: string): boolean {
+function authorizePrivateRead(request: IncomingMessage, response: ServerResponse, host: string, authenticated: boolean): boolean {
   const locale = requestRefusalLocale(request);
-  if (!webRequestAuthenticated(request, controlToken)) return refuse(response, locale);
+  if (!authenticated) return refuse(response, locale);
   const site = request.headers["sec-fetch-site"];
   if (site !== undefined && site !== "same-origin" && site !== "none") return refuse(response, locale);
   const origin = request.headers.origin, referer = request.headers.referer;
@@ -278,7 +278,7 @@ export function authorizeLocalWebRequest(
     const projectEvents = /^\/projects\/[^/]+\/api\/events$/u.test(url.pathname);
     if (request.method === "GET" && projectEvents) return true;
     const allowed = projectEvents || url.pathname === "/api/events" || url.pathname === "/api/account" || url.pathname.startsWith("/api/account/")
-      ? authorizePrivateRead(request, response, host, controlToken) : true;
+      ? authorizePrivateRead(request, response, host, webRequestAuthenticated(request, controlToken)) : true;
     if (allowed) renewWebSession(request, response);
     return allowed;
   }
@@ -355,10 +355,10 @@ export function authorizeLocalWebRequest(
 }
 
 /** The live project's stream address redirects to the one Home bus only for an authenticated shell. */
-export function redirectProjectShellEvents(request: IncomingMessage, response: ServerResponse, controlToken: string): void {
+export function redirectProjectShellEvents(request: IncomingMessage, response: ServerResponse): void {
   const host = requestHost(request);
   if (!host) { refuse(response, requestRefusalLocale(request)); return; }
-  if (!authorizePrivateRead(request, response, host, controlToken)) return;
+  if (!authorizePrivateRead(request, response, host, boundWebRequestAuthenticated(request))) return;
   response.writeHead(307, { location: "/api/events", "cache-control": "no-store" });
   response.end();
 }

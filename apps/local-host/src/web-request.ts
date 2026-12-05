@@ -73,7 +73,7 @@ export async function handleMolisWorkWebRequest(
   serverOptions: WebServerOptions,
   runtimeIntegrations: RuntimeIntegrationService,
   webService: MolisWorkWebServiceManager,
-  controlToken: string,
+  pageToken: string,
   webViewCache: MolisWorkWebViewCache,
   projectSchedules: Map<string, ProjectScheduleRuntime>,
   ptyHost: MolisWorkPtyHost,
@@ -84,7 +84,7 @@ export async function handleMolisWorkWebRequest(
   agentReady: () => Promise<void>,
 ): Promise<void> {
   const handle = async () => {
-    const context: WebRequestContext = { request, response, url, serverOptions, runtimeIntegrations, webService, controlToken, webViewCache, projectSchedules,
+    const context: WebRequestContext = { request, response, url, serverOptions, runtimeIntegrations, webService, controlToken: pageToken, webViewCache, projectSchedules,
       ptyHost, webUrl, localHost, composition, agentHost, agentReady };
     if (request.method === "GET" && url.pathname === "/api/events" && serverOptions.homeDirectory) {
       const reader = localPersonCaller(undefined, [], webSurfaceSession());
@@ -112,7 +112,7 @@ export async function handleMolisWorkWebRequest(
     const scopedStream = url.pathname !== resolved.pathname && resolved.pathname === "/api/events";
     url.pathname = resolved.pathname;
     if (request.method === "GET" && scopedStream) {
-      redirectProjectShellEvents(request, response, controlToken);
+      redirectProjectShellEvents(request, response);
       return;
     }
     await withOwnerUnavailablePage(context, resolved.options.project?.project_id ?? null, async () => {

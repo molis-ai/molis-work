@@ -2,7 +2,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { SchedulePluginRouteTable } from "./schedule-direct-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { actionReachesAudience, bindActionClient, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -204,7 +204,10 @@ test("Schedule reminder recovery can be cancelled and re-reviewed after reinstal
   await click("[data-schedule-reminder-recover]");
   repository.save({ ...original, installation_generation: "replacement" });
   await click("[data-schedule-recovery-form] [type=submit]");
-  await waitFor("document.querySelector('[data-schedule-recovery-error]').textContent.includes('安装已变更')");
+  // The refusal names Schedule's own key, so the page shows Schedule's own words for it in the page's language.
+  const changed = JSON.parse(await readFile(join(import.meta.dirname, "../plugins/native/schedule/locales/zh.json"), "utf8")).messages["schedule.error.plugin-changed"];
+  assert.equal(typeof changed, "string");
+  await waitFor(`document.querySelector('[data-schedule-recovery-error]').textContent === ${JSON.stringify(changed)}`);
   assert.equal(schedule.get(job.job_id)?.enabled, false);
   assert.equal(getScheduleReminder(store.db, reminderId)?.installationGeneration, "before-reinstall");
   assert.equal(await evaluate("document.querySelector('[data-schedule-recovery-dialog]').open"), true);

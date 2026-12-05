@@ -297,8 +297,12 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
         // Turning local file or network access, or a held platform service (batch 113 P3), off is kept as an explicit deny, so a reinstall,
         // re-enable or re-add never turns it back on by itself. So is one action the person turned off (batch 113 P3, U8): only that item is
         // refused, every other action in the space still passes on the space default, and only the person turning it back on lifts it.
-        if (keptOff(input.capability) || input.capability.startsWith(capabilities.action(""))) store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
-        else if (slot?.allow) remove(db, slot.allow);
+        if (keptOff(input.capability) || input.capability.startsWith(capabilities.action(""))) {
+          const denied = store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
+          // Turning off a platform service or this computer's access that only the space's default let through takes no stored allow away, yet
+          // it is a revocation all the same (C-09): the calls under way on it are told at once, as when an allow goes (统筹 12-05 security review).
+          if (!slot?.allow && keptOff(input.capability)) revoking!.push(denied);
+        } else if (slot?.allow) remove(db, slot.allow);
       });
     },
     revoke: async (caller, grantId) => {

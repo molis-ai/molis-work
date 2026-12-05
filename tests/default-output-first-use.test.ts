@@ -114,7 +114,7 @@ test("SSC-24 Git in a default output directory not made yet: staging and committ
   const store = new LocalProjectDatabase(join(f.root, "plugins.sqlite"));
   t.after(() => store.close());
   // Since batch 109-2 these are Git's own actions: a caller holds what each declares (Git, not the caller, holds the review kinds).
-  const grants = ["artifact:read", "artifact:write", "storage:private", "workspace:read"];
+  const grants = ["artifact:read", "artifact:write", "storage:private", "workspace:read", "vcs:run"];
   const plugin = callerPlugin("first-use-git", Object.fromEntries(grants.map(grant => [grant, false])));
   await startPlugin(host, f.reference, store, plugin, { grants, dependencies: host.client(f.reference) });
   const actions = plugin.actions(f.projectId), output = f.workspaceId;

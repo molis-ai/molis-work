@@ -194,6 +194,23 @@ test("W5-01-SHM-03 choices use live metadata with zero requests/decryption and r
   assert.equal(choices(() => revokedModel.choices()), undefined);
 });
 
+test("W5-01-SHM-03 C-09 turning model use off for a plugin ends its model call under way: nothing is handed back", { timeout: 60_000 }, async t => {
+  // 统筹 12-05 security review (not the user's words): turning off a service only the space's default let through stores a refusal and takes
+  // no allow away, yet it is a revocation all the same, so the call under way on it is told at once and ends (was: it ran on to its answer).
+  const f = await modelRuntimeFixture(t), entered = deferred(), release = deferred();
+  f.answer(async () => { entered.resolve(); await release.promise; return { text: "late answer" }; });
+  let handed = false;
+  const pending = f.invoke(async model => { await f.complete(model, {}); handed = true; return "late"; });
+  const rejected = assert.rejects(pending);
+  try {
+    await entered.promise;
+    await f.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: f.project.project_id },
+      { scope: { kind: "partition", partitionId: f.project.project_id }, subjectKey: pluginSubjectKey(f.probe.id), capability: capability.service("model:invoke"), enabled: false });
+    await rejected;
+  } finally { release.resolve(); }
+  assert.equal(handed, false, "the answer is not handed to the plugin");
+});
+
 test("W5-01-SHM-01 cancellation releases Host image sources and SDK intake resources on owner close", { timeout: 60_000 }, async t => {
   const f = await modelRuntimeFixture(t), entered = deferred(), release = deferred(), controller = new AbortController();
   f.answer(async () => { entered.resolve(); await release.promise; return { text: "late image answer" }; });

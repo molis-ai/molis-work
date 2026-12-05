@@ -328,7 +328,7 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
   const store = new LocalProjectDatabase(join(f.root, 'plugins.sqlite'));
   t.after(() => store.close());
   // A caller holds what Git's actions declare; Git, not the caller, holds the review kinds.
-  const grants = ['artifact:read', 'artifact:write', 'storage:private', 'workspace:read'];
+  const grants = ['artifact:read', 'artifact:write', 'storage:private', 'workspace:read', 'vcs:run'];
   const reader = callerPlugin('gitresults', Object.fromEntries(grants.map(grant => [grant, false])));
   await startPlugin(f.host, f.reference, store, reader, { grants, dependencies: f.host.client(f.reference) });
   const actions = reader.actions(f.projectId);

@@ -21,7 +21,8 @@ import { gitHomeHost } from "./fixtures/git-home-host.js";
 // an Agent round may also run in a worktree the Host made of the output, and its record names that worktree.
 
 /** What Git's staging, operation and read actions declare (batch 109-2): a caller holds them, and Git, not the caller, holds the review kinds. */
-const GRANTS = ["artifact:read", "artifact:write", "storage:private", "workspace:read"];
+// What Git's actions name, vcs:run among them since batch 113 #2627: the caller holds them itself.
+const GRANTS = ["artifact:read", "artifact:write", "storage:private", "workspace:read", "vcs:run"];
 const INPUT_ONLY = { code: "projects.directory_input_only" };
 
 /**

@@ -178,6 +178,13 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    */
   readonly delegated_by?: string;
   /**
+   * Host-only: the other plugins (their `plugin_uuid`s, outermost first) whose running actions this plugin call is made inside, when a
+   * plugin's action calls another provider's action as itself. Each platform service the called action names is asked of them as of the
+   * caller (C-11: the intersection only narrows), so a plugin does not reach, one call deeper, a service it does not hold or the person
+   * turned off for it. Set only by the Host while it builds that nested caller; never business input.
+   */
+  readonly enclosing_plugins?: readonly string[];
+  /**
    * The audience of the call the delegating plugin's running action was itself made under, before the Host ran this one as a workflow
    * (`delegated_by` says which plugin): a person's direct call, or a workflow handing in through another plugin. Set only together with
    * `delegated_by`. Attribution reads it (who handed this in: a person, an agent, an MCP client or a workflow); the audience that decides

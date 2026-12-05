@@ -112,7 +112,9 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       const selection = selectedModel(request.selection);
       const images = copiedImages(request.images);
       const checked = checkRequest(manifest.plugin_uuid, prompt, request);
-      const signal = AbortSignal.any([caller.signal, request.signal].filter(item => item !== undefined)), onText = request.onText;
+      // The running action's own signal: its caller's and its activation's, so a revocation of the plugin (C-09, the person turning model use
+      // off included) ends the model call under way at once instead of letting it run to its answer (统筹 12-05 security review).
+      const signal = AbortSignal.any([scope.signal ?? caller.signal, request.signal].filter(item => item !== undefined)), onText = request.onText;
       const validateAuthority = (activeCaller = caller) => {
         if (activeCaller === caller) signal.throwIfAborted();
         else { activeCaller.signal?.throwIfAborted(); request.signal?.throwIfAborted(); }

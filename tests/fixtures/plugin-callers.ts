@@ -1,3 +1,5 @@
+import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { holdServicesAsGranted } from "./home-runtime.js";
 import { ISOLATED_OWNERS } from "./isolated-host.js";
 import { declaredReviews } from "./review-plugins.js";
 import assert from "node:assert/strict";
@@ -113,6 +115,9 @@ export async function startPlugin(host: { actionRegistry(reference: LocalHostPro
   const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { owners: ISOLATED_OWNERS });
   runsOutsideSupervisors(host, reference.project_id, runtime);
   const { install } = runtime.install({ definition: plugin.definition, deployment: "local", grants: [...plugin.held, ...(options.grants ?? [])] });
+  // What it is granted that a platform service gives only on a stored allow (`vcs:run` to drive Git's reads) is the person's agreement,
+  // kept in the Host's permission service as their enable keeps it (batch 113 P3).
+  if ("permissions" in host) await holdServicesAsGranted(host as MolisWorkLocalHost, reference.project_id, plugin.id, [...plugin.held, ...(options.grants ?? [])]);
   // The release a product start archives (its supervisor does), so the project's own reads of what this plugin declares find it.
   new SqlitePluginRuntimeReleaseArtifactRepository(installs).save(createPluginRuntimeReleaseArtifact(plugin.definition.manifest, "export default {};"));
   await runtime.start(install.install_id);

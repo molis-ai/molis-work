@@ -11,6 +11,8 @@ import { assertPluginActionCurrent } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { CALLERS_READ as READ, CALLERS_WRITE as WRITE, callAs, callerPlugin, issuedCaller, probeActions, registerProbe, startProjectPlugins, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 
 /*
  * S-15 / PG-110: the action gateway accepts a plugin's call only with a caller the Host issued to that session and has not withdrawn,
@@ -680,6 +682,46 @@ test("113 P3 C-06 C-11 S-15 a plugin reaches Git's actions that run git or gh on
   }
   const offeredHolder = await usable(holder);
   for (const [id] of calls) assert.ok(offeredHolder.has(id), `${id} is usable by the plugin holding vcs:run`);
+});
+
+test("113 P3 C-09 S-15 a plugin the person turned model use off for reaches no other provider's action that names it: refused before it runs, no model asked", async t => {
+  // 统筹 12-05 security review (not the user's words): every platform service an action names is asked of the calling plugin, an ordinary
+  // local write too, so what the person turned off for it is not spent through another provider's action (was: only held services asked).
+  const plugin = consumer("callermodeloff", "required");
+  const { host, space, client, probe } = await homeSetup(t, [plugin], ["images"]);
+  const issued = await issuedCaller(probe, plugin, space.project_id);
+  const draft = (await client.discover(callAs(issued, []))).find(row => row.capability_id === "agent.draft-text");
+  assert.ok(draft, "agent.draft-text is in the plugin's directory");
+  const reference = { capability_id: draft.capability_id, version: draft.version, provider_id: draft.provider.provider_id };
+  await host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
+    { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(plugin.id), capability: capability.service("model:invoke"), enabled: false });
+  // Refused at the action layer: the Host's handler, which would answer `agent_definitions.not_found` before any model, never runs.
+  await assert.rejects(client.invoke(callAs(issued, []), reference, { purpose: "p", prompt: "summary", material: "m" }),
+    (error: { code?: string }) => { assert.equal(error.code, "actions.plugin_permission", String(error.code)); return true; });
+});
+
+test("113 P3 C-11 C-06 S-15 a plugin holding vcs:run does not lend it one call deeper: another plugin calling its action that runs Git as itself is refused, and Git runs nothing", async t => {
+  // 统筹 12-05 security review (not the user's words): B holds vcs:run and offers an action that does not name it, whose handler calls Git's
+  // repository read as B. A plugin calling that action without vcs:run of its own is refused when B's call reaches Git; one holding it passes.
+  const relayer = consumer("callervcsrelay", "required", ["vcs:run"]), bare = consumer("callervcsbare", "required"), holder = consumer("callervcsholder", "required", ["vcs:run"]);
+  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${relayer.id}.git-relay`, version: 1, operation: "command",
+    action: { title: "转读仓库", description: "以自己的身份读 Git 仓库状态", kind: "operation", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [READ], subject_kinds: [],
+      input_schema: { type: "object" }, output_schema: {} } };
+  let reached = 0;
+  const relaying = { ...relayer, definition: { ...relayer.definition, manifest: { ...relayer.definition.manifest, actions: [relay] }, async start(context: PluginStartContext) {
+    await relayer.definition.start(context);
+    return { kind: "app" as const, views: [], actions: [{ ...relay, handle: async () => { reached++; return context.services!.actions!.invoke(gitActions.state, {}); } }] };
+  } } as PluginDefinition };
+  const { space, client, probe } = await homeSetup(t, [relaying, bare, holder], ["git"]);
+  const views = await client.discover(callAs(await issuedCaller(probe, holder, space.project_id), [READ, "vcs:run"]));
+  const relayView = views.find(row => row.capability_id === relay.capability_id);
+  assert.ok(relayView, "the relay is in the directory");
+  const reference = { capability_id: relay.capability_id, version: 1, provider_id: relayView.provider.provider_id };
+  await assert.rejects(client.invoke(callAs(await issuedCaller(probe, bare, space.project_id), [READ]), reference, {}),
+    (error: { code?: string }) => { assert.equal(error.code, "actions.plugin_permission", String(error.code)); return true; });
+  assert.equal(reached, 1, "the relay itself ran: B's call to Git is what was refused, before Git ran anything");
+  const passed = await client.invoke(callAs(await issuedCaller(probe, holder, space.project_id), [READ, "vcs:run"]), reference, {}).then(() => null, (error: { code?: string }) => error.code);
+  assert.notEqual(passed, "actions.plugin_permission", "a caller holding vcs:run itself reaches Git through the relay");
 });
 
 test("113 P 0a P3 PW-6 a billed action is offered to a same-space plugin at the action layer, and the platform service in its handler asks nothing more of the caller", async t => {

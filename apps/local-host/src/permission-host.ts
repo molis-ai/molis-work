@@ -9,7 +9,7 @@ import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TAB
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { heldPermissions } from "./plugin-callers.js";
-import { HELD_SERVICES, hostServiceEffect, isHeldEffect, serviceEffectClass } from "./plugin-service-permissions.js";
+import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-service-permissions.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
 import { spaceOf } from "./personal-space.js";
@@ -221,9 +221,14 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
     const permissions = service();
     if (!permissions) return false;
     const own = caller.project_id ? spaceOf(caller.project_id) : null;
+    // Every platform service the action names is asked of the caller: a held one needs its stored allow, any other passes on the space's
+    // default unless the person turned it off for this plugin, so one plugin cannot spend, one call deeper, what the person refused it
+    // (C-09; 统筹 12-05 security review). The plugins whose running actions this call is made inside are asked the same (C-11: the
+    // intersection only narrows), so a service is not lent out one call deeper either.
+    const askedOf = [principal.plugin_uuid, ...(caller.enclosing_plugins ?? []).filter(id => id !== principal.plugin_uuid && id !== provider.plugin_id)];
     for (const permission of definition.action.permissions) {
       const effect = hostServiceEffect(permission);
-      if (isHeldEffect(effect) && !holdsService(permissions, principal.plugin_uuid, own, permission, effect)) return false;
+      if (effect !== undefined && askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, own, permission, effect))) return false;
     }
     // The person's own things are not in the reverse direction of the personal space's switch (统筹 12-05 ruling 2): a plugin working in any
     // other space, ticked or not, and a Home plugin called from one, is refused here before the service is asked.

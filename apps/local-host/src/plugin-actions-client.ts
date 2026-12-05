@@ -190,6 +190,11 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
   // for each call (batch 113 P 0a), as it is for the plugin's direct call, never a list the Manifest or the outer call wrote.
   const dependencyCaller = (projectId: string | null, outer: ReturnType<typeof currentPluginInvocation>, pin?: ActionReference): ActionCallContext => {
     options.assertActive();
+    // Another plugin whose call this plugin's running action serves stays in the question (C-11, 统筹 12-05 security review): what that action
+    // names is asked of it too, so this plugin's holding is not lent to it one call deeper. A person's, Agent's or workflow's call adds none.
+    const outerPlugin = outer?.caller.principal?.kind === "plugin" && outer.caller.principal.plugin_uuid !== options.pluginCaller.plugin_id
+      ? [outer.caller.principal.plugin_uuid] : [];
+    const enclosing = [...new Set([...(outer?.caller.enclosing_plugins ?? []), ...outerPlugin])];
     const assertAuthority = () => {
       options.assertActive();
       assertCapturedPluginActionCurrent(outer, context);
@@ -198,6 +203,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       actor_id: options.actor_id, actor_kind: "user", project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: context.grants,
       host_plugin: routedPluginCaller(options.pluginCaller, projectId), plugin_install_id: context.install_id, query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
       ...(pin ? { allowed_actions: [pin] } : {}),
+      ...(enclosing.length ? { enclosing_plugins: enclosing } : {}),
       assert_memory_sources_current: outer?.caller.assert_memory_sources_current,
       validate_authority: assertAuthority, assert_authority_current: assertAuthority,
     };

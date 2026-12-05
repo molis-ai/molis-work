@@ -141,5 +141,5 @@ export function installEditor(page: PptPage): void {
     }, 400);
   };
   // The deck's fields save after a pause: a reload (a language switch) saves them now, and waits for it.
-  saveOnDraftFlush(document, () => s.selected ? page.save() : null);
+  saveOnDraftFlush(document, () => s.selected ? page.save() : null, page.host.scope.signal);
 }

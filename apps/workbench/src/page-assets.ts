@@ -89,7 +89,7 @@ import { SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT } from "./scripts/settings-view-heig
 import { WRITE_CHECKERS_CLIENT_SCRIPT } from "./scripts/write-checkers-client.js";
 import { PROJECT_DIRECTORIES_CLIENT_SCRIPT } from "./scripts/project-directories-client.js";
 import { DETAIL_READING_STYLES } from "./styles/detail-reading.js";
-import { APPEARANCE_RECOVERY_STYLES } from "./styles/settings.js";
+import { APPEARANCE_NOTICE_STYLES } from "./styles/settings.js";
 import { FOCUS_SECTION_STYLES } from "./styles/focus-sections.js";
 import { PLUGIN_STAGE_FINISH_STYLES, PLUGIN_STAGE_LAYER_STYLES, PLUGIN_STAGE_STYLES } from "./styles/plugin-stage.js";
 import { IMMERSIVE_DIRECTORY_STYLES } from "./styles/immersive-directory.js";
@@ -131,7 +131,7 @@ import { SESSIONS_SURFACE_STYLES } from "./sessions/styles.js";
 
 /** Coss/texture/primitive/typeface overlay. Appended after page CSS so mw-* wins; source comments stay in source. */
 const PAGE_CHROME_OVERLAY = `${COSS_CONTROL_STYLES}${SURFACE_LANGUAGE_STYLES}`;
-const PAGE_PRIMITIVE_TAIL = `${INTERACTION_TEXTURE_STYLES}${PRIMITIVE_STYLES}${MICRO_INTERACTION_STYLES}${APPEARANCE_RECOVERY_STYLES}`;
+const PAGE_PRIMITIVE_TAIL = `${INTERACTION_TEXTURE_STYLES}${PRIMITIVE_STYLES}${MICRO_INTERACTION_STYLES}${APPEARANCE_NOTICE_STYLES}`;
 /** The pages that hold the rule editor (settings) and Feed's rule page (Workbench) also take the keep-edits parts. */
 const KEEP_EDITS_TAIL = `${PAGE_PRIMITIVE_TAIL}${KEEP_EDITS_STYLES}${SOURCE_LADDER_STYLES}${APPEARANCE_PARTS_STYLES}${AUTHORIZATION_LAYOUT_STYLES}${AUTHORIZATION_SETTINGS_STYLES}${AUTOMATION_STYLES}`;
 /** The Assistant's questions, action cards and next steps, where the Assistant is (the workbench and the project chooser). */

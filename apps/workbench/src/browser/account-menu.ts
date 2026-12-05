@@ -154,7 +154,7 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
   addEventListener('molis:surface-interaction', () => close());
   addEventListener('blur', () => { if (!menu.hidden) close(); });
   addEventListener('resize', () => close());
-  return {menu,notice,paint,feedback,announce,clearLoading: () => { if (showingLoading) feedback(''); },
+  return {menu,notice,paint,feedback,announce,close: () => close(),clearLoading: () => { if (showingLoading) feedback(''); },
     setBusy(value: boolean) { document.querySelectorAll<HTMLButtonElement>('[data-personal-action]').forEach(button => { button.disabled = value && button.dataset.personalAction !== 'cancel'; }); },
   };
 }

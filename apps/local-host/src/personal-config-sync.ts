@@ -1,7 +1,6 @@
 import { syncOwnerConnection } from './sync-owner-connections.js';
-import { personalDocumentOptions } from './personal-document-options.js';
 import { databaseStamp, versionedSyncRegistration } from './sync-status-revision.js';
-import { APPEARANCE_STATE_PATH } from '@molis-ai/molis-work-service-appearance';
+import { appearanceSyncRevision } from '@molis-ai/molis-work-service-appearance';
 import { homeSqlitePath } from '@molis-ai/molis-work-storage';
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { attentionContentReplicationDefinition } from '@molis-ai/molis-work-module-attention-resumption';
@@ -61,10 +60,9 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
       if (policy.revision !== revision || !policy.selections.some(row => syncNamespace(row) === namespace))
         throw new ActionError('actions.forbidden', '个人配置同步未授权或授权已变化');
     };
-    const appearanceDocument = owner === 'appearance' ? personalDocumentOptions(home, APPEARANCE_STATE_PATH, check) : undefined;
     const settingsRevision = () => {
       check();
-      if (owner === 'appearance') return appearanceDocument?.storage.revision() ?? null;
+      if (owner === 'appearance') return appearanceSyncRevision(home);
       const store = { 'prompt-overrides': AGENT_DEFINITIONS_STORE, blueprints: BLUEPRINTS_STORE,
         'judgment-rules': FUNCTIONS_HOME_STORE.path, 'person-settings': PERSON_SETTINGS_STORE }[owner];
       const grants = owner === 'person-settings' ? context.personSettingsRevision?.()

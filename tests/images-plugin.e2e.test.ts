@@ -242,13 +242,14 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
   const space = Math.floor((await browser.evaluate<{ below: number }>(view)).below);
   // Zero: no card at all, so nothing to press.
   await forge("0");
-  await browser.waitFor("document.querySelector('[data-connection-need-area]')?.parentElement.hidden === true");
+  await browser.waitFor("document.querySelector('[data-connection-need-area]') === null");
   // Flapping every frame between two heights a little under the measure and the space, both above the floor: the card never stands
   // still for a press.
   const high = Math.min(measured, space) - 4, low = high - 4;
   t.diagnostic(`measured ${measured}, space ${space}, floor ${floor}, flapping ${low}/${high}`);
   assert.ok(low > floor, `both flapping heights are above the card's floor (${low} and ${high}, floor ${floor}, measured ${measured}, space ${space})`);
   await forge(`frame => frame % 2 ? ${low} : ${high}`);
+  await browser.waitFor("document.querySelector('[data-connection-need-area]')");
   // Wholly in view first, as the gate measures it, for two frames in a row that show both heights with the card's top holding still,
   // and not cramped: the press is then judged on the card moving, not on it being partly out of view or under its floor.
   await browser.evaluate(`new Promise((resolve, reject) => {

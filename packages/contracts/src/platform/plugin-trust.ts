@@ -112,13 +112,13 @@ export interface PluginInstallPreview {
 }
 
 /**
- * One permission as a person reads it: the plugin's own reason, and what the platform itself says it lets a plugin do (null for a permission
- * the platform does not define). Install means grant (user decision 2026-11-28): an enabled installation holds every permission it lists.
+ * One permission a plugin asks for, with the plugin's own reason. How the platform names it and what it says the permission lets a plugin do
+ * are the screen's words, in the person's language (apps/workbench `permission-words.ts`), never part of this view. Install means grant (user
+ * decision 2026-11-28): an enabled installation holds every permission it lists.
  */
 export interface PluginPermissionView {
   readonly permission: string;
   readonly reason: string;
-  readonly meaning: string | null;
 }
 
 /**
@@ -207,85 +207,4 @@ export interface PluginJobView {
   readonly job_id: string;
   readonly reason: string;
   readonly permissions: readonly string[];
-}
-
-/**
- * What the platform says a platform permission means, in its own words (BL-353): the plugin's `reason` is the plugin's account of why it
- * wants it, this is the platform's account of what it is. A prefix entry (`network:`, `secret:`) names what follows it. Permissions a plugin
- * defines for itself (`issues:write`) are not here, and have no platform meaning.
- */
-interface PermissionMeaningTable {
-  readonly exact: Readonly<Record<string, string>>;
-  readonly prefixes: Readonly<Record<"network:" | "secret:", string>>;
-}
-
-const PLATFORM_PERMISSION_MEANINGS_BY_LOCALE: Readonly<Record<string, PermissionMeaningTable>> = {
-  zh: {
-    exact: {
-      "storage:private": "在这个插件自己的私有空间里保存和读取数据，别的插件读不到",
-      "actions:delegate": "以你的身份去调用动作目录里的动作。这是目前最宽的权限：它能做你能做的事",
-      "model:invoke": "调用你配置的模型来生成内容，可能产生模型费用",
-      "model:read": "查看有哪些模型、能不能用，不调用模型",
-      "surface:browser": "在侧栏浏览器里打开它声明的网站",
-      "materials:fetch": "读取任何公开网页上的文字，不限网站",
-      "connections:use": "通过你绑定的服务账号发请求",
-    },
-    prefixes: {
-      "network:": "连接到这个网站：",
-      "secret:": "读取你存放的这项密钥：",
-    },
-  },
-  en: {
-    exact: {
-      "storage:private": "Store and read data in this plugin's own private space; other plugins cannot read it",
-      "actions:delegate": "Invoke actions in the action catalog as you. This is the broadest permission: it can do what you can do",
-      "model:invoke": "Call your configured models to generate content, which may incur model charges",
-      "model:read": "Check which models are available without calling them",
-      "surface:browser": "Open the websites it declares in the sidebar browser",
-      "materials:fetch": "Read the text of any public web page, on any site",
-      "connections:use": "Send requests through the service accounts you bound",
-    },
-    prefixes: {
-      "network:": "Connect to this site: ",
-      "secret:": "Use this saved secret: ",
-    },
-  },
-  ja: {
-    exact: {
-      "storage:private": "このプラグイン専用のプライベート領域にデータを保存・読み取りします（他のプラグインからは読めません）",
-      "actions:delegate": "あなたの権限でアクションカタログの操作を実行します。最も広い権限であり、あなたができる操作を行えます",
-      "model:invoke": "設定済みのモデルを呼び出して内容を生成します（モデル利用料が発生する場合があります）",
-      "model:read": "利用可能なモデルと状態を確認します（モデルの呼び出しは行いません）",
-      "surface:browser": "宣言されたウェブサイトをサイドバーブラウザで開きます",
-      "materials:fetch": "公開されているウェブページの文字を、サイトを問わず読み取ります",
-      "connections:use": "紐付けたサービスアカウント経由でリクエストを送信します",
-    },
-    prefixes: {
-      "network:": "このサイトに接続：",
-      "secret:": "保存したシークレットを使用：",
-    },
-  },
-};
-
-function meaningTableForLocale(locale: string | undefined): PermissionMeaningTable {
-  if (typeof locale === "string") {
-    const normalized = locale.trim().toLowerCase();
-    const base = normalized.split("-")[0] ?? "";
-    if (Object.hasOwn(PLATFORM_PERMISSION_MEANINGS_BY_LOCALE, normalized)) return PLATFORM_PERMISSION_MEANINGS_BY_LOCALE[normalized]!;
-    if (Object.hasOwn(PLATFORM_PERMISSION_MEANINGS_BY_LOCALE, base)) return PLATFORM_PERMISSION_MEANINGS_BY_LOCALE[base]!;
-  }
-  return PLATFORM_PERMISSION_MEANINGS_BY_LOCALE.zh!;
-}
-
-export function platformPermissionMeaning(permission: string, locale?: string): string | null {
-  if (typeof permission !== "string" || permission.length === 0) return null;
-  const table = meaningTableForLocale(locale);
-  if (Object.hasOwn(table.exact, permission)) return table.exact[permission]!;
-  const colon = permission.indexOf(":");
-  if (colon <= 0) return null;
-  const prefix = permission.slice(0, colon + 1);
-  if (!Object.hasOwn(table.prefixes, prefix)) return null;
-  const target = permission.slice(prefix.length).trim();
-  if (!target) return null;
-  return table.prefixes[prefix as "network:" | "secret:"] + target;
 }

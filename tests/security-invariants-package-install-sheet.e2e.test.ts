@@ -115,9 +115,10 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
   await p.ready();
   const drawn = await browser.evaluate<{ height: number; scrolls: number; tiles: string[]; switches: number; publisher: string; name: string }>(`(() => { const sheet = document.querySelector(${JSON.stringify(SHEET)}), main = sheet.querySelector(".install-sheet__main");
     return { height: sheet.getBoundingClientRect().height, scrolls: main.scrollHeight - main.clientHeight, tiles: [...sheet.querySelectorAll(".install-tile strong > span")].map(tile => tile.textContent), switches: sheet.querySelectorAll("input[type=checkbox], [role=switch], [data-framed-control^='tile:'], [data-framed-control^='switch:']").length,
-      publisher: sheet.querySelector(".install-chip").textContent, name: sheet.querySelector(".install-sheet__name strong").textContent }; })()`);
+      publisher: sheet.querySelector(".install-sheet__author")?.textContent ?? "", name: sheet.querySelector(".install-sheet__name strong").textContent }; })()`);
   assert.equal(drawn.tiles.length, 2, "every permission the package asks for is a tile: " + JSON.stringify(drawn.tiles));
   assert.equal(drawn.switches, 0, "install means grant: no tile is a switch");
+  // X-3: the author the Manifest names is plain text after the chips (the first chip is where it came from, the platform's word).
   assert.match(drawn.publisher, /example/u, "the publisher is the one the Manifest names");
   assert.ok(drawn.scrolls <= 0, "one screen: the sheet's middle does not scroll");
   await child.waitFor(`document.getElementById('sheet').getBoundingClientRect().height === ${drawn.height}`);

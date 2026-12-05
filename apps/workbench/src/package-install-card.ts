@@ -1,4 +1,5 @@
 import { escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PERMISSION_WORDS, permissionTarget, permissionWords } from "./permission-words.js";
 
 /**
  * The install sheet's markup (specs/plugin-builder-upgrade/spec.md §7.0, design in docs/design/studio-package-install): the one card
@@ -12,13 +13,30 @@ export type PackageInstallStage = "loading" | "review" | "discard" | "working" |
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
 /** One permission the package asks for, as the Host's sheet route answers it. */
-export interface PackageInstallPermission { permission: string; reason: string; meaning: string | null; fresh: boolean }
+export interface PackageInstallPermission { permission: string; reason: string; fresh: boolean }
 /** The Host's answer for one package (`PageInstallView`, apps/local-host/src/plugin-page-install-http.ts). */
 export interface PackageInstallSheet {
   preview_id: string; kept_data_incompatible: boolean; plugin_id: string; name: string; version: string; from_version: string | null;
   runtime_scope: "home" | "project";
   publisher: { label: string; local: boolean };
   permissions: PackageInstallPermission[]; jobs: Array<{ reason: string }>;
+  /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`, spec §3.4). */
+  local_access?: { files: boolean; network: boolean; reason: string };
+  /** An integration package's services the platform's request table does not have, each with the exact addresses its requests may reach
+   * with the person's connected account, and in an upgrade the ones the installed version lacked (C7). */
+  origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
+  /** The Agent prompts the package brings, by title with the opening of each body, and in an upgrade each one's change (the settings sheet's
+   * 带来的角色说明). Publisher text. */
+  agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; change?: "added" | "body_changed" | "removed" }>;
+}
+
+/**
+ * Every row the sheet asks the person to agree to: the Manifest's permissions, then the package's own use of this computer's files and
+ * network, one row each, under the plugin's own reason. Agreeing records those two as lasting, each one the person can turn off later.
+ */
+export function packageInstallRows(sheet: PackageInstallSheet): PackageInstallPermission[] {
+  const local = sheet.local_access, row = (permission: string) => ({ permission, reason: local!.reason, fresh: false });
+  return [...sheet.permissions, ...(local?.files ? [row("local:files")] : []), ...(local?.network ? [row("local:network")] : [])];
 }
 /** What the markup reads. */
 export interface PackageInstallView {
@@ -33,31 +51,74 @@ export interface PackageInstallView {
   openable?: boolean;
 }
 
+/** One exact address a tile lists, with the reason the package gives for it and whether this version is the first to reach it. */
+export interface PackageInstallAddress { text: string; reason: string; fresh: boolean }
+/**
+ * One tile on the sheet. Every site the package reaches is one tile, "reach websites", listing each exact address (`network:<host>`), and
+ * each service an integration reaches with the person's connected account is one tile listing its addresses (C7), so what is reached is
+ * on the sheet, not only how many. `account` is that service's name.
+ */
+export interface PackageInstallTile { row: PackageInstallPermission; addresses?: PackageInstallAddress[]; account?: string }
+
+/** The sheet's tiles, in the order of its rows: the sites gathered where the first one is asked, then each service's addresses. */
+export function packageInstallTiles(sheet: PackageInstallSheet): PackageInstallTile[] {
+  const tiles: PackageInstallTile[] = [];
+  let sites: PackageInstallTile | undefined;
+  for (const row of packageInstallRows(sheet)) {
+    if (!row.permission.startsWith("network:")) { tiles.push({ row }); continue; }
+    const address = { text: row.permission.slice("network:".length), reason: row.reason, fresh: row.fresh };
+    if (sites) { sites.addresses!.push(address); sites.row = { ...sites.row, fresh: sites.row.fresh && row.fresh, reason: sites.row.reason || address.reason }; continue; }
+    sites = { row: { ...row, reason: address.reason }, addresses: [address] };
+    tiles.push(sites);
+  }
+  for (const service of sheet.origins ?? []) tiles.push({ row: { permission: "connections:origins", reason: "", fresh: false }, account: service.title,
+    addresses: service.origins.map(origin => ({ text: origin, reason: "", fresh: Boolean(service.added?.includes(origin)) })) });
+  return tiles;
+}
+
+/** A tile lists this many addresses; past it, the last line says how many more and opens them all in a popover: folded, never dropped. */
+export const PACKAGE_INSTALL_ADDRESS_LINES = 3;
+const addressLines = (tile: PackageInstallTile) => Math.min(tile.addresses?.length ?? 0, PACKAGE_INSTALL_ADDRESS_LINES);
+
 const PART = "install-sheet__";
+// Each folded address list opens its own popover; the counter keeps the ids apart when a page draws many sheets (the component board).
+let addressPopovers = 0;
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
 
-/** How a permission reads: the platform's own name for its kind, and under it what this package says or what it is held to. */
-function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission): { icon: string; tint: string; name: string; note: string; tag?: string } {
-  const kind = row.permission.slice(0, row.permission.indexOf(":") >= 0 ? row.permission.indexOf(":") : row.permission.length), said = row.reason || row.meaning || "";
-  if (kind === "storage") return { icon: "database", tint: "blue", name: t("workbench.package-install-card.keep-its-own-data"),
-    note: sheet.runtime_scope === "home" ? t("workbench.package-install-card.one-copy-for-all-projects") : t("workbench.package-install-card.stays-in-this-project") };
-  if (kind === "network") return { icon: "globe", tint: "amber", tag: t("workbench.package-install-card.online"), name: t("workbench.package-install-card.reach-websites"), note: said };
-  // Agreeing lets it read any public web page, with no list of sites (user decision 2026-12-03): the sheet says so plainly.
-  if (row.permission === "materials:fetch") return { icon: "globe", tint: "amber", tag: t("workbench.package-install-card.online"),
-    name: t("workbench.package-install-card.read-public-pages"), note: said };
-  // The key itself is typed only in the connection card (S-57); the plugin uses it there, never reads it.
-  if (kind === "secret") return { icon: "key", tint: "amber", name: t("workbench.package-install-card.use-keys-you-save"),
-    note: t("workbench.package-install-card.uses-key-saved-in-connection-card") };
-  if (kind === "capabilities") return { icon: "target", tint: "green", name: t("workbench.package-install-card.use-other-plugins"), note: said };
-  if (kind === "background") return { icon: "clock", tint: "plain", name: t("workbench.package-install-card.work-in-background"), note: said };
-  if (kind === "connections") return { icon: "link", tint: "blue", name: t("workbench.package-install-card.use-connected-accounts"), note: said };
-  if (kind === "model") return { icon: "sparkles", tint: "accent", name: t("workbench.package-install-card.use-your-model"), note: said };
-  return { icon: "shield", tint: "plain", name: row.permission, note: said };
+/**
+ * How a permission reads on the sheet: the platform's own name for it (permission-words.ts, the table the settings page reads too), and
+ * under it what this package says it is for or, when it says nothing, what the platform says the permission is. A permission the platform
+ * has no name for is the plugin's own, and what it says is shown as its words (「它说：」). A tile that lists its addresses already shows
+ * what the platform's words would name (`{target}`), so there the note is only what the package says.
+ */
+function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission, listed = false): { icon: string; tint: string; name: string; note: string; tag?: string } {
+  const found = permissionWords(PERMISSION_WORDS, row.permission), name = t(found.name), tag = found.online ? t("workbench.permission-words.online") : undefined;
+  const said = found.own ? (row.reason ? t("workbench.permission-words.it-says", { said: row.reason }) : "")
+    : row.reason || (found.meaning && !listed ? t(found.meaning, { target: permissionTarget(row.permission), permission: row.permission }) : "");
+  const note = row.permission.startsWith("storage:")
+    ? sheet.runtime_scope === "home" ? t("workbench.package-install-card.one-copy-for-all-projects") : t("workbench.package-install-card.stays-in-this-project")
+    : row.permission.startsWith("secret:") ? t("workbench.package-install-card.uses-key-saved-in-connection-card") : said;
+  return { icon: found.icon, tint: found.tint, name, note, ...(tag ? { tag } : {}) };
 }
 
 const TILE = { wide: 52, narrow: 48 }, STRIP = { wide: 28, narrow: 22 };
+/** A tile with addresses: its name and note in a 36px row, then one 16px line per address (styles/package-install-area.ts `[data-addresses]`). */
+const LISTED = { wide: 56, narrow: 52 }, ADDRESS = 16;
 /** The folded line, and the tallest the sheet grows before its middle scrolls. */
 export const PACKAGE_INSTALL_HEIGHTS = { line: 48, loading: 168, max: { wide: 580, narrow: 640 } } as const;
+
+/**
+ * Lines the head's chips take on a narrow sheet: the chips, a second for the upgrade's third chip, and the author the package names on a
+ * line of its own (it never shares the chips' line there, so it is never squeezed out).
+ */
+function headRows(sheet: PackageInstallSheet): number {
+  return 1 + (sheet.from_version ? 1 : 0) + (packageAuthor(sheet) ? 1 : 0);
+}
+
+/** The author the package names, for a package not made on this computer; empty when it names none. */
+function packageAuthor(sheet: PackageInstallSheet): string {
+  return sheet.publisher.local ? "" : sheet.publisher.label;
+}
 
 /**
  * The sheet's height at a width: fixed for a result, and for the sheet itself what its rows add up to (styles/package-install-area.ts
@@ -70,16 +131,17 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   if (view.stage === "done") return wide ? 322 : 364;
   if (view.stage === "discard") return wide ? 322 : 372;
   if (view.stage === "failed") return wide ? 344 : 388;
-  const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : sheet.from_version ? 98 : 70, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
-  const rows = (count: number, strips = 0) => count ? title + count * TILE[size] + (count - 1) * gap + strips * (gap + STRIP[size]) : 0;
-  const body = rows(sheet.permissions.length, sheet.jobs.length ? 1 : 0);
+  const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : 70 + 28 * (headRows(sheet) - 1), foot = wide ? 60 : 96, pad = wide ? 20 : 12;
+  const tiles = packageInstallTiles(sheet), strips = (sheet.jobs.length ? 1 : 0) + (sheet.agent_prompts?.length ?? 0);
+  const tall = (tile: PackageInstallTile) => addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size];
+  const body = tiles.length || strips ? title + tiles.reduce((sum, tile) => sum + tall(tile), 0) + Math.max(tiles.length - 1, 0) * gap + strips * (gap + STRIP[size]) - (tiles.length ? 0 : gap) : 0;
   const news = sheet.from_version && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
   return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + 4 + body + pad - 4 + foot);
 }
 
-/** 同意后可以用 3 项权限: the foot's one line, and 不需要额外权限 for a package that asks for none. */
+/** 同意后可以用 3 项权限 (one for each tile: the sites it reaches are one): the foot's one line, and 不需要额外权限 for a package that asks for none. */
 export function packageInstallSummary(say: Say, view: PackageInstallView): string {
-  const count = view.sheet!.permissions.length;
+  const count = packageInstallTiles(view.sheet!).length;
   return count ? say("workbench.package-install-card.permission-count", { count }) : say("workbench.package-install-card.asks-for-nothing-extra");
 }
 
@@ -127,26 +189,53 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
       `<div class="${PART}chips" data-center>${chips}</div>`,
       button("manage", t("workbench.package-install-card.see-in-settings")) + (view.openable ? button("open", t("workbench.package-install-card.open-name", name), "primary") : ""));
   }
+  // Where it came from is the platform's word (made here, or from a package; a page never hands over what ships with Molis Work). The author
+  // the package names is only what the package says: plain text after the chips (on a line of its own on a narrow sheet), never a badge.
+  const named = packageAuthor(sheet), authorText = named ? escape(t("workbench.package-install-card.package-author", { author: named })) : "";
+  const author = named ? `<span class="${PART}author" title="${authorText}">${authorText}</span>` : "";
   const versions = upgrade ? `<span class="${PART}ver">${escape(sheet.from_version!)}</span><span class="${PART}arrow" aria-hidden="true">${icon("arrow")}</span><span class="${PART}ver" data-new>${escape(sheet.version)}</span>`
     : `<span class="${PART}ver" data-new>${escape(sheet.version)}</span>`;
-  const head = `<div class="${PART}head" data-chips="${upgrade ? 3 : 2}"><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}id"><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong>${versions}</div>`
-    + `<div class="${PART}chips">${chip("user", sheet.publisher.local ? t("workbench.package-install-card.made-by-you-this-computer") : t("workbench.package-install-card.from-publisher", { publisher: sheet.publisher.label }))}`
+  const head = `<div class="${PART}head" data-rows="${headRows(sheet)}"${upgrade ? " data-upgrade" : ""}><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}id"><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong>${versions}</div>`
+    + `<div class="${PART}meta"><div class="${PART}chips">${chip("user", sheet.publisher.local ? t("workbench.package-install-card.made-by-you-this-computer") : t("workbench.package-install-card.installed-from-package"))}`
     + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects")) : chip("folder", t("workbench.package-install-card.into-this-project")))
-    + `${upgrade ? chip("check", t("workbench.package-install-card.data-kept"), "green") : ""}</div></div></div>`;
+    + `${upgrade ? chip("check", t("workbench.package-install-card.data-kept"), "green") : ""}</div>${author}</div></div></div>`;
   const fresh = sheet.permissions.filter(row => row.fresh).length;
   const news = upgrade && fresh ? `<p class="${PART}news">${icon("plus")}<span>${escape(t("workbench.package-install-card.version-asks-count-more", { version: sheet.version, count: fresh }))}</span></p>` : "";
   const mark = (name: string, tint: string) => `<span class="install-tile__mark" data-tint="${tint}" aria-hidden="true">${icon(name)}</span>`;
-  const tile = (row: PackageInstallPermission) => {
-    const w = words(t, sheet, row), tags = (w.tag ? `<em class="install-tile__tag" data-tint="amber">${escape(w.tag)}</em>` : "")
-      + (row.fresh ? `<em class="install-tile__tag" data-tint="accent">${escape(t("workbench.package-install-card.new"))}</em>` : "");
-    const copy = `${mark(w.icon, w.tint)}<span class="install-tile__copy"><strong><span title="${escape(w.name)}">${escape(w.name)}</span>${tags}</strong><span title="${escape(w.note)}">${escape(w.note)}</span></span>`;
-    // A tile takes keyboard focus, so a cut name or note is shown whole by the shared tooltip there too (VUX-05).
-    return `<li class="install-tile" tabindex="0">${copy}</li>`;
+  const isNew = escape(t("workbench.package-install-card.new"));
+  // Each address on its own line in a monospaced face, the ones this version adds marked new; past the fold the last line counts the rest
+  // and opens every address of the tile in a popover under that line (each with its own reason where it differs from the tile's), so the sheet
+  // keeps its one-screen height and no address is dropped.
+  const address = (one: PackageInstallAddress, mark: boolean) => `<li data-address${one.fresh && mark ? " data-address-new" : ""}><code title="${escape(one.reason ? `${one.text}\n${one.reason}` : one.text)}">${escape(one.text)}</code>`
+    + `${one.fresh && mark ? `<em>${isNew}</em>` : ""}</li>`;
+  const addresses = (tile: PackageInstallTile, name: string, note: string) => {
+    const all = tile.addresses!, mark = tile.account !== undefined || !tile.row.fresh, folded = all.length > PACKAGE_INSTALL_ADDRESS_LINES;
+    const shown = folded ? all.slice(0, PACKAGE_INSTALL_ADDRESS_LINES - 1) : all, rest = all.slice(shown.length), id = `install-addresses-${(addressPopovers += 1)}`;
+    const listed = (one: PackageInstallAddress) => `<li data-address${one.fresh && mark ? " data-address-new" : ""}><code>${escape(one.text)}</code>${one.fresh && mark ? `<em>${isNew}</em>` : ""}`
+      + `${one.reason && one.reason !== note ? `<small>${escape(one.reason)}</small>` : ""}</li>`;
+    const more = folded ? `<li data-address-more><button type="button" popovertarget="${id}" aria-haspopup="dialog" style="anchor-name: --${id}">${escape(t("workbench.package-install-card.count-more-addresses", { count: rest.length }))}</button>`
+      + `${mark && rest.some(one => one.fresh) ? `<em>${isNew}</em>` : ""}`
+      + `<div class="mw-popover install-addresses" id="${id}" popover="auto" role="dialog" aria-label="${escape(name)}" style="position-anchor: --${id}"><strong>${escape(name)}</strong><ul>${all.map(listed).join("")}</ul></div></li>` : "";
+    return `<ul class="install-tile__addresses" aria-label="${escape(all.map(one => one.text).join(", "))}">${shown.map(one => address(one, mark)).join("")}${more}</ul>`;
   };
+  const tile = (entry: PackageInstallTile) => {
+    const row = entry.row, w = words(t, sheet, row, Boolean(entry.addresses)), note = entry.account ?? w.note, tags = (w.tag ? `<em class="install-tile__tag" data-tint="amber">${escape(w.tag)}</em>` : "")
+      + (row.fresh ? `<em class="install-tile__tag" data-tint="accent">${isNew}</em>` : "");
+    const copy = `${mark(w.icon, w.tint)}<span class="install-tile__copy"><strong><span title="${escape(w.name)}">${escape(w.name)}</span>${tags}</strong><span title="${escape(note)}">${escape(note)}</span></span>`;
+    // A tile takes keyboard focus, so a cut name or note is shown whole by the shared tooltip there too (VUX-05).
+    return `<li class="install-tile" tabindex="0"${entry.addresses ? ` data-addresses="${addressLines(entry)}"` : ""}>${copy}${entry.addresses ? addresses(entry, entry.account ?? w.name, note) : ""}</li>`;
+  };
+  const asked = packageInstallTiles(sheet);
   const strip = (name: string, text: string) => `<p class="${PART}strip">${icon(name)}<span title="${escape(text)}">${escape(text)}</span></p>`;
+  // Each Agent prompt it brings is one line, its title and the opening of its body (the whole on hover), as the settings page's sheet lists them.
+  const changes = { added: "workbench.settings-plugins.origin-new", body_changed: "workbench.settings-skills.body-changed", removed: "workbench.settings-skills.will-be-removed" } as const;
+  const prompts = (sheet.agent_prompts ?? []).map(prompt => strip("sparkles", (prompt.change ? `${t(changes[prompt.change])} · ` : "")
+    + t("workbench.package-install-card.role-instruction", { title: prompt.title, excerpt: prompt.excerpt }))).join("");
   const body = `<div class="${PART}grid" data-single>`
-      + (sheet.permissions.length ? `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4><ul class="${PART}tiles">${sheet.permissions.map(row => tile(row)).join("")}</ul>`
-        + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "") + "</section>" : "") + "</div>";
+      + (asked.length || sheet.jobs.length || prompts ? `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4>`
+        + (asked.length ? `<ul class="${PART}tiles">${asked.map(entry => tile(entry)).join("")}</ul>` : "")
+        + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "")
+        + prompts + "</section>" : "") + "</div>";
   const said = view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "";
   const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")
     : `${said || `<span class="${PART}sum" aria-live="polite" data-install-sum>${escape(packageInstallSummary(t, view))}</span>`}<span class="${PART}acts">${button("later", upgrade ? t("workbench.package-install-card.not-upgrading-now") : t("workbench.package-install-card.not-installing-now"), "ghost")}`

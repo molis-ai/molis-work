@@ -26,6 +26,7 @@ import type { InstalledRelease, PackageInstallChoices } from './installed-releas
 import type { LocalPackageSignInput } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertSafeManifestPatterns, readKeptPackage, type KeptPackage } from './plugin-package.js';
 import { skillInstallPreviews } from './skill-install-preview.js';
+import { agentPromptInstallPreviews, type AgentPromptInstallPreview } from './agent-prompt-install-preview.js';
 import { packagedRelease, type PluginPackageStore } from './plugin-package-store.js';
 import { HOST_CODE_OWNERS } from './host-code-owners.js';
 import { RELEASE_PACKAGE_IDS } from './host-plugin-ids.js';
@@ -34,7 +35,7 @@ import { isPendingUninstall } from './installed-plugin-lifecycle.js';
 import { installedPluginViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
 import { assertConnectorText, connectorWords } from "./connector-words.js";
 import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { validateInstalledHomeSchema } from './installed-plugin-libraries.js';
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
 import { bundledPackagesDirectory, readBundledPackages, releasePackageIds } from './bundled-packages.js';
@@ -64,6 +65,12 @@ export interface PluginInstallPorts {
   activeSkillScenes?(projectId: string | null, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>>;
   ledger: PluginConsentLedger;
   packages: PluginPackageStore;
+  /**
+   * Records what the person agreed to on the sheet as lasting allows under the plugin's UUID (`recordInstallConsent`): its `local_access` in
+   * the Home scope, and each platform service it declares that is used only on a stored allow, in the space it was installed in. Only items
+   * with no record yet are written: a revocation stays a revocation through a reinstall.
+   */
+  recordInstallConsent(manifest: PluginManifest, projectId: string, caller: ActionExecutionContext): Promise<void>;
   /** Installs a release in the current project. The owner runs `complete` synchronously after refresh and authority checks, inside its compensation window. */
   installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void>;
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;
@@ -125,6 +132,11 @@ export interface PluginInstallPreviewResult {
   publisher: { publisher_id: string; key_id: string; local?: true };
   /** Every Skill the package declares (its Manifest's `methods`), and in an upgrade what changed (specs/skill-packs/contract-design.md §5). */
   skills?: SkillInstallPreview[];
+  /**
+   * Every Agent prompt a code package ships (`prompts/`, S-105), named as the person will find it in “Prompt 与 Character”, with its
+   * opening, and in an upgrade what changed (RAC-2640, RAC-2643).
+   */
+  agent_prompts?: AgentPromptInstallPreview[];
   /** Active plugin scenes (plus this package's own declared scene, if any) for formatting `skills` in the install review. */
   skill_scenes?: SkillSceneChoice[];
   /** The actions the Manifest `requires`, each with whether a provider offers it in this project now. */
@@ -138,6 +150,11 @@ export interface PluginInstallPreviewResult {
    * origins the installed version did not have: none of them receives a request until the person confirms this preview.
    */
   origins?: Array<{ service_id: string; title: string; origins: string[]; added?: string[] }>;
+  /**
+   * The package's own code reads and writes this computer's files or goes online by itself (Manifest `local_access`, spec §3.4), with its
+   * reason in the person's language: confirming records it as a lasting allow the person can turn off item by item.
+   */
+  local_access?: { files: boolean; network: boolean; reason: string };
 }
 
 /** One of a Manifest's `requires`, as the preview says it: an unmet required one makes its Skills unavailable, an unmet optional one only less. */
@@ -269,6 +286,7 @@ export class PluginInstallService {
     const installed = current && (skillPack || !upgradeRefusal(manifest, current.record.version)) ? this.ports.packages.load(manifest.plugin_uuid, manifest.publisher.signature, current.record.version).packaged : undefined;
     const skills = skillInstallPreviews(pkg, installed, !skillPack);
     const locale = caller?.locale ?? activeLocale();
+    const agent_prompts = agentPromptInstallPreviews(pkg, installed, locale ?? undefined);
     const resolve = manifestWordResolver(pkg.localePacks, locale);
     const name = projectDirectoryWords(manifest, resolve).name;
     let skill_scenes: SkillSceneChoice[] | undefined;
@@ -300,8 +318,10 @@ export class PluginInstallService {
       const added = before && service.origins!.filter(origin => !before.get(service.service_id)?.has(origin));
       return { service_id: service.service_id, title: word(service.title), origins: [...service.origins!], ...(added?.length ? { added } : {}) };
     });
-    const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, kept_data_incompatible: Boolean(kept.home || kept.project), ...(skills.length ? { skills } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
-      ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}), ...(origins.length ? { origins } : {}),
+    const local = manifest.local_access, local_access = local && (local.files || local.network)
+      ? { files: local.files === true, network: local.network === true, reason: resolveManifestText(pluginTextOwner(manifest), '', local.reason_text, resolve) } : undefined;
+    const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, kept_data_incompatible: Boolean(kept.home || kept.project), ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
+      ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}), ...(origins.length ? { origins } : {}), ...(local_access ? { local_access } : {}),
       publisher: { publisher_id: manifest.publisher.publisher_id, key_id, ...(this.ports.localSigner?.keyId() === key_id ? { local: true as const } : {}) },
       preview: { plugin_id: manifest.plugin_uuid, version: manifest.version, trust: 'pinned', publisher_signature: manifest.publisher.signature, publisher_pinned: true,
         permissions: permissionViews(manifest, resolve), declarations: declarationsNeedingConsent(manifest, () => undefined), jobs: jobViews(manifest) } };
@@ -426,6 +446,14 @@ export class PluginInstallService {
         await this.ports.installInProject(held.project_id, release, assertCurrent, complete, choices);
         preExposeErrors = discardCtx.errors;
       });
+      // The same agreement covers the package's own use of this computer's files and network and the platform services it is let use only
+      // on a stored allow, all on the same sheet (spec §3.4). The installation is already committed here, and the record is an async write the
+      // owner's synchronous compensation window cannot hold, so a failure to record does not report the install as failed: it is logged, and
+      // what was not recorded stays refused (each is checked as a stored allow at every use), so the plugin is installed with less, never more.
+      if (caller) {
+        try { await this.ports.recordInstallConsent(held.pkg.manifest, held.project_id, caller); }
+        catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
+      }
       const installed: PluginInstallConfirmResult = { plugin_id: held.pkg.manifest.plugin_uuid, version: held.pkg.manifest.version, publisher_key_id: key_id };
       if (preExposeErrors.length) {
         hostLog.warn("plugins", "retained_cleanup_incomplete", preExposeErrors.length === 1 ? preExposeErrors[0] : new AggregateError(preExposeErrors, "部分旧数据未能删除"));

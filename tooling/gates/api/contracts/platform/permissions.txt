@@ -161,7 +161,7 @@ export type PermissionSubject = {
     readonly kind: "system";
 };
 
-export declare const RESERVED_CAPABILITY_PREFIXES: readonly ["dir:", "local:", "asset:edit:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:"];
+export declare const RESERVED_CAPABILITY_PREFIXES: readonly ["dir:", "local:", "asset:edit:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:", "service:"];
 
 export interface UnifiedPermissionService {
     check(request: PermissionCheckRequest): PermissionDecision;
@@ -194,6 +194,7 @@ export declare const capability: {
     readonly exec: (commandPrefix: string) => `exec:${string}`;
     readonly tool: (toolName: string) => `tool:${string}`;
     readonly action: (capabilityId: string) => `action:${string}`;
+    readonly service: (permission: string) => `service:${string}`;
     readonly mcpTool: (serverId: string, toolName: string) => `mcp-tool:${string}:${string}`;
     readonly operateSurface: "operate:surface";
     readonly sessionsRead: "sessions:read";

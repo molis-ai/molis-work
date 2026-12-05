@@ -83,7 +83,6 @@ export interface PluginPendingDefaultSource {
 export interface PluginPermissionView {
     readonly permission: string;
     readonly reason: string;
-    readonly meaning: string | null;
 }
 
 export interface PluginPublisherPin {
@@ -135,8 +134,6 @@ export interface ProjectPluginInstalledView extends PluginInstalledView {
 }
 
 export declare const localPackageSignAction: ActionDefinition<LocalPackageSignInput, LocalPackageSignResult>;
-
-export declare function platformPermissionMeaning(permission: string, locale?: string): string | null;
 
 // Declarations the exports above refer to, which no entry exports itself:
 

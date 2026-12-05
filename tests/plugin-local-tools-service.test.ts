@@ -25,7 +25,7 @@ function pinned(t: TestContext, ...names: string[]) {
 
 /**
  * The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), as a per-partition plugin, the only project
- * plugin this machine's tools are told to (with the Host's build, S-79); its actions are called as the person there.
+ * plugin this machine's tools are told to, whoever built it (S-79); its actions are called as the person there.
  */
 async function served(t: TestContext, probe: ReturnType<typeof localToolsProbe>) {
   withPartitionLibrary(probe, { read: "storage:private", write: "storage:private" });

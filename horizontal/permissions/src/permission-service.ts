@@ -47,6 +47,11 @@ const view = (row: Row): GrantView => ({ grantId: row.grant_id, origin: row.orig
 const forbidden = (floor: string, message: string) => new ActionError("actions.forbidden", message, { details: { floor } });
 /** Only the person's own act on this very item lifts an explicit deny; an install's consent, a new task or a copied grant never does. */
 const PERSON_SOURCES: ReadonlySet<string> = new Set(["ui_toggle", "approval_card", "os_picker"]);
+/**
+ * What an install's agreement records (`local:files` / `local:network`, and a platform service used only on a stored allow, `service:*`) is
+ * kept off by an explicit deny when the person turns it off or revokes it, so installing the same plugin again never turns it back on.
+ */
+const keptOff = (capability: string) => capability.startsWith("local:") || capability.startsWith("service:");
 /** The runtime's own identity holds no lasting grant (C-11): its key is one string for every call it makes. */
 const SYSTEM_SUBJECT = subjectKeyOf({ kind: "system" });
 
@@ -292,8 +297,8 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       }
       write(db => {
         const slot = index.get(keyOf(permissionScopeKey(input.scope), input.subjectKey, input.capability));
-        // Turning local file or network access off is kept as an explicit deny, so a reinstall never turns it back on by itself.
-        if (input.capability.startsWith("local:")) store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
+        // Turning off what an install agreed to is kept as an explicit deny, so a reinstall never turns it back on by itself.
+        if (keptOff(input.capability)) store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
         else if (slot?.allow) remove(db, slot.allow);
       });
     },
@@ -308,7 +313,7 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       write(db => {
         const row = byId.get(grantId);
         if (!row) return;
-        if (row.effect === "allow" && row.capability.startsWith("local:")) {
+        if (row.effect === "allow" && keptOff(row.capability)) {
           store(db, { scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
         } else remove(db, row);
       });

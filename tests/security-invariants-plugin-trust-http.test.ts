@@ -57,10 +57,10 @@ test("RAC-408 a package is previewed (nothing is written), then installed once t
   const env = await setup(t);
   const publisher = newPublisher(), bundle = signedPackage(publisher);
   const before = await env.overview();
-  const preview = await env.send<{ preview_id: string; preview: { permissions: Array<{ permission: string; reason: string; meaning: string | null }> } }>("/api/plugin-trust/install/preview", { body: { bundle } });
+  const preview = await env.send<{ preview_id: string; preview: { permissions: Array<{ permission: string; reason: string }> } }>("/api/plugin-trust/install/preview", { body: { bundle } });
   assert.equal(preview.status, 200, JSON.stringify(preview.body));
   const shown = preview.body;
-  assert.deepEqual(shown.preview.permissions.map(item => [item.permission, item.reason, item.meaning === null]), [["storage:private", "Keep the notes", false]]);
+  assert.deepEqual(shown.preview.permissions, [{ permission: "storage:private", reason: "Keep the notes" }]);
   assert.deepEqual((await env.overview()).plugins.length, before.plugins.length, "a preview installs nothing");
   assert.equal((await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: shown.preview_id, consent: false } })).body.code, "plugin.consent_required");
   assert.deepEqual(await env.overview(), before, "a confirmation without consent installs nothing");
@@ -74,18 +74,19 @@ test("RAC-408 a package is previewed (nothing is written), then installed once t
   assert.equal(after.plugins.some(item => item.trust === "host"), true, "the plugins that ship with Molis Work are listed too, as such");
 });
 
-test("BL910-03 S-103 the person's install preview explains why an installed package cannot open a terminal and changes nothing", { timeout: 240_000 }, async t => {
+test("BL910-03 S-103 the person's install preview lists an installed package's terminal as its own row, in the platform's words, and changes nothing", { timeout: 240_000 }, async t => {
   const env = await setup(t);
   const before = await env.overview();
   const bundle = signedPackage(newPublisher(), (_files, manifest) => {
     manifest.permissions = [...manifest.permissions, { permission: "terminal:run", reason: "Open a terminal" }];
   });
-  const rejected = await env.send<{ code: string; error: string; preview_id?: string }>("/api/plugin-trust/install/preview", { body: { bundle } });
-  assert.equal(rejected.status, 400);
-  assert.equal(rejected.body.code, "plugin.declaration_invalid");
-  assert.match(rejected.body.error, /不能打开终端.*系统权限.*插件进程之外/);
-  assert.equal(rejected.body.preview_id, undefined);
-  assert.deepEqual(await env.overview(), before, "no installed plugin");
+  const shown = await env.send<{ preview_id: string; preview: { permissions: Array<{ permission: string; reason: string }> } }>("/api/plugin-trust/install/preview", { body: { bundle } });
+  assert.equal(shown.status, 200, JSON.stringify(shown.body));
+  const row = shown.body.preview.permissions.find(item => item.permission === "terminal:run");
+  assert.equal(row?.reason, "Open a terminal");
+  // The platform's words for it (终端…运行程序) are the workbench's, beside this row in the person's language (RAC-405, batch 113 X-3).
+  assert.deepEqual(Object.keys(row ?? {}).sort(), ["permission", "reason"]);
+  assert.deepEqual(await env.overview(), before, "a preview installs nothing");
   assert.equal(existsSync(join(env.home, "plugin-packages")), false, "no kept package");
 });
 

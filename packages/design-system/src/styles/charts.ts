@@ -31,8 +31,8 @@ export const CHART_STYLES = `
   .mw-figure__change[data-good="true"] i { color: var(--green); }
   .mw-figure__change[data-good="false"] i { color: var(--red); }
 
-  .mw-columns__key { flex: none; inline-size: 6px; block-size: 10px; border-radius: 2px 2px 0 0; background: var(--ink); }
-  .mw-columns__key--compare { inline-size: 14px; block-size: 2px; border-radius: 1px; background: var(--muted); }
+  .mw-columns__key { flex: none; inline-size: 8px; block-size: 10px; border-radius: 4px 4px 0 0; background: var(--ink); }
+  .mw-columns__key--compare { inline-size: 14px; block-size: 2px; border-radius: 0; background: var(--muted); }
   .mw-columns__plot { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 20px 0 0; padding: 0; list-style: none; }
   .mw-columns__plot > li { display: grid; justify-items: center; gap: 6px; min-inline-size: 0; outline: none; }
   .mw-columns__track { position: relative; display: flex; align-items: flex-end; justify-content: center; inline-size: 100%; block-size: 168px; box-shadow: inset 0 -1px 0 var(--line-strong); }
@@ -62,7 +62,7 @@ export const CHART_STYLES = `
   .mw-heat { inline-size: fit-content; max-inline-size: 100%; }
   .mw-heat__grid { display: grid; grid-template-columns: max-content repeat(var(--mw-heat-columns, 12), 16px); grid-auto-rows: 16px; gap: 3px; color: var(--muted); font-size: 12px; line-height: 16px; }
   .mw-heat__label { padding-inline-end: 5px; white-space: nowrap; }
-  .mw-heat__grid i { border-radius: 3px; background: color-mix(in srgb, var(--ink) 6%, var(--paper)); }
+  .mw-heat__grid i { border-radius: 4px; background: color-mix(in srgb, var(--ink) 6%, var(--paper)); }
   .mw-heat__grid i[data-level="1"] { background: color-mix(in srgb, var(--ink) 22%, var(--paper)); }
   .mw-heat__grid i[data-level="2"] { background: color-mix(in srgb, var(--ink) 42%, var(--paper)); }
   .mw-heat__grid i[data-level="3"] { background: color-mix(in srgb, var(--ink) 64%, var(--paper)); }
@@ -71,7 +71,7 @@ export const CHART_STYLES = `
 
   .mw-share__total { margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; }
   .mw-share__bar { display: flex; gap: 2px; block-size: 8px; }
-  .mw-share__seg { flex: 0 0 0; min-inline-size: 3px; border-radius: 2px; }
+  .mw-share__seg { flex: 0 0 0; min-inline-size: 3px; border-radius: 4px; }
   .mw-share__seg--1 { background: var(--ink); }
   .mw-share__seg--2 { background: color-mix(in srgb, var(--ink) 58%, var(--paper)); }
   .mw-share__seg--3 { background: color-mix(in srgb, var(--ink) 36%, var(--paper)); }
@@ -85,5 +85,5 @@ export const CHART_STYLES = `
     li > .mw-num { color: var(--ink); font-weight: var(--weight-control, 500); white-space: nowrap; }
     li > strong { color: var(--muted); font-size: 12px; font-weight: var(--weight-body, 400); text-align: end; white-space: nowrap; }
   }
-  .mw-share__key { inline-size: 8px; block-size: 8px; border-radius: 2px; min-inline-size: 0; flex: none; }
+  .mw-share__key { inline-size: 8px; block-size: 8px; border-radius: 50%; min-inline-size: 0; flex: none; }
 `;

@@ -90,8 +90,8 @@ export const LIST_STAGE_STYLES = `
     &[hidden] { display: none; }
   }
   .mw-selection-bar__count { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--weight-control, 500); font-variant-numeric: tabular-nums; }
-  .mw-selection-bar__actions { display: flex; flex: none; align-items: center; gap: 2px; }
-  .mw-selection-bar__clear { flex: none; margin-inline-start: 2px; padding-inline-start: 4px; border-inline-start: 1px solid var(--line); }
+  .mw-selection-bar__actions { display: flex; flex: none; align-items: center; gap: 4px; }
+  .mw-selection-bar__clear { flex: none; margin-inline-start: 4px; padding-inline-start: 4px; border-inline-start: 1px solid var(--line); }
   @media (prefers-reduced-motion: reduce) { .mw-selection-bar { animation: none; } }
   [data-craft-still] .mw-selection-bar { animation: none; }
 

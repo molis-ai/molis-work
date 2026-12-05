@@ -38,21 +38,21 @@ export const COMPOSITION_STYLES = `
   .mw-rails__end[data-soon="true"] { color: var(--ink); }
 
   .mw-lead-row {
-    display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 0 10px; margin-inline-start: calc(var(--mw-rails-lead) * -1 - 4px); margin-inline-end: -4px; padding: 16px;
+    display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: start; gap: 0 10px; margin-inline-start: calc(var(--mw-rails-lead) * -1 - 4px); margin-inline-end: -4px; padding: 16px;
     border-radius: var(--r-card, 12px); background: var(--amber-soft); color: var(--ink);
-    > .mw-state-ring { inline-size: 18px; block-size: 18px; }
+    /* The ring centres on the name's line, not on the block of name and note. */
+    > .mw-state-ring { inline-size: 17px; block-size: 17px; margin-block-start: 2.5px; }
     strong { display: block; overflow: hidden; font-size: 15px; line-height: 22px; font-weight: var(--weight-title, 600); letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
     small { display: block; margin-block-start: 2px; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
   }
-  .mw-lead-row__action { display: flex; gap: 8px; }
+  .mw-lead-row__action { display: flex; align-self: center; gap: 8px; }
   /* Narrow: a row keeps its one line by letting the fact fall back to its dot; the lead's button drops under its words. */
   @container mw-rails (max-width: 520px) { .mw-rails__meter { display: none; } }
   @container mw-rails (max-width: 420px) {
     .mw-rails__words { display: none; }
     .mw-rails__fact:not([data-agent]) { display: none; }
     .mw-rails .mw-item__end { gap: 8px; margin-inline-start: 8px; }
-    .mw-lead-row { grid-template-columns: 18px minmax(0, 1fr); row-gap: 12px; align-items: start; }
-    .mw-lead-row > .mw-state-ring { margin-block-start: 2px; }
+    .mw-lead-row { grid-template-columns: 18px minmax(0, 1fr); row-gap: 12px; }
     .mw-lead-row :is(strong, small) { white-space: normal; }
     .mw-lead-row__action { grid-column: 2; }
   }

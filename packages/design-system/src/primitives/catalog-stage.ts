@@ -141,6 +141,11 @@ export function reflowSection(say: CatalogSay): string {
 }
 
 export const STAGE_BOARD_STYLES = `
+  .plugin-stage-detail-bar > .plugin-stage-back { width: 28px; height: 28px; }
+  @media (max-width: 760px), (pointer: coarse) {
+    .plugin-stage-detail-bar > :is(.plugin-stage-back, .mw-btn) { min-height: 44px; }
+    .plugin-stage-detail-bar > :is(.plugin-stage-back, .mw-btn--icon-only.mw-btn--sm) { width: 44px; min-width: 44px; }
+  }
   .mw-stage-demo { display: grid; gap: 12px; inline-size: 100%; }
   .mw-stage-demo__px { color: var(--muted); font-size: 12px; }
   .mw-stage-demo__frame { inline-size: min(100%, 980px); block-size: 340px; border: 1px solid var(--line); border-radius: var(--r-card, 12px); overflow: hidden; resize: horizontal; background: var(--paper); }

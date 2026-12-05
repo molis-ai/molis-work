@@ -30,7 +30,7 @@ test("UXUP-05 UXUP-02 the board's design language: find by typing, measured cont
     return { groups: [...nav.querySelectorAll('[data-catalog-group]')].filter(n => !n.hidden).map(n => n.querySelector('span').textContent),
       links: [...nav.querySelectorAll('a[data-catalog-section]')].filter(n => !n.hidden).map(n => n.getAttribute('href')), none: !nav.querySelector('[data-catalog-none]').hidden }; })()`);
   const all = await index();
-  assert.deepEqual(all.groups.slice(0, 3), ["设计语言", "图标与状态", "控件"]);
+  assert.deepEqual(all.groups.slice(0, 4), ["设计语言", "组装", "图标与状态", "控件"]);
   assert.equal(all.groups.at(-1), "外壳", "the workbench's own sections are chapters too");
   assert.equal(all.links[0], "#language");
   const type = (value: string) => evaluate(`(() => { const field = document.querySelector('[data-catalog-find]'); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);

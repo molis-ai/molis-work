@@ -179,7 +179,7 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   const todoSkills = skills.filter(skill => skill.pack.plugin_id === TODO);
   assert.deepEqual(todoSkills.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-organize"]);
   assert.ok(todoSkills.every(skill => skill.availability.available), "the personal catalog lists both enabled methods");
-  assert.deepEqual(new Set(entriesOf(withTodo, todoPack, todoPack.skills).map(row => row.kind === "skill" && row.skill)), new Set(todoSkills));
+  assert.deepEqual(new Set(entriesOf(withTodo, todoPack.skills).map(row => row.kind === "skill" && row.skill)), new Set(todoSkills));
   const refs = todoSkills.map(skill => skill.ref);
   const { results } = await homeActions.invoke(home, skillCatalogActions.readBodies, { refs }) as { results: SkillBodyReadResult[] };
   assert.deepEqual(results, refs.map(ref => ({ ref, ok: false, reason: "plugin_disabled" })), "displaying a partition member does not activate its ordinary methods in the Home runtime");

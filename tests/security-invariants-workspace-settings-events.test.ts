@@ -284,10 +284,11 @@ async function openingRouteFixture(t: TestContext, output: () => unknown,
   });
   const { platform } = await ensureProjectPlugins(ports);
   assert.ok(platform);
-  assert.equal(platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")?.status, "running");
+  // The route under test is a plugin on the project platform: Git (Coding keeps a library in each partition and runs on its own platform).
+  assert.equal(platform.supervisor.state(GIT)?.status, "running");
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
-  const request = () => fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/view-revision`);
+  const request = () => fetch(`http://127.0.0.1:${address.port}/api/plugins/${GIT}/view-revision`);
   const opened = () => heard.filter(item => item.host === platform.hostEvents && item.cause === "project-opened")
     .map(({ workspace_id, cause, queued }) => ({ workspace_id, cause, queued }));
   return { platform, ports, request, opened, heard, finished: () => finished };

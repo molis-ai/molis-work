@@ -192,5 +192,5 @@ export { codingSkills } from "./skills.js";
 
 export { CODING_SETTINGS_CLIENT_SCRIPT } from "./settings-client.js";
 
-export { CODING_PROJECT_DATABASE } from "./database.js";
+export { CODING_DATABASE } from "./database.js";
 export { syncBindings as createCodingSyncBindings } from "./sync-binding.js";

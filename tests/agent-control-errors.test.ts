@@ -94,7 +94,7 @@ test("BL305-BUSY-02 Agent busy reaches the production Coding HTTP failure route 
   const sdkError = createPrologueError("SESSION_RECOVERY_BUSY", "SDK recovery is busy");
   let controls = 0, caught: unknown;
   const item = await adapterFor({ stop() { controls++; throw sdkError; } });
-  seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath), sessions = codingSessions(store);
+  seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath), sessions = codingSessions(root, DEMO_PROJECT_ID);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "busy", title: "恢复中的任务", runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "busy", item.ref.session_id, new Date().toISOString());
   const actions = pluginActions(store, DEMO_PROJECT_ID);

@@ -1,30 +1,29 @@
-import { mainOverviewLibrary, openPluginProjectLibrary, overviewWriteJoiner, pluginOverviewFor, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { CodingSessionStore, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /** The `beforeEffect` of a caller that is always current: the seed a test writes is not an action's. */
 export const noEffect = async (): Promise<void> => {};
 
 /**
- * Coding's session store over a project's library, through the Host's own `services.project_database` client
- * (`openPluginProjectLibrary`, the one the Plugin Runtime lends a plugin): the tables are the ones the library made for Coding
- * when it opened, and every statement is checked against the platform's record of them. This is how a test seeds or reads what a
- * running Coding keeps; Coding itself is given its own client when it starts.
+ * Coding's session store over its own library in one partition (`<partition>/libraries/coding.db`, `databases.partition`), through the
+ * Host's own `services.database` client (`openPartitionPluginDatabase`, the one the per-partition assembly lends the running Coding): the
+ * tables are the library's baseline, and every statement is checked against it. This is how a test seeds or reads what a running Coding
+ * keeps; Coding itself is given its own client when it starts. The client also joins the partition's overview index after each write, as
+ * the running Coding's does.
  *
- * With `overview` (the Home and the project), the store also writes its sessions' overview rows as a running Coding does (V17), stamped
- * with Coding's own installation in that project, and the Home's overview reads them again after each write.
- *
- * The client reads through a second, read-only connection of the same file and writes through `store.db`; it needs no closing
- * beyond the library's own.
+ * `home` is the Home the project's partition sits under (the Host's `homeDirectory`), `partition` the project id. `path` is the library's
+ * file, for a test that writes a row the store would refuse; `close` closes the library's connections, for a test that reopens it; otherwise
+ * they close with the test process.
  */
-export function codingSessions(store: Pick<LocalProjectDatabase, "db" | "path">, overview?: { readonly home: string; readonly project_id: string }): CodingSessionStore {
-  const library = openPluginProjectLibrary({ db: store.db, path: store.path }, codingManifest, () => {}, { install_id: "coding-test-seed", installation_generation: "1" }).client;
-  if (!overview) return new CodingSessionStore(library);
-  const installId = installIdentity(codingManifest);
-  const record = { install_id: installId, plugin_id: codingManifest.plugin_uuid, state: "running" } as PluginInstanceRecord;
-  const context = { install_id: installId };
-  const client = pluginOverviewFor(codingManifest, context, library, store.db, () => {}, () => record,
-    overviewWriteJoiner(overview.home, overview.project_id, installId, () => mainOverviewLibrary(overview.home, overview.project_id, installId, codingManifest)));
-  return new CodingSessionStore(library, client);
+export function codingLibrary(home: string, partition: string): { sessions: CodingSessionStore; database: PluginDatabase; path: string; close(): void } {
+  const scope = partitionPluginScope(home, partition, codingManifest.plugin_uuid, installIdentity(codingManifest));
+  const library = openPartitionPluginDatabase(scope, home, codingManifest, () => {}, { install_id: scope.install_id, installation_generation: "1" });
+  return { sessions: new CodingSessionStore(library.client), database: library.client, path: scope.libraryPath("coding"), close: () => library.close() };
+}
+
+/** {@link codingLibrary}'s session store alone. */
+export function codingSessions(home: string, partition: string): CodingSessionStore {
+  return codingLibrary(home, partition).sessions;
 }

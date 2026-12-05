@@ -198,7 +198,8 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
     assert.ok(platform);
     const report = await platform.start([{ definition }]);
     assert.ok(report.running.includes(pluginId));
-    assert.ok(platform.router().match("GET", "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state"), "adding a plugin must preserve previously registered routes");
+    // A route the project platform registered before (Git's; Coding keeps a library in each partition and runs on its own platform).
+    assert.ok(platform.router().match("GET", "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state"), "adding a plugin must preserve previously registered routes");
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
     const origin = `http://127.0.0.1:${address.port}`;

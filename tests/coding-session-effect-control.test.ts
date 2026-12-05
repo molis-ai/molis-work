@@ -4,20 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginDatabase, PluginHostServices, PluginPrivateStorage, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { CODING_PROJECT_DATABASE, CodingSessionStore, createCodingPlugin, type CodingBeforeEffect } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_DATABASE, CodingSessionStore, createCodingPlugin, type CodingBeforeEffect } from "@molis-ai/molis-work-plugin-coding";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { codingFixtureRoutes } from "./fixtures/coding-surface.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 
 /**
- * The session tables are Coding's own in the project library, and Coding reaches them only through the platform's
- * `services.project_database` (specs/coding-plugin §4 G; V-14, PG-091). Every write there waits for the original call's
+ * The session tables are Coding's own library in each partition (`databases.partition`), and Coding reaches them only through the
+ * platform's `services.database` (specs/coding-plugin §4 G; V-14, PG-091). Every write there waits for the original call's
  * `beforeEffect()` and the platform asks again inside the transaction, so a call cancelled or revoked before the commit writes
  * nothing. These cases prove it at the store, at the routes and with the real Host service.
  */
@@ -38,9 +38,7 @@ function snapshot(sessions: CodingSessionStore, ids: readonly string[]): string 
 }
 
 test("W5-01-CODING-15 every write of the session store waits for the call and writes nothing when the call is refused, over the Host's real service", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "coding-session-effect-")), path = join(directory, "project.db");
-  seedDemoBoard(path);
-  const store = new LocalProjectDatabase(path), sessions = codingSessions(store);
+  const directory = await mkdtemp(join(tmpdir(), "coding-session-effect-")), sessions = codingSessions(directory, P);
   try {
     for (const id of ["s1", "s2"]) await sessions.create(noEffect, { project_id: P, session_id: id, title: "新会话", runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
     await sessions.savePlan(noEffect, P, "s1", 0, draft(1));
@@ -65,11 +63,11 @@ test("W5-01-CODING-15 every write of the session store waits for the call and wr
       await write(noEffect);
       assert.notEqual(snapshot(sessions, ["s1", "s2", "s3"]), before, `${name} wrote nothing even for a current call`);
     }
-  } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 test("W5-01-CODING-16 a write that touches several rows is one transaction, and a refused or failed one leaves none of it", async () => {
-  const database = memoryPluginDatabase(CODING_PROJECT_DATABASE.schema, [P]), sessions = new CodingSessionStore(database);
+  const database = memoryPluginDatabase(CODING_DATABASE.schema, [P]), sessions = new CodingSessionStore(database);
   try {
     await sessions.create(noEffect, { project_id: P, session_id: "s1", title: "新会话", runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
     const created = database.committed();
@@ -92,11 +90,11 @@ test("W5-01-CODING-16 a write that touches several rows is one transaction, and 
 
 test("W5-01-CODING-17 Coding builds its store from the service the platform lends, and does not start without it", async t => {
   const definition = createCodingPlugin();
-  // A Host that lends no project library: the plugin says so in words and does not start.
+  // A Host that lends no library: the plugin says so in words and does not start.
   const without = startContext({});
-  await assert.rejects(definition.start(without), /services\.project_database/);
+  await assert.rejects(definition.start(without), /services\.database/);
   // With the real service (the Host lends Coding no port of its own since C2): it starts, and the session a route
-  // makes is in the project library, which a second client of the same file reads back.
+  // makes is in Coding's own library in the partition, which a second client of the same file reads back.
   const fixture = await codingSdkRuntime(t);
   const created = await fixture.call("/sessions", { title: "走平台的项目库" });
   assert.ok(created, "the route answered");
@@ -118,7 +116,7 @@ const privateStorage = (): PluginPrivateStorage => {
 
 /** A Coding route over a fresh in-memory library whose every write first runs `onWrite`: the moment between a handler having prepared a write and its commit. */
 function routesOver(services: { agent?: Pick<PluginActionClient, "invoke"> }) {
-  const database = memoryPluginDatabase(CODING_PROJECT_DATABASE.schema, ["board"]);
+  const database = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
   const hooks = { onWrite: () => {} };
   const watched: PluginDatabase = { ...database, transaction: (beforeEffect, write) => { hooks.onWrite(); return database.transaction(beforeEffect, write); } };
   const sessions = new CodingSessionStore(watched);

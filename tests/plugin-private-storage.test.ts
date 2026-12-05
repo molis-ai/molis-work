@@ -270,13 +270,13 @@ test("incompatible upgrade preflight failure leaves the old plugin available and
 test("persisted running state rehydrates a plugin contribution after process restart", async () => {
   const { MemoryPluginRuntimeRepository } = await import("@molis-ai/molis-work-plugin-runtime");
   const repository = new MemoryPluginRuntimeRepository();
-  const { createCodingPlugin, CODING_PROJECT_DATABASE } = await import("@molis-ai/molis-work-plugin-coding");
+  const { createCodingPlugin, CODING_DATABASE } = await import("@molis-ai/molis-work-plugin-coding");
   const { memoryPluginDatabase } = await import("./fixtures/plugin-database.js");
-  // Coding keeps its sessions in the project library the Host lends it (`services.project_database`) and does not start without
+  // Coding keeps its sessions in its own library the Host lends it in each partition (`services.database`) and does not start without
   // it. This bare Runtime has no Host, so the test lends one of its own; nothing else about the start changes.
-  const library = memoryPluginDatabase(CODING_PROJECT_DATABASE.schema, ["project-rehydrate"]);
+  const library = memoryPluginDatabase(CODING_DATABASE.schema, ["project-rehydrate"]);
   const coding = createCodingPlugin();
-  const definition: PluginDefinition = { ...coding, start: context => coding.start({ ...context, services: { ...context.services!, project_database: library } }) };
+  const definition: PluginDefinition = { ...coding, start: context => coding.start({ ...context, services: { ...context.services!, database: library } }) };
   // Coding redeems its declared actions at start, so each process has its own action registry. Both installs name no grants: install means
   // grant (batch 109, user decision 2026-11-28), so the first holds every permission Coding's Manifest declares and the replay keeps what the
   // record holds. (Naming a list here went stale when Git's review kinds left Coding's Manifest in batch 109-2.)

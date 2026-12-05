@@ -20,13 +20,15 @@ import { CODING_OPENED, CODING_UNAVAILABLE, codingView } from "./fixtures/coding
 
 /**
  * PLIB-14 (S8; specs/archive/plugin-project-database/spec.md §2.3 and §2.4): Goals' tables in a project's library are Goals' own, declared in
- * its Manifest and opened by the platform like Coding's, Feed's and Schedule's. When they no longer match Goals' ledger row (another
+ * its Manifest and opened by the platform like Feed's and Schedule's (Coding keeps its own partition library). When they no longer match Goals' ledger row (another
  * publisher, another version, a changed shape), Goals alone is refused: its actions are not in the project's directory and a call to one
  * is refused, the refusal the platform recorded is the one the library keeps, and the library itself opens, with the other plugins
  * working as usual. Nothing in it is repaired, recreated or recorded anew. Each case changes Goals' row or table in a one-off Home,
  * the way a different build or a hand edit would.
  */
 const OTHERS = [CODING_PLUGIN_ID, FEED_PLUGIN_ID, SCHEDULE_PLUGIN_ID];
+/** The others that declare tables in the project's library; Coding's are in its own library and the project's never opens them. */
+const LIBRARY_OTHERS = [FEED_PLUGIN_ID, SCHEDULE_PLUGIN_ID];
 /** The directory lists only what the caller may call, so the person asking holds what these plugins' actions need. */
 const PERMISSIONS = [...new Set([...CODING_ACTIONS, ...FEED_ITEM_ACTIONS, ...FEED_SOURCE_ACTIONS, ...SCHEDULE_ACTIONS].flatMap(definition => definition.action.permissions)), "goals:read", "goals:write"];
 
@@ -107,10 +109,10 @@ async function developmentState(t: TestContext) {
 }
 
 /** The Coding panel of the project's page, from the library as the Host opens it. */
-async function codingPanel(databasePath: string, projectId: string): Promise<string> {
+async function codingPanel(home: string, databasePath: string, projectId: string): Promise<string> {
   const store = new LocalProjectDatabase(databasePath);
   try {
-    const panel = await codingView({ store, ...openProjectVersionStores(store), projectId, actions: pluginActions(store, projectId), actorId: "web-user",
+    const panel = await codingView({ store, ...openProjectVersionStores(store), projectId, actions: pluginActions(store, projectId), actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin",
       escapeHtml: value => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;") });
     await releaseProjectPlugins(store, projectId);
     return panel;
@@ -153,7 +155,7 @@ for(const personal of [false,true]) for (const { change, sql, code } of cases) {
       const outcome = store.pluginDatabases.get(GOALS_PLUGIN_ID);
       assert.ok(outcome && "error" in outcome, "Goals' open is refused");
       assert.equal((outcome.error as { code?: string }).code, code, "and the code the platform recorded is the one it keeps");
-      for (const other of OTHERS) assert.ok("record" in store.pluginDatabases.get(other)!, `${other} was opened as usual`);
+      for (const other of LIBRARY_OTHERS) assert.ok("record" in store.pluginDatabases.get(other)!, `${other} was opened as usual`);
       assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM project_root").get()?.n, 1, "the library itself opens, the project's root in it");
     } finally { store.close(); }
 
@@ -162,7 +164,7 @@ for(const personal of [false,true]) for (const { change, sql, code } of cases) {
     assert.equal(open.homeGoals, false, "and Goals has no Home instance to answer in its place (batch 41: its Home half went with the method library)");
     assert.deepEqual([...open.plugins].sort(), [...OTHERS].sort(), "the other plugins' actions are");
     assert.deepEqual(open.goalsCall, { code: "actions.missing" }, "and a call to a Goals action is refused: there is nothing registered to answer it");
-    const panel = await codingPanel(databasePath, projectId);
+    const panel = await codingPanel(home, databasePath, projectId);
     assert.doesNotMatch(panel, CODING_UNAVAILABLE, "Coding opens while Goals is refused");
     assert.match(panel, CODING_OPENED, "and draws its page");
     const developer = await developmentState(t);

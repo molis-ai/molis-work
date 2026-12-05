@@ -456,13 +456,15 @@ test("RAC-612 RAC-613 RAC-614 a failed or crashed project plugin's placeholder s
   };
   const failed = { status: "failed", code: "plugin.start_failed", message: "启动时出错" };
 
-  // RAC-612: the supervisor's failure shows as a status line with its code and reason, and a restart.
+  // RAC-612: the supervisor's failure shows as a status line with its code and reason, and a restart. The reason is the platform's own
+  // words in the page's language, never the message the start threw (113 B1 security review).
   let restore = fault(failed, "crashed");
   try {
-    for (const [locale, status, reason] of [["zh", "状态：启动失败", "启动时出错"], ["en", "Status: Failed to start", "启动时出错"]]) {
+    for (const [locale, status, reason] of [["zh", "状态：启动失败", "插件没能启动。可以点「重启」再试一次"], ["en", "Status: Failed to start", "The plugin couldn’t start. Use Restart to try again."]]) {
       const stage = (await placeholder(locale))!;
       assert.deepEqual(button(stage), ["restart", FORM_PLUGIN_ID]);
       assert.ok(stage.includes(status) && stage.includes("plugin.start_failed") && stage.includes(reason), `${locale}: status, code and reason`);
+      assert.ok(!stage.includes(failed.message), `${locale}: the thrown message is not shown`);
     }
   } finally { restore(); }
 

@@ -20,7 +20,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   const view: View = { query: "", kind: "all", group: "all", detail: false };
   const address = page ?? { address: () => new URL(location.href), replace: (next: URL) => history.replaceState(history.state, "", next) };
   const link = address.address().searchParams;
-  let followLink = Boolean(link.get("install") && (link.get("skill") || link.get("role")));
+  let followLink = Boolean(link.get("install") && link.get("skill") || link.get("owner") && link.get("role"));
   let kit: Kit | undefined, failure: unknown, turn = 0, entering = false, disposed = false;
   let savedPrompt: PromptRecordResponse | undefined;
   setSkillScenes([]);

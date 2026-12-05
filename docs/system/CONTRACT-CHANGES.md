@@ -701,3 +701,12 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **合同：** `ProjectReplicaSection` 删 `clear`，加 `complete(rows, current?)`；`write(rows)` 改为按键原地比对（删副本里没有的行、更新变了的行、插入新行，全部表为空即删除这个 section）。`ProjectReplicaDefinition.contentRefs` 改在补齐前读收到的副本，行里可能缺列。SDK 加 `splitFields`；Storage 加 `receiveProjectReplicaRows`、`withProjectReplicaExtras`、`receiveProjectSections`、`withProjectSectionsExtras`、`emptyProjectReplicaRows`、`readReplicaExtras`/`writeReplicaExtras`，聚合副本与 section 副本不认识的字段、部分、表与列存进同步控制库的 `replica_extras`、回传时带回。`ReplicaOwner.ownedLocally?(key)` 让 owner 说「这一份只归本机」，对方改动不应用、只回传一次本机那份。
   - **对调用方：** 收到的副本缺已声明的列时沿用本机值，新行取列默认值，`NOT NULL` 又无默认值才成冲突；原来缺列、多列一律判无效。owner 的 `validate` 只在补齐后的行上跑，`contentRefs` 只读在场的单元格（Feed 两处同批改）。在场单元格的类型、`_json`、非空唯一键与项目归属检查不变，副本大小仍计入 100,000,000 字节上限。
   - **快照：** 公开 API 快照随批更新；同步控制库多两张表（`CREATE TABLE IF NOT EXISTS`，不升版）。
+- **2026-12-05 第 113 批 S 线：插件角色按 `{plugin_uuid, role_id}` 认，签名角色引用、Blueprint 来源版本与自动化建议的安装/版本一并删除**（决定 70「唯一 UUID 身份、去签名与发布者分级、不设插件版本号」；开发前阶段原地改，不留兼容、不迁移）：
+  - **删掉的合同：** `services/agent-definitions` 的 `SignedAgentReference`、`SignedAgentInstallation`、`SignedAgentMaterial` 与提示词视图的 `default_ref`/`source_ref`；`prompt_overrides`、history、uses 不再存来源引用列。`AgentDefinitions.signedRoles()` 改为 `offeredRoles()`，`roleMaterial(installId, pluginId, roleId, …)` 只按插件 id 与角色 id 取正文。宿主的 `signed-role-installations.ts` 删除，范围与重复判断收在 `apps/local-host/src/plugin-role-offers.ts`。
+  - **助理：** `AssistantMethodSelection` 的角色是 `{ kind: "role", plugin_id, role_id }`，`AssistantMethod` 角色带 `plugin_title`、`name`、`summary`；`assistant.methods.read@1` 输入改为 `{ plugin_id, role_id }`，输出去掉版本与安装引用、加可选 `plugin_title`。角色材料的 `material_id` 前缀由 `signed-` 改为 `role-`。
+  - **同名与重复：** 不同插件给出同名角色全部列为候选，由助理与用户选；只有同一 `{plugin_uuid, role_id}` 在本范围出现两份（项目与 Home 各装一份）算身份冲突，读取时拒绝。
+  - **角色模板：** `modules/characters` 的随包模板改为 `PluginRoleTemplateRef { plugin_id, role_id }` 与 `PluginRoleTemplate`（加 `plugin_title`），`characters.roles.templates.list/adopt@1` 按此收发。
+  - **Blueprint 来源：** `platform/blueprint-source` 的 `BlueprintSource` 包来源只剩 `{ kind: "package", plugin_id }`，`version` 删除。
+  - **自动化建议：** `services/automation-recommender` 的 `AutomationNext` 角色是 `{ kind: "role", owner_id, role_id }`，`install_id`、`plugin_version` 删除；工作台打开角色的链接只带 `owner` 与 `role`。
+  - **对调用方：** 仓内消费者（宿主、工作台、Characters 模块、测试夹具）同批改完；仓外无消费者。
+  - **快照：** `pnpm api:update` 重生受影响的 contracts 快照与动作快照。

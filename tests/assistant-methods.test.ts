@@ -175,14 +175,12 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
   const counts = { bind: 0, bound: 0, skills: 0, readSkills: 0, refs: 0 };
   const skills = Array.from({ length: 20 }, (_, index) => entry(index));
   const roles = Array.from({ length: 20 }, (_, index) => ({ install_id: `r${index}`, owner_id: `o${index}`, source: { kind: "plugin" as const, plugin_id: `o${index}`, plugin_version: "1.0.0", title: "包", publisher_signature: "sig" },
-    role_id: `role-${index}`, version: 1, name: `角色 ${index}`, purpose: "p", default_ref: { kind: "role" as const, entry_id: `role-${index}`, source: { kind: "plugin" as const, plugin_id: `o${index}`, plugin_version: "1.0.0", publisher_signature: "sig" } } }));
+    role_id: `role-${index}`, version: 1, name: `角色 ${index}`, purpose: "p" }));
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { pages: async () => [], host: async () => { throw new Error("no round"); }, authority: async () => { throw new Error("no round"); },
     methods: {
-      roles: () => roles,
-      bindSigned: async (_project, installs) => { counts.bind++; counts.bound += installs.length;
-        return new Map(installs.map(item => [item.install_id, { installation: { install_id: item.install_id, installation_generation: "g", project_id: null }, assertCurrent: () => {} }])); },
-      readSigned: () => { throw new Error("not read"); }, recordSignedUse: () => {}, recordSkillUse: () => {},
+      roles: async () => { counts.bind++; counts.bound += roles.length; return roles.map(role => ({ role, project_id: null, assertCurrent: () => {} })); },
+      readRole: () => { throw new Error("not read"); }, recordRoleUse: () => {}, recordSkillUse: () => {},
       skills: async () => { counts.skills++; return skills; },
       readSkills: async (_project, refs) => { counts.readSkills++; counts.refs += refs.length; return refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做法" })); },
     } }, "web-user");
@@ -239,10 +237,9 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
     authority: async () => { throw new Error("no round"); },
     timeZone: "Asia/Shanghai",
     methods: {
-      roles: () => [],
-      bindSigned: async () => new Map(),
-      readSigned: () => { throw new Error("not read"); },
-      recordSignedUse: () => {},
+      roles: async () => [],
+      readRole: () => { throw new Error("not read"); },
+      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => [...skills, manualSkill],
       readSkills: async () => [],
@@ -286,14 +283,14 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.equal(capped.materials.length, 30, "total materials stay within the 30-item cap");
   assert.ok(capped.materials.some(m => m.material_id === "situation"), "situation is pinned and never truncated");
   assert.equal(capped.materials.filter(m => m.material_id.startsWith("material-extra-")).length, 29, "every sent material arrives");
-  // U-LIM: a chosen role is read from its signed installation and goes to the runtime as one whole material it cannot split, so its
+  // U-LIM: a chosen role is read from the Plugin that offers it and goes to the runtime as one whole material it cannot split, so its
   // limit is that one material (`AGENT_TEXT_MATERIAL_CHARS`, header included), not brought text's `material_text_chars`.
   const role = (text: string): AssistantMaterial => ({ material_id: "r1", kind: "method", title: "角色", explicit: true, text,
-    method: { kind: "role", method_id: "signed/r1", installation: { install_id: "i1" } } as AssistantMaterial["method"] });
-  const roleRoom = AGENT_TEXT_MATERIAL_CHARS - JSON.stringify({ title: "角色", material_id: "signed-r1" }).length - 2;
-  const signedWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "signed-r1");
-  assert.equal(signedWhole?.text.length, roleRoom, "a role that fills one material goes whole");
-  assert.doesNotThrow(() => agentTextMaterialContent(signedWhole!), "and the runtime takes it as it is");
+    method: { kind: "role", plugin_id: "p1", role_id: "r1" } });
+  const roleRoom = AGENT_TEXT_MATERIAL_CHARS - JSON.stringify({ title: "角色", material_id: "role-r1" }).length - 2;
+  const roleWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "role-r1");
+  assert.equal(roleWhole?.text.length, roleRoom, "a role that fills one material goes whole");
+  assert.doesNotThrow(() => agentTextMaterialContent(roleWhole!), "and the runtime takes it as it is");
   assert.ok(roleRoom + 1 < CONVERSATION_ATTACHMENT_LIMITS.material_text_chars, "a role longer than one material is still within brought text's bound");
   await assert.rejects(roundMaterials([role("角".repeat(roleRoom + 1))]), (e: unknown) => e instanceof ActionError && e.code === "assistant.invalid",
     "one unit more is refused as it is, not cut and not left to fail in the runtime");
@@ -407,10 +404,9 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
       }),
     }),
     methods: {
-      roles: () => [],
-      bindSigned: async () => new Map(),
-      readSigned: () => { throw new Error("not read"); },
-      recordSignedUse: () => {},
+      roles: async () => [],
+      readRole: () => { throw new Error("not read"); },
+      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => [autoSkill],
       readSkills: async () => [],
@@ -470,10 +466,9 @@ test("P1 #4: 30-item cap prioritizes dynamic safety context over semi-static cat
       actions: async () => ({ discover: async () => [], invoke: async () => ({ results: [] }) }),
     }),
     methods: {
-      roles: () => [],
-      bindSigned: async () => new Map(),
-      readSigned: () => { throw new Error("not read"); },
-      recordSignedUse: () => {},
+      roles: async () => [],
+      readRole: () => { throw new Error("not read"); },
+      recordRoleUse: () => {},
       recordSkillUse: () => {},
       skills: async () => currentMethods,
       // A chosen Skill's body at the longest a round takes whole: two parts each (Case E).

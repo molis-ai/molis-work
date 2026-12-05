@@ -29,10 +29,15 @@ test('S-132 PCSYNC-14/22 Inbox restores references and fixed history without inv
  const mutation=a.replica.next()!;assert.ok(mutation);b.replica.receive({...mutation,revision:1});
  const value=b.owner.query.get('project','entry');assert.equal(value.status,'done');assert.equal(value.subject_id,'missing-on-new-device');assert.deepEqual(value.detail,{source_id:'saved-source'});assert.equal(b.owner.events.list('project').length,2);assert.equal(b.effects(),0);assert.equal(b.replica.next(),null,'remote restore is not a local modification');
  const before=b.owner.query.list('project'),events=b.owner.events.list('project');
- let revision=1;for(const change of [(r:Record<string,unknown>)=>{r.project_id='other';},(r:Record<string,unknown>)=>{r.detail_json='{"body":"copied content"}';},(r:Record<string,unknown>)=>{r.status='running';},(r:Record<string,unknown>)=>{r.reason='bad reason!';},(r:Record<string,unknown>)=>{r.completed_at=null;}]){
+ let revision=1;for(const change of [(r:Record<string,unknown>)=>{r.project_id='other';},(r:Record<string,unknown>)=>{r.status='running';},(r:Record<string,unknown>)=>{r.reason='bad reason!';},(r:Record<string,unknown>)=>{r.completed_at=null;}]){
   const wire=structuredClone(mutation.value) as {facts:{attention_content:{attention_entries:Record<string,unknown>[]}}};change(wire.facts.attention_content.attention_entries[0]!);
   b.replica.receive({key:mutation.key,operationId:crypto.randomUUID(),base:1,value:wire,revision:++revision});assert.equal(b.replica.counts().conflicts,1,'invalid content is isolated, not adopted');assert.throws(()=>b.replica.resolve(mutation.key,'remote',revision));assert.deepEqual(b.owner.query.list('project'),before);assert.deepEqual(b.owner.events.list('project'),events);assert.equal(b.effects(),0);
  }
+ // User 12-05 (「同意拆掉（推荐）」): a body copied into the entry's detail is the person's own content and syncs like the rest.
+ const c=fixture();t.after(()=>c.db.close());
+ const copied=structuredClone(mutation.value) as {facts:{attention_content:{attention_entries:Record<string,unknown>[]}}};copied.facts.attention_content.attention_entries[0]!.detail_json='{"body":"copied content"}';
+ c.replica.receive({...mutation,value:copied,revision:1});
+ assert.equal(c.replica.counts().conflicts,0,'copied content is adopted, not isolated');assert.deepEqual(c.owner.query.get('project','entry').detail,{body:'copied content'},'and reads back as it was sent');assert.equal(c.effects(),0);assert.equal(c.replica.next(),null);
 });
 test('S-132 PCSYNC-15/17 equal numeric revisions cannot let a stale editor overwrite an adopted Inbox branch',t=>{
  const a=fixture(),b=fixture();t.after(()=>[a,b].forEach(f=>f.db.close()));create(a);create(b);a.owner.commands.setStatus('project','entry','done',1);b.owner.commands.setStatus('project','entry','dismissed',1);

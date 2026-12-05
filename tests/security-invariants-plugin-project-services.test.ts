@@ -552,8 +552,8 @@ test("S-68 an entry is added or deleted only for a kind of subject the Manifest 
   assert.equal(await client.invoke(caller(permissionsOf(main)).context, main.act, { name: "declared", step: "both" }), true);
   assert.equal(entry("declared")?.project_id, DEMO_PROJECT_ID);
   main.reset();
-  assert.equal(await client.invoke(caller(permissionsOf(main)).context, main.act, { name: "stray", step: "stray" }), true);
-  assert.equal(entry("stray")?.project_id, DEMO_PROJECT_ID, "a project the plugin names is overwritten by the call's");
+  await assert.rejects(client.invoke(caller(permissionsOf(main)).context, main.act, { name: "stray", step: "stray" }), { code: "actions.forbidden" });
+  assert.equal(nothing(main.short, "stray"), true, "a project the plugin names is refused: the call's project is the only one, and nothing stays in this project or another");
   assert.deepEqual(events("declared").map(item => [item.type, item.actor_id, item.project_id]), [["attention_entry.created", OWNER, DEMO_PROJECT_ID]], "the entry's event is written for the caller");
   assert.equal(main.services().attention!.findActiveForSubject({ owner_plugin_uuid: main.id, subject_type: "goal_decision", subject_id: "declared" })?.status, "open");
   assert.equal(main.services().attention!.list().items.some(item => item.subject_id === "declared"), true);

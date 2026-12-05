@@ -76,12 +76,14 @@ test("S-68 ATTN-OWNER-02 an owner's own writer refuses an input that names an ow
   assert.equal(writer.create({ subject_type: "review", subject_id: "r-1", reason: "needs_decision" }).created, true, "the same input without them is written");
 });
 
-test("RAC-807 (a)(b)(c) the merged read is each declaring, granted owner's own entries as it declared them; the Inbox is the kinds it declared waiting", () => {
+test("RAC-807 (a)(b)(c) the merged read is each declaring owner's own entries as it declared them; the Inbox is the kinds it declared waiting", () => {
   const data = fixture();
   try {
     data.install(manifestOf(OWNER_A, { subjects: ["goal_decision", "source_fault"], waiting: ["goal_decision"] }));
     data.install(manifestOf(OWNER_B, { subjects: ["goal_decision"] }));
-    // (a) One declares but was never granted `attention:write`; one was granted but declares nothing.
+    // (a) One declares but lists no `attention:write` among its grants: it is an owner and is read like the others (user 12-05:
+    // 「同意，默认显示（推荐）」); only the person's explicit deny hides it, which needs the Home's permission service and is
+    // asserted in "RAC-807 (a)(e) an owner's own library". One was granted but declares nothing.
     data.install(manifestOf(UNGRANTED, { subjects: ["goal_decision"], waiting: ["goal_decision"] }), "running", { grants: [] });
     const { attention: _declared, ...silent } = goalsManifest;
     data.install({ ...silent, plugin_uuid: UNDECLARING } as PluginManifest);
@@ -96,18 +98,19 @@ test("RAC-807 (a)(b)(c) the merged read is each declaring, granted owner's own e
     const foreign = data.entry("feed_item", "item-1", OWNER_A);
 
     const reader = data.reader();
-    assert.deepEqual(reader.owners.map(owner => owner.owner_plugin_uuid), [OWNER_A, OWNER_B].sort(), "only declaring owners holding attention:write");
-    assert.deepEqual(idsOf(reader.page(undefined).items), idsOf([waiting, quiet, peers]));
-    assert.deepEqual(idsOf(reader.page(undefined, reader.waiting).items), idsOf([waiting]), "the Inbox is the kinds the owner declared waiting");
+    assert.deepEqual(reader.owners.map(owner => owner.owner_plugin_uuid), [OWNER_A, OWNER_B, UNGRANTED].sort(), "every declaring owner the person has not refused");
+    assert.deepEqual(idsOf(reader.page(undefined).items), idsOf([waiting, quiet, peers, ungranted]));
+    assert.deepEqual(idsOf(reader.page(undefined, reader.waiting).items), idsOf([waiting, ungranted]), "the Inbox is the kinds each owner declared waiting");
     assert.equal(reader.getWaiting(refOf(waiting)).entry_id, waiting.entry_id);
-    for (const hidden of [quiet, peers, unreasoned, foreign, ungranted, undeclaring]) assert.throws(() => reader.getWaiting(refOf(hidden)), NOT_FOUND);
-    for (const [owner, row] of [[OWNER_A, unreasoned], [OWNER_A, foreign], [UNGRANTED, ungranted], [UNDECLARING, undeclaring]] as const) {
+    assert.equal(reader.getWaiting(refOf(ungranted)).entry_id, ungranted.entry_id, "an owner with no attention:write listed is shown by default");
+    for (const hidden of [quiet, peers, unreasoned, foreign, undeclaring]) assert.throws(() => reader.getWaiting(refOf(hidden)), NOT_FOUND);
+    for (const [owner, row] of [[OWNER_A, unreasoned], [OWNER_A, foreign], [UNDECLARING, undeclaring]] as const) {
       assert.throws(() => reader.get({ owner_plugin_uuid: owner, entry_id: row.entry_id }), NOT_FOUND);
     }
     // A reference names its owner: another owner's id under it reaches nothing, and a subject is always one owner's.
     assert.throws(() => reader.get({ owner_plugin_uuid: OWNER_B, entry_id: waiting.entry_id }), NOT_FOUND);
     assert.deepEqual(idsOf(reader.findForSubject({ owner_plugin_uuid: OWNER_B, subject_type: "goal_decision", subject_id: "goal-1" })), idsOf([peers]));
-    assert.deepEqual(reader.findForSubject({ owner_plugin_uuid: UNGRANTED, subject_type: "goal_decision", subject_id: "goal-1" }), []);
+    assert.deepEqual(idsOf(reader.findForSubject({ owner_plugin_uuid: UNGRANTED, subject_type: "goal_decision", subject_id: "goal-1" })), idsOf([ungranted]));
   } finally {
     data.close();
   }

@@ -9,8 +9,6 @@ import schemas from "./upstream/schemas.json" with { type: "json" };
 const declarations = [
   ["getTenantCreationPolicy", "account.tenant-creation-policy.read", 1, "读取租户创建策略"],
   ["createMyTenant", "account.tenant.create", 1, "创建租户"],
-  ["listFeatures", "account.features.list", 1, "读取功能目录"],
-  ["checkEntitlements", "account.entitlements.check", 1, "查询当前权益"],
   ["listMyTenants", "account.tenants.list", 1, "读取所属租户"],
   ["getTenant", "account.tenant.read", 1, "读取租户资料"],
   ["updateTenant", "account.tenant.update", 1, "修改租户资料"],
@@ -33,21 +31,7 @@ const declarations = [
   ["getPlatformTenant", "account.platform-tenant.read", 1, "平台读取租户资料"],
   ["disableTenant", "account.platform-tenant.disable", 1, "平台停用租户"],
   ["enableTenant", "account.platform-tenant.enable", 1, "平台恢复租户"],
-  ["listPlans", "account.plans.list", 1, "读取套餐目录"],
-  ["listPersonalSubscriptions", "account.subscriptions.list", 1, "读取个人订阅"],
-  ["listTenantSubscriptions", "account.tenant-subscriptions.list", 1, "读取租户订阅"],
-  ["listSeatPools", "account.seat-pools.list", 1, "读取租户席位库存"],
-  ["listSeatAssignments", "account.seat-assignments.list", 1, "读取席位分配"],
-  ["assignSeat", "account.seat.assign", 1, "分配席位"],
-  ["releaseSeat", "account.seat.release", 1, "回收席位"],
-  ["reassignSeat", "account.seat.reassign", 1, "换绑席位"],
-  ["createSubscription", "account.platform-subscription.create", 1, "平台开通订阅"],
-  ["listPlatformSubscriptions", "account.platform-subscriptions.list", 1, "平台读取订阅列表"],
-  ["getPlatformSubscription", "account.platform-subscription.read", 1, "平台读取订阅资料"],
-  ["listPlatformSeatPools", "account.platform-seat-pools.list", 1, "平台读取订阅席位库存"],
-  ["updateSubscription", "account.platform-subscription.update", 1, "平台变更订阅"],
-  ["renewSubscription", "account.platform-subscription.renew", 1, "平台续期订阅"],
-  ["listPlatformAudit", "account.platform-audit.list", 1, "平台读取商业审计"],
+  ["listPlatformAudit", "account.platform-audit.list", 1, "平台读取操作记录"],
 ] as const;
 
 function expand(value: unknown): unknown {
@@ -70,8 +54,8 @@ export const accountManagementActions = declarations.map(([operation, capability
   if (declaration.requestBody) { properties.body = expand(declaration.requestBody.content["application/json"].schema); required.push("body"); }
   const idempotency = declaration.parameters.find(p => p.name === "Idempotency-Key");
   if (idempotency) { properties.idempotencyKey = expand(idempotency.schema); required.push("idempotencyKey"); }
-  const response = expand(declaration.responses["200"]!.content["application/json"].schema) as { properties: { data: Record<string, unknown> } };
-  const read = central.method === "GET" || operation === "checkEntitlements";
+  const response = expand(declaration.responses["200"]!.content!["application/json"].schema) as { properties: { data: Record<string, unknown> } };
+  const read = central.method === "GET";
   const definition: ActionDefinition = { capability_id, version, operation: read ? "query" : "command", action: {
     scope: "home", audiences: ["user"], subject_kinds: [], scheduling: "concurrent", title,
     description: title + "；以中央账号、当前租户权限和版本为准，不改变本地 Home。",

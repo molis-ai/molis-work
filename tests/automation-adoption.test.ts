@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -9,12 +10,13 @@ import { homeAgentDefinitions, homeConnectorDirectory, homeIntegrationRegistry, 
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type AutomationOfferResult, type AutomationReport } from "@molis-ai/molis-work-contracts/services/automation-recommender";
+import { AUTOMATION_OFFERS_FILE, AutomationRecommender, hideAutomationSuggestions } from "@molis-ai/molis-work-service-automation-recommender";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { newPublisher } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
 import { signedContentPackage } from "./fixtures/content-package.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
-import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, readVersionedFile } from "@molis-ai/molis-work-storage";
 
 /**
  * The Assistant bringing up a project's automation and turning it on (specs/automation-recommender §7; AUT-03, AUT-06, AUT-07, AUT-08):
@@ -37,6 +39,38 @@ async function forgetLastLook(home: string) {
   for (const row of state.rows) row.looked_at = "2000-01-01T00:00:00.000Z";
   await writeFile(offersFile(home), JSON.stringify(state) + "\n");
 }
+
+test("BLIND-28 keeps every preference and its full title across reopening and editing", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-automation-preferences-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await mkdir(join(home, "config"));
+  const owner = { actor: "person", project: "project", incarnation: "current" };
+  const longTitle = "Review the release notes for the next maintenance window. ".repeat(6) + "📚 Final sign-off";
+  const suggestions = Array.from({ length: 201 }, (_, index) => ({
+    id: index.toString(16).padStart(64, "0"), title: index === 0 ? longTitle : "Suggestion " + index,
+  }));
+  hideAutomationSuggestions(home, owner, suggestions.slice(0, -1));
+  hideAutomationSuggestions(home, owner, suggestions.slice(-1));
+  const ports = { directories: [], assertCurrent() {}, read: async () => assert.fail("No directory to scan"),
+    candidates: async () => ({ rows: [], gaps: [], assertCurrent() {} }) };
+  const control = { assertCurrent() {}, beforeEffect() {} };
+  const service = new AutomationRecommender(home);
+  const report = await service.scan(owner, ports, control);
+  const expected = suggestions.map(item => ({ ...item, choice: "hidden" }));
+  assert.deepEqual(report.preferences?.choices, expected);
+
+  const first = suggestions[0]!;
+  const changed = await service.change(owner, { save_token: report.save_token, suggestion_id: first.id, choice: "ignored" }, control);
+  const ignored = { ...first, choice: "ignored" };
+  assert.deepEqual(changed.choices.find(item => item.id === first.id), ignored);
+  const reopenedService = new AutomationRecommender(home);
+  const saved = await reopenedService.scan(owner, ports, control);
+  assert.deepEqual(saved.preferences?.choices.find(item => item.id === first.id), ignored);
+
+  await reopenedService.change(owner, { save_token: saved.save_token, suggestion_id: first.id, choice: "show" }, control);
+  const reopened = await new AutomationRecommender(home).scan(owner, ports, control);
+  assert.deepEqual(reopened.preferences?.choices, expected.slice(1));
+});
 
 test("§7 AUT-03 SCAF-04: a cold report takes hints from declared dependencies, files and Git remotes", { timeout: 60_000 }, async t => {
   const fixture = await openTestHome(t);
@@ -75,7 +109,12 @@ test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the p
   await writeFile(join(folder, "package.json"), JSON.stringify({ scripts: { test: "fixture" }, devDependencies: { vitest: "*" }, dependencies: { "@linear/sdk": "*" } }));
   await attachAutomationWorkspace(fixture, project, folder);
   await homeConnectorDirectory(fixture.home);
-  const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
+  const longTitle = "📚".repeat(251);
+  const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] }, (files, manifest) => {
+    manifest.ui.locales = { default: "zh", available: ["zh"], text_prefix: "review-tools" };
+    files["locales/zh.json"] = JSON.stringify({ format_version: 1, owner: manifest.plugin_uuid, locale: "zh",
+      messages: { "review-tools.skill.review-tests.name": longTitle } });
+  });
   const preview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle });
   await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
 
@@ -116,8 +155,9 @@ test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the p
   assert.ok((await skills()).every(row => row.state === "off"));
 
   // Tick one skill and hide another; how skills are used is the person's pick.
-  const skillOptions = adopt.options!.filter(option => !/Linear/u.test(option.label));
-  const [on, hide] = skillOptions;
+  // SLIM-20: select the skill by its full display name as read back from the stored card.
+  const on = adopt.options!.find(option => option.label === longTitle);
+  const hide = adopt.options!.find(option => option.label === "coverage-tests");
   assert.ok(on && hide);
   const ran = await fixture.web.post<{ status: string; outcome?: unknown }>(`${base(project)}/api/assistant/works/${first.work_id}/cards/${card.card_id}/run`,
     { revision: card.revision, values: { adopt: [on.value], never: [hide.value], skill_state: "manual" } });
@@ -134,6 +174,12 @@ test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the p
   await fixture.web.post(`${base(project)}/api/assistant/works/${first.work_id}/undo/${undoable.undo_id}`, {});
   assert.ok((await skills()).every(row => row.state === "off"), "nothing turned on is left behind");
   assert.equal((await read()).undoable?.find(row => row.undo_id === undoable.undo_id)?.state, "undone");
+  const saved = readVersionedFile(AUTOMATION_OFFERS_FILE, offersFile(fixture.home), fixture.home);
+  assert.ok(saved.status === "current");
+  const record = saved.value.rows.find(row => row.project === project.project_id);
+  assert.ok(record);
+  assert.equal(record.offered.find(item => item.id === on.value)?.title, longTitle);
+  assert.deepEqual(record.adoptions.flatMap(adoption => adoption.skills.map(skill => skill.title)), [longTitle]);
 
   const actor = await fixture.host.localPersonContext();
   const steps = await fixture.host.homeActionClient().invoke(actor, observationActions.recordsQuery,

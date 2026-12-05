@@ -38,7 +38,7 @@ export function workSettings(name, configRoot = root, { publicOnly = false, inst
     ...identity,
     clientId: installed && name === 'test' ? desktopClientId : identity.clientId,
     environmentKind: { dev: 'LOCAL', test: 'TEST', prod: 'PRODUCTION' }[name],
-    productOrigin, policyProfile: 'unified-account-v2',
+    productOrigin,
     redirectAllowlist: Object.freeze([productOrigin + '/account/callback']),
     providerMode: 'LIVE', deliveryMode: 'LIVE',
   });

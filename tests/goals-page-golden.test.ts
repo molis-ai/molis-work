@@ -72,6 +72,9 @@ import type { MolisWorkWebView } from "./workbench-renderer-fixture.js";
 // Batch 113 U-S gave each page one announcer, so the side browser's own hidden live line (`data-browser-live`) went: the 16 page
 // records each lose that one line, -91 characters in both languages. Drawn on this branch with only that line put back, all 16
 // had main a6ec34bc0d's recorded SHA-256 exactly; the other records did not move. Recorded again.
+// Batch 113 A (#2634) gave the automation dialog a hidden plugin chooser (`data-automation-destination`, a select labelled with the
+// choose-plugin words): the 16 page records each grow by that element alone, +123 characters in Chinese and +150 in English, the
+// 27-character gap being the label's words; the other records did not move. Recorded again.
 // The view is the demo project read once by the real owners (times and ids fixed), so the pages have a Goal tree with children, a decision
 // waiting, an archived and a trashed Goal and a proposal.
 const GOLDEN = new URL("./fixtures/goals-page-golden/", import.meta.url);

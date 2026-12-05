@@ -22,12 +22,14 @@ function parse(value: unknown): State {
   const rows: Row[] = [];
   for (const row of value.rows) {
     if (!isRecord(row) || !Array.isArray(row.choices) || typeof row.actor !== "string" || typeof row.project !== "string"
-      || typeof row.incarnation !== "string" || typeof row.revision !== "string" || !/^[0-9a-f-]{36}$/.test(row.revision) || row.choices.length > 200) throw unavailable();
+      || typeof row.incarnation !== "string" || typeof row.revision !== "string" || !/^[0-9a-f-]{36}$/.test(row.revision)) throw unavailable();
     const preferences: AutomationPreference[] = [];
+    const seen = new Set<string>();
     for (const choice of row.choices) {
       if (!isRecord(choice) || typeof choice.id !== "string" || !/^[a-f0-9]{64}$/.test(choice.id)
-        || typeof choice.title !== "string" || choice.title.length > 200 || typeof choice.choice !== "string" || !choices.has(choice.choice)
-        || preferences.some(item => item.id === choice.id)) throw unavailable();
+        || typeof choice.title !== "string" || typeof choice.choice !== "string" || !choices.has(choice.choice)
+        || seen.has(choice.id)) throw unavailable();
+      seen.add(choice.id);
       preferences.push({ id: choice.id, title: choice.title, choice: choice.choice as AutomationPreference["choice"] });
     }
     const current = { actor: row.actor, project: row.project, incarnation: row.incarnation, revision: row.revision, choices: preferences };
@@ -80,7 +82,7 @@ export async function changeAutomationPreference(home: string, subject: Subject,
   mutate(home, state => {
     const current = state.rows.find(candidate => equal(candidate, subject)) ?? empty;
     const choices = current.choices.filter(choice => choice.id !== input.suggestion_id);
-    if (input.choice !== "show") choices.push({ id: input.suggestion_id, title: title.slice(0, 200), choice: input.choice });
+    if (input.choice !== "show") choices.push({ id: input.suggestion_id, title, choice: input.choice });
     next = { revision: randomUUID(), choices };
     return parse({ schema_version: version, rows: [...state.rows.filter(candidate => !equal(candidate, subject)), { ...subject, ...next }] });
   }, control.assertCurrent);
@@ -102,7 +104,7 @@ export function hideAutomationSuggestions(home: string, subject: Subject, items:
   mutate(home, state => {
     const current = state.rows.find(candidate => equal(candidate, subject)) ?? empty;
     const choices = [...current.choices.filter(choice => !items.some(item => item.id === choice.id)),
-      ...items.map(item => ({ id: item.id, title: item.title.slice(0, 200), choice: "hidden" as const }))];
+      ...items.map(item => ({ id: item.id, title: item.title, choice: "hidden" as const }))];
     return parse({ schema_version: version, rows: [...state.rows.filter(candidate => !equal(candidate, subject)), { ...subject, revision: randomUUID(), choices }] });
   }, assertCurrent);
 }

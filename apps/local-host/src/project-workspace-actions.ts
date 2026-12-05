@@ -3,6 +3,7 @@ import { announceWorkspaceSettingsChange } from "./workspace-settings-events.js"
 import { ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, projectPluginActions, type VersionedProjectPluginMembership, type DirectoryChange, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { MaterialOriginQuery, MaterialPin, MaterialRef, RecentMaterial } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { MaterialRecentUses, type MaterialRecentCaller } from "@molis-ai/molis-work-module-projects";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -156,7 +157,9 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
         caller.signal?.throwIfAborted();
         return { before, saved: write(catalog, projectId) };
       }, caller.beforeEffect));
-      const enabled = saved.plugins.filter(key => !before.plugins.includes(key));
+      // Only the person's own press is their agreement (C-05): a call a plugin handed in or a scene runs enables the plugins without it, and
+      // never leaves the membership saved with the refresh below skipped.
+      const enabled = isDirectHuman(caller) ? saved.plugins.filter(key => !before.plugins.includes(key)) : [];
       if (enabled.length) await recordConsent(caller, projectId, enabled);
       const home = catalogOwner()?.home;
       const moved = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins) : { packages: false };

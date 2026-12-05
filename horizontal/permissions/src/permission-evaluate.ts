@@ -65,6 +65,14 @@ const ASKS: ReadonlySet<EffectClass> = new Set(["external_send", "destructive"])
 /** The effects a platform service is held for (batch 113 P3): anything but reading and ordinary writing. */
 const ASKS_HELD: ReadonlySet<EffectClass> = new Set(["exec", "external_send", "destructive"]);
 const HOME_SCOPE_KEY = permissionScopeKey({ kind: "home" });
+/**
+ * The held services that reach this computer itself rather than the space's work (reading a page served on this computer, reading its local
+ * tools): their allow is kept in the Home scope, like a plugin's own `local_access`, and holds in every space the plugin is enabled in. Every
+ * other held service is kept in, and read from, only the space the plugin was installed or enabled in (batch 113 P3 review: a Home allow of
+ * any other service never reaches a space).
+ */
+export const THIS_COMPUTER_SERVICES: readonly string[] = ["materials:fetch_local", "local-tools:read"];
+const THIS_COMPUTER_CAPABILITIES: ReadonlySet<string> = new Set(THIS_COMPUTER_SERVICES.map(permission => capabilities.service(permission)));
 const deny = (floorId: PermissionDenyFloor, reason: string): PermissionDecision => ({ verdict: "deny", floorId, reasonKey: `permissions.deny.${reason}` });
 const prompt = (effect: EffectClass): PermissionDecision => ({ verdict: "prompt", promptKey: `permissions.prompt.${effect}`, defaultLifespan: "permanent", allowedLifespans: ["permanent", "once"] });
 const allowed = (grant: GrantView): PermissionDecision => ({ verdict: "allow", grantId: grant.grantId, via: grant.origin === "action_as_grant" ? "action_as_grant" : "persistent_grant" });
@@ -118,8 +126,9 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   const own = grants.find(scopeKey, subjectKey, capability);
   // A platform service that runs a command or sends out (batch 113 P3) is held by a lasting allow the person's install, enable or add recorded
   // under the plugin: in the space it was installed or enabled in (checked as `own`, below), or in the Home scope for one that reaches this
-  // computer itself (`materials:fetch_local`, `local-tools:read`), read here for every space. A deny in either, the person turning it off, refuses.
-  const held: { readonly allow?: GrantView; readonly deny?: GrantView } = capability.startsWith(SERVICE_PREFIX) && ASKS_HELD.has(effect) && scopeKey !== HOME_SCOPE_KEY
+  // computer itself (`THIS_COMPUTER_SERVICES`), read here for every space; the Home scope is never read for any other. A deny in either, the
+  // person turning it off, refuses.
+  const held: { readonly allow?: GrantView; readonly deny?: GrantView } = THIS_COMPUTER_CAPABILITIES.has(capability) && ASKS_HELD.has(effect) && scopeKey !== HOME_SCOPE_KEY
     ? grants.find(HOME_SCOPE_KEY, subjectKey, capability) : {};
   if (own.deny || held.deny) return deny("explicit_deny", "explicit");
   if (!host.enabled(request.subject, request.scope)) return deny("C-09", "disabled");

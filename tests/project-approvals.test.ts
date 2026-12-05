@@ -18,7 +18,7 @@ import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@mo
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actionPermission, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
@@ -430,6 +430,9 @@ test("113 P3 C-08 C-09 权限服务：平台服务的执行与外发只认本人
   assert.equal(use("local-tools:read", "exec").verdict, "allow", "本机的服务记在 Home，在这个空间也算");
   assert.equal(service.check(ask({ kind: "partition", partitionId: "p2" }, plugin, capability.service("terminal:run"), "exec")).verdict, "deny", "记在 p1 的不带到别的空间");
   assert.deepEqual(use("connections:use", "external_send"), notHeld, "只放行 Manifest 写了、记下了的那一项");
+  // 113 P3 review: a Home-scope allow counts in a space only for a service that reaches this computer itself (THIS_COMPUTER_SERVICES).
+  await service.patchToggle(me(null), { scope: { kind: "home" }, subjectKey: pluginKey, capability: capability.service("connections:use"), enabled: true });
+  assert.deepEqual(use("connections:use", "external_send"), notHeld, "Home 里的允许只对本机那几项算，别的服务只认本空间记下的");
   assert.deepEqual((await service.listGrants({ subjectKey: pluginKey, capabilityPrefix: capability.service("model:invoke") })).items, [], "读与本机写不记");
   enable(plugin, false);
   assert.equal(use("terminal:run", "exec").verdict, "deny", "停用后即拒（C-09）");
@@ -1164,6 +1167,13 @@ test("113 P3 C-11 C-09 a project plugin uses the person's connected service (its
   await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
   assert.doesNotThrow(use(calling(uuid, "p1")), "p1 ticked: the switch's reverse direction names connected services");
   await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+  // A call admitted while ticked asks again before each effect: unticked meanwhile, its next effect is refused and nothing follows (C-09).
+  let effects = 0;
+  const beforeEffect = connectionEffectGuard(home, service, { ...calling(uuid, "p1"), beforeEffect: async () => { effects++; } }, account.connection_id, connectorRecordActions.read.capability_id);
+  await beforeEffect();
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
+  await assert.rejects(beforeEffect(), { code: "actions.forbidden" }, "C-09 unticked during the call: its next effect is refused");
   assert.throws(use(calling(uuid, "p1")), { code: "actions.forbidden" }, "C-09 unticked: refused at the next call");
   assert.throws(() => requireConnectionForCaller(home, undefined, calling(uuid, "p1"), account.connection_id, "mcp.connector.c1.search"), { code: "actions.forbidden" }, "no permission service");
 });

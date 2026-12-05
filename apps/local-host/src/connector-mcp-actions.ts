@@ -8,7 +8,7 @@ import { withConnectorConnections } from "./connector-connection-store.js";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, createMcpVersionBook, createRegistrationSet, EXTERNAL_MCP_PERMISSION, mcpIdPart, mcpInputContract, mcpInputFingerprint, mcpToolAnnotations, mcpToolDescription, mcpToolEffect, readJsonFile, writeJsonFile, type McpToolAnnotations } from "./mcp-tool-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { observeConnectorCall } from "./connector-call-observation.js";
-import { requireConnectionForCaller } from "./connector-management-actions.js";
+import { connectionEffectGuard } from "./connector-management-actions.js";
 import { rememberConnectorCheck } from "./connector-observations.js";
 import { withConnectorProtocols } from "./connector-protocol-store.js";
 import { captureMcpOperationSource, type StoredMcpConfiguration } from "./connector-mcp-configuration.js";
@@ -90,10 +90,10 @@ export function createConnectorMcpDirectory(options: { localHost: MolisWorkLocal
       return { definition, handler: { capability_id: definition.capability_id, version: definition.version,
         availability: () => contract.availability,
         handle: async (caller, input) => {
-          requireConnectionForCaller(options.homeDirectory, options.permissions, caller, connectionId, definition.capability_id);
-          await caller.beforeEffect();
+          const beforeEffect = connectionEffectGuard(options.homeDirectory, options.permissions, caller, connectionId, definition.capability_id);
+          await beforeEffect();
           try { return await observeConnectorCall(options.homeDirectory, connectionId, { capability_id: definition.capability_id, version: definition.version, provider_id: providerId }, caller, dispatched => call(options.homeDirectory, connectionId, tool.name, input as Record<string, unknown>, {
-            signal: caller.signal, beforeDispatch: caller.beforeEffect, assertCurrent: caller.assert_authority_current, expectedInputFingerprint: shape,
+            signal: caller.signal, beforeDispatch: beforeEffect, assertCurrent: caller.assert_authority_current, expectedInputFingerprint: shape,
             onBusinessDispatch: dispatched, session: mcpSessionOwner(caller), readOnly: effect === "read",
             onInspection: inspection => remember(connectionId, inspection.tools, inspection.resources),
           })); }
@@ -107,9 +107,9 @@ export function createConnectorMcpDirectory(options: { localHost: MolisWorkLocal
         input_schema: { type: "object", properties: { uri: { type: "string", minLength: 1, maxLength: 4096 } }, required: ["uri"] },
         output_schema: { type: "object" } } };
       entries.push({ definition, handler: { capability_id: definition.capability_id, version: definition.version, handle: async (caller, input) => {
-        requireConnectionForCaller(options.homeDirectory, options.permissions, caller, connectionId, definition.capability_id);
+        const beforeEffect = connectionEffectGuard(options.homeDirectory, options.permissions, caller, connectionId, definition.capability_id);
         try { return await observeConnectorCall(options.homeDirectory, connectionId, { capability_id: definition.capability_id, version: definition.version, provider_id: providerId }, caller,
-          dispatched => read(options.homeDirectory, connectionId, (input as { uri: string }).uri, { signal: caller.signal, beforeDispatch: caller.beforeEffect,
+          dispatched => read(options.homeDirectory, connectionId, (input as { uri: string }).uri, { signal: caller.signal, beforeDispatch: beforeEffect,
             assertCurrent: caller.assert_authority_current, onBusinessDispatch: dispatched, session: mcpSessionOwner(caller), readOnly: true })); }
         catch (error) { throw failure(error); }
       } } });

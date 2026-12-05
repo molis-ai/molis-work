@@ -145,3 +145,14 @@ export function requireConnectionForCaller(home: string, service: Pick<UnifiedPe
   if (caller.audience !== "plugin" || boundToCallingPlugin(home, caller, connectionId)) return;
   if (!pluginReachesPersonalSpace(service, caller, capabilityId)) throw new ActionError("actions.forbidden", "这条连接没有绑定给这个插件，个人空间也没有允许这个项目使用");
 }
+
+/**
+ * `requireConnectionForCaller` before the handler starts, and again inside every `beforeEffect` it returns (C-09): the person unbinding the
+ * connection or unticking the space in the personal space's settings stops the call before its next effect, with nothing written after.
+ */
+export function connectionEffectGuard(home: string, service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext & { beforeEffect(): Promise<void> },
+  connectionId: string, capabilityId: string): () => Promise<void> {
+  const check = () => requireConnectionForCaller(home, service, caller, connectionId, capabilityId);
+  check();
+  return async () => { await caller.beforeEffect(); check(); };
+}

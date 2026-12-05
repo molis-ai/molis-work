@@ -158,7 +158,7 @@ export { connectLocalMcp } from "./connector-local-mcp-setup.js";
 export { callMcpConnectionTool, mcpSessionOwner } from "./connector-mcp.js";
 export type { McpSessionOwner } from "./connector-mcp-pool.js";
 export { retainConnectorSetupsForSession } from "./connector-setup-retain.js";
-export { connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, requireConnectionForCaller } from "./connector-management-actions.js";
+export { connectionEffectGuard, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, requireConnectionForCaller } from "./connector-management-actions.js";
 export { checkConnectorConnection } from "./connector-check-service.js";
 export { connectorUsagesAction } from "./connector-usage-actions.js";
 export { connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginSlotUsages } from "./connector-plugin-slot-actions.js";

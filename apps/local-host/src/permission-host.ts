@@ -5,11 +5,11 @@ import { capability, permissionScopeKey, permissionSubjectOf, type PermissionCal
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
-import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
+import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, THIS_COMPUTER_SERVICES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { heldPermissions } from "./plugin-callers.js";
-import { HELD_SERVICES, hostServiceEffect, isHeldEffect, THIS_COMPUTER_SERVICES } from "./plugin-service-permissions.js";
+import { HELD_SERVICES, hostServiceEffect, isHeldEffect } from "./plugin-service-permissions.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import { spaceOf } from "./personal-space.js";
 import type { LocalProjectDatabase } from "./project-database.js";

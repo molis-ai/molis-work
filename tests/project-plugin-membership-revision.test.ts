@@ -460,4 +460,15 @@ test("113 P3 C-09 enabling a plugin in a space is the person's agreement to the 
   await toggle(false);
   await toggle(true);
   assert.equal((await held()).every(row => row.effect === "deny"), true, "the person's off stays off when enabled again");
+  // 113 P3 review C-05: only the person's own press is the agreement. A call a scene runs still saves the membership and goes on to switch
+  // the plugin on, recording nothing (before, it saved and then threw at the agreement, skipping the refresh).
+  await toggle(false);
+  for (const row of (await service.listGrants({ scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID) }, { page_size: 100 })).items) {
+    await service.revoke(me, row.grantId);
+  }
+  const scene = { ...caller, scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } };
+  const before = await client.invoke(caller, getPart, {}) as VersionedPartitionPluginMembership;
+  const saved = await client.invoke(scene, setPart, { changes: [{ plugin_id: "feed", enabled: true }], expected_revision: before.revision }) as VersionedPartitionPluginMembership;
+  assert.ok(saved.plugins.includes("feed"), "the scene's change is saved and returned");
+  assert.deepEqual(await held(), [], "a call a scene runs records no agreement");
 });

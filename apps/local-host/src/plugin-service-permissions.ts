@@ -43,10 +43,3 @@ export const isHeldEffect = (effect: HostServiceEffect | undefined): effect is "
 
 /** Every service of the table a plugin uses only on a stored allow: the strings the install sheet's agreement is recorded for. */
 export const HELD_SERVICES: readonly string[] = Object.keys(HOST_SERVICE_EFFECTS).filter(permission => isHeldEffect(HOST_SERVICE_EFFECTS[permission]));
-
-/**
- * The held services that reach this computer itself rather than the space's work (reading a page served on this computer, reading its local
- * tools): their allow is kept in the Home scope, like the plugin's own `local_access`, and holds in every space it is enabled in. Every other
- * held service is kept in the space the plugin was installed or enabled in.
- */
-export const THIS_COMPUTER_SERVICES: readonly string[] = ["materials:fetch_local", "local-tools:read"];

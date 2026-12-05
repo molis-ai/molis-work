@@ -5235,7 +5235,6 @@ export interface PluginManifest {
     read_groups?: readonly import("platform/plugin-read-groups").PluginReadGroupDeclaration[];
     task_subjects?: import("platform/plugin-task-subjects").PluginTaskSubjectsDeclaration;
     presentation?: import("@molis-ai/molis-work-contracts/platform/presentation").PresentationDeclaration;
-    work_terminals?: readonly import("platform/work-terminal").WorkTerminalObjectDeclaration[];
     memory_scene?: string;
 }
 
@@ -6532,9 +6531,7 @@ export interface ResumeSummary {
     };
 }
 
-export interface ResumeSummaryInput {
-    focus?: ActionSubject;
-}
+export type ResumeSummaryInput = Record<string, never>;
 
 export interface RetainedActionAuthority {
     (): Promise<void>;
@@ -8414,27 +8411,6 @@ export declare const WORK_PROGRESS_CONTINUITY_PROTOCOL: Record<WorkProgressConti
 
 export declare const WORK_PROGRESS_CONTINUITY_ROLES: readonly ["states.read", "progress.record", "progress.receipt"];
 
-export declare const WORK_TERMINAL_ACTIONS: readonly ActionDefinition[];
-
-export declare const WORK_TERMINAL_PATH = "/api/work-terminals";
-
-export declare const WORK_TERMINAL_PERMISSIONS: readonly string[];
-
-export declare const WORK_TERMINAL_PROMPT_INPUT_TYPE = "molis.work-terminal.prompt.query.v1";
-
-export declare const WORK_TERMINAL_PROMPT_OUTPUT_TYPE = "molis.work-terminal.prompt.view.v1";
-
-export declare const WORK_TERMINAL_PROMPT_SCHEMAS: {
-    readonly input: Readonly<Record<string, unknown>>;
-    readonly output: ActionSchema;
-};
-
-export declare const WORK_TERMINAL_PROVIDER_ID = "system.work-terminal";
-
-export declare const WORK_TERMINAL_READ_PERMISSION = "work_terminals:read";
-
-export declare const WORK_TERMINAL_WRITE_PERMISSION = "work_terminals:write";
-
 export interface WorkEvent {
     event_id: string;
     subject: ActionSubject;
@@ -8645,85 +8621,6 @@ export interface WorkItemRelatedResult {
 }
 
 export type WorkProgressContinuityRole = (typeof WORK_PROGRESS_CONTINUITY_ROLES)[number];
-
-export interface WorkTerminalCloseInput {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-    readonly key: string;
-}
-
-export interface WorkTerminalListInput {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-}
-
-export interface WorkTerminalListResult {
-    readonly panels: WorkTerminalPanelRow[];
-    readonly read_only: boolean;
-    readonly read_only_reason?: string;
-}
-
-export interface WorkTerminalObjectDeclaration {
-    readonly subject_kind: string;
-    readonly prompt_action: string;
-}
-
-export interface WorkTerminalOpenInput {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-    readonly key?: string;
-    readonly runtime?: string;
-    readonly resume_session_id?: string;
-    readonly command?: string;
-    readonly args?: string[];
-    readonly workspace_id?: string;
-}
-
-export interface WorkTerminalOpenResult {
-    readonly panel_id: string;
-    readonly key: string;
-    readonly started: boolean;
-    readonly folder_busy?: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginFolderBusyNotice;
-}
-
-export interface WorkTerminalPanelRow {
-    readonly key: string;
-    readonly panel_id: string;
-    readonly title: string;
-    readonly runtime: string;
-    readonly program: PluginTerminalProgram;
-    readonly running: boolean;
-    readonly created_at: string;
-}
-
-export interface WorkTerminalPromptActionInput {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-    readonly onboarding?: boolean;
-    readonly source_contexts?: SubjectContextAnswer["contexts"];
-}
-
-export interface WorkTerminalPromptActionResult {
-    readonly plugin_id: string;
-    readonly subject: ActionSubject;
-    readonly title: string;
-    readonly prompt: string;
-}
-
-export interface WorkTerminalPromptInput {
-    readonly subject_id: string;
-    readonly onboarding?: boolean;
-}
-
-export interface WorkTerminalPromptView {
-    readonly subject: ActionSubject;
-    readonly title: string;
-    readonly read_only: boolean;
-    readonly read_only_reason?: string;
-    readonly instruction?: string;
-    readonly instruction_with_untrusted_source?: string;
-    readonly current_facts?: string;
-}
 
 export interface WorkflowContentActions {
     readonly list: ActionDefinition<Record<string, never>, readonly WorkflowStartItem[]>;
@@ -8955,8 +8852,6 @@ export declare function defineWorkExecutorActions(options: Readonly<Record<WorkE
     readonly [R in WorkExecutorRole]: ActionDefinition<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]>;
 };
 
-export declare function defineWorkTerminalPromptAction(capability_id: string, version: number, kind: string, title: string, permissions: string[]): ActionDefinition<WorkTerminalPromptInput, WorkTerminalPromptView>;
-
 export declare function defineWorkflowContentActions(station: WorkflowStationSpec & {
     receive: false;
 }): WorkflowSourceContentActions;
@@ -9124,11 +9019,6 @@ export declare function isValidEventTypeId(value: unknown): value is string;
 export declare function isValidEventTypeVersion(value: unknown): value is number;
 
 export declare function isValidPortName(value: unknown): value is string;
-
-export declare const isWorkTerminalPromptAction: (action: {
-    input_type?: string;
-    output_type?: string;
-}) => boolean;
 
 export declare function linkedArtifactVersion(href: string): ArtifactReference | null;
 
@@ -9378,15 +9268,6 @@ export declare function workExecutorRoleOf(action: {
 export declare function workItemPromotionRoleOf(action: TypedActionShape): WorkItemPromotionRole | null;
 
 export declare function workProgressContinuityRoleOf(action: TypedActionShape): WorkProgressContinuityRole | null;
-
-export declare const workTerminalActions: {
-    readonly list: ActionDefinition<WorkTerminalListInput, WorkTerminalListResult>;
-    readonly open: ActionDefinition<WorkTerminalOpenInput, WorkTerminalOpenResult>;
-    readonly close: ActionDefinition<WorkTerminalCloseInput, {
-        closed: true;
-    }>;
-    readonly prompt: ActionDefinition<WorkTerminalPromptActionInput, WorkTerminalPromptActionResult>;
-};
 
 // Declarations the exports above refer to, which no entry exports itself:
 

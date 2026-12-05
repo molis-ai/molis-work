@@ -1,5 +1,6 @@
 import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import path from "node:path";
+import { randomUUID } from 'node:crypto';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { applySqliteBaseline, openBaselineHomeSqlite, openHomeSqliteDatabase, type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -76,6 +77,8 @@ const sameRef = (left: SignedAgentReference | undefined, right: SignedAgentRefer
  * record can say whether it used the default or the person's version.
  */
 export class AgentDefinitions {
+  private promptGeneration = randomUUID();
+  get promptPermissionRevision() { return this.promptGeneration; }
   private readonly owners = new Map<string, AgentDefinitionRegistration>();
   private readonly scopes = new Map<string, Map<string, AgentDefinitionRegistration>>();
   /** Each Skill's state in each scope and its uses: the catalog's two tables, in this store. */
@@ -126,6 +129,7 @@ export class AgentDefinitions {
 
   /** Settings share one editable key across installations. Execution resolves the calling installation's declaration. */
   private refreshOwner(ownerId: string): void {
+    this.promptGeneration = randomUUID();
     const declarations = [...(this.scopes.get(ownerId)?.values() ?? [])];
     if (!declarations.length) { this.scopes.delete(ownerId); this.owners.delete(ownerId); return; }
     const enabled = declarations.filter(owner => owner.source.kind !== "plugin" || owner.source.state === "enabled");

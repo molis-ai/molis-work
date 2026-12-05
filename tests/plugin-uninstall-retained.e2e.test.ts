@@ -8,6 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { MOLIS_WORK_THEME_STORAGE_KEY } from "@molis-ai/molis-work-design-system";
@@ -49,7 +50,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
     const bundle = signedPackage(newPublisher(), undefined, { pluginId });
     const installId = await installHere(bundle);
     withConnectorConnections(h.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: installId }), pluginId, slotId: "account", serviceId: "github", connectionId: connection.connection_id }));
-    return { name: bundle.payload.manifest.name, bound: () => withConnectorConnections(h.home, store => store.binding(pluginBindingScope({ install_id: installId }), pluginId, "account")) !== null };
+    return { name: bundle.payload.manifest.name, version: bundle.payload.manifest.version, bound: () => withConnectorConnections(h.home, store => store.binding(pluginBindingScope({ install_id: installId }), pluginId, "account")) !== null };
   };
   /** The Home's install table cannot be opened afresh until the uninstall has asked who still holds the installation (the running Host's own connection stays). */
   const holdersUnreadable = () => {
@@ -103,10 +104,12 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   const open = (name: string) => page.evaluate(`[...document.querySelectorAll('${list} details')].find(d => d.querySelector('summary').textContent.includes(${JSON.stringify(name)})).open = true`);
 
   // B47-K3: the Settings page in each of the three languages; a language change loads it again (rule 93), and both rows stay one line of words.
-  const { plugins } = await served.web.get<{ plugins: { install_id: string; plugin_id: string; trust: string; state: string }[] }>(`${trust}/overview`);
-  const shipped = plugins.find(row => row.trust === "host" && (row.state === "running" || row.state === "installed"));
+  const { plugins } = await served.web.get<{ plugins: ProjectPluginInstalledView[] }>(`${trust}/overview`);
+  const shipped = plugins.find(row => !row.uninstall_target && (row.state === "running" || row.state === "installed"));
   const signed = plugins.find(row => row.plugin_id === "c1903a2b-8bf7-4fc1-bea1-d584042b9fe5");
   assert.ok(shipped && signed);
+  assert.ok(signed.uninstall_target);
+  assert.deepEqual([signed.name, signed.version, signed.state, signed.publisher_label], [kept.name, kept.version, "running", null]);
   const projectStatus = `document.getElementById(${JSON.stringify("plugin-trust-description-project-" + shipped.install_id)})?.querySelector("span")`;
   const keptSummary = `document.getElementById(${JSON.stringify("plugin-trust-description-project-" + signed.install_id)})?.closest('summary')`;
   for (const [lang, host, running, installed] of [
@@ -119,6 +122,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
     // An installed package carries no trust level (decision 70): its row says only whether it runs.
     const signedText = running;
     await page.wait(`document.documentElement.lang.startsWith(${JSON.stringify(lang)}) && ${projectStatus}?.textContent === ${JSON.stringify(projectText)} &&
+      ${keptSummary}?.querySelector(".setting-copy > strong")?.textContent === ${JSON.stringify(kept.name + " · " + kept.version)} &&
       ${keptSummary}?.querySelector(".setting-copy > span").textContent === ${JSON.stringify(signedText)}`,
       { describe: `[${projectStatus}?.textContent, ${keptSummary}?.textContent, document.documentElement.lang]` });
   }

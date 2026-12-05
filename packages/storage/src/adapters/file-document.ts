@@ -10,6 +10,7 @@ const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 /** Opaque owner document. The trusted composition chooses the path; no business format or Home discovery here. */
 export function createAtomicFileDocument(filename: string, authorize: () => void, options: { durable?: boolean } = {}): {
   read(): string | null;
+  revision(): string;
   compareAndSet(expected: string | null, value: string): boolean;
   compareAndSetChecked(expected:string|null,value:string,validate:()=>void):boolean;
   withReadLock<R>(read:(current:string|null)=>R):R;
@@ -43,7 +44,13 @@ export function createAtomicFileDocument(filename: string, authorize: () => void
     });
   };
   return {
-    read,compareAndSet:(expected,value)=>replace(expected,value),
+    read, revision() {
+      authorize();
+      const st = fs.lstatSync(target, { bigint: true, throwIfNoEntry: false });
+      if (!st) return 'absent';
+      if (!st.isFile()) throw errors.document_invalid('文件条件存储要求普通文件，原内容已保留');
+      return [st.dev, st.ino, st.size, st.ctimeNs, st.mtimeNs].join('/');
+    }, compareAndSet:(expected,value)=>replace(expected,value),
     compareAndSetChecked:(expected,value,validate)=>replace(expected,value,validate),
     withReadLock(inspect){authorize();regular(lock);return withFileLock(lock,()=>{const result=inspect(read());authorize();return result;});},
   };

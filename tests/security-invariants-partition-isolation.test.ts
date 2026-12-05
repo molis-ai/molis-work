@@ -1413,7 +1413,7 @@ test("UPP-06 S-partition-isolation AP-01 mainOverviewLibrary, attentionOverviewL
 
 test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced dormant reminders, overview reads dormant installed packages, disabling main-DB plugins clears stale rows, and live recheck/mid-start stop hold", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t);
-  const a = await f.project("休眠提醒 A", ["todo", "coding"]);
+  const a = await f.project("休眠提醒 A", ["todo", "schedule"]);
   const host = existingPartitionPluginHost(f.home), services = host?.services;
   assert.ok(host && services, "the Host started partition services");
 
@@ -1510,35 +1510,35 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   });
   assert.deepEqual(liveRecheck?.rows, [], "partition removed before recheck delivers zero rows");
 
-  // AP-06: disabling a main-DB plugin (coding) clears both search.db overview_rows and <partition>/molis-work.db plugin_overview_rows.
-  const { codingManifest } = await import("@molis-ai/molis-work-plugin-coding");
-  const codingInstallId = installIdentity(codingManifest);
+  // AP-06: disabling a main-DB plugin (Schedule) clears both search.db overview_rows and <partition>/molis-work.db plugin_overview_rows.
+  const { scheduleManifest } = await import("@molis-ai/molis-work-plugin-schedule");
+  const scheduleInstallId = installIdentity(scheduleManifest);
   const mainDb = new DatabaseSync(a.reference.storage_key);
   try {
-    mainDb.prepare(`INSERT INTO plugin_overview_rows (install_id, kind, row_id, title, state, waiting, updated_at)
-      VALUES (?, 'background_task', 'stale-coding-1', '旧编码任务', 'running', 0, '2026-11-26T10:00:00.000Z')`).run(codingInstallId);
+    mainDb.prepare(`INSERT INTO plugin_overview_rows (install_id, kind, row_id, title, due_at, updated_at)
+      VALUES (?, 'scheduled_run', 'stale-schedule-1', '旧定时运行', '2026-11-27T09:00:00.000Z', '2026-11-26T10:00:00.000Z')`).run(scheduleInstallId);
   } finally { mainDb.close(); }
-  partitionChanged(f.home, a.project_id, codingInstallId);
-  const beforeDisable = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["background_task"], limit: 50 });
-  assert.ok(beforeDisable?.rows.some(row => row.install_id === codingInstallId && row.row_id === "stale-coding-1"));
+  partitionChanged(f.home, a.project_id, scheduleInstallId);
+  const beforeDisable = await overviewRowsFor(overviewSource, localPerson, [{ project_id: a.project_id, display_name: "A" }], () => [], { kinds: ["scheduled_run"], limit: 50 });
+  assert.ok(beforeDisable?.rows.some(row => row.install_id === scheduleInstallId && row.row_id === "stale-schedule-1"));
   const revision = await projectPluginRevision(web, a.project_id);
   const activeProjects = [{ project_id: a.project_id, display_name: "A" }];
-  const afterDisable = await overviewRowsFor(overviewSource, localPerson, activeProjects, () => [], { kinds: ["background_task"], limit: 50 }, {
+  const afterDisable = await overviewRowsFor(overviewSource, localPerson, activeProjects, () => [], { kinds: ["scheduled_run"], limit: 50 }, {
     recheckPartitions: async () => {
-      const result = await f.request(`/api/settings/projects/${encodeURIComponent(a.project_id)}/plugins`, { method: "DELETE", body: { plugin_id: "coding", expected_revision: revision } });
+      const result = await f.request(`/api/settings/projects/${encodeURIComponent(a.project_id)}/plugins`, { method: "DELETE", body: { plugin_id: "schedule", expected_revision: revision } });
       assert.equal(result.status, 200);
       return activeProjects;
     },
   });
-  assert.ok(afterDisable && !afterDisable.rows.some(row => row.install_id === codingInstallId), "removing just the installation during the read drops its rows");
+  assert.ok(afterDisable && !afterDisable.rows.some(row => row.install_id === scheduleInstallId), "removing just the installation during the read drops its rows");
   const verifyMain = new DatabaseSync(a.reference.storage_key, { readOnly: true });
   try {
-    assert.deepEqual(verifyMain.prepare("SELECT row_id FROM plugin_overview_rows WHERE install_id = ?").all(codingInstallId), [],
-      "disabling main-DB plugin coding clears plugin_overview_rows in molis-work.db");
+    assert.deepEqual(verifyMain.prepare("SELECT row_id FROM plugin_overview_rows WHERE install_id = ?").all(scheduleInstallId), [],
+      "disabling main-DB plugin Schedule clears plugin_overview_rows in molis-work.db");
   } finally { verifyMain.close(); }
   const verifySearch = openOverviewIndex({ homeDirectory: f.home, partitionRoot });
   try {
-    assert.deepEqual(verifySearch.rows({ partitions: [a.project_id], kinds: ["background_task"], limit: 50 }).filter(row => row.install_id === codingInstallId), [],
+    assert.deepEqual(verifySearch.rows({ partitions: [a.project_id], kinds: ["scheduled_run"], limit: 50 }).filter(row => row.install_id === scheduleInstallId), [],
       "and clears overview_rows in search.db");
   } finally { verifySearch.close(); }
 

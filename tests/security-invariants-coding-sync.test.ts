@@ -1,18 +1,18 @@
 import {createStaticPersonalSync as createPersonalSync} from './fixtures/static-personal-sync.js';
-import { projectPluginSyncFixture } from './fixtures/project-plugin-sync.js';
-import {codingSessions,noEffect} from './fixtures/coding-sessions.js';
+import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
+import {noEffect} from './fixtures/coding-sessions.js';
 import {createPrologueNodeAdapter,readSavedAgentHistory,savedAgentHistoryView} from '@molis-ai/molis-work-service-agent-host';
 import {refreshCodingSavedHistory} from '@molis-ai/molis-work-plugin-coding';
 import {cogniaModelResponse} from './fixtures/cognia-model-response.js';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 import assert from 'node:assert/strict';
 import test,{type TestContext} from 'node:test';
+import {StatementSync} from 'node:sqlite';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {LocalProjectDatabase} from '@molis-ai/molis-work-app-local-host';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {createCodingSyncBindings,codingManifest,codingContentReplicationDefinition,CODING_CONTENT_REPLICA_ID} from '@molis-ai/molis-work-plugin-coding';
+import {CodingSessionStore,createCodingSyncBindings,codingManifest,codingContentReplicationDefinition,CODING_CONTENT_REPLICA_ID} from '@molis-ai/molis-work-plugin-coding';
 import {ensureStorageSpace,personalStorageSpace,validateProjectContentReplication} from '@molis-ai/molis-work-storage';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
 import type {ProjectReplicaRows,SyncEvent} from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -26,18 +26,18 @@ async function fixture(t:TestContext){
  const other=await withMolisWorkProjectCatalog({homeDirectory:homes[1]},catalog=>catalog.ensureSyncedProject({project_id:project.project_id,display_name:'Coding facts',actor_id:'alice'},()=>{}));
  let active=true;
  const authorize=()=>{if(!active)throw new Error('REVOKED');};
- const owners=homes.map(home=>projectPluginSyncFixture({home,space,projectId:project.project_id,manifest:codingManifest,bindings:createCodingSyncBindings,collectionId:'sessions',authorize,
+ const owners=homes.map(home=>partitionPluginSyncFixture({home,space,projectId:project.project_id,manifest:codingManifest,bindings:createCodingSyncBindings,collectionId:'sessions',authorize,
    services:{savedHistory:{read:async()=>{throw new Error('NO_LIVE_HISTORY');},validate:readSavedAgentHistory,view:savedAgentHistoryView}}}));
  t.after(()=>owners.forEach(owner=>owner.close()));
- const databases=owners.map(owner=>owner.store),stores=databases.map(db=>codingSessions(db)),replicas=owners.map(owner=>owner.replica);
+ const stores=owners.map(owner=>new CodingSessionStore(owner.client)),replicas=owners.map(owner=>owner.replica);
  const definition=codingContentReplicationDefinition(readSavedAgentHistory);
- const contexts=databases.map(()=>({spaceId:space.spaceId,projectId:project.project_id,title:'Coding facts',authorize,conflictState:createSyncConflictState}));
+ const contexts=owners.map(()=>({spaceId:space.spaceId,projectId:project.project_id,title:'Coding facts',authorize,conflictState:createSyncConflictState}));
  const create=async (index:number,id='session')=>(await stores[index]!.create(noEffect,{project_id:project.project_id,session_id:id,title:'Saved session',runtime_id:'source-runtime',at:'2026-10-19T00:00:00Z',goal_id:'unresolved-goal'}));
  const plan=async (index:number,id='session',expected=stores[index]!.planRevision(project.project_id,id))=>(await stores[index]!.savePlan(noEffect,project.project_id,id,expected,{revision:expected+1,
   content:{title:'Saved plan',steps:[{title:'Inspect source',acceptance:'Report evidence'}],blockers:'',change_reason:''},
   source:{session_id:id,run_id:'planning-run',task:'Original complete request',workspace_path:'/source-only-native-directory'},confirmed:null}));
  const send=(revision=1)=>{const mutation=replicas[0]!.next();assert.ok(mutation);const event={...mutation,revision};replicas[1]!.receive(event);replicas[0]!.acknowledge(mutation.key,mutation.operationId,revision);return event;};
- return {root,homes,space,project,owners,databases,stores,replicas,definition,contexts,create,plan,send,revoke(){active=false;},allow(){active=true;}};
+ return {root,homes,space,project,owners,stores,replicas,definition,contexts,create,plan,send,revoke(){active=false;},allow(){active=true;}};
 }
 
 test('S-116 PCSYNC-22/23 Coding saved metadata and complete plans travel through their real owner without runtime authority or echo',async t=>{
@@ -139,9 +139,12 @@ test('S-116 PCSYNC-01/14 malformed Coding owner content cannot create a project,
 test('S-116 PCSYNC-06 late revocation rolls back imported rows and high-water marks together',async t=>{
  const f=await fixture(t),p=f.project.project_id;(await f.create(0));(await f.plan(0));(await f.stores[0]!.inputs.write(noEffect,'session',0,{draft:'Keep this input'}));f.send();const before=f.stores[1]!.plan(p,'session');
  (await f.stores[0]!.rename(noEffect,p,'session','Must roll back','2026-10-19T00:01:00Z'));const event={...f.replicas[0]!.next()!,revision:2};
- f.databases[1]!.db.function('revoke_coding_sync',()=>{f.revoke();return 1;});
- f.databases[1]!.db.exec('CREATE TRIGGER revoke_coding_import AFTER INSERT ON coding_sessions BEGIN SELECT revoke_coding_sync(); END;');
- assert.throws(()=>f.replicas[1]!.receive(event),/REVOKED/);f.allow();
+ // The import runs on the Host's own connection to Coding's library, so the revocation is hooked where a trigger would fire: right after the
+ // imported session row is written, inside the import's transaction.
+ const run=StatementSync.prototype.run;let written=false;
+ StatementSync.prototype.run=function(this:StatementSync,...args:Parameters<typeof run>){const result=Reflect.apply(run,this,args);if(/^\s*INSERT\b[^;]*?\bINTO\s+"?coding_sessions\b/iu.test(this.sourceSQL)){written=true;f.revoke();}return result;};
+ try{assert.throws(()=>f.replicas[1]!.receive(event),/REVOKED/);}finally{StatementSync.prototype.run=run;}
+ assert.ok(written,'the session row was written before the revocation was seen');f.allow();
  assert.equal(f.stores[1]!.get(p,'session').title,'Saved session');assert.deepEqual(f.stores[1]!.plan(p,'session'),before);assert.equal(f.stores[1]!.planRevision(p,'session'),1);
  assert.deepEqual(f.stores[1]!.inputs.read('session'),{draft:'Keep this input',question_drafts:{},revision:1});
 });
@@ -174,9 +177,9 @@ test('canonical saved SDK conversations round-trip through the Coding owner with
  assert.throws(()=>readSavedAgentHistory(cutTerminal(saved[0]!)),{code:'agent.history_invalid'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,{...owner,project_id:'foreign'},authorize),{code:'agent.history_scope'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,owner,()=>{throw new Error('REVOKED');}),/REVOKED/);
- const before=f.databases[1]!.db.prepare('SELECT archive_json FROM coding_saved_history').get();
+ const before=f.owners[1]!.client.all('SELECT archive_json FROM coding_saved_history');
  const bad=structuredClone(event),facts=(bad.value as {facts:Record<string,Record<string,import('@molis-ai/molis-work-contracts/platform/sync-transport').ProjectReplicaRow[]>>}).facts.coding_content!.coding_saved_history!;facts[0].archive_json=cutTerminal(facts[0].archive_json);
- f.replicas[1]!.receive({...bad,operationId:'damaged-history',base:event.revision,revision:event.revision+1});assert.deepEqual(f.databases[1]!.db.prepare('SELECT archive_json FROM coding_saved_history').get(),before);assert.ok(f.replicas[1]!.conflicts().length);
+ f.replicas[1]!.receive({...bad,operationId:'damaged-history',base:event.revision,revision:event.revision+1});assert.deepEqual(f.owners[1]!.client.all('SELECT archive_json FROM coding_saved_history'),before);assert.ok(f.replicas[1]!.conflicts().length);
  assert.equal(calls,2,'validation and target reads remain passive');
 });
 

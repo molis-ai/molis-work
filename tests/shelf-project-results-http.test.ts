@@ -21,7 +21,7 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
     (error:unknown)=>error instanceof Error && 'code' in error && error.code==='catalog.plugin_not_found');catalogStore.close();
   const databasePath=project.database_path,projectId=project.project_id,prefix='/projects/'+project.project_id;
   const store = new LocalProjectDatabase(databasePath), app = new GoalProjectApplication(store), library = openProjectVersionStores(store);
-  await codingSessions(store).create(noEffect, { project_id: projectId, session_id: "app", title: "下一轮", runtime_id: "prologue", at: new Date().toISOString() });
+  await codingSessions(home, projectId).create(noEffect, { project_id: projectId, session_id: "app", title: "下一轮", runtime_id: "prologue", at: new Date().toISOString() });
   const token = 'shelf-result-test-control-token-123456789';
   let server = createMolisWorkWebServer({ homeDirectory: home, controlToken: token });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));

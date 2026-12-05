@@ -1,6 +1,6 @@
 {
   "note": "Recorded per-file TypeScript diagnostics for tooling/types/tsconfig.tests.json (Batch 100-2). May only shrink; update with `node scripts/gates/test-typecheck.mjs --update --base origin/main`.",
-  "total": 3500,
+  "total": 3499,
   "files": {
     "apps/workbench/src/browser/characters/action-client.ts": 8,
     "scripts/memory-evaluation/baseline.mts": 2,
@@ -501,7 +501,7 @@
     "tests/plugin-pages-isolation.e2e.test.ts": 1,
     "tests/plugin-platform-composition.test.ts": 3,
     "tests/plugin-platform-home.test.ts": 2,
-    "tests/plugin-private-storage.test.ts": 2,
+    "tests/plugin-private-storage.test.ts": 1,
     "tests/plugin-project-database.test.ts": 2,
     "tests/plugin-query-consumers.test.ts": 15,
     "tests/plugin-registry-generation.test.ts": 17,

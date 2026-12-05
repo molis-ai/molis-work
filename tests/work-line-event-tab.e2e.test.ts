@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
-import { LocalProjectDatabase, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { backgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
@@ -187,11 +187,8 @@ test("MLN-06 WLN-20: returning to an item's event restores its conversation, dra
   await waitFor(`${INPUT}.value === '再确认落款日期' && ${INPUT}.selectionDirection === 'backward'`);
 
   // A page with its own receiver saves words with their business owner. The workspace restores the editor over that same tab.
-  const db = new LocalProjectDatabase(browser.databasePath);
   const sessionId = "item-contract-coding";
-  try {
-    await codingSessions(db).create(noEffect, { project_id: projectId, session_id: sessionId, title: "合同代码", runtime_id: "prologue", at: new Date().toISOString() });
-  } finally { db.close(); }
+  await codingSessions(browser.homeDirectory, projectId!).create(noEffect, { project_id: projectId, session_id: sessionId, title: "合同代码", runtime_id: "prologue", at: new Date().toISOString() });
   await web.post(api + "holds/bind", { subject: { kind: "coding_session", id: sessionId }, target: { kind: "work_item", id: first } });
   const url = browser.origin + "/projects/" + projectId + "/?openObject=coding_session&openItem=" + sessionId;
   await browser.navigate(() => browser.command("Page.navigate", { url }, browser.sessionId));

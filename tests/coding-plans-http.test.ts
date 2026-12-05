@@ -18,7 +18,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
   const home = mkdtempSync(join(tmpdir(), "coding-plans-")), dbPath = join(home, "board.db");
   let activeHome = home;
   await seedConfiguredModels(home); seedDemoBoard(dbPath); let store = new LocalProjectDatabase(dbPath);
-  const sessions = codingSessions(store);
+  const sessions = codingSessions(home, DEMO_PROJECT_ID);
   for (const id of ["app", "other"]) { await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() }); await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, id, `sdk-${id}`, new Date().toISOString()); }
   const content = { title: "修复运费边界", steps: [{ title: "核对 shipping.mjs", acceptance: "10000 分免运费，9999 分收 500 分" }], blockers: "", change_reason: "" };
   const makeRun = (id: string, role = "planner", text = JSON.stringify(content)): AgentRunView => ({
@@ -96,8 +96,8 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       assert.equal(JSON.stringify(bundle).includes(home), false, "the owner's fixed bytes contain no original directory");
       replication(targetStore).apply(bundle);
       assert.deepEqual(replication(targetStore).read(fixed.confirmed.artifact_id), bundle);
-      assert.equal(codingSessions(targetStore).list(DEMO_PROJECT_ID).length, 0, "restoring a process item starts no session");
-      await codingSessions(targetStore).create(noEffect,{ project_id: DEMO_PROJECT_ID, session_id: "app", title: "Observed plan", runtime_id: "prologue", at: new Date().toISOString() });
+      assert.equal(codingSessions(targetHome, DEMO_PROJECT_ID).list(DEMO_PROJECT_ID).length, 0, "restoring a process item starts no session");
+      await codingSessions(targetHome, DEMO_PROJECT_ID).create(noEffect,{ project_id: DEMO_PROJECT_ID, session_id: "app", title: "Observed plan", runtime_id: "prologue", at: new Date().toISOString() });
       // Devices do not share a running JS plugin activation. Close the source before opening the target in this process.
       await releaseProjectPlugins(originalStore, DEMO_PROJECT_ID);
       store = targetStore; activeHome = targetHome;

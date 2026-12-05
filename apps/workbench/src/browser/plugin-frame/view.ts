@@ -1,4 +1,4 @@
-import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import type { InvalidateTarget, PluginRefreshOutput, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { subscribeShellEvents } from "../shell-event-stream.js";

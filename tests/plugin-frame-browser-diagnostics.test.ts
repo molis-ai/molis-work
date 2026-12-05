@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { createRefreshHandlers, durationMs } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { durationMs } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";

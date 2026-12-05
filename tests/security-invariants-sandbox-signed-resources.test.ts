@@ -435,6 +435,7 @@ async function stoppedWhileOut(t: TestContext, stop: "disable" | "uninstall", ke
   f.release();
   const outcome = await pulling;
   assert.equal("receipt" in outcome, false, `the pull hands back no receipt to write: ${JSON.stringify(outcome)}`);
+  assert.equal("error" in outcome && (outcome.error as { code?: unknown }).code, "connector.source_pull.integration_unavailable", "refused as the integration being gone, not as any failure of the provider");
   assert.equal(f.seen.length, 1);
 }
 

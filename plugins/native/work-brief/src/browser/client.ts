@@ -1,7 +1,8 @@
 import type { BriefRefreshed, BriefSaved } from "../actions.js";
-import { renderBrief, shownOf } from "./brief.js";
+import { renderBrief } from "./brief.js";
 import { briefPage, failureOf } from "./page.js";
 import { text } from "./parts.js";
+import { loadHead, loadVersions, refreshView } from "./reads.js";
 import type { BriefPage, BriefView, NextMark, WorkBriefHost } from "./types.js";
 
 /**
@@ -16,41 +17,22 @@ let placed: { dispose(): void }[] = [];
 function draw(page: BriefPage): void {
   const { state, body } = page;
   const focused = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement.dataset.wbFocus ?? null : null;
+  const field = body.querySelector<HTMLTextAreaElement>('[data-wb-focus="editor"]');
+  const fieldId = field?.form?.dataset.wbValue;
   const scroll = body.scrollTop;
+  const historyScroll = body.querySelector(".wb-pop--end")?.scrollTop;
   for (const held of placed) held.dispose();
   body.innerHTML = renderBrief(page);
   placed = [...body.querySelectorAll<HTMLElement>("[data-wb-slot]")].map(element => page.host.view.surfaceSlot(element, {
     slot_id: SLOTS[element.dataset.wbSlot as keyof typeof SLOTS], subjects: [{ kind: element.dataset.kind ?? "", id: element.dataset.id ?? "" }] }));
   // A repaint (a background refresh, an answer arriving) keeps the place and the field in hand.
   body.scrollTop = scroll;
-  if (state.editing) { const editor = body.querySelector<HTMLTextAreaElement>('[data-wb-focus="editor"]'); if (editor && focused !== "editor") { editor.focus(); editor.setSelectionRange(editor.value.length, editor.value.length); } }
-  if (focused) body.querySelector<HTMLElement>(`[data-wb-focus="${CSS.escape(focused)}"]`)?.focus();
-}
-
-/** The current version, then what changed since the one before it. The page shows the first answer at once. */
-async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite?: boolean } = {}): Promise<void> {
-  const { state } = page;
-  if (!options.quiet) { state.loading = true; page.render(); }
-  try {
-    const head = await page.call<BriefView>("work-brief.briefs.get", {});
-    if (options.finishWrite) state.busy = "";
-    state.head = head;
-    state.error = "";
-    state.picks = Object.fromEntries(Object.entries(state.picks).filter(([id]) => head.proposal?.conflicts.some(conflict => conflict.claim_id === id)));
-    state.loading = false;
-    page.render();
-    const base = head.version?.base_version;
-    if (!head.brief || !base) return;
-    const compared = await page.call<BriefView>("work-brief.briefs.get", { brief_id: head.brief.brief_id, compare_with: base });
-    if (state.head === head && compared.version?.version === head.version?.version) { state.head = { ...head, changes: compared.changes ?? [] }; page.render(); }
-  } catch (error) {
-    state.loading = false;
-    // A background read can keep the last view. A failed reread after a write must offer a retry before enabling the old controls.
-    if (state.head && options.quiet && !(options.finishWrite && state.busy)) return;
-    if (options.finishWrite) state.busy = "";
-    state.error = error instanceof Error && error.message ? error.message : text("error.failed");
-    page.render();
-  }
+  const history = body.querySelector(".wb-pop--end");
+  if (history && historyScroll !== undefined) history.scrollTop = historyScroll;
+  const editor = body.querySelector<HTMLTextAreaElement>('[data-wb-focus="editor"]');
+  if (editor && field && fieldId === state.editing) editor.replaceWith(field);
+  else if (editor) { editor.focus(); editor.setSelectionRange(editor.value.length, editor.value.length); }
+  if (focused) body.querySelector<HTMLElement>(`[data-wb-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 
 /** A write on the brief: the page is busy while it runs; a conflict means someone else moved the brief, so it is read again and said. */
@@ -166,7 +148,13 @@ function ask(page: BriefPage): void {
 async function onAct(page: BriefPage, action: string, value: string): Promise<void> {
   const { state } = page;
   switch (action) {
-    case "pop": state.pop = state.pop === value ? "" : value; page.render(); return;
+    case "pop":
+      state.pop = state.pop === value ? "" : value;
+      if (state.pop === "ver") { state.history = null; await loadVersions(page); }
+      else page.render();
+      return;
+    case "versions-more": await loadVersions(page, true); return;
+    case "versions-retry": await loadVersions(page); return;
     case "then-now": state.thenNow = value === "now" ? "now" : "then"; page.render(); return;
     case "back": state.old = null; state.pop = ""; page.render(); return;
     case "reload": if (!state.loading) await loadHead(page); return;
@@ -217,15 +205,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
     page.run(() => saveClaim(page, form.dataset.wbValue ?? "+", typeof value === "string" ? value : ""));
   });
   scope.own(() => { for (const held of placed) held.dispose(); placed = []; });
-  page.render();
+  scope.own(host.onRefresh(event => refreshView(page, event)));
   // Opening the page reads what is saved and nothing else: no model, no refresh of the sources, no task (WBR-24).
-  scope.whenVisible(() => {
-    page.run(() => loadHead(page, { quiet: Boolean(shownOf(page)) }));
-    // A brief the Assistant just saved (or anything of Work Brief changed elsewhere) is read again; an open editor is not disturbed.
-    return scope.listen(window, "molis:assistant-effect", event => {
-      const capability = (event as CustomEvent<{ capability_id?: unknown } | undefined>).detail?.capability_id;
-      if (typeof capability !== "string" || !capability.startsWith("work-brief.") || state.editing || state.busy) return;
-      page.run(() => loadHead(page, { quiet: true }));
-    });
-  });
+  page.run(() => loadHead(page));
 }

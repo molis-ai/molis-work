@@ -1,5 +1,6 @@
 export const ACTION_TEXT = {
   "work-brief.briefs.list": ["work-brief.actions.briefs-list.title", "work-brief.actions.briefs-list.description"],
+  "work-brief.versions.list": ["work-brief.actions.versions-list.title", "work-brief.actions.versions-list.description"],
   "work-brief.briefs.get": ["work-brief.actions.briefs-get.title", "work-brief.actions.briefs-get.description"],
   "work-brief.briefs.save": ["work-brief.actions.briefs-save.title", "work-brief.actions.briefs-save.description"],
   "work-brief.briefs.refresh": ["work-brief.actions.briefs-refresh.title", "work-brief.actions.briefs-refresh.description"],

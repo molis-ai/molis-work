@@ -52,7 +52,7 @@ export const pluginInstallActions = {
     input_schema: { type: "object", properties: { bundle: { type: "object" },
       bundled: { type: "object", properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 }, package_digest: { type: "string", minLength: 64, maxLength: 64 } }, required: ["plugin_id", "package_digest"] } },
     oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }] },
-    output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "publisher", "kept_data_incompatible", "already_installed", "already_installed_here", "replacing_version"], properties: { already_installed: { type: "boolean" }, already_installed_here: { type: "boolean" }, replacing_version: { type: ["string", "null"] },
+    output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "publisher", "kept_data_incompatible", "already_installed", "already_installed_here", "replacing_version"], properties: { already_installed: { type: "boolean" }, already_installed_here: { type: "boolean" }, replacing_version: { type: ["string", "null"] }, replacing_author: text,
       preview_id: text, name: text, kept_data_incompatible: { type: "boolean" }, runtime_scope: { enum: ["home", "project"] },
       publisher: { type: "object", required: ["publisher_id"], properties: { publisher_id: text } },
       // The package declares a memory scene this running Molis Work lists only after a restart (BL-b44-coding-scene-enum).

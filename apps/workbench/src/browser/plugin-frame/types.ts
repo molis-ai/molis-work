@@ -189,7 +189,7 @@ export type FrameDown =
   | { type: "draft-resume" }
   | { type: "native-files-done"; id: number; error?: string }
   | { type: "native-file-picked"; id: number; file?: { name: string; bytes_base64: string }; error?: string }
-  | { type: "skill-redo"; reply: string; named: Array<{ ref: import("@molis-ai/molis-work-contracts/services/agent-definitions").SkillRef; name: string }> }
+  | { type: "skill-redo"; reply: string; named: Array<{ ref: import("@molis-ai/molis-work-contracts/services/agent-definitions").SkillSelection; name: string }> }
   | { type: "knowledge-picked"; request_id: string; outcome: "confirmed" | "cancelled" | "unavailable"; items: Array<{ ref: MaterialRef; title: string; hint?: string }> }
   | { type: "model-ready" }
   | { type: "shelf-event"; name: "molis:shelf-refresh" | "molis:shelf-notice"; detail: unknown }

@@ -6,8 +6,8 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_EXCERPT_CHARS, SKILL_ROUND_AUTO_LIMIT, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadResult,
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { SKILL_EXCERPT_CHARS, SKILL_ROUND_AUTO_LIMIT, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadResult,
   type SkillCatalogEntry, type SkillCatalogListRequest, type SkillReadRefusal, type SkillResourceContent, type SkillSceneChoice, type SkillSettingsSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AgentDefinitions } from "./agent-definitions.js";
 import { skillUseVersionKey, USES_KEPT, type SkillSetting } from "./skill-settings.js";
@@ -19,11 +19,13 @@ import { DEFAULT_WEB_LOCALE } from "../web-locale.js";
 
 /** Ephemeral projection of the existing installation and Agent definition owners, never a second register. */
 export interface CatalogSkill {
-  ref: SkillRef;
+  ref: SkillSelection;
   declaration: PluginMethodDeclaration;
   display?: SkillDisplayWords;
   body: string;
   pack: SkillCatalogEntry["pack"];
+  /** Save time of the current locally authored package, read with its approved bytes. */
+  authoredAt?: string;
   /** This installation provides a retained content package for export. */
   exportable?: boolean;
   availability: SkillAvailability;
@@ -112,8 +114,7 @@ function entry(skill: CatalogSkill, setting: SkillSetting | undefined): SkillCat
     ...(setting && setting.state !== "off" ? { enabled: { at: setting.enabled_at, by: setting.enabled_by, scope: setting.scope_ref === "home" ? "home" as const : "project" as const } } : {}) };
 }
 
-/** One of the person's own: in the scope's package of Skills written in settings, signed by this Home. */
-export const isOwnSkill = (skill: CatalogSkill): boolean => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[skill.pack.scope] && skill.pack.trust === "home_local";
+export const isOwnSkill = (skill: CatalogSkill): boolean => skill.pack.authored_here === true;
 
 /**
  * A catalog Skill as the form's fields, in the caller's language. Packaged and system Skills keep a YAML frontmatter block before
@@ -183,7 +184,7 @@ export class SkillCatalog {
     return caller.audience === "user" && !caller.skill_round ? { skills: listed, scenes: skillSceneChoicesOf(scenes) } : { skills: listed };
   }
 
-  private refusal(skill: CatalogSkill | undefined, ref: SkillRef, caller: ActionCallContext, setting: SkillSetting | undefined): SkillReadRefusal | undefined {
+  private refusal(skill: CatalogSkill | undefined, ref: SkillSelection, caller: ActionCallContext, setting: SkillSetting | undefined): SkillReadRefusal | undefined {
     if (!skill || !isDeepStrictEqual(skill.ref, ref)) return "not_current";
     try { skill.assertCurrent(); } catch { return "not_current"; }
     if (!skill.availability.available && !(skill.availability.reason === "native_only" && caller.skill_round?.engine === "local")) return skill.availability.reason;
@@ -196,7 +197,7 @@ export class SkillCatalog {
     return undefined;
   }
 
-  readBodies(caller: ActionCallContext, refs: readonly SkillRef[]): Promise<{ results: SkillBodyReadResult[] }> {
+  readBodies(caller: ActionCallContext, refs: readonly SkillSelection[]): Promise<{ results: SkillBodyReadResult[] }> {
     return this.withSnapshot(caller, (skills, settings) => {
       const byKey = new Map(skills.map(skill => [settingKey(skill.ref.install_id, skill.ref.skill_id), skill]));
       return { results: refs.map(ref => {
@@ -216,7 +217,7 @@ export class SkillCatalog {
    * used and no round reads it. `mine` says it sits in the package of Skills written in settings; whether this Home may rewrite that
    * package is the save's to check. The body is without its frontmatter, which an imported Skill's file carries.
    */
-  readSource(caller: ActionCallContext, ref: SkillRef): Promise<SkillAuthoredSource> {
+  readSource(caller: ActionCallContext, ref: SkillSelection): Promise<SkillAuthoredSource> {
     return this.withSnapshot(caller, skills => {
       const skill = skills.find(item => isDeepStrictEqual(item.ref, ref));
       if (!skill) throw skillErrors.authored_unknown("这个技能已经不是目录里的当前版本，请刷新后再试");
@@ -225,7 +226,7 @@ export class SkillCatalog {
     });
   }
 
-  readResource(caller: ActionCallContext, ref: SkillRef, path: string): Promise<SkillResourceContent> {
+  readResource(caller: ActionCallContext, ref: SkillSelection, path: string): Promise<SkillResourceContent> {
     return this.withSnapshot(caller, (skills, settings) => {
       const skill = skills.find(item => item.ref.install_id === ref.install_id && item.ref.skill_id === ref.skill_id);
       const round = caller.skill_round;
@@ -281,7 +282,7 @@ export class SkillCatalog {
   }
 
   /** The trusted round owner calls this only with its acceptance receipt; reads alone never count as use. */
-  async recordAcceptedUses(caller: ActionExecutionContext, receipt: { accepted: boolean; refs: readonly SkillRef[]; run_ref?: string }): Promise<void> {
+  async recordAcceptedUses(caller: ActionExecutionContext, receipt: { accepted: boolean; refs: readonly SkillSelection[]; run_ref?: string }): Promise<void> {
     if (!receipt.accepted) return;
     const round = caller.skill_round;
     // A round owner records its round's uses; a call without a round consumer (such as a settings preview) records none.

@@ -63,7 +63,7 @@ test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no instal
     const ours = async (locale: string) => (await client.invoke({ ...person, locale }, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === PLUGIN_ID);
     const zh = await ours("zh"), en = await ours("en");
     assert.equal(zh.length, 37);
-    assert.ok(zh.every(skill => skill.state === "auto" && skill.settings_revision === 0 && skill.pack.trust === "host" && skill.availability.available && skill.applies_to === "assistant" && !skill.enabled));
+    assert.ok(zh.every(skill => skill.state === "auto" && skill.settings_revision === 0 && skill.pack.plugin_id === PLUGIN_ID && !skill.pack.authored_here && skill.availability.available && skill.applies_to === "assistant" && !skill.enabled));
     const pick = (list: SkillCatalogEntry[]) => list.find(skill => skill.ref.skill_id === "work-analyze-decide")!;
     assert.deepEqual([pick(zh).pack.title, pick(zh).name, pick(en).pack.title, pick(en).name], ["规划与拆解", "分析与决策", "Planning and breakdown", "Analyze and decide"]);
     const body = async (locale: string) => ((await client.invoke({ ...person, locale }, ref(skillCatalogActions.readBodies), { refs: [pick(zh).ref] }) as { results: SkillBodyReadResult[] }).results[0]!);

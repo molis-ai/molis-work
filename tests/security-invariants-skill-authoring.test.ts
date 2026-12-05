@@ -74,7 +74,7 @@ test("SKL-41-2-AU-01 a Skill the person writes is saved off, from this machine, 
     assert.ok(isAssetUuid(first.skill_id), "a new authored Skill receives a UUID");
     const [entry] = await h.mine();
     assert.ok(entry);
-    assert.deepEqual([entry.name, entry.state, entry.applies_to, entry.pack.trust === "host", entry.ref.version], ["周报整理", "off", "assistant", false, 1]);
+    assert.deepEqual([entry.name, entry.state, entry.applies_to, entry.pack.authored_here, entry.ref.version], ["周报整理", "off", "assistant", true, 1]);
     const read = await h.source(entry);
     assert.deepEqual({ name: read.name, description: read.description, when_not_to_use: read.when_not_to_use, argument_hint: read.argument_hint, applies_to: read.applies_to, body: read.body, mine: read.mine, version: read.version, scope: read.scope },
       { ...fields("周报整理"), when_not_to_use: "只是闲聊时不用。", argument_hint: "哪一周", mine: true, version: 1, scope: "project" });
@@ -183,15 +183,16 @@ test("SKL-41-2-AU-03 a draft is the text model's proposal cut to the form's limi
   finally { await none.close(); }
 });
 
-test("SKL-41-2-AU-04 a package of the same id from another publisher is not the person's: it reads as not mine, and saving into it or removing from it is refused and leaves it installed", { timeout: 90_000 }, async () => {
+test("SKL-41-2-AU-04 an imported package claiming the personal UUID and author label reads as not mine, and saving into it or removing from it is refused and leaves it installed", { timeout: 90_000 }, async () => {
   const h = await harness();
   try {
-    // Whose it is comes from the installed record's publisher, compared with this Home's key (not from a version this Home also signed).
-    const bundle = contentBundle(packageAuthor(), { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project, skills: [{ id: "foreign", body: "# 别人的\n\n照做。\n" }] });
+    // This is the local editor's display label, but the package arrived through the ordinary installer.
+    const bundle = contentBundle(packageAuthor("molis-home"), { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project, skills: [{ id: "foreign", body: "# 别人的\n\n照做。\n" }] });
     const preview = await h.client.invoke(h.person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
     await h.client.invoke(h.person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
     const [entry] = await h.mine();
     assert.ok(entry, "the foreign package's Skill is in the catalog");
+    assert.equal(entry.pack.authored_here, undefined);
     assert.equal((await h.source(entry)).mine, false);
     await assert.rejects(h.save({ ...fields("mine"), scope: "project" }), refused("skills.authored_unknown"));
     await assert.rejects(h.save({ ...fields("foreign"), scope: "project", skill_id: "foreign" }), refused("skills.authored_unknown"));
@@ -219,7 +220,7 @@ test("SKL-41-2-AU-05 the project's own Skills and the personal space's are two p
     const inProject = await h.save({ ...fields("项目里的"), scope: "project" });
     const atHome = await h.save({ ...fields("个人空间的"), scope: "home" });
     assert.deepEqual([inProject.plugin_id, atHome.plugin_id], [SKILL_AUTHORED_PLUGIN_UUIDS.project, SKILL_AUTHORED_PLUGIN_UUIDS.home]);
-    const listed = (await h.client.invoke(h.person, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.trust === "home_local");
+    const listed = (await h.client.invoke(h.person, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.authored_here);
     assert.deepEqual(listed.map(skill => [skill.name, skill.pack.scope, skill.pack.plugin_id]).sort(), [["个人空间的", "home", SKILL_AUTHORED_PLUGIN_UUIDS.home], ["项目里的", "project", SKILL_AUTHORED_PLUGIN_UUIDS.project]]);
     for (const entry of listed) assert.equal((await h.source(entry)).mine, true, entry.name);
     await h.post("remove", { scope: "home", skill_id: atHome.skill_id, expected_version: 1 });

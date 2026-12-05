@@ -63,7 +63,7 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
   const KIND = { agent: "workbench.settings-prompts.role-part", instruction: "workbench.settings-prompts.model-call-instructions" };
   const LAYER = { base: "workbench.settings-prompts.product-rules", role: "workbench.settings-prompts.role", project: "workbench.settings-prompts.project", task: "workbench.settings-prompts.task" };
   const EXECUTION = { "read-only": "workbench.settings-prompts.read-only", "text-edit": "workbench.settings-prompts.can-edit-text", "workspace-write": "workbench.settings-prompts.can-edit-files-run-commands", operate: "workbench.settings-prompts.can-use-business-capabilities" };
-  const sourceTitle = (source) => source.kind === "system" ? globalThis.t.text("workbench.settings-prompts.system") + " · " + source.title : globalThis.t.text("workbench.settings-prompts.plugin") + " · " + source.title + (source.plugin_version ? " " + source.plugin_version : "")
+  const sourceTitle = (source) => source.kind === "system" ? globalThis.t.text("workbench.settings-prompts.system") + " · " + source.title : globalThis.t.text("workbench.settings-prompts.plugin") + " · " + source.title
     + (source.state === "disabled" ? " · " + globalThis.t.text("workbench.settings-prompts.disabled-not-called-now") : "");
   const matches = (prompt) => {
     const role = focusedRole();

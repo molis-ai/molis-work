@@ -2,6 +2,8 @@
 
 The unified action service (`ActionService`) is the only directory of system capabilities, installed plugins' actions, MCP and connectors. Do not create a second capability table or tool list for a plugin.
 
+[Package identity and replacement consent](authoring.md#package-and-install)
+
 ## Three fields describe each action
 
 State transitions still go through write actions, authorization, and pre-write checks. Action references in a state machine are static declarations; see [state and transitions](state-machine.md).

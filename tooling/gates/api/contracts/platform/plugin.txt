@@ -678,7 +678,7 @@ export interface ActionNamedSkills {
     readonly install_id: string;
     readonly action: ExactActionReference;
     readonly from: "page" | "host";
-    readonly refs: readonly SkillRef[];
+    readonly refs: readonly SkillSelection[];
 }
 
 export type ActionProgressEvent = Parameters<NonNullable<ActionCallContext["on_progress"]>>[0];
@@ -896,7 +896,7 @@ export type ActionSchema = Readonly<Record<string, unknown>>;
 
 export interface ActionSkillRound {
     readonly consumer?: string;
-    readonly named: readonly SkillRef[];
+    readonly named: readonly SkillSelection[];
     readonly engine?: "builtin" | "local";
     readonly round?: string;
     readonly auto?: false;
@@ -8534,7 +8534,7 @@ export interface WorkExecutorRunStart {
     session_id: string;
     task: string;
     resume_answer?: import("services/agent-host-start").AgentStartRequest["resume_answer"];
-    skills?: SkillRef[];
+    skills?: SkillSelection[];
 }
 
 export interface WorkExecutorRunStarted {

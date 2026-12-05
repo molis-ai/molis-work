@@ -2,8 +2,8 @@ import { text } from "./run-inputs.js";
 import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentMcpToolRef, AgentMcpSourceRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { SKILL_BODY_READ_MAX_REFS } from "@molis-ai/molis-work-contracts/services/skills";
 import { codingFailure } from "./words.js";
 
@@ -16,26 +16,26 @@ export function savedActions(context: PluginStartContext, id: string) {
   const value = context.services?.storage?.get(`actions:${id}`);
   return typeof value === "string" ? parseExactActionReferences(JSON.parse(value)) : [];
 }
-const token = (value: unknown, max = 256): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
+const token = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 256;
 /** One exact Skill reference as the shared catalog gives it (`skills.catalog.list@1`); the Host checks that it is current when the round starts. */
-function skillRef(item: unknown): SkillRef {
+function skillRef(item: unknown): SkillSelection {
   const { source, skill_id, version, install_id, installation_generation } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
-  const { kind, plugin_id, plugin_version, publisher_signature } = (source && typeof source === "object" ? source : {}) as Record<string, unknown>;
-  if (kind !== "plugin" || !token(plugin_id) || !token(plugin_version) || !token(publisher_signature, 4096) || !token(skill_id)
+  const { kind, plugin_id } = (source && typeof source === "object" ? source : {}) as Record<string, unknown>;
+  if (kind !== "plugin" || !token(plugin_id) || !token(skill_id)
     || typeof version !== "number" || !Number.isInteger(version) || version < 1 || !token(install_id) || !token(installation_generation)) throw codingFailure("coding.server.skill-ref");
-  return { source: { kind, plugin_id, plugin_version, publisher_signature }, skill_id, version, install_id, installation_generation };
+  return { source: { kind, plugin_id }, skill_id, version, install_id, installation_generation };
 }
 /** The whole reference, so two versions or two installations of one Skill are two choices. */
 /** The Skills a round or a session names: at most `SKILL_BODY_READ_MAX_REFS`, none twice. */
-export function skillSelection(value: unknown): SkillRef[] {
+export function skillSelection(value: unknown): SkillSelection[] {
   if (!Array.isArray(value)) throw codingFailure("coding.server.skill-shape");
   if (value.length > SKILL_BODY_READ_MAX_REFS) throw codingFailure("coding.server.skill-count", { max: SKILL_BODY_READ_MAX_REFS });
   const refs = value.map(skillRef);
-  if (new Set(refs.map(skillRefKey)).size !== refs.length) throw codingFailure("coding.server.skill-repeat");
+  if (new Set(refs.map(skillSelectionKey)).size !== refs.length) throw codingFailure("coding.server.skill-repeat");
   return refs;
 }
 /** The session's own choice of Skills (`skills:<session>`), none when it has made none. */
-export function savedSkills(context: PluginStartContext, id: string): SkillRef[] {
+export function savedSkills(context: PluginStartContext, id: string): SkillSelection[] {
   const value = context.services?.storage?.get(`skills:${id}`);
   return typeof value === "string" ? skillSelection(JSON.parse(value)) : [];
 }
@@ -43,11 +43,11 @@ export function savedSkills(context: PluginStartContext, id: string): SkillRef[]
  * A round's Skills (specs/capability-pack/contract-design.md §2.3): what the delegating round hands over, then the session's own choice,
  * each whole reference once. Neither replaces the other; more than the limit is refused where the round starts (`skillSelection`).
  */
-export function mergedSkills(delegated: readonly SkillRef[], saved: readonly SkillRef[]): SkillRef[] {
-  const seen = new Set<string>(), merged: SkillRef[] = [];
+export function mergedSkills(delegated: readonly SkillSelection[], saved: readonly SkillSelection[]): SkillSelection[] {
+  const seen = new Set<string>(), merged: SkillSelection[] = [];
   for (const ref of [...delegated, ...saved]) {
-    if (seen.has(skillRefKey(ref))) continue;
-    seen.add(skillRefKey(ref));
+    if (seen.has(skillSelectionKey(ref))) continue;
+    seen.add(skillSelectionKey(ref));
     merged.push(ref);
   }
   return merged;

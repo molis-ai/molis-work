@@ -184,7 +184,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   await b.waitFor(`${one(content)}?.innerText.includes(${JSON.stringify(title)})`, 15_000);
 });
 
-test("IUI-02 IUI-13: a signed free reader displays its fallback only in the original trusted slot", { skip: process.platform !== "darwin", timeout: 90_000 }, async t => {
+test("IUI-02 IUI-13: an installed free reader displays its fallback only in the original trusted slot", { skip: process.platform !== "darwin", timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null);
   if (!b) return;
   const { projectId, localHost } = b;

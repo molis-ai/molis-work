@@ -65,7 +65,7 @@ function presentationPackage(publisher = packageAuthor()) {
 const refusedDeclaration = (pattern: RegExp) => (error: unknown) =>
   error instanceof ActionError && error.code === "plugin.declaration_invalid" && pattern.test(error.message);
 
-test("SCS-15 a code package action's external flag survives signature verification and Host reading, and anything but true is refused", () => {
+test("SCS-15 a code package action's external flag survives package validation and Host reading, and anything but true is refused", () => {
   const { bundle, manifest, files } = presentationPackage();
   const kept = readKeptPackage(bundle.payload);
   assert.equal(kept.manifest.actions?.find(action => action.capability_id === PACKAGE_ACTIONS.add)?.action.external, true);
@@ -93,7 +93,7 @@ test("SCS-11 the fixed presentation protocol refuses a values action that writes
   check("a wider output", action => ({ ...action, output_schema: { ...action.output_schema, additionalProperties: true } }));
 });
 
-test("SCS-11 one signed code package installs, answers its fixed read protocols, then composes and keeps corrections across Host restart", mac, async t => {
+test("SCS-11 one installed code package installs, answers its fixed read protocols, then composes and keeps corrections across Host restart", mac, async t => {
   const { bundle, manifest } = presentationPackage();
   assert.deepEqual(readKeptPackage(bundle.payload).manifest.presentation, manifest.presentation);
   const host = await installedPackageHost();

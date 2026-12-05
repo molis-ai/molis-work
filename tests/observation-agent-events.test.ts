@@ -11,7 +11,7 @@ import type { ObservationFactInput } from "@molis-ai/molis-work-contracts/servic
 
 const ref: AgentRunRef = { run_id: "run-1", session_id: "session-1" };
 const skill: AgentRoundSkill = {
-  ref: { source: { kind: "plugin", plugin_id: "io.example", plugin_version: "1", publisher_signature: "fixture" }, skill_id: "release-notes", version: 2,
+  ref: { source: { kind: "plugin", plugin_id: "io.example" }, skill_id: "release-notes", version: 2,
     install_id: "install-1", installation_generation: "g1" },
   origin: "own", name: "Release notes", tools: [], named: true, body: "Group the notes by area.",
 };

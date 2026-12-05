@@ -324,7 +324,7 @@ test("SKC-04 SKC-05 an upgrade preview reads a pack's Skill state from the proje
     assert.equal(replacing.skills?.find(skill => skill.skill_id === MEETING_NOTES.id)?.change, "body_changed", "compared with the installed pack");
     await h.install(replacement);
     const replaced = await list(h.client, person);
-    assert.deepEqual(replaced.map(row => [row.ref.skill_id, row.ref.source.plugin_version, row.pack.scope]), [[MEETING_NOTES.id, "2.0.0", "home"]], "one installation, the new one");
+    assert.deepEqual(replaced.map(row => [row.ref.skill_id, row.excerpt.trimEnd(), row.pack.scope]), [[MEETING_NOTES.id, `# ${MEETING_NOTES.id} edited`, "home"]], "one installation, the new one");
     assert.equal(replaced[0]!.ref.install_id, entry.ref.install_id, "the UUID keeps its installation across replacement");
     // The retained UUID keeps the person’s explicit Skill setting.
     assert.equal(replaced[0]!.state, "manual");
@@ -347,7 +347,7 @@ test("SKC-04 SKC-05 an upgrade preview reads a pack's Skill state from the proje
     assert.equal(again.skills?.find(skill => skill.skill_id === MEETING_NOTES.id)?.change, "body_changed", "compared with the pack installed under the same version");
     await h.install(sameVersion);
     const rereplaced = await list(h.client, person);
-    assert.deepEqual(rereplaced.map(row => [row.ref.skill_id, row.ref.source.plugin_version, row.pack.scope]), [[MEETING_NOTES.id, "2.0.0", "home"]], "still one installation");
+    assert.deepEqual(rereplaced.map(row => [row.ref.skill_id, row.excerpt.trimEnd(), row.pack.scope]), [[MEETING_NOTES.id, `# ${MEETING_NOTES.id} edited again`, "home"]], "still one installation");
     assert.equal(rereplaced[0]!.ref.installation_generation, replaced[0]!.ref.installation_generation, "a confirmed replacement keeps the installation generation");
     assert.equal(homeAgentDefinitions(h.home).installation(CONTENT_PLUGIN_ID, rereplaced[0]!.ref.install_id)?.methods?.find(item => item.skill_id === MEETING_NOTES.id)?.body,
       `# ${MEETING_NOTES.id} edited again\n`, "its Skills are the new content's");

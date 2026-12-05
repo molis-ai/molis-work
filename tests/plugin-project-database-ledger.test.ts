@@ -182,7 +182,7 @@ test("PLIB-04 with no ledger row, a library that already holds a name of the dec
   }
 });
 
-test("PLIB-04 a recorded library opens only for the publisher that made it, at its version, with its tables as declared; a version apart stops only that plugin", () => {
+test("PLIB-04 a recorded plugin library opens for its owning UUID, at its version, with its tables as declared; a version apart stops only that plugin", () => {
   const db = library();
   open(db);
   const recorded = ledger(db);

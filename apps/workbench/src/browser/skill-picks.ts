@@ -1,4 +1,4 @@
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick, SkillPickConsumer, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import { renderSkillWhy, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -15,7 +15,7 @@ export interface SkillPickRequest {
   box: { x: number; y: number; width: number; height: number };
 }
 /** The person's answer for another round of the same words: exactly these Skills (none: 「这次不用技能」), and no automatic ones. */
-export interface SkillRedo { reply: string; named: Array<{ ref: SkillRef; name: string }> }
+export interface SkillRedo { reply: string; named: Array<{ ref: SkillSelection; name: string }> }
 
 interface Ports {
   /** The project the shell is in; null in the personal space. */
@@ -29,7 +29,7 @@ const say = (key: string, values?: Record<string, string | number>) => uiText.te
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node;
 };
-const same = (a: SkillRef, b: SkillRef) => JSON.stringify(a) === JSON.stringify(b);
+const same = (a: SkillSelection, b: SkillSelection) => JSON.stringify(a) === JSON.stringify(b);
 const STATE = { off: "state-off", auto: "state-auto", manual: "state-manual" } as const;
 /** What the toast says once a Skill's state was changed: the title and the line under it. */
 const NOW = { off: ["now-off", "now-off-detail"], auto: ["now-auto", "now-auto-detail"], manual: ["now-manual", "now-manual-detail"] } as const;

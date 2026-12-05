@@ -11,9 +11,11 @@ export declare const namedSkillsRefused: (refused: ReadonlyArray<{
 export declare const skillChoiceRow: (entry: Pick<SkillCatalogEntry, "ref" | "name" | "description" | "when_to_use" | "when_not_to_use">) => {
     when_not_to_use?: string | undefined;
     when_to_use?: string | undefined;
-    ref: SkillRef;
+    ref: SkillSelection;
     name: string;
     description: string;
 };
 
 export declare const skillRefKey: (ref: SkillRef) => string;
+
+export declare const skillSelectionKey: (ref: SkillSelection) => string;

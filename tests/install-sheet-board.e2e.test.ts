@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { openBoardBrowser as openGoalBrowser } from "./fixtures/board-browser.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
@@ -36,6 +37,14 @@ const MEASURE = `(() => {
         problems.push(name.textContent + ' wraps: ' + JSON.stringify(rects.map(rect => [rect.x, rect.y, rect.width, rect.height])));
       if (name.scrollWidth > name.clientWidth + 0.5) problems.push(name.textContent + ' is cut');
     }
+    const notice = card.querySelector('.install-sheet__replacement');
+    if (notice) {
+      const author = notice.firstElementChild;
+      if (!author?.textContent.includes('Calendar Studio') || !author.textContent.includes('molis-samples')) problems.push('missing previous or new author');
+      for (const line of notice.children) {
+        if (line.scrollHeight > line.clientHeight + 0.5 || line.scrollWidth > line.clientWidth + 0.5) problems.push('replacement text is clipped');
+      }
+    }
     const tiles = [...card.querySelectorAll('.install-tile')].map(tile => Math.round(box(tile).height));
     if (new Set(tiles).size > 1) problems.push('tiles differ in height: ' + tiles.join());
     const head = card.querySelector('[data-framed-area-head]'), foot = card.querySelector('[data-framed-area-foot]');
@@ -46,6 +55,7 @@ const MEASURE = `(() => {
 })()`;
 
 test("PBU-47-5 every stage of the install sheet stands in one screen at the height the shell counts, in three languages and both themes", { timeout: 240_000 }, async (t) => {
+  if (process.platform === "darwin") requiredHeadlessTestBrowser();
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
   const { command, sessionId, evaluate, navigate, waitFor, origin } = browser;

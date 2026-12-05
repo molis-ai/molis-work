@@ -67,7 +67,7 @@ test("UUID-05 UPP-21 S-75 an installed package cannot use the in-process default
   }
 });
 
-test("RAC-399 S-75 S-reserved-host-prefix a UUID the Host's build ships is not for code it does not own, signed or not", () => {
+test("RAC-399 S-75 S-reserved-host-prefix a UUID in the Host build refuses unrelated code", () => {
   const shipped = "d816edfb-1ff5-4964-bb10-5e9ffe1f0617", owners = ownersOf([], { ids: [shipped] }), h = observed(owners);
   // Whatever a package says about itself, or whoever signed it, code the Host did not register does not take the id.
   for (const signature of ["someone", "a".repeat(64), "host-label"]) h.refused(() => install(h.runtime, shipped, signature));

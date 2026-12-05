@@ -43,7 +43,7 @@ async function previewHarness() {
 }
 const previewWho = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "text-test" };
 
-test("RAC-2636 SKP-08 SKC-03 a signed method keeps its own skill_id and body, and grants no tools and no agent:run", () => {
+test("RAC-2636 SKP-08 SKC-03 a packaged method keeps its own skill_id and body, and grants no tools and no agent:run", () => {
   const read = readCodePackage(textPackage().payload);
   assert.deepEqual(read.manifest.methods![0]!.tools, []);
   assert.equal(read.manifest.methods![0]!.skill_id, METHOD);
@@ -68,7 +68,7 @@ for (const [label, change, refusal] of [
   ["no applies_to", { applies_to: undefined }, /要写 applies_to/],
   ["an applies_to outside the list", { applies_to: "everyone" }, /applies_to「everyone」不是这里有的场景/],
 ] as const) {
-  test(`RAC-2637 S-105 SKP-08 SKC-03 a signed method with ${label} is refused before any install effect`, async () => {
+  test(`RAC-2637 S-105 SKP-08 SKC-03 a packaged method with ${label} is refused before any install effect`, async () => {
     const h = await previewHarness();
     try {
       const { payload } = textPackage(undefined, manifest => {
@@ -105,7 +105,7 @@ function refusalOf(run: () => unknown): { message: string; problems: unknown } {
   assert.fail("the package was read");
 }
 
-test("SKP-08 SKC-03 a signed method whose body file is missing is refused naming the Skill and the quoted path", () => {
+test("SKP-08 SKC-03 a packaged method whose body file is missing is refused naming the Skill and the quoted path", () => {
   const { payload } = textPackage(undefined, (_manifest, files) => { delete files[METHOD_BODY]; });
   assert.deepEqual(refusalOf(() => readCodePackage(payload)), {
     message: `${JSON.stringify(METHOD_BODY)}：包里找不到`,

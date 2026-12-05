@@ -148,8 +148,8 @@ export function pluginAgentRegistration(definition: PluginDefinition, source: Ag
 
 /** Provenance comes from the verified definition, never from body text or a consumer's request. */
 function pluginDefinitionSource(definition: PluginDefinition): AgentDefinitionSource {
-  const { plugin_uuid: plugin_id, version, name } = definition.manifest;
-  return { kind: "plugin", plugin_id, plugin_version: version, title: name, state: "enabled" };
+  const { plugin_uuid: plugin_id, name } = definition.manifest;
+  return { kind: "plugin", plugin_id, title: name, state: "enabled" };
 }
 
 /** A lifecycle refresh confirms this version without acquiring a hold. Other projects keep their running versions, even during rollback. */

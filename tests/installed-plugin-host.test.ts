@@ -422,7 +422,7 @@ test('a disabled installation switches versions and stays disabled, before and a
 // C-09: an installed package reads its partition's membership through the same read as a shipped plugin. Unknown (no catalog bound) lists and
 // starts none of it, so a 「停用」 kept in the catalog cannot be skipped by a Host that has not read it yet; once a catalog is bound, the next
 // request into the partition (here the action listing, `refreshPublicActions`) reads it and starts the member.
-test('UPP-21 S-partition-isolation a signed package follows the membership read of the shipped plugins: unknown lists and starts none, a bound catalog starts the member and keeps a switched-off one off', mac, async () => {
+test('UPP-21 S-partition-isolation an installed package follows the membership read of the shipped plugins: unknown lists and starts none, a bound catalog starts the member and keeps a switched-off one off', mac, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-membership-unknown-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const fixture = await cataloguedFixture(home, 'project'), here = { ...caller, project_id: fixture.projectId };

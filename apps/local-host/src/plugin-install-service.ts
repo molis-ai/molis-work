@@ -103,6 +103,8 @@ export interface PluginInstallPreviewResult {
   already_installed: boolean;
   already_installed_here: boolean;
   replacing_version: string | null;
+  /** The previous author label, only when the replacement names a different author. */
+  replacing_author?: string;
   kept_data_incompatible: boolean;
   preview_id: string;
   name: string;
@@ -274,7 +276,10 @@ export class PluginInstallService {
       const added = before && service.origins!.filter(origin => !before.get(service.service_id)?.has(origin));
       return { service_id: service.service_id, title: word(service.title), origins: [...service.origins!], ...(added?.length ? { added } : {}) };
     });
-    const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, replacing_version: prior && prior.package_digest !== digest ? prior.version : null, already_installed: prior?.package_digest === digest,
+    const replacing = prior && prior.package_digest !== digest ? prior : null;
+    const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, replacing_version: replacing?.version ?? null,
+      ...(replacing && replacing.publisher_id !== manifest.publisher.publisher_id ? { replacing_author: replacing.publisher_id } : {}),
+      already_installed: prior?.package_digest === digest,
       already_installed_here: here?.record.package_digest === digest, kept_data_incompatible: Boolean(kept.home || kept.project), ...(skills.length ? { skills } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
       ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}), ...(origins.length ? { origins } : {}),
       publisher: { publisher_id: manifest.publisher.publisher_id },

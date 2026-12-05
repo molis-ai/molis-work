@@ -7,7 +7,7 @@ import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 import { skillDisplayWords } from "./skill-display-words.js";
 import { nativeSkill } from "../skill-portability.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILLS_PROVIDER_ID, skillErrors, type SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PROVIDER_ID, skillErrors, type SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostTextForCommit, type HostCompleteText } from "../host-complete-text.js";
 import { resolveModelPrompt } from "./instructions.js";
 import { SkillWorkshop } from "./skill-workshop.js";
@@ -21,7 +21,7 @@ import type { ProjectPluginHost } from "../project-plugin-ports.js";
 import { categoryAvailability, homeCategoryAccounts, type CategoryAccounts } from "./skill-connector-categories.js";
 import type { CatalogSkill } from "./skill-catalog.js";
 import type { AgentDefinitions } from "./agent-definitions.js";
-import { SYSTEM_PACK_SIGNATURE, systemPackInstallId, systemSkillPacks, type SystemSkillPack } from "./system-skill-packs.js";
+import { systemPackInstallId, systemSkillPacks, type SystemSkillPack } from "./system-skill-packs.js";
 
 /** A system pack's name and what it is, in the caller's language: its own words, as an installed package's are read. */
 export function systemSkillPackWords(pack: SystemSkillPack, callerLocale?: string): { name: string; summary?: string } {
@@ -36,12 +36,10 @@ export function systemSkillPackWords(pack: SystemSkillPack, callerLocale?: strin
  * person's configured model.
  */
 export function skillCatalogProviderFor(home: string, source: ProjectPluginHost, systemSkillsDirectory?: string, completion?: HostCompleteText | null) {
-  const definitions = homeAgentDefinitions(home), packages = new PluginPackageStore(home);
+  const definitions = homeAgentDefinitions(home);
   const ports = skillCatalogPorts(home, source, definitions, scopeInstallations, true, systemSkillsDirectory);
   const model = () => hostTextForCommit(home, completion);
   const workshop = new SkillWorkshop({ drafts: definitions.skillDrafts, withSkills: ports.withSkills,
-    release: (pluginId, _key, version) => { try { const pkg = packages.load(pluginId).packaged; return pkg.manifest.version === version ? pkg : undefined; } catch { return undefined; } },
-    savedAt: pluginId => new Map(packages.retainedVersions(pluginId).map(row => [row.version, row.saved_at])),
     model, resolve: prompt => resolveModelPrompt(home, prompt, SKILLS_PROVIDER_ID) }, home);
   return skillCatalogProvider(ports, workshop);
 }
@@ -84,10 +82,13 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       const registered = definitions.installation(record.plugin_id, record.install_id);
       let bodies = registered?.methods ?? [];
       const sandboxed = record.execution === "sandbox";
+      const authoredHere = record.local_skill_source && record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[scope];
+      let authoredAt: string | undefined;
       let reader = sandboxed ? null : readLocalePacks();
       if (sandboxed) {
         try {
-          const kept = packages.load(record.plugin_id, record.package_digest).packaged;
+          const { packaged: kept, publishedAt } = packages.load(record.plugin_id, record.package_digest);
+          if (authoredHere) authoredAt = publishedAt;
           if (kept?.manifest.kind === "content" && pluginManifestDigest(kept.manifest) === record.manifest_digest) reader = kept.localePacks ?? null;
           bodies = (kept?.agentBodies ?? []).map(body => ({ skill_id: body.entry_id, version: manifest.methods!.find(method => method.skill_id === body.entry_id)!.version,
             name: body.name, summary: body.purpose, tools: [], body: body.body, ...(body.body_by_locale ? { body_by_locale: body.body_by_locale } : {}) }));
@@ -106,14 +107,14 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         if (available.available && nativeSkill(body ?? "", (declaration.resources ?? []).map(resource => ({ path: resource.path, binary: !/^(text\/|application\/(json|xml)|image\/svg)/.test(resource.media_type) })))) available = { available: false, reason: "native_only" };
         const display = skillDisplayWords(declaration, reader, locale);
         result.push({ declaration, display, exportable: sandboxed && manifest.kind === "content", body: method ? agentBodyIn(method, caller.locale) : "", availability: available, ...categoryFacts(declaration.connector_categories),
-          ref: { source: { kind: "plugin", plugin_id: record.plugin_id, plugin_version: record.version, publisher_signature: record.plugin_id },
+          ref: { source: { kind: "plugin", plugin_id: record.plugin_id },
             skill_id: declaration.skill_id, version: declaration.version, install_id: record.install_id, installation_generation: record.installation_generation },
           pack: { plugin_id: record.plugin_id, title, version: record.version, publisher_label: manifest.publisher.publisher_id,
-            trust: !sandboxed ? "host" : record.local_skill_source ? "home_local" : "pinned", scope },
+            ...(authoredHere ? { authored_here: true } : {}), scope }, ...(authoredAt && method ? { authoredAt } : {}),
           assertCurrent: assertInstallation });
       }
     }
-    // The packs that come with the system: the Host's own content, in every scope, with no installation to check or publisher to pin.
+    // The packs that come with the system: the Host's own content, in every scope, with no installation record.
     for (const pack of systemPacks()) {
       const { manifest, localePacks: reader } = pack;
       const locale = matchLocale(caller.locale ?? activeLocale(), manifest.ui.locales?.available ?? [], reader?.default ?? DEFAULT_WEB_LOCALE);
@@ -124,9 +125,9 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         result.push({ declaration, display: skillDisplayWords(declaration, reader, locale), body: body ? agentBodyIn(body, caller.locale) : "",
           availability: ready.available && declaration.connector_categories?.length ? categoryAvailability(declaration.connector_categories, accounts) ?? ready : ready,
           default_state: pack.default_state, ...categoryFacts(declaration.connector_categories),
-          ref: { source: { kind: "plugin", plugin_id: manifest.plugin_uuid, plugin_version: manifest.version, publisher_signature: SYSTEM_PACK_SIGNATURE },
-            skill_id: declaration.skill_id, version: declaration.version, install_id: systemPackInstallId(manifest.plugin_uuid), installation_generation: manifest.version },
-          pack: { plugin_id: manifest.plugin_uuid, title, version: manifest.version, publisher_label: "Molis Work", trust: "host", scope: "home" },
+          ref: { source: { kind: "plugin", plugin_id: manifest.plugin_uuid },
+            skill_id: declaration.skill_id, version: declaration.version, install_id: systemPackInstallId(manifest.plugin_uuid), installation_generation: pack.digest },
+          pack: { plugin_id: manifest.plugin_uuid, title, version: manifest.version, publisher_label: "Molis Work", scope: "home" },
           assertCurrent: () => {} });
       }
     }

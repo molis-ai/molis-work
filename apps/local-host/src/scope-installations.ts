@@ -51,7 +51,7 @@ function currentWords(record: PluginInstanceRecord, supervisors: readonly (Plugi
 
 /**
  * The installations a call reaches, read once: the Home's and, with a project, the project's. A project installation shadows the same
- * identity's Home installation; two publishers remain distinct. The Skill catalog and the AI kit's reporters read the same list.
+ * UUID's Home installation. The Skill catalog and the AI kit's reporters read the same list.
  */
 type ScopeSnapshot = { reference?: LocalHostProjectReference; installations: ScopeInstallation[] };
 
@@ -68,7 +68,7 @@ export async function scopeInstallationsFor(source: ProjectPluginHost, projectId
   return collectInstallations(source, homeRows, reference, projectRows);
 }
 
-/** Recommendations reuse the catalog's installation readers without preparing a project or reconciling publishers. */
+/** Recommendations reuse the catalog's installation readers without preparing a project or loading the action directory. */
 export async function observedScopeInstallations(source: ProjectPluginHost, reference: LocalHostProjectReference): Promise<ScopeSnapshot> {
   const home = source.homePlugins();
   const ready = await home?.ready({ start: false }).then(() => true, () => false);

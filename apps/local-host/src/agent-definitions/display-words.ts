@@ -33,8 +33,7 @@ export function cloneAgentRegistration(registration: AgentDefinitionRegistration
 
 function sameSource(a: AgentDefinitionSource, b: AgentDefinitionSource): boolean {
   if (a.kind === "system") return b.kind === "system" && a.module === b.module;
-  return b.kind === "plugin" && a.plugin_id === b.plugin_id && a.plugin_version === b.plugin_version
-   ;
+  return b.kind === "plugin" && a.plugin_id === b.plugin_id;
 }
 
 function words(source: DisplaySource, kind: "role" | "prompt", id: string, original: Record<string, string>, locale?: string): Record<string, string> {

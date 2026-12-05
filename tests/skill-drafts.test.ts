@@ -360,7 +360,7 @@ test("PWA-104 five known answers each replayed on this revision; re-running one 
   } finally { await h.close(); }
 });
 
-test("PWA-14 PWA-105 every version of one's own Skill is listed from the signed releases; restoring one opens a draft and is adopted as the next version; a discarded draft can be taken back", mac, async () => {
+test("PWA-14 PWA-105 the current authored package supplies the editable Skill and an unavailable revision cannot be restored; a discarded draft can be taken back", mac, async () => {
   const h = await harness(null);
   try {
     const first = await h.write(fields("周报整理", { body: "第一版做法。" }));
@@ -368,15 +368,13 @@ test("PWA-14 PWA-105 every version of one's own Skill is listed from the signed 
     await h.adopt({ draft_id: second.draft_id, expected_revision: 1 });
     await h.write(fields("别的技能"));
     const listed = await h.call<{ versions: SkillVersion[] }>(h.person, skillDraftActions.versions, { scope: "project", skill_id: first.skill_id });
-    assert.deepEqual(listed.versions.map(version => [version.version, version.fields.body]), [[2, "第二版做法。"], [1, "第一版做法。"]], "another Skill's change is no version of this one");
-    assert.ok(listed.versions.every(version => version.adopted_at));
-
-    const restoring = await h.draft({ scope: "project", target: { kind: "own", skill_id: first.skill_id, from_version: 1 } });
-    assert.deepEqual([restoring.fields.body, restoring.base?.version, restoring.base?.fields.body], ["第一版做法。", 2, "第二版做法。"], "a restore is compared with the version in use");
-    const restored = await h.adopt({ draft_id: restoring.draft_id, expected_revision: 1 });
-    assert.equal(restored.skill_version, 3, "history is not rewritten: the old version comes back as the next one");
-    assert.deepEqual((await h.call<{ versions: SkillVersion[] }>(h.person, skillDraftActions.versions, { scope: "project", skill_id: first.skill_id })).versions.map(version => [version.version, version.fields.body]),
-      [[3, "第一版做法。"], [2, "第二版做法。"], [1, "第一版做法。"]]);
+    assert.deepEqual(listed.versions.map(version => [version.version, version.fields.body]), [[2, "第二版做法。"]], "only the installed content is available");
+    assert.ok(listed.versions[0]?.adopted_at);
+    await assert.rejects(h.draft({ scope: "project", target: { kind: "own", skill_id: first.skill_id, from_version: 1 } }),
+      refused("skills.authored_unknown"));
+    const current = await h.draft({ scope: "project", target: { kind: "own", skill_id: first.skill_id, from_version: 2 } });
+    assert.deepEqual([current.fields.body, current.base?.version], ["第二版做法。", 2]);
+    await h.call(h.person, skillDraftActions.discard, { draft_id: current.draft_id });
 
     const dropped = await h.draft({ scope: "project", target: { kind: "new" }, fields: fields("不要了") });
     assert.deepEqual(await h.call(h.person, skillDraftActions.discard, { draft_id: dropped.draft_id }), { draft_id: dropped.draft_id, discarded: true });

@@ -6,7 +6,7 @@ import {
   KIT_ENTRY_SCHEMA, KIT_LIMITS, KIT_MANAGE_LINK_SCHEMA, KIT_PACK_ID_SCHEMA, KIT_PLUGIN_SOURCE_SCHEMA, KIT_UPGRADED_SCHEMA, KIT_VERSION_SCHEMA,
   type KitEntry, type KitEntryKey, type KitKind, type KitManageLink, type KitPackId, type KitReportedEntry, type KitSource, type KitVersion,
 } from "../platform/kit-report.js";
-import type { PromptOverridesFile, SkillRef } from "./agent-definitions.js";
+import type { PromptOverridesFile, SkillSelection } from "./agent-definitions.js";
 import { SKILL_SCENE_CHOICE_SCHEMA, type SkillSceneChoice } from "./skills.js";
 
 /**
@@ -107,7 +107,7 @@ export interface KitPackFile {
   /** The person's own edits of this pack's prompts (`agent-definitions.prompt-overrides.export@1`). */
   prompt_overrides?: PromptOverridesFile;
   /** References to what the file cannot carry: roles, tools, MCP, and a package that cannot be exported. */
-  references: Array<{ kind: KitKind; ref: Extract<KitReportedEntry, { ref: unknown }>["ref"] | SkillRef; name: string; source_title: string;
+  references: Array<{ kind: KitKind; ref: Extract<KitReportedEntry, { ref: unknown }>["ref"] | SkillSelection; name: string; source_title: string;
     needs?: { connector_categories: string[] } }>;
 }
 

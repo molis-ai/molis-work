@@ -11,6 +11,8 @@ Author a package with `plugin_uuid` and `publisher.publisher_id`. The latter is 
 
 For an authoring tool, `manifestAdvisories(authoredManifest, files?)` returns localized refresh hints with file and field locations. Pass the JSON as authored so the tool can point out topics that the effective manifest drops. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
 
+The `/skill-ref` entry point provides `skillRefKey` for a plugin UUID and skill ID, and `skillSelectionKey` for the exact installation and revision chosen for a round.
+
 ## Home 插件服务
 
 公共 `createSyncDocument` 用原子 `SyncDocumentStorage.read/compareAndSet` 同次保存业务 JSON、变更日志和冻结上传。owner 显式给出 `authorizeKey/validate/observe/read/apply`；SDK 不遍历 Home，也不解释业务字段。`update` 是一次同步提交，不重跑 CAS 失败的回调；接收不生成回传，ACK 只结算冻结前缀。恢复保留双方并核对所见修订；缺原子存储或键授权声明须拒绝。实际 Runtime 私有 KV 可按单 key 绑定此端口，不用 get/set 模拟 CAS。它不自动注册插件或授予同步权限；完整动态接线仍以个人同步规格为准。

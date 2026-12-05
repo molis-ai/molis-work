@@ -5,7 +5,7 @@ import { codingMemorySources } from "./memory-learning.js";
 import { parseExactActionReferences, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { characterVersionMatchesSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { projectFolders } from "./project-folders.js";
@@ -191,7 +191,7 @@ async function roundCharacter(context: PluginStartContext, record: CodingSession
  * anything to read. Only metadata; the round reads a body when the model picks it, and the Host writes that call's `skill_round`.
  */
 async function roundActions(context: PluginStartContext, offered: readonly ActionView[], characterTools: readonly ExactActionReference[] | null | undefined,
-  chosen: readonly ExactActionReference[], selected: readonly SkillRef[], words: string, locale: CodingExecution["locale"], beforeWrite: CodingBeforeWrite,
+  chosen: readonly ExactActionReference[], selected: readonly SkillSelection[], words: string, locale: CodingExecution["locale"], beforeWrite: CodingBeforeWrite,
   /** False for 「这次不用技能」 (`auto_skills: false`): no automatic Skill is listed, and the catalog refuses one the round asks for anyway. */
   autoSkills = true) {
   const control = codingActionControl(beforeWrite);

@@ -135,7 +135,7 @@ test("S-surface-composition SCS-16 following the same host edition to repair req
 });
 
 // QEA-82: absence is not a wildcard; an installed edition also shadows a pending declaration of the same plugin.
-test("QEA-82 SCS-16 an unreadable unsigned installation only refuses its actual references, before durable confirmation", mac, async t => {
+test("QEA-82 SCS-16 an unreadable package installation only refuses its actual references, before durable confirmation", mac, async t => {
   const pending: PluginDefinition[] = [];
   const h = await fixture(t, { pluginFixtures: { project: pending } }), client = h.projectClient(), caller = person();
   await client.discover(caller);

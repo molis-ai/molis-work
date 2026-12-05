@@ -13,7 +13,7 @@ import {
   defineKitReportAction, KIT_KINDS, KIT_LIMITS, KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, KIT_TOOL_ORIGINS, type KitEntry, type KitReportedEntry,
 } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { defineInstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { agentDefinitionErrors, type SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { agentDefinitionErrors, type SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions, kitErrors, type KitCatalog, type KitPack } from "@molis-ai/molis-work-contracts/services/kit";
 import { SKILL_BODY_READ_MAX_REFS, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 
@@ -35,14 +35,14 @@ function serving(definitions: ActionDefinition[], answer: () => unknown) {
   return { service, calls };
 }
 
-const ref: SkillRef = {
-  source: { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", plugin_version: "1.0.0", publisher_signature: "ed25519:sha256:abc" },
+const ref: SkillSelection = {
+  source: { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945" },
   skill_id: "meeting-notes", version: 2, install_id: "inst-1", installation_generation: "gen-1",
 };
 const catalogEntry: SkillCatalogEntry = {
   ref, name: "会议纪要", description: "用户要整理会议时使用。", applies_to: "both", user_invocable: true, tools: ["find-capabilities"], resources: [],
   connector_categories: [], runs_scripts: false, excerpt: "# 会议纪要",
-  pack: { plugin_id: ref.source.plugin_id, title: "会议技能", version: "1.0.0", publisher_label: "示例", trust: "pinned", scope: "project" },
+  pack: { plugin_id: ref.source.plugin_id, title: "会议技能", version: "1.0.0", publisher_label: "示例", scope: "project" },
   state: "manual", settings_revision: 1, enabled: { at: "2026-11-09T00:00:00.000Z", by: "user:someone", scope: "project" }, availability: { available: true },
 };
 const PACK_SOURCE = { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", title: "会议技能", version: "1.0.0", install_id: "inst-1", publisher_label: "示例" } as const;

@@ -10,8 +10,7 @@ import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, sk
 import { MolisWorkLocalHost, SkillAuthoringService, SkillCatalog, SkillImportService, homeAgentDefinitions, molisWorkHostProjectReference, type CatalogSkill, type SkillAuthoringPorts, type SkillImportPorts } from "@molis-ai/molis-work-app-local-host";
 
 // S-skill-authoring: adopting a draft and the other authoring actions are the person's alone and are not MCP/Agent/plugin/workflow
-// tools; the Assistant may only start a draft, replay it and take its own draft back. A package of the same id from another
-// publisher is not the person's even when this Home once signed the same version.
+// tools. The Assistant may start, replay and discard its own draft. The editor also checks the installed pack's local source.
 
 const ASSISTANT_DRAFTING = new Set([skillDraftActions.create, skillDraftActions.discard, skillDraftActions.runTrial]);
 
@@ -41,6 +40,8 @@ test("S-skill-authoring an imported package with the authored UUID cannot be cha
   };
   const service = new SkillAuthoringService(ports);
   await assert.rejects(service.save({ name: "mine", description: "用户要mine时使用。", applies_to: "assistant", body: "# mine", scope: "project" },
+    { project_id: "project-a", actor_id: "person" }, {} as never), { code: "skills.authored_unknown" });
+  await assert.rejects(service.remove({ scope: "project", skill_id: "weekly", expected_version: 1 },
     { project_id: "project-a", actor_id: "person" }, {} as never), { code: "skills.authored_unknown" });
   assert.deepEqual([previews, removals], [0, 0]);
 });
@@ -136,12 +137,12 @@ test("UPP-31 R22 personal space refuses scope: project drafts/settings and unifi
     const definitions = homeAgentDefinitions(home);
     const sampleSkill: CatalogSkill = {
       ref: {
-        source: { kind: "plugin", plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home, plugin_version: "1.0.0", publisher_signature: "local-key" },
+        source: { kind: "plugin", plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home },
         skill_id: "weekly", version: 1, install_id: "install-own-home", installation_generation: "gen-1",
       },
       declaration: { skill_id: "weekly", version: 1, name: "周报", summary: "写周报", description: "写周报时用。", tools: [], applies_to: "assistant" },
       body: "# 周报\n先梳理重点。",
-      pack: { plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home, title: "我的技能", version: "1.0.0", publisher_label: "这台电脑", trust: "home_local", scope: "home" },
+      pack: { plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home, title: "我的技能", version: "1.0.0", publisher_label: "这台电脑", authored_here: true, scope: "home" },
       availability: { available: true },
       assertCurrent: () => {},
     };

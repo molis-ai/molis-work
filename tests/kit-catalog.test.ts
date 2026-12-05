@@ -66,16 +66,15 @@ test("XD-01 CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your charac
   assert.ok(kit.entries.every(row => row.version.label.length > 0), "every entry names its version");
 });
 
-test("CPK-02: the store reports each kept release of the installed UUID and when it was kept, and nothing else", { timeout: 120_000 }, async t => {
+test("CPK-02: the installation selects the current package and its save time", { timeout: 120_000 }, async t => {
   const h = await kitHost(t), publisher = packageAuthor();
   await h.install(contentBundle(publisher, { version: "1.0.0" }));
-  // The earlier release stays kept as it was signed, so 「上次升级」 can be read without the install record or a store-format version
-  // (contract-design §10, user 2026-11-11: no version bump).
+  // Only the package selected by the installation record is retained after replacement.
   await h.install(contentBundle(publisher, { version: "1.1.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "# 会议纪要 v2\n\n按模板整理。\n" }] }));
-  const store = new PluginPackageStore(h.f.home), retained = store.retainedVersions(CONTENT_PLUGIN_ID);
-  assert.deepEqual(retained.map(entry => entry.version).sort(), ["1.1.0"], "only the installed package remains");
-  assert.ok(retained.every(entry => /^\d{4}-\d{2}-\d{2}T/u.test(entry.saved_at)), "each says when it was kept");
-  assert.deepEqual(store.retainedVersions("82769f95-2838-4355-b026-709991ea6622"), [], "an uninstalled plugin keeps nothing");
+  const store = new PluginPackageStore(h.f.home), retained = store.releasesOf(CONTENT_PLUGIN_ID);
+  assert.deepEqual(retained.map(pkg => pkg.manifest.version), ["1.1.0"], "only the installed package remains");
+  assert.match(store.load(CONTENT_PLUGIN_ID).publishedAt, /^\d{4}-\d{2}-\d{2}T/u, "the installed bytes have a save time");
+  assert.deepEqual(store.releasesOf("82769f95-2838-4355-b026-709991ea6622"), [], "an uninstalled plugin keeps nothing");
 });
 
 test("CPK-02: a pack says which retained version it upgraded from; a first install says nothing", { timeout: 120_000 }, async t => {
@@ -123,7 +122,7 @@ test("CPK-04: prompts count their recent uses with the rows kept per key; tools 
 test("CPK-13: an instruction naming a role its owner does not declare refuses the owner's registration", () => {
   const instruction = { owner_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", prompt_id: "brief", version: 1, title: "简报", purpose: "写简报", used_by: [], body: "写一份简报。", role_id: "ghost" };
   assert.throws(() => pluginAgentRegistration({ manifest: { plugin_uuid: "27490d71-e2f2-4c02-9c6f-4f725cd65e98" }, instructions: [instruction] } as never,
-    { kind: "plugin", plugin_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", plugin_version: "1.0.0", title: "Brief" } as never),
+    { kind: "plugin", plugin_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", title: "Brief" } as never),
   (error: { code?: string; details?: Record<string, unknown> }) => error.code === "agent_definitions.instruction_role_unknown" && error.details?.role_id === "ghost");
 });
 
@@ -141,7 +140,7 @@ test("CPK-14: a Skill whose requirement is not met puts its pack in attention po
 
 test("F-horiz-runtime-35 gatherKit strips traversal manage.href, propagates caller AbortError, and counts 65+ unavailable roles in pack state", async () => {
   const PLUGIN_ID = "462aa182-3b62-4e01-95f1-db606a3e6083";
-  const PLUGIN_SOURCE = { kind: "plugin", plugin_id: PLUGIN_ID, title: "Guard", version: "1.0.0", install_id: "i-guard", publisher_label: "Guard", trust: "pinned" } as const;
+  const PLUGIN_SOURCE = { kind: "plugin", plugin_id: PLUGIN_ID, title: "Guard", version: "1.0.0", install_id: "i-guard", publisher_label: "Guard" } as const;
   const SYSTEM_WORDS = {
     "system:builtin": { name: "Molis Work 自带", description: "内置能力" },
     "system:characters": { name: "你的角色", description: "角色" },

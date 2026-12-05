@@ -1,5 +1,5 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { hostLog } from "../host-log.js";
@@ -41,7 +41,7 @@ export type SkillUseCaller = string;
 
 /** One accepted use, with the reference and name the round used. */
 export interface SkillUse {
-  ref: SkillRef;
+  ref: SkillSelection;
   name: string;
   scope_ref: string;
   caller: SkillUseCaller;
@@ -52,7 +52,7 @@ export interface SkillUse {
 /** Uses kept per Skill: the AI kit says its counts are of this many recent rows. */
 export const USES_KEPT = 200;
 
-export function skillUseVersionKey({ install_id, skill_id, version }: Pick<SkillRef, "install_id" | "skill_id" | "version">): string {
+export function skillUseVersionKey({ install_id, skill_id, version }: Pick<SkillSelection, "install_id" | "skill_id" | "version">): string {
   return `${install_id}\0${skill_id}\0${version}`;
 }
 
@@ -127,7 +127,7 @@ export class SkillSettingsStore {
     const rows = this.db.prepare("SELECT ref, name, scope_ref, caller, run_ref, at FROM skill_uses WHERE scope_ref = ? ORDER BY at DESC").all(scope) as Array<{ ref: string; name: string; scope_ref: string; caller: SkillUseCaller; run_ref: string | null; at: string }>;
     const result = new Map<string, SkillUse>();
     for (const { ref: encoded, run_ref, ...row } of rows) {
-      const ref = JSON.parse(encoded) as SkillRef, key = `${ref.install_id}\0${ref.skill_id}`;
+      const ref = JSON.parse(encoded) as SkillSelection, key = `${ref.install_id}\0${ref.skill_id}`;
       if (!result.has(key)) result.set(key, { ...row, ref, ...(run_ref ? { run_ref } : {}) });
     }
     return result;
@@ -155,6 +155,6 @@ export class SkillSettingsStore {
   uses(installId: string, skillId: string, limit = 20): SkillUse[] {
     const rows = this.db.prepare("SELECT ref, name, scope_ref, caller, run_ref, at FROM skill_uses WHERE install_id = ? AND skill_id = ? ORDER BY at DESC LIMIT ?")
       .all(installId, skillId, limit) as Array<{ ref: string; name: string; scope_ref: string; caller: SkillUseCaller; run_ref: string | null; at: string }>;
-    return rows.map(({ ref, run_ref, ...row }) => ({ ...row, ref: JSON.parse(ref) as SkillRef, ...(run_ref ? { run_ref } : {}) }));
+    return rows.map(({ ref, run_ref, ...row }) => ({ ...row, ref: JSON.parse(ref) as SkillSelection, ...(run_ref ? { run_ref } : {}) }));
   }
 }

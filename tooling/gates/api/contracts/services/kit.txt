@@ -74,7 +74,7 @@ export interface KitPackFile {
         kind: KitKind;
         ref: Extract<KitReportedEntry, {
             ref: unknown;
-        }>["ref"] | SkillRef;
+        }>["ref"] | SkillSelection;
         name: string;
         source_title: string;
         needs?: {

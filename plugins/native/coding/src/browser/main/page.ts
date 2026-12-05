@@ -27,7 +27,7 @@ import type { WriterDirectories } from "../writers.js";
 import type { WriterIntegration } from "../writer-integration.js";
 import type { CodingHost } from "./host.js";
 import type {
-  ArtifactRow, SessionRecord, GoalChoice, GoalSummary, McpSourceRef, McpToolRef, ProgressView, SkillRef, ReportOutput, RunView, SessionConfiguration, SessionData, StateRead,
+  ArtifactRow, SessionRecord, GoalChoice, GoalSummary, McpSourceRef, McpToolRef, ProgressView, SkillSelection, ReportOutput, RunView, SessionConfiguration, SessionData, StateRead,
 } from "./shapes.js";
 
 /** Everything the page remembers between one event and the next. */
@@ -95,8 +95,8 @@ export interface State {
   mcpSelections: Map<string, readonly McpToolRef[]>;
   mcpSourceChoices: McpSourceRef[];
   mcpSourceSelections: Map<string, readonly McpSourceRef[]>;
-  methodChoices: SkillRef[];
-  methodSelections: Map<string, readonly SkillRef[]>;
+  methodChoices: SkillSelection[];
+  methodSelections: Map<string, readonly SkillSelection[]>;
   offeredApprovals: Set<string>;
   offsets: Map<string, number>;
   olderPlanEntries: PlanEntry[];

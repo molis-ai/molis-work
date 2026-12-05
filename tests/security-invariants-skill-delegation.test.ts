@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type ActionNamedSkills, type ActionView, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -42,7 +42,7 @@ async function delegationHost(t: TestContext) {
   const start = (await client.discover(person)).find((view: ActionView) => view.capability_id === roles["run.start"].capability_id && view.provider.plugin_id === CODING)!;
   const startRef = { capability_id: start.capability_id, version: start.version, provider_id: start.provider.provider_id };
   /** The Host's own delegation binding: these Skills, to this installation's exact `run.start`. */
-  const hostNamed = (refs: SkillRef[], bound: Partial<Pick<ActionNamedSkills, "install_id" | "action">> = {}): ActionNamedSkills =>
+  const hostNamed = (refs: SkillSelection[], bound: Partial<Pick<ActionNamedSkills, "install_id" | "action">> = {}): ActionNamedSkills =>
     ({ install_id: start.provider.plugin_install_id!, action: startRef, from: "host", refs, ...bound });
   const invoke = <Output>(role: WorkExecutorRole, input: unknown, caller: ActionCallContext = person) => client.invoke(caller, roles[role], input) as Promise<Output>;
   const open = async (title: string) => (await invoke<{ session_id: string }>("session.open", { title })).session_id;

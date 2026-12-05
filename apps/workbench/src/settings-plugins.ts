@@ -2,15 +2,15 @@ import type { PluginRetainedKind, PluginRetainedReason } from "@molis-ai/molis-w
 import { t as uiText, renderButton, renderSettingsSection, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * 插件 in a project's settings (ac-trust T7, specs/archive/repository-anti-corruption/slices/ac-trust-install.md): what is installed in the project
- * with who signed it, what it asked for and why, what it keeps doing in the background and the agreements the person gave it; installing a
- * signed package (preview, then confirm; a newer package of an installed plugin is its upgrade) and switching a signed plugin off and on or taking it
+ * with its listed author, what it asked for and why, what it keeps doing in the background and the agreements the person gave it; installing a
+ * package (preview, then confirm changed content under the same UUID) and switching a plugin off and on or taking it
  * off (BL-623); taking an agreement back. What it shows and installs goes through
  * `/projects/<id>/api/plugin-trust/*`, which invokes the shared `plugins.*` actions as the person; an agreement is taken back through the
  * Host's one settings door for it, `/api/settings/plugin-consents/revoke` (S-77), never through a route of the plugin page's own.
  * Installing is the one consent for every permission a plugin declares (install means grant, user decision 2026-11-28): the page lists what each
  * plugin holds, and the way not to use one is switching the plugin off or taking it off. The plugins that run as the Home's own instance, shared
  * by every project, are listed below the project's with the same rows, read through the Host settings door for them,
- * `/api/settings/plugin-permissions/list` (BL-700, S-94). A signed package is installed in a partition (batch 109-3) and is switched off, on and
+ * `/api/settings/plugin-permissions/list` (BL-700, S-94). A package is installed in a partition (batch 109-3) and is switched off, on and
  * taken off at that partition's door.
  */
 /** The mark each kind of thing an uninstall left behind is shown with (BL-915); the page draws them from these templates. */
@@ -244,7 +244,10 @@ close(); await load(); toast(readText("workbench.settings-plugins.installed")); 
 const view = shown.preview, panel = el("div", "plugin-trust-review"); panel.style.overflowWrap = "anywhere";
 panel.append(el("h3", "", [shown.name, view.version].filter(Boolean).join(" · ")), el("span", "settings-muted", view.plugin_id + " · " + shown.publisher.publisher_id));
 panel.append(el("p", "settings-muted", readText(shown.runtime_scope === "home" ? "workbench.settings-plugins.install-personal-space" : "workbench.settings-plugins.install-project")));
-if (shown.replacing_version !== null) panel.append(el("span", "", readText("workbench.settings-plugins.replace-content")));
+if (shown.replacing_version !== null) {
+if (shown.replacing_author !== undefined) panel.append(el("p", "", readText("workbench.settings-plugins.author-change", { previous: shown.replacing_author, current: shown.publisher.publisher_id })));
+panel.append(el("p", "", readText("workbench.settings-plugins.replacement-access")), el("p", "settings-muted", readText("workbench.settings-plugins.uninstall-first")));
+}
 panel.append(permissions(view.permissions), jobs(view.jobs));
 globalThis.molisSkillUI?.preview(panel, shown.skills, shown.skill_scenes);
 if (shown.requires?.length) panel.append(group(readText("workbench.settings-plugins.required-capabilities"), "", shown.requires.map(item => row(item.capability_id, item.reason, readText(item.satisfied ? "workbench.settings-agent-diagnostics.present" : "workbench.settings-plugins.not-available")))));

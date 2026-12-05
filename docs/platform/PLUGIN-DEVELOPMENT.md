@@ -142,7 +142,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample" "$plugin_dev_dir/state
 | 服务 | 声明与输入 | 行为 |
 | --- | --- | --- |
 | `services.scheduler` | `schedule:read` / `schedule:write`；`background.wakeups` 声明本插件的动作引用与理由 | 只读写自己所属的闹钟；`join(transaction, writer)` 加入当前项目库事务。唤醒经公开动作网关，动作须向 plugin 开放。旧安装绑定只能明确恢复，不能自动接管。 |
-| `services.installations` | `plugins:read` | 只返回当前项目的安装 id、世代、版本、名字、发布者和状态；不返回授权、签名或路径。`list()` 排除已卸载记录，`get(id)` 保留其最小状态，供业务主人收尾。 |
+| `services.installations` | `plugins:read` | 返回当前项目的安装 ID、安装代次、展示版本、名称、包中署名和状态。`list()` 排除已卸载记录，`get(id)` 保留其最小状态，供业务主人收尾。 |
 | `services.projects` | `projects:exist`（没声明，服务不存在；声明了没拿到授权，调用被拒） | `exist(ids)` 只回答你传进来的项目 id 现在还在不在：`{id: boolean}`，每个传入的 id 一条（重复的算一条），不列项目、不返回名字或状态，也不返回你没问的 id。一次至多 200 个、每个至多 200 个字符。宿主读不到项目目录时报错，不会说成「已删除」；安装不持有授权时调用被拒（`actions.forbidden`），实例停用后调用没有回答。Home 实例和项目实例都能用；沙箱用 `sdk.projects.exist(ids)`，操作声明 `effects.projects: ["exist"]`。应用包清单只从已校验合同派生这一项权限，仍逐项比对完整清单形状，不接受任意新增权限；安装即授权，安装后就持有它，效果批准与 Runtime 当前 grant 同时满足才回答。用途：你自己存了项目 id 做出处，要知道出处还在不在（Shelf 据此在副本上标「项目已删除」，BL-680，S-96）。 |
 | `services.agents.run` | `agent:run` 与已声明的 role；任务、标题、可选工作区 id、时限 | 复用本 Home 的 Prologue，等待一轮完成并返回正文与运行引用。等待人工交互、超时或失去权限时取消本次运行。须在对应 concurrent command 或保留 job 内使用。 |
 | `services.notifications` | `notifications:write`；通知键、标题、摘要、正文与可选目标插件 id | `deliver(transaction, input)` 把通知作为平台自己的队列行与业务记录同笔提交；提交后由平台交给项目里 Manifest 声明了 `notifications.receive` 的插件（现在是 Feed，收进「插件发送的通知」来源并按规则判断，D6-2），没有这样的插件时通知留在队列里、有了再交。提交后在原调用中等待 `receipt.settle()`（等的是这次交付）；重复键是同一条通知（回执的 `notification_id` 相同、`created` 为 false），回滚的回执不能触发交付。插件想**接收**通知：Manifest 写 `notifications: { receive: { capability_id, version } }`，指向自己的一个只给 `workflow` 受众的 command，动作里认调用者是 `PLUGIN_NOTIFICATION_DELIVERY_ACTOR`，别的调用一律拒绝。 |
@@ -302,14 +302,15 @@ SDK 导出的 `PLUGIN_ROUTE_STREAM_LIMITS` 固定进度上限：单行 65,536 UT
 
 手写插件在 Manifest 申报 `state_machines`；主人的代码通过 SDK 的 `/state-machine` 声明业务转换。校验只读静态声明，输出申报的机器、状态和家族。现行 Manifest 格式允许省略此字段。状态的家族从 UI 合同取，落库仍走普通写动作的授权与 CAS。例子见[状态机 Skill](../../skills/molis-plugin-dev/state-machine.md)，平台能力的现行取值见[平台词表](STATE-VOCABULARY.md)。代码在 `start` 的返回值里用 `state_machines: [machine.describe()]` 交出自己运行的状态机时，平台在启动前把它和 Manifest 逐台核对（编号、版本、状态与家族、起始与终止状态），不一致就不启动并指出是哪一台；随宿主发布的插件必须交出，本地开发的插件交出才核对，模板已带这一行。已申报的状态机可用 `state_machines.list@1`、`state_machines.get@1` 查询，插件停用或没启动也读得到。
 
-## 插件版本升级
+<a id="插件版本升级"></a>
 
-本节只写现行事实；终态（不设插件版本号、升级即装新 UUID 插件、可选 `supersedes` 迁移）随 `113-5` ⑦ 整节重写，见 [elements.md · 升级与可选迁移](../../skills/molis-plugin-dev/elements.md#版本升级)。
+## Replacing an installed plugin
 
-- **随 Host 发布的插件**：启动时安装记录跟随这个构建的清单（版本更高、更低或同版本内容不同都一样），保留 `install_id` 与数据，不写 `upgrade_compatibility`（[发布策略](../releases/POLICY.md)第 7 节）。它们的库开发前阶段固定 v1、不写升级段。
-- **装进来的代码包换版**：新包的 `version` 要高于已装的，且新清单 `upgrade_compatibility` 列出已装的版本，否则拒（`plugin.upgrade_required`，`apps/local-host/src/package-upgrade.ts`）。`compatible_from_versions` 表示新代码直接用已有数据；`migratable_from_versions` 要求包的代码导出 `validateUpgrade({ from, context })`，换版前在单独的 worker 里只读检查已有数据能否接着用，抛错就不换（`apps/local-host/src/installed-code-definition.ts`）。换版由用户在确认单上确认；新版多要的权限在确认单上标「新」，同意换版即给出。
-- **装进来的代码包没有库升级段**：新版代码包不改已装库的结构，任何结构变化在动手前就拒（S-installed-database-upgrade UPG-04/UPG-09）。库版本与 `schema` 两项都要和已装的一字不差（库的位置只由插件 UUID 定），已有数据原样带到新版（UPG-02）。
-- **作者要改库结构时**：现在不支持在原插件上改。新版只能沿用同一份库结构；确实要换结构，只能用新的 `plugin_uuid` 作为另一个插件安装，旧插件和它的库原样留着，旧数据不会自动带过去（平台的 `supersedes` 迁移工具还没有提供）。
+The plugin UUID owns its data. An identical full package digest reuses the existing installation. When the digest changes, show the replacement preview and bind the person's confirmation to those bytes. The display version may be absent, unchanged or lower. A new UUID creates a separate plugin.
+
+Settings and the page install sheet show the old and new package-supplied author labels if they differ. Explain that the replacement takes over the existing data, permissions and connections, including signed-in external accounts. The person can uninstall the original first. The application's bundled catalog owns the official badge.
+
+Before opening an existing library, the Host checks its owner UUID and declared schema against the library record. Reinstalling after the person uninstalled and kept data also follows the existing kept-data check. A different plugin UUID creates a separate data owner.
 
 `install_id` 是稳定的数据命名空间，重装可沿用保留的数据；持久任务还必须绑定 Runtime 的 `installation_generation`。后者在确认重装时更新，重启、停用/启用和换版保持不变。Host 直接读安装记录的 `installation_generation`，不从任务输入接受安装世代。Schedule 提醒与定时操作都按此规则隔离：世代不符的记录保留，不自动投递或执行，等重装后确认归属。
 
@@ -508,7 +509,7 @@ Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等�
 
 `parsePluginPackageManifest` 按 `parsePluginManifest` 校验 `manifest.json`，保留包内声明以核对清单副本；宿主不替包派生角色、提示词或方法。
 
-安装预览在 `skills` 里列出每个方法的名字及正文前 200 个 Unicode 码点。升级按 `skill_id` 全文比较，标明新增、正文已变化、移除，摘要相同也显示尾部变化。确认使用本次预览的包；取消不安装或登记。方法进技能目录，与别的技能一样按 `SkillRef` 用 `skills.body.read@1` 读或开轮冻结（见[给 Agent 用的技能](#给-agent-用的技能methods)），正文及包内元数据都以固定不可信说明后的 JSON 数据进入上下文，不加入 system/role prompt；方法不增加编辑账。精确来源含 plugin_id、完整 plugin_version、publisher_signature、entry_id 与当前安装/世代/范围；失效需重选，不自动换最新版。**外装包暂时带不了角色**（第 113 批 X-2a）：代码包里的旧角色正文写法已删，角色由后续 PR 接回：代码包在 `agent` 声明里写提示词、正文是包内文件，和自带插件同一机制；在那之前安装确认单不显示角色预览。真实模型质量须另验。
+安装预览在 `skills` 里列出每个方法的名字及正文前 200 个 Unicode 码点。升级按 `skill_id` 全文比较，标明新增、正文已变化、移除，摘要相同也显示尾部变化。确认使用本次预览的包；取消不安装或登记。方法进技能目录，与别的技能一样按 `SkillRef` 用 `skills.body.read@1` 读或开轮冻结（见[给 Agent 用的技能](#给-agent-用的技能methods)），正文及包内元数据都以固定不可信说明后的 JSON 数据进入上下文，不加入 system/role prompt；方法不增加编辑账。技能按插件 UUID 与技能 ID 识别。读取前核对本次选择的安装、代次和技能修订，已失效的选择需重选。**外装包暂时带不了角色**（第 113 批 X-2a）：代码包里的旧角色正文写法已删，角色由后续 PR 接回：代码包在 `agent` 声明里写提示词、正文是包内文件，和自带插件同一机制；在那之前安装确认单不显示角色预览。真实模型质量须另验。
 
 **集成包**（BL-530）：给 Feed 当来源的外部集成也是代码包，`payload.files` 只有 `manifest.json`、`index.mjs` 与声明的语言文件，没有页面。清单是 Integration Plugin 的：`kind: "integration"`，权限只有 `storage:private`，运行范围写 `runtime: { scope: "home" }`（集成的来源是 Home 的），没有路由和视图，作者另外写自己的一个连接服务和它的一个集成（`connection_services`、`integrations` 各一项，现在只收 `kind: "source"`）。平台请求表（`CONNECTOR_REQUEST_SERVICES`）里有的服务不写 `origins`，没有的必须写：一到八个正好是 `https://主机[:端口]` 的公开域名。`index.mjs` 与自带集成同一写法：默认导出 `definePollingIntegrationPlugin({ manifest, createProvider, … })` 的结果；游标是插件自己的文字，Feed 存着、下次原样交回。**现状（第 113 批 X-2a 起）**：撤下沙箱时，拉取时由宿主按这次调用给来源账号的那条路一并删掉，装好的集成包现在拉取用不了来源的账号，包自己声明的服务也发不出请求（S-95）；按调用给连接与包写来源的发送由 C7 驱动加载 PR 重建。装的时候走与别的插件包同一条预览、确认：预览列出包写的来源，并拿包的插件 ID、服务 ID、集成 ID 对 Home 的集成登记查一遍，撞了内置或已装的就拒（`plugin.integration_declaration_conflict`，点名撞的 id 和占着它的插件），确认时再查一次。装上后代码在 ExtensionHost 里跑，它运行时登记才有它的来源；停用、卸载时它的 id 放掉，用它的 Feed 来源拉取得 `plugin.integration_unavailable`，人的连接记录和 Feed 来源都留着，再启用就接着拉。集成包不出动作、不进个人插件名单。设置页的服务卡片、粘贴凭据的新建连接读这个 Home 的集成登记，所以包声明的服务有它的卡片、能新建连接，卸载后卡片随之消失（人建好的连接记录留着）。
 
@@ -608,7 +609,7 @@ Module 项目内容的 `ProjectReplicaDefinition` 明确声明 `assetKind`、可
 
 `contentRefs` 是 owner 对已选字段中确切证据正文引用的声明，不是扫描任意 JSON 的提示。Feed/Signal 经共同 JSON/R2 投影传递原字节，Host 校验归属、字段、固定历史、摘要和全部内容后复查授权，目标使用自己的 Home 密钥重加密；密钥、密文路径与监听状态不传。未知引用或缺失正文不能假报同步成功。Storage `receiveProjectReplicaRows` 按本版本读收到的副本（决定 105）：在场的单元格检查类型、`_json`、键与归属；缺的表与列在应用时沿用本机值（新行取列默认值，`NOT NULL` 又无默认值则成冲突）；本版本不认识的表、列与部分原样保存并随本机副本回传。它不授予内容读取权。写入按键原地比对：先在同事务捕获本机行交 owner 的 `beforeClear`/`restore`，再删副本里没有的行、更新变了的行、插入新行，本版本不认识的表不动。
 
-集合 `requires` 从同一目录派生成 `SyncRegistration.dependencies` 的完整发布者/格式身份。保存配置前检查所选依赖闭包，不能替用户自动选择；远端共享策略缺失依赖只阻止对应消费者，不清它的原队列，也不阻断无关集合。接入了声明但缺少必要适配器时不能视为可同步。
+集合 `requires` 从同一目录派生成 `SyncRegistration.dependencies` 的插件 UUID、集合与同步格式标识。保存配置前检查所选依赖闭包，不能替用户自动选择；远端共享策略缺失依赖只阻止对应消费者，不清它的原队列，也不阻断无关集合。接入了声明但缺少必要适配器时不能视为可同步。
 
 持续实施中的公共辅助：SDK `createSyncJsonContent` 由目录 `sync.content` 显式绑定，投影 owner 选出的业务 JSON，不是 SQLite 备份；owner 的 `project/restore` 可声明实际图片字节（Pages 正文、Issue 图片列）。`next({excludeKeys})` 跳过坏项但保留源和队列；显式 `receive(event,{retry:true})` 不回退游标、不覆盖该资产更新的 head。共同隔离与流游标使用同步控制库，不变更各 owner 的领域 Schema。当前新增内容以本轮回归记录为准，不因有导出就宣称全部插件覆盖完成。
 

@@ -3,7 +3,7 @@ import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, type ActionCallContext, type ActionClient, type ActionNamedSkills, type ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AgentRoundSkillCatalog, AgentSkillSource } from "@molis-ai/molis-work-service-agent-host";
 
@@ -20,9 +20,9 @@ export function currentNamedSkills(caller: HostPluginCaller | undefined): { name
     && named.action.version === invocation.definition.version ? { named: structuredClone(named), person: invocation.caller } : undefined;
 }
 
-/** The starting plugin's own installation as a `SkillRef` names it, from its installation record. */
+/** The starting plugin's own installation as a `SkillSelection` names it, from its installation record. */
 export function ownSkillSource(record: PluginInstanceRecord): AgentSkillSource {
-  return { source: { kind: "plugin", plugin_id: record.plugin_id, plugin_version: record.version, publisher_signature: record.plugin_id },
+  return { source: { kind: "plugin", plugin_id: record.plugin_id },
     install_id: record.install_id, installation_generation: record.installation_generation };
 }
 
@@ -31,8 +31,8 @@ export interface RoundSkillReaders {
   /** The plugin starting the round, as its own installation calls with its own grants. */
   plugin: ActionCallContext;
   /** The Host's delegation that started this call named these: they are read as the delegating person (§3.1, the one exception). */
-  delegated?: { person: ActionCallContext; refs: readonly SkillRef[] };
-  named: readonly SkillRef[];
+  delegated?: { person: ActionCallContext; refs: readonly SkillSelection[] };
+  named: readonly SkillSelection[];
   /** The starting plugin's declared scene, or `agent` (`AgentRoundSkillCatalog.workspaceConsumer`). */
   workspaceConsumer: string;
 }
@@ -43,7 +43,7 @@ export interface RoundSkillReaders {
  * `skill_round` is written only on these calls: nothing a plugin or a model sends can carry it.
  */
 export function roundSkillCatalog(readers: RoundSkillReaders): AgentRoundSkillCatalog {
-  const groups = (refs: readonly SkillRef[]) => {
+  const groups = (refs: readonly SkillSelection[]) => {
     const delegated = refs.filter(ref => readers.delegated?.refs.some(named => isDeepStrictEqual(named, ref)));
     const own = refs.filter(ref => !delegated.includes(ref));
     return [...(own.length ? [{ caller: readers.plugin, refs: own }] : []), ...(delegated.length ? [{ caller: readers.delegated!.person, refs: delegated }] : [])];

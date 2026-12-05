@@ -165,7 +165,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * only shown words and a round's reply language; grants nothing, is never business input; absent otherwise (handlers use a default). */
   readonly locale?: ActionLocale;
   /** Host-only: Skills named by the routed naming envelope or the Host's `run.start` call, bound to that installation and action; not
-   * carried by nested or gateway calls; freezes only that round's `system.skills` reads. A `SkillRef` in action input names nothing. */
+   * carried by nested or gateway calls; freezes only that round's `system.skills` reads. A `SkillSelection` in action input names nothing. */
   readonly named_skills?: import("./action-named-skills.js").ActionNamedSkills;
   /** Host-only, on a round's own `system.skills` calls: the reads' `consumer`, the frozen `named` list, `engine: "local"` for `native_only`. */
   readonly skill_round?: import("./action-named-skills.js").ActionSkillRound;

@@ -88,7 +88,7 @@ test("W4-02-01 a Runtime plugin's methods are registered when it starts, exactly
       assert.equal(owner?.methods, 1);
       assert.ok(owner?.issues.some(issue => issue.text === "方法 handoff 声明了但包里没有正文，未登记"));
       const [view] = registry.methods().filter(method => method.owner_id === PLUGIN_ID);
-      assert.deepEqual(view?.source, { kind: "plugin", plugin_id: PLUGIN_ID, plugin_version: "1.0.0", title: "方法探针", state: "enabled" });
+      assert.deepEqual(view?.source, { kind: "plugin", plugin_id: PLUGIN_ID, title: "方法探针", state: "enabled" });
       // The same installation in a second project: still one registration; one project stopping leaves it with the other.
       assert.deepEqual((await second.platform.start([{ definition: probe().definition }])).running, [PLUGIN_ID]);
       await first.platform.runtime.stop(first.installId());
@@ -381,7 +381,7 @@ test("RAC-196 PG-051 Q1 b a stopped installation's declaration comes back as not
 
 // Batch 109-3: a signed package is installed in partitions only, so the Home-scope package and the Home settings door this test also drove
 // are gone with the mechanism; its personal edit, cold recovery and tampered-package checks run on the partition package.
-test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold recovery and failed upgrades", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
+test("RAC-2636/2641/2643 packaged mixed registrations survive two projects, cold recovery and failed upgrades", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
   // A code package ships methods (Skills) with their bodies; the role-body form went with the old package format (X-2a), so what is
   // registered here is the method, alone, through every lifecycle step.
   const h = await openTestHome(t), a = await h.createProject("正文 A"), b = await h.createProject("正文 B"), publisher = packageAuthor();

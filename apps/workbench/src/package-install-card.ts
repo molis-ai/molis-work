@@ -2,7 +2,7 @@ import { escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plug
 
 /**
  * The install sheet's markup (specs/plugin-builder-upgrade/spec.md §7.0, design in docs/design/studio-package-install): the one card
- * the shell draws outside a plugin page's frame (browser/plugin-frame/package-install.ts) when the page offers a signed package. What
+ * the shell draws outside a plugin page's frame (browser/plugin-frame/package-install.ts) when the page offers a package. What
  * it shows is what the Host verified in that package (`POST /api/host/plugin-page-install`), never anything the page said. Keys are typed
  * only in the connection card (S-57), never on this sheet. Agreeing grants every permission the sheet lists (install means grant, user decision 2026-11-28). One screen: the height follows what the package asks (`packageInstallHeight`),
  * every line is one line, and only a package asking for more than a screen holds makes the middle scroll.
@@ -15,7 +15,7 @@ type Say = (text: string, values?: Record<string, string | number>) => string;
 export interface PackageInstallPermission { permission: string; reason: string; meaning: string | null; fresh: boolean }
 /** The Host's answer for one package (`PageInstallView`, apps/local-host/src/plugin-page-install-http.ts). */
 export interface PackageInstallSheet {
-  preview_id: string; kept_data_incompatible: boolean; plugin_id: string; name: string; version: string; from_version: string | null;
+  preview_id: string; kept_data_incompatible: boolean; plugin_id: string; name: string; version: string; from_version: string | null; replacing_author?: string;
   runtime_scope: "home" | "project";
   publisher: { label: string };
   already_installed: boolean;
@@ -71,11 +71,14 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   if (view.stage === "done") return wide ? 322 : 364;
   if (view.stage === "discard") return wide ? 322 : 372;
   if (view.stage === "failed") return wide ? 344 : 388;
-  const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : sheet.from_version !== null ? 98 : 70, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
+  const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : 70, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
   const rows = (count: number, strips = 0) => count ? title + count * TILE[size] + (count - 1) * gap + strips * (gap + STRIP[size]) : 0;
   const body = rows(sheet.permissions.length, sheet.jobs.length ? 1 : 0);
   const news = sheet.from_version !== null && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
-  return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + 4 + body + pad - 4 + foot);
+  // The handover and uninstall lines wrap independently. Leave a separate line for a changed author.
+  const replacement = sheet.from_version === null ? 0
+    : ((wide ? 4 : 6) + (sheet.replacing_author === undefined ? 0 : wide ? 1 : 2)) * 18 + gap;
+  return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + replacement + body + pad + foot);
 }
 
 /** 同意后可以用 3 项权限: the foot's one line, and 不需要额外权限 for a package that asks for none. */
@@ -97,7 +100,7 @@ export function packageInstallSteps(say: Say, sheet: PackageInstallSheet | null,
 }
 
 /** A short fact with its icon: the 小标记 part. */
-const chip = (name: string, text: string, tone = "") => `<span class="install-chip"${tone ? ` data-tone="${tone}"` : ""}>${icon(name)}<span>${escape(text)}</span></span>`;
+const chip = (name: string, text: string) => `<span class="install-chip">${icon(name)}<span>${escape(text)}</span></span>`;
 
 /** The sheet's markup, one stage at a time. `owner` is the page's plugin as the shell lists it. */
 export function packageInstallHtml(say: Say, owner: string, view: PackageInstallView): string {
@@ -130,10 +133,13 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   }
   const versions = !sheet.version ? "" : upgrade && sheet.from_version && sheet.from_version !== sheet.version ? `<span class="${PART}ver">${escape(sheet.from_version!)}</span><span class="${PART}arrow" aria-hidden="true">${icon("arrow")}</span><span class="${PART}ver" data-new>${escape(sheet.version)}</span>`
     : `<span class="${PART}ver" data-new>${escape(sheet.version)}</span>`;
-  const head = `<div class="${PART}head" data-chips="${upgrade ? 3 : 2}"><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}id"><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong>${versions}</div>`
+  const head = `<div class="${PART}head"><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}id"><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong>${versions}</div>`
     + `<div class="${PART}chips">${chip("user", t("workbench.package-install-card.from-publisher", { publisher: sheet.publisher.label }))}`
     + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects")) : chip("folder", t("workbench.package-install-card.into-this-project")))
-    + `${upgrade ? chip("check", t("workbench.package-install-card.data-kept"), "green") : ""}</div></div></div>`;
+    + "</div></div></div>";
+  const replacement = upgrade ? `<div class="${PART}replacement">`
+    + (sheet.replacing_author === undefined ? "" : `<p>${escape(t("workbench.settings-plugins.author-change", { previous: sheet.replacing_author, current: sheet.publisher.label }))}</p>`)
+    + `<p>${escape(t("workbench.settings-plugins.replacement-access"))}</p><p>${escape(t("workbench.settings-plugins.uninstall-first"))}</p></div>` : "";
   const fresh = sheet.permissions.filter(row => row.fresh).length;
   const news = upgrade && fresh ? `<p class="${PART}news">${icon("plus")}<span>${escape(t("workbench.package-install-card.version-asks-count-more", { version: sheet.version || sheet.name, count: fresh }))}</span></p>` : "";
   const mark = (name: string, tint: string) => `<span class="install-tile__mark" data-tint="${tint}" aria-hidden="true">${icon(name)}</span>`;
@@ -152,5 +158,5 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")
     : `${said || `<span class="${PART}sum" aria-live="polite" data-install-sum>${escape(packageInstallSummary(t, view))}</span>`}<span class="${PART}acts">${button("later", upgrade ? t("workbench.package-install-card.not-upgrading-now") : t("workbench.package-install-card.not-installing-now"), "ghost")}`
       + `${button("confirm", upgrade ? t("workbench.package-install-card.agree-and-upgrade") : t("workbench.package-install-card.agree-and-install"), "primary")}</span>`;
-  return `${band}<div class="${PART}main" data-framed-scroll${view.stage === "working" ? ' aria-busy="true" inert' : ""}>${head}${news}${body}</div><footer class="${PART}foot" data-framed-area-foot>${foot}</footer>`;
+  return `${band}<div class="${PART}main" data-framed-scroll${view.stage === "working" ? ' aria-busy="true" inert' : ""}>${head}${replacement}${news}${body}</div><footer class="${PART}foot" data-framed-area-foot>${foot}</footer>`;
 }

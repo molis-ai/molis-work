@@ -708,7 +708,7 @@ test("review replay preserves consumed approval and refuses changed content unde
 test("selected own Skills freeze only declared exact bodies and reject stale, duplicate, wider or ignored selections", async () => {
   const host = new AgentHost();
   const definition = { skill_id: "read-method", version: 1, name: "Read", summary: "Read evidence", tools: ["read-file"], body: "Use actual source evidence." };
-  const source = { source: { kind: "plugin" as const, plugin_id: PLUGIN, plugin_version: "1.0.0", publisher_signature: "fixture" }, install_id: "install-1", installation_generation: "g1" };
+  const source = { source: { kind: "plugin" as const, plugin_id: PLUGIN }, install_id: "install-1", installation_generation: "g1" };
   const own = { ...source, skill_id: definition.skill_id, version: 1 };
   const granted = { ...authority, skill_source: source, manifest: { ...manifest, roles: [{role_id: "reader", version: 1, name: "Reader", host_tools: ["read-file"]}], skills: [definition] }, skills: [definition] };
   let received: AgentStartRequest | undefined;

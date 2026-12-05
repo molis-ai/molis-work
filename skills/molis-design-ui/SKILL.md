@@ -19,6 +19,8 @@ Plugin installation reviews show the author label and requested permissions. An 
 
 ---
 
+For package replacements, show any change of author label, the existing data, permissions and connected accounts the new package takes over, and the uninstall-first option on the existing confirmation surface. Include the explanatory rows in its narrow-screen height.
+
 ## 按任务读哪章（渐进披露，不要一次硬背 150 KB）
 
 | 你正在做什么 | 必读章节 |

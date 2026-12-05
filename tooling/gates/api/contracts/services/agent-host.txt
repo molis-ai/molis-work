@@ -540,7 +540,7 @@ export interface AgentFrozenRole {
 }
 
 export interface AgentFrozenSkill {
-    ref: SkillRef;
+    ref: SkillSelection;
     origin: "own" | "catalog";
     name: string;
     tools: string[];
@@ -1762,7 +1762,7 @@ export interface AgentRunRef {
 }
 
 export interface AgentRunSkillRead {
-    ref: import("@molis-ai/molis-work-contracts/services/agent-definitions").SkillRef;
+    ref: import("@molis-ai/molis-work-contracts/services/agent-definitions").SkillSelection;
     name: string;
 }
 
@@ -3238,7 +3238,7 @@ interface AgentStartInputFields {
     reasoning_effort?: AgentReasoningEffort;
     text_materials?: AgentTextMaterial[];
     image_materials?: AgentImageMaterial[];
-    skills?: SkillRef[];
+    skills?: SkillSelection[];
     auto_skills?: false;
     mcp_tools?: AgentMcpToolRef[];
     mcp_sources?: AgentMcpSourceRef[];

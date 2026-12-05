@@ -144,7 +144,7 @@ When reviewing plugin installs, check the full package digest, the single UUID i
 - **MCP 旧适配退役**：`legacyMcp`、`LEGACY_FUNCTIONS_MCP`、`LEGACY_GOALS_MCP` 直接删除，不留兼容期；同步更新 goal-advance Skill、Runtime 接入说明和插件开发 Skill 里的工具名。
 - **扩展点清单**：按方向列出「怎么加、现在要改几处、目标几处」：内置插件、第三方插件、服务集成、AI 能力与 Agent 角色和提示词、动作与消费场景、设置分区、底栏与侧栏与标题栏入口、搜索来源、记忆作用域、新 Module、新横向服务、新 Agent Runtime、界面插槽、界面语言、操作系统平台。目标：新增一个内置插件只改它自己的包和声明，不改宿主和工作台；其他方向各自写明合理的目标。
 - **扩展性演练**：从 `PRODUCT.md`、`specs/BACKLOG.md` 和尚未实现的目标包（团队与权限、交换与同步、自动化、可观测性）里，选五到六个有代表性的下一个功能，推演在当前架构下要改哪些位置；超过目标的，补上扩展点或给出方案，再推演一次。用一个可移除的测试插件走一遍正式扩展路径：安装、发现、调用、升级、停用、卸载。
-- **第三方插件**。沿真实安装预览、确认、启动和卸载检查第三方包与内置包的待遇。按决定 70 核对 UUID、分区隔离和用户授权，记录还依赖签名或发布者等级的调用方。
+- **Package identity.** Follow the same UUID through initial installation, identical bytes, changed bytes, activation and uninstall. For a changed digest, verify the existing person-owned confirmation, both author labels when they differ, and the explanation of inherited data, grants, connections and external accounts. Confirm that the official badge comes from the bundled catalog.
 
 ### 4.7 多人并行开发
 

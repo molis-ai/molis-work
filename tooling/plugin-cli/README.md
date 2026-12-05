@@ -53,7 +53,7 @@ node scripts/run-tests.mjs tests/plugin-package.test.ts tests/plugin-authoring.t
 node tooling/plugin-cli/dist/main.js validate examples/plugin-sample/manifest.json
 ```
 
-成功时退出码为 0，并返回通过校验的 Plugin 身份/版本；它不会启动该 Plugin。开发运行、打包与签名的完整步骤见下方指南。
+Validation exits with status 0 and reports the manifest identity and optional display version. Run `dev` to try the plugin, or `pack` to distribute it.
 
 ## 打包与安装
 
@@ -61,7 +61,7 @@ node tooling/plugin-cli/dist/main.js validate examples/plugin-sample/manifest.js
 
 `pack-content <skills-directory> <output.json> --plugin-id <uuid> --name <name> --publisher-id <author>` builds a content package from Skill folders. Each folder provides a `SKILL.md`, declared resources and translations. An optional `--version` supplies display text.
 
-`pack-bundled <pack-directory> <output-directory>` reads `pack-content.json` and writes `<plugin_uuid>.json`. The release lists the UUID and digest. `install <package.json> <project-id>` previews the package, and `--confirm` approves its installation or replacement through the resident Host.
+`pack-bundled <pack-directory> <output-directory>` reads `pack-content.json` and writes `<plugin_uuid>.json`. The release lists the UUID and digest. `install <package.json> <project-id>` previews the package, and `--confirm` approves its installation or replacement through the resident Host. Identical content under the same UUID reuses the installation. Changed content uses the ordinary confirmation and carries over data, permissions and existing connections. The package supplies the displayed author label.
 
 ## 开发要求
 

@@ -28,23 +28,22 @@ import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-// S-84 (ac-trust T2): a plugin is installed from a signed package only through one path the person walks, and the Host checks the package
-// before it writes anything. Unsigned, altered, wrongly signed, or not in the sandbox package format: refused at the preview; the
-// confirmation takes only a preview the Host made for this person here, with their consent, and every one of these actions is the person's own (audience `user`, a protected entry's `user_action`).
+// S-84: one person-owned preview and confirmation installs the bytes checked by the Host. Malformed packages, stale
+// confirmations and attempts to use someone else's preview are refused before any installation change.
 
 const AT = "2026-10-25T00:00:00.000Z";
 const who = { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID };
 const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
 
-/** The record of a signed package as the Home's one install table keeps it (batch 109-3: there is no other). */
+/** The record of a package as the Home's one install table keeps it (batch 109-3: there is no other). */
 const installRecord = (manifest: PluginManifest): PluginInstanceRecord => ({ install_id: manifest.plugin_uuid, installation_generation: "1",
-  plugin_id: manifest.plugin_uuid, version: manifest.version, publisher_id: "publisher", manifest_digest: "digest",
+  plugin_id: manifest.plugin_uuid, version: manifest.version, publisher_id: manifest.publisher.publisher_id, manifest_digest: "digest",
   deployment: "local", selected_entrypoint: "plugin.mjs", grants: [], execution: "sandbox", state: "running", recovery_count: 0,
   last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false });
 
 /**
  * `recordInstalls`: an install also writes its record where the confirmation reads installations (`projectRecords`, the Home's one install
- * table, batch 109-3), over that plugin's earlier record of the same publisher; without it, a test writes those records itself.
+ * table, batch 109-3), over the earlier record with that plugin UUID; without it, a test writes those records itself.
  */
 async function harness(ledger: PluginConsentLedger = new MemoryPluginConsentLedger(), recordInstalls = false, beforeInstalled?: () => Promise<void>, activate?: () => void) {
   const home = await mkdtemp(join(tmpdir(), "molis-work-install-"));
@@ -353,7 +352,11 @@ test("UUID-01 UUID-02 a versionless package can be installed, repaired from the 
   store.repair(row, first);
   assert.equal(store.load(row.plugin_id, row.package_digest).digest, before.digest);
   const next = await h.service.preview({ bundle: changed }, who);
-  assert.equal(next.replacing_version, "");
+  // UUID-10. The previous and current author labels come from the installed and incoming packages.
+  assert.equal(checked.replacing_author, undefined);
+  assert.deepEqual([next.replacing_version, next.replacing_author, next.publisher.publisher_id], ["", first.payload.manifest.publisher.publisher_id, "Different author"]);
+  const sameAuthor = await h.service.preview({ bundle: codeBundle() }, who);
+  assert.equal(sameAuthor.replacing_author, undefined);
   await h.service.confirm({ preview_id: next.preview_id, consent: true }, who);
   assert.notEqual(h.projectRecords[0]!.package_digest, before.digest);
 });
@@ -439,7 +442,7 @@ test("RAC-1680 S-84 S-reserved-host-prefix a package with a UUID the Host's buil
   } finally { await h.done(); }
 });
 
-test("PSD-04 PSD-04a S-reserved-host-prefix a signed package from outside the release folder is refused the release's own pack UUID and any system. id at the preview, before anything is written", async () => {
+test("PSD-04 PSD-04a S-reserved-host-prefix a different package claiming a bundled UUID or a system. id is refused at the preview, before anything is written", async () => {
   const h = await harness(undefined, true);
   try {
     const publisher = packageAuthor();
@@ -455,7 +458,7 @@ test("PSD-04 PSD-04a S-reserved-host-prefix a signed package from outside the re
 
 // Batch 113 W1-c: a plugin keys its words with ui.locales.text_prefix. The platform's words are found by their prefixes, so a package may not
 // key its words with one of them; the refusal is the same as for the Host's own UUIDs and comes before anything is written.
-test("S-reserved-host-prefix a signed package whose text_prefix is one of the platform's is refused at the preview, before anything is written; its own prefix installs", async () => {
+test("S-reserved-host-prefix a package whose text_prefix is one of the platform's is refused at the preview, before anything is written; its own prefix installs", async () => {
   const h = await harness(undefined, true);
   try {
     const publisher = packageAuthor();
@@ -608,13 +611,13 @@ test("RAC-2640/2643 S-84 preview exposes each packaged body and compares the com
     assert.deepEqual(preview.skills?.map(item => [item.skill_id, item.name, item.change, item.excerpt]), [["shared", "共享名称", "body_changed", prefix],
       ["new-method", "新增方法", "added", "<script>仅为文本</script>"], ["removed-method", "将被移除", "removed", "逐条核对可验证的事实。"]]);
     assert.equal((await h.plugins())[0]!.version, "1.1.0", "preview keeps the installed version");
-    const offered = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === PACKAGE_PLUGIN_ID).map(item => [item.skill_id, item.version, item.source.kind === "plugin" && item.source.plugin_version]);
-    assert.deepEqual(offered(), [["shared", 1, "1.1.0"], ["removed-method", 1, "1.1.0"]]);
+    const offered = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === PACKAGE_PLUGIN_ID).map(item => [item.skill_id, item.version, item.source.kind === "plugin" && item.source.plugin_id]);
+    assert.deepEqual(offered(), [["shared", 1, PACKAGE_PLUGIN_ID], ["removed-method", 1, PACKAGE_PLUGIN_ID]]);
     await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
     assert.equal((await h.plugins())[0]!.version, "1.2.0");
-    assert.deepEqual(offered(), [["shared", 2, "1.2.0"], ["new-method", 1, "1.2.0"]]);
+    assert.deepEqual(offered(), [["shared", 2, PACKAGE_PLUGIN_ID], ["new-method", 1, PACKAGE_PLUGIN_ID]]);
     await assert.rejects(h.install(methodPackage(publisher, { version: "1.3.0", compatibleFrom: ["1.2.0"], broken: true, methods: [shared(3)], bodies: { "skills/shared/SKILL.md": "未成功的新正文" } })));
-    assert.deepEqual(offered(), [["shared", 2, "1.2.0"], ["new-method", 1, "1.2.0"]], "a failed upgrade leaves the installed version's bodies");
+    assert.deepEqual(offered(), [["shared", 2, PACKAGE_PLUGIN_ID], ["new-method", 1, PACKAGE_PLUGIN_ID]], "a failed upgrade leaves the installed version's bodies");
   } finally { await h.close(); }
 });
 

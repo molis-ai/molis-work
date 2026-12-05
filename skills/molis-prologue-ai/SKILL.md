@@ -5,7 +5,7 @@ description: How to add or change an AI capability in Molis Work — anything th
 
 # Molis Work 里的 AI 能力怎么做
 
-Local Skill imports assemble ordinary packages and pass them to the installer. Identify an installed plugin by its UUID. Read the reviewed package selected by its install record.
+Local Skill imports assemble ordinary packages and pass them to the installer. Identify an installed plugin by its UUID. Read the reviewed package selected by its install record. Identify a Skill by its plugin UUID and skill ID. Use the catalog’s `SkillSelection` to check the selected installation and Skill revision when freezing a round. Resolve an offered role by its owner and role ID.
 
 
 架构与示例在仓库手册 [`docs/platform/PROLOGUE-AI.md`](../../docs/platform/PROLOGUE-AI.md)（只在源码仓库里，不随安装包发布）：第一部分（第 1–11 节）是接入合同，第二部分（第 12–17 节）是 AI 行为设计与质量。本文是执行清单，单独也够用。插件本身怎么写仍按 [`molis-plugin-dev`](../molis-plugin-dev/SKILL.md)。

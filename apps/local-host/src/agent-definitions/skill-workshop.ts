@@ -13,8 +13,7 @@ import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PluginAgentBody } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { skillEntriesOf, SKILL_LIMITS, type PluginMethodDeclaration, type SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { skillEntriesOf, SKILL_LIMITS, type SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { SKILL_CASE_LIMITS, SKILL_CASES_MAX, SKILL_REVISE_INSTRUCTION_CHARS, SKILL_TRIAL_OUTPUT_CHARS, skillErrors,
   type SkillAuthoredFields, type SkillCase, type SkillCaseFields, type SkillCasePutRequest, type SkillCatalogEntry, type SkillDraft, type SkillDraftCreateRequest,
   type SkillDraftDiscardResult, type SkillDraftOrigin, type SkillDraftReviseRequest, type SkillDraftSummary, type SkillDraftTarget, type SkillDraftUpdateRequest,
@@ -24,20 +23,13 @@ import { withObservationSource } from "@molis-ai/molis-work-service-observation"
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { textModelAvailability, textModelRequired, type HostTextForCommit } from "../host-complete-text.js";
 import { observeHostTextUsage } from "../host-text-observation.js";
-import type { InstalledRelease } from "../installed-release.js";
 import { SKILL_REVISE, SKILL_TRIAL, SKILL_TRIAL_JUDGE } from "./system-prompts.js";
 import { isOwnSkill, skillFields, type CatalogSkill, type SkillCatalogPorts } from "./skill-catalog.js";
 import { draftCases, skillCases, untriedCases, type SkillDraftStore, type StoredSkillDraft } from "./skill-drafts.js";
 
-type Packaged = NonNullable<InstalledRelease["packaged"]>;
-
 export interface SkillWorkshopPorts {
   drafts: SkillDraftStore;
   withSkills: SkillCatalogPorts["withSkills"];
-  /** One kept release of a plugin by its publisher and version; absent when it is not kept. */
-  release(pluginId: string, keyId: string, version: string): Packaged | undefined;
-  /** When each kept release of a plugin by a publisher was saved, by package version. */
-  savedAt(pluginId: string, keyId: string): ReadonlyMap<string, string>;
   /** The configured text model; absent when there is none. */
   model(): HostTextForCommit | undefined;
   /** The registered instructions as the person may have changed them, with their data. */
@@ -179,37 +171,16 @@ export class SkillWorkshop {
     return this.ports.withSkills(caller, skills => this.view(this.open(caller, draftId), skills));
   }
 
-  /**
-   * A Skill's own version, read from the scope's signed releases: from the release in use back along each release's predecessor
-   * (`compatible_from_versions`), so another project's package of the same id is never read as this one's history.
-   */
-  private chain(skill: CatalogSkill): Packaged[] {
-    const { plugin_id, publisher_signature } = skill.ref.source, releases: Packaged[] = [], seen = new Set<string>();
-    for (let version: string | undefined = skill.ref.source.plugin_version; version && !seen.has(version);) {
-      seen.add(version);
-      const release = this.ports.release(plugin_id, publisher_signature, version);
-      if (!release) break;
-      releases.push(release);
-      version = release.manifest.upgrade_compatibility?.compatible_from_versions?.[0];
-    }
-    return releases;
-  }
-
+  /** The installed package retains the current body for this scope. */
   async versions(caller: ActionCallContext, scope: SkillScope, skillId: string): Promise<{ versions: SkillVersion[] }> {
     this.scopeRef(caller, scope);
-    const skill = await this.ports.withSkills(caller, skills => this.own(skills, scope, skillId));
-    if (!skill) throw skillErrors.authored_unknown("这个范围里没有你写的这个技能");
-    const saved = this.ports.savedAt(skill.ref.source.plugin_id, skill.ref.source.publisher_signature), found = new Map<number, SkillVersion>();
-    for (const release of this.chain(skill)) {
-      const declaration = release.manifest.methods?.find(method => method.skill_id === skillId);
-      if (!declaration) break;
-      const body = (release.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.entry_id === skillId)?.body;
-      if (body === undefined) continue;
-      // Walking back, a version seen again is an older release that held it unchanged: it was adopted no later than that release.
-      const at = saved.get(release.manifest.version);
-      found.set(declaration.version, { version: declaration.version, fields: fieldsOf(declaration, body), ...(at ? { adopted_at: at } : {}) });
-    }
-    return { versions: [...found.values()].sort((left, right) => right.version - left.version) };
+    return this.ports.withSkills(caller, skills => {
+      const skill = this.own(skills, scope, skillId);
+      if (!skill) throw skillErrors.authored_unknown("这个范围里没有你写的这个技能");
+      if (!skill.authoredAt) return { versions: [] };
+      skill.assertCurrent();
+      return { versions: [{ version: skill.ref.version, fields: skillFields(skill), adopted_at: skill.authoredAt }] };
+    });
   }
 
   /** The fields a new draft starts from, with its target as kept, the placeholders it replaces and the known answers it carries over. */
@@ -413,12 +384,6 @@ const roleOf = (consumer: SkillTrialConsumer, scenes: ReadonlyMap<string, Active
   const plugin = scenes.get(consumer);
   return plugin ? (plugin.summary ? `${plugin.name}：${plugin.summary}` : plugin.name) : consumer;
 };
-
-/** A kept version's fields, from its declaration and body. */
-function fieldsOf(declaration: PluginMethodDeclaration, body: string): SkillAuthoredFields {
-  return { name: declaration.name, description: declaration.description, applies_to: declaration.applies_to, body: body.replace(/\r\n?/gu, "\n").trim(),
-    ...(declaration.when_not_to_use ? { when_not_to_use: declaration.when_not_to_use } : {}), ...(declaration.argument_hint ? { argument_hint: declaration.argument_hint } : {}) };
-}
 
 /** The judge's answer, one verdict per result; a result it said nothing readable of is `unknown`. */
 function judgement(answer: string, count: number): Array<Pick<SkillTrialCell, "verdict" | "differences">> {

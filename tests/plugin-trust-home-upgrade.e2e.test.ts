@@ -14,7 +14,7 @@ import { person, ref } from "./fixtures/home-sandbox.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-test("RAC-2619 S-95 C7 real signed File previews show exact origins for initial installation and Home upgrade; cancel writes nothing; the confirmed upgrade's own origins take effect", { skip: process.platform !== "darwin", timeout: 150_000 }, async t => {
+test("RAC-2619 S-95 C7 real package file previews show exact origins for initial installation and Home upgrade; cancel writes nothing; the confirmed upgrade's own origins take effect", { skip: process.platform !== "darwin", timeout: 150_000 }, async t => {
   const executable = requiredHeadlessTestBrowser();
   const directory = await mkdtemp(join(tmpdir(), "t141-browser-"));
   let browser: ChromeHarness | undefined;

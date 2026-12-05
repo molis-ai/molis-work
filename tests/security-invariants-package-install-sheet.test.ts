@@ -10,9 +10,8 @@ import { SHEET_KEY_VALUE as KEY_VALUE, SHEET_PLUGIN_ID as ID, retainedSheetNotes
 import { packageAuthor } from "./fixtures/code-package.js";
 
 // S-package-install-sheet (docs/system/security-invariants/S-package-install-sheet.md), the Host's half of the in-place install sheet
-// (specs/plugin-builder-upgrade/spec.md §7.0, batch 47): a plugin page hands the trusted shell a signed package, and the shell previews and
-// installs it through `POST /api/host/plugin-page-install` with the outer document's page header. The package is verified by the install
-// provider as any package is; the page decides nothing. Every refusal below asserts that nothing was installed.
+// (specs/plugin-builder-upgrade/spec.md §7.0, batch 47): a plugin page hands the trusted shell a package, and the shell previews and
+// installs it through `POST /api/host/plugin-page-install` with the outer document's page header. The provider checks the UUID and package digest as for any installation; the page decides nothing. Every refusal below asserts that nothing was installed.
 
 const PATH = "/api/host/plugin-page-install";
 async function sheetHome(t: TestContext) {
@@ -44,7 +43,7 @@ async function refusedWith(response: Response, status: number, code: string) {
   assert.equal((JSON.parse(text) as { code?: string }).code, code, text);
 }
 
-interface View { kept_data_incompatible: boolean; preview_id: string; plugin_id: string; version: string; from_version: string | null; runtime_scope: string; publisher: { label: string; local: boolean };
+interface View { kept_data_incompatible: boolean; preview_id: string; plugin_id: string; version: string; from_version: string | null; runtime_scope: string; replacing_author?: string; publisher: { label: string };
   permissions: Array<{ permission: string; reason: string; meaning: string | null; fresh: boolean }>; network: string[] }
 const previewed = async (response: Response): Promise<View> => { const text = await response.text(); assert.equal(response.status, 200, text); return JSON.parse(text) as View; };
 
@@ -68,10 +67,10 @@ test("S-package-install-sheet PBU-47-1 only the outer document's page header rea
   assert.equal(await c.state(), before, "nothing was installed");
 });
 
-test("S-package-install-sheet PBU-47-2 the sheet shows what the verified package asks and the publisher its Manifest names", { timeout: 120_000 }, async t => {
+test("S-package-install-sheet PBU-47-2 the sheet shows the package requests and its listed author", { timeout: 120_000 }, async t => {
   const c = await sheetHome(t), page = await c.open();
   const view = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage() }));
-  assert.deepEqual([view.plugin_id, view.version, view.from_version, view.runtime_scope], [ID, "1.0.0", null, "project"]);
+  assert.deepEqual([view.plugin_id, view.version, view.from_version, view.replacing_author, view.runtime_scope], [ID, "1.0.0", null, undefined, "project"]);
   // Decision 70: no signatures and no trust tiers; the sheet names the author the Manifest declares, as display text only.
   assert.deepEqual(view.publisher, { label: "Example" });
   // Install means grant: the sheet lists every permission the package asks for, with no switch; agreeing allows them all.
@@ -126,8 +125,8 @@ test("S-package-install-sheet PBU-47-4 the person's one consent installs with ev
   assert.deepEqual(await granted(), ["network:api.example.test", "storage:private"]);
 
   // The next version asks for nothing new. Its sheet lists the same permissions; upgrading keeps every one.
-  const next = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage(publisher, "1.1.0") }));
-  assert.deepEqual([next.version, next.from_version], ["1.1.0", "1.0.0"]);
+  const next = await previewed(await c.sheet(page, { operation: "preview", bundle: sheetPackage(packageAuthor("Calendar Studio"), "1.1.0") }));
+  assert.deepEqual([next.version, next.from_version, next.replacing_author, next.publisher.label], ["1.1.0", "1.0.0", "Example", "Calendar Studio"]);
   assert.deepEqual(next.permissions.map(row => [row.permission, row.fresh]), [["storage:private", false], ["network:api.example.test", false]]);
   const upgraded = await c.sheet(page, { operation: "confirm", preview_id: next.preview_id });
   assert.equal(upgraded.status, 200, await upgraded.clone().text());

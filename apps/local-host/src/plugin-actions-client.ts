@@ -1,4 +1,4 @@
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { bindActionClient, ActionError, requireSynchronous, type ActionNamedSkills, type ActionAvailability, type ActionAudience, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionInvokeTransport, type HostOfferedOriginalFile, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectClient } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { pluginErrors, type PluginActionClient, type PluginExecutionControl, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -31,7 +31,7 @@ export function commandFromPluginPage(caller: Pick<ActionCallContext, "user_acti
   return caller.user_action ? pageCommands.get(caller.user_action.message_ref) : undefined;
 }
 
-const routedControls = new WeakMap<PluginExecutionControl, { readonly client: ActionClient; readonly caller?: ActionCallContext; ended: boolean; original_file?: HostOfferedOriginalFile; original_input?: Omit<HostOfferedOriginalInput, "action">; named_skills?: readonly SkillRef[]; original_action?: ActionReference }>();
+const routedControls = new WeakMap<PluginExecutionControl, { readonly client: ActionClient; readonly caller?: ActionCallContext; ended: boolean; original_file?: HostOfferedOriginalFile; original_input?: Omit<HostOfferedOriginalInput, "action">; named_skills?: readonly SkillSelection[]; original_action?: ActionReference }>();
 const ended = () => new ActionError("actions.cancelled", "这次请求已经结束，不能再在这个项目里调用");
 
 /**
@@ -54,7 +54,7 @@ export function offerRoutedOriginalInput(control: PluginExecutionControl, input:
  * The protected HTTP entry alone offers the page's named Skills (§2.3), already narrowed to the routed installation's own; like the
  * original text, they go only to the first own action the route calls, and a control the Host did not make takes nothing.
  */
-export function offerRoutedNamedSkills(control: PluginExecutionControl, refs: readonly SkillRef[]): void {
+export function offerRoutedNamedSkills(control: PluginExecutionControl, refs: readonly SkillSelection[]): void {
   const routed = routedControls.get(control);
   if (routed && !routed.ended) routed.named_skills = Object.freeze(structuredClone([...refs]));
 }
@@ -106,7 +106,7 @@ export function projectRouteControl(control: Omit<PluginExecutionControl, "proje
  */
 function callScope(instanceProject: string | undefined, instanceClient: ActionClient, control: PluginExecutionControl | undefined)
   : { project_id: string | null; client: ActionClient; caller?: ActionCallContext; original_file?: HostOfferedOriginalFile; originalInput?(action: ActionReference): HostOfferedOriginalInput | undefined;
-    namedSkills?(action: ActionReference): readonly SkillRef[] | undefined } {
+    namedSkills?(action: ActionReference): readonly SkillSelection[] | undefined } {
   const routed = control ? routedControls.get(control) : undefined;
   if (!routed) return { project_id: instanceProject ?? null, client: instanceClient };
   if (routed.ended) throw ended();

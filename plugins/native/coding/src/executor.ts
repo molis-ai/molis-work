@@ -9,7 +9,7 @@ import { codingExecutorActions } from "./executor-actions.js";
 import type { CodingActivation } from "./route-activation.js";
 import { codingActions, type CodingActionCall } from "./route-entry.js";
 import { mergedSkills, savedSkills, unlessMissing } from "./route-selections.js";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { nextConfiguration } from "./run-inputs.js";
 import { projectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
 
@@ -72,7 +72,7 @@ const keep = (call: CodingActionCall, sessionId: string, configuration: Settings
  * assignments only for parallel writers. The start reads the session's other choices itself. The Skills are the ones the delegating round
  * hands over, then the session's own choice (`mergedSkills`); whether a `manual` one was named is the Host's to say, from the call.
  */
-const roundOf = (a: CodingActivation, sessionId: string, { writer_assignments, worktree, ...chosen }: Settings, task: string, delegated: readonly SkillRef[]) => {
+const roundOf = (a: CodingActivation, sessionId: string, { writer_assignments, worktree, ...chosen }: Settings, task: string, delegated: readonly SkillSelection[]) => {
   const saved = (key: string) => {
     const value = a.context.services?.storage?.get(`${key}:${sessionId}`);
     return typeof value === "string" ? JSON.parse(value) as unknown : undefined;

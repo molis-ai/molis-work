@@ -41,7 +41,7 @@ import { assistantSettingActions, assistantSettingOwner } from "./assistant-sett
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { AssistantService, type AssistantServicePorts } from "./assistant-service.js";
 import { RUNTIME } from "./assistant-service-shared.js";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
 import { assistantSurroundings } from "./assistant-surroundings.js";
 import { assistantErrors } from "./assistant-errors.js";
@@ -159,7 +159,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     localWebActionContext(ports.localHost, reference, LOCAL_OWNER_PERMISSIONS, decision?.signal, decision));
   const definitions = () => agentDefinitionsFor(ports.homeDirectory, builtinRegistrations);
   // The shared Skill catalog, read as the person for an Assistant round: the Host's own entry freezes what the person named (§2.3).
-  const skillReader = async (reference: LocalHostProjectReference | undefined, named: readonly SkillRef[]) => {
+  const skillReader = async (reference: LocalHostProjectReference | undefined, named: readonly SkillSelection[]) => {
     const caller: ActionCallContext = { ...await personContext(reference), skill_round: { consumer: "assistant", named } };
     return bindActionClient(reference ? ports.localHost.actionClient(reference) : ports.localHost.homeActionClient(), () => caller);
   };

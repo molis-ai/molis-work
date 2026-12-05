@@ -12,7 +12,7 @@ import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js"
 
 const action = (value: { capability_id: string; version: number }) => ({ capability_id: value.capability_id, version: value.version });
 
-test("SKC-06 SKC-09: missing grants and changed signed bytes refuse Skill reads", { timeout: 90_000 }, async () => {
+test("SKC-06 SKC-09: missing grants and changed declared resource bytes refuse Skill reads", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {
     const publisher = packageAuthor(); await h.install(contentBundle(publisher));
@@ -44,8 +44,8 @@ test("SKC-12: rejected, cancelled and stale acceptance receipts record no uses; 
   try {
     const definitions = homeAgentDefinitions(home), controller = new AbortController();
     let current = true;
-    const skill: CatalogSkill = { ref: { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", plugin_version: "1.0.0", publisher_signature: "signature" }, install_id: "install", installation_generation: "generation-1", skill_id: "review", version: 1 },
-      declaration: { skill_id: "review", version: 1, name: "Review v1", summary: "Review", description: "Review a document", applies_to: "both", tools: [] }, body: "Read it", pack: { plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", title: "Reviews", version: "1.0.0", publisher_label: "Example", trust: "pinned", scope: "project" }, availability: { available: true },
+    const skill: CatalogSkill = { ref: { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, install_id: "install", installation_generation: "generation-1", skill_id: "review", version: 1 },
+      declaration: { skill_id: "review", version: 1, name: "Review v1", summary: "Review", description: "Review a document", applies_to: "both", tools: [] }, body: "Read it", pack: { plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", title: "Reviews", version: "1.0.0", publisher_label: "Example", scope: "project" }, availability: { available: true },
       assertCurrent: () => { if (!current) throw new Error("Installation changed"); } };
     const codingSkill: CatalogSkill = { ...skill, ref: { ...skill.ref, skill_id: "coding-review" },
       declaration: { ...skill.declaration, skill_id: "coding-review", name: "Coding Review", applies_to: "coding" }, body: "Coding body" };

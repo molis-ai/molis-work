@@ -41,7 +41,7 @@ function skillSignals(skill: SkillCatalogEntry): AutomationSignal[] {
 /** Only registrations already visible in the original directories can become candidates. */
 function skillCandidate(skill: SkillCatalogEntry, locale: string | undefined): AutomationCandidate {
   const { ref, pack } = skill;
-  return { category: "skills", key: JSON.stringify([ref.source.plugin_id, ref.source.publisher_signature, ref.skill_id]), title: skill.name, names: [ref.skill_id],
+  return { category: "skills", key: JSON.stringify([ref.source.plugin_id, ref.skill_id]), title: skill.name, names: [ref.skill_id],
     match: skillSignals(skill), existing: skill.state !== "off", reason: skill.when_to_use || skill.description,
     effect: candidateWord("workbench.automation-candidates.skill-effect", locale),
     requirements: [pack.title + " · " + pack.version, pack.publisher_label, ...skill.tools],

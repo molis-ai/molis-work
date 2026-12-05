@@ -65,7 +65,7 @@ export type AutomationHintKind = (typeof AUTOMATION_HINT_KINDS)[number];
 
 export type AutomationNext = {
     readonly kind: "skill";
-    readonly ref: SkillRef;
+    readonly ref: SkillSelection;
 } | {
     readonly kind: "connection";
     readonly service_id: string;

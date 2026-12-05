@@ -78,7 +78,7 @@ const agree = (ledger: PluginConsentLedger, grants: Array<{ kind: "default_wirin
   ledger.record({ plugin_id: PROBE, manifest_digest: "digest", granted_by: "user", grants, at: "2026-10-25T00:00:00.000Z" });
 const wiringOf = (port: string, sourceId: string = FILES) => ({ kind: "default_wiring" as const, subject: consentSubject.defaultWiring(port, { plugin_id: sourceId, port: "before" }) });
 
-test("RAC-388 S-76 a default of an unsigned plugin binds only once its publisher has agreed to it", project(async (platform, ledger) => {
+test("RAC-388 S-76 a package default binds only after the person grants consent", project(async (platform, ledger) => {
   await platform.start([{ definition: registerHostCode(snapshotSourcePlugin()) }, { definition: probe([snapshotPort("text", { plugin_id: FILES, port: "before" })], GROUP) }]);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
   assert.equal(port(platform, "text")?.source, undefined, "no agreement, no default");
@@ -115,11 +115,11 @@ test("RAC-388 S-76 a platform with no ledger binds no default, not even a Host-b
   assert.equal(platform.wiring.selectedGroup(PROBE), undefined);
 }, new RevokableLedger(), false));
 
-test("RAC-389 S-76 an agreement names the publisher the source ran under: another publisher's source with the same plugin_id is not read", project(async (platform, ledger) => {
+test("RAC-389 S-76 an agreement names the source UUID and cannot bind another source", project(async (platform, ledger) => {
   await platform.start([{ definition: registerHostCode(snapshotSourcePlugin()) }, { definition: probe([snapshotPort("text", { plugin_id: FILES, port: "before" })]) }]);
   agree(ledger, [wiringOf("text", "someone-elses-files")]);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
-  assert.equal(port(platform, "text")?.source, undefined, "the agreement was given for another publisher of the source");
+  assert.equal(port(platform, "text")?.source, undefined, "the agreement names a different source UUID");
   agree(ledger, [wiringOf("text")]);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
   assert.equal(port(platform, "text")?.origin, "default");

@@ -104,7 +104,7 @@ test("W5-01-D1-01 W5-01-D1-04 W5-01-D1-06: direct owner operations preserve writ
   } finally { rig.close(); }
 });
 
-test("W5-01-D1-02: process recovery uses only its store, producer signature and personal owner across upgrades", () => {
+test("W5-01-D1-02: process recovery uses only its store, producer UUID and personal owner across replacements", () => {
   const rig = harness();
   try {
     const declaration = manifest();

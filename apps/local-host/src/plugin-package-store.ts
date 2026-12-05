@@ -112,13 +112,6 @@ export class PluginPackageStore {
     return digest ? [this.load(id, digest).packaged] : [];
   }
 
-  retainedVersions(id: string): Array<{ version: string; saved_at: string }> {
-    const record = this.record(id);
-    if (!record?.package_digest) return [];
-    const { packaged, publishedAt } = this.load(id, record.package_digest);
-    return [{ version: packaged.manifest.version, saved_at: publishedAt }];
-  }
-
   packageForControl(record: PluginInstanceRecord | undefined): InstalledRelease | undefined {
     return record?.package_digest ? this.load(record.plugin_id, record.package_digest) : undefined;
   }

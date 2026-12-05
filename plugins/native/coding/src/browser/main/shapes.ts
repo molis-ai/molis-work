@@ -9,7 +9,7 @@ import type {
   AgentMcpSourceRef as McpSourceRef,
   AgentMcpToolRef as McpToolRef,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { CodingEnvironmentReadiness } from "../../environment-state.js";
 import type { RunCard } from "../actions.js";
@@ -21,7 +21,7 @@ import type { PlanEntry } from "../shapes.js";
 import type { SubagentGroup } from "../subagents.js";
 
 /** The Host's own shapes, under the names this page uses: an exact Skill the Host checks when a round starts, and an MCP server with its tools and sources. */
-export type { McpServer, McpSourceRef, McpToolRef, SkillRef };
+export type { McpServer, McpSourceRef, McpToolRef, SkillSelection };
 
 /** The JSON the Coding routes answer, as far as the main page reads it (src/routes-*.ts write it). */
 
@@ -266,7 +266,7 @@ export interface SessionData extends UsageData {
   readonly character?: CharacterRef | null;
   readonly character_title?: string;
   readonly character_skill_ids?: readonly string[];
-  readonly skills?: readonly SkillRef[];
+  readonly skills?: readonly SkillSelection[];
   readonly question_drafts?: Readonly<Record<string, unknown>>;
   readonly draft?: string;
   readonly plan?: PlanDraft | null;
@@ -302,7 +302,7 @@ export interface WorkspaceRecord {
 
 /** A Skill the method menu offers (`GET /state`, `skill-choices.ts`). */
 export interface SkillChoice {
-  readonly ref: SkillRef;
+  readonly ref: SkillSelection;
   readonly name: string;
   readonly description: string;
   readonly excerpt: string;
@@ -334,7 +334,7 @@ export interface RoundSelection {
   readonly workspace_id: string;
   /** The Host's worktree of that folder the round runs in, when the session was pointed at one. */
   readonly worktree_id?: string;
-  readonly skills: readonly SkillRef[];
+  readonly skills: readonly SkillSelection[];
   readonly action_tools?: readonly unknown[];
   readonly mcp_tools: readonly McpToolRef[];
   readonly mcp_sources: readonly McpSourceRef[];

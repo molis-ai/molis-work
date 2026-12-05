@@ -191,7 +191,7 @@ const notesIn = (file: string) => {
   try { return db.prepare("SELECT text FROM notes ORDER BY id").all().map(row => (row as { text: string }).text); } finally { db.close(); }
 };
 
-test("RAC2866 RAC2870 real signed partition libraries persist and remain isolated by package and by partition; invalid scope/names/DDL fail at preview before any owner record (batch 109-3)", mac, async t => {
+test("RAC2866 RAC2870 real installed partition libraries persist and remain isolated by package and by partition; invalid scope/names/DDL fail at preview before any owner record (batch 109-3)", mac, async t => {
   const r = await partitionRig(t), publisher = packageAuthor();
   const preview = await r.install(partitionBundle(publisher));
   assert.equal(preview.runtime_scope, "project", "a package with a partition library is installed into the partition the person installs it in");
@@ -344,7 +344,7 @@ test("109-3 item 4: a signed package's enable_with dependencies are enabled in t
   assert.equal(membersOf(r.h.home, second).includes(ID), false, "nothing is enabled anywhere else");
 });
 
-test("109-3 user decision (3): a signed integration package's sources belong to its installation, and each partition where it is enabled binds them through its own instance", mac, async t => {
+test("109-3 user decision (3): an integration package's sources belong to its installation, and each partition where it is enabled binds them through its own instance", mac, async t => {
   const r = await partitionRig(t), pkg = integrationPackage(packageAuthor()), pluginId = pkg.payload.manifest.plugin_uuid, integration = "example-feed";
   const [first, second] = r.projects.map(project => project.project_id) as [string, string];
   const registry = await homeIntegrationRegistry(realpathSync(r.h.home));

@@ -67,14 +67,14 @@ Distribute a Skill-only pack as a content plugin (`kind: "content"`). The packer
 
 ## 装上以后谁在用
 
-- **目录**：一个范围（某个项目，或个人空间）里装着的全部技能，每项带一个 `SkillRef`。现行引用带插件 UUID、来源标记、包的展示版本和技能版本，以及安装标识。读写都经系统动作 `skills.catalog.list@1`、`skills.body.read@1`、`skills.settings.set@1` 等，宿主按当前启用插件与 `UnifiedPermissionService` 现算，没有第二份注册表。
+- **Catalog.** A Skill is identified by plugin UUID and skill ID. The catalog’s `SkillSelection` adds the installation ID, generation and current Skill revision to its `SkillRef`. The local editor, workshop and writing context recognize personal work from the scoped authored-pack UUID and its locally authored installation. Importing a package with that UUID does not grant editing access. Resolve reads and changes through the existing skills actions.
 - **默认开启与整包开关**：技能包安装或本机导入后默认**开启**（省去逐条手工点开），本人在「设置 › 能力包」支持整包一键开关，也可对单条技能微调三档：自动（助理或 Coding 按适用条件自己选用，只把名称和说明放进每轮，合适时才读正文）、仅手动（只有本人点名的那一轮才用：助理里打 `/`、Coding 里「选择方法」）、关。停用、卸载再重装同一插件均保留本人的档位选择与长期授权。
-- **一轮怎样用**：每轮自动技能按篇幅/token 预算或至多 8 个放行（取代旧 3 个硬顶）；Coding 同时支持本人点名外部手动技能与共享通用规划技能。开轮时宿主核对 `SkillRef` 并冻结正文；停用或卸载之后旧引用提示重选。助理交活给 Coding 时，这一轮点名的技能随交接带过去（委派协议里也是 `SkillRef`）。
+- **一轮怎样用**：每轮自动技能按篇幅/token 预算或至多 8 个放行（取代旧 3 个硬顶）；Coding 同时支持本人点名外部手动技能与共享通用规划技能。开轮时宿主核对 `SkillSelection` 并冻结正文；停用或卸载之后旧引用提示重选。助理交活给 Coding 时，这一轮点名的技能随交接带过去。
 - **用量**：一轮真正接受了正文之后才记一次使用，记下当时的引用和名字；卸载后历史照样能读。
 
 ## 能力包：你的插件怎样出现在里面
 
-The install service supplies each pack’s UUID, title, publisher label and export availability. A retained content package can be exported as a file. The kit displays references for code packages and host-built skills. Skill settings can be locked while a plugin is disabled or its resources are missing.
+The install service supplies each pack’s UUID, title, package-supplied author label and export availability. A retained content package can be exported as a file. The kit displays references for code packages and host-built skills. Skill settings can be locked while a plugin is disabled or its resources are missing.
 
 能力包是设置里把「做一类事要用的东西」放在一起看的地方：技能、MCP、工具，以及搭配的角色和角色的提示词。
 

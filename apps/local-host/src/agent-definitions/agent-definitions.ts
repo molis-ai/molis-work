@@ -54,7 +54,6 @@ export interface OfferedRoleView {
   owner_id: string;
   source: AgentDefinitionSource;
   role_id: string;
-  version: number;
   name: string;
   purpose: string;
 }
@@ -215,7 +214,7 @@ export class AgentDefinitions {
 
   /**
    * Methods running owners declare for business work, one per declaring installation for a signed package's. Not a reference: who may
-   * read one, and its exact `SkillRef`, are the shared catalog's (`skills.catalog.list@1`), which reads the bodies with `installation`.
+   * read one, and its exact `SkillSelection`, are the shared catalog's (`skills.catalog.list@1`), which reads the bodies with `installation`.
    * Since 9-2 the Assistant and Coding read the catalog, so nothing in production calls this: it is the register's own read view,
    * kept for tests and the development pages. A new consumer should read the catalog instead of adding one.
    */
@@ -237,7 +236,7 @@ export class AgentDefinitions {
     return installationScopes(this.scopes).filter(([, owner]) => owner.source.kind === "plugin").flatMap(([install_id, owner]) => owner.roles.flatMap(role => {
       const prompt = ownPrompt(owner, role);
       return prompt ? [{ install_id, owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
-        version: role.version, name: role.name, purpose: role.purpose }] : [];
+        name: role.name, purpose: role.purpose }] : [];
     }));
   }
 

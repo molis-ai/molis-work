@@ -1,13 +1,15 @@
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
 
+/** The definitions catalog and observation records identify a Skill by its owner and skill ID. */
+export const skillRefKey = (ref: SkillRef): string => `${ref.source.plugin_id}/${ref.skill_id}`;
+
 /**
- * One key per exact Skill reference: every field of a `SkillRef`, so two installations' Skills with the same `skill_id` never meet.
+ * One key per exact Skill reference: every field of a `SkillSelection`, so two installations' Skills with the same `skill_id` never meet.
  * The Agent Host freezing a round and a plugin listing or de-duplicating its choices compare references with this one key. A leaf with
  * only a type import, so a page bundle can take it: `@molis-ai/molis-work-plugin-sdk/skill-ref`.
  */
-export const skillRefKey = (ref: SkillRef): string => JSON.stringify([ref.source.kind, ref.source.plugin_id, ref.source.plugin_version,
-  ref.source.publisher_signature, ref.install_id, ref.installation_generation, ref.skill_id, ref.version]);
+export const skillSelectionKey = (ref: SkillSelection): string => JSON.stringify([ref.source.plugin_id, ref.skill_id, ref.install_id, ref.installation_generation, ref.version]);
 
 /**
  * What a round's list of Skills it may pick by itself says of one Skill (specs/prologue-strategies/skill.md SKL-02): the exact reference

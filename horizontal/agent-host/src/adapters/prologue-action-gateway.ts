@@ -4,7 +4,7 @@ import { createPrologueError, DEFAULT_TOOL_LIMITS, type EffectOrigin, type Scena
 import { isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { SKILL_ROUND_AUTO_LIMIT, SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
@@ -298,15 +298,15 @@ export function assertPinnedMaterialResult(
 }
 
 /**
- * Translate per-round compact skill handles (`s1`..`sN`) into their frozen exact 8-field `SkillRef`s
+ * Translate per-round compact skill handles (`s1`..`sN`) into their frozen exact 8-field `SkillSelection`s
  * ONLY at the Host/Gateway boundary for `system.skills` reads (`skills.body.read` and `skills.resource.read`).
- * Full 8-field `SkillRef` objects pass through unchanged; unknown string handles are rejected immediately
- * so the closed `SkillRef` contract schema is never weakened and unlisted/manual skills can never be guessed.
+ * Full 8-field `SkillSelection` objects pass through unchanged; unknown string handles are rejected immediately
+ * so the closed `SkillSelection` contract schema is never weakened and unlisted/manual skills can never be guessed.
  */
 export function resolveSkillHandleInput(
   reference: ExactActionReference,
   input: unknown,
-  handles: ReadonlyMap<string, SkillRef> | undefined,
+  handles: ReadonlyMap<string, SkillSelection> | undefined,
 ): unknown {
   if (!handles?.size || reference.provider_id !== SKILLS_PROVIDER_ID || !input || typeof input !== "object" || Array.isArray(input)) return input;
   const record = input as Record<string, unknown>;
@@ -314,7 +314,7 @@ export function resolveSkillHandleInput(
     if (typeof value !== "string") return value;
     const found = handles.get(value);
     if (!found) {
-      throw new ActionError("actions.input_invalid", `Unknown skill handle "${value.slice(0, 40)}". Use a handle (s1..sN) from this round's methods catalog or a complete SkillRef.`);
+      throw new ActionError("actions.input_invalid", `Unknown skill handle "${value.slice(0, 40)}". Use a handle (s1..sN) from this round's methods catalog or a complete SkillSelection.`);
     }
     return structuredClone(found);
   };
@@ -335,9 +335,9 @@ export function resolveSkillHandleInput(
  * Wrap an `AgentActionClient` with round-scoped skill handle translation on `check` and `invoke` ONLY
  * (never `offer`, so ephemeral per-round `sN` handles cannot persist into suggestion cards).
  */
-export function withRoundSkillHandles(client: AgentActionClient, handles: ReadonlyMap<string, SkillRef>): AgentActionClient {
+export function withRoundSkillHandles(client: AgentActionClient, handles: ReadonlyMap<string, SkillSelection>): AgentActionClient {
   if (!handles.size) return client;
-  const frozen = new Map<string, SkillRef>([...handles].map(([handle, ref]) => [handle, structuredClone(ref)]));
+  const frozen = new Map<string, SkillSelection>([...handles].map(([handle, ref]) => [handle, structuredClone(ref)]));
   return {
     ...client,
     ...(client.check ? { check: (reference, input) => client.check!(reference, resolveSkillHandleInput(reference, input, frozen)) } : {}),
@@ -355,7 +355,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
   return [
     tool(GATEWAY_TOOLS.find, "Search available capabilities in this scope by provider or name (e.g. \"Pages 新建\"). Returns exact identity, read/change effect, and input schema; unavailable matches appear last with their reason.",
       { type: "object", properties: { query: { type: "string", description: "Words from the provider or capability name, separated by spaces." } }, required: ["query"] }, "read"),
-    tool(GATEWAY_TOOLS.read, `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}@${skillCatalogActions.readBodies.version} with {"refs":["s1"]} (or complete SkillRef) and ${skillCatalogActions.readResource.capability_id}@${skillCatalogActions.readResource.version} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task (at most ${SKILL_ROUND_AUTO_LIMIT} auto skills per round; user-named skills are already loaded and do not count).`, CAPABILITY_PARAMETERS, "read"),
+    tool(GATEWAY_TOOLS.read, `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}@${skillCatalogActions.readBodies.version} with {"refs":["s1"]} (or complete SkillSelection) and ${skillCatalogActions.readResource.capability_id}@${skillCatalogActions.readResource.version} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task (at most ${SKILL_ROUND_AUTO_LIMIT} auto skills per round; user-named skills are already loaded and do not count).`, CAPABILITY_PARAMETERS, "read"),
     tool(GATEWAY_TOOLS.change, "Run a capability that changes data with its exact identity. The person reviews the exact capability and input before execution; do not ask separately.", CAPABILITY_PARAMETERS, "external_send"),
     tool(GATEWAY_TOOLS.direct, "Run a change marked 可撤销 (use: change-reversible) directly without confirmation when the person asked for that exact effect; it can be undone from the work. Use change-capability for all other changes.", CAPABILITY_PARAMETERS, "external_send"),
     tool(GATEWAY_TOOLS.suggest, "Offer a ready-to-run action button with its exact capability and prepared input when suggesting work the person has not asked to run yet. Nothing runs until clicked.", SUGGEST_PARAMETERS, "external_send"),

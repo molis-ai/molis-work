@@ -7,7 +7,7 @@ import { GoalProjectApplication } from "./fixtures/goal-application.js";
 test("event document pointer path covers the requirement review entry, concern body, note, selection and resume", { timeout: 90_000 }, async (t) => {
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { store, origin, sessionId, command, evaluate, waitFor, click, navigate, projectId } = browser;
+  const { store, origin, sessionId, command, evaluate, waitFor, click, navigate, projectId, openGoalWork } = browser;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const app = new GoalProjectApplication(store);
@@ -52,7 +52,7 @@ test("event document pointer path covers the requirement review entry, concern b
   const history = () => app.goalEvents.listEvents(DEMO_PROJECT_ID, goalId, { limit: 100 }).events;
   async function openGoal() {
     await navigate(() => command("Page.navigate", { url: `${origin}${prefix}/goals/${goalId}` }, sessionId));
-    await browser.openGoalWork();
+    await openGoalWork();
     await waitFor(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`);
   }
   async function planning() {

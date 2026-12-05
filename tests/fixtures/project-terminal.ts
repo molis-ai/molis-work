@@ -22,8 +22,8 @@ export function projectTerminalProbe(name = "projectterminal") {
     publisher: { publisher_id: "example", signature: `terminal-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: TERMINAL, reason: "启动项目终端" }, { permission: WORKSPACE, reason: "启动项目终端" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [start] };
-  const definition: PluginDefinition = { manifest, start: context => ({ kind: "app", actions: [{ ...start,
-    handle: (_caller, input) => context.services.terminal!.open(input as Parameters<NonNullable<PluginHostServices["terminal"]>["open"]>[0]) }] }) };
+  const definition: PluginDefinition = { manifest, start: async context => ({ kind: "app", actions: [{ ...start,
+    handle: (_caller: unknown, input: unknown) => context.services!.terminal!.open(input as Parameters<NonNullable<PluginHostServices["terminal"]>["open"]>[0]) }] }) };
   return { id, start, fixtures: { project: [definition] } };
 }
 export type ProjectTerminalProbe = ReturnType<typeof projectTerminalProbe>;

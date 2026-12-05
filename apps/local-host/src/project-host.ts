@@ -331,7 +331,7 @@ export class MolisWorkLocalHost {
       const project = caller.project_id ? this.host.projects().find(row => row.project_id === caller.project_id) : undefined;
       if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "判断目录缺少当前项目运行环境");
       return { actions: project ? this.actionClient(project) : this.homeActionClient(), scenes: this.sceneClient(project), projectId: project?.project_id };
-    });
+    }, this.permissions?.service);
     // What the Host offers for as long as it runs, registered here and nowhere else: all `system`, none a plugin's (a plugin registers its own through the Plugin Runtime).
     this.plugins = { host: this.host, localHost: this, options: this.options, ownerClosing: () => !!this.closing.started, agents: () => this.agents?.service, homePlugins: () => this.homePlugins, catalog: () => this.catalogRunner };
     const callerClient = (caller: ActionCallContext) => callerOwnClient(this, caller);

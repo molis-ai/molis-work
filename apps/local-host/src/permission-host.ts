@@ -7,11 +7,21 @@ import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/service
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { heldPermissions } from "./plugin-callers.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
-/** A supervisor's in-memory set of the plugins it counts as enabled: active, not revoked, not blocked. */
-export interface EnabledPlugins { enabledPluginIds(): readonly string[] }
+/**
+ * A supervisor's in-memory set of the plugins it counts as enabled (active, not revoked, not blocked), and for each of them its Manifest and
+ * what its installation was granted.
+ */
+export interface EnabledPlugins {
+  enabledPluginIds(): readonly string[];
+  manifest(pluginId: string): Pick<PluginManifest, "permissions"> | undefined;
+  /** What its running installation was granted, from the supervisor's memory; nothing when it is not enabled or not running. */
+  grantsOf(pluginId: string): readonly string[] | undefined;
+}
 
 /** Where the Host reads, synchronously and from memory only, which plugins are enabled. */
 export interface HostEnabledPlugins {
@@ -53,20 +63,27 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
  * there is no fallback to another process's state or to stored records.
  */
 export function hostPermissionAnswers(enabled: HostEnabledPlugins): PermissionHost {
-  const holds = (sets: readonly (EnabledPlugins | undefined)[], pluginUuid: string) => sets.some(set => set?.enabledPluginIds().includes(pluginUuid));
   // The Home supervisor runs only the platform's own surfaces (plugin studio, shelf), which no partition lists in `partition_plugins`; a
   // partition member taken out stops there and leaves that partition's supervisor's set, so the next question refuses it (C-09).
-  const inPartition = (partitionId: string, pluginUuid: string) => holds([...enabled.partition(partitionId), enabled.home()], pluginUuid);
+  const sets = (scope: PermissionScope) => scope.kind === "partition" ? [...enabled.partition(scope.partitionId), enabled.home()] : [enabled.home()];
+  const serving = (scope: PermissionScope, pluginUuid: string) => sets(scope).filter((set): set is EnabledPlugins => set?.enabledPluginIds().includes(pluginUuid) === true);
   return {
     enabled: (subject: PermissionSubject, scope: PermissionScope) => {
       switch (subject.kind) {
         // The same for every row of a directory pass, so read once in it; outside a pass (a call's gate, a check before an effect) every time.
         case "plugin": return rememberInDirectoryPass(enabled, `${scope.kind === "partition" ? scope.partitionId : ""}\0${subject.pluginUuid}`,
-          () => scope.kind === "partition" ? inPartition(scope.partitionId, subject.pluginUuid) : holds([enabled.home()], subject.pluginUuid));
+          () => serving(scope, subject.pluginUuid).length > 0);
         case "mcp": case "mcp_client": return false;
         default: return true;
       }
     },
+    // What a plugin holds is what the supervisor serving it here keeps in memory of its installation's grants, the same answer its callers
+    // are issued with (`heldPermissions`); a plugin no supervisor serves here holds nothing. No store is read.
+    holdsPermission: (subject: PermissionSubject, scope: PermissionScope, permission: string) => subject.kind === "plugin"
+      && serving(scope, subject.pluginUuid).some(set => {
+        const manifest = set.manifest(subject.pluginUuid), grants = set.grantsOf(subject.pluginUuid);
+        return manifest !== undefined && grants !== undefined && heldPermissions(manifest, grants).includes(permission);
+      }),
     pathFloor: (request: PermissionCheckRequest): PermissionDenyFloor | undefined =>
       request.resourcePath === undefined || isPlainRealPath(request.resourcePath) ? undefined : "C-03",
   };

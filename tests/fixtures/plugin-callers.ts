@@ -9,7 +9,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { testPluginUuid } from "./plugin-uuids.js";
-import { runsOutsideSupervisors } from "./outside-supervisors.js";
+import { runsOutsideSupervisors, type BesideSet } from "./outside-supervisors.js";
 
 /*
  * A plugin's call reaches the action gateway only with a caller the Host issued its session. A test that calls an action the way a
@@ -99,7 +99,7 @@ export async function startProjectPlugins(host: { inspectActions(caller: ActionC
  */
 export async function startPlugin(host: { actionRegistry(reference: LocalHostProjectReference): ActionRegistryPort; actionClient(reference: LocalHostProjectReference): ActionClient;
   syncActionClient(reference: LocalHostProjectReference): SyncActionClient; overviewHome?(): string | undefined;
-  runsPluginsBeside?(partitionId: string, plugins: { enabledPluginIds(): readonly string[] }): () => void }, reference: LocalHostProjectReference, store: Pick<LocalProjectDatabase, "db" | "appendEvent" | "eventCursor">,
+  runsPluginsBeside?(partitionId: string, plugins: BesideSet): () => void }, reference: LocalHostProjectReference, store: Pick<LocalProjectDatabase, "db" | "appendEvent" | "eventCursor">,
   plugin: CallerPlugin, options: { actorId?: string; grants?: readonly string[]; dependencies?: Pick<LocalHostProjectClient, "availability">; home?: string } = {}) {
   const executor = new PluginHostExecutor({ project_id: reference.project_id, actor_id: options.actorId ?? LOCAL_PERSON_ACTOR_ID, ui: new UiHost(),
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, project_id: reference.project_id },

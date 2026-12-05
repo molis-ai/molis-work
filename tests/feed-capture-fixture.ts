@@ -21,7 +21,7 @@ export function feedCaptureFixture(evaluate: (content: string) => { status: "ok"
         save: (rule, binding) => { feed.outRules.update(projectId, rule.rule_id, { judgment: binding.function, enabled: binding.enabled }); },
         record: (item, rule, binding, result, _caller, current) => {
           const judgment: JudgmentRecord = { judgment_id: `fixture-${history.length}`, function_key: binding.function.capability_id,
-            function_version: binding.function.version, subject: { kind: "feed_item", id: item.item_id, project_id: projectId }, scene_id: feedCaptureScene.scene_id,
+            function_config_hash: null, subject: { kind: "feed_item", id: item.item_id, project_id: projectId }, scene_id: feedCaptureScene.scene_id,
             outcome: result.status, suggested_behavior_ids: result.suggested_behavior_ids, error_code: result.error_code ?? null, created_at: new Date().toISOString() };
           history.push(judgment); feed.capture.recordJudgment(item, rule, judgment, current); return judgment;
         },

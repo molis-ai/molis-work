@@ -47,6 +47,7 @@ export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 export { HOME_DATABASE_TABLES, homeStores } from "./home-stores.js";
 export { actionPermission, createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
 export { hostBoardPermission } from "./board-permission.js";
+export { hostJudgmentRuleEditPermission } from "./judgment-rules-actions.js";
 export { BROWSER_SITES_FILE, BrowserSiteDecisions } from "./browser/browser-surfaces.js";
 export { ensureHomeUpgraded, pendingUpgradeUnits, runHomeUpgrade, type HomeUpgradeReport } from "./home-upgrade.js";
 export { planHomeUpgrade, runUpgradeMaintenance, upgradeHomesForMaintenance, type HomeUpgradePlan, type UpgradeMaintenanceMessage, type UpgradeMaintenanceOptions } from "./upgrade-maintenance.js";

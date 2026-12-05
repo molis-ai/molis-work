@@ -17,9 +17,10 @@ export async function runPluginDevelopment(input: PluginDevelopmentInput, option
   repository: PluginRuntimeRepository;
   /**
    * Lets the project's version stores ask this run what its installation declares (A3): a write is judged by the Manifest of an
-   * installation in effect in the project, and this run has no supervisor of its own. Returns the way to let go of it.
+   * installation in effect in the project, and this run has no supervisor of its own; `grants` is what its installation was granted while it
+   * runs, nothing otherwise. Returns the way to let go of it.
    */
-  bindInstallation?: (view: InstalledArtifactView) => () => void;
+  bindInstallation?: (view: InstalledArtifactView, grants: () => readonly string[] | undefined) => () => void;
 }): Promise<PluginDevelopmentResult> {
   if (input.allow_unsigned_development !== true) throw new Error("需要明确授权运行未签名本地开发代码");
   const definition = await loadDevelopmentPlugin(input.directory);
@@ -79,7 +80,8 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
   const current = () => { ended.signal.throwIfAborted(); if (runtime.get(id)?.state !== "running") throw new Error("开发插件已停止"); };
   const control = { signal: ended.signal, current, beforeEffect: async () => current() };
   try {
-    release = options.bindInstallation?.({ alive: () => true, effectiveManifests: () => inEffect() ? [definition.manifest] : [], knownPluginIds: () => [definition.manifest.plugin_uuid] });
+    release = options.bindInstallation?.({ alive: () => true, effectiveManifests: () => inEffect() ? [definition.manifest] : [], knownPluginIds: () => [definition.manifest.plugin_uuid] },
+      () => { const record = runtime.get(id); return record?.state === "running" ? record.grants : undefined; });
     await runtime.start(id);
     const contribution = runtime.contribution(id);
     if (!contribution) throw new Error("Plugin 启动后没有返回 contribution");

@@ -311,6 +311,35 @@ test("scene failure consumption cannot bypass changed bindings or cancellation",
   assert.equal(failures, 1);
 });
 
+test("D-16 M1 a saved binding is judgment_deleted only on its own provider's answer; another provider's answer, or an answer that throws or is late, leaves judgment_missing", async () => {
+  const service = new ActionService();
+  const bindings = new Map<string, ActionSceneBinding>();
+  // The owner is called as written, so one that answers with something other than a boolean is told apart from one that answers true.
+  let answer: () => unknown = () => true, consumed = 0;
+  service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }], deleted: (() => answer()) as () => boolean });
+  service.registerProvider({ provider: { provider_id: "other.judgments", title: "Other judgments", kind: "system" }, definitions: [], handlers: [], deleted: () => true });
+  service.registerProvider({ provider: { provider_id: "feedback", title: "Feedback", kind: "plugin" }, definitions: [], handlers: [], scenes: [scene],
+    scene_handlers: [consumer(bindings, () => { consumed++; })] });
+  await service.bind(context, binding);
+  // A second saved binding names a judgment this provider no longer has; the first one keeps working whatever the owner answers.
+  const gone: ActionSceneBinding = { ...binding, binding_id: "gone", function: { capability_id: "judgments.gone", version: 1, provider_id: provider.provider_id } };
+  bindings.set(gone.binding_id, gone);
+  const goneUsage = async () => (await service.usages(context)).find(usage => usage.binding_id === gone.binding_id)!.availability;
+  const missing = { available: false, code: "actions.binding_invalid", reason: "scene mismatch: judgment_missing", text_key: "common.scene-mismatch.judgment_missing" };
+  assert.deepEqual(await goneUsage(), { available: false, code: "actions.judgment_deleted", reason: "scene mismatch: judgment_deleted", text_key: "common.scene-mismatch.judgment_deleted" });
+  await assert.rejects(service.runScene(context, scene, gone.binding_id, { text: "deleted" }), { code: "actions.judgment_deleted" });
+  answer = () => false;
+  assert.deepEqual(await goneUsage(), missing, "another provider answering deleted for every key does not speak for this one");
+  answer = () => { throw new Error("rule store unavailable"); };
+  assert.equal((await service.usages(context)).length, 2, "an owner that throws does not fail the whole usage list");
+  assert.deepEqual(await goneUsage(), missing);
+  await assert.rejects(service.runScene(context, scene, gone.binding_id, { text: "throws" }), { code: "actions.scene_incompatible" });
+  answer = () => Promise.resolve(true);
+  assert.deepEqual(await goneUsage(), missing, "a late answer counts as not deleted");
+  await service.runScene(context, scene, binding.binding_id, { text: "the other binding still runs" });
+  assert.equal(consumed, 1);
+});
+
 test("scene bindings pin the registered provider and cannot silently follow a replacement with the same action ID", async () => {
   const service = new ActionService();
   const bindings = new Map<string, ActionSceneBinding>();

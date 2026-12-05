@@ -111,7 +111,7 @@ export const workflowsActions = {
     "列出可以作为一步执行的已注册动作，按提供方分组，并给出每个输入字段；交过来的标题、正文、来源、链接和日期可以映射进去", "query", object({}),
     object({ actions: { type: "array" }, fields: { type: "array", items: text } }), read),
   judgments: define<Record<string, never>, { judgments: WorkflowJudgmentChoice[] }>("judgments.list", 1, "可用的判断规则",
-    "列出可以放在一段交接上的已发布 Choice 判断规则及其可选结果", "query", object({}), object({ judgments: { type: "array" } }), read),
+    "列出可以放在一段交接上的 Choice 判断规则及其可选结果", "query", object({}), object({ judgments: { type: "array" } }), read),
   /** Saved references to a capability: action steps, judgment links and pinned content stations. */
   usages: defineActionUsagesAction("workflows.usages", 1, "流程里的使用位置", read),
   stop: define<{ id: string }, { instance: WorkflowInstance }>("instances.stop", 1, "结束一次运行", "取消当前尚未提交的步骤；已发生的外部结果保留，未知结果不自动重派", "local_write",

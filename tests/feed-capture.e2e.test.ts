@@ -106,8 +106,7 @@ test("RAC-2910 the actual Feed page obeys whether its installation holds Functio
   const bindings = feed.outRules.list(projectId), key = `/projects/${projectId}/:feed-rule:${source.source_id}`, saved = await child.evaluate<string>(`sessionStorage.getItem(${JSON.stringify(key)})`);
   await switchHome(false); await selectRules();
   for (const [name, input] of [["list", {}], ["create", { name: "Must not be created", function_key: "blocked_switch_draft", primitive: "noul" }],
-    ["update", { id: draft.id, expected_updated_at: draft.updated_at, patch: { name: "Must not be changed" } }],
-    ["preview", { id: draft.id, expected_updated_at: draft.updated_at, input: "Must not be evaluated" }], ["publish", { id: draft.id, expected_updated_at: draft.updated_at }]] as const) {
+    ["update", { id: draft.id, patch: { name: "Must not be changed" } }], ["preview", { id: draft.id, input: "Must not be evaluated" }]] as const) {
     const refusal = await child.evaluate<{ ok: boolean; code?: string }>(`t403Host.invokeAction({capability_id:${JSON.stringify("functions.authoring." + name)},version:1,provider_id:'system.functions'},${JSON.stringify(input)}).then(()=>({ok:true}),error=>({ok:false,code:error.code}))`);
     assert.equal(refusal.ok, false, name); assert.equal(refusal.code, "actions.dependency_missing", name + " is hidden from this page's current action directory while the switch is off");
   }
@@ -119,7 +118,7 @@ test("RAC-2910 the actual Feed page obeys whether its installation holds Functio
   }
   assert.equal(trials, 1, "a refused sample trial never reaches the provider fixture");
   assert.deepEqual(await functions(), before, "refused authoring keeps records, samples and the previous trial exactly unchanged");
-  assert.deepEqual(feed.outRules.list(projectId), bindings, "refused publication creates no Feed binding");
+  assert.deepEqual(feed.outRules.list(projectId), bindings, "a refused save creates no Feed binding");
   assert.equal(await child.evaluate(`sessionStorage.getItem(${JSON.stringify(key)})`), saved, "the person's existing draft survives the refusals");
 
   // The actual Host derives the person's authority; this registered ingestion uses no network or model.
@@ -139,7 +138,7 @@ test("RAC-2910 the actual Feed page obeys whether its installation holds Functio
   assert.equal(trials, 2, "a new sample trial works after Home enables the permission again");
   await child.click(section + " [data-feed-out-rule-create]");
   await child.waitFor(`document.querySelector('${section} [data-feed-out-rule-row]')?.textContent.includes('Optional Functions rule') && t403Reads.pending===0`);
-  const after = await functions(); assert.equal(after.functions.find(row => row.id === draft.id)?.status, "published");
+  const after = await functions(); assert.equal(after.functions.find(row => row.id === draft.id)?.instructions, "捕捉需要关注的消息");
   assert.equal(after.functions.some(row => row.function_key === "blocked_switch_draft"), false);
   assert.equal(feed.outRules.list(projectId).filter(rule => rule.match.source_id === source.source_id).length, 1);
 });

@@ -43,7 +43,7 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 
 **本机文件与网络（`local_access`，第 113 批）**：插件代码要绕过平台服务、直接读写本机文件或自己联网，在 Manifest 顶层写 `local_access: { files?: true, network?: true, reason_text }`。`reason_text` 写成文字引用（键放进语言文件），白话说清为什么要直接用。安装确认单上单列一行问用户一次（文字就是你的 `reason_text`），同意即长期有效（在 Home 范围记成 `local:files` / `local:network`），重装不再问；用户关掉的那项一直关着，重装也不会打开。只用平台服务（`services.*`）的插件不写它。声明 `terminal:run` 或 `local-tools:read` 的插件也在同一张确认单上同意一次，宿主在装进的空间记成长期允许 `service:<权限>`，规则相同（只记一次、关掉的保持关闭）。确认单与插件设置页上，平台认识的权限按平台的白话名显示，不认识的显示成「插件自己的权限」，你写的 `reason` 以「它说：」引出，所以 `reason` 要写成用户能看懂的一句话。
 
-**平台保留的能力名**：`dir:`、`local:`、`asset:edit:`、`space:`、`tool:`、`action:`、`mcp-tool:`、`exec:`、`trust:`、`sessions:`、`operate:`、`service:` 开头的是平台写入统一权限服务的能力名（写法见合同 `platform/permissions` 的 `capability.*` 与 `RESERVED_CAPABILITY_PREFIXES`），插件的 `permissions[]` 不要用这些前缀，第 113 批后续步骤起安装时会被拒。`review:<kind>`、`surface:browser`、`vcs:run`、`workspace:read` 这类平台定义、允许插件声明的权限照常写。
+**平台保留的能力名**：`dir:`、`local:`、`asset:edit:`、`space:`、`tool:`、`action:`、`mcp-tool:`、`exec:`、`trust:`、`sessions:`、`operate:`、`service:` 开头的是平台写入统一权限服务的能力名（写法见合同 `platform/permissions` 的 `capability.*` 与 `RESERVED_CAPABILITY_PREFIXES`），插件的 `permissions[]` 不能用这些前缀：SDK 解析 Manifest 时以 `plugin.permission_invalid` 拒（第 113 批 X-3 起），这些能力只由本人的同意或设置记录。`review:<kind>`、`surface:browser`、`vcs:run`、`workspace:read` 这类平台定义、允许插件声明的权限照常写。
 
 `requires[]`（可选依赖提示）：用于说明推荐配套的能力或插件，不再强制同步写入 `capabilities.consumes` 或在加载期拒启。消费判断用 `action_scenes`，不再声明旧的判断能力（Feed、Inbox 都已不声明）。
 

@@ -186,12 +186,16 @@ test("RAC-2636 S-105 a code package carries its declared prompts, a child role's
   ]);
 });
 
+test("RAC-2636 X-3 an empty prompt body is the author's choice: the package is read with it as written, not refused (decision 70: no refusing an unfinished draft)", () => {
+  const read = readCodePackage(rolePackage((_manifest, files) => { files["prompts/reviewer.md"] = " \n"; }).payload);
+  assert.deepEqual(read.agentPrompts?.find(prompt => prompt.prompt_id === "reviewer")?.body, " \n");
+});
+
 for (const [label, change, problem] of [
   ["a declared prompt with no body", (files: PackageFiles) => { delete files["prompts/reviewer.md"]; delete files["prompts/reviewer.en.md"]; },
     { path: "prompts/reviewer.md", reason: "Prompt reviewer：包里找不到" }],
   ["a child role's prompt with only a translation", (files: PackageFiles) => { delete files["prompts/checker.md"]; files["prompts/checker.en.md"] = "Check each item."; },
     { path: "prompts/checker.md", reason: "Prompt checker：包里找不到" }],
-  ["an empty body", (files: PackageFiles) => { files["prompts/reviewer.md"] = " \n"; }, { path: "prompts/reviewer.md", reason: "Prompt reviewer：正文是空的" }],
   ["a translation that is not UTF-8", (files: PackageFiles) => { files["prompts/reviewer.en.md"] = "�"; },
     { path: "prompts/reviewer.en.md", reason: "Prompt reviewer：正文不是 UTF-8 文字" }],
 ] as const) {

@@ -2,8 +2,9 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import type { PluginDefinition, PluginLocalToolsClient, PluginLocalToolsDeclaration, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginLocalToolsClient, type PluginLocalToolsPort } from "@molis-ai/molis-work-plugin-runtime";
+import { PLUGIN_LOCAL_TOOLS_PERMISSION, type PluginDefinition, type PluginLocalToolsClient, type PluginLocalToolsDeclaration, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { createPluginLocalToolsClient, currentPluginInvocation, inPluginInstance, type PluginLocalToolsPort } from "@molis-ai/molis-work-plugin-runtime";
+import { assertStoredServiceAllow } from "./plugin-service-allow.js";
 import { HOST_SEARCH_PATH_ENV } from "@molis-ai/molis-work-service-runtime-host";
 
 /** `off` finds nothing. */
@@ -14,13 +15,26 @@ const ANSWER_MS = 30_000;
 /**
  * What a plugin that declares `local_tools` is given (PG-112): the Host looks for the declared file names in `PATH` and the declared
  * directories, with file-system queries only. It starts no process and reads no file. An installed code package is given it
- * the same way (总规范 §5.9 item 69): its Manifest declares it, and installing grants `local-tools:read`.
+ * the same way (总规范 §5.9 item 69): its Manifest declares it, and installing grants `local-tools:read` (with the person's stored
+ * allow, `service:local-tools:read`, which they can turn off).
  */
-export function pluginLocalToolsFor(definition: PluginDefinition, context: PluginStartContext, assertActive: () => void): PluginLocalToolsClient | undefined {
+export function pluginLocalToolsFor(home: string | undefined, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void,
+  partitionId?: string): PluginLocalToolsClient | undefined {
   const declaration = definition.manifest.local_tools;
   if (!declaration) return undefined;
-  return createPluginLocalToolsClient(definition.manifest, createPluginLocalToolsPort(),
-    { assertActive, requireGrant: permission => context.requireGrant(permission) }, declaration);
+  // The space the call works in: the partition the instance runs in (given by the Host that started it, so a call from its start function
+  // or a timer is asked there too), or for a Home instance the space of its own running call.
+  const space = () => {
+    const own = partitionId ?? context.project_id;
+    if (own !== undefined) return own;
+    const scope = currentPluginInvocation();
+    return scope && inPluginInstance(scope, context) ? scope.caller.project_id : null;
+  };
+  return createPluginLocalToolsClient(definition.manifest, createPluginLocalToolsPort(), { assertActive, requireGrant: permission => {
+    context.requireGrant(permission);
+    // The person's stored allow from the install sheet, asked of the Home's one permission service at every call (C-09, C-11).
+    if (permission === PLUGIN_LOCAL_TOOLS_PERMISSION) assertStoredServiceAllow(home, definition.manifest.plugin_uuid, space(), permission, "read");
+  } }, declaration);
 }
 
 type Found = readonly { readonly tool_id: string; readonly executable: string | null }[];

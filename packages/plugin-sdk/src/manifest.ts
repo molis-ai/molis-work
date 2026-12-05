@@ -1,5 +1,6 @@
 import { directoryWordProblems } from "./ui/directory-words.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isReservedCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { parsePluginSyncDeclaration } from "./plugin-sync.js";
 import { SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TEXT_REF_LIMITS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -95,6 +96,9 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     }
     // Install means grant (user decision 2026-11-28): every declared permission is in effect once installed, so none is optional.
     if (Object.hasOwn(permission, "required")) throw pluginErrors.permission_invalid("Plugin permission 不再区分必需与可选：安装即授权，去掉 required");
+    // A capability only the platform writes (a person's stored allow, a directory, a space, a platform service) is never a Manifest line: the
+    // install sheet's agreement and the person's settings give it, so a Manifest cannot grant it to itself.
+    if (isReservedCapability(permission.permission)) throw pluginErrors.permission_invalid(`${permission.permission} 由平台按本人的同意记录，插件清单不能声明`);
     permissions.add(permission.permission);
     if (permission.permission === SURFACE_BROWSER_PERMISSION) {
       // Coarse and exact, like a site rule: a path or query would make the declaration say less than it allows.

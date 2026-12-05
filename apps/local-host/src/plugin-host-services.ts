@@ -169,7 +169,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       database: library?.client, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, project_database: projectLibrary?.client, model: pluginModelFor(options.home, definition, context, assertActive),
       imageGeneration,
       // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
-      localTools: pluginLocalToolsFor(definition, context, assertActive),
+      localTools: pluginLocalToolsFor(options.home?.directory, definition, context, assertActive, options.project_id),
       materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
       sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
         { ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),

@@ -447,8 +447,13 @@ export class PluginInstallService {
         preExposeErrors = discardCtx.errors;
       });
       // The same agreement covers the package's own use of this computer's files and network and the platform services it is let use only
-      // on a stored allow, all on the same sheet (spec §3.4).
-      if (caller) await this.ports.recordInstallConsent(held.pkg.manifest, held.project_id, caller);
+      // on a stored allow, all on the same sheet (spec §3.4). The installation is already committed here, and the record is an async write the
+      // owner's synchronous compensation window cannot hold, so a failure to record does not report the install as failed: it is logged, and
+      // what was not recorded stays refused (each is checked as a stored allow at every use), so the plugin is installed with less, never more.
+      if (caller) {
+        try { await this.ports.recordInstallConsent(held.pkg.manifest, held.project_id, caller); }
+        catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
+      }
       const installed: PluginInstallConfirmResult = { plugin_id: held.pkg.manifest.plugin_uuid, version: held.pkg.manifest.version, publisher_key_id: key_id };
       if (preExposeErrors.length) {
         hostLog.warn("plugins", "retained_cleanup_incomplete", preExposeErrors.length === 1 ? preExposeErrors[0] : new AggregateError(preExposeErrors, "部分旧数据未能删除"));

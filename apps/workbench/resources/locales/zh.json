@@ -8592,6 +8592,7 @@
         "other": "后台会做 {count} 件事：{first} 等"
       }
     },
+    "workbench.package-install-card.role-instruction": "带来角色说明「{title}」：{excerpt}",
     "workbench.package-install-card.background-reason": "后台：{reason}",
     "workbench.package-install-card.not-upgrading-now": "先不升级",
     "workbench.package-install-card.not-installing-now": "先不装",
@@ -9525,6 +9526,8 @@
     "workbench.permission-words.send-you-notifications": "给你发通知",
     "workbench.permission-words.see-installed-plugins": "查看装了哪些插件",
     "workbench.permission-words.read-folders-you-choose": "读你选给它的文件夹",
+    "workbench.permission-words.platform-permission": "用平台的一项能力",
+    "workbench.permission-words.meaning-platform-permission": "平台权限：{permission}",
     "workbench.permission-words.plugins-own-permission": "插件自己的权限",
     "workbench.permission-words.it-says": "它说：{said}",
     "workbench.permission-words.meaning-storage-private": "在这个插件自己的私有空间里保存和读取数据，别的插件读不到",

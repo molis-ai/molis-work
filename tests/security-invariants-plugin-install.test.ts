@@ -13,7 +13,7 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionScopeKey, permissionSubjectOf, type CallPrincipal, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { localPackageSignAction, type LocalPackageSignResult } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -22,7 +22,7 @@ import { contentPackageDraft, skillFromFolder } from "@molis-ai/molis-work-plugi
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
-import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, pluginPackageSigningBytes, signPluginPackage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, pluginPackageSigningBytes, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { createHostPermissions, recordInstallConsent, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
@@ -317,14 +317,21 @@ test("X-3 S-84 a package's own use of this computer's files and network, and a p
   // Spec §3.4: the install sheet asks once; agreeing records `local:files` / `local:network` for the plugin's UUID in the Home scope, and each
   // declared service of the install-consent list (`terminal:run`, `local-tools:read`) as `service:<permission>` in the space it is installed in,
   // only where the item has no record yet, so a reinstall neither asks again nor turns back on what the person switched off.
-  const permissions = createHostPermissions(h.home, { partition: () => [], home: () => undefined });
+  // Both plugins run in the space (enabled), so a refusal below is the missing stored allow, not a disabled plugin (C-09/C-11).
+  const running = { enabledPluginIds: () => [PACKAGE_PLUGIN_ID, SECOND_PLUGIN_ID], manifest: () => undefined, grantsOf: () => undefined };
+  const permissions = createHostPermissions(h.home, { partition: id => id === who.project_id ? [running] : [], home: () => undefined });
   t.after(() => permissions.close());
+  const terminal = (pluginUuid: string) => {
+    const principal = { kind: "plugin", plugin_uuid: pluginUuid } as CallPrincipal;
+    return permissions.service.check({ scope: { kind: "partition", partitionId: who.project_id }, subject: permissionSubjectOf(principal),
+      caller: { principal, project_id: who.project_id }, capability: capability.service("terminal:run"), effect: "exec" }).verdict;
+  };
   const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(h.home), now: () => AT,
     installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }),
     recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions.service, manifest, projectId, caller) });
   const person = { ...signPerson, beforeEffect: async () => undefined };
   const subjectKey = pluginSubjectKey(PACKAGE_PLUGIN_ID), home = { kind: "home" } as const, space = { kind: "partition", partitionId: who.project_id } as const;
-  const held = async (scopeKey: string) => (await permissions.service.listGrants({ scopeKey, subjectKey }, { page_size: 10 })).items
+  const held = async (scopeKey: PermissionScopeKey) => (await permissions.service.listGrants({ scopeKey, subjectKey }, { page_size: 10 })).items
     .map(row => `${row.capability}:${row.effect}:${row.source ?? ""}`).sort();
   const bundle = signedPackage(publisher, (_files, manifest) => ({ ...manifest, permissions: [...manifest.permissions, terminalPermission()],
     local_access: { files: true, network: true, reason_text: { literal: "Sync notes with a folder" } } }));
@@ -338,9 +345,14 @@ test("X-3 S-84 a package's own use of this computer's files and network, and a p
   await service.confirm({ preview_id: await listed(), consent: true }, who, person);
   assert.deepEqual(await held("home"), ["local:files:allow:install_consent", "local:network:allow:install_consent"]);
   assert.deepEqual(await held(permissionScopeKey(space)), ["service:terminal:run:allow:install_consent"], "the service is agreed in the space it is installed in");
+  // What the terminal and local tools ask at every call (C-11): the agreed plugin passes; a running plugin in the same space that never had
+  // the agreement is refused, not let through by the space's default.
+  assert.equal(terminal(PACKAGE_PLUGIN_ID), "allow");
+  assert.equal(terminal(SECOND_PLUGIN_ID), "deny", "a same-space plugin without the agreement gets no terminal");
   // The person turns network and the terminal off; installing the same package again keeps them off and adds no second allow.
   await permissions.service.patchToggle(person, { scope: home, subjectKey, capability: "local:network", enabled: false });
   await permissions.service.patchToggle(person, { scope: space, subjectKey, capability: "service:terminal:run", enabled: false });
+  assert.equal(terminal(PACKAGE_PLUGIN_ID), "deny", "turned off, the next check refuses (C-09)");
   await service.confirm({ preview_id: await listed(), consent: true }, who, person);
   const after = await held("home");
   assert.equal(after.filter(row => row.startsWith("local:files:allow")).length, 1);

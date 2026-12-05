@@ -137,7 +137,7 @@ export class HomePluginExecutor implements PluginExecutor {
       const model = pluginModelFor(home, definition, authorized, assertActive);
       // Image connections under the namespace derived from the plugin's UUID, for every plugin alike (RAC-2631, RAC-2632).
       const imageGeneration = pluginImageGenerationFor(home, definition, authorized, manifest.image_generation, assertActive);
-      const localTools = pluginLocalToolsFor(definition, authorized, assertActive);
+      const localTools = pluginLocalToolsFor(this.options.home, definition, authorized, assertActive);
       const projects = pluginProjectsFor(definition, authorized, this.options.home, assertActive);
       const materials = pluginMaterialsFor(home, definition, authorized, assertActive, null);
       const connections = pluginConnectionsFor(home, definition, authorized, assertActive);

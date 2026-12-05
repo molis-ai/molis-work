@@ -6,15 +6,16 @@ import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
  * read this one table, so a person sees one name for one permission wherever it is shown, in their language; the raw permission id never
  * reaches the screen. Both are text keys here, read with the page's own `t`.
  *
- * A permission the platform has no entry for is the plugin's own (`meetings:write`): it reads 「插件自己的权限」 and has no platform meaning,
- * so what the plugin says it is for is shown as the plugin's words (`own`), never as the platform's.
+ * A platform permission with no plain name of its own yet (`vcs:run`, `memory:export`) reads as the platform's (`platform`), with its id shown
+ * as what it is, never as the plugin's. Only a permission of a kind the platform does not have is the plugin's own (`meetings:write`): it reads
+ * 「插件自己的权限」 and has no platform meaning, so what the plugin says it is for is shown as the plugin's words (`own`), never as the platform's.
  */
 export interface PermissionWords {
   readonly icon: PluginIconName;
   readonly tint: "blue" | "amber" | "green" | "plain" | "accent";
   /** The text key of the platform's name for this permission. */
   readonly name: string;
-  /** The text key of what the platform says it lets a plugin do; `{target}` is what follows the permission's first colon. */
+  /** The text key of what the platform says it lets a plugin do; `{target}` is what follows the permission's first colon, `{permission}` the whole id. */
   readonly meaning?: string;
   /** It reaches the internet: the sheet tags it 联网. */
   readonly online?: true;
@@ -30,7 +31,8 @@ const entry = (icon: PermissionWords["icon"], tint: PermissionWords["tint"], nam
  * The table: an exact permission first, then its kind (the part before the first colon). Plain data, so the settings page's program carries
  * it as JSON (`PERMISSION_WORDS_SOURCE`).
  */
-export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, PermissionWords>>; readonly kinds: Readonly<Record<string, PermissionWords>>; readonly own: PermissionWords } = {
+export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, PermissionWords>>; readonly kinds: Readonly<Record<string, PermissionWords>>;
+  readonly platformKinds: readonly string[]; readonly platform: PermissionWords; readonly own: PermissionWords } = {
   exact: {
     "storage:private": entry("database", "blue", "keep-its-own-data", { meaning: "meaning-storage-private" }),
     // Agreeing lets it read any public web page, with no list of sites (user decision 2026-12-03): the name says so plainly.
@@ -68,13 +70,25 @@ export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, Permiss
     connections: entry("link", "blue", "use-connected-accounts"),
     model: entry("sparkles", "accent", "use-your-model"),
   },
+  // The kinds of the platform's own permissions (the permissions its services and modules declare in contracts): one without a name above
+  // reads as the platform's, never as the plugin's. The Host's schedule service permissions are not listed: their kind is also a plugin's
+  // name, which no platform source carries (G1), so they read as the declaring plugin's own until the Host marks its rows itself.
+  platformKinds: ["acceptance", "actions", "agent", "appearance", "artifact", "attention", "background", "capabilities", "commands", "connections",
+    "context-ledger", "directory", "evidence", "functions", "home", "journal", "judgments", "kit", "knowledge", "local", "local-tools", "mainline",
+    "materials", "mcp", "memory", "model", "network", "notifications", "placement", "plugin-data", "plugins", "projects", "scenes", "search",
+    "secret", "sessions", "skills", "sources", "storage", "surface", "terminal", "vcs", "workspace"],
+  platform: entry("shield", "plain", "platform-permission", { meaning: "meaning-platform-permission" }),
   own: entry("shield", "plain", "plugins-own-permission", { own: true }),
 };
 
-/** One permission's words: its exact entry, else its kind's, else the plugin's own. Self-contained, so the settings page's program inlines it. */
+/**
+ * One permission's words: its exact entry, else its kind's, else the platform's for a platform kind, else the plugin's own. Self-contained, so
+ * the settings page's program inlines it.
+ */
 export function permissionWords(table: typeof PERMISSION_WORDS, permission: string): PermissionWords {
   const at = permission.indexOf(":"), kind = at >= 0 ? permission.slice(0, at) : permission;
-  return Object.hasOwn(table.exact, permission) ? table.exact[permission]! : Object.hasOwn(table.kinds, kind) ? table.kinds[kind]! : table.own;
+  return Object.hasOwn(table.exact, permission) ? table.exact[permission]! : Object.hasOwn(table.kinds, kind) ? table.kinds[kind]!
+    : table.platformKinds.includes(kind) ? table.platform : table.own;
 }
 
 /** What follows a permission's first colon (`network:api.example.com` → the site): the `{target}` its meaning names. */

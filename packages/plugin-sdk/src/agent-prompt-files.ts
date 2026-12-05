@@ -20,7 +20,7 @@ export interface PackagedPrompts {
 
 /**
  * Read the body of each prompt `agent.prompts` declares (a child role's is declared there too), with its translations. Each must be
- * there; a body is non-empty UTF-8, and the platform puts no other limit on it. Every problem names the prompt and the file.
+ * there and be UTF-8; the platform puts no other limit on it (an empty body is the author's choice, not a refusal). Every problem names the prompt and the file.
  */
 export function readPackagedPrompts(manifest: Pick<PluginManifest, "agent" | "ui">, files: ReadonlyMap<string, Uint8Array>): PackagedPrompts {
   const paths = new Set<string>(), prompts: AgentPromptText[] = [], problems: PluginDeclarationProblem[] = [];
@@ -48,7 +48,5 @@ export function readPackagedPrompts(manifest: Pick<PluginManifest, "agent" | "ui
 }
 
 function bodyText(bytes: Uint8Array): string | { reason: string } {
-  let body: string;
-  try { body = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return { reason: "正文不是 UTF-8 文字" }; }
-  return body.trim() ? body : { reason: "正文是空的" };
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return { reason: "正文不是 UTF-8 文字" }; }
 }

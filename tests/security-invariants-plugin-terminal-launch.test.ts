@@ -17,7 +17,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { buildPtyEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { agreeStoredServices, deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -142,6 +142,7 @@ async function grantInProject(f: Served, project: Project, probe: Probe, grants:
   const { platform, install } = await projectInstall(f, project, probe);
   await platform.runtime.stop(install.install_id);
   platform.runtime.grant(install.install_id, [...probe.required, ...grants]);
+  await agreeStoredServices(f.host, project, probe.id, grants);
   await platform.supervisor.restart(probe.id);
   return { platform, install: platform.runtime.get(install.install_id) };
 }
@@ -314,6 +315,32 @@ test("RAC-2552 S-103 revoking terminal:run, disabling, uninstalling and stopping
   const uninstalled = await start("uninstalled");
   await uninstalled.platform.runtime.uninstall(uninstalled.install.install_id);
   await ended(uninstalled.panelId, "uninstalling");
+});
+
+test("X-3 S-103 S-84 C-09 C-11 the terminal is the person's stored service:terminal:run allow: turned off on the plugin's settings, the next open starts nothing; a plugin in the same project that never had the agreement starts nothing", { timeout: 90_000 }, async t => {
+  const agreed = launchProbe("launchagreed"), never = launchProbe("launchnever");
+  const f = await open(t, [agreed, never]), project = await f.project("终端同意");
+  const { workspace_id } = await linkWorkspace(t, f, project);
+  const { install } = await grantInProject(f, project, agreed);
+  const first = await run(f, agreed, "project", "run", own => opened(own, launch(f, "before", f.marker(), { root: "workspace", workspace_id })), { project });
+  assert.equal(first.outcome, "ok", first.message);
+
+  // C-09: the person turns it off on the plugin's settings; the runtime grant is untouched, the very next open is refused and nothing runs.
+  const person = await f.host.localPersonContext(project.reference);
+  await f.host.permissions!.service.patchToggle(person, { scope: { kind: "partition", partitionId: project.project_id },
+    subjectKey: `plugin:${agreed.id}`, capability: "service:terminal:run", enabled: false });
+  const off = f.marker();
+  await refused(f, await run(f, agreed, "project", "run", own => opened(own, launch(f, "after", off, { root: "workspace", workspace_id })), { project }),
+    "plugin.grant_denied", off, panelOf(install.install_id, project.project_id, "after"), "service:terminal:run turned off");
+
+  // C-11: the same project's other plugin holds terminal:run in its runtime but never had the install agreement: no stored allow, no terminal.
+  const { install: other, platform } = await projectInstall(f, project, never);
+  await platform.runtime.stop(other.install_id);
+  platform.runtime.grant(other.install_id, [TERMINAL, WORKSPACE]);
+  await platform.supervisor.restart(never.id);
+  const stranger = f.marker();
+  await refused(f, await run(f, never, "project", "run", own => opened(own, launch(f, "never", stranger, { root: "workspace", workspace_id })), { project }),
+    "plugin.grant_denied", stranger, panelOf(other.install_id, project.project_id, "never"), "a same-project plugin without the agreement");
 });
 
 test("RAC-2553 S-103 a query, a read-only call, another audience (the plugin's own included), an action that does not declare terminal:run, no action and another installation's action are refused", { timeout: 60_000 }, async t => {

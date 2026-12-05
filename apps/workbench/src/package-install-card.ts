@@ -25,6 +25,9 @@ export interface PackageInstallSheet {
   /** An integration package's services the platform's request table does not have, each with the exact addresses its requests may reach
    * with the person's connected account, and in an upgrade the ones the installed version lacked (C7). */
   origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
+  /** The Agent prompts the package brings, by title with the opening of each body, and in an upgrade each one's change (the settings sheet's
+   * 带来的角色说明). Publisher text. */
+  agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; change?: "added" | "body_changed" | "removed" }>;
 }
 
 /**
@@ -91,7 +94,7 @@ const icon = (name: string) => `<svg aria-hidden="true"><use href="#icon-${name}
 function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission, listed = false): { icon: string; tint: string; name: string; note: string; tag?: string } {
   const found = permissionWords(PERMISSION_WORDS, row.permission), name = t(found.name), tag = found.online ? t("workbench.permission-words.online") : undefined;
   const said = found.own ? (row.reason ? t("workbench.permission-words.it-says", { said: row.reason }) : "")
-    : row.reason || (found.meaning && !listed ? t(found.meaning, { target: permissionTarget(row.permission) }) : "");
+    : row.reason || (found.meaning && !listed ? t(found.meaning, { target: permissionTarget(row.permission), permission: row.permission }) : "");
   const note = row.permission.startsWith("storage:")
     ? sheet.runtime_scope === "home" ? t("workbench.package-install-card.one-copy-for-all-projects") : t("workbench.package-install-card.stays-in-this-project")
     : row.permission.startsWith("secret:") ? t("workbench.package-install-card.uses-key-saved-in-connection-card") : said;
@@ -129,9 +132,9 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   if (view.stage === "discard") return wide ? 322 : 372;
   if (view.stage === "failed") return wide ? 344 : 388;
   const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : 70 + 28 * (headRows(sheet) - 1), foot = wide ? 60 : 96, pad = wide ? 20 : 12;
-  const tiles = packageInstallTiles(sheet), strips = sheet.jobs.length ? 1 : 0;
+  const tiles = packageInstallTiles(sheet), strips = (sheet.jobs.length ? 1 : 0) + (sheet.agent_prompts?.length ?? 0);
   const tall = (tile: PackageInstallTile) => addressLines(tile) ? LISTED[size] + addressLines(tile) * ADDRESS : TILE[size];
-  const body = tiles.length ? title + tiles.reduce((sum, tile) => sum + tall(tile), 0) + (tiles.length - 1) * gap + strips * (gap + STRIP[size]) : 0;
+  const body = tiles.length || strips ? title + tiles.reduce((sum, tile) => sum + tall(tile), 0) + Math.max(tiles.length - 1, 0) * gap + strips * (gap + STRIP[size]) - (tiles.length ? 0 : gap) : 0;
   const news = sheet.from_version && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
   return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + 4 + body + pad - 4 + foot);
 }
@@ -224,9 +227,15 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   };
   const asked = packageInstallTiles(sheet);
   const strip = (name: string, text: string) => `<p class="${PART}strip">${icon(name)}<span title="${escape(text)}">${escape(text)}</span></p>`;
+  // Each Agent prompt it brings is one line, its title and the opening of its body (the whole on hover), as the settings page's sheet lists them.
+  const changes = { added: "workbench.settings-plugins.origin-new", body_changed: "workbench.settings-skills.body-changed", removed: "workbench.settings-skills.will-be-removed" } as const;
+  const prompts = (sheet.agent_prompts ?? []).map(prompt => strip("sparkles", (prompt.change ? `${t(changes[prompt.change])} · ` : "")
+    + t("workbench.package-install-card.role-instruction", { title: prompt.title, excerpt: prompt.excerpt }))).join("");
   const body = `<div class="${PART}grid" data-single>`
-      + (asked.length ? `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4><ul class="${PART}tiles">${asked.map(entry => tile(entry)).join("")}</ul>`
-        + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "") + "</section>" : "") + "</div>";
+      + (asked.length || sheet.jobs.length || prompts ? `<section><h4>${escape(t("workbench.package-install-card.what-it-may-do"))}<span>${escape(t("workbench.package-install-card.switch-off-or-uninstall-anytime"))}</span></h4>`
+        + (asked.length ? `<ul class="${PART}tiles">${asked.map(entry => tile(entry)).join("")}</ul>` : "")
+        + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "")
+        + prompts + "</section>" : "") + "</div>";
   const said = view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "";
   const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")
     : `${said || `<span class="${PART}sum" aria-live="polite" data-install-sum>${escape(packageInstallSummary(t, view))}</span>`}<span class="${PART}acts">${button("later", upgrade ? t("workbench.package-install-card.not-upgrading-now") : t("workbench.package-install-card.not-installing-now"), "ghost")}`

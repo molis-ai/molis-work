@@ -104,7 +104,7 @@ const row = (head, ...notes) => { const item = el("li"); item.append(el("span", 
 const permissionName = (permission) => readText(permissionWords(PERMISSION_WORDS, permission).name);
 const permissions = (items) => group(readText("workbench.settings-plugins.what-asks"), readText("workbench.settings-plugins.asks-no-permissions"), items.map((item) => {
 const words = permissionWords(PERMISSION_WORDS, item.permission), said = words.own && item.reason ? readText("workbench.permission-words.it-says", { said: item.reason }) : item.reason;
-return row(readText(words.name), said, words.meaning ? readText(words.meaning, { target: permissionTarget(item.permission) }) : "");
+return row(readText(words.name), said, words.meaning ? readText(words.meaning, { target: permissionTarget(item.permission), permission: item.permission }) : "");
 }));
 const jobs = (items) => group(readText("workbench.settings-plugins.what-keeps-doing-background"), readText("workbench.settings-plugins.no-background-jobs"), items.map((item) =>
 row(item.job_id, item.reason, item.permissions.length ? globalThis.t.text("workbench.settings-plugins.uses-permissions", { permissions: [...new Set(item.permissions.map(permissionName))].join(globalThis.t.text("common.list.separator")) }) : globalThis.t.text("workbench.settings-plugins.needs-no-extra-permission"))));

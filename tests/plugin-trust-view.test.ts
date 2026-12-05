@@ -31,7 +31,7 @@ test("RAC-405 the platform names a platform permission and what it lets a plugin
   const zh = workbenchText("zh"), en = workbenchText("en"), ja = workbenchText("ja");
   const say = (text: Record<string, string>, permission: string) => {
     const words = permissionWords(PERMISSION_WORDS, permission);
-    return { name: text[words.name], meaning: words.meaning ? text[words.meaning]!.replace("{target}", permissionTarget(permission)) : null, own: words.own === true };
+    return { name: text[words.name], meaning: words.meaning ? text[words.meaning]!.replace("{target}", permissionTarget(permission)).replace("{permission}", permission) : null, own: words.own === true };
   };
   assert.match(say(zh, "storage:private").meaning!, /私有空间/);
   assert.match(say(zh, "actions:delegate").meaning!, /你能做的事/);
@@ -39,10 +39,14 @@ test("RAC-405 the platform names a platform permission and what it lets a plugin
   assert.equal(say(zh, "network:api.example.com").meaning, "连接到这个网站：api.example.com");
   assert.equal(say(zh, "secret:weather-key").meaning, "使用你存放的这项密钥：weather-key");
   assert.deepEqual(say(zh, "issues:write"), { name: "插件自己的权限", meaning: null, own: true }, "a permission a plugin defines for itself has no platform meaning");
+  // Batch 113 X-3 review item 3: a platform permission with no plain name of its own reads as the platform's, with its id; never as the plugin's.
+  for (const platform of ["vcs:run", "workspace:read", "sessions:read", "sessions:manage", "mcp:external", "memory:export", "acceptance:decide", "knowledge:manage"]) {
+    assert.deepEqual(say(zh, platform), { name: "用平台的一项能力", meaning: `平台权限：${platform}`, own: false }, platform);
+  }
   // F-cf-05: prototype keys are not entries; they read as the plugin's own.
   for (const invalid of ["toString", "constructor", "__proto__", "valueOf", "hasOwnProperty:x"]) assert.equal(say(zh, invalid).own, true, invalid);
   // Every entry has its name, and its meaning if any, in all three languages; English carries no Chinese.
-  const entries = [...Object.values(PERMISSION_WORDS.exact), ...Object.values(PERMISSION_WORDS.kinds), PERMISSION_WORDS.own];
+  const entries = [...Object.values(PERMISSION_WORDS.exact), ...Object.values(PERMISSION_WORDS.kinds), PERMISSION_WORDS.platform, PERMISSION_WORDS.own];
   for (const text of [zh, en, ja]) for (const words of entries) for (const key of [words.name, words.meaning]) if (key) assert.ok(text[key], key);
   for (const words of entries) for (const key of [words.name, words.meaning]) if (key) assert.doesNotMatch(en[key]!, /[\u4e00-\u9fff]/u, key);
   assert.equal(say(en, "network:api.example.com").meaning, "Connect to this site: api.example.com");

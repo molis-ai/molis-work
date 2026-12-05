@@ -109,5 +109,7 @@ test("RAC-742 local_tools installs the same way whoever built the plugin: the Ho
     const { install } = runtimeOf().install({ definition: declared, deployment: "local", grants: ["local-tools:read"] });
     assert.deepEqual([install.plugin_id, install.grants], [declared.manifest.plugin_uuid, ["local-tools:read"]], declared.execution ?? "host");
   }
+  // The Host's own build is asked nothing, and a plugin that declares none is not asked either.
   assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([inHost]) }).install({ definition: inHost, deployment: "local" }).install.publisher_trust, "host");
+  assert.equal(runtimeOf().install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.publisher_trust, "unsigned");
 });

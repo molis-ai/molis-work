@@ -12,6 +12,7 @@ import { pluginCatalogFor } from "./home-side.js";
 import { TERMINAL_RUN_PERMISSION } from "./plugin-service-permissions.js";
 import type { PluginTerminalPanelRecord, TerminalOwner } from "./plugin-terminal-panels.js";
 import { hostLog } from "./host-log.js";
+import { assertStoredServiceAllow } from "./plugin-service-allow.js";
 import { isTerminalCommand, isTerminalRuntime, isTerminalSessionId, terminalCommandPath, terminalRuntimeRecipe, terminalSearchPath, type TerminalRuntime } from "./plugin-terminal-runtimes.js";
 
 interface TerminalHostBinding { readonly host: MolisWorkPtyHost; readonly webUrl: () => string }
@@ -56,7 +57,13 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
       || !scope.definition.action.permissions.includes(TERMINAL_RUN_PERMISSION)
       || (change && (scope.definition.operation !== "command" || pluginInvocationReadOnly(scope))))
       throw new ActionError("actions.forbidden", "交互终端只能由当前页面的授权动作启动");
-    const check = () => { assertActive(); context.requireGrant(TERMINAL_RUN_PERMISSION); assertCapturedPluginActionCurrent(scope, context); };
+    // The installation's grant, then the person's stored allow from the install sheet, asked of the Home's one permission service at every
+    // check: turned off on the plugin's settings, the next check refuses (C-09); never agreed to, no space lets it through (C-11).
+    const check = () => {
+      assertActive(); context.requireGrant(TERMINAL_RUN_PERMISSION);
+      assertStoredServiceAllow(home, manifest.plugin_uuid, scope.caller.project_id, TERMINAL_RUN_PERMISSION, "exec");
+      assertCapturedPluginActionCurrent(scope, context);
+    };
     const owner: TerminalOwner = { install_id: context.install_id, project_id: scope.caller.project_id ?? null, actor_id: scope.caller.actor_id };
     return { scope, check, owner };
   };

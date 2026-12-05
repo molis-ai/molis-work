@@ -208,8 +208,9 @@ export interface UnifiedPermissionService {
    *    the same capability as `destructive`: refused as read-only unless the folder is read-write, and in a read-write folder it is C-08 (step 2
    *    or step 5);
    * 5. `external_send` / `destructive` (C-08) without a step-2 grant → prompt, "allow, lasting" first.
-   * `local:files` / `local:network` are kept in the `home` scope and pass only on a stored allow (never steps 3–4); revoking one stores an
-   * explicit deny on the same key, so installing or reseeding never turns it back on by itself.
+   * `local:files` / `local:network` (kept in the `home` scope) and `service:<permission>` (a platform service a plugin uses only on the install's
+   * agreement, kept in the space it was installed in) pass only on a stored allow: never on the person's act, step 3 or step 4; revoking or
+   * turning one off stores an explicit deny on the same key, so installing or reseeding never turns it back on by itself.
    * Who may change a Skill, a Character or a judgment rule (`asset:edit:*`) is the person alone unless a grant says otherwise, or, for a kind
    * `ASSET_MANAGE_PERMISSIONS` names, an enabled plugin that holds that kind's manage permission (`manage_permission`, user decision 103);
    * any other subject is refused without a prompt, and a model's change is a suggestion the person adopts.
@@ -246,8 +247,8 @@ export interface UnifiedPermissionService {
 }
 
 /**
- * Capability prefixes only the platform writes. A Manifest permission under one of them will be refused at install from wave 3 on; until then
- * nothing checks them. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
+ * Capability prefixes only the platform writes. The SDK's Manifest parser refuses a permission under one of them (`plugin.permission_invalid`),
+ * so a Manifest never grants itself one. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
  */
 export const RESERVED_CAPABILITY_PREFIXES = [
   "dir:", "local:", "asset:edit:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:", "service:",

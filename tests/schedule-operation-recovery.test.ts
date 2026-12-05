@@ -2,7 +2,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { SchedulePluginRouteTable } from "./schedule-direct-actions.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ActionError, bindActionClient, type BoundActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
 
@@ -73,7 +73,10 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and rejects a 
   await child.click('[data-schedule-operation-decision=skip]');
   pluginInstallRecords(store.db).save({ ...original, installation_generation: 'replacement' });
   await child.click('[data-schedule-operation-form] [type=submit]');
-  await child.waitFor("document.querySelector('[data-operation-review-error]').textContent.includes('安装已变更')");
+  // The refusal names Schedule's own key, so the page shows Schedule's own words for it in the page's language.
+  const changed = JSON.parse(await readFile(join(import.meta.dirname, '../plugins/native/schedule/locales/zh.json'), 'utf8')).messages['schedule.error.plugin-changed'];
+  assert.equal(typeof changed, 'string');
+  await child.waitFor(`document.querySelector('[data-operation-review-error]').textContent === ${JSON.stringify(changed)}`);
   assert.equal(getScheduledOperation(b.store.db, id)?.state, 'needs_review');
   await b.evaluate(`{ const original = window.fetch; window.restoreOperationFetch = () => window.fetch = original;
     window.fetch = (url, options) => new URL(url, location.href).pathname === location.pathname ? Promise.resolve(new Response('unavailable', { status: 503 })) : original(url, options); }`);

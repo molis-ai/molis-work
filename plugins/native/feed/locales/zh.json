@@ -514,6 +514,11 @@
     "feed.actions.presentation-overview.description": "读取 Feed 的当前概况、靠前的消息和快捷入口；只读，不调用模型。",
     "feed.dependency.inbox.reason": "Feed 把值得处理的消息放进收件箱",
     "feed.rule-authoring.choose-rule": "请选择一条判断规则。",
-    "feed.ui.reuse-rule-preview-its-results-here": "使用已有的判断规则，仍可在这里预览结果。"
+    "feed.ui.reuse-rule-preview-its-results-here": "使用已有的判断规则，仍可在这里预览结果。",
+    "feed.ui.rechoose-rule": "重新选规则",
+    "feed.ui.rechoose-rule-label": "改用哪条判断规则",
+    "feed.ui.use-this-rule": "改用这条",
+    "feed.ui.no-rule-to-rechoose": "还没有能用的判断规则，可以在下方新建一条。",
+    "feed.rule-authoring.rule-rechosen": "已改用新规则，这条用途恢复运行"
   }
 }

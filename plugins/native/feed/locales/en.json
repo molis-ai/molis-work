@@ -562,6 +562,11 @@
     "feed.actions.presentation-overview.description": "Reads a brief Feed overview, top items, and quick entry points. Read-only and doesn’t call a model.",
     "feed.dependency.inbox.reason": "Feed puts messages worth handling into your Inbox",
     "feed.rule-authoring.choose-rule": "Choose a rule.",
-    "feed.ui.reuse-rule-preview-its-results-here": "Reuse a saved rule and preview its results here."
+    "feed.ui.reuse-rule-preview-its-results-here": "Reuse a saved rule and preview its results here.",
+    "feed.ui.rechoose-rule": "Choose another rule",
+    "feed.ui.rechoose-rule-label": "Rule to use instead",
+    "feed.ui.use-this-rule": "Use this rule",
+    "feed.ui.no-rule-to-rechoose": "No judgment rule is available yet. You can add one below.",
+    "feed.rule-authoring.rule-rechosen": "Now using the new rule. This use runs again."
   }
 }

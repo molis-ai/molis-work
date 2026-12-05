@@ -554,6 +554,11 @@
     "feed.actions.presentation-overview.description": "Feed の概要、主な記事、開始入口を読み取ります。読み取り専用で、モデルは呼び出しません。",
     "feed.dependency.inbox.reason": "Feed は対応する価値のあるメッセージを受信トレイに入れます",
     "feed.rule-authoring.choose-rule": "ルールを選んでください。",
-    "feed.ui.reuse-rule-preview-its-results-here": "保存済みの判定ルールを再利用し、ここで結果を確認できます。"
+    "feed.ui.reuse-rule-preview-its-results-here": "保存済みの判定ルールを再利用し、ここで結果を確認できます。",
+    "feed.ui.rechoose-rule": "ルールを選び直す",
+    "feed.ui.rechoose-rule-label": "代わりに使う判定ルール",
+    "feed.ui.use-this-rule": "このルールを使う",
+    "feed.ui.no-rule-to-rechoose": "使える判定ルールがまだありません。下で新しく追加できます。",
+    "feed.rule-authoring.rule-rechosen": "新しいルールに切り替えました。この用途は再び実行されます。"
   }
 }

@@ -209,6 +209,10 @@ test("Feed discovers an installed plugin judgment, previews without admission, s
     await click(section + ' [data-feed-rule-mode="existing"]');
     await waitFor(`document.querySelector('${section} [data-feed-rule-binding-status]')?.textContent !== '已启用'`);
     assert.ok(feed.outRules.list(projectId).find(rule => rule.rule_id === saved.rule_id)!.judgment, "stopping the provider preserves the exact saved reference");
+    // A turned-on use whose judgment cannot serve it stands out and offers to choose another rule in place.
+    await waitFor(`document.querySelector('${section} [data-feed-out-rule-row]')?.dataset.attention === 'true' && !document.querySelector('${section} [data-feed-out-rule-rechoose]')?.hidden`);
+    await click(section + ' [data-feed-out-rule-rechoose]');
+    await waitFor(`!document.querySelector('${section} [data-feed-out-rule-rechoose-form]')?.hidden && document.querySelector('${section} [data-feed-out-rule-rechoose]')?.hidden`);
     const usages = await localHost.sceneClient(reference).usages({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write", "model:invoke"] });
     const usage = usages.find(usage => usage.binding_id === "feed.capture:" + saved.rule_id)!;
     assert.ok(usage.href);

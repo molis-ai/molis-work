@@ -5,8 +5,8 @@ type FileCounts = { curveLiterals: number };
 export declare function findStringAssertMatchers(file: string, text: string | null): string[];
 export declare function testAssertMatcherProblems(snapshot: Snapshot): string[];
 export declare function countFile(file: string, text: string, options?: { inSource?: boolean }): FileCounts;
-export declare function pluginIdsOf(files: readonly string[], read?: (file: string) => string | null): { plugins: string[]; integrations: string[]; uuids: string[] };
-export declare function countPlatformPluginNames(file: string, text: string | null, ids: { plugins: readonly string[]; integrations: readonly string[]; uuids?: readonly string[] }): number;
+export declare function pluginIdsOf(files: readonly string[], read?: (file: string) => string | null): { plugins: string[]; integrations: string[]; uuids: string[]; hostPermissions: string[] };
+export declare function countPlatformPluginNames(file: string, text: string | null, ids: { plugins: readonly string[]; integrations: readonly string[]; uuids?: readonly string[]; hostPermissions?: readonly string[] }): number;
 export declare function countPartitionPathScans(file: string, text: string | null): number;
 export declare function countPartitionProjectIdSql(file: string, text: string | null): number;
 export declare const SOURCE_COUNT_RULES: ReadonlyArray<{

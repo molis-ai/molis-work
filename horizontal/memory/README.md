@@ -301,3 +301,5 @@ SDK `get` 本身不核来源。形成登记在精确 get 后复用原 `beforeEff
 Management callers choose their page size and may follow a continuation across filtered or independently authorized scopes. Explicit memory text and associations keep their full content. Runtime context formation uses the caller’s requested retrieval budget.
 
 An explicit read of a work or recall receipt returns all of its visible memory uses. Storage applies a row limit only when the consumer requests one.
+
+Upkeep submits the full text of each active memory in the selected scope. Suggestions are matched against those IDs, and decisions involving a person’s entries remain theirs.

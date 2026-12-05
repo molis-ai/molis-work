@@ -8,11 +8,6 @@ export const platformPluginEventsContract = {
   ssot: "docs/platform/PLUGIN-PLATFORM.md",
 } as const satisfies ContractDescriptor;
 
-/**
- * UTF-8 ceiling for one event payload. Events carry coordination facts, not
- * content: a larger body belongs in an Artifact and travels as a reference.
- */
-export const PLUGIN_EVENT_PAYLOAD_MAX_BYTES = 16_384;
 
 /** Namespaces the Host owns. A Plugin can never declare or publish into them. */
 export const RESERVED_EVENT_NAMESPACES = ["molis.", "host."] as const;
@@ -108,7 +103,6 @@ export type PluginEventErrorCode =
   | "plugin.event_type_not_owned"
   | "plugin.event_not_declared"
   | "plugin.event_payload_invalid"
-  | "plugin.event_payload_too_large"
   | "plugin.event_identity_invalid"
   | "plugin.event_delivery_revoked"
   | "plugin.event_recovery_changed"

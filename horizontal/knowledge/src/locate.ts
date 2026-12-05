@@ -1,5 +1,5 @@
 import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials, MODEL_DATA_MAX_CHARS } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { KnowledgeLocateResponse, KnowledgeLocatedSection, KnowledgeOutline } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { knowledgeErrors, reasonOf } from "./errors.js";
 import { knowledgeRef } from "./refs.js";
@@ -25,13 +25,17 @@ export function knowledgeLocateData(input: KnowledgeLocateDraftInput, boundary?:
 }
 
 /** Include whole headings and sections, sharing the model input among the caller's readable trees. */
-function shownPieces(question: string, trees: readonly KnowledgeOutline[]): { pieces: KnowledgeLocateDraftInput["pieces"]; omitted: number } {
+function shownPieces(question: string, trees: readonly KnowledgeOutline[], maxChars?: number): { pieces: KnowledgeLocateDraftInput["pieces"]; omitted: number } {
   const pieces: KnowledgeLocateDraftInput["pieces"] = [];
+  if (maxChars === undefined) {
+    return { pieces: trees.map((tree, index) => ({ piece: index + 1, title: tree.title,
+      sections: tree.sections.map(({ anchor, title, level, summary }) => ({ anchor, title, level, summary })) })), omitted: 0 };
+  }
   let size = chars(knowledgeLocateData({ question, pieces }, "0".repeat(LOCATE_BOUNDARY_HEX_CHARS)));
   for (const [index, tree] of trees.entries()) {
     const piece = { piece: index + 1, title: tree.title, sections: [] };
     const added = chars(JSON.stringify(piece)) + (pieces.length ? 1 : 0);
-    if (size + added <= MODEL_DATA_MAX_CHARS) {
+    if (size + added <= maxChars) {
       pieces.push(piece);
       size += added;
     }
@@ -45,7 +49,7 @@ function shownPieces(question: string, trees: readonly KnowledgeOutline[]): { pi
       const { anchor, title, level, summary } = section;
       const entry = { anchor, title, level, summary };
       const added = chars(JSON.stringify(entry)) + (turn ? 1 : 0);
-      if (size + added > MODEL_DATA_MAX_CHARS) { open.delete(piece); continue; }
+      if (size + added > maxChars) { open.delete(piece); continue; }
       piece.sections.push(entry);
       omitted--;
       size += added;
@@ -57,10 +61,10 @@ function shownPieces(question: string, trees: readonly KnowledgeOutline[]): { pi
 /**
  * `knowledge.locate` (specs/project-knowledge §6.4, PMAT-38): the model reads the requested section trees, PageIndex-style, and names
  * the sections likely to hold the answer. Only sections that are there come back, with the line `read` starts from; nothing of the
- * text is sent or returned. The trees go as whole sections within the data the Host's model takes; `omitted` says how many it did not see. `outline` reads each tree with the caller's authority; `beforeEffect` is checked before answering, so
+ * text is sent or returned. The trees go as whole sections within the caller's optional material budget; `omitted` says how many it did not see. `outline` reads each tree with the caller's authority; `beforeEffect` is checked before answering, so
  * a call cancelled or revoked while the model thought answers nothing.
  */
-export async function locateSections(input: { question: string; subjects: readonly ActionSubject[] }, outline: (subject: ActionSubject) => Promise<KnowledgeOutline>, locator: KnowledgeLocator | null,
+export async function locateSections(input: { question: string; subjects: readonly ActionSubject[]; max_data_chars?: number }, outline: (subject: ActionSubject) => Promise<KnowledgeOutline>, locator: KnowledgeLocator | null,
   beforeEffect?: () => Promise<void>): Promise<KnowledgeLocateResponse> {
   if (!locator) throw knowledgeErrors.no_model("没有可用的文字模型来选节：用「查看资料结构」看分节和每节摘要，自己选要读的节");
   const subjects = input.subjects.filter((subject, index, all) => all.findIndex(other => sameSubject(other, subject)) === index);
@@ -83,8 +87,8 @@ export async function locateSections(input: { question: string; subjects: readon
     }
     return { sections: [], unread, unsummarized, omitted: 0 };
   }
-  const shown = shownPieces(input.question, trees);
-  const draft = await locator({ question: input.question, pieces: shown.pieces });
+  const shown = shownPieces(input.question, trees, input.max_data_chars);
+  const draft = shown.pieces.length ? await locator({ question: input.question, pieces: shown.pieces }) : { sections: [] };
   const sections: KnowledgeLocatedSection[] = [];
   for (const chosen of Array.isArray(draft?.sections) ? draft.sections : []) {
     const tree = trees[Number(chosen?.piece) - 1], section = tree?.sections.find(item => item.anchor === chosen.anchor);

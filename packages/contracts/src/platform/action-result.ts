@@ -21,37 +21,36 @@ export interface ActionResultView {
   readonly pending_connection?: { readonly authorization_pointer: string };
 }
 
-/** A bounded snapshot saved with the original execution, never regenerated from a newer provider. */
+/** The provider-selected snapshot saved with the original execution, never regenerated from a newer provider. */
 export interface ActionResultPresentation {
   readonly summary: string;
   readonly title?: string;
   readonly text?: string;
-  readonly text_truncated?: true;
   readonly link?: { readonly label: string; readonly href: string };
   /** The authorization the card reads its state from and cancels; only a string of letters, digits and `-`, at most 100 characters. */
   readonly pending_connection?: { readonly authorization_id: string };
 }
 
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
-const shortText = (value: unknown, limit: number): value is string => typeof value === "string" && !!value.trim() && value.length <= limit;
-const pointer = (value: unknown): value is string => typeof value === "string" && value.length <= 500 && (value === "" || value.startsWith("/")) && !/~(?![01])/u.test(value);
+const nonemptyText = (value: unknown): value is string => typeof value === "string" && !!value.trim();
+const pointer = (value: unknown): value is string => typeof value === "string" && (value === "" || value.startsWith("/")) && !/~(?![01])/u.test(value);
 const internal = (value: string): boolean => /^\/(?!\/)/u.test(value) && !/[\\\u0000-\u0020\u007f]/u.test(value);
 const TOKEN = /\{([^{}]+)\}/gu;
 
 function validTemplate(value: unknown, allowProject: boolean): boolean {
-  if (!shortText(value, 2000) || !internal(value)) return false;
+  if (!nonemptyText(value) || !internal(value)) return false;
   return [...value.matchAll(TOKEN)].every(([, token]) => (allowProject && token === "project_id") || pointer(token))
     && !/[{}]/u.test(value.replace(TOKEN, "value"));
 }
 
 export function validActionResultView(value: unknown): value is ActionResultView {
-  if (!object(value) || !shortText(value.summary, 240)
+  if (!object(value) || !nonemptyText(value.summary)
     || (value.title_pointer !== undefined && !pointer(value.title_pointer))
     || (value.text_pointer !== undefined && !pointer(value.text_pointer))
     || (value.pending_connection !== undefined && !(object(value.pending_connection) && pointer(value.pending_connection.authorization_pointer)
       && value.pending_connection.authorization_pointer !== ""))) return false;
   if (value.link === undefined) return true;
-  return object(value.link) && shortText(value.link.label, 80) && validTemplate(value.link.href_template, true)
+  return object(value.link) && nonemptyText(value.link.label) && validTemplate(value.link.href_template, true)
     && (value.link.home_href_template === undefined || validTemplate(value.link.home_href_template, false));
 }
 
@@ -79,7 +78,7 @@ function presentLink(link: NonNullable<ActionResultView["link"]>, result: unknow
     // A malformed surrogate in provider text must not invalidate its successful operation.
     try { return encodeURIComponent(value); } catch { complete = false; return ""; }
   });
-  if (complete && href.length <= 4000 && internal(href)) return { label: link.label, href };
+  if (complete && internal(href)) return { label: link.label, href };
 }
 
 /** Rendering cannot fail an already completed business call or expose unselected output fields. */
@@ -88,8 +87,8 @@ export function presentActionResult(view: ActionResultView | undefined, result: 
   const title = view.title_pointer === undefined ? undefined : scalarAt(result, view.title_pointer);
   const text = view.text_pointer === undefined ? undefined : scalarAt(result, view.text_pointer);
   const link = view.link && presentLink(view.link, result, projectId);
-  return { summary: view.summary, ...(title ? { title: title.slice(0, 300) } : {}),
-    ...(text ? { text: text.slice(0, 4000), ...(text.length > 4000 ? { text_truncated: true as const } : {}) } : {}), ...(link ? { link } : {}),
+  return { summary: view.summary, ...(title ? { title } : {}),
+    ...(text ? { text } : {}), ...(link ? { link } : {}),
     ...pendingConnection(view, result) };
 }
 

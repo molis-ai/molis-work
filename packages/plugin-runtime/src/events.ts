@@ -5,7 +5,6 @@ import {
   isReservedEventType,
   ownsEventType,
   PluginEventError,
-  PLUGIN_EVENT_PAYLOAD_MAX_BYTES,
   type PluginEventBusApi,
   type PluginEventCursorRecord,
   type PluginEventDeliveryContext,
@@ -62,12 +61,6 @@ function isolatePayload(payload: unknown): unknown {
   const json = JSON.stringify(payload ?? null);
   if (json === undefined) {
     throw new PluginEventError("plugin.event_payload_invalid", "事件内容必须能序列化为 JSON");
-  }
-  if (Buffer.byteLength(json, "utf8") > PLUGIN_EVENT_PAYLOAD_MAX_BYTES) {
-    throw new PluginEventError(
-      "plugin.event_payload_too_large",
-      `事件内容超过 ${PLUGIN_EVENT_PAYLOAD_MAX_BYTES} 字节上限；大正文请改用成果引用`,
-    );
   }
   return JSON.parse(json) as unknown;
 }

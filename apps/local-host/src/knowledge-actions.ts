@@ -280,9 +280,9 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     { ...knowledgeActions.glob, handle: async (caller, input) => service.glob(await access(caller, knowledgeActions.glob), input as KnowledgeGlobRequest) },
     // Waits on the model: the section trees are read with the caller's authority, and a call no longer current answers nothing.
     { ...knowledgeActions.locate, handle: async (caller, input) => { const asked = await access(caller, knowledgeActions.locate);
-      const { question, subjects } = input as KnowledgeLocateRequest;
-      const selected = service.named(asked, subjects);
-      return locateSections({ question, subjects: selected }, subject => service.outline(asked, { subject }), (ports.locator ?? (() => knowledgeModelLocator(ports.homeDirectory)))(),
+      const request = input as KnowledgeLocateRequest;
+      const selected = service.named(asked, request.subjects);
+      return locateSections({ ...request, subjects: selected }, subject => service.outline(asked, { subject }), (ports.locator ?? (() => knowledgeModelLocator(ports.homeDirectory)))(),
         async () => { await caller.beforeEffect(); for (const subject of selected) await service.assertActive(asked, subject); }); } },
     // A page past the first comes from the same catch-up as the first: paging through every card catches up once. Cards named by
     // key are for a list that shows those pieces: the project is not caught up for them, and a piece with no card yet gets one.

@@ -419,3 +419,5 @@ FI-C-02：轮询集成的 `health(control)` 与 `sync(input, control)` 必须透
 Use `pageByKey` to publish an in-memory collection with a unique stable key and the owner’s default page size. Use `collectPages` when a consumer needs all items. It follows empty intermediate pages, propagates read failures and reports a repeated cursor.
 
 For a workflow content station, bind its list handler to the public page contract. The exported `workflowStartPage(items, request, defaultSize)` orders in-memory items by date and ID and resumes after a deleted cursor row.
+
+Plugin-owned choice lists and result fields remain complete. The shared upload decoder validates canonical Base64 and a single filename and returns the complete buffer.

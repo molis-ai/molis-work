@@ -2,15 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { KnowledgeService, knowledgeLocateData, locateSections, type KnowledgeLocateDraftInput } from "@molis-ai/molis-work-service-knowledge";
 import { knowledgeActions, type KnowledgeOutline, type KnowledgeSection } from "@molis-ai/molis-work-contracts/services/knowledge";
-import * as modelPrompts from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError, defineSubjectContextAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
 
-// T-132: the section trees `knowledge.locate` shows the model go after the instruction as data, and the Host's text model port takes
-// at most 180,000 characters (code points) of data (`MODEL_DATA_MAX_CHARS`, apps/local-host/src/host-complete-text.ts). At their
-// limits five trees outgrow that, and the port refused the whole call. Whole sections go in while they fit; the rest are counted.
+// An explicit caller budget includes the fenced question, complete headings and complete notes.
 const DATA_CHARS = 180_000;
 const chars = (text: string) => [...text].length;
 
@@ -19,9 +16,9 @@ function tree(id: string, count: number, title: (index: number) => string, summa
     start: index * 100, line: index * 3 + 1, length: 100, summary: summary(index) }));
   return { subject: { kind: "page", id }, revision: `${id}@1`, title: `资料 ${id}`, length: count * 100, owner_truncated: false, sections };
 }
-async function locate(trees: KnowledgeOutline[], question = "库房着火第一步做什么？") {
+async function locate(trees: KnowledgeOutline[], question = "库房着火第一步做什么？", budget: { max_data_chars?: number } = { max_data_chars: DATA_CHARS }) {
   const shown: KnowledgeLocateDraftInput[] = [];
-  const found = await locateSections({ question, subjects: trees.map(item => item.subject) },
+  const found = await locateSections({ question, subjects: trees.map(item => item.subject), ...budget },
     async subject => trees.find(item => item.subject.id === subject.id)!, async input => { shown.push(input); return { sections: [] }; });
   assert.equal(shown.length, 1);
   return { found, shown: shown[0]!, data: knowledgeLocateData(shown[0]!, "0".repeat(16)) };
@@ -30,12 +27,16 @@ async function locate(trees: KnowledgeOutline[], question = "库房着火第一�
 const cost = (input: KnowledgeLocateDraftInput, piece: number, section: KnowledgeSection) =>
   chars(JSON.stringify({ anchor: section.anchor, title: section.title, level: section.level, summary: section.summary })) + (input.pieces[piece - 1]!.sections.length ? 1 : 0);
 
-test("RAC-2496 five trees at their limits go to the model as whole sections that fit the port's data, and the rest are counted", async () => {
+test("SLIM-20-L1q knowledge sends all five trees unless this caller supplies a budget; omitted then counts each remaining section", async () => {
   // Five pieces of 300 sections, each heading 60 characters and each note 200: over 460,000 characters of data. Organizing writes notes
   // for at most 60 sections a piece today (about 233,000 then); locate does not rely on that.
   const trees = ["p1", "p2", "p3", "p4", "p5"].map(id => tree(id, 300, index => `${id} 第${index + 1}节`.padEnd(60, "标"), index => `摘要 ${id}/${index + 1} `.padEnd(200, "述")));
   const { found, shown, data } = await locate(trees);
   assert.ok(chars(data) <= DATA_CHARS, `the data is ${chars(data)} characters, more than the port takes`);
+  const full = await locate(trees, "q", {});
+  assert.ok(chars(full.data) > DATA_CHARS);
+  assert.deepEqual(full.shown.pieces.map(piece => piece.sections.length), [300, 300, 300, 300, 300]);
+  assert.equal(full.found.omitted, 0);
   let given = 0;
   for (const [index, piece] of shown.pieces.entries()) {
     const sections = trees[index]!.sections;
@@ -87,7 +88,6 @@ test("SLIM-20-L1j knowledge.locate reads every named tree and returns every sele
 
 test("RAC-2499 knowledge.locate@1 answers with omitted, and its output schema refuses an answer without it", async () => {
   assert.equal(knowledgeActions.locate.version, 1, "N26: the reset keeps the current output contract at version 1");
-  assert.equal(modelPrompts.MODEL_DATA_MAX_CHARS, DATA_CHARS, "locate measures against the port's own data bound");
   const schema = knowledgeActions.locate.action.output_schema!;
   const { found } = await locate([tree("p1", 2, index => `节 ${index + 1}`, () => "一句摘要")]);
   assert.doesNotThrow(() => assertActionInput(schema, found));

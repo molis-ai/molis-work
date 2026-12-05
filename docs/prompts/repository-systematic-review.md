@@ -421,3 +421,5 @@ Skill 写清触发条件、必读材料、能力归属判断、实施步骤、�
 ## Plugin result coverage
 
 Trace a result beyond its former limit through the action schema, owner storage, consumer and any synchronized copy. Check the last item or character, continuation under the original caller, and the terminal cursor. For a claimed physical bound, identify the runtime operation it protects.
+
+Check the full producer-selected action result and a retry of the same long notification. Verify local links, exact receiver identity and cancellation when checking large payloads.

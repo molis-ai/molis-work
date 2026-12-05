@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { MODEL_DATA_MAX_CHARS } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import {
   EXTERNAL_SESSION_SUGGEST_MAX_GROUPS,
   EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS,
@@ -34,7 +33,7 @@ const OPENING_MESSAGE_MAX_CHARS = 300;
 const TITLES_MAX_PER_GROUP = 5;
 const EVIDENCE_MAX_ITEMS = 4;
 const EVIDENCE_TEXT_MAX_CHARS = 200;
-const SUGGEST_INPUT_BUDGET_CHARS = Math.min(MODEL_DATA_MAX_CHARS - 8_000, 160_000);
+const SUGGEST_INPUT_BUDGET_CHARS = 160_000;
 
 interface PreparedGroup {
   group_id: string;

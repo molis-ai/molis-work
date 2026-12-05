@@ -237,6 +237,7 @@ export interface KnowledgeListResponse {
 export interface KnowledgeLocateRequest {
     question: string;
     subjects: KnowledgePieceName[];
+    max_data_chars?: number;
 }
 
 export interface KnowledgeLocateResponse {

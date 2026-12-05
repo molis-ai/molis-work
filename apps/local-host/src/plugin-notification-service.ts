@@ -36,8 +36,8 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
     const scope = currentPluginInvocation(); check(scope);
     return joinPluginTransaction(database, transaction, (afterCommit, live) => {
       live();
-      for (const [field, limit] of [["key", 300], ["title", 200], ["summary", 1000], ["body", 100000]] as const) {
-        if (typeof input[field] !== "string" || (field !== "summary" && !input[field].trim()) || input[field].length > limit) {
+      for (const field of ["key", "title", "summary", "body"] as const) {
+        if (typeof input[field] !== "string" || (field !== "summary" && !input[field].trim())) {
           throw new ActionError("actions.input_invalid", "通知字段无效：" + field);
         }
       }

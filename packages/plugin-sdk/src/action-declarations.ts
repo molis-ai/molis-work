@@ -203,7 +203,7 @@ function offerChoiceProblems(key: string, a: ActionBody): string[] {
   const choices = a.subject_offer_choices;
   const subjectKinds = a.subject_kinds;
   if (a.input_type !== SUBJECT_OFFERS_INPUT_TYPE || a.output_type !== SUBJECT_OFFERS_OUTPUT_TYPE || !Array.isArray(choices)
-    || choices.some(choice => !isRecord(choice) || !isId(choice.offer_id) || !isText(choice.title) || choice.title.length > 120
+    || choices.some(choice => !isRecord(choice) || !isId(choice.offer_id) || !isText(choice.title)
       || !isRecord(choice.action) || !isId(choice.action.capability_id) || !isVersion(choice.action.version) || choice.action.provider_id !== undefined
       || (choice.subject_kinds !== undefined && (!Array.isArray(choice.subject_kinds) || !choice.subject_kinds.length
         || choice.subject_kinds.some(kind => !subjectKinds.includes(kind)) || new Set(choice.subject_kinds).size !== choice.subject_kinds.length)))

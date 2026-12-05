@@ -165,8 +165,11 @@ test("W5-01-PAGES-03 the Pages import reader on the project Runtime", async (t) 
     compressedBomb.writeUInt32LE(10, centralOffset(compressedBomb) + 24);
     await assert.rejects(preparePagesImport([upload("伪造大小.zip", compressedBomb)]), /损坏|安全限制/);
 
-    await assert.rejects(preparePagesImport([upload("过大.txt", Buffer.alloc(10 * 1024 * 1024 + 1, 65))]), /10 MiB/);
-    await assert.rejects(preparePagesImport([upload("一.txt", Buffer.alloc(6 * 1024 * 1024, 65)), upload("二.txt", Buffer.alloc(5 * 1024 * 1024, 65))]), /合计不能超过 10 MiB/);
+    // SLIM-20-L1o: plain documents do not consume an archive expansion budget.
+    const largePlain = Buffer.from(" ".repeat(10 * 1024 * 1024) + "文末");
+    const imported = await preparePagesImport([upload("长文.txt", largePlain), upload("续篇.txt", "第二份")]);
+    assert.deepEqual(imported.documents.map(document => document.name), ["长文.txt", "续篇.txt"]);
+    assert.ok(JSON.stringify(imported.documents[0]!.body).includes("文末"));
   });
 
   await t.test("document, archive entry, and expanded aggregate limits apply across the batch", async () => {

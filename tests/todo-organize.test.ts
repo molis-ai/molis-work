@@ -536,9 +536,7 @@ test("RAC-2158: a call carries at most 40000 characters of material, or one mate
   assert.ok(batch.materials.every(material => material.note === "" && material.failure === null), "the mark is the code alone, with no stored wording");
 });
 
-test("RAC-2159: the most one call carries: 40000 characters of 🟢 shared by several materials (80000 UTF-16 units), or 60000 in one (120000), and the prompt stays far within the Host's limit", async t => {
-  // apps/local-host/src/host-complete-text.ts counts a prompt in characters and refuses one over 180000 + 20000 + 100 (PROMPT_MAX_CHARS).
-  const HOST_PROMPT_MAX_CHARS = 200_100;
+test("RAC-2159: the most one call carries: 40000 characters of 🟢 shared by several materials (80000 UTF-16 units), or 60000 in one (120000), within Todo’s chosen organizing budget", async t => {
   const cases = [
     { name: "two of 20000 characters", materials: [emoji(20_000), emoji(20_000)], numbers: [1, 2], characters: 40_000, units: 80_000 },
     { name: "one of 60000 characters", materials: [emoji(60_000)], numbers: [1], characters: 60_000, units: 120_000 },
@@ -553,8 +551,8 @@ test("RAC-2159: the most one call carries: 40000 characters of 🟢 shared by se
     assert.deepEqual(given.map(entry => entry.material), numbers, `${name}: every material is in it`);
     assert.equal(given.reduce((all, entry) => all + entry.characters, 0), characters, `${name}: the characters it carries`);
     assert.equal(given.reduce((all, entry) => all + entry.units, 0), units, `${name}: the UTF-16 units it carries`);
-    const prompt = [...modelPromptText(f.prompts[0]!)].length;
-    assert.ok(prompt <= HOST_PROMPT_MAX_CHARS, `${name}: the whole prompt is ${prompt} characters, within the ${HOST_PROMPT_MAX_CHARS} the Host allows`);
+    const data = [...f.prompts[0]!.data].length;
+    assert.ok(data <= 180_000, `${name}: Todo's organizing call carries ${data} data characters`);
   }
 });
 

@@ -762,3 +762,5 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 ### 签名包的角色资料与方法
 
 签名 app 包的文字声明与 Native AgentManifest 不同，见 [插件开发手册](PLUGIN-DEVELOPMENT.md#插件包格式与安装)。助理的 `assistant.methods.read@1` 只读插件角色资料，按目录里的插件 id（`plugin_uuid`）与角色 id 读，不收版本或安装引用；插件的方法是技能，用 `skills.body.read@1` 按 `SkillRef` 读。角色正文、名字、用途都属于不可信 JSON 数据，不进入角色指令或 inlineMethods，也不扩展工具与目录授权。可编辑角色的用户 revision 在原 AgentDefinitions 覆盖/history/uses 中保存；使用以有效 handoff 回执为界。取材后、每次新交付前复核插件仍在本范围运行与当前用户修订；有效历史不会因随后停用被改写。补充材料预算不足时明确拒绝整次发送，不能截坏正文或来源 JSON。
+
+The shared text port passes the full prompt and system message to the selected model. Native collection respects the physical string limit. Request-specific policies such as Todo organizing batches belong to their caller.

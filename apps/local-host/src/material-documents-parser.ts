@@ -170,11 +170,11 @@ function unpackArchive(data: Buffer, source: string, budget: ImportBudget): Arra
 }
 
 export async function parseMaterialDocuments(sources: readonly MaterialSource[]): Promise<MaterialDocumentBatch> {
-  let outputBytes = 0;
+  let archiveOutputBytes = 0;
   const result: MaterialDocumentBatch = { documents: [], warnings: [] };
   const budget: ImportBudget = { expandedBytes: 0, entries: 0 };
 
-  async function addDocument(name: string, data: Buffer): Promise<void> {
+  async function addDocument(name: string, data: Buffer, fromArchive: boolean): Promise<void> {
     const ext = extension(name);
     const format = Object.hasOwn(FORMATS, ext) ? FORMATS[ext] : undefined;
     if (!format && ext !== "docx") {
@@ -207,8 +207,10 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
         if (!format) invalid(`${name}：不支持这种文档格式`);
         content = decodeMaterialText(data, { allowUtf16Bom: true }); documentFormat = format;
       }
-      outputBytes += Buffer.byteLength(content);
-      if (outputBytes > MAX_EXPANDED_BYTES) invalid("解析后的文档正文合计不能超过 20 MiB");
+      if (fromArchive || ext === "docx") {
+        archiveOutputBytes += Buffer.byteLength(content);
+        if (archiveOutputBytes > MAX_EXPANDED_BYTES) invalid("解析后的文档正文合计不能超过 20 MiB");
+      }
       if (!content.trim()) warnings.push("未提取到可读正文");
       result.documents.push({ name, format: documentFormat, content,
         coverage: { status: !content.trim() ? "insufficient" : warnings.length ? "partial" : "sufficient", issues: [...new Set(warnings)], truncated: false } });
@@ -222,7 +224,7 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
 
   for (const upload of sources) {
     if (extension(upload.file_name) !== "zip") {
-      await addDocument(upload.file_name, Buffer.from(upload.bytes));
+      await addDocument(upload.file_name, Buffer.from(upload.bytes), false);
       continue;
     }
     const entries = unpackArchive(Buffer.from(upload.bytes), upload.file_name, budget);
@@ -233,7 +235,7 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
         metadataCount++;
         continue;
       }
-      await addDocument(`${upload.file_name} / ${entry.name}`, entry.data);
+      await addDocument(`${upload.file_name} / ${entry.name}`, entry.data, true);
     }
     if (metadataCount) result.warnings.push(`${upload.file_name}：已忽略 ${metadataCount} 个系统元数据文件。`);
   }

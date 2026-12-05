@@ -47,8 +47,6 @@ export interface HostWorkspaceChangedPayload {
     cause: "plugin-operation" | "agent-change" | "workspace-settings" | "project-opened";
 }
 
-export declare const PLUGIN_EVENT_PAYLOAD_MAX_BYTES = 16384;
-
 export interface PluginEventBusApi {
     publish(identity: PluginEventPublisherIdentity, input: PluginEventPublishInput): PluginEventPublishResult;
     revoke(projectId: string, pluginId: string): void;
@@ -106,7 +104,7 @@ export declare class PluginEventError extends Error {
     constructor(code: PluginEventErrorCode, message: string, detail?: Readonly<Record<string, string | number>> | undefined);
 }
 
-export type PluginEventErrorCode = "plugin.event_type_invalid" | "plugin.event_type_reserved" | "plugin.event_type_not_owned" | "plugin.event_not_declared" | "plugin.event_payload_invalid" | "plugin.event_payload_too_large" | "plugin.event_identity_invalid" | "plugin.event_delivery_revoked" | "plugin.event_recovery_changed" | "plugin.event_recovery_invalid" | "plugin.event_subscription_invalid";
+export type PluginEventErrorCode = "plugin.event_type_invalid" | "plugin.event_type_reserved" | "plugin.event_type_not_owned" | "plugin.event_not_declared" | "plugin.event_payload_invalid" | "plugin.event_identity_invalid" | "plugin.event_delivery_revoked" | "plugin.event_recovery_changed" | "plugin.event_recovery_invalid" | "plugin.event_subscription_invalid";
 
 export interface PluginEventLogQuery {
     event_type_id?: string;

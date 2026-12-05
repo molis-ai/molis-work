@@ -420,3 +420,7 @@ Skill草稿采用由Host组合签名安装与Agent definitions结算：Home/Proj
 The discussion sidebar uses the active personal space’s account lease and cloud endpoint. The owner publishes a project to a team; members select that shared project in their own sidebar. The Host keeps the account token, cached history and pending sends in their respective account scopes. Opening the sidebar starts incremental reads. Hiding it stops the polling loop. A rejected room loses its cached history and retains the author’s unsent text. For the two-Home browser check, see `examples/personal-sync-tools/desktop-im.test.mjs`.
 
 Workspace text and binary reads preserve the complete linked file. Incremental readers follow their file positions. A revision check hashes the observed file in chunks and reports concurrent edits.
+
+Text inference forwards complete prompts and system messages to the selected model. Callers choose their material budgets. Authorization and cancellation are checked on dispatch and return.
+
+Ordinary material uploads may exceed the archive budget. ZIP and DOCX imports count expanded bytes and decoded output across their archive entries. Notification delivery preserves producer fields through its transaction and deduplicates by sender, generation and key.

@@ -120,7 +120,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.deepEqual(tickets, [{ title: "工单：导出失败", detail: "客户的周报导出一直失败。", priority: "high" }]);
     // B-1: a step keeps the whole result it was given, however long (no 20 KB cut-off); the next step and the run page read all of it.
     assert.deepEqual(afterTicket.steps[1]!.result, { ticket_id: 1, note: "工单正文".repeat(1500), trace: "内部诊断".repeat(6000) });
-    assert.deepEqual(afterTicket.steps[1]!.result_presentation, { summary: "工单已创建", text: "工单正文".repeat(1000), text_truncated: true, link: { label: "打开工单", href: `/projects/${PROJECT}/?openPlugin=tickets&openItem=1` } });
+    assert.deepEqual(afterTicket.steps[1]!.result_presentation, { summary: "工单已创建", text: "工单正文".repeat(1500), link: { label: "打开工单", href: `/projects/${PROJECT}/?openPlugin=tickets&openItem=1` } });
     const reopened = openWorkflowsStore(home, PROJECT);
     try {
       const stored = reopened.instance(run.instance_id).steps[1]!;

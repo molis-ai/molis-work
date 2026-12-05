@@ -63,13 +63,13 @@ export interface PluginNotificationDeliveryReceipt {
  */
 export const PLUGIN_NOTIFICATION_DELIVERY_ACTOR = "platform-notifications";
 
-const text = (maxLength: number) => ({ type: "string", maxLength } as const);
+const text = { type: "string" } as const;
 /**
  * The receiver's input and output, exactly (contract-design §2.1): a plugin takes the platform's notifications by an intake that accepts
  * `[{ kind: "notification" }]` on a project command whose only audience is `workflow`, and the SDK refuses any other shape.
  */
 export const PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA = closed({
-  notification_id: text(100), sender_plugin_id: text(200), sender_name: text(200), sender_install_id: text(200), sender_generation: text(200),
-  key: text(300), title: text(200), summary: text(1000), body: text(100000), open_plugin_id: text(200), created_at: text(40),
+  notification_id: text, sender_plugin_id: text, sender_name: text, sender_install_id: text, sender_generation: text,
+  key: text, title: text, summary: text, body: text, open_plugin_id: text, created_at: text,
 });
-export const PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA = closed({ item_id: { type: "string" }, created: { type: "boolean" }, judgment_error_code: text(200) }, ["item_id", "created"]);
+export const PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA = closed({ item_id: { type: "string" }, created: { type: "boolean" }, judgment_error_code: text }, ["item_id", "created"]);

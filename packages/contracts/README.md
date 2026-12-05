@@ -158,3 +158,5 @@ Host-only `subject_state_capture` / `provideSubjectState` 只交接原注册授�
 Use `PageRequest` and `Page<T>` from `platform/refresh` for candidate and preview collections. The final page has a null cursor. Resume progress also reports collection-wide totals. A complete object context carries its entire content by default. A request with an offset or page size selects a Unicode character range.
 
 Workflow content stations follow the same page contract. Providers that list existing items receive the page request and the caller’s authority.
+
+The caller of `knowledge.locate` can set `max_data_chars` for this request. The default includes every authorized outline. The response counts sections omitted under an explicit budget.

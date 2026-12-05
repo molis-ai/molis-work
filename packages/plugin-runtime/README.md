@@ -163,3 +163,5 @@ Host 使用 `runInPluginAction` 将已验证的安装、动作定义和调用控
 资料 state 的 retained current 每次进入原实例/动作的同步只读 scope；不能写入、开后台任务或保留回调权限。Host capture 接收器不交插件，只提供 Kernel 的一次 provideSubjectState。
 
 Image providers choose prompt and setting lengths for their own actions. The shared generation port validates the protocol and connection, enforces the calling action’s authority, and rechecks the connection revision after the response.
+
+The installed publisher chooses its event payload. The bus validates the declared event and isolates its serialized JSON for every subscriber. Delivery remains scoped to the authorized installation and its cursor.

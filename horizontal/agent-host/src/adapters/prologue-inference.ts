@@ -1,10 +1,10 @@
+import { constants as bufferLimits } from "node:buffer";
 import { collectRun, type ExactRef, type Runtime } from "@prologue/sdk";
 import { withInferenceImages } from "./prologue-inference-materials.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
 /** The most one picture resource may hold before it is copied out, whoever asks. */
-const IMAGE_RESOURCE_BYTES = 20 * 1024 * 1024;
 
 /** Borrows the owning Runtime; never constructs a Host or a second model execution path. */
 export function createPrologueInference(runtime: Runtime,
@@ -47,7 +47,7 @@ export function createPrologueInference(runtime: Runtime,
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) });
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
-        const result = await collectRun(run, { signal, maxTextChars: 180_000, maxEvents: 100_000, onEvent: event => {
+        const result = await collectRun(run, { signal, maxTextChars: bufferLimits.MAX_STRING_LENGTH, maxEvents: Number.MAX_SAFE_INTEGER, onEvent: event => {
           if (event.type === "text-delta" || event.type === "model-reported" || event.type === "usage-recorded") input.onProgress?.(event);
         } });
         // Reaching the collector's bounds does not end the run: it is stopped here, and its partial text is not a result.
@@ -84,7 +84,7 @@ export function createPrologueInference(runtime: Runtime,
         if (cap && receipt.images.length > cap.max_images) throw new PrologueInferenceError("agent.inference.image_too_large", `最多交付 ${cap.max_images} 张图片`);
         for (const ref of receipt.images) {
           const size = runtime.resources.inspect(ref)?.byteLength;
-          if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0 || size > IMAGE_RESOURCE_BYTES) throw new PrologueInferenceError("agent.inference.image_invalid", "图片资源不可读取或超出大小限制");
+          if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0 || size > bufferLimits.MAX_LENGTH) throw new PrologueInferenceError("agent.inference.image_invalid", "图片资源不可读取或超出大小限制");
           sizes.push(size); total += size;
           if (cap && (size > cap.max_image_bytes || total > cap.max_total_bytes)) throw new PrologueInferenceError("agent.inference.image_too_large", "图片超出这次能交付的大小");
         }

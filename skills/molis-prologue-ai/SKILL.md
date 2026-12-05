@@ -160,3 +160,5 @@ Explicitly selected skills have no shared count ceiling. Resolve all unique sele
 When looking up explicit memories, consume `list-memories` as a page of complete entries. Pass `next_cursor` back as `cursor` if more entries are needed.
 
 Delegation passes the complete list of requirements to the work. Delivery reports include every check and evidence reference. The Host supplies the delegated object and verifies the exact delivered version.
+
+A plugin owns its per-request material and output budgets. Direct text inference forwards the full prompt and system message to the selected model. Use its context window for output sizing and preserve the complete response.

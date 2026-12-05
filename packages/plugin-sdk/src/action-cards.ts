@@ -105,7 +105,6 @@ export function cardSubject(view: Pick<ActionView, "action" | "operation">, inpu
   return null;
 }
 
-const MAX_CHOICE_FIELDS = 8, MAX_CHOICES = 12;
 const isArrayField = (declared: Schema | undefined) => declared?.type === "array";
 
 /**
@@ -122,12 +121,11 @@ function picked(declared: Schema | undefined, value: unknown): string[] | null {
  */
 function checkedChoices(offer: { input: unknown; editable?: readonly string[]; choices?: Record<string, AssistantCardChoice[]> }, schema: Schema, refuse: ActionCardPorts["refuse"]): Record<string, AssistantCardChoice[]> {
   const entries = Object.entries(offer.choices ?? {});
-  const text = (value: unknown, max?: number) => typeof value === "string" && value.trim() !== "" && (max === undefined || value.length <= max);
-  if (entries.length > MAX_CHOICE_FIELDS) throw refuse("invalid", "可选的字段太多");
+  const text = (value: unknown) => typeof value === "string" && value.trim() !== "";
   const out: Record<string, AssistantCardChoice[]> = {};
   for (const [key, list] of entries) {
-    if (key.includes(".") || !offer.editable?.includes(key) || !Array.isArray(list) || !list.length || list.length > MAX_CHOICES
-      || list.some(choice => !choice || !text(choice.value, 200) || !text(choice.label) || choice.description !== undefined && !text(choice.description, 300))
+    if (key.includes(".") || !offer.editable?.includes(key) || !Array.isArray(list) || !list.length
+      || list.some(choice => !choice || !text(choice.value) || !text(choice.label) || choice.description !== undefined && !text(choice.description))
       || new Set(list.map(choice => choice.value)).size !== list.length) throw refuse("invalid", `字段「${key}」的选项写法不对`);
     const values = new Set(list.map(choice => choice.value));
     const held = plainObject(offer.input) ? offer.input[key] : undefined;
@@ -181,7 +179,7 @@ function summarizeResult(result: unknown): OwnedTextRef | null {
   };
   if (typeof result === "string") return result ? ownWords(result) : { owner: PLATFORM_TEXT_OWNER, key: "common.presentation.done" };
   const name = named(result);
-  return name ? { owner: PLATFORM_TEXT_OWNER, key: "common.punctuation.quoted", args: [textArg("value", name.slice(0, 120))] } : null;
+  return name ? { owner: PLATFORM_TEXT_OWNER, key: "common.punctuation.quoted", args: [textArg("value", name)] } : null;
 }
 
 /** Why a card is no longer what the person would mean by it: a moment or a day it names has passed. */

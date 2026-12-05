@@ -23,8 +23,6 @@ export interface LocalizedAgentBody {
     readonly body_by_locale?: Readonly<Record<string, string>>;
 }
 
-export declare const MODEL_DATA_MAX_CHARS = 180000;
-
 export type ModelPromptInput = string | InstructedPrompt;
 
 export type PromptOverridePolicy = "editable" | "protected";

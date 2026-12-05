@@ -250,3 +250,5 @@ Host-only disposeDispatch 与 L 的 SourceObservations 共用一份 activeRuns �
 Memory authority 桥对每个记忆操作只问 App 一次（`memory.authorize(caller, request, session?)`）：请求带操作、所触及的范围与所点名的条目，从不带条目的类别或正文。可信调用者从持久归属取，不从请求读。App 的答复可带只收窄的读取限制，由 SDK 逐条套用；答复的 `current()` 由桥包成 SDK 的 `revoked`，SDK 在该操作每次返回与提交前同步再问，复核时还核对调用者上下文未变。没有逐条答复、没有管理读与召回的另一条授权口。见 `tests/memory-authorize-per-operation.test.ts`（BL-1072、MEM-38）。
 
 Capability discovery returns all matching providers with their full descriptions. The explicit `list-memories` tool returns complete entries in `items`. Use `next_cursor` and an optional `page_size` for further reads under the current caller.
+
+Direct text inference collects the complete result within the JavaScript string representation. Image delivery honors explicit caller limits and the binary representation of each resource.

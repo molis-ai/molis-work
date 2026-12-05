@@ -696,7 +696,6 @@ export interface ActionResultPresentation {
     readonly summary: string;
     readonly title?: string;
     readonly text?: string;
-    readonly text_truncated?: true;
     readonly link?: {
         readonly label: string;
         readonly href: string;
@@ -4423,7 +4422,6 @@ export declare const SUBJECT_OFFERS_INPUT_SCHEMA: {
             readonly required: readonly ["kind", "id"];
         };
         readonly request_id: {
-            readonly maxLength: 200;
             readonly type: "string";
             readonly minLength: 1;
         };
@@ -4446,7 +4444,6 @@ export declare const SUBJECT_OFFERS_OUTPUT_SCHEMA: {
                         readonly minLength: 1;
                     };
                     readonly title: {
-                        readonly maxLength: 120;
                         readonly type: "string";
                         readonly minLength: 1;
                     };
@@ -4487,7 +4484,6 @@ export declare const SUBJECT_OFFER_SCHEMA: {
             readonly minLength: 1;
         };
         readonly title: {
-            readonly maxLength: 120;
             readonly type: "string";
             readonly minLength: 1;
         };

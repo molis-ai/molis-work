@@ -708,7 +708,6 @@ export interface ActionResultPresentation {
     readonly summary: string;
     readonly title?: string;
     readonly text?: string;
-    readonly text_truncated?: true;
     readonly link?: {
         readonly label: string;
         readonly href: string;
@@ -3807,8 +3806,6 @@ export declare const PLUGIN_DATA_EXPORT_VERSION = 1;
 
 export declare const PLUGIN_DATA_PROVIDER_ID = "system.plugin-data";
 
-export declare const PLUGIN_EVENT_PAYLOAD_MAX_BYTES = 16384;
-
 export declare const PLUGIN_INSTALL_PROVIDER_ID = "plugin-install";
 
 export declare const PLUGIN_JUDGMENTS_READ_PERMISSION = "judgments:read";
@@ -3833,47 +3830,36 @@ export declare const PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA: {
     readonly properties: {
         readonly notification_id: {
             readonly type: "string";
-            readonly maxLength: number;
         };
         readonly sender_plugin_id: {
             readonly type: "string";
-            readonly maxLength: number;
         };
         readonly sender_name: {
             readonly type: "string";
-            readonly maxLength: number;
         };
         readonly sender_install_id: {
             readonly type: "string";
-            readonly maxLength: number;
         };
         readonly sender_generation: {
             readonly type: "string";
-            readonly maxLength: number;
         };
         readonly key: {
             readonly type: "string";
-            readonly maxLength: number;
         };
         readonly title: {
             readonly type: "string";
-            readonly maxLength: number;
         };
         readonly summary: {
             readonly type: "string";
-            readonly maxLength: number;
         };
         readonly body: {
             readonly type: "string";
-            readonly maxLength: number;
         };
         readonly open_plugin_id: {
             readonly type: "string";
-            readonly maxLength: number;
         };
         readonly created_at: {
             readonly type: "string";
-            readonly maxLength: number;
         };
     };
     readonly required: readonly ("key" | "title" | "summary" | "body" | "created_at" | "notification_id" | "sender_plugin_id" | "sender_name" | "sender_install_id" | "sender_generation" | "open_plugin_id")[];
@@ -3890,7 +3876,6 @@ export declare const PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA: {
         };
         readonly judgment_error_code: {
             readonly type: "string";
-            readonly maxLength: number;
         };
     };
     readonly required: readonly ["item_id", "created"];
@@ -4479,7 +4464,7 @@ export declare class PluginEventError extends Error {
     constructor(code: PluginEventErrorCode, message: string, detail?: Readonly<Record<string, string | number>> | undefined);
 }
 
-export type PluginEventErrorCode = "plugin.event_type_invalid" | "plugin.event_type_reserved" | "plugin.event_type_not_owned" | "plugin.event_not_declared" | "plugin.event_payload_invalid" | "plugin.event_payload_too_large" | "plugin.event_identity_invalid" | "plugin.event_delivery_revoked" | "plugin.event_recovery_changed" | "plugin.event_recovery_invalid" | "plugin.event_subscription_invalid";
+export type PluginEventErrorCode = "plugin.event_type_invalid" | "plugin.event_type_reserved" | "plugin.event_type_not_owned" | "plugin.event_not_declared" | "plugin.event_payload_invalid" | "plugin.event_identity_invalid" | "plugin.event_delivery_revoked" | "plugin.event_recovery_changed" | "plugin.event_recovery_invalid" | "plugin.event_subscription_invalid";
 
 export interface PluginEventLogQuery {
     event_type_id?: string;
@@ -6956,7 +6941,6 @@ export declare const SUBJECT_OFFERS_INPUT_SCHEMA: {
             readonly required: readonly ["kind", "id"];
         };
         readonly request_id: {
-            readonly maxLength: 200;
             readonly type: "string";
             readonly minLength: 1;
         };
@@ -6979,7 +6963,6 @@ export declare const SUBJECT_OFFERS_OUTPUT_SCHEMA: {
                         readonly minLength: 1;
                     };
                     readonly title: {
-                        readonly maxLength: 120;
                         readonly type: "string";
                         readonly minLength: 1;
                     };
@@ -7020,7 +7003,6 @@ export declare const SUBJECT_OFFER_SCHEMA: {
             readonly minLength: 1;
         };
         readonly title: {
-            readonly maxLength: 120;
             readonly type: "string";
             readonly minLength: 1;
         };

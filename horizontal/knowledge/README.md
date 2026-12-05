@@ -57,3 +57,5 @@ read/outline/grep/locate、显式 subject、旧 ref 及本次有界 list/search/
 The listing caller sets the page size and offset. Named card lookups pass one JSON parameter to SQLite and match the full set of subject keys, including collections larger than SQLite’s expression-depth limit.
 
 Knowledge cards keep the full title, brief, distinct keywords and section notes. A project keeps all read receipts during its 30-day retention period.
+
+`knowledge.locate` sends every named, readable outline. When supplied, `max_data_chars` measures the fenced question and complete sections in code points. `omitted` counts the unread sections in those outlines.

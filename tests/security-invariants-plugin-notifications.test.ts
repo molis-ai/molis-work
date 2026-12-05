@@ -57,6 +57,22 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
   return { start, queued: () => new PluginNotificationQueue(store.db).pending(projectId) };
 }
 
+test("SLIM-20-L1o the real sender transaction preserves plugin-owned notification fields and their idempotency key", async t => {
+  const f = fixture(t), sender = await f.start("notifier");
+  const input = { key: "k".repeat(301), title: "t".repeat(201), summary: "s".repeat(1001), body: "字".repeat(100_001) };
+  await sender.invoke(async caller => {
+    for (const created of [true, false]) {
+      const receipt = await sender.database.transaction(caller.beforeEffect, tx => sender.notifications!.deliver(tx, input));
+      assert.equal(receipt.created, created);
+      await receipt.settle();
+    }
+  });
+  const rows = f.queued();
+  assert.equal(rows.length, 1);
+  const { key, title, summary, body } = rows[0]!;
+  assert.deepEqual({ key, title, summary, body }, input);
+});
+
 test("SYS-15-N1: a Runtime notification and business record commit together and deduplicate", async t => {
   const f = fixture(t), a = await f.start("notifier");
   let first: PluginNotificationReceipt | undefined, second: PluginNotificationReceipt | undefined;

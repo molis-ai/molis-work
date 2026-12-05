@@ -38,7 +38,7 @@ function rawSigned(payload: PluginPackagePayload, publisher: ReturnType<typeof n
 async function previewHarness() {
   const home = await mkdtemp(join(tmpdir(), "signed-text-preview-")), ledger = new MemoryPluginConsentLedger();
   const writes: string[] = [];
-  const service = new PluginInstallService({ ledger, packages: new PluginPackageStore(home), installed: async () => [], control: async () => ({ state: "disabled" }),
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger, packages: new PluginPackageStore(home), installed: async () => [], control: async () => ({ state: "disabled" }),
     installInProject: async () => { writes.push("project"); } });
   return { home, service, unchanged() { assert.deepEqual(writes, []); assert.equal(existsSync(join(home, "plugin-packages")), false); },
     close: () => rm(home, { recursive: true, force: true }) };

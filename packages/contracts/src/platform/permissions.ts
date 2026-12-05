@@ -232,7 +232,10 @@ export interface UnifiedPermissionService {
     caller: PermissionCaller,
     input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean },
   ): Promise<void>;
-  /** Only the person's own revocation removes a lasting grant; it notifies `onRevoked` at once (C-09). */
+  /**
+   * Only the person's own revocation removes a lasting grant; it notifies `onRevoked` at once (C-09). Revoking or turning off what an install
+   * agreed to (`local:*`, `service:*`) stores an explicit deny on the same key instead, so a reinstall never turns it back on.
+   */
   revoke(caller: PermissionCaller, grantId: string): Promise<void>;
   /** The one subscription for long or later work: it stops on revocation instead of keeping its own grant snapshot. */
   onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void;
@@ -247,7 +250,7 @@ export interface UnifiedPermissionService {
  * nothing checks them. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
  */
 export const RESERVED_CAPABILITY_PREFIXES = [
-  "dir:", "local:", "asset:edit:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:",
+  "dir:", "local:", "asset:edit:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:", "service:",
 ] as const;
 
 export function isReservedCapability(name: string): boolean {
@@ -280,6 +283,11 @@ export const capability = {
   exec: (commandPrefix: string) => `exec:${commandPrefix}` as const,
   tool: (toolName: string) => `tool:${toolName}` as const,
   action: (capabilityId: string) => `action:${capabilityId}` as const,
+  /**
+   * A platform service a plugin uses (`services.*`), named by the Manifest permission string the service has always been asked for (batch 113
+   * P3: no new names). Its effect is the Host's, set once in its service table, never the plugin's.
+   */
+  service: (permission: string) => `service:${permission}` as const,
   mcpTool: (serverId: string, toolName: string) => `mcp-tool:${serverId}:${toolName}` as const,
   operateSurface: "operate:surface",
   sessionsRead: "sessions:read",

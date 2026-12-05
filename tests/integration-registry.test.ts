@@ -127,7 +127,7 @@ test("RAC2880 signed data-MCP is refused by the real preview and attach, includi
     ? { ...file, content_base64: Buffer.from(JSON.stringify(manifest)).toString("base64") } : file) };
   const bundle = signPluginPackage({ payload, signature: null, publisher_key: null }, publisher.signer);
   const ledger = new MemoryPluginConsentLedger(), installs: string[] = [];
-  const install = new PluginInstallService({ ledger, packages: new PluginPackageStore(home),
+  const install = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger, packages: new PluginPackageStore(home),
     assertIntegrationsFree: async value => registry.assertFree(value),
     installed: async () => [], control: async () => ({ state: "disabled" }),
     installInProject: async () => { installs.push("project"); }, installInHome: async () => { installs.push("home"); } });

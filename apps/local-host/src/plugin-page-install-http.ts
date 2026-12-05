@@ -44,7 +44,6 @@ const sheets = new Map<string, Sheet>();
 export interface PageInstallPermission {
   permission: string;
   reason: string;
-  meaning: string | null;
   fresh: boolean;
 }
 
@@ -136,7 +135,6 @@ export async function pagePackageInstall(
       permissions: shown.preview.permissions.map((row) => ({
         permission: row.permission,
         reason: row.reason,
-        meaning: row.meaning,
         fresh: Boolean(installed) && !installed?.permissions.some((item) => item.permission === row.permission),
       })),
       // The package's own use of this computer's files and network is agreed on the same sheet (spec §3.4), one row each.

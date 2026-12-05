@@ -12,7 +12,7 @@ import { PACKAGE_INSTALL_AREA_STYLES } from "./styles/package-install-area.js";
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
 const row = (permission: string, reason: string, more: Partial<PackageInstallPermission> = {}): PackageInstallPermission =>
-  ({ permission, reason, meaning: null, fresh: false, ...more });
+  ({ permission, reason, fresh: false, ...more });
 
 function sample(more: Partial<PackageInstallSheet> = {}): PackageInstallSheet {
   const s = uiText.text;
@@ -37,10 +37,10 @@ export function renderPackageInstallSection(readText: Say): string {
   const s = uiText.text, first = sample();
   const upgrade = sample({ version: "1.1.0", from_version: "1.0.0", permissions: [row("storage:private", ""), row("network:calendar.example.com", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
-  // The most a package asks for that a sheet shows today: its own data, a site with its reason, any public page, a saved key, the model.
+  // The most a package asks for that a sheet shows today: its own data, a site with its reason, any public page, a saved key, the model, and a permission of its own.
   const most = sample({ permissions: [row("storage:private", ""), row("network:calendar.example.com", s("workbench.package-install-specimens.read-meetings-in-your-calendar")),
     row("materials:fetch", s("workbench.package-install-specimens.open-agenda-pages")), row("secret:calendar-token", ""),
-    row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"))] });
+    row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons")), row("meetings:write", s("workbench.package-install-specimens.save-check-ins-to-meeting-notes"))] });
   // An upgrade that reaches thirteen sites, folded on the tile's last line and opened whole from it, and one service with the person's
   // account, one address of it new.
   const sites = sample({ version: "1.1.0", from_version: "1.0.0", jobs: [], permissions: [row("storage:private", ""),

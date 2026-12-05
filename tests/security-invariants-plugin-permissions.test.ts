@@ -9,7 +9,7 @@ import { PACKAGE_PLUGIN_ID, packageManifest } from "./fixtures/code-package.js";
 
 // PG-002, S-94 (docs/system/SECURITY-INVARIANTS.md), install means grant (user decision 2026-11-28): the one consent given at install allows every
 // permission the Manifest declares. RAC-946 there is no per-permission switch, for a project's plugin or the Home's own, behind any door or for any
-// audience; RAC-949 the installed list shows each permission the plugin asked for, with its reason and meaning, and no per-permission state. The
+// audience; RAC-949 the installed list shows each permission the plugin asked for, with its reason, and no per-permission state. The
 // route half is in security-invariants-plugin-permissions-http.test.ts.
 
 const AT = "2026-10-25T00:00:00.000Z";
@@ -26,7 +26,7 @@ function fixture() {
   const ordinary: PluginInstanceRecord = { ...record(["storage:private"]), execution: "host", publisher_trust: "host", publisher_signature: "host" };
   manifest.publisher.signature = "host";
   const calls: unknown[][] = [];
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
     installed: async () => [{ record: ordinary, manifest }],
     control: async (...args) => { calls.push(args); return { state: "disabled" }; } });
   const actions = new ActionService();
@@ -60,7 +60,7 @@ test("RAC-949 S-94 the installed list shows each permission the plugin asked for
   const [view] = await service.installed("project-one");
   assert.deepEqual(view!.permissions.map(item => item.permission), ["storage:private", NETWORK]);
   assert.equal(view!.permissions[1]!.reason, "查询天气");
-  for (const item of view!.permissions) assert.deepEqual(Object.keys(item).sort(), ["meaning", "permission", "reason"], `${item.permission} carries no switch state`);
+  for (const item of view!.permissions) assert.deepEqual(Object.keys(item).sort(), ["permission", "reason"], `${item.permission} carries no switch state`);
 });
 
 test("RAC-949 S-94 the helper the list uses shows every Manifest permission the same way, whatever the record's grants say", () => {

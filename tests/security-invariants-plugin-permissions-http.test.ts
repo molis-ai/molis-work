@@ -42,7 +42,7 @@ test("RAC-950 S-94 the project has no permission switch route: the person, anoth
   assert.equal((await f.post(SET, body, { headers: { "x-molis-plugin-page": (await opened.json()).page_id as string } })).status >= 400, true, "a plugin's own page");
   const now = (await f.overview()).plugins.find(item => item.install_id === plugin.install_id)!;
   assert.equal(JSON.stringify(now), before, "nothing changed");
-  for (const item of now.permissions) assert.deepEqual(Object.keys(item).sort(), ["meaning", "permission", "reason"], `${item.permission} carries no switch state`);
+  for (const item of now.permissions) assert.deepEqual(Object.keys(item).sort(), ["permission", "reason"], `${item.permission} carries no switch state`);
 });
 
 test("RAC-951 RAC-959 S-94 the 插件 page lists each permission a plugin asked for with its reason and draws no switch, for a project's rows and the Home's", { timeout }, async t => {
@@ -52,8 +52,11 @@ test("RAC-951 RAC-959 S-94 the 插件 page lists each permission a plugin asked 
   const script = trustScript(html);
   assert.ok(script, "the page carries the plugin settings program");
   assert.doesNotThrow(() => new Function(script), "the program parses");
-  assert.match(script, /const permissions = \(items\) => group\(readText\("workbench\.settings-plugins\.what-asks"\), readText\("workbench\.settings-plugins\.asks-no-permissions"\), items\.map\(\(item\) => row\(item\.permission, item\.reason, item\.meaning\)\)\);/,
-    "each permission is a row of its name, its reason and its meaning");
+  // Batch 113 X-3: the platform's name and meaning come from the workbench's one permission table, carried in the program, not from the Host.
+  assert.match(script, /const permissions = \(items\) => group\(readText\("workbench\.settings-plugins\.what-asks"\), readText\("workbench\.settings-plugins\.asks-no-permissions"\), items\.map\(/,
+    "each permission is a row");
+  assert.match(script, /return row\(readText\(words\.name\), said, words\.meaning \? readText\(words\.meaning, \{ target: permissionTarget\(item\.permission\) \}\) : ""\);/,
+    "a row is the platform's name for the permission, the plugin's reason and the platform's meaning");
   assert.match(script, /body\.append\(permissions\(plugin\.permissions\), jobs\(plugin\.jobs\)\)/, "a row lists its permissions and its jobs");
   assert.doesNotMatch(script, /"role", "switch"/, "no switch is drawn");
   assert.doesNotMatch(script, /permissions\/set/, "the page sends no permission switch");

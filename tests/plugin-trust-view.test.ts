@@ -1,9 +1,10 @@
 import { oauthSettingValueFault } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { platformPermissionMeaning } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { PERMISSION_WORDS, permissionTarget, permissionWords } from "@molis-ai/molis-work-app-workbench";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -21,36 +22,45 @@ const record = (patch: Partial<PluginInstanceRecord>): PluginInstanceRecord => (
   manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants: [], execution: "sandbox", publisher_trust: "pinned", state: "running",
   recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false, ...patch });
 
-test("RAC-405 the platform names what a platform permission lets a plugin do, a site or a secret by its name, and says nothing of a permission it does not define", () => {
-  assert.match(platformPermissionMeaning("storage:private")!, /私有空间/);
-  assert.match(platformPermissionMeaning("actions:delegate")!, /你能做的事/);
-  assert.equal(platformPermissionMeaning("network:api.example.com"), "连接到这个网站：api.example.com");
-  assert.equal(platformPermissionMeaning("secret:weather-key"), "读取你存放的这项密钥：weather-key");
-  assert.equal(platformPermissionMeaning("issues:write"), null, "a permission a plugin defines for itself has no platform meaning");
-  assert.equal(platformPermissionMeaning("network"), null);
-  // F-cf-05: prototype keys and empty prefix targets return null; en/ja locales are supported without Chinese fallback.
-  for (const invalid of ["toString", "constructor", "__proto__", "valueOf", "network:", "secret:", "network:   ", "secret:\t"]) {
-    assert.equal(platformPermissionMeaning(invalid), null, invalid);
-    assert.equal(platformPermissionMeaning(invalid, "en"), null, `${invalid} (en)`);
-    assert.equal(platformPermissionMeaning(invalid, "ja"), null, `${invalid} (ja)`);
-  }
-  assert.doesNotMatch(platformPermissionMeaning("storage:private", "en")!, /[\u4e00-\u9fff]/u);
-  assert.equal(platformPermissionMeaning("network:api.example.com", "en-US"), "Connect to this site: api.example.com");
-  assert.equal(platformPermissionMeaning("secret:weather-key", "ja-JP"), "保存したシークレットを使用：weather-key");
+// Batch 113 X-3: the platform's words for a permission live in the workbench (its one table, read by the install sheet and the 插件
+// settings page in the person's language); the Host's views carry only the permission and the plugin's reason.
+const workbenchText = (locale: string): Record<string, string> =>
+  (JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
+
+test("RAC-405 the platform names a platform permission and what it lets a plugin do, a site or a secret by its name, and a permission it does not define is the plugin's own", () => {
+  const zh = workbenchText("zh"), en = workbenchText("en"), ja = workbenchText("ja");
+  const say = (text: Record<string, string>, permission: string) => {
+    const words = permissionWords(PERMISSION_WORDS, permission);
+    return { name: text[words.name], meaning: words.meaning ? text[words.meaning]!.replace("{target}", permissionTarget(permission)) : null, own: words.own === true };
+  };
+  assert.match(say(zh, "storage:private").meaning!, /私有空间/);
+  assert.match(say(zh, "actions:delegate").meaning!, /你能做的事/);
+  assert.match(say(zh, "terminal:run").meaning!, /终端.*运行程序/u);
+  assert.equal(say(zh, "network:api.example.com").meaning, "连接到这个网站：api.example.com");
+  assert.equal(say(zh, "secret:weather-key").meaning, "使用你存放的这项密钥：weather-key");
+  assert.deepEqual(say(zh, "issues:write"), { name: "插件自己的权限", meaning: null, own: true }, "a permission a plugin defines for itself has no platform meaning");
+  // F-cf-05: prototype keys are not entries; they read as the plugin's own.
+  for (const invalid of ["toString", "constructor", "__proto__", "valueOf", "hasOwnProperty:x"]) assert.equal(say(zh, invalid).own, true, invalid);
+  // Every entry has its name, and its meaning if any, in all three languages; English carries no Chinese.
+  const entries = [...Object.values(PERMISSION_WORDS.exact), ...Object.values(PERMISSION_WORDS.kinds), PERMISSION_WORDS.own];
+  for (const text of [zh, en, ja]) for (const words of entries) for (const key of [words.name, words.meaning]) if (key) assert.ok(text[key], key);
+  for (const words of entries) for (const key of [words.name, words.meaning]) if (key) assert.doesNotMatch(en[key]!, /[\u4e00-\u9fff]/u, key);
+  assert.equal(say(en, "network:api.example.com").meaning, "Connect to this site: api.example.com");
+  assert.equal(say(ja, "secret:weather-key").meaning, "保存したシークレットを使用：weather-key");
   // Q-cf2-04: catastrophic backtracking OAuth setting patterns fail fast as invalid patterns.
   assert.equal(oauthSettingValueFault({ use: "path", pattern: "(a+)+$" }, `${"a".repeat(40)}!`, undefined), "pattern");
   assert.equal(oauthSettingValueFault({ use: "path", pattern: "(a|aa)+" }, `${"a".repeat(40)}!`, undefined), "pattern");
   assert.equal(oauthSettingValueFault({ use: "path", pattern: "[a-z0-9][a-z0-9-]{0,100}" }, "valid-slug", undefined), undefined);
 });
 
-test("RAC-405 an install preview lists each permission with the plugin's reason and the platform's meaning", async () => {
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) });
+test("RAC-405 an install preview lists each permission with the plugin's reason", async () => {
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) });
   const shown = await service.preview({ bundle: signedPackage(newPublisher()) }, { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID });
-  assert.deepEqual(shown.preview.permissions, [{ permission: "storage:private", reason: "Keep the notes", meaning: platformPermissionMeaning("storage:private") }]);
+  assert.deepEqual(shown.preview.permissions, [{ permission: "storage:private", reason: "Keep the notes" }]);
   assert.deepEqual(shown.preview.jobs, [], "a package that declares no background job keeps none");
 });
 
-test("RAC-406 an installed plugin's detail has where it runs, each permission with reason and meaning, its background jobs, and every agreement given including a revoked one", () => {
+test("RAC-406 an installed plugin's detail has where it runs, each permission with its reason, its background jobs, and every agreement given including a revoked one", () => {
   const ledger = new MemoryPluginConsentLedger();
   const [given] = ledger.record({ plugin_id: PACKAGE_PLUGIN_ID, publisher_signature: "ed25519:sha256:aa", manifest_digest: "digest", granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: AT });
   ledger.revoke(given!.consent_id, AT);
@@ -59,8 +69,8 @@ test("RAC-406 an installed plugin's detail has where it runs, each permission wi
   manifest.background = { jobs: [{ job_id: "refresh", reason: "每天更新一次天气", permissions: ["network:api.example.com"] }] } as typeof manifest.background;
   const [view, unreadable] = installedPluginViews([{ record: record({}), manifest }, { record: record({ install_id: "install-2", plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", publisher_trust: "host", publisher_signature: "host" }), manifest: undefined }], ledger);
   assert.deepEqual([view!.name, view!.publisher_label, view!.manifest_available], ["Example notes", null, true]);
-  assert.deepEqual(view!.permissions.map(item => [item.permission, item.reason, item.meaning === null]), [
-    ["storage:private", "Keep the notes", false], ["network:api.example.com", "查询天气", false], ["issues:write", "记录问题", true]]);
+  assert.deepEqual(view!.permissions, [
+    { permission: "storage:private", reason: "Keep the notes" }, { permission: "network:api.example.com", reason: "查询天气" }, { permission: "issues:write", reason: "记录问题" }]);
   assert.deepEqual(view!.jobs, [{ job_id: "refresh", reason: "每天更新一次天气", permissions: ["network:api.example.com"] }]);
   assert.deepEqual(view!.consents.map(item => [item.kind, item.revoked_at]), [["default_group", AT]]);
   assert.deepEqual([unreadable!.name, unreadable!.manifest_available, unreadable!.permissions, unreadable!.publisher_label], ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", false, [], null],
@@ -70,7 +80,7 @@ test("RAC-406 an installed plugin's detail has where it runs, each permission wi
 test("RAC-406 plugins.installed.list is the person's read of one project: other audiences do not see it, and it needs a project", async () => {
   const entries = [{ record: record({}), manifest: undefined }];
   let asked: string | undefined;
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
     installed: async projectId => { asked = projectId; return entries; }, control: async () => ({ state: "disabled" }) });
   const actions = new ActionService();
   actions.registerProvider(pluginInstallProvider(service));
@@ -172,7 +182,7 @@ test("install preview and installedPluginViews localize manifest name_text and p
       ui: { ...baseManifest.ui, locales },
     };
   });
-  const service = new PluginInstallService({
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined,
     ledger: new MemoryPluginConsentLedger(),
     packages: new PluginPackageStore("/nonexistent"),
     now: () => AT,

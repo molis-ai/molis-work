@@ -58,7 +58,7 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
   const ledger = new MemoryPluginConsentLedger(), records: PluginInstanceRecord[] = [], packages = new PluginPackageStore(home);
   const byProject = new Map([[who.project_id, records]]);
   const recordsFor = (projectId: string) => { let rows = byProject.get(projectId); if (!rows) { rows = []; byProject.set(projectId, rows); } return rows; };
-  const install = new PluginInstallService({ ledger, packages, now: () => AT,
+  const install = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger, packages, now: () => AT,
     installInProject: async (project, release, check) => {
       check?.();
       const records = recordsFor(project);

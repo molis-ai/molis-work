@@ -45,7 +45,7 @@ async function refusedWith(response: Response, status: number, code: string) {
 }
 
 interface View { kept_data_incompatible: boolean; preview_id: string; plugin_id: string; version: string; from_version: string | null; runtime_scope: string; publisher: { label: string; local: boolean };
-  permissions: Array<{ permission: string; reason: string; meaning: string | null; fresh: boolean }>; network: string[] }
+  permissions: Array<{ permission: string; reason: string; fresh: boolean }>; network: string[] }
 const previewed = async (response: Response): Promise<View> => { const text = await response.text(); assert.equal(response.status, 200, text); return JSON.parse(text) as View; };
 
 test("S-package-install-sheet PBU-47-1 only the outer document's page header reaches the sheet route, in the page's own project, with exactly the fields an operation takes", { timeout: 120_000 }, async t => {
@@ -75,9 +75,9 @@ test("S-package-install-sheet PBU-47-2 the sheet shows what the verified package
   // Batch 113 X-1a: there are no trust tiers; the sheet names the publisher the Manifest declares, and whether this Home signed it.
   assert.deepEqual(view.publisher, { label: "example", local: false });
   // Install means grant: the sheet lists every permission the package asks for, with no switch; agreeing allows them all.
-  // The rows are the package's own Manifest permissions (batch 113 X-2a), each with the platform's meaning of its kind.
+  // The rows are the package's own Manifest permissions (batch 113 X-2a); the platform's words for each are the workbench's (X-3).
   assert.deepEqual(view.permissions.map(row => [row.permission, row.fresh]), [["storage:private", false], ["network:api.example.test", false]]);
-  for (const row of view.permissions) assert.deepEqual(Object.keys(row).sort(), ["fresh", "meaning", "permission", "reason"], `${row.permission} carries no switch`);
+  for (const row of view.permissions) assert.deepEqual(Object.keys(row).sort(), ["fresh", "permission", "reason"], `${row.permission} carries no switch`);
   assert.equal("secrets" in view, false, "the sheet never asks for a key: keys are typed only in the connection card (S-57)");
 });
 

@@ -24,8 +24,7 @@ export const PLUGIN_INSTALL_PERMISSIONS = [PLUGIN_INSTALL_READ, PLUGIN_INSTALL_W
 const metadata = { audiences: ["user"], subject_kinds: [] } as const;
 const text = { type: "string" };
 /** One permission an installation holds: every one its Manifest declares is in effect once installed (install means grant). */
-const permissionView = { type: "object", required: ["permission", "reason", "meaning"],
-  properties: { permission: text, reason: text, meaning: { type: ["string", "null"] } } };
+const permissionView = { type: "object", required: ["permission", "reason"], properties: { permission: text, reason: text } };
 const consentRow = {
   type: "object", required: ["consent_id", "plugin_id", "publisher_signature", "kind", "subject", "manifest_digest", "granted_at", "granted_by", "revoked_at"],
   properties: { consent_id: text, plugin_id: text, publisher_signature: text, kind: { enum: ["default_wiring", "default_group", "local_directory"] }, subject: text, manifest_digest: text,

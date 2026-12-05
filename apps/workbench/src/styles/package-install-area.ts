@@ -29,6 +29,7 @@ export const PACKAGE_INSTALL_AREA_STYLES = `
 .install-sheet__arrow{flex:none;display:inline-grid;color:var(--muted)}.install-sheet__arrow svg{width:12px;height:12px}
 .install-sheet__chips{display:flex;gap:6px;min-width:0;height:22px;overflow:hidden}
 .install-sheet__chips[data-center]{flex:none;flex-wrap:wrap;justify-content:center;max-width:100%}
+.install-sheet__author{flex:1 1 0;min-width:0;overflow:hidden;color:var(--muted);font-size:12px;line-height:22px;text-overflow:ellipsis;white-space:nowrap}
 .install-chip{display:inline-flex;align-items:center;gap:5px;min-width:0;height:22px;padding:0 8px 0 6px;border-radius:999px;background:var(--rail);color:var(--ink-soft);font-size:12px;white-space:nowrap}
 .install-chip svg{flex:none;width:12px;height:12px}.install-chip>span{overflow:hidden;text-overflow:ellipsis}
 .install-chip[data-tone=green]{background:var(--green-soft);color:var(--green)}.install-chip[data-tone=amber]{background:var(--amber-soft);color:var(--amber)}

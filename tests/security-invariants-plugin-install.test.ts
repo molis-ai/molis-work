@@ -13,6 +13,7 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { localPackageSignAction, type LocalPackageSignResult } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -22,7 +23,7 @@ import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sd
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, pluginPackageSigningBytes, signPluginPackage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { createHostPermissions, recordInstalledLocalAccess, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
+import { createHostPermissions, recordInstallConsent, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -54,7 +55,7 @@ async function harness(ledger: PluginConsentLedger = new MemoryPluginConsentLedg
   const home = await mkdtemp(join(tmpdir(), "molis-work-install-"));
   const installed: Array<{ project: string; plugin: string }> = [];
   const projectRecords: PluginInstanceRecord[] = [];
-  const service = new PluginInstallService({ ledger, packages: new PluginPackageStore(home), now: () => AT,
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger, packages: new PluginPackageStore(home), now: () => AT,
     installInProject: async (project, release) => {
       installed.push({ project, plugin: release.pluginId });
       if (!recordInstalls) return;
@@ -297,7 +298,9 @@ test("BL910-01 S-103 an installed package that declares terminal:run previews wi
     const row = preview.permissions.find(item => item.permission === "terminal:run");
     assert.ok(row, "the terminal is its own row");
     assert.equal(row.reason, "Open a terminal");
-    assert.match(row.meaning ?? "", /终端.*运行程序/u, "the platform says what it is, beside the package's reason");
+    // What the platform says the terminal is (终端…运行程序) is the workbench's words beside this reason, in the person's language (RAC-405
+    // in plugin-trust-view.test.ts); the preview carries the permission and the package's reason only (batch 113 X-3).
+    assert.deepEqual(Object.keys(row).sort(), ["permission", "reason"]);
     h.nothingWritten();
     return preview_id;
   };
@@ -308,36 +311,41 @@ test("BL910-01 S-103 an installed package that declares terminal:run previews wi
   assert.deepEqual(h.installed, [{ project: who.project_id, plugin: PACKAGE_PLUGIN_ID }]);
 });
 
-test("X-3 S-84 a package's own use of this computer's files and network is one row on the sheet, recorded once as a lasting allow; a turned-off item stays off", async t => {
+test("X-3 S-84 a package's own use of this computer's files and network, and a platform service it may use only on a stored allow, are agreed on the sheet and recorded once as lasting allows; a turned-off item stays off", async t => {
   const h = await harness(undefined, true), publisher = newPublisher();
   t.after(h.done);
-  // Spec §3.4: the install sheet asks once; agreeing records `local:files` / `local:network` for the plugin's UUID in the Home scope, only
-  // where the item has no record yet, so a reinstall neither asks again nor turns back on what the person switched off.
+  // Spec §3.4: the install sheet asks once; agreeing records `local:files` / `local:network` for the plugin's UUID in the Home scope, and each
+  // declared service of the install-consent list (`terminal:run`, `local-tools:read`) as `service:<permission>` in the space it is installed in,
+  // only where the item has no record yet, so a reinstall neither asks again nor turns back on what the person switched off.
   const permissions = createHostPermissions(h.home, { partition: () => [], home: () => undefined });
   t.after(() => permissions.close());
   const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore(h.home), now: () => AT,
     installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }),
-    recordLocalAccess: (manifest, caller) => recordInstalledLocalAccess(permissions.service, manifest, caller) });
+    recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions.service, manifest, projectId, caller) });
   const person = { ...signPerson, beforeEffect: async () => undefined };
-  const subjectKey = pluginSubjectKey(PACKAGE_PLUGIN_ID), scope = { kind: "home" } as const;
-  const held = async () => (await permissions.service.listGrants({ scopeKey: "home", subjectKey }, { page_size: 10 })).items
+  const subjectKey = pluginSubjectKey(PACKAGE_PLUGIN_ID), home = { kind: "home" } as const, space = { kind: "partition", partitionId: who.project_id } as const;
+  const held = async (scopeKey: string) => (await permissions.service.listGrants({ scopeKey, subjectKey }, { page_size: 10 })).items
     .map(row => `${row.capability}:${row.effect}:${row.source ?? ""}`).sort();
-  const bundle = signedPackage(publisher, (_files, manifest) => ({ ...manifest, local_access: { files: true, network: true, reason_text: { literal: "Sync notes with a folder" } } }));
+  const bundle = signedPackage(publisher, (_files, manifest) => ({ ...manifest, permissions: [...manifest.permissions, terminalPermission()],
+    local_access: { files: true, network: true, reason_text: { literal: "Sync notes with a folder" } } }));
   const listed = async () => {
     const shown = await service.preview({ bundle }, who);
     assert.deepEqual(shown.local_access, { files: true, network: true, reason: "Sync notes with a folder" });
     return shown.preview_id;
   };
   await assert.rejects(service.confirm({ preview_id: await listed(), consent: false }, who, person), refused("plugin.consent_required"));
-  assert.deepEqual(await held(), [], "nothing is recorded without the person's agreement");
+  assert.deepEqual([...await held("home"), ...await held(permissionScopeKey(space))], [], "nothing is recorded without the person's agreement");
   await service.confirm({ preview_id: await listed(), consent: true }, who, person);
-  assert.deepEqual(await held(), ["local:files:allow:install_consent", "local:network:allow:install_consent"]);
-  // The person turns network off; installing the same package again keeps it off and adds no second allow.
-  await permissions.service.patchToggle(person, { scope, subjectKey, capability: "local:network", enabled: false });
+  assert.deepEqual(await held("home"), ["local:files:allow:install_consent", "local:network:allow:install_consent"]);
+  assert.deepEqual(await held(permissionScopeKey(space)), ["service:terminal:run:allow:install_consent"], "the service is agreed in the space it is installed in");
+  // The person turns network and the terminal off; installing the same package again keeps them off and adds no second allow.
+  await permissions.service.patchToggle(person, { scope: home, subjectKey, capability: "local:network", enabled: false });
+  await permissions.service.patchToggle(person, { scope: space, subjectKey, capability: "service:terminal:run", enabled: false });
   await service.confirm({ preview_id: await listed(), consent: true }, who, person);
-  const after = await held();
+  const after = await held("home");
   assert.equal(after.filter(row => row.startsWith("local:files:allow")).length, 1);
   assert.ok(after.includes("local:network:deny:ui_toggle"), "the turned-off item keeps its deny");
+  assert.deepEqual(await held(permissionScopeKey(space)), ["service:terminal:run:deny:ui_toggle"], "the turned-off service keeps its deny");
   // A package that declares neither shows no row and records nothing.
   const plain = signedPackage(publisher);
   assert.equal((await service.preview({ bundle: plain }, who)).local_access, undefined);

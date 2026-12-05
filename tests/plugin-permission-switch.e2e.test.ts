@@ -18,7 +18,7 @@ const viewOf = (name: string, installId: string, permissions: Array<{ permission
   state: "running", manifest_available: true, jobs: [], consents: [],
   // A sandboxed installation's row names the installation an uninstall acts on; the page draws its switch and uninstall steps from it.
   uninstall_target: { install_id: installId, installation_generation: "shown-generation", version: "1.0.0", manifest_digest: "a".repeat(64) },
-  permissions: permissions.map(item => ({ ...item, reason: `${name} 要用它`, meaning: "" })),
+  permissions: permissions.map(item => ({ ...item, reason: `${name} 要用它` })),
 });
 
 interface Seen { url: string; body: unknown }

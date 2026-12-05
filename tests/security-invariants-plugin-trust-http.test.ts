@@ -57,10 +57,10 @@ test("RAC-408 a package is previewed (nothing is written), then installed once t
   const env = await setup(t);
   const publisher = newPublisher(), bundle = signedPackage(publisher);
   const before = await env.overview();
-  const preview = await env.send<{ preview_id: string; preview: { permissions: Array<{ permission: string; reason: string; meaning: string | null }> } }>("/api/plugin-trust/install/preview", { body: { bundle } });
+  const preview = await env.send<{ preview_id: string; preview: { permissions: Array<{ permission: string; reason: string }> } }>("/api/plugin-trust/install/preview", { body: { bundle } });
   assert.equal(preview.status, 200, JSON.stringify(preview.body));
   const shown = preview.body;
-  assert.deepEqual(shown.preview.permissions.map(item => [item.permission, item.reason, item.meaning === null]), [["storage:private", "Keep the notes", false]]);
+  assert.deepEqual(shown.preview.permissions, [{ permission: "storage:private", reason: "Keep the notes" }]);
   assert.deepEqual((await env.overview()).plugins.length, before.plugins.length, "a preview installs nothing");
   assert.equal((await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: shown.preview_id, consent: false } })).body.code, "plugin.consent_required");
   assert.deepEqual(await env.overview(), before, "a confirmation without consent installs nothing");
@@ -80,11 +80,12 @@ test("BL910-03 S-103 the person's install preview lists an installed package's t
   const bundle = signedPackage(newPublisher(), (_files, manifest) => {
     manifest.permissions = [...manifest.permissions, { permission: "terminal:run", reason: "Open a terminal" }];
   });
-  const shown = await env.send<{ preview_id: string; preview: { permissions: Array<{ permission: string; reason: string; meaning: string | null }> } }>("/api/plugin-trust/install/preview", { body: { bundle } });
+  const shown = await env.send<{ preview_id: string; preview: { permissions: Array<{ permission: string; reason: string }> } }>("/api/plugin-trust/install/preview", { body: { bundle } });
   assert.equal(shown.status, 200, JSON.stringify(shown.body));
   const row = shown.body.preview.permissions.find(item => item.permission === "terminal:run");
   assert.equal(row?.reason, "Open a terminal");
-  assert.match(row?.meaning ?? "", /终端.*运行程序/u);
+  // The platform's words for it (终端…运行程序) are the workbench's, beside this row in the person's language (RAC-405, batch 113 X-3).
+  assert.deepEqual(Object.keys(row ?? {}).sort(), ["permission", "reason"]);
   assert.deepEqual(await env.overview(), before, "a preview installs nothing");
   assert.equal(existsSync(join(env.home, "plugin-packages")), false, "no kept package");
 });

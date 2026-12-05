@@ -66,10 +66,11 @@ export interface PluginInstallPorts {
   ledger: PluginConsentLedger;
   packages: PluginPackageStore;
   /**
-   * Records the lasting `local:files` / `local:network` allow the person agreed to on the sheet (spec §3.4), under the plugin's UUID in the
-   * Home scope, only where that item has no record yet: a revocation stays a revocation through a reinstall. A Host without it records none.
+   * Records what the person agreed to on the sheet as lasting allows under the plugin's UUID (`recordInstallConsent`): its `local_access` in
+   * the Home scope, and each platform service it declares that is used only on a stored allow, in the space it was installed in. Only items
+   * with no record yet are written: a revocation stays a revocation through a reinstall.
    */
-  recordLocalAccess?(manifest: PluginManifest, caller: ActionExecutionContext): Promise<void>;
+  recordInstallConsent(manifest: PluginManifest, projectId: string, caller: ActionExecutionContext): Promise<void>;
   /** Installs a release in the current project. The owner runs `complete` synchronously after refresh and authority checks, inside its compensation window. */
   installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void>;
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;
@@ -445,8 +446,9 @@ export class PluginInstallService {
         await this.ports.installInProject(held.project_id, release, assertCurrent, complete, choices);
         preExposeErrors = discardCtx.errors;
       });
-      // The same agreement covers the package's own use of this computer's files and network, asked on the same sheet (spec §3.4).
-      if (held.view.local_access && caller) await this.ports.recordLocalAccess?.(held.pkg.manifest, caller);
+      // The same agreement covers the package's own use of this computer's files and network and the platform services it is let use only
+      // on a stored allow, all on the same sheet (spec §3.4).
+      if (caller) await this.ports.recordInstallConsent(held.pkg.manifest, held.project_id, caller);
       const installed: PluginInstallConfirmResult = { plugin_id: held.pkg.manifest.plugin_uuid, version: held.pkg.manifest.version, publisher_key_id: key_id };
       if (preExposeErrors.length) {
         hostLog.warn("plugins", "retained_cleanup_incomplete", preExposeErrors.length === 1 ? preExposeErrors[0] : new AggregateError(preExposeErrors, "部分旧数据未能删除"));

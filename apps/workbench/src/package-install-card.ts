@@ -1,4 +1,5 @@
 import { escapeHtml as escape, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PERMISSION_WORDS, permissionTarget, permissionWords } from "./permission-words.js";
 
 /**
  * The install sheet's markup (specs/plugin-builder-upgrade/spec.md §7.0, design in docs/design/studio-package-install): the one card
@@ -12,7 +13,7 @@ export type PackageInstallStage = "loading" | "review" | "discard" | "working" |
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
 /** One permission the package asks for, as the Host's sheet route answers it. */
-export interface PackageInstallPermission { permission: string; reason: string; meaning: string | null; fresh: boolean }
+export interface PackageInstallPermission { permission: string; reason: string; fresh: boolean }
 /** The Host's answer for one package (`PageInstallView`, apps/local-host/src/plugin-page-install-http.ts). */
 export interface PackageInstallSheet {
   preview_id: string; kept_data_incompatible: boolean; plugin_id: string; name: string; version: string; from_version: string | null;
@@ -31,7 +32,7 @@ export interface PackageInstallSheet {
  * network, one row each, under the plugin's own reason. Agreeing records those two as lasting, each one the person can turn off later.
  */
 export function packageInstallRows(sheet: PackageInstallSheet): PackageInstallPermission[] {
-  const local = sheet.local_access, row = (permission: string) => ({ permission, reason: local!.reason, meaning: null, fresh: false });
+  const local = sheet.local_access, row = (permission: string) => ({ permission, reason: local!.reason, fresh: false });
   return [...sheet.permissions, ...(local?.files ? [row("local:files")] : []), ...(local?.network ? [row("local:network")] : [])];
 }
 /** What the markup reads. */
@@ -62,12 +63,12 @@ export function packageInstallTiles(sheet: PackageInstallSheet): PackageInstallT
   let sites: PackageInstallTile | undefined;
   for (const row of packageInstallRows(sheet)) {
     if (!row.permission.startsWith("network:")) { tiles.push({ row }); continue; }
-    const address = { text: row.permission.slice("network:".length), reason: row.reason || row.meaning || "", fresh: row.fresh };
+    const address = { text: row.permission.slice("network:".length), reason: row.reason, fresh: row.fresh };
     if (sites) { sites.addresses!.push(address); sites.row = { ...sites.row, fresh: sites.row.fresh && row.fresh, reason: sites.row.reason || address.reason }; continue; }
     sites = { row: { ...row, reason: address.reason }, addresses: [address] };
     tiles.push(sites);
   }
-  for (const service of sheet.origins ?? []) tiles.push({ row: { permission: "connections:origins", reason: "", meaning: null, fresh: false }, account: service.title,
+  for (const service of sheet.origins ?? []) tiles.push({ row: { permission: "connections:origins", reason: "", fresh: false }, account: service.title,
     addresses: service.origins.map(origin => ({ text: origin, reason: "", fresh: Boolean(service.added?.includes(origin)) })) });
   return tiles;
 }
@@ -81,30 +82,19 @@ const PART = "install-sheet__";
 let addressPopovers = 0;
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
 
-/** How a permission reads: the platform's own name for its kind, and under it what this package says or what it is held to. */
+/**
+ * How a permission reads on the sheet: the platform's own name for it (permission-words.ts, the table the settings page reads too), and
+ * under it what this package says it is for or, when it says nothing, what the platform says the permission is. A permission the platform
+ * has no name for is the plugin's own, and what it says is shown as its words (「它说：」).
+ */
 function words(t: Say, sheet: PackageInstallSheet, row: PackageInstallPermission): { icon: string; tint: string; name: string; note: string; tag?: string } {
-  const kind = row.permission.slice(0, row.permission.indexOf(":") >= 0 ? row.permission.indexOf(":") : row.permission.length), said = row.reason || row.meaning || "";
-  if (kind === "storage") return { icon: "database", tint: "blue", name: t("workbench.package-install-card.keep-its-own-data"),
-    note: sheet.runtime_scope === "home" ? t("workbench.package-install-card.one-copy-for-all-projects") : t("workbench.package-install-card.stays-in-this-project") };
-  if (kind === "network") return { icon: "globe", tint: "amber", tag: t("workbench.package-install-card.online"), name: t("workbench.package-install-card.reach-websites"), note: said };
-  // Agreeing lets it read any public web page, with no list of sites (user decision 2026-12-03): the sheet says so plainly.
-  if (row.permission === "materials:fetch") return { icon: "globe", tint: "amber", tag: t("workbench.package-install-card.online"),
-    name: t("workbench.package-install-card.read-public-pages"), note: said };
-  // The key itself is typed only in the connection card (S-57); the plugin uses it there, never reads it.
-  if (kind === "secret") return { icon: "key", tint: "amber", name: t("workbench.package-install-card.use-keys-you-save"),
-    note: t("workbench.package-install-card.uses-key-saved-in-connection-card") };
-  if (kind === "capabilities") return { icon: "target", tint: "green", name: t("workbench.package-install-card.use-other-plugins"), note: said };
-  if (kind === "background") return { icon: "clock", tint: "plain", name: t("workbench.package-install-card.work-in-background"), note: said };
-  if (row.permission === "connections:origins") return { icon: "link", tint: "blue", name: t("workbench.package-install-card.addresses-reached-with-your-account"), note: said };
-  if (kind === "connections") return { icon: "link", tint: "blue", name: t("workbench.package-install-card.use-connected-accounts"), note: said };
-  // Its own line, whoever built the package (总规范 §5.9 item 69): the program runs on this computer, started by the Host (C-06).
-  if (row.permission === "terminal:run") return { icon: "terminal", tint: "amber", name: t("workbench.package-install-card.run-programs-on-your-computer"), note: said };
-  // The package's own code, not a platform service, touches this computer (spec §3.4): each its own line, under the plugin's reason.
-  if (row.permission === "local:files") return { icon: "folder", tint: "amber", name: t("workbench.package-install-card.use-files-on-your-computer"), note: said };
-  if (row.permission === "local:network") return { icon: "globe", tint: "amber", tag: t("workbench.package-install-card.online"), name: t("workbench.package-install-card.go-online-on-its-own"), note: said };
-  if (row.permission === "local-tools:read") return { icon: "search", tint: "plain", name: t("workbench.package-install-card.see-installed-tools"), note: said };
-  if (kind === "model") return { icon: "sparkles", tint: "accent", name: t("workbench.package-install-card.use-your-model"), note: said };
-  return { icon: "shield", tint: "plain", name: row.permission, note: said };
+  const found = permissionWords(PERMISSION_WORDS, row.permission), name = t(found.name), tag = found.online ? t("workbench.permission-words.online") : undefined;
+  const said = found.own ? (row.reason ? t("workbench.permission-words.it-says", { said: row.reason }) : "")
+    : row.reason || (found.meaning ? t(found.meaning, { target: permissionTarget(row.permission) }) : "");
+  const note = row.permission.startsWith("storage:")
+    ? sheet.runtime_scope === "home" ? t("workbench.package-install-card.one-copy-for-all-projects") : t("workbench.package-install-card.stays-in-this-project")
+    : row.permission.startsWith("secret:") ? t("workbench.package-install-card.uses-key-saved-in-connection-card") : said;
+  return { icon: found.icon, tint: found.tint, name, note, ...(tag ? { tag } : {}) };
 }
 
 const TILE = { wide: 52, narrow: 48 }, STRIP = { wide: 28, narrow: 22 };
@@ -182,12 +172,16 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
       `<div class="${PART}chips" data-center>${chips}</div>`,
       button("manage", t("workbench.package-install-card.see-in-settings")) + (view.openable ? button("open", t("workbench.package-install-card.open-name", name), "primary") : ""));
   }
+  // Where it came from is the platform's word (made here, or from a package; a page never hands over what ships with Molis Work). The author
+  // the package names is only what the package says: plain text after the chips, never a badge, whatever the name.
+  const author = sheet.publisher.local || !sheet.publisher.label ? ""
+    : `<span class="${PART}author" title="${escape(t("workbench.package-install-card.package-author", { author: sheet.publisher.label }))}">${escape(t("workbench.package-install-card.package-author", { author: sheet.publisher.label }))}</span>`;
   const versions = upgrade ? `<span class="${PART}ver">${escape(sheet.from_version!)}</span><span class="${PART}arrow" aria-hidden="true">${icon("arrow")}</span><span class="${PART}ver" data-new>${escape(sheet.version)}</span>`
     : `<span class="${PART}ver" data-new>${escape(sheet.version)}</span>`;
   const head = `<div class="${PART}head" data-chips="${upgrade ? 3 : 2}"><span class="${PART}app" aria-hidden="true">${icon("package")}</span><div class="${PART}id"><div class="${PART}name"><strong title="${escape(sheet.name)}">${escape(sheet.name)}</strong>${versions}</div>`
-    + `<div class="${PART}chips">${chip("user", sheet.publisher.local ? t("workbench.package-install-card.made-by-you-this-computer") : t("workbench.package-install-card.from-publisher", { publisher: sheet.publisher.label }))}`
+    + `<div class="${PART}chips">${chip("user", sheet.publisher.local ? t("workbench.package-install-card.made-by-you-this-computer") : t("workbench.package-install-card.installed-from-package"))}`
     + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects")) : chip("folder", t("workbench.package-install-card.into-this-project")))
-    + `${upgrade ? chip("check", t("workbench.package-install-card.data-kept"), "green") : ""}</div></div></div>`;
+    + `${upgrade ? chip("check", t("workbench.package-install-card.data-kept"), "green") : ""}${author}</div></div></div>`;
   const fresh = sheet.permissions.filter(row => row.fresh).length;
   const news = upgrade && fresh ? `<p class="${PART}news">${icon("plus")}<span>${escape(t("workbench.package-install-card.version-asks-count-more", { version: sheet.version, count: fresh }))}</span></p>` : "";
   const mark = (name: string, tint: string) => `<span class="install-tile__mark" data-tint="${tint}" aria-hidden="true">${icon(name)}</span>`;

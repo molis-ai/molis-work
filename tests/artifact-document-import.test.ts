@@ -132,6 +132,30 @@ test("document file HTTP import registers, previews, exports, reuses and survive
   for (const field of ["goals", "evidence", "runs", "reviews"] as const) assert.deepEqual(after[field], before[field]);
 });
 
+test("SLIM-20 file imports keep the full title on text and original-file versions", async t => {
+  const { library, post, projectId } = await fixture(t);
+  const files = [
+    { title: "文".repeat(501), filename: "notes.md", content: markdown },
+    { title: "📚".repeat(251), filename: "sample.bin",
+      original_file: { filename: "sample.bin", mime: "application/octet-stream", data_base64: "AQI=" } },
+  ];
+  for (const { title, ...file } of files) {
+    const response = await post({ source: "file", ...file, title: `  ${title}\t` });
+    assert.equal(response.status, 201, await response.clone().text());
+    const imported = await response.json() as ArtifactImportResult;
+    assert.equal(imported.title, title);
+    const version = library.artifacts.query.getArtifactVersion(projectId, imported);
+    assert.ok(version);
+    assert.equal(version.title, title);
+    assert.equal((version.payload as Record<string, unknown>).title, title);
+  }
+  for (const blank of ["", " \t "]) {
+    const response = await post({ source: "file", filename: "blank-title.md", content: markdown, title: blank });
+    assert.equal(response.status, 201, "a blank title is named after the file, not refused");
+    assert.equal((await response.json() as ArtifactImportResult).title, "blank-title");
+  }
+});
+
 test("QEA-79: HTML import extracts readable content, preserves its source and never executes its markup", async t => {
   const { library, post, get } = await fixture(t);
   const original = '<!doctype html><html><head><title>导出的文档</title></head><body><h1>导出的文档</h1><p>真实正文 <strong>保留文字</strong> &#x1f642; &#999999999999;</p><script>htmlAttack()</script><template>hiddenTemplate</template><script>unfinishedScript()';
@@ -240,6 +264,7 @@ test("invalid, empty, oversized and unauthorized imports leave Artifact records 
     // R4B-01: production import refusals retain kind and reason under the Artifacts owner.
     { body: { source: "unsupported" }, status: 400, code: "artifacts.document.source_invalid" },
     { body: { source: "file", filename: "empty.md", content: " \n\t" }, status: 400, code: "artifacts.document.empty" },
+    { body: { source: "file", filename: "title.md", content: "body", title: 42 }, status: 400, code: "artifacts.document.input_invalid" },
     { body: { source: "file", filename: "binary.txt", content: "\u0000binary" }, status: 400, code: "artifacts.document.binary" },
     // Any file is accepted (artifact-positioning A3), but one that is not text must come with its original bytes.
     { body: { source: "file", filename: "report.pdf", content: "PDF" }, status: 400, code: "artifacts.document.original_invalid" },

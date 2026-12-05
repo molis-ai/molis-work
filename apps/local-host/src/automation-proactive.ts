@@ -37,13 +37,13 @@ function choiceOf(row: AutomationSuggestion): AssistantCardChoice {
   const review = row.next.kind === "skill" ? [description,
     ...(row.requirements.length > 2 ? [uiText.text("workbench.automation-adoption.declared-tools", { tools: row.requirements.slice(2).join(uiText.text("common.list.separator")) })] : []),
     row.risk] : [description, row.effect, row.risk];
-  return { value: row.id, label: row.title.slice(0, 120), description: review.join("　").slice(0, 300) };
+  return { value: row.id, label: row.title, description: review.join("　").slice(0, 300) };
 }
 
 function offered(row: AutomationSuggestion): OfferedItem | null {
-  if (row.next.kind === "skill") return { id: row.id, title: row.title.slice(0, 200), kind: "skill", install_id: row.next.ref.install_id, skill_id: row.next.ref.skill_id,
+  if (row.next.kind === "skill") return { id: row.id, title: row.title, kind: "skill", install_id: row.next.ref.install_id, skill_id: row.next.ref.skill_id,
     installation_generation: row.next.ref.installation_generation };
-  if (row.next.kind === "connection") return { id: row.id, title: row.title.slice(0, 200), kind: "connection", service_id: row.next.service_id };
+  if (row.next.kind === "connection") return { id: row.id, title: row.title, kind: "connection", service_id: row.next.service_id };
   return null;
 }
 

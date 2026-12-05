@@ -194,7 +194,7 @@ async function readFileDocument(input: Record<string, unknown>, ports: Pick<Arti
     const read = held ? await ports.readFileText!({ filename, bytes: held }) ?? null : null;
     const unread = !media && ports.readFileText !== undefined && held === null;
     const text = read ? withinImportSize(read.text.trim()) : null;
-    const title = input.title == null || input.title === "" ? filename.replace(/\.[^.]+$/u, "") || filename : requiredString(input.title, "文档标题无效", 500);
+    const title = givenTitle(input.title) ?? (filename.replace(/\.[^.]+$/u, "") || filename);
     const warnings = [...media ? [{ key: "workbench.import.warning-media-original-only" }] : [], ...unread ? [{ key: "workbench.import.warning-original-too-big" }] : [],
       ...read?.warnings ?? [], ...text?.cut ? [{ key: "workbench.import.warning-text-truncated" }] : []];
     if ("original" in resolved) {
@@ -221,8 +221,7 @@ async function readFileDocument(input: Record<string, unknown>, ports: Pick<Arti
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(original)) throw documentErrors.binary("文件包含二进制内容，请使用 UTF-8 文本导出");
   const html = extension === "html" || extension === "htm";
   const extracted = html ? await ports.readHtml(original) : null;
-  const title = input.title == null || input.title === "" ? extracted?.title || filename.replace(/\.[^.]+$/u, "")
-    : requiredString(input.title, "文档标题无效", 500);
+  const title = givenTitle(input.title) ?? (extracted?.title || filename.replace(/\.[^.]+$/u, ""));
   const resolved = input.original_file === undefined ? undefined : await originalFileOf(input.original_file, ports.offered);
   const originalFile = resolved && "original" in resolved ? resolved.original : undefined;
   const pendingOriginal = resolved && "pending" in resolved ? resolved.pending : undefined;
@@ -283,6 +282,13 @@ function withinImportSize(text: string): { text: string; cut: boolean } {
 function requiredString(value: unknown, message: string, maxLength: number): string {
   if (typeof value !== "string" || !value.trim() || value.length > maxLength) throw documentErrors.input_invalid(message);
   return value.trim();
+}
+
+/** A title the person typed, kept whole; a blank one means "name it for me", so the caller falls back to the file's own name. */
+function givenTitle(value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value !== "string") throw documentErrors.input_invalid("文档标题无效");
+  return value.trim() || null;
 }
 
 function digest(text: string): string { return createHash("sha256").update(text).digest("hex"); }

@@ -318,7 +318,7 @@ export const mainlineActions = {
       to: { type: "object", properties: { kind: { enum: ["event", "new_event", "none"] }, subject: ACTION_SUBJECT_SCHEMA }, required: ["kind"] }, window: WORK_EVENT_WINDOW_SCHEMA,
       item: { type: "object", properties: { kind: { enum: ["item", "none"] }, item_id: ITEM_ID_SCHEMA }, required: ["kind"] } },
       required: ["task"] } as const),
-    output_schema: { type: "object", properties: { task: ACTION_SUBJECT_SCHEMA, serves: { type: "array", items: ACTION_SUBJECT_SCHEMA }, items: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA } }, required: ["task", "serves"] } } } as ActionDefinition<TaskPlaceRequest, TaskPlaceResult>,
+    output_schema: { type: "object", properties: { task: ACTION_SUBJECT_SCHEMA, serves: { type: "array", items: ACTION_SUBJECT_SCHEMA }, items: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["task", "serves"] } } } as ActionDefinition<TaskPlaceRequest, TaskPlaceResult>,
   /** The task panel's read: every provider of the table in this project, asked once each in parallel through the caller's client. */
   tasks: { capability_id: "background.tasks.read", version: 1, operation: "query", action: { ...metadata,
     title: "后台任务", description: "从这个项目里已授权的提供方读取正在办、或等着你处理的后台任务，保留各自的对象与提供方身份；只读，不会执行任务上的动作。",

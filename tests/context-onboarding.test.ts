@@ -16,6 +16,7 @@ import { createServer } from "node:http";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { asOAuthAnswer, oauthNetwork } from "./fixtures/oauth-network.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
@@ -274,7 +275,7 @@ test("SUP-11 adopts a material with a long heading and keeps the whole heading a
   const actions = await ports.actions(dir, saved.project_id);
   const stored = await actions.invoke(artifactsActions.read, { reference: saved.artifact_references![0]! });
   assert.ok(stored.selected);
-  assert.equal(stored.selected.title, "📚".repeat(99) + "…");
+  assert.equal(stored.selected.title, heading);
   const material = stored.selected.payload as { content: string; original_file: { data_base64: string } };
   assert.ok(material.content.includes(heading));
   assert.ok(material.content.includes(body));
@@ -939,10 +940,7 @@ test('RAC-2250 RAC-2252 a 120-character project name of two-unit characters is t
   await assert.rejects(adoptContextJourney(dir,over,{title:'🟢'.repeat(121),blank:true},{...pagesPorts(dir)}),/请输入 1–120 字的项目名称/);
 });
 
-// RAC-2253: a 120-character project name with a non-empty summary also saves the derived summary artifact: its title is cut to
-// at most 200 UTF-16 units (the artifacts contract), after a whole character, so the review adoption completes instead of failing
-// after the project is created.
-test('RAC-2253 a 120-character project name saves the summary artifact title within 200 units, whole',async t=>{
+test('RAC-2253 a long project name is saved whole in the summary artifact title',async t=>{
   const dir=await home(t),id=randomUUID();
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
   withContextJourneys(dir,store=>{const journey=store.create(id);journey.phase='review';journey.summary={title:'草稿',body:'正文',references:[]};store.save(journey);});
@@ -952,11 +950,11 @@ test('RAC-2253 a 120-character project name saves the summary artifact title wit
   assert.equal(adopted.artifact_references!.length,1);
   const actions=await pagesPorts(dir).actions(dir,adopted.project_id);
   const stored=await actions.invoke(artifactsActions.read,{reference:adopted.artifact_references![0]!});
-  const title=(stored.selected as {title:string}).title;
-  assert.ok(title.length<=200,`${title.length} UTF-16 units`);
-  assert.ok(title.endsWith('…'));
+  assert.ok(stored.selected);
+  const title=stored.selected.title;
+  assert.ok(title.includes(wide));
+  assert.equal(title,uiText.text("workbench.context-onboarding-service.title-work-summary",{title:wide}));
   assert.equal(title.isWellFormed(),true,'no lone half character');
-  assert.equal([...title].length,100,'99 two-unit characters and the ellipsis');
 });
 
 // RAC-2250: the draft's rename check counts the same way (the same message is kept).

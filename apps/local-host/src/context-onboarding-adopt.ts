@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError, objectLink, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import {
@@ -15,9 +14,6 @@ import { withContextJourneys, type ContextJourney } from "./context-onboarding-s
 import { readStagedText, stagedFilePath } from "./context-onboarding-staging.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { OnboardingMaterialKind, OnboardingTaker } from "./onboarding-takers.js";
-
-/** The library calls a version by a short title. Its document can carry the full heading. */
-const artifactTitle = (title: string) => title.length <= 200 ? title : cutHead(title, 199) + "…";
 
 /**
  * The materials and the summary, kept by the `documents` taker (contract-design §2.5): one call per material and one for the summary, each
@@ -46,21 +42,22 @@ export async function importAdoptedMaterialsAndSummary(options: {
     const session = ref.session_key ? createHash("sha256").update(JSON.stringify([ref.session_key, ref.original.sha256])).digest("hex") : null;
     const sourceId = ref.session_key ? "sessions:" + ref.session_key : "onboarding:" + id + ":" + ref.source_id;
     if (!ref.artifact) {
-      const title = artifactTitle(ref.title), body = await readStagedText(home, id, ref.text);
+      const body = await readStagedText(home, id, ref.text);
       const registered = ref.secret_mode === "strip"
         ? await actions.invoke(artifactsActions.importFile, {
             source: "file",
             filename: "material.md",
-            title,
+            title: ref.title,
             source_id: sourceId,
             content: body,
           })
         : await (await actions.forOriginal(await stagedFilePath(home, id, ref.original.sha256))).invoke(artifactsActions.importFile, {
             source: "file",
             filename: "material.md",
-            title,
+            title: ref.title,
             source_id: sourceId,
-            content: title !== ref.title && !body.includes(ref.title) ? `${ref.title}\n\n${body}` : body,
+            // Keep long headings in the material's text as well when the original stores them outside its body.
+            content: ref.title.length > 200 && !body.includes(ref.title) ? `${ref.title}\n\n${body}` : body,
             original_file: { filename: ref.original.filename, mime: ref.original.mime },
           });
       ref.artifact = { artifact_id: registered.artifact_id, version: registered.version };
@@ -107,7 +104,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
     const artifact = await actions.invoke(artifactsActions.importFile, {
       source: "file",
       filename: "summary.md",
-      title: artifactTitle(summaryTitle),
+      title: summaryTitle,
       source_id: "onboarding:" + summaryRequest,
       content: text,
     });

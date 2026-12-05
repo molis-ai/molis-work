@@ -25,7 +25,7 @@ export function requiredText(
 
 export function libraryFields(value: unknown): Pick<ArtifactVersionRecord, "origin" | "title" | "media_type" | "trace"> {
   const input = value as Partial<RegisterArtifactVersionInput>;
-  return { origin: originOf(input.origin), title: boundedText(input.title, "title", 200),
+  return { origin: originOf(input.origin), title: requiredText(input.title, "title"),
     media_type: mediaType(input.media_type), trace: traceOf(input.trace) };
 }
 

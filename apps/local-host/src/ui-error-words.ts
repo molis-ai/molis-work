@@ -1,4 +1,4 @@
-import { isSharedRefusalTextKey, platformErrorKind, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformErrorKind, pluginMayNameTextKey, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorResponse, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -499,15 +499,10 @@ function actionErrorTextArgs(raw: unknown): TextArg[] | undefined {
   return Object.keys(entries).length ? textArgs(entries) : undefined;
 }
 
-/**
- * The shared refusal words a refusal body names by `text_key`, or null. A body can come from any plugin, so only the contract's shared
- * refusal words count (`isSharedRefusalTextKey`). The thrown exits read any registered key instead: a plugin's failures and availability
- * reach them only through its action door, which drops every key outside its own prefix and these shared words (`pluginRefusalDoor`),
- * so both exits hold the same rule — a plugin says its own words or the shared ones, never the Host's or another owner's.
- */
+/** A route response body carries no trusted owner, so it can name only shared refusal words. */
 export function sharedRefusalWords(body: { readonly text_key?: unknown; readonly text_args?: unknown }, localeOverride?: string | null): string | null {
-  const key = typeof body.text_key === "string" ? body.text_key.trim() : "";
-  return isSharedRefusalTextKey(key) ? resolveActionErrorText({ text_key: key, text_args: body.text_args }, localeOverride) : null;
+  const key = body.text_key;
+  return typeof key === "string" && pluginMayNameTextKey(key) ? resolveActionErrorText({ text_key: key, text_args: body.text_args }, localeOverride) : null;
 }
 
 /** Resolve an optional structured `text_key` (+ `text_args`) carried by an `ActionError` (or cross-realm error shape). */

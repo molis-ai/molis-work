@@ -1,10 +1,8 @@
-import { ActionError, isActionErrorKind, isSharedRefusalTextKey, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isActionErrorKind, pluginMayNameTextKey, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
- * The words a plugin may name when it refuses (batch 113): its own (`<text_prefix>.…`) and the shared refusal words
- * (`isSharedRefusalTextKey`). A plugin's failure or availability naming any other key — the Host's `workbench.*` sentences, another
- * owner's, a shared entry outside the refusal words — is passed on without its `text_key`/`text_args`, so the Host's error exits, which
- * read any registered key, never say another owner's words for a plugin. Its code, kind, details and its own message stay as they were.
+ * Apply the contract's `pluginMayNameTextKey` rule to a plugin's failures and availability. Strip a foreign key and its arguments
+ * together, preserving the plugin's code, kind, details and message.
  */
 export interface PluginRefusalDoor {
   error(thrown: unknown): unknown;
@@ -24,11 +22,11 @@ export function platformRefusal<E extends object>(error: E): E {
 }
 
 export function pluginRefusalDoor(textPrefix: string): PluginRefusalDoor {
-  const mayName = (key: unknown): boolean => typeof key !== "string" || key.trim().startsWith(`${textPrefix}.`) || isSharedRefusalTextKey(key);
+  const mayName = (key: unknown): boolean => typeof key !== "string" || pluginMayNameTextKey(key, textPrefix);
   const error = (thrown: unknown): unknown => {
     if (!thrown || typeof thrown !== "object" || vouched.has(thrown)) return thrown;
     const failure = thrown as { readonly code?: unknown; readonly message?: unknown; readonly name?: unknown; readonly stack?: unknown; readonly kind?: unknown; readonly details?: unknown; readonly text_key?: unknown };
-    if (failure.text_key === undefined || mayName(failure.text_key)) return thrown;
+    if (mayName(failure.text_key)) return thrown;
     // Rebuilt rather than edited: a frozen error cannot lose a field, and `cause` would carry the key along.
     const message = typeof failure.message === "string" ? failure.message : "";
     const details = failure.details && typeof failure.details === "object" && !Array.isArray(failure.details) ? failure.details as Record<string, unknown> : undefined;

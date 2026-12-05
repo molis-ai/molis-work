@@ -10,6 +10,7 @@ import {
   ACTION_ERROR_KINDS,
   ActionError,
   defineErrorCodes,
+  pluginMayNameTextKey,
   type ActionDefinition,
   type ActionErrorKind,
   type BoundActionClient,
@@ -238,6 +239,15 @@ test("Functions answers through the SDK: invalid JSON is 400 and an oversized bo
     const tooLarge = await server.post("/api/functions/settings", "x".repeat(1_100_000));
     assert.deepEqual([tooLarge.status, tooLarge.body.code, tooLarge.body.error], [413, "actions.input_too_large", "请求内容过大"]);
   } finally { await server.close(); }
+});
+
+test("IUI-22: a plugin can name its own refusal key only when the caller supplies its matching text prefix", () => {
+  const own = "probe.refused";
+  assert.equal(pluginMayNameTextKey(` ${own} `, "probe"), true);
+  assert.equal(pluginMayNameTextKey(own), false);
+  assert.equal(pluginMayNameTextKey("probe-other.refused", "probe"), false);
+  assert.equal(pluginMayNameTextKey("common.error.judgment-deleted", "probe"), false);
+  assert.equal(pluginMayNameTextKey("common.scene-mismatch.judgment_deleted"), true);
 });
 
 test("IUI-22: a native route refusal that names the scene-mismatch words answers with them, not with its code", async () => {

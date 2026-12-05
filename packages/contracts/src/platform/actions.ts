@@ -582,6 +582,11 @@ const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
 ]);
 export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
 
+/** Pass the text prefix of the plugin reporting the refusal. Without a known owner, only shared refusal keys qualify. */
+export function pluginMayNameTextKey(key: string, textPrefix?: string): boolean {
+  return isSharedRefusalTextKey(key) || (Boolean(textPrefix) && key.trim().startsWith(`${textPrefix}.`));
+}
+
 export interface ActionSceneView {
   readonly configuration_availability: ActionAvailability;
   readonly definition: ActionSceneDefinition;

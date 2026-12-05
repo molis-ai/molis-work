@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { lstat, open, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assertPluginLocales, assertPluginPackagePath, parsePluginPackage, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
-import { parsePluginPackageManifest, skillTranslationPath } from "@molis-ai/molis-work-plugin-sdk";
+import { manifestAdvisories, parsePluginPackageManifest, skillTranslationPath, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_FILE_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -85,7 +85,7 @@ export async function packDeclaredLocales(manifest: PluginPackageBundle["payload
  * `client.mjs`, the language files the Manifest declares, and the files its methods name. Nothing else is read: no `package.json`,
  * no glob, no lifecycle script, and a link or anything that is not a plain file below the project is refused.
  */
-export async function packPluginProject(directory: string, output: string): Promise<PluginPackageBundle> {
+export async function packPluginProject(directory: string, output: string, report?: (notes: readonly ManifestAdvisory[]) => void): Promise<PluginPackageBundle> {
   const read = await packageFileReader(directory);
   const file = async (path: string) => ({ path, content_base64: (await read(path)).toString("base64") });
   const files = [await file(PLUGIN_PACKAGE_FILES.manifest), await file(PLUGIN_PACKAGE_FILES.entry)];
@@ -100,5 +100,12 @@ export async function packPluginProject(directory: string, output: string): Prom
   await packDeclaredLocales(manifest, files, read);
   const bundle = parsePluginPackage({ payload: { manifest, files }, signature: null, publisher_key: null });
   await writePluginPackageFile(output, bundle);
+  if (report) {
+    const sources = new Map<string, string>();
+    for (const { path, content_base64 } of files) {
+      if (path === PLUGIN_PACKAGE_FILES.entry || path === PLUGIN_PACKAGE_FILES.client) sources.set(path, Buffer.from(content_base64, "base64").toString("utf8"));
+    }
+    report(manifestAdvisories(manifest, sources));
+  }
   return bundle;
 }

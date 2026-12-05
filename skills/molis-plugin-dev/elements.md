@@ -121,12 +121,12 @@ const refresh: PluginRefreshPolicy = {
 | :---: | --- | --- | --- |
 | **S01** | Home cards and refresh | `home.refresh` | The optional `refresh.action` refreshes the plugin’s slice. Publish to the `home` topic and page its records by cursor. |
 | **S02** | 全局搜索与 `⌘K` | `search`（sources：支持索引同步 list_action 与免落库实时直查 query_action，可配 refresh） | 按块索引零 32K 截断、游标分页零 400 候选顶；变更时经 `invalidate`（topics 含 search）增量更新，经 `MessagePort` 支持跨 `srcdoc` 定位高亮 |
-| **S03** | 跨项目总览 / 个人空间汇总 | `overview_projection`（开放可扩展 kinds、refresh、rolling_action、title_text） | 全员统一独立分库单表 `molis_overview_rows`，游标分页去 500 行 / 90 天硬顶；完成经外壳单 SSE 推就绪事件，彻底消除 750ms 轮询 |
+| **S03** | Cross-project overview | `overview_projection` with `kinds`, `refresh`, `rolling_action`, `title_text` and optional `event_window_days` | Publish eligible rows in the owner transaction and page `overview.read` until its cursor is null. A positive `event_window_days` sets the owner’s recurring-event horizon. Omit it to leave the horizon open. The refresh protocol uses a shared SSE readiness event. |
 | **S04** | 主线、事项线与后台运行状态 | `mainline`（events_action / tasks_action / item_sources / refresh）与 `background`（jobs / concurrency） | 平权开放后台作业与并发声明；按 `(plugin_uuid, revision)` 切片缓存 ＋ 渐进流式聚合，经 `invalidate`（topics 含 mainline）增量推送 |
 | **S05** | 快捷新建、选区、拖放与指令面板 | `capture`（quick_entries / drop_targets / commands，统一吸收 `intake` / `attach`） | 接收 text / url / files(mime/ext) / artifact / selection，文件走流式 `BlobHandle` 零 4000 字截断，取代首页私有随手记与桌面硬编码拖放 |
-| **S06** | 资料引用、上下文注入与 `@` 提及 | `context_providers`（subject_context / mention_sources / composer_sources） | 统一 `EntityRef` 引用，去 4 插件硬顶与 12K 静默截断，按当前模型窗口动态分段加载正文 |
+| **S06** | Object context and references | `context_providers` with `subject_context`, `mention_sources` and `composer_sources` | Use `EntityRef` for references. The work-terminal route reads the full text of each authorized `ui.subject_context` provider for copying or explicit PTY input. Model consumers budget text against their model window. |
 | **S07** | 成果库、文件预览与导入导出 | 统一 `artifacts`（以 visibility 合并 `process_items`，默认开放 `copy_out`）＋ `file_handlers` ＋ `data_export` | 流式导出独立分库全部表与 `owner_files`（NDJSON/tar 零 5000 行 / 2 MiB 截断与第三方禁令），支持按扩展名/MIME 注册预览与导入导出 |
-| **S08** | 定时、到期提醒与计划运行总览 | `scheduling`（wakeups / due_reminders / missed_policy / retry_policy / missed_retention_days） | 单表调度统一 `onDue` 回调与游标分页列表，去 1000 条与 500 字截断，跨时间权限直走 `UnifiedPermissionService` |
+| **S08** | Due reminders and scheduled work | `scheduling` with `wakeups`, `due_reminders`, `missed_policy`, `retry_policy` and `missed_retention_days` | The registry delivers through `onDue`. Installations page their own entries with `services.due.list({ cursor, page_size })`. The unified permission service checks authority at delivery. Owners choose their reminder text. |
 | **S09** | 通知、待你处理与未读徽标 | `attention`（脱离主库事务、分库全员平权）＋ `badges`（query_action / refresh） | 插件经统一徽标接口自主推/更新 Dock、标签与侧栏红点/计数，随单 SSE 实时刷新，去 500 条与 4KB 硬顶 |
 | **S10** | 设置与偏好面板 | `settings`（schema 声明式自动表单 / entries / person_keys / view_id 自定义 `srcdoc` 页） | 对齐 Device / Home / Project 三层，统一 `services.settings`（去 64 键 / 16KB 限额与 `settingsClient` 内置特例） |
 | **S11** | 分屏、标签、深链、图标与顶栏动作 | `ui`（icon 支持内置名或包内清洗 SVG；views 支持 refresh / keep_alive / toolbar_actions / deep_link_aliases；assets / locales / help） | 全员统一按需懒加载 `srcdoc` iframe（无限分屏仅挂可见 N 格并尊重 `keep_alive`），Tab/图标/深链 100% 运行期动态目录驱动，零静态烘焙表 |
@@ -160,7 +160,7 @@ export interface UnifiedPluginManifestSkeleton {
   readonly home?: { readonly refresh?: PluginRefreshPolicy };
   readonly presentation?: { readonly objects?: readonly unknown[] };
   readonly search?: { readonly sources: readonly SearchSourceDeclaration[] };
-  readonly overview_projection?: { readonly kinds: readonly string[]; readonly refresh?: PluginRefreshPolicy };
+  readonly overview_projection?: { readonly kinds: readonly string[]; readonly refresh?: PluginRefreshPolicy; readonly event_window_days?: number };
   readonly mainline?: { readonly events_action?: string; readonly tasks_action?: string; readonly refresh?: PluginRefreshPolicy };
   readonly capture?: { readonly quick_entries?: readonly unknown[]; readonly drop_targets?: readonly unknown[]; readonly commands?: readonly unknown[] };
   readonly context_providers?: { readonly subject_context?: readonly unknown[]; readonly composer_sources?: readonly unknown[] };

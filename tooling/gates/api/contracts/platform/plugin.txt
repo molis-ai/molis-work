@@ -3508,8 +3508,6 @@ export declare const OPEN_TARGET_SCHEMA: {
     }];
 };
 
-export declare const OVERVIEW_EVENT_WINDOW_DAYS = 90;
-
 export declare const OVERVIEW_KINDS: readonly ["task", "event", "notification", "brief", "background_task", "scheduled_run"];
 
 export declare const OVERVIEW_MAIN_TABLE = "plugin_overview_rows";
@@ -3520,11 +3518,7 @@ export declare const OVERVIEW_NOTIFICATION_LEVELS: readonly ["info", "warning", 
 
 export declare const OVERVIEW_PROVIDER_ID = "system.overview";
 
-export declare const OVERVIEW_READ_LIMIT = 2000;
-
 export declare const OVERVIEW_REFRESH_ENTRY_KEY = "overview:refresh";
-
-export declare const OVERVIEW_ROW_LIMIT = 500;
 
 export declare const OVERVIEW_RUN_NEEDS: readonly ["network", "model"];
 
@@ -3605,10 +3599,13 @@ export interface OverviewOpen {
     readonly id: string;
 }
 
-export interface OverviewReadResult {
+export interface OverviewReadRequest extends PageRequest {
+    readonly kinds?: readonly OverviewKind[];
+}
+
+export interface OverviewReadResult extends Page<OverviewIndexRow> {
     readonly incomplete?: boolean;
     readonly updating?: boolean;
-    readonly rows: readonly OverviewIndexRow[];
 }
 
 export interface OverviewRowByKind {
@@ -4505,7 +4502,7 @@ export type PluginDeployment = "local" | "server";
 export interface PluginDueClient {
     register(entry: PluginDueEntry): PluginDueEntry;
     cancel(entryKey: string): boolean;
-    list(): PluginDueEntry[];
+    list(page?: PageRequest): Page<PluginDueEntry>;
 }
 
 export interface PluginDueContext {
@@ -5440,6 +5437,7 @@ export interface PluginOverviewProjectionDeclaration {
     readonly kinds: readonly OverviewKind[];
     readonly refresh?: PluginRefreshPolicy;
     readonly rolling_window?: true;
+    readonly event_window_days?: number;
     readonly title_text?: TextRef;
 }
 
@@ -7623,10 +7621,6 @@ export type TaskServesRole = "list" | "bind" | "release" | "create";
 
 export declare const UI_SUBJECT_CONTEXT_KIND_PATTERN = "^[a-z][a-z0-9_-]{0,63}$";
 
-export declare const UI_SUBJECT_CONTEXT_LIMIT = 12000;
-
-export declare const UI_SUBJECT_CONTEXT_PLUGINS = 4;
-
 export interface UiSubjectContextDeclaration {
     readonly subject_kind: UiSubjectContextKind;
     readonly action: string;
@@ -9174,10 +9168,7 @@ export declare function orderPromptsByLayer<T extends {
     layer?: AgentPromptLayer;
 }>(prompts: readonly T[]): T[];
 
-export declare const overviewReadAction: import("@molis-ai/molis-work-contracts/platform/actions").ActionDefinition<{
-    kinds?: OverviewKind[];
-    limit?: number;
-}, OverviewReadResult>;
+export declare const overviewReadAction: import("@molis-ai/molis-work-contracts/platform/actions").ActionDefinition<OverviewReadRequest, OverviewReadResult>;
 
 export declare function ownsEventType(pluginId: string, eventTypeId: string): boolean;
 

@@ -1,5 +1,5 @@
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { OVERVIEW_ROW_LIMIT, OVERVIEW_TABLE, type OverviewTaskRow, type PluginDueOutcome } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { OverviewTaskRow, PluginDueOutcome } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { overviewRows, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { TODO_PROJECT_PLUGIN_ID, type TodoItem } from "./contract.js";
 
@@ -8,10 +8,6 @@ import { TODO_PROJECT_PLUGIN_ID, type TodoItem } from "./contract.js";
  * doing or waiting, not archived), written in the same transaction as the todo. The row's reminder column is the todo's reminder while the
  * person has not said “知道了”: the platform reads it into the due registry, and when it falls due wakes Todo in this partition only
  * (`todoDue`). A done, cancelled, archived or deleted todo has no row.
- *
- * A kind holds at most {@link OVERVIEW_ROW_LIMIT} rows. When a new todo would pass it, the row of the todo written longest ago that has no
- * reminder makes room; when every row has one, the new todo is left out of the overview (its page still has it) rather than silencing a
- * reminder already set.
  */
 export function todoOverviewRow(item: TodoItem): OverviewTaskRow | null {
   if (item.archived_at !== null || item.status === "done" || item.status === "cancelled") return null;
@@ -35,12 +31,6 @@ export function writeTodoOverview(db: OverviewRowsWriter, item: TodoItem): void 
   if (row === null) {
     rows.remove("task", item.id);
     return;
-  }
-  if (!db.get(`SELECT 1 AS found FROM ${OVERVIEW_TABLE} WHERE kind = 'task' AND row_id = ?`, [item.id])
-    && Number((db.get(`SELECT count(*) AS total FROM ${OVERVIEW_TABLE} WHERE kind = 'task'`) as { total: number }).total) >= OVERVIEW_ROW_LIMIT) {
-    const room = db.get(`SELECT row_id FROM ${OVERVIEW_TABLE} WHERE kind = 'task' AND remind_at IS NULL ORDER BY updated_at, row_id LIMIT 1`) as { row_id: string } | undefined;
-    if (!room) return;
-    rows.remove("task", room.row_id);
   }
   rows.upsert("task", row);
 }

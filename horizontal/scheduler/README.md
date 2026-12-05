@@ -42,6 +42,8 @@ node scripts/run-tests.mjs tests/scheduler.test.ts tests/schedule-plugin.test.ts
 
 ## 开发要求
 
+到期列表按时间、安装、分区、条目键和来源稳定翻页。定时器使用本轮开始时的到期时刻，处理后续页时仍按原键和到期时间确认投递。
+
 - 负责：一次性叫醒、租约、错过后的补叫与投递回执。
 - 不负责：cron 表达式、自动化规则、来源计划意图、动作参数。
 - 公开入口：`@molis-ai/molis-work-service-scheduler`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/services/scheduler`。

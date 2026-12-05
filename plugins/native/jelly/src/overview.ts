@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { RUN_MISSED_KEPT_MS, runHasExpired } from "@molis-ai/molis-work-contracts/platform/actions";
 import { jellyAddDays, jellyOccurrences } from "./calendar.js";
-import { OVERVIEW_EVENT_WINDOW_DAYS, OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_ROW_LIMIT, OVERVIEW_TABLE, type OverviewEventRow, type PluginDueClient, type PluginDueOutcome } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, type OverviewEventRow, type PluginDueClient, type PluginDueOutcome } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { instantIn, overviewRows, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { JELLY_PROJECT_PLUGIN_ID, type JellyItem, type JellySeries } from "./contract.js";
+
+export const JELLY_OVERVIEW = { kinds: ["event"], rolling_window: true, event_window_days: 90 } as const;
 
 /** Shorten only keys whose native id and delivery prefix together exceed the platform limit. User ids cannot contain @. */
 function overviewId(id: string): string {
@@ -33,18 +35,6 @@ export function writeJellyOverview(db: OverviewRowsWriter, item: JellyItem, id =
     rows.remove("event", id);
     return;
   }
-  if (!db.get(`SELECT 1 AS found FROM ${OVERVIEW_TABLE} WHERE kind = 'event' AND row_id = ?`, [id])
-    && Number((db.get(`SELECT count(*) AS total FROM ${OVERVIEW_TABLE} WHERE kind = 'event'`) as { total: number }).total) >= OVERVIEW_ROW_LIMIT) {
-    // Keep ongoing and upcoming events first, nearest first. When the library is full an old one-off cannot displace them.
-    const now = new Date().toISOString();
-    const last = db.get(`SELECT row_id FROM (
-      SELECT row_id, starts_at, ends_at FROM ${OVERVIEW_TABLE} WHERE kind = 'event'
-      UNION ALL SELECT ?, ?, ?
-    ) ORDER BY (ends_at >= ?) ASC, CASE WHEN ends_at >= ? THEN starts_at END DESC, starts_at ASC, row_id DESC LIMIT 1`,
-      [id, row.starts_at, row.ends_at ?? row.starts_at, now, now]) as { row_id: string };
-    if (last.row_id === id) return;
-    rows.remove("event", last.row_id);
-  }
   rows.upsert("event", row);
 }
 
@@ -52,17 +42,25 @@ export function removeJellyOverview(db: OverviewRowsWriter, id: string): void {
   overviewRows(db).remove("event", overviewId(id));
 }
 
-/** A series rolls with civil time. At capacity, tomorrow may also bring a previously omitted one-off into view. */
+/** Only recurring series need to advance their projection with civil time. */
 export function jellyWindowNeeded(database: Pick<OverviewRowsWriter, "get">, today: string): boolean {
-  return Boolean(database.get("SELECT 1 FROM jelly_series WHERE until IS NULL OR until >= ? LIMIT 1", [today])
-    || database.get(`SELECT 1 FROM jelly_items WHERE completed_at IS NULL AND end_date >= ?
-      AND (SELECT count(*) FROM ${OVERVIEW_TABLE} WHERE kind = 'event') >= ? LIMIT 1`, [today, OVERVIEW_ROW_LIMIT]));
+  return Boolean(database.get("SELECT 1 FROM jelly_series WHERE until IS NULL OR until >= ? LIMIT 1", [today]));
+}
+
+export function jellyWindowPending(due: PluginDueClient): boolean {
+  let cursor: string | null = null;
+  do {
+    const page = due.list({ cursor });
+    if (page.items.some(entry => entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY)) return true;
+    cursor = page.next_cursor;
+  } while (cursor !== null);
+  return false;
 }
 /** Re-arm on committed calendar writes, including a first series received while the partition sleeps. Keep overdue work until its delivery. */
 export function armJellyWindow(database: Pick<OverviewRowsWriter, "get">, due: PluginDueClient | undefined, advancing = false): void {
   if (!due) return;
   const now = new Date(), today = now.toISOString().slice(0, 10);
-  const pending = due.list().find(entry => entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY);
+  const pending = jellyWindowPending(due);
   if (!jellyWindowNeeded(database, today)) {
     if (pending) due.cancel(OVERVIEW_REFRESH_ENTRY_KEY);
     return;
@@ -89,7 +87,7 @@ export function writeJellySeriesOverview(db: OverviewRowsWriter, series: JellySe
   const start = dayAt(now);
   const prefix = seriesPrefix(series.id);
   // A long shutdown can cross the previous projection window. A newly discovered occurrence can still have a deliverable reminder.
-  const occurrences = jellyOccurrences([], [series], dayAt(now - RUN_MISSED_KEPT_MS), jellyAddDays(start, OVERVIEW_EVENT_WINDOW_DAYS - 1))
+  const occurrences = jellyOccurrences([], [series], dayAt(now - RUN_MISSED_KEPT_MS), jellyAddDays(start, JELLY_OVERVIEW.event_window_days - 1))
     .filter(item => {
       if (item.end_date >= start || db.get(`SELECT 1 AS found FROM ${OVERVIEW_TABLE} WHERE kind = 'event' AND row_id = ?`, [prefix + item.original_date])) return true;
       const dueAt = catchUp && jellyOverviewRow(item)?.remind_at;

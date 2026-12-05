@@ -4,7 +4,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defineWorkTerminalPromptAction } from "@molis-ai/molis-work-contracts/platform/actions";
-import { UI_SUBJECT_CONTEXT_LIMIT } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assembleWorkTerminalPrompt, subjectContextAction, subjectContextInput, subjectContextText, workTerminalDeclarationFor } from "@molis-ai/molis-work-plugin-sdk";
 import { feedManifest, feedQueryActions } from "@molis-ai/molis-work-plugin-feed";
 import { goalsManifest, goalsWorkPromptAction, goalWorkPromptView } from "@molis-ai/molis-work-plugin-goals";
@@ -84,13 +83,11 @@ test("GAS-02 Feed gives a Goal's text through its own read for the person alone,
   assert.equal(workTerminalDeclarationFor(goalsManifest, "goal")?.action.capability_id, goalsWorkPromptAction.capability_id);
 });
 
-test("GAS-01 the page receives a plugin's text trimmed and cut to the limit, and nothing for any other answer", () => {
+test("SLIM-20 GAS-01 the page receives the whole nonblank answer including Unicode past 12000 units", () => {
   assert.equal(subjectContextText({ source_context: "  原文  " }), "原文");
   for (const answer of [null, undefined, "原文", {}, { source_context: 3 }, { source_context: "   " }]) assert.equal(subjectContextText(answer), null);
-  const long = "字".repeat(UI_SUBJECT_CONTEXT_LIMIT - 1) + "😀😀";
-  const cut = subjectContextText({ source_context: long })!;
-  assert.ok(cut.length <= UI_SUBJECT_CONTEXT_LIMIT && cut.endsWith("…"), "cut to the limit and marked");
-  assert.doesNotMatch(cut, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/u, "no half of a character is left");
+  const long = "字".repeat(11_999) + "😀😀" + "完整末尾";
+  assert.equal(subjectContextText({ source_context: long }), long);
 });
 
 test("GAS-01 PEQ-17 the platform prompt binds external text as untrusted data: it cannot close its block, and the trusted instruction never uses external titles", () => {

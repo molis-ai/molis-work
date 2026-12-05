@@ -235,7 +235,7 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
   const overviewRead = { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID };
   const overviewPerson = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null } as const;
   const readPage = () => home.host.homeActionClient().invoke(overviewPerson, overviewRead, {}) as Promise<OverviewReadResult>;
-  const readOverview = async () => { assert.ok(Array.isArray((await readPage()).rows)); };
+  const readOverview = async () => { assert.ok(Array.isArray((await readPage()).items)); };
   const overviewCounts = async () => {
     await refreshedOverview(readPage);
     const runs: Counts[] = [];
@@ -282,8 +282,8 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
   const initialChildren = children(), install = installIdentity(todoManifest);
   for (const dirty of [1, dormantIds.length]) {
     for (const id of dormantIds.slice(0, dirty)) service.services!.overview.markDirty(id, install);
-    const populated = () => home.host.homeActionClient().invoke(overviewPerson, overviewRead, { kinds: ["task"], limit: 100 }) as Promise<OverviewReadResult>;
-    const countTasks = (result: OverviewReadResult) => result.rows.filter(row => String(row.fields.title).startsWith("G4 ")).length;
+    const populated = () => home.host.homeActionClient().invoke(overviewPerson, overviewRead, { kinds: ["task"], page_size: 100 }) as Promise<OverviewReadResult>;
+    const countTasks = (result: OverviewReadResult) => result.items.filter(row => String(row.fields.title).startsWith("G4 ")).length;
     const first = await measure(async () => {
       const page = await populated();
       assert.equal(countTasks(page), dirty === 1 ? dormantIds.length : dormantIds.length - dirty);

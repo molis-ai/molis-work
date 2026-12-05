@@ -2,7 +2,7 @@ import { inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import type { ActionDefinition, ActionSchema } from "./actions.js";
 import type { EffectClass } from "./effect-class.js";
-import { UI_SUBJECT_CONTEXT_LIMIT, UI_SUBJECT_CONTEXT_PLUGINS, type SubjectContextAnswer } from "./plugin-manifest.js";
+import type { SubjectContextAnswer } from "./plugin-manifest.js";
 import type { PluginTerminalProgram } from "./plugin-host-services.js";
 import { OWNED_TEXT_REF_SCHEMA } from "./ui-text.js";
 
@@ -118,10 +118,9 @@ const panelSchema: ActionSchema = {
 };
 const sourceContextsSchema = {
   type: "array",
-  maxItems: UI_SUBJECT_CONTEXT_PLUGINS,
   items: {
     type: "object",
-    properties: { plugin_id: pluginIdSchema, source_context: { type: "string", minLength: 1, maxLength: UI_SUBJECT_CONTEXT_LIMIT } },
+    properties: { plugin_id: pluginIdSchema, source_context: { type: "string", minLength: 1 } },
     required: ["plugin_id", "source_context"],
   },
 } as const;

@@ -1,6 +1,6 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  OVERVIEW_KINDS, OVERVIEW_SUMMARY_FIELDS, type OverviewIndexRow, type OverviewKind, type OverviewSummaryField,
+  OVERVIEW_KINDS, OVERVIEW_SUMMARY_FIELDS, type OverviewIndexRow, type OverviewKind, type OverviewReadRequest, type OverviewReadResult, type OverviewSummaryField,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewIndexLibrary, OverviewIndexPort, OverviewIndexStoredRow, OverviewTableRow } from "@molis-ai/molis-work-contracts/services/search";
 import { checkOverviewRow } from "@molis-ai/molis-work-plugin-sdk";
@@ -121,7 +121,7 @@ export class OverviewService {
   row(library: OverviewLibrary, kind: string, rowId: string): OverviewIndexStoredRow | null {
     if (!(OVERVIEW_KINDS as readonly string[]).includes(kind)) return null;
     const { partition_id, install_id } = library;
-    return this.port.rows({ partitions: [partition_id], kinds: [kind], ownerRow: { install_id, row_id: rowId }, limit: 1 })[0] ?? null;
+    return this.port.rows({ partitions: [partition_id], kinds: [kind], ownerRow: { install_id, row_id: rowId }, page_size: 1 }).items[0] ?? null;
   }
 
   removeInstall(installId: string, partitionId?: string): void {
@@ -135,13 +135,13 @@ export class OverviewService {
    * The rows `reach` allows of the asked kinds, with only the allowed fields. `reach` is asked before the read and again before the rows
    * are handed over, and the answer keeps only what both allow, so a partition or field revoked in between is not delivered.
    */
-  read(reach: () => OverviewReach, query: { readonly kinds?: readonly OverviewKind[]; readonly limit?: number } = {}): OverviewIndexRow[] {
+  read(reach: () => OverviewReach, query: OverviewReadRequest = {}): OverviewReadResult {
     const before = reachMap(reach());
     const kinds = (query.kinds ?? OVERVIEW_KINDS).filter(kind => (OVERVIEW_KINDS as readonly string[]).includes(kind));
-    const limit = Math.max(1, Math.min(query.limit ?? 200, 2_000));
-    const rows = this.port.rows({ partitions: [...before.keys()], kinds, limit });
+    const page = this.port.rows({ ...query, partitions: [...before.keys()], kinds });
     const after = reachMap(reach());
-    return rows.flatMap(row => {
+    if (!after.size) return { items: [], next_cursor: null };
+    const items = page.items.flatMap(row => {
       const first = before.get(row.partition_id), second = after.get(row.partition_id);
       if (!first || !second) return [];
       const fields = Object.fromEntries(Object.entries(row.fields).filter(([field]) => first.has(field) && second.has(field)));
@@ -149,6 +149,7 @@ export class OverviewService {
       return [{ partition_id: row.partition_id, install_id: row.install_id, plugin_id: row.plugin_id, kind: row.kind, row_id: row.row_id,
         fields: fields as OverviewIndexRow["fields"] }];
     });
+    return { items, next_cursor: page.next_cursor };
   }
 
   close(): void {

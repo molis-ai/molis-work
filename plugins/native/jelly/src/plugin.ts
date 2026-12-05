@@ -3,9 +3,9 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createJellyActionHandlers } from "./actions.js";
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { armJellyWindow, jellyDue, jellyWindowNeeded } from "./overview.js";
+import { armJellyWindow, jellyDue, jellyWindowNeeded, jellyWindowPending } from "./overview.js";
 import { jellyManifest } from "./manifest.js";
-import { JellyStore, refillJellyOverview, type JellyStores } from "./store.js";
+import { JellyStore, rollJellySeriesOverview, type JellyStores } from "./store.js";
 import { jellyUiContribution } from "./ui.js";
 
 /** One instance per partition Jelly is enabled in owns that partition's Jelly actions and views. It needs its database and nothing else: no model, no settings. */
@@ -24,13 +24,13 @@ export function createJellyPlugin(): PluginDefinition {
       const roll = async (check: () => void) => {
         await database.transaction(
           async () => check(),
-          transaction => refillJellyOverview(transaction, true),
+          transaction => rollJellySeriesOverview(transaction),
         );
         armJellyWindow(database, due, true);
       };
       if (
         jellyWindowNeeded(database, new Date().toISOString().slice(0, 10)) &&
-        !due?.list().some((entry) => entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY)
+        (!due || !jellyWindowPending(due))
       )
         await roll(() => context.requireGrant("storage:private"));
       const stores: JellyStores = {

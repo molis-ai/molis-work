@@ -1,7 +1,10 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { openLocalAead, sealLocalAead } from "./local-aead.js";
+import { readSqliteKeysetPage } from "../sqlite-keyset-page.js";
 import { existsSync, lstatSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { OVERVIEW_KINDS, OVERVIEW_MAIN_TABLE, OVERVIEW_ROW_LIMIT, OVERVIEW_TABLE, type OverviewKind } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_KINDS, OVERVIEW_MAIN_TABLE, OVERVIEW_TABLE, type OverviewKind } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewIndexLibrary, OverviewIndexPort, OverviewIndexStoredRow, OverviewTableRow } from "@molis-ai/molis-work-contracts/services/search";
 import { homeSqlitePath, openHomeSqliteDatabase, openHomeSqliteFile } from "../home-sqlite.js";
 import { isRebuildableSearchDbError, searchIndexIntegrityError, TEXT_SEARCH_STORE } from "./text-search-index.js";
@@ -104,6 +107,7 @@ export function openOverviewIndex(options: { readonly homeDirectory: string; rea
   try {
     transaction(() => {
       db.exec("CREATE TABLE IF NOT EXISTS overview_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      db.exec("INSERT OR IGNORE INTO overview_meta (key, value) VALUES ('cursor-key', hex(randomblob(32)))");
       const version = (db.prepare("SELECT value FROM overview_meta WHERE key = 'schema'").get() as Row | undefined)?.value;
       if (version !== OVERVIEW_INDEX_VERSION) {
         db.exec(`DROP TABLE IF EXISTS overview_rows; DROP TABLE IF EXISTS overview_libraries;
@@ -111,7 +115,8 @@ export function openOverviewIndex(options: { readonly homeDirectory: string; rea
           dirty INTEGER NOT NULL CHECK (dirty IN (0, 1)), refreshed_at TEXT, PRIMARY KEY (partition_id, install_id));
         CREATE TABLE overview_rows (partition_id TEXT NOT NULL, install_id TEXT NOT NULL, plugin_id TEXT NOT NULL, kind TEXT NOT NULL,
           row_id TEXT NOT NULL, fields_json TEXT NOT NULL, sort_at TEXT, PRIMARY KEY (partition_id, install_id, kind, row_id));
-        CREATE INDEX overview_rows_kind ON overview_rows (kind, sort_at);`);
+        CREATE INDEX overview_rows_kind ON overview_rows (kind, sort_at);
+        CREATE INDEX overview_rows_page ON overview_rows (coalesce(sort_at, '~'), partition_id, row_id, install_id, kind);`);
         db.prepare("INSERT OR REPLACE INTO overview_meta (key, value) VALUES ('schema', ?)").run(OVERVIEW_INDEX_VERSION);
       }
     });
@@ -119,6 +124,8 @@ export function openOverviewIndex(options: { readonly homeDirectory: string; rea
     try { db.close(); } catch { /* closing failed handle */ }
     throw error;
   }
+  // A position can contain an installation or ordering time outside the reader's grants. Keep it opaque across reads and restarts.
+  const cursorKey = { key: Buffer.from(String(db.prepare("SELECT value FROM overview_meta WHERE key = 'cursor-key'").get()!.value), "hex"), aad: Buffer.from("overview.read") };
   const removeWhere = (where: string, parameters: readonly string[]) => transaction(() => {
     for (const table of ["overview_rows", "overview_libraries"]) db.prepare(`DELETE FROM ${table} WHERE ${where}`).run(...parameters);
   });
@@ -162,11 +169,12 @@ export function openOverviewIndex(options: { readonly homeDirectory: string; rea
         if (!table) return [];
         const rows: OverviewTableRow[] = [];
         // In the main database every plugin's rows share the table: only this installation's are read, and the column naming it is not kept.
-        const select = main ? source.prepare(`SELECT * FROM ${name} WHERE install_id = ? AND kind = ? ORDER BY row_id LIMIT ?`)
-          : source.prepare(`SELECT * FROM ${name} WHERE kind = ? ORDER BY row_id LIMIT ?`);
+        const select = source.prepare(`SELECT * FROM ${name} WHERE ${main ? "install_id = ? AND " : ""}kind = ? ORDER BY row_id`);
+        source.exec("BEGIN");
         for (const kind of kinds) {
-          const read = (main ? select.all(library.install_id, kind, OVERVIEW_ROW_LIMIT) : select.all(kind, OVERVIEW_ROW_LIMIT)) as Record<string, string | number | null>[];
-          rows.push(...read.map(({ install_id: _install, ...columns }) => columns));
+          for (const { install_id: _install, ...columns } of select.iterate(...(main ? [library.install_id, kind] : [kind]))) {
+            rows.push(columns as OverviewTableRow);
+          }
         }
         return rows;
       } catch {
@@ -193,15 +201,22 @@ export function openOverviewIndex(options: { readonly homeDirectory: string; rea
       removeWhere("partition_id = ?", [partitionId]);
     },
     rows(query) {
-      if (!query.partitions.length || !query.kinds.length) return [];
-      const marks = (values: readonly unknown[]) => values.map(() => "?").join(", ");
+      if (!query.partitions.length || !query.kinds.length) return { items: [], next_cursor: null };
+      let cursor = query.cursor;
+      if (cursor != null) {
+        try { cursor = Buffer.from(openLocalAead("overview", { ...cursorKey, encrypted: cursor })).toString("utf8"); }
+        catch { throw new ActionError("actions.input_invalid", "总览分页游标无效"); }
+      }
       const owner = query.ownerRow;
-      return (db.prepare(`SELECT overview_rows.* FROM overview_rows JOIN overview_libraries USING (partition_id, install_id)
-        WHERE dirty = 0 AND partition_id IN (${marks(query.partitions)}) AND kind IN (${marks(query.kinds)})
-        ${owner ? "AND overview_rows.install_id = ? AND row_id = ?" : ""}
-        ORDER BY sort_at IS NULL, sort_at, partition_id, row_id LIMIT ?`).all(...query.partitions, ...query.kinds, ...(owner ? [owner.install_id, owner.row_id] : []), query.limit) as Row[])
-        .map((row): OverviewIndexStoredRow => ({ partition_id: String(row.partition_id), install_id: String(row.install_id), plugin_id: String(row.plugin_id),
-          kind: row.kind as OverviewKind, row_id: String(row.row_id), fields: JSON.parse(String(row.fields_json)) as Record<string, unknown> }));
+      const page = readSqliteKeysetPage(db, { ...query, cursor }, `SELECT overview_rows.*, coalesce(sort_at, '~') AS sort_key
+        FROM overview_rows JOIN overview_libraries USING (partition_id, install_id)
+        WHERE dirty = 0 AND partition_id IN (SELECT value FROM json_each(?)) AND kind IN (SELECT value FROM json_each(?))
+        ${owner ? "AND overview_rows.install_id = ? AND row_id = ?" : ""}`,
+        [JSON.stringify(query.partitions), JSON.stringify(query.kinds), ...(owner ? [owner.install_id, owner.row_id] : [])],
+        ["sort_key", "partition_id", "row_id", "install_id", "kind"]);
+      const items = page.items.map((row): OverviewIndexStoredRow => ({ partition_id: String(row.partition_id), install_id: String(row.install_id),
+        plugin_id: String(row.plugin_id), kind: row.kind as OverviewKind, row_id: String(row.row_id), fields: JSON.parse(String(row.fields_json)) }));
+      return { items, next_cursor: page.next_cursor === null ? null : sealLocalAead("overview", { ...cursorKey, plaintext: Buffer.from(page.next_cursor) }) };
     },
     close() {
       db.close();

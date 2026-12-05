@@ -131,10 +131,12 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
       const services = runningPartitionPlatformServices(home);
       return services ? services.cancelDue(owner, entryKey) : withRegistry(registry => registry.cancel(owner, entryKey));
     },
-    list() {
+    list(request) {
       assertActive();
-      return withRegistry(registry => registry.entries(owner.partition_id)
-        .filter(record => record.install_id === owner.install_id && record.source === "plugin").map(entry));
+      return withRegistry(registry => {
+        const page = registry.entries({ ...request, partition_id: owner.partition_id, install_id: owner.install_id, source: "plugin" });
+        return { ...page, items: page.items.map(entry) };
+      });
     },
   });
 }

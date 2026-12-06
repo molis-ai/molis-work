@@ -198,6 +198,7 @@
     "todo.review.pick-first": "残したい項目にチェックを入れてください",
     "todo.review.protected": "{field}を資料の内容「{value}」に置き換える（チェックしない限り現在の内容が残ります）",
     "todo.review.put-away": "一旦閉じる",
+    "todo.review.raw-reply": "「{materials}」への回答は項目にできませんでした。届いたままの内容はこちら",
     "todo.review.read-count": {
       "plural_arg": "count",
       "forms": {
@@ -209,6 +210,8 @@
     "todo.review.suggest-day": "{day} に実施を提案（提案どおり予定に入れる）",
     "todo.review.uncertain": "未確定：",
     "todo.review.unsure": "（未確定）",
+    "todo.review.unverified": "未確認",
+    "todo.review.unverified-hint": "この一節は資料の中にそのままの形では見つかりませんでした。資料と照らし合わせて確認してください。",
     "todo.review.waiting-who": "{who} からの返答待ち",
     "todo.row.complete": "「{title}」を完了にする",
     "todo.row.reopen": "「{title}」を再開する",
@@ -288,6 +291,7 @@
     "todo.onboarding.kind-suggestion": "提案",
     "todo.onboarding.due": "期限 {date}",
     "todo.onboarding.due-written": "期限 {date}（原文「{phrase}」）",
+    "todo.onboarding.unverified": "資料の中にそのままの形では見つからず、未確認です",
     "todo.onboarding.waiting-who": "{who} 待ち",
     "todo.onboarding.owner-unclear": "担当者が未確定",
     "todo.onboarding.related-existing": "既存のToDoに関連",

@@ -1,4 +1,4 @@
-import type { UiClientTranslate as Translate, UiPageMessages, UiPageView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiClientTranslate as Translate, UiPageMessages, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PagesBody, PagesFolder, PagesRecord } from "../contract.js";
 import type * as EditorModule from "../editor-browser.js";
 
@@ -14,22 +14,19 @@ declare global {
   }
 }
 
-/** What the workbench hands the Pages client: the shared host fields it uses, and the page frame's own view, messages and lifetime. */
+/** What the workbench hands the Pages client: the shared host fields it uses, and the page frame's own messages and lifetime. */
 export interface PagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "route" | "pluginRoute" | "pluginId" | "projectId" | "readRefusal" | "confirmBox" | "invokeAction" | "download" | "printDocument"> {
   readonly surfaceFor?: UiPluginClientHost<HTMLElement, HTMLDialogElement>["surfaceFor"];
   /** The contextual side view of the comments, not the document page. */
   readonly side?: boolean;
   readonly messages: UiPageMessages;
-  readonly view: Pick<UiPageView<HTMLElement>, "onClosing">;
   readonly mountPluginClient?: (root: HTMLElement) => PagesLifetime | null;
 }
 
-/** The part of the mount scope the page uses: whether it is still there and what to do while it is shown. */
+/** The part of the mount scope the page uses: the signal that ends with the page, and the cleanups to run then. */
 export interface PagesLifetime {
-  readonly alive: boolean;
   readonly signal?: AbortSignal;
   own(cleanup: () => void): unknown;
-  whenVisible(start: (signal: AbortSignal) => (() => void) | void): () => void;
 }
 
 /** One request to the Pages routes; `tail` follows `/pages`. Without a `body` a GET reads; with one a POST writes. */
@@ -50,9 +47,6 @@ export interface Draft {
   readonly base: unknown;
 }
 
-/** A document made blank by this page and the version it has while only the person's own typing has touched it. */
-export interface Fresh { title: string; version: number }
-export interface LeftBlank { readonly id: string; readonly version: number }
 
 export interface DocumentAnswer {
   readonly document: PagesRecord;

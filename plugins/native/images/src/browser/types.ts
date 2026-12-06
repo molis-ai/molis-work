@@ -7,7 +7,6 @@ import type { UiClientScope, UiClientTranslate as Translate, UiPluginClientHost 
 /** The view's lifetime, from the browser Host's mount scope: what is started with it ends with it. */
 export interface Scope extends UiClientScope {
   listen(target: EventTarget, name: string, callback: (event: Event) => void, capture?: boolean): () => void;
-  timeout(callback: () => void, delay: number): number;
 }
 
 /** What the workbench hands the Images page's client. */

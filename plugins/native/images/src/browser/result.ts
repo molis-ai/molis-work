@@ -58,7 +58,7 @@ const shelfButton = (page: ImagesPage, job: ImageJob, item: GeneratedImage): HTM
         ...(surface ? { open: { surface, id: kept.item_id, project_id: null } } : {}),
         note: `${uiText.text("images.result.from-source", { source: `${uiText.text("images.page.title")} · ${firstCharacters(job.prompt, 40)}` })} · ${uiText.text("images.result.you-can-use-it-in-a-project")}` } }));
     } catch (error) { page.say(messageOf(error) || uiText.text("images.error.shelf"), true); }
-    finally { page.life.timeout(() => { keep.disabled = false; }, 1200); }
+    finally { keep.disabled = false; }
   });
   return keep;
 };

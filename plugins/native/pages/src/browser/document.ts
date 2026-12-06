@@ -1,4 +1,3 @@
-import { blankLeaving, dropBlank, leaveOnFold } from "./blank.js";
 import { publishContext, syncEditorChrome } from "./context.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { said, statusOf } from "./dom.js";
@@ -114,14 +113,11 @@ export async function createPage(page: PagesPage, body?: Record<string, unknown>
   const epoch = page.editorEpoch;
   if (page.sel && (page.saveTimer || page.dirty)) await persist(page);
   if (page.editorEpoch !== epoch || !current()) return;
-  const left = blankLeaving(page);
   const payload = await page.api<DocumentAnswer>("POST", "", body || {});
-  if (!body || !(body.template_id || body.body || body.title)) page.fresh.set(payload.document.id, { title: payload.document.title, version: payload.document.version });
   storeDocument(page, payload.document); placed({ verb: "created", title: payload.document.title || uiText.text("pages.doc.untitled"), object: { kind: "pages_document", id: payload.document.id } });
   // The create is accepted. A later list/read/save failure must not turn its receipt into a new create attempt.
   try {
     await loadList(page);
-    void dropBlank(page, left);
     if (page.editorEpoch === epoch && current()) {
       const opening = openDocument(page, payload.document, current), selection = page.selectionSeq;
       if (await opening && page.selectionSeq === selection) { page.titleInput.focus(); page.titleInput.select(); }
@@ -323,7 +319,7 @@ export function bindDocument(page: PagesPage) {
     const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean } | undefined>).detail;
     const id = detail?.itemId;
     event.preventDefault(); // This owner reads, saves and opens the item; the frame must not also click its row.
-    if (!id) { page.selectionSeq++; page.openingId = null; leaveOnFold(page); return; }
+    if (!id) { page.selectionSeq++; page.openingId = null; return; }
     if (page.sel?.id === id) {
       page.selectionSeq++; page.openingId = null;
       revealEditor(page);

@@ -59,7 +59,13 @@ export function renderHandoff(page: WorkflowsPage, run: Run, index: number) {
           ? uiText.text("workflows.handoff.judgment-hold-review")
           : verdict.choice === null ? uiText.text("workflows.handoff.judgment-hold-no-choice")
             : uiText.text("workflows.handoff.judgment-hold-choice", { choice: verdict.choice })) : "";
-        return `<p class="wf-handoff__note is-held">${ico("pause")}<span>${verdict ? `<span>${explanation}</span> · ${verdictHtml(verdict)}` : `<span translate="no">${esc(reason)}</span>`}</span></p>`;
+        const note = `<p class="wf-handoff__note is-held">${ico("pause")}<span>${verdict ? `<span>${explanation}</span> · ${verdictHtml(verdict)}` : `<span translate="no">${esc(reason)}</span>`}</span></p>`;
+        // A judgment's own hold: the person may run that station's judgment again (`workflows.instances.retry`).
+        if (chain.links[index]?.kind !== "judgment" || step.pending) return note;
+        const busy = ui.busy && ui.busy.index === index;
+        return note + `<p class="wf-handoff__bar"><span class="wf-muted">${esc(uiText.text("workflows.handoff.retry-station-hint"))}</span>`
+          + `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="retry-station" data-index="${index}"${busy ? ' aria-disabled="true" aria-busy="true"' : ""}>`
+          + `${busy ? '<span class="mw-spinner" aria-hidden="true"></span>' : ico("refresh")}<span>${esc(busy ? uiText.text("workflows.handoff.judging") : uiText.text("workflows.handoff.retry-station"))}</span></button></p>`;
       }
       return `<p class="wf-handoff__note">${ico("pause")}<span>${esc(uiText.text("workflows.handoff.ended-here"))}</span></p>`;
     }
@@ -97,8 +103,11 @@ export function renderHandoff(page: WorkflowsPage, run: Run, index: number) {
     + `<button class="mw-btn mw-btn--primary" type="button" data-wf-action="continue" data-index="${index}"${busy ? ' aria-disabled="true" aria-busy="true"' : ""}>${busy ? '<span class="mw-spinner" aria-hidden="true"></span>' : ico("arrow")}<span>${esc(working)}</span></button></p>`;
 }
 
-/** Hands the content over: a manual link first shows what will be handed, the others go on at once. */
-export async function resumeRun(page: WorkflowsPage, index: number, manual?: { title: string; body: string }, options: { retry?: boolean } = {}) {
+/**
+ * Hands the content over: a manual link first shows what will be handed, the others go on at once. `station` retries the station a
+ * judgment stopped at (the run goes on again only through that action).
+ */
+export async function resumeRun(page: WorkflowsPage, index: number, manual?: { title: string; body: string }, options: { retry?: boolean; station?: boolean } = {}) {
   const { ui, view } = page;
   if (ui.busy) return;
   const run = ui.instance!, link = run.chain.links[index]!, revision = page.navId;
@@ -112,8 +121,9 @@ export async function resumeRun(page: WorkflowsPage, index: number, manual?: { t
       if (!current()) return;
       ui.handoff = { index, mode: "manual", input: preview.input, draft: { title: preview.input.title, body: preview.input.body } };
     } else {
-      const answer = await page.api<InstanceAnswer>("/instances/" + run.instance_id + "/continue", { from: index, updated_at: run.updated_at,
-        ...(!pending ? manual : {}), ...(options.retry ? { retry_action: true } : {}) });
+      const answer = options.station ? await page.api<InstanceAnswer>("/instances/" + run.instance_id + "/retry", { updated_at: run.updated_at })
+        : await page.api<InstanceAnswer>("/instances/" + run.instance_id + "/continue", { from: index, updated_at: run.updated_at,
+          ...(!pending ? manual : {}), ...(options.retry ? { retry_action: true } : {}) });
       if (!current()) return;
       ui.instance = answer.instance; ui.handoff = null; ui.step = answer.instance.current;
       if (answer.instance.steps[index]?.handoff) {

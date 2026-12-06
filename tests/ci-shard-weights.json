@@ -1137,7 +1137,7 @@
  "tests/pages-actions.e2e.test.ts": 80,
  "tests/pages-actions.test.ts": 36,
  "tests/pages-assistant-surfaces.e2e.test.ts": 90,
- "tests/pages-blank-discard.test.ts": 2,
+ "tests/pages-blank-documents.test.ts": 2,
  "tests/pages-block-drag.e2e.test.ts": 24,
  "tests/pages-block-menu.e2e.test.ts": 16,
  "tests/pages-body-from-markdown.test.ts": 30,

@@ -1,4 +1,3 @@
-import { blankLeaving, dropBlank, savedByPerson } from "./blank.js";
 import { markSelected, publishTools, reportFocus, sendPanel, syncEditorChrome } from "./context.js";
 import { createPage, openDocument, persist, queueSave } from "./document.js";
 import { renderList } from "./list.js";
@@ -70,7 +69,7 @@ function ensureEditor(page: PagesPage, body: unknown) {
       const id = page.sel.id;
       if (page.saveTimer || page.dirty) await persist(page);
       if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
-      const result = await page.api<{ text: string }>("POST", pageTail(id, "/ai"), input);
+      const result = await page.api<{ text: string; not_shorter?: boolean }>("POST", pageTail(id, "/ai"), input);
       // Typing meanwhile keeps the result: the candidate lands at the frozen range, which follows the edits. Another document open now has nowhere for it.
       if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
       return result;
@@ -144,18 +143,16 @@ export function enqueueSave(page: PagesPage, draft: Draft, patch?: Record<string
       read_version: sending.server_version,
     });
     if (!payload.document || payload.document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
-    if (!patch) savedByPerson(page, payload.document);
     return adoptSaved(page, sending, payload.document);
   });
   page.saveQueue = run.then(() => undefined, () => undefined);
   return run;
 }
 
-/** Shows a record after its caller has saved the leaving draft; a blank one it was is taken back. */
+/** Shows a record after its caller has saved the leaving draft. */
 export function fillEditor(page: PagesPage, record: PagesRecord) {
   const { Editor, bench, workspace } = page;
-  page.editorEpoch += 1; const switching = Boolean(page.sel && record && page.sel.id !== record.id);
-  const left = switching ? blankLeaving(page) : null;
+  page.editorEpoch += 1;
   clearTimeout(page.saveTimer);
   page.saveTimer = 0;
   page.filling = true;
@@ -178,7 +175,6 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
   markSelected(page, record.id);
   syncEditorChrome(page);
   showNote(page, "", false);
-  void dropBlank(page, left);
 }
 
 export function closeEditor(page: PagesPage) {

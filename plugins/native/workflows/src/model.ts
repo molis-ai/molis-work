@@ -206,6 +206,20 @@ export function holdInstance(instance: WorkflowInstance, from: number, held: Wor
   return { ...instance, status: "stopped", steps, stopped: stoppedOf("stopped", steps), updated_at: held.at };
 }
 
+/**
+ * The person retries the station a judgment stopped at (`workflows.instances.retry`): the run is active again at that step, the hold
+ * gone, so the same handoff runs once more. Only a judgment's own hold qualifies: a run the person stopped, or one stopped with a
+ * delivery not yet confirmed, has nothing to retry here.
+ */
+export function reopenHeldInstance(instance: WorkflowInstance, at: string): WorkflowInstance {
+  const from = instance.current, step = instance.steps[from];
+  if (instance.status !== "stopped" || !step?.held || step.pending || instance.chain.links[from]?.kind !== "judgment")
+    throw workflowsErrors.invalid("这一次不是被判断规则拦下的，没有可以重试的一站", undefined, { key: "workflows.error.retry-none" });
+  const { held: _held, ...open } = step;
+  const { stopped: _stopped, ...run } = instance;
+  return { ...run, status: "active", steps: instance.steps.map((item, index) => index === from ? open : item), updated_at: at };
+}
+
 export type WorkflowInstanceStatus = "active" | "done" | "stopped";
 
 /** A step as a run's list shows it: what the action received and returned is left out; `instances.get` reads them. */

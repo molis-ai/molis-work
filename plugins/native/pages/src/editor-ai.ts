@@ -35,7 +35,7 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
 
   // The candidate goes to the range the person asked about, frozen when they asked; if that text changed while the
   // model was working, nothing is written anywhere (specs/archive/contextual-interaction §3.4, AC-C04/C05).
-  const showCandidate = (view: EditorView, command: string, result: { text: string }, token: string | null, mode: "replace" | "insert_after", okLabel?: string) => {
+  const showCandidate = (view: EditorView, command: string, result: { text: string; not_shorter?: boolean }, token: string | null, mode: "replace" | "insert_after", okLabel?: string) => {
     const request = state.request, current = () => state.request === request;
     let saving = false, submission: { input: { title: string; text: string; request_id: string }; uncertain: boolean } | undefined;
     pop.hidden = false;
@@ -46,7 +46,15 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
     area.className = "mw-input";
     area.rows = 8;
     area.value = result.text;
-    pop.append(lead, area);
+    pop.append(lead);
+    // A “更短” rewrite that is not shorter is still offered: the person sees that and decides.
+    if (result.not_shorter) {
+      const marked = document.createElement("p");
+      marked.dataset.pagesNotShorter = "";
+      marked.textContent = t(options.translate, "pages.editor.not-shorter");
+      pop.append(marked);
+    }
+    pop.append(area);
     const refuse = () => {
       lead.textContent = t(options.translate, "pages.editor.this-content-changed-while-waiting-so-nothing-was-written");
       lead.className = "pages-pop-error";

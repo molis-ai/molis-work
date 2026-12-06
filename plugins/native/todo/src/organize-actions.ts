@@ -3,7 +3,7 @@ import { pageFields, pageOutput } from "./pagination.js";
 import { subjectContextPage, actionErrorKind, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler as bind, ActionError, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { TODO_PROJECT_PLUGIN_ID, type TodoBatch, type TodoMaterialFailure } from "./contract.js";
+import { TODO_PROJECT_PLUGIN_ID, type TodoBatch, type TodoMaterialFailure, type TodoRawReply } from "./contract.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { keepDecisions, onboardingDraftBatch, todoOnboardingActions } from "./onboarding-drafts.js";
 import { localDate } from "./dates.js";
@@ -24,7 +24,7 @@ const choices = (entries: readonly (readonly [string, string])[], title?: string
 const subject = object({ kind: { ...id, maxLength: 80 }, id });
 const open = object({ surface: { ...text, pattern: "^[a-z0-9_-]{1,40}$" }, id });
 const changeValues = object(Object.fromEntries(["title", "due_date", "due_time", "planned_date", "notes"].map(key => [key, nullable(text)])), []);
-const candidate = object({
+const candidateFields = {
   candidate_id: id, kind: { enum: ["request", "commitment", "waiting", "suggestion"] }, title: text, why: text,
   owner: object({ value: text, stated: { type: "boolean" } }), due_date: nullable(date), due_time: nullable(time), due_phrase: nullable(text),
   suggested_date: nullable(date), topic: nullable(text), waiting: nullable(object({ who: text, what: text })),
@@ -33,12 +33,15 @@ const candidate = object({
     protected: array(object({ field: { enum: ["title", "due_date", "due_time", "planned_date", "notes"] }, value: nullable(text) })), reason: text })),
   selected: { type: "boolean" },
   decision: nullable(object({ action: { enum: ["added", "merged", "updated", "ignored"] }, item_id: nullable(id), reason: text, at: text })),
-});
+};
+const candidate = object({ ...candidateFields, unverified: { type: "boolean" } }, Object.keys(candidateFields));
 const material = object({ index: { type: "integer", minimum: 1 }, title: text, subject: nullable(subject), open: nullable(open), received_at: nullable(text),
   read: { enum: ["read", "truncated", "failed"] }, note: text, failure: nullable({ enum: ["quota", "permission", "other"] }) });
 const batch = object({ batch_id: id, title: text, origin: { enum: ["assistant", "onboarding", "manual"] }, method: text,
   materials: array(material), candidates: array(candidate), reference_only: array(object({ summary: text, material: { type: "integer", minimum: 1 } })),
-  notes: array(text), status: { enum: ["open", "done"] }, created_at: text, updated_at: text, revision: { type: "integer", minimum: 1 } });
+  notes: array(text), raw_replies: array(object({ materials: array({ type: "integer", minimum: 1 }), text })),
+  status: { enum: ["open", "done"] }, created_at: text, updated_at: text, revision: { type: "integer", minimum: 1 } },
+  ["batch_id", "title", "origin", "method", "materials", "candidates", "reference_only", "notes", "status", "created_at", "updated_at", "revision"]);
 const materialInput = object({ title: { ...text, minLength: 1, maxLength: 200, title: "材料名称（邮件主题、文件名）" }, text: { ...text, minLength: 1, maxLength: 200_000, title: "材料正文" },
   subject: nullable(subject), open: nullable(open), received_at: nullable({ ...text, maxLength: 40, title: "材料的发出或收到时间" }),
   read: { enum: ["read", "truncated", "failed"], title: "读成了多少：全文、只读了一部分、没读成" }, note: { ...text, maxLength: 200, title: "没读全时说明缺了什么" } }, ["title", "text"]);
@@ -94,8 +97,9 @@ export function batchText(batch: TodoBatch): string {
   for (const candidate of batch.candidates) {
     const state = candidate.decision ? `（${{ added: "已加入", merged: "已合并", updated: "已更新", ignored: "已忽略" }[candidate.decision.action]}）` : "";
     lines.push(`- [${KIND[candidate.kind]}] ${candidate.title}${state}${candidate.due_date ? `，截止 ${candidate.due_date}` : ""}${candidate.existing ? `，与已有「${candidate.existing.title}」：${candidate.existing.relation}` : ""}`);
-    for (const entry of candidate.evidence) lines.push(`  依据（${batch.materials[entry.material - 1]?.title ?? "材料"}）：${entry.excerpt}`);
+    for (const entry of candidate.evidence) lines.push(`  依据（${batch.materials[entry.material - 1]?.title ?? "材料"}${candidate.unverified ? "，原文里没找到这段，未核实" : ""}）：${entry.excerpt}`);
   }
+  for (const reply of batch.raw_replies ?? []) lines.push(`模型对材料 ${reply.materials.join("、")} 的回答没能读成整理结果，原文如下：`, reply.text);
   return lines.join("\n");
 }
 
@@ -119,7 +123,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       const today = ports.today?.() ?? localDate();
       const drafts: TodoCandidateDraft[] = [];
       const reference: TodoBatch["reference_only"][number][] = [];
-      let unverified = 0;
+      const rawReplies: TodoRawReply[] = [];
       const method = input.method === "organizer" ? TODO_ORGANIZE_ORGANIZER : TODO_ORGANIZE_BASIC;
       const parts = organizeParts(input.materials);
       const prompts = parts.map(indexes => organizePrompt(method, { materials: input.materials, indexes, existing, today, request: input.request, me: input.me }));
@@ -136,7 +140,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       for (const [part] of parts.entries()) {
         caller.signal?.throwIfAborted();
         caller.on_progress?.({ stage: "organizing", progress: part / Math.max(parts.length, 1) });
-        let parsed, reason: TodoMaterialFailure = "other";
+        let parsed, reason: TodoMaterialFailure = "other", unread = "";
         // A reply that is not the requested JSON is asked for once more before giving up on this part; a model call that fails (not a
         // cancel) gives up on this part too, so the parts already organized are still kept.
         for (let attempt = 0; !parsed && attempt < 2; attempt += 1) {
@@ -149,20 +153,22 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
             reason = materialFailure(error);
             break;
           }
-          try { parsed = parseOrganizeOutput(raw, input.materials, byId, today); } catch { /* asked once more, then this part is marked */ }
+          try { parsed = parseOrganizeOutput(raw, input.materials, byId, today); } catch { unread = raw; /* asked once more, then this part is marked */ }
         }
         if (!parsed) {
           for (const index of parts[part]!) unorganized.set(index, reason);
+          // BP todo raw reply kept: an answer that could not be read is paid for; the person sees it as it came, next to the mark.
+          if (unread.trim()) rawReplies.push({ materials: parts[part]!.map(index => index + 1), text: unread });
           continue;
         }
         drafts.push(...parsed.candidates.map(draft => ({ ...draft, ref: `p${part}-${draft.ref}`, depends_on: draft.depends_on.map(ref => `p${part}-${ref}`) })));
         reference.push(...parsed.reference_only);
-        unverified += parsed.unverified;
       }
-      if (unorganized.size && parts.every(indexes => indexes.every(index => unorganized.has(index)))) throw failure ?? todoErrors.model_invalid("模型没有给出可用的整理结果，请再试一次");
+      // Nothing at all came back to keep (every model call failed): that is still a failure, with no batch.
+      if (!rawReplies.length && unorganized.size && parts.every(indexes => indexes.every(index => unorganized.has(index)))) throw failure ?? todoErrors.model_invalid("模型没有给出可用的整理结果，请再试一次");
       const materials = input.materials.map((material, index) => unorganized.has(index) ? { ...material, read: "failed" as const, failure: unorganized.get(index)! } : material);
       return writing(caller, value => value.create({ title: input.title ?? "", origin: input.origin === "onboarding" ? "onboarding" : caller.audience === "agent" ? "assistant" : "manual", method: method.prompt_id,
-        materials, candidates: drafts, reference_only: reference, unverified, request_id: input.request_id }, access));
+        materials, candidates: drafts, reference_only: reference, raw_replies: rawReplies, request_id: input.request_id }, access));
   };
   return [
     bind(todoOrganizeActions.extract, extract, { availability: () => ports.modelAvailability() }),

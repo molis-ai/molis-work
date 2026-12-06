@@ -40,7 +40,7 @@ const STATE: Record<TodoCandidate["kind"], OnboardingDraftCandidate["label"]["st
 const text = (name: string, value: string): TextArg => ({ name, kind: "text", text: value });
 const ARG_TEXT = 2000;
 
-/** The four short lines under a draft: when it is due (the date formatted when shown), who it waits on or that its owner is unclear, and a related todo. */
+/** The short lines under a draft: when it is due (the date formatted when shown), who it waits on or that its owner is unclear, a related todo, and a passage not found in the material. */
 function meta(candidate: TodoCandidate): TextRef[] {
   const date: TextArg | null = candidate.due_date ? { name: "date", kind: "date", at: candidate.due_date, style: "month-day" } : null;
   return [
@@ -48,6 +48,7 @@ function meta(candidate: TodoCandidate): TextRef[] {
     ...(candidate.kind === "waiting" && candidate.waiting ? [{ key: "todo.onboarding.waiting-who", args: [text("who", cutHead(candidate.waiting.who, ARG_TEXT))] }]
       : candidate.owner.stated ? [] : [{ key: "todo.onboarding.owner-unclear" }]),
     ...(candidate.existing ? [{ key: "todo.onboarding.related-existing" }] : []),
+    ...(candidate.unverified ? [{ key: "todo.onboarding.unverified" }] : []),
   ];
 }
 

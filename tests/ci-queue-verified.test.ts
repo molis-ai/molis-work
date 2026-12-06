@@ -330,9 +330,15 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
       assert.equal(verdict.status === 0, mode === "none" || job === "SECURITY_INVARIANTS_MACOS", `${job} skip with Linux ${security}, macOS ${macos}`);
     }
   }
-  for (const event of ["merge_group", "push", "schedule", "workflow_dispatch"]) {
+  // Decision 85: merge_group honors test-selection none skips for Linux security and product-subset (fail-closed on selector fault or non-none).
+  for (const name of TEST_RESULTS) {
+    assert.equal(checkSelection("merge_group", noneSelection, { [`${name}_RESULT`]: "skipped" }).status, 0, `merge_group: successful none authorizes skipping ${name}`);
+    if (name !== "SECURITY_INVARIANTS_MACOS") {
+      assert.notEqual(checkSelection("merge_group", ["success", "some", "some", []], { [`${name}_RESULT`]: "skipped" }).status, 0, `merge_group: some mode cannot skip ${name}`);
+    }
+  }
+  for (const event of ["push", "schedule", "workflow_dispatch"]) {
     for (const name of TEST_RESULTS) {
-      if (event === "merge_group" && name === "SECURITY_INVARIANTS_MACOS") continue; // never run in the queue (user 2026-12-06)
       assert.notEqual(checkSelection(event, noneSelection, { [`${name}_RESULT`]: "skipped" }).status, 0, `${event}: a none selection cannot waive an actual run`);
     }
   }

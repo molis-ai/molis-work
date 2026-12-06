@@ -252,11 +252,11 @@ OAuth、目录连接器：[integrations.md](integrations.md)。
 
 ## 验证这一步
 
-- `node scripts/workspace-packages.mjs` 无错误。
-- 类型：`pnpm --filter @molis-ai/molis-work-plugin-<id> typecheck`
-- 定向测试：`node scripts/run-tests.mjs tests/<id>-*.test.ts`
-- 点名插件名单的测试仍过。
-- 真开 Workbench：插件切换或底栏常驻入口出现、点进主路径、刷新后状态还在、增删后列表自己更新且不整页闪白。
+遵循决定 85 的物理隔离与 T0 / T1 分层验证（详见 [authoring.md · 测试](authoring.md#测试) 与 [并行开发指引](../../docs/system/PARALLEL-DEVELOPMENT.md)）：
+
+- **T0 编码循环（2–10 s，免全局机器槽）**：单包构建与类型检查 `pnpm --filter @molis-ai/molis-work-plugin-<id> run build` + 单文件单测 `node --test <单测文件>`（或 `node scripts/run-tests.mjs` 跑 1–3 个显式非浏览器单测文件）。单插件单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件，不写跨插件存在性、内置插件总数或硬编码文案/私有 DOM 断言）；改到旧插件时按童子军法则顺手把该插件的重型整机单测迁至 `createIsolatedPluginHarness` 并清重复，凡删改白盒脆性测试必须在 PR 说明列出清单与理由（严禁删改 `C-01..C-12` 拒绝或公开合同断言）。
+- **T1 提 PR 定稿前（仅跑 1 次）**：`pnpm build`、`node scripts/affected-tests.mjs --run`、`pnpm health:check`（含 `generate-plugin-registry.mjs --check` 与包结构护栏）、`pnpm boundary:check`、`pnpm secrets:check`（日常插件 PR 不跑 `full-suite`）。
+- 真开 Workbench（改了可见 UI 时）：插件切换或底栏常驻入口出现、点进主路径、刷新后状态还在、增删后列表自己更新且不整页闪白。
 
 ## 项目设置
 

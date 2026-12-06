@@ -127,23 +127,73 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 
 ## 测试
 
-每个测试对应合同、状态转换或真实故障，直接调用生产代码或公共 CLI。下表和构建命令供源码树中的验证使用。
+每个测试对应合同、状态转换或真实故障，直接调用生产代码或公共 CLI。源码树内的插件与模块测试遵循决定 85 的**物理隔离**与 **T0 / T1 / T2 三档纪律**（完整规则见 [并行开发指引](../../docs/system/PARALLEL-DEVELOPMENT.md)）：
+
+### 物理隔离（默认零内置插件内存假宿主）
+
+1. **单插件单测默认使用 `createIsolatedPluginHarness`**：从 `@molis-ai/molis-work-test-kit` 引入 `createIsolatedPluginHarness` 与 `IsolatedHostBoundaryError`，它以 `<5 ms` 在内存中启动，**默认挂载零个无关内置插件**，任何调用未挂载插件或未声明桩的动作都会立刻抛出 `ISOLATED_HOST_CROSS_PLUGIN_DENIED`：
+
+```ts
+import assert from "node:assert/strict";
+import { createIsolatedPluginHarness, IsolatedHostBoundaryError } from "@molis-ai/molis-work-test-kit";
+
+const harness = createIsolatedPluginHarness({
+  plugins: [
+    {
+      id: "plugin-alpha",
+      actions: [alphaCreateView],
+      invoke: async (_ref, input, _caller, runtime) => {
+        runtime.storage.set("item-1", input);
+        runtime.emit("alpha.created", { id: "item-1" });
+        return { id: "item-1" };
+      },
+    },
+  ],
+  stubs: [
+    {
+      view: clockNowView,
+      invoke: () => "2026-12-06T00:00:00Z",
+    },
+  ],
+});
+
+const created = await harness.boundActions.invoke({ capability_id: "alpha.items.create", version: 1 }, { title: "Demo" });
+await assert.rejects(
+  () => harness.boundActions.invoke({ capability_id: "beta.items.list", version: 1 }, {}),
+  (error: unknown) => error instanceof IsolatedHostBoundaryError && error.code === "ISOLATED_HOST_CROSS_PLUGIN_DENIED",
+);
+harness.reset();
+```
+
+2. **严禁单插件单测拉起整机 `local-host` + 全部无关内置插件**：只有真正的跨插件集成或黄金路径浏览器 E2E 才启动宿主；单插件逻辑、状态转换、权限拒绝与持久化全部在隔离夹具中验证。
+3. **禁止跨插件与白盒脆性断言（根治「改 A 崩 B」）**：插件 A 的测试严禁断言插件 B 是否存在、默认内置插件总数、侧栏项数、具体多语文案字面量或私有 CSS/DOM 结构。浏览器 E2E 只覆盖核心黄金路径，使用 `data-testid` 或 ARIA 角色定位，零 `≥500 ms` 硬编码 `sleep`。
+4. **存量重测童子军法则与脆测防滑坡红线**：第 `113` 批之后的任一泳道只要改到某插件，顺手把该插件下仍拉起整机 `local-host` + 全部内置插件的重型单测迁移至 `createIsolatedPluginHarness` 并删除重复测试。若合理改动触发无关的白盒脆性测试（硬编码文案、精确总数、私有 DOM 或无故拉起全量无关插件），当场改写或删除该脆性测试，绝不为迁就脆测试给业务代码打补丁；**防滑坡红线**：严禁借清理脆测之名触碰、放宽或删除任何 `C-01..C-12` 安全拒绝断言或公开合同断言，凡删改脆性测试必须在 PR 说明中逐条列出文件与理由。
+
+### 三档测试纪律（T0 / T1 / T2）
+
+- **T0 · 编码循环（2–10 s，免全局 `machine-slot`）**：单包构建 `pnpm --filter @molis-ai/molis-work-plugin-<id> run build`（或 `tsc --noEmit`）+ 单文件单测 `node --test <单测文件>`（或 `node scripts/run-tests.mjs` 跑 1–3 个显式非浏览器单测文件，走免槽快路径）。编码期严禁跑全仓 `pnpm build`、`scripts/affected-tests.mjs`、`pnpm health:check` 或多文件大套件。
+- **T1 · 提 PR 定稿前（仅跑 1 次，2–3 min；评审阻断项批量修完后再跑 1 次）**：`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`。
+- **T2 · 全量 `full-suite`（仅 CI，日常插件 PR 不跑）**：仅在夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）于 CI 运行，本机不跑全量。
+- **效率自检三节点（`pnpm dev:efficiency`）**：① **会话中段脉检**（约每 30 分钟 / 25 次工具调用，或连续 2 次测试/CI 失败后）跑 `pnpm dev:efficiency --hours 4`，命中 `TEST_SPAM`、`BUILD_SPAM`、`CI_POLL_LOOP`、`GIT_CHURN`、`COORD_SPAM` 或 `NON_DEV_RATIO_HIGH > 40%` 立即停下纠偏（切回 T0 单文件 `node --test`、改用 `createIsolatedPluginHarness`、切栈式分支或删改脆性测试）；② **PR 定稿 T1 交接**跑 1 次 `pnpm dev:efficiency --hours 24` 并记录任何红灯及纠偏动作；③ **每周 / 阶段关口（`57`/`76`/`90`）**跑 `pnpm dev:efficiency --hours 168`，保持非开发空转 `< 30%`。
+
+下表供源码树中的专项集成与包体校验参考：
 
 | 路径 | 测什么 |
 | --- | --- |
+| `tests/<plugin>-*.test.ts` | 该插件隔离单测（默认 `createIsolatedPluginHarness`）与定向路由/UI/MCP 校验 |
 | `tests/plugin-sample.e2e.test.ts` | CLI create、SDK tarball、两进程 poll、权限、目录边界 |
 | `tests/plugin-package.test.ts` | 包体结构校验与路径穿越拒绝 |
-| `tests/<plugin>-plugin.test.ts` | 该插件 HTTP/UI/MCP |
-| `tests/plugin-declarative-mounting.test.ts` | 插件切换 / 常驻（island）/ 内置插件名单 |
-| `tests/creative-tools-plugins.test.ts` | 市场分类与工具插件名单 |
+| `tests/plugin-declarative-mounting.test.ts` | 声明式挂载 / 常驻（island）协议 |
+| `tests/creative-tools-plugins.test.ts` | 市场分类声明协议 |
 | `tests/uninstall.test.ts` | `{home}` 下的私人库（`libraries/<plugin_uuid>.db`）与清除 |
 | `tests/list-silent-refresh.test.ts` | 有列表时的 factory / `loadList` |
 | `node scripts/workspace-packages.mjs` | 包名、依赖、contracts export、README/tsconfig/index |
-| 本机浏览器 | 改了可见 UI 之后 |
+| 本机浏览器 | 改了可见 UI 之后（仅跑受影响的黄金路径 E2E） |
 
-构建后：
+单包构建后执行 T0 单测示例：
 
 ```bash
+pnpm --filter @molis-ai/molis-work-plugin-<id> run build
 node --import tsx --test tests/plugin-sample.e2e.test.ts tests/plugin-package.test.ts
 ```
 

@@ -11,8 +11,9 @@ export const PACKAGE_AREAS = ["apps", "packages", "modules", "horizontal", "plug
 export const REPOSITORY_FOLDERS = [...PACKAGE_AREAS, "scripts", "skills", "docs", "specs", "examples", "vendor", "tests", ".github"];
 
 // ---- when the related tests are not enough (the full suite is recommended) -------------------------------------------------
-// "改共享核心 contracts、kernel、modules、local-host 的装配、workbench 外壳，改迁移或存储，改动跨三个以上包，删除整块旧代码，
-//  或合入后相关用例意外失败" (spec §1, 2026-10-03). The last cannot be seen from a diff; `--full` states it, and the end of a phase.
+// Shared core (`contracts`, `kernel`, `plugin-sdk`, `plugin-runtime`, `horizontal/agent-host`, `modules/`), local-host assembly
+// or workbench shell, storage/migrations, changes across `packageSpan` (8+) packages (Decision 85), deleting a block of old code,
+// or `--full` (for stage gates `57`/`76`/`90` or core engine swaps; T2 runs only in CI via `.github/workflows/full-suite.yml`).
 export const FULL_REGRESSION = {
   /**
    * Whole packages that are shared core. `modules/` is every package under it. plugin-sdk joined on 2026-10-10 (spec §1, W3-03):
@@ -80,12 +81,11 @@ export const FULL_REGRESSION = {
     "apps/workbench/src/host-surfaces.ts",
   ],
   /**
-   * The built-in catalog's entries. Since W5-02 each plugin writes its own in its package's src/registration.ts and
-   * apps/workbench/src/builtin-plugins.ts only lists them (scripts/generate-plugin-registry.mjs), so changing one is changing
-   * that catalog, as editing its entry in builtin-plugins.ts was.
+   * Framed platform surface declarations outside local-host/workbench that act like host assembly.
+   * Under Decision 85, a single plugin's own `src/registration.ts` is validated by that plugin's tests and the plugin-registry
+   * guardrail rather than triggering the full suite; only the host's own framed studio surface stays here.
    */
-  // The platform's own framed surface declares itself the same way (the studio's surface.ts, 47-1 C), and both lists read it.
-  assemblyPatterns: [/^plugins\/native\/[^/]+\/src\/registration\.ts$/, /^horizontal\/plugin-studio\/src\/surface\.ts$/],
+  assemblyPatterns: [/^horizontal\/plugin-studio\/src\/surface\.ts$/],
   /**
    * Storage: the storage package; a file named for a migration; a changed line that calls or versions a baseline; and a source file
    * whose schema changed. The schema of a file is read from the file as it was at the base and as it is now (scripts/affected-tests/
@@ -98,8 +98,8 @@ export const FULL_REGRESSION = {
   storageLines: /\b(?:PRAGMA\s+user_version|user_version|applySqliteBaseline)\b/i,
   /** A string or template literal that holds DDL (or sets the schema version) is part of a stored schema. */
   schemaLiteral: /\b(?:CREATE\s+(?:UNIQUE\s+|VIRTUAL\s+|TEMP(?:ORARY)?\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)|ALTER\s+TABLE|DROP\s+(?:TABLE|INDEX|VIEW|TRIGGER)|PRAGMA\s+user_version)\b/i,
-  /** "三个以上包": three or more distinct packages with a non-document change. */
-  packageSpan: 3,
+  /** Decision 85: raised from 3 to 8 so normal multi-plugin parallel waves do not auto-trigger the full suite. */
+  packageSpan: 8,
   /** "整块旧代码": this many source files deleted (not renamed) in one change. */
   deletedSourceFiles: 3,
   /**

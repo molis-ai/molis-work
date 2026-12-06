@@ -294,7 +294,8 @@ jobs:
   account-login:
     name: P1 login contract and regression
     needs: [test-selection, queue-check, build]
-    if: ${{ !cancelled() && needs.build.result == 'success' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.test-selection.outputs.documentation_mode == 'only')) && needs.test-selection.result == 'success' && needs.test-selection.outputs.account_login_mode == 'none') }}
+    # Decision 85: merge_group honors test-selection identically to pull_request (fail-closed on selector failure or whole).
+    if: ${{ !cancelled() && needs.build.result == 'success' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.account_login_mode == 'none') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -461,13 +462,11 @@ jobs:
           }
           test "$BUILD_RESULT" = "success" || selected_skip "$DOCUMENTATION_MODE" only "$BUILD_RESULT"
           if [ "$ACCOUNT_LOGIN_RESULT" != "success" ]; then
-            test "$GITHUB_EVENT_NAME" = "pull_request" || test "$DOCUMENTATION_MODE" = "only"
             selected_skip "$ACCOUNT_LOGIN_MODE" none "$ACCOUNT_LOGIN_RESULT"
           fi
           test "$CHECKS_RESULT" = "success"
           test "$NATIVE_CHECKS_RESULT" = "success" || selected_skip "$NATIVE_MODE" none "$NATIVE_CHECKS_RESULT"
           if [ "$SECURITY_INVARIANTS_RESULT" != "success" ]; then
-            test "$GITHUB_EVENT_NAME" = "pull_request" || test "$DOCUMENTATION_MODE" = "only"
             selected_skip "$SECURITY_MODE" none "$SECURITY_INVARIANTS_RESULT"
           fi
           # The macOS shards do not run on pull requests or in the merge queue (user 2026-12-06): there a skip is the one result besides
@@ -477,7 +476,6 @@ jobs:
             selected_skip "$MACOS_MODE" none "$SECURITY_INVARIANTS_MACOS_RESULT"
           fi
           if [ "$PRODUCT_SUBSET_RESULT" != "success" ]; then
-            test "$GITHUB_EVENT_NAME" = "pull_request" || test "$DOCUMENTATION_MODE" = "only"
             selected_skip "$PRODUCT_MODE" none "$PRODUCT_SUBSET_RESULT"
           fi
           echo "All required checks passed; any skipped checks were authorized by this change selection."
@@ -540,15 +538,15 @@ jobs:
   security-invariants:
     name: Security invariants (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [test-selection, queue-check, build]
-    # A push skips only when the queue verified it. PR none and pure-document merge groups may skip after a successful selection.
+    # Decision 85: both pull_request and merge_group honor test-selection (none skips, some runs selected shards, whole/fault runs all 5).
     # !cancelled() lets this job run when the auxiliary jobs were skipped or failed.
-    if: ${{ !cancelled() && needs.build.result == 'success' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.test-selection.outputs.documentation_mode == 'only')) && needs.test-selection.result == 'success' && needs.test-selection.outputs.security_mode == 'none') }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.security_mode == 'none') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.security_mode == 'some' && needs.test-selection.outputs.security_shards || '[1, 2, 3, 4, 5]') }}
+        shard: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.security_mode == 'some' && needs.test-selection.outputs.security_shards || '[1, 2, 3, 4, 5]') }}
     env:
       MOLIS_WORK_TEST_JOBS: 4
       MOLIS_WORK_TEST_BROWSER_JOBS: 1
@@ -594,7 +592,7 @@ jobs:
       - name: Security invariants
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/security-node-cache
-          SELECTED: ${{ github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.security_mode == 'some' && needs.test-selection.outputs.security_files || '' }}
+          SELECTED: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.security_mode == 'some' && needs.test-selection.outputs.security_files || '' }}
         run: |
           if [ -n "$SELECTED" ]; then
             read -r -a files <<< "$SELECTED"
@@ -706,9 +704,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.product_mode == 'some' && needs.test-selection.outputs.product_shards || '[1, 2, 3]') }}
-    # The same condition as `security-invariants`, with this job's mode.
-    if: ${{ !cancelled() && needs.build.result == 'success' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.test-selection.outputs.documentation_mode == 'only')) && needs.test-selection.result == 'success' && needs.test-selection.outputs.product_mode == 'none') }}
+        shard: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.product_mode == 'some' && needs.test-selection.outputs.product_shards || '[1, 2, 3]') }}
+    # Decision 85: both pull_request and merge_group honor test-selection (none skips, some runs selected shards, whole/fault runs all 3).
+    if: ${{ !cancelled() && needs.build.result == 'success' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.product_mode == 'none') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -755,7 +753,7 @@ jobs:
       # the list.
       - name: Run the product subset
         env:
-          ONLY: ${{ github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.product_mode == 'some' && needs.test-selection.outputs.product_only || '' }}
+          ONLY: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.product_mode == 'some' && needs.test-selection.outputs.product_only || '' }}
         run: |
           set --
           if [ -n "$ONLY" ]; then set -- --only "$ONLY"; fi

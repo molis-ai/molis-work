@@ -387,8 +387,8 @@ test("RAC-1489: a failed side view load releases the guard and leaves a failure 
     try { return store.list().length; } finally { store.close(); }
   };
   t.after(() => { assets.releaseBridge(); assets.respondClient(); });
-  // The failure view replaces the surface in the DOM, so keep the original root object: rebuild the value
-  // history from the observer's ordered old values on that same root, and read the final values from it.
+  // On failure, the side view hides the surface in place and appends [data-side-view-failure] (for in-place retry);
+  // keep the original root object to verify its ordered attribute history and final values.
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     globalThis.__mwSideGuardLog = [];
     globalThis.__mwSideRoot = null;
@@ -409,7 +409,7 @@ test("RAC-1489: a failed side view load releases the guard and leaves a failure 
   await assets.client;
   const respondedAt = Date.now();
   assets.respondClient(503);
-  await browser.waitFor("!document.querySelector('[data-side-view-root] > [data-work-surface=lingguang]')", 30_000);
+  await browser.waitFor("!!document.querySelector('[data-side-view-root] [data-side-view-failure]') && document.querySelector('[data-side-view-root] > [data-work-surface=lingguang]')?.hidden === true", 30_000);
   const observed = await browser.evaluate<{
     present: boolean;
     final: { inert: boolean; busy: string | null; state: string | undefined } | null;

@@ -118,7 +118,7 @@ export function decideChecks({ affected, failure }) {
   };
   return {
     documentation: { mode: documentation ? "only" : "code", reasons: [documentation
-      ? "only ordinary documentation changed; current health gates, versions and secret scan still run"
+      ? "only ordinary documentation changed; the secret scan and the guardrails still run"
       : "the change includes code, protected documentation or an unknown path"] },
     gate_rules: documentation ? { mode: "none", reasons: ["ordinary documentation only"] }
       : decideGateRules(changed, affected.tests),

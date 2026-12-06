@@ -58,7 +58,7 @@ export default {
         storage.set("notes", JSON.stringify(rows));
         return true;
       } },
-      { capability_id: P + ".overview", version: 1, handle: () => ({ ...overview, subjects: ${editorDialog ? "notes().slice(-2).flatMap(note => [noteKind, appendixKind].filter(Boolean).map(kind => ({ kind, id: note.id })))" : "[]"} }) },
+      { capability_id: P + ".overview", version: 1, handle: () => ({ ...overview, items: ${editorDialog ? "notes().slice(-2).flatMap(note => [noteKind, appendixKind].filter(Boolean).map(kind => ({ kind, id: note.id })))" : "[]"} }) },
       { capability_id: P + ".context", version: 1, handle: noteContext },
       { capability_id: P + ".values", version: 1, handle: (_caller, { subjects, fields }) => {
         const rows = notes();

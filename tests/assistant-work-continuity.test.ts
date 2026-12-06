@@ -294,7 +294,8 @@ test("a subject reader may live in the Home, and one declared with the schema be
   const check = (input_schema: object, output_schema: object) => inspectActionDeclarations([{ ...subject, action: { ...subject.action, input_schema, output_schema } }], undefined);
   assert.deepEqual(check(input, result), []);
   assert.match(check({ ...input, required: ["subject_id", "style"] }, result).join(), /对象上下文协议/u);
-  assert.match(check({ ...input, properties: { ...input.properties, offset: { type: "string" } } }, result).join(), /对象上下文协议/u);
+  // The page position is the shared cursor (`{ cursor, page_size }`): redeclaring it with another type leaves the protocol.
+  assert.match(check({ ...input, properties: { ...input.properties, cursor: { type: "number" } } }, result).join(), /对象上下文协议/u);
   const malformedSubject = { ...result.properties.subject, properties: { ...result.properties.subject.properties, id: { type: "number" } } };
   assert.match(check(input, { ...result, properties: { ...result.properties, subject: malformedSubject } }).join(), /对象上下文协议/u);
   const wrong = { ...subject, action: { ...subject.action, output_schema: { type: "object" } } };

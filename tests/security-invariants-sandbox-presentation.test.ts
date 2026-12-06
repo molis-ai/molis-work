@@ -15,7 +15,7 @@ import { caller as visitor, installedPackageHost, mac } from "./fixtures/signed-
 // The person holds the permission the package's own add action declares, so its primary action is offered to them.
 const caller = { ...visitor, permissions: ["storage:private"] };
 const subject = { kind: "note", id: "note-1" };
-const contextResult = { subject, revision: "r1", title: "First note", content: "Private contents", truncated: false };
+const contextResult = { subject, revision: "r1", title: "First note", content: "Private contents", truncated: false, next_cursor: null };
 const valuesInput = { subjects: [subject], fields: ["title"] };
 const valuesResult = { items: [{ subject, revision: "r1", state: "ok", values: { title: "First note" } }] };
 const overviewResult = { summary: { literal: "One note" }, items: [subject], next_cursor: null, start: [] };

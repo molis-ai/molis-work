@@ -1,4 +1,5 @@
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { prepareFtsStatement } from "./fts-statement.js";
 import { existsSync, rmSync } from "node:fs";
@@ -381,7 +382,8 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
       const plan = searchQueryPlan(input.query);
       type Position = [number, number, string, number];
       const cursor = pageCursor(["number", "number", "text", "integer"], input.reader ?? "search.index", ["search.ranked", path, input.query, input.selection ?? input.sources, [...(input.kinds ?? [])].sort()]);
-      const after = cursor.decode(input.cursor);
+      // A search's page position is redone by searching again from the first page, so its refusal says so.
+      const after = cursor.decode(input.cursor, () => new ActionError("actions.input_invalid", "翻页位置已失效，请从第一页重新搜索"));
       if (!plan || !input.sources.length) return { matches: [], next_cursor: null };
       const whole = foldSearchText(input.query.trim().replace(/\s+/gu, " "));
       const scope = JSON.stringify(input.sources), kinds = JSON.stringify(input.kinds ?? []);

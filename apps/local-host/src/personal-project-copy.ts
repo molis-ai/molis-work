@@ -22,7 +22,7 @@ export interface LocalProjectsCopyContext {
   readonly actorId: string;
   readonly sourceWithCatalog: LocalWebCatalogRunner;
   readonly targetWithCatalog: LocalWebCatalogRunner;
-  readonly extraSources?: (projectIds: readonly string[], check: () => void) => Promise<{ sources: readonly ProjectCopySource[]; close(): void }>;
+  readonly extraSources?: (projectIds: readonly string[], check: () => void) => Promise<{ sources: readonly ProjectCopySource[]; authorize?():void; close(): void }>;
   readonly extraTarget?: (ownerId: string, check: () => void, projectId: string | null) => { owner: ProjectCopyOwner; close(): void } | null;
   quota?(): Promise<{usedBytes:number;limitBytes:number}|null>;
   authorize(): void;
@@ -154,7 +154,7 @@ export async function previewLocalProjectsCopy(
     selected.push(project);
   }
   const checkSpaces = () => assertSpaces(context.sourceHome, context.targetHome, context.targetSpaceId, context.authorize);
-  const extra = context.extraSources ? await context.extraSources(selected.map(item=>item.project_id),checkSpaces) : { sources: [], close() {} };
+  const extra = context.extraSources ? await context.extraSources(selected.map(item=>item.project_id),checkSpaces) : { sources: [], authorize() {}, close() {} };
   try {
     const metaSource = createProjectMetadataCopyOwner(byId, source.spaceId, context.targetSpaceId, context.authorize);
     const sources: ProjectCopySource[] = [metaSource, ...extra.sources.filter(item => item.ownerId !== metaSource.ownerId)];
@@ -194,6 +194,20 @@ export async function executeLocalProjectsCopy(
   if (typeof input.fingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(input.fingerprint)) {
     throw errors.copy_project_invalid("请先预览并确认当前复制内容");
   }
+  const projectIds=[...new Set(input.projectIds)].sort();
+  if(!projectIds.length)throw errors.copy_project_invalid('请至少选择一个本地项目');
+  // A complete local receipt can be returned even after its source was later changed or removed.
+  await context.targetWithCatalog({homeDirectory:context.targetHome},()=>{checkSpaces();});
+  const journal=openProjectCopyJournal(context.targetHome,context.targetSpaceId,checkSpaces);
+  const completed=journal.get(input.operationId);
+  if(completed?.state==='complete'){
+    if(completed.plan.fingerprint!==input.fingerprint||completed.plan.sourceSpaceId!==source.spaceId
+      ||JSON.stringify(completed.plan.projects.map(project=>project.sourceId).sort())!==JSON.stringify(projectIds)){
+      throw new ActionError('actions.conflict','复制请求与已有回执不符');
+    }
+    checkSpaces();
+    return {receipt:completed,status:'local_ready_pending_sync',localOnly,unsupportedPlugins:completed.plan.unsupportedPlugins??[]};
+  }
   const all = await listCopyableLocalProjects(context.sourceHome, context.sourceWithCatalog, checkSpaces);
   const byId = new Map(all.map(item => [item.project_id, item]));
   const selected = [...new Set(input.projectIds)].map(id => {
@@ -202,7 +216,7 @@ export async function executeLocalProjectsCopy(
     return project;
   });
   if (!selected.length) throw errors.copy_project_invalid("请至少选择一个本地项目");
-  const extra = context.extraSources ? await context.extraSources(selected.map(item=>item.project_id),checkSpaces) : { sources: [], close() {} };
+  const extra = context.extraSources ? await context.extraSources(selected.map(item=>item.project_id),checkSpaces) : { sources: [], authorize() {}, close() {} };
   try {
     const metaSource = createProjectMetadataCopyOwner(byId, source.spaceId, context.targetSpaceId, checkSpaces);
     const sources: ProjectCopySource[] = [metaSource, ...extra.sources.filter(item => item.ownerId !== metaSource.ownerId)];
@@ -212,19 +226,18 @@ export async function executeLocalProjectsCopy(
       sources,
       authorize: checkSpaces,
     });
-    // Ensure the target personal Home baseline is initialized before creating placement/project-copies.json.
-    await context.targetWithCatalog({ homeDirectory: context.targetHome }, () => { checkSpaces(); });
-    const journal = openProjectCopyJournal(context.targetHome, context.targetSpaceId, checkSpaces);
+    const authorizeCopy=()=>{checkSpaces();extra.authorize?.();checkSpaces();};
     const receipt = await executeProjectCopy({
       operationId: input.operationId,
       sourceSpaceId: source.spaceId,
       targetSpaceId: context.targetSpaceId,
       projects: selected.map(project => ({ id: project.project_id, title: project.display_name })),
       fingerprint: input.fingerprint,
+      unsupportedPlugins:unsupportedPlugins(selected,extra.sources),
       preview,
       sources,
       journal,
-      authorize: checkSpaces,
+      authorize: authorizeCopy,
       target(ownerId, check, projectId) {
         if (ownerId === metaSource.ownerId) {
           return { owner: metaSource.owner, close() {} };
@@ -249,26 +262,23 @@ export async function executeLocalProjectsCopy(
         });
         check();
       },
-      async publishProject(project, check) {
+      async publishProjects(projects,check){
         check();
-        await context.targetWithCatalog({ homeDirectory: context.targetHome }, async catalog => {
-          check();
-          if (catalog.recycle.isRecycled(project.targetId)) {
-            const observed = catalog.recycle.inspect(project.targetId);
-            await catalog.commit(() => catalog.recycle.change({
-              project_id: project.targetId,
-              recycled: false,
-              confirmed: true,
-              actor_id: context.actorId,
-              operation_id: `copy-publish:${input.operationId}:${project.targetId}`,
-              expected_state: observed.state,
-            }, check));
+        await context.targetWithCatalog({homeDirectory:context.targetHome},catalog=>catalog.commit(()=>{
+          for(const project of projects){
+            check();
+            if(!catalog.recycle.isRecycled(project.targetId))continue;
+            if(!catalog.recycle.isStagedCopy(project.targetId))throw new ActionError('actions.conflict','项目已由本人回收，不能作为复制发布');
+            const observed=catalog.recycle.inspect(project.targetId);
+            catalog.recycle.change({project_id:project.targetId,recycled:false,confirmed:true,actor_id:context.actorId,
+              operation_id:`copy-publish:${input.operationId}:${project.targetId}`,expected_state:observed.state},check);
           }
-        });
+          check();
+        }));
         check();
       },
     });
-    return { receipt, status: "local_ready_pending_sync", localOnly, unsupportedPlugins: unsupportedPlugins(selected,extra.sources) };
+    return { receipt, status: "local_ready_pending_sync", localOnly, unsupportedPlugins: receipt.plan.unsupportedPlugins??[] };
   } finally {
     extra.close();
   }

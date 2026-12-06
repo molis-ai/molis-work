@@ -16,7 +16,7 @@ import type { LocalWebCatalogRunner } from './web-project-settings.js';
 
 const denied=()=>new ActionError('actions.forbidden','项目、账号或复制内容的所有者已变化');
 const noWrite=()=>{throw denied();};
-type CopyPort={owner:ProjectCopyOwner;close():void};
+type CopyPort={owner:ProjectCopyOwner;authorize():void;close():void};
 const artifactStoreOptions=(file:LocalSqliteStorage)=>({appendEvent:file.appendEvent.bind(file),eventCursor:file.eventCursor.bind(file)});
 
 function combineSourcePorts(ports:ReadonlyMap<string,CopyPort>):ProjectCopyOwner{
@@ -125,7 +125,13 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
           }
           if(ports.size)sources.push({ownerId:id,title:registration.definition.manifest.name,owner:combineSourcePorts(ports)});
         }
-        check();return {sources,close(){for(const port of opened.reverse())port.close();}};
+        const authorize=()=>{
+        check();
+        for(const projectId of sourceTitles.keys())sourceProject(projectId);
+        for(const port of opened)port.authorize();
+        check();
+      };
+      authorize();return {sources,authorize,close(){for(const port of opened.reverse())port.close();}};
       }catch(error){for(const port of opened.reverse())port.close();throw error;}
     },
     extraTarget(ownerId,check,projectId){

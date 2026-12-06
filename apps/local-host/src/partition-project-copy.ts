@@ -20,24 +20,24 @@ export function openPartitionProjectCopyOwner(home:string,projectId:string,regis
   const {definition,installId}=registration,{manifest}=definition;
   if(!manifest.databases?.partition&&!manifest.databases?.project)return null;
   const initial=registration.record();
+  if(!initial||!['installed','running','stopped'].includes(initial.state))return null;
+  const requiredPermissions=new Set<string>();
   const digest=pluginManifestDigest(manifest);
   const scope=partitionPluginScope(home,projectId,manifest.plugin_uuid,installId);
   const check=()=>{
     context.authorize();context.project(projectId);
     if(readStorageSpace(home)?.spaceId!==context.spaceId)throw unavailable();
     const current=registration.record();
-    if(!initial&&!current&&context.direction==='target')return null;
-    if(!current||!initial||current.installation_generation!==initial.installation_generation||current.manifest_digest!==digest
+    if(!current||current.installation_generation!==initial.installation_generation||current.manifest_digest!==digest
       ||current.publisher_id!==manifest.publisher.publisher_id||current.publisher_signature!==manifest.publisher.signature
       ||!['installed','running','stopped'].includes(current.state))throw unavailable();
     return current;
   };
-  if(!initial&&context.direction==='source')return null;
   const allowed=(permission:string)=>{
-    const active=check();
-    if(active?!active.grants.includes(permission):!manifest.permissions.some(grant=>grant.permission===permission))throw unavailable();
+    if(!check().grants.includes(permission))throw unavailable();
+    requiredPermissions.add(permission);
   };
-  const instance={install_id:installId,installation_generation:initial?.installation_generation??'copy-stage',requireGrant:allowed};
+  const instance={install_id:installId,installation_generation:initial.installation_generation,requireGrant:allowed};
   const openMainLibrary=()=>{
     const path=partitionDatabasePath(home,projectId);
     assertSqliteLibraryReady(path);
@@ -112,7 +112,7 @@ export function openPartitionProjectCopyOwner(home:string,projectId:string,regis
       async prepare(asset){const row=targetFor(asset);await invoke(row.binding,()=>row.owner.prepare?.({key:asset.key,value:asset.value}));checked();},
       apply(asset){const row=targetFor(asset);invoke(row.binding,()=>row.owner.apply({key:asset.key,value:asset.value}));},
     };
-    return {owner,hasReference(collectionId:string|undefined,id:string,version?:number){
+    return {owner,authorize(){checked();const current=check();for(const permission of requiredPermissions)if(!current.grants.includes(permission))throw unavailable();},hasReference(collectionId:string|undefined,id:string,version?:number){
       return opened.binding.some(binding=>(collectionId===undefined||binding.collection_id===collectionId)
         &&invoke(binding,()=>binding.hasReference?.(projectId,id,version)??false));
     },close(){if(live){live=false;opened.library.close();}}};

@@ -307,7 +307,10 @@ export interface ContextualDraft {
   readonly input: Readonly<Record<string, unknown>>;
   /** `prepared`: the provider computed it without a model. `model`: a model filled it. `rules`: only what needs no model. */
   readonly basis: "prepared" | "model" | "rules";
-  /** Required fields the draft did not fill: marked on the card, never asked back. */
+  /**
+   * What the person still gives or fixes before it is created: required fields the draft did not fill, and fields a model filled with
+   * a value the action does not take as it is (kept in `input`, decision 70). Marked on the card, never asked back.
+   */
   readonly missing: readonly string[];
   /** The fields the person may change before it is created. */
   readonly editable: readonly string[];

@@ -5,7 +5,6 @@ import { imagesErrors, isImagesFailure } from "./error.js";
 interface ProviderImage { bytes: Buffer; mime: GeneratedImage["mime_type"] }
 export type { PluginImageGenerationRequest as ImageProviderRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginImageGenerationRequest as ImageProviderRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
 export function normalizeImageBaseUrl(value: string): string {
   const url = safeUrl(value);
@@ -31,11 +30,18 @@ export async function generateProviderImages(input: ImageProviderRequest, signal
   const outputs = await abortable(generate(input, signal), signal);
   signal.throwIfAborted();
   if (!outputs.length) throw imagesErrors.no_image("厂商已响应，但没有返回图片。请检查模型是否支持生图、提示词限制及所选 API 协议。");
-  return outputs.map(image => checkedImage(Buffer.from(image.bytes), image.mime));
+  // Every real picture that came back is kept, however large, and as what its bytes are: one file that is not a PNG, JPEG or WebP
+  // is left out alone, it does not take the others with it (113-6 ③ C15). Only a batch with no real picture at all fails.
+  const kept: ProviderImage[] = [];
+  let refused: unknown;
+  for (const image of outputs) {
+    try { kept.push(checkedImage(Buffer.from(image.bytes))); } catch (error) { refused ??= error; }
+  }
+  if (!kept.length) throw refused;
+  return kept;
 }
 
 export function checkedImage(bytes: Buffer, advertisedMime?: string): ProviderImage {
-  if (bytes.length > MAX_IMAGE_BYTES) throw tooLarge();
   let mime: GeneratedImage["mime_type"];
   if (bytes.length >= 24 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) && bytes.toString("ascii", 12, 16) === "IHDR") mime = "image/png";
   else if (bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) mime = "image/jpeg";
@@ -45,10 +51,6 @@ export function checkedImage(bytes: Buffer, advertisedMime?: string): ProviderIm
     throw imagesErrors.invalid_image("厂商返回的图片类型与文件内容不一致。");
   }
   return { bytes, mime };
-}
-
-function tooLarge(): ActionError {
-  return imagesErrors.response_too_large("厂商响应超出本机限制（JSON 40 MB、单图 20 MB），请调低图片尺寸。");
 }
 
 function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {

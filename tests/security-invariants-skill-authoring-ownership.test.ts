@@ -34,7 +34,7 @@ test("S-skill-authoring an imported package with the authored UUID cannot be cha
   const service = new SkillAuthoringService(ports);
   await assert.rejects(service.save({ name: "mine", description: "用户要mine时使用。", applies_to: "assistant", body: "# mine", scope: "project" },
     { project_id: "project-a", actor_id: "person" }, {} as never), { code: "skills.authored_unknown" });
-  await assert.rejects(service.remove({ scope: "project", skill_id: "weekly", expected_version: 1 },
+  await assert.rejects(service.remove({ scope: "project", skill_id: "weekly" },
     { project_id: "project-a", actor_id: "person" }, {} as never), { code: "skills.authored_unknown" });
   assert.deepEqual([previews, removals], [0, 0]);
 });
@@ -65,7 +65,7 @@ test("UPP-31 R22 the personal space has no project layer of own Skills: saving o
   const refusedScope = (error: unknown) => (error as { code?: string; details?: { field?: string } }).code === "skills.authored_invalid"
     && (error as { details?: { field?: string } }).details?.field === "scope";
   await assert.rejects(service.save({ name: "周报", description: "写周报时用。", applies_to: "assistant", body: "先问清楚。", scope: "project" }, who, caller), refusedScope);
-  await assert.rejects(service.remove({ scope: "project", skill_id: "weekly", expected_version: 1 }, who, caller), refusedScope);
+  await assert.rejects(service.remove({ scope: "project", skill_id: "weekly" }, who, caller), refusedScope);
 });
 
 test("UPP-31 R22 SkillImportService refuses scope: project in personal space and previews only the home layer", async () => {

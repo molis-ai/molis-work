@@ -30,7 +30,7 @@ export function classifyContextModelFailure(error: unknown, needsModel = false):
   if (status === 429 || status === 402 || /\b(?:429|402|rate[_ -]?limit|quota|billing|insufficient[_ -]?quota|too many requests)\b|额度|限流|配额|频率|余额/iu.test(code + " " + msg)) {
     return "rate_limit";
   }
-  if (code === "agent.inference.empty" || /^(?:模型没有返回(?:有效摘要|正文|文字)|摘要缺少有效来源)/u.test(msg)) {
+  if (code === "agent.inference.empty" || /^模型没有返回(?:正文|文字)/u.test(msg)) {
     return "invalid_output";
   }
   if (name === "AbortError" || name === "TimeoutError" || /\b(?:ETIMEDOUT|UND_ERR_HEADERS_TIMEOUT|timeout|timed[_ -]?out|deadline)\b/iu.test(code + " " + msg) || msg.includes("超时")) {

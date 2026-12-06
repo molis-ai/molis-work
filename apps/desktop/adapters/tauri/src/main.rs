@@ -1304,6 +1304,26 @@ fn bootstrap_view(failure: Option<&str>) -> String {
     )
 }
 
+/// Takes the main window from its placeholder page to the started Host, or says why it did not start.
+fn show_molis_work_web(app: &tauri::AppHandle, result: Result<(), String>) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    match result {
+        Ok(()) => {
+            grant_host_capabilities(app);
+            if let Ok(url) = Url::parse(&format!("{}/", host_port::origin())) {
+                let _ = window.navigate(url);
+            }
+            traffic_lights::pin_main_traffic_lights(&window);
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            let _ = window.eval(bootstrap_view(Some(&error)));
+        }
+    }
+}
+
 fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
     if app.get_webview_window("main").is_some() {
         return Ok(());
@@ -1433,31 +1453,19 @@ fn main() {
       if let Err(error) = shelf_hotkeys_macos::install(app.handle()) {
         eprintln!("Molis Work 热键未装上：{error}");
       }
-      let resource_dir = app.path().resource_dir().ok();
-      let service_state = app.state::<WebServiceState>();
-      let started = start_molis_work_web(resource_dir.as_deref(), service_state.inner());
-      refresh_tray_quit_item(app.handle());
-      let shown = app.handle().clone();
-      let show_molis_work_web = move |result: Result<(), String>| {
-        let app = &shown;
-        if let Some(window) = app.get_webview_window("main") {
-          match result {
-            Ok(()) => {
-              grant_host_capabilities(app);
-              if let Ok(url) = Url::parse(&format!("{}/", host_port::origin())) {
-                let _ = window.navigate(url);
-              }
-              traffic_lights::pin_main_traffic_lights(&window);
-            }
-            Err(error) => {
-              eprintln!("{error}");
-              let _ = window.eval(bootstrap_view(Some(&error)));
-            }
-          }
-        }
-      };
-      show_molis_work_web(started);
-      start_web_health_monitor(app.handle().clone(), resource_dir);
+      // B-02: the window is up at once with its placeholder page; the local service is installed, started and waited for on a
+      // thread of its own, so the first frame never waits on it. The result comes back to the main thread to grant and navigate.
+      let starting = app.handle().clone();
+      thread::spawn(move || {
+        let resource_dir = starting.path().resource_dir().ok();
+        let started = start_molis_work_web(resource_dir.as_deref(), starting.state::<WebServiceState>().inner());
+        let shown = starting.clone();
+        let _ = starting.run_on_main_thread(move || {
+          refresh_tray_quit_item(&shown);
+          show_molis_work_web(&shown, started);
+          start_web_health_monitor(shown.clone(), resource_dir);
+        });
+      });
       Ok(())
     })
     .on_page_load(|window, payload| {

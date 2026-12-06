@@ -269,23 +269,29 @@ test("scene prepares private context from a validated event and snapshots the bi
   const service = new ActionService();
   const current = { ...binding, function: { ...binding.function, provider_id: provider.provider_id }, revision: "before" };
   const eventScene = { ...scene, event_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } };
-  let prepared = 0, invoked = 0, consumed = 0, mutate = true;
+  let prepared = 0, invoked = 0, consumed = 0, mutate: "rename" | "repoint" | undefined = "repoint";
   service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: (_caller, input) => {
     invoked++; assert.deepEqual(input, { text: "real object context" }); return { follow_up: true };
   } }], scenes: [eventScene], scene_handlers: [{ ...consumer(new Map([[current.binding_id, current]]), (_caller, input, _result, execution) => {
     consumed++; assert.deepEqual(input, { text: "real object context" }); assert.deepEqual(execution.state, { revision: 7 }); return "saved";
   }), prepare: (_caller, event) => {
     prepared++; assert.deepEqual(event, { id: "actual-object" });
-    if (mutate) current.revision = "after";
+    // A revision-only edit (rename, options) is consumed with the binding as snapshotted; repointing it at another provider's judgment is not (decision 70, C-09).
+    if (mutate === "rename") current.revision = "after";
+    if (mutate === "repoint") Object.assign(current, { function: { ...current.function, provider_id: "someone-else" }, revision: "after" });
     return { input: { text: "real object context" }, state: { revision: 7 } };
   } }] });
   // An undeclared field is dropped before prepare sees the event (prepare asserts the event it gets): the caller cannot inject the private consumer state.
   await assert.rejects(service.runScene(context, eventScene, binding.binding_id, { id: "actual-object", revision: 999 }), { code: "actions.binding_changed" });
   assert.equal(prepared, 1);
   assert.equal(invoked, 0, "a changed binding during prepare must not call the model");
-  mutate = false;
+  Object.assign(current, { function: { ...binding.function, provider_id: provider.provider_id }, revision: "before" });
+  mutate = "rename";
   assert.equal(await service.runScene(context, eventScene, binding.binding_id, { id: "actual-object" }), "saved");
   assert.equal(invoked, 1); assert.equal(consumed, 1);
+  mutate = undefined;
+  assert.equal(await service.runScene(context, eventScene, binding.binding_id, { id: "actual-object" }), "saved");
+  assert.equal(invoked, 2); assert.equal(consumed, 2);
 });
 
 test("scene failure consumption cannot bypass changed bindings or cancellation", async () => {
@@ -301,14 +307,19 @@ test("scene failure consumption cannot bypass changed bindings or cancellation",
     },
   }] });
   assert.deepEqual(await service.runScene(context, scene, binding.binding_id, { text: "valid" }), { outcome: "needs_review" });
+  // A revision-only edit while the judgment runs is consumed with the snapshotted binding; repointing it elsewhere is not.
   beforeFailure = () => { saved.set(binding.binding_id, { ...binding, function: { ...binding.function, provider_id: provider.provider_id }, revision: "2" }); };
+  assert.deepEqual(await service.runScene(context, scene, binding.binding_id, { text: "valid" }), { outcome: "needs_review" });
+  assert.equal(failures, 2);
+  saved.set(binding.binding_id, { ...binding, function: { ...binding.function, provider_id: provider.provider_id }, revision: "1" });
+  beforeFailure = () => { saved.set(binding.binding_id, { ...binding, function: { ...binding.function, provider_id: "someone-else" }, revision: "2" }); };
   await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "valid" }), { code: "actions.binding_changed" });
-  assert.equal(failures, 1);
+  assert.equal(failures, 2);
   saved.set(binding.binding_id, { ...binding, function: { ...binding.function, provider_id: provider.provider_id }, revision: "1" });
   const controller = new AbortController();
   beforeFailure = () => controller.abort(new Error("cancelled"));
   await assert.rejects(service.runScene({ ...context, signal: controller.signal }, scene, binding.binding_id, { text: "valid" }), /cancelled/);
-  assert.equal(failures, 1);
+  assert.equal(failures, 2);
 });
 
 test("D-16 M1 a saved binding is judgment_deleted only on its own provider's answer; another provider's answer, or an answer that throws or is late, leaves judgment_missing", async () => {
@@ -529,7 +540,9 @@ test("shared registration schemas retain independent validation and later regist
   } finally { dispose(); }
 });
 
-test("declared deadlines cancel the caller wait and fence late SQLite writes", async t => {
+// Decision 70 / D-34: the declared deadline ends the caller's wait only; the work goes on and what it commits after is kept. A cancel
+// still ends it and fences its writes (C-09).
+test("declared deadlines end the caller wait; the work's late write is kept, and a cancel still fences it", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const db = new DatabaseSync(":memory:"); db.exec("CREATE TABLE writes (body TEXT)");
   const service = new ActionService();
@@ -538,9 +551,9 @@ test("declared deadlines cancel the caller wait and fence late SQLite writes", a
   const entered = new Promise<void>(resolve => { started = resolve; });
   const blocked = new Promise<void>(resolve => { release = resolve; });
   const done = new Promise<void>(resolve => { finished = resolve; });
-  let signal: AbortSignal | undefined, late: unknown;
+  let signal: AbortSignal | undefined, late: unknown, blockedNext: Promise<void> | undefined;
   service.registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, async handle(c) {
-    signal = c.signal; started(); await blocked;
+    signal = c.execution_signal ?? c.signal; started(); await (blockedNext ?? blocked);
     try { await c.beforeEffect(); db.prepare("INSERT INTO writes VALUES (?)").run("late"); return { follow_up: true }; }
     catch (error) { late = error; throw error; } finally { finished(); }
   } }] });
@@ -548,10 +561,21 @@ test("declared deadlines cancel the caller wait and fence late SQLite writes", a
     const call = service.invoke(context, definition, { text: "start" });
     const refused = assert.rejects(call, (e: ActionError) => e.code === "actions.timeout");
     await entered; t.mock.timers.tick(40); await refused;
-    assert.equal(signal?.aborted, true);
+    assert.equal(signal?.aborted, false, "the deadline does not stop the work");
     release(); await done;
-    assert.ok(late instanceof ActionError);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM writes").get()!.n, 0);
+    assert.equal(late, undefined);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM writes").get()!.n, 1, "the late result is kept");
+    // A cancel ends the same work and fences its write.
+    const entering = new Promise<void>(resolve => { started = resolve; });
+    let unblock!: () => void; const holding = new Promise<void>(resolve => { unblock = resolve; });
+    release = unblock; const ended = new Promise<void>(resolve => { finished = resolve; });
+    blockedNext = holding;
+    const controller = new AbortController();
+    const cancelled = assert.rejects(service.invoke({ ...context, signal: controller.signal }, definition, { text: "again" }), (e: unknown) => e instanceof Error && e.message === "cancelled by the person");
+    await entering; controller.abort(new Error("cancelled by the person")); await cancelled;
+    unblock(); await ended;
+    assert.ok(late instanceof Error);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM writes").get()!.n, 1, "a cancelled call writes nothing");
   } finally { release(); db.close(); }
 });
 

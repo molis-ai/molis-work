@@ -98,9 +98,10 @@ test("extract rolls back both source and new knowledge pages when any insert fai
   });
 });
 
-test("pages.ai declares the candidate text, the command and the style, and no placeholder flag", () => {
+// BP pages shorter: a "shorter" rewrite that is not shorter still comes back, with `not_shorter` saying so.
+test("pages.ai declares the candidate text, the command, the style and whether a shorter rewrite came out shorter, and no placeholder flag", () => {
   const output = actions.ai.action.output_schema as { properties: Record<string, unknown>; required?: string[] };
-  assert.deepEqual(Object.keys(output.properties).sort(), ["command", "style", "text"]);
+  assert.deepEqual(Object.keys(output.properties).sort(), ["command", "not_shorter", "style", "text"]);
   assert.deepEqual([...(output.required ?? [])].sort(), ["command", "text"]);
 });
 

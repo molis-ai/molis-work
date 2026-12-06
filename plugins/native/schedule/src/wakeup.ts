@@ -56,16 +56,14 @@ export async function handleScheduleTaskWakeup(
   const task = getScheduleConversationTask(db, objectRef);
   if (!task || !task.enabled || task.archived) return { detail: "任务已停" };
   const history = task.turns.map((turn) => ({ kind: turn.kind, text: turn.text }));
+  // Only a pause, an archive or a deleted task stops the round's answer from being saved (C-09). An edit made while the round ran (its
+  // title, instructions, time, subject) does not: the answer was paid for and is kept, and the edit applies from the next round on
+  // (113-6 ③ C3).
   const assertCurrent = () => {
     control?.beforeEffect();
     const current = getScheduleConversationTask(db, objectRef);
-    // Marking the conversation read changes updated_at but does not invalidate the work.
-    if (!current || !current.enabled || current.archived || current.title !== task.title || current.instructions !== task.instructions
-      || current.hour !== task.hour || current.minute !== task.minute || current.notify_important !== task.notify_important
-      || current.repeat !== task.repeat || current.run_at !== task.run_at
-      || current.subject?.kind !== task.subject?.kind || current.subject?.id !== task.subject?.id) {
-      throw new Error("定时任务已暂停或改变，本轮结果未保存");
-    }
+    if (!current || !current.enabled || current.archived) throw new Error("定时任务已暂停，本轮结果未保存");
+    return current;
   };
   const writeTurn = async (operation: () => ScheduleConversationTurnRecord | undefined) => {
     let turn: ScheduleConversationTurnRecord | undefined;
@@ -88,24 +86,23 @@ export async function handleScheduleTaskWakeup(
     const text = parsed.text || "这一轮没有写出正文。";
     const important = parsed.marked ? parsed.important : raw.important;
     await writeTurn(() => {
-      assertCurrent();
+      const current = assertCurrent();
       const turn = appendScheduleConversationTurn(db, {
         task_id: task.task_id,
         kind: "assistant",
         text,
         important,
-        mark_unread: important && task.notify_important,
+        mark_unread: important && current.notify_important,
       }, now);
-      // A one-off task has run its one time; it stops in the same write as its answer.
-      if (task.repeat === "none") setScheduleConversationTaskEnabled(db, task.task_id, false, now);
+      // A one-off task has run its one time; it stops in the same write as its answer (as the task is now, not as the round began).
+      if (current.repeat === "none") setScheduleConversationTaskEnabled(db, task.task_id, false, now);
       return turn;
     });
     return { detail: important ? "important" : "ok" };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // A lost lease writes nothing; it is asked inside the write, so it cannot be lost between the check and the write. A pause
-    // or archive writes nothing. A task that is still on, even if its words changed while the round ran, keeps the sentence
-    // that the round did not finish.
+    // or archive writes nothing. A task that is still on keeps the sentence that the round did not finish.
     await writeTurn(() => {
       try { control?.beforeEffect(); } catch { return; }
       const latest = getScheduleConversationTask(db, objectRef);

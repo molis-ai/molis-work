@@ -133,20 +133,28 @@
       "count": 1,
       "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
     },
-    "apps/workbench/src/assistant-board-frame.ts": {
-      "count": 2,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "apps/workbench/src/assistant-board-specimens.ts": {
-      "count": 1,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
     "apps/workbench/src/assistant-dock.ts": {
       "count": 1,
       "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
     },
     "apps/workbench/src/assistant-text-parts.ts": {
       "count": 1,
+      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
+    },
+    "apps/workbench/src/board/assistant-board-frame.ts": {
+      "count": 2,
+      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
+    },
+    "apps/workbench/src/board/assistant-board-specimens.ts": {
+      "count": 1,
+      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
+    },
+    "apps/workbench/src/board/condition-samples.ts": {
+      "count": 3,
+      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
+    },
+    "apps/workbench/src/board/work-line-specimens.ts": {
+      "count": 2,
       "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
     },
     "apps/workbench/src/browser/account.ts": {
@@ -191,10 +199,6 @@
     },
     "apps/workbench/src/browser/write-checkers.ts": {
       "count": 1,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "apps/workbench/src/condition-samples.ts": {
-      "count": 3,
       "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
     },
     "apps/workbench/src/scripts/client/assistant-conversation.ts": {
@@ -267,10 +271,6 @@
     },
     "apps/workbench/src/work-line-parts.ts": {
       "count": 1,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "apps/workbench/src/work-line-specimens.ts": {
-      "count": 2,
       "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
     },
     "horizontal/agent-host/src/adapters/prologue-images.ts": {
@@ -433,6 +433,22 @@
       "count": 10,
       "remove_by": "C 线（合同台）；113-8 收官前清零"
     },
+    "packages/design-system/src/board/catalog-controls.ts": {
+      "count": 1,
+      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
+    },
+    "packages/design-system/src/board/catalog-language.ts": {
+      "count": 1,
+      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
+    },
+    "packages/design-system/src/board/catalog-presentation.ts": {
+      "count": 1,
+      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
+    },
+    "packages/design-system/src/board/catalog.ts": {
+      "count": 1,
+      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
+    },
     "packages/design-system/src/icons.ts": {
       "count": 2,
       "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
@@ -442,22 +458,6 @@
       "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
     },
     "packages/design-system/src/primitives/arrival.ts": {
-      "count": 1,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "packages/design-system/src/primitives/catalog-controls.ts": {
-      "count": 1,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "packages/design-system/src/primitives/catalog-language.ts": {
-      "count": 1,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "packages/design-system/src/primitives/catalog-presentation.ts": {
-      "count": 1,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "packages/design-system/src/primitives/catalog.ts": {
       "count": 1,
       "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
     },

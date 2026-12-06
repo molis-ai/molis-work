@@ -1,4 +1,3 @@
-import { shelfErrors } from "./errors.js";
 import type {
   ShelfItemKind,
   ShelfRecipeAvailability,
@@ -258,74 +257,16 @@ export function recipeAvailability(
 }
 
 /** DropAgent `RecipeOutput`. Progress chatter is never a deliverable. */
-const PROGRESS_LINES = new Set([
-  "开始运行",
-  "收尾",
-  "在写结果",
-  "在写文件",
-  "工具调用",
-  "工具调用完成",
-  "联网",
-  "思考中",
-  "进行中",
-  "失败",
-  "等待授权",
-  "写入 output/",
-  "正在收取结果",
-  "正在读取材料",
-  "正在查找任务材料",
-  "正在整理交付文件",
-  "Agent 正在处理材料",
-]);
-
-export function looksLikeDeliverable(text: string): boolean {
-  const trimmed = text.trim();
-  if (!trimmed) return false;
-  if (isProgress(trimmed)) return false;
-  if (isCompletionReport(trimmed)) return false;
-  return true;
-}
-
-function isProgress(text: string): boolean {
-  if (PROGRESS_LINES.has(text)) return true;
-  if (text.startsWith("任务失败")) return true;
-  if (text.startsWith("识别 ")) return true;
-  return false;
-}
-
-function isCompletionReport(text: string): boolean {
-  const trimmed = text.trim();
-  const lines = trimmed.split(/\r?\n/u).filter((line) => line.length > 0);
-  if (trimmed.length > 180 || lines.length > 3) return false;
-  const lower = trimmed.toLowerCase();
-  const talksAboutFile = lower.includes(".md")
-    || lower.includes(".json")
-    || lower.includes("文件")
-    || lower.includes("file");
-  const zh = trimmed.includes("已把")
-    || trimmed.includes("已将")
-    || trimmed.includes("已写入")
-    || trimmed.includes("已生成")
-    || trimmed.includes("已整合");
-  const zhDone = trimmed.includes("已完成") && talksAboutFile;
-  const en = lower.includes("wrote ")
-    || lower.includes("written ")
-    || lower.includes("created ")
-    || lower.includes("saved ")
-    || lower.includes("combined ");
-  return zh || zhDone || en;
-}
 
 /** SDK owns JSON syntax; Shelf owns deliverable meaning, output format and coverage presentation. */
 export function finalizeShelfRecipeResult(recipe: ShelfRecipeId, optionId: string | null, text: string,
   decodeJson: (text: string) => { ok: true; value: unknown } | { ok: false }, coverage: readonly string[] = []): string {
   if (recipe === "extract_structure" && resolvedChoiceId(recipe, optionId) === "json") {
     const decoded = decodeJson(text);
-    if (!decoded.ok || !decoded.value || typeof decoded.value !== "object" || Array.isArray(decoded.value)) {
-      throw shelfErrors.invalid_result("结构化结果必须是 JSON 对象");
-    }
-    return JSON.stringify(decoded.value, null, 2);
+    if (decoded.ok && decoded.value && typeof decoded.value === "object" && !Array.isArray(decoded.value)) return JSON.stringify(decoded.value, null, 2);
+    // An answer that is not a JSON object is still the model's, paid for: kept as it came, for the person to read and fix (decision 70, D-34).
+    return text;
   }
-  if (!looksLikeDeliverable(text)) throw shelfErrors.invalid_result("模型只返回了进度或完成说明，没有可交付的正文");
+  // Whatever the model wrote is the deliverable, even a short note: the person judges it, Shelf does not guess (decision 70).
   return coverage.length ? `${text}\n\n---\n材料覆盖说明：\n${coverage.map(note => `- ${note}`).join("\n")}\n` : text;
 }

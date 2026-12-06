@@ -153,11 +153,16 @@ test('large materials keep their ending and resume completed model batches after
   startContextJourney(dir,long,notePorts);j=await waitContextJourney(dir,long);
   assert.equal(j.phase,'failed','a round that did not get shorter stops');
   const batches=asked.length;assert.ok(batches>=3,'the material went through several batches');
-  assert.equal(Object.keys(j.synthesis!.notes).length,1,'the note that shrank its batch stays staged; the others are let go');
+  // Decision 70: every note the model wrote stays staged, the swollen ones too; those are only marked to be asked for again.
+  assert.equal(j.synthesis!.notes.length,batches,'every note stays staged, the ones no shorter than their batch included');
+  assert.equal(j.synthesis!.redo?.length,batches-1,'the notes no shorter than their batch are the ones a retry asks for again');
+  assert.equal((await fs.readdir(join(dir,CONTEXT_ONBOARDING_HOME_STORE.path,'journeys',long,'notes'))).length,batches,'no note was deleted');
+  assert.match(j.error!,/笔记都已保留/);
   swell=false;startContextJourney(dir,long,notePorts);j=await waitContextJourney(dir,long);
   assert.equal(j.phase,'review');
   assert.equal(asked.filter(batch=>batch===asked[0]).length,1,'the kept note is not asked for again');
-  assert.equal(asked.length,batches+batches-1,'only the batches whose notes were let go are asked again');
+  assert.equal(asked.length,batches+batches-1,'only the batches whose notes were no shorter are asked again');
+  assert.deepEqual(j.synthesis!.redo,[],'the notes asked for again were written anew');
 });
 
 // The page shows the summary's calls as a bar and times the rest by the calls done (user 2026-10-22). The count of every call, later
@@ -226,11 +231,16 @@ test('the person\'s versions of both onboarding instructions are what the model 
   }
 });
 
-test('a batch cannot cite a source outside its input or pass invented evidence to final synthesis',async t=>{
+test('decision 70: a batch note or proposal with no heading or an unknown source label is kept for review, citing only real materials',async t=>{
   const dir=await home(t),id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'files',selected:true,files:[await staged(dir,id,'long.md','Work facts\n'.repeat(11000))]}]});
-  let calls=0;startContextJourney(dir,id,{...pagesPorts(dir),model:async()=>({completeText:async()=>{calls++;return '# Invalid\nInvented evidence [S99]';}})});
-  const j=await waitContextJourney(dir,id);assert.equal(j.phase,'failed');assert.match(j.error!,/有效来源/);assert.equal(calls,1);assert.equal(Object.keys(j.synthesis!.notes).length,0);assert.equal(j.summary,null);
+  let calls=0;startContextJourney(dir,id,{...pagesPorts(dir),model:async()=>({completeText:async(prompt:ModelPromptInput)=>{calls++;
+    return typeof prompt!=='string'&&prompt.instruction.prompt_id==='onboarding.notes'?'Invented evidence [S99]':'Launch plan without a heading [S99]\nWork facts [S1]';}})});
+  const j=await waitContextJourney(dir,id);assert.equal(j.phase,'review',j.error??'');assert.ok(calls>=3,'two batch notes and the proposal');
+  assert.equal(j.synthesis!.notes.length,calls-1,'every batch note was kept, though it cites no material of its batch');
+  assert.equal(j.summary!.title,'Launch plan without a heading [S99]','the first line stands in for the missing title');
+  assert.equal(j.summary!.body,'Launch plan without a heading [S99]\nWork facts [S1]','the whole answer is the body, unknown label and all');
+  assert.deepEqual(j.summary!.references.map(r=>[r.label,r.used_in_summary]),[['S1',true]],'only a real material is marked as cited');
 });
 
 test('local scope → grounded summary → one real project and editable source documents; retries preserve edits', async t => {
@@ -382,12 +392,16 @@ test("RAC-2109 a summary title over 80 whole characters is cut to 79, then …, 
   });
 });
 
-test('missing model preserves imported bodies, restart/retry does not re-read, invalid citations cannot be adopted',async t=>{
+test('missing model preserves imported bodies, restart/retry does not re-read, a proposal of any shape is kept for review',async t=>{
   const dir=await home(t),id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'browser',selected:true,text:'Only October 8 is confirmed',url:'https://example.com/brief'}]});
   const ports={...pagesPorts(dir),model:async()=>({})};startContextJourney(dir,id,ports);let result=await waitContextJourney(dir,id);assert.equal(result.phase,'failed');assert.match(result.error!,/文字模型/);assert.equal(result.needs_model,true);const materialId=result.sources[0]!.references![0]!.source_id;
   startContextJourney(dir,id,{...pagesPorts(dir),readSource:async()=>{throw Error('must not read twice');},model:async()=>({completeText:async()=> '# Confirmed launch\nOctober 8 [S1]'})});result=await waitContextJourney(dir,id);assert.equal(result.phase,'review');assert.equal(result.summary!.references[0]!.source_id,materialId);
-  assert.throws(()=>parseContextSummary('# Bad\nNo citations',refs),/有效来源/);assert.throws(()=>parseContextSummary('# Bad\nWrong [S2]',refs),/有效来源/);
+  // Decision 70: a proposal is kept whatever its shape; the person reviews it before anything is adopted.
+  const uncited=parseContextSummary('# Plain\nNo citations',refs);assert.deepEqual([uncited.title,uncited.body,uncited.references.map(r=>r.used_in_summary)],['Plain','No citations',[false]]);
+  const wrong=parseContextSummary('# Wrong\nWrong [S2]',refs);assert.deepEqual([wrong.body,wrong.references.map(r=>r.used_in_summary)],['Wrong [S2]',[false]]);
+  const long=parseContextSummary('# '+'名'.repeat(121)+'\n'+'正文'.repeat(60_000),refs);assert.equal(long.title,'名'.repeat(120));assert.ok(long.body.startsWith('# '+'名'.repeat(121)+'\n')&&long.body.length===2+121+1+120_000,'an over-long heading stays whole in the body, and the body is not capped');
+  assert.throws(()=>parseContextSummary('  ',refs),/没有返回正文/);
   assert.throws(()=>contextSources([{kind:'browser',selected:true,url:'javascript:alert(1)',text:'x'}]),/网址/);
   const cancelled=randomUUID();withContextJourneys(dir,s=>{const j=s.create(cancelled);j.phase='reading';s.save(j);});assert.equal(readContextJourney(dir,cancelled).phase,'failed');
 });

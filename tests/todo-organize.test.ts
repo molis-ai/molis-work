@@ -160,11 +160,13 @@ test("organizing the spec example: BP todo unverified candidates listed and unse
 test("applying choices: added with sources and waiting state, linked by dependency, ignored remembered; the same mail again brings nothing back; undo removes it all", async t => {
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
-  const [send, wait, nudge] = batch.candidates;
+  const [send, wait, nudge, unverified] = batch.candidates;
+  // BP todo unverified: the candidate whose passage was not found word for word is listed too, and decided like the others.
   const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [
     { candidate_id: send!.candidate_id, action: "add", edits: { planned_date: "2026-10-01" } },
     { candidate_id: wait!.candidate_id, action: "add" },
     { candidate_id: nudge!.candidate_id, action: "ignore", ignore_reason: "不需要" },
+    { candidate_id: unverified!.candidate_id, action: "ignore", ignore_reason: "原文没有" },
   ] });
   assert.equal(applied.batch.status, "done");
   const items = (await f.me.invoke(todoActions.list, { view: "all" })).items;
@@ -178,7 +180,7 @@ test("applying choices: added with sources and waiting state, linked by dependen
 
   const again = await f.me.invoke(organize.extract, { materials: [MAIL] });
   assert.deepEqual(again.batch.candidates, [], "处理过和忽略过的不再列出");
-  assert.ok(again.batch.notes.includes("你之前忽略过的 1 条没有再列出"));
+  assert.ok(again.batch.notes.includes("你之前忽略过的 2 条没有再列出"));
   assert.ok(again.batch.notes.includes("已经在待办里的 2 条没有再列出"));
 
   const undone = await f.me.invoke(todoActions.revert, { batch_id: applied.change_batch_id });
@@ -186,7 +188,7 @@ test("applying choices: added with sources and waiting state, linked by dependen
   assert.equal((await f.me.invoke(todoActions.list, { view: "all" })).items.length, 0);
   const reopened = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
   assert.equal(reopened.status, "open", "撤销加入后，这两项回到待确认");
-  assert.deepEqual(reopened.candidates.map(candidate => candidate.decision?.action ?? null), [null, null, "ignored"]);
+  assert.deepEqual(reopened.candidates.map(candidate => candidate.decision?.action ?? null), [null, null, "ignored", "ignored"]);
 });
 
 test("an existing todo: the same thing merges sources, a hand-edited date stays the person's unless they take the new one, maybe-done completes only when chosen", async t => {
@@ -311,7 +313,7 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   let calls = 0;
   const f = fixture(t, () => ++calls === 1 ? JSON.stringify({ candidates: [], reference_only: [{ summary: "甲只是参考", material: 1 }] }) : "没有 JSON");
   const { batch } = await f.me.invoke(organize.extract, { materials });
-  assert.equal(f.prompts.length, 3, "the second part was asked once more, then marked");
+  assert.equal(f.prompts.length, 2, "C12: one call per part; the second part's unusable reply is kept and marked, not paid for again");
   assert.deepEqual(batch.materials.map(material => material.read), ["read", "failed"]);
   assert.deepEqual(batch.materials.map(material => [material.note, material.failure]), [["", null], ["", "other"]],
     "the unorganized material stores why as a code, no wording: the page says it, and that it can be organized again, in the person's language");
@@ -675,7 +677,8 @@ test("55-3 T3-02 reopened decisions survive pagination and explicit close across
   assert.deepEqual(notices.flatMap(notice => notice.subjects ?? []).filter(subject => subject.kind === TODO_BATCH_SUBJECT_KIND),
     [{ kind: TODO_BATCH_SUBJECT_KIND, id: batch.batch_id }], "undo names the previously hidden batch that now needs review");
   const reopened = (await f.inA.invoke(organize.get, { id: batch.batch_id })).batch;
-  assert.deepEqual(reopened.candidates.map(c => c.decision?.action ?? null), [null, null, "ignored"]);
+  // BP todo unverified: the fourth, unverified candidate was added with the others and comes back undecided after undo.
+  assert.deepEqual(reopened.candidates.map(c => c.decision?.action ?? null), [null, null, "ignored", null]);
   const kept = (await f.inA.invoke(todoActions.create, { title: "已采用的待办" })).item;
   const history = { ...batch, candidates: batch.candidates.map(candidate => ({ ...candidate, decision: {
     action: "added", item_id: kept.id, reason: "", at: batch.created_at,
@@ -702,7 +705,7 @@ test("55-3 T3-02 reopened decisions survive pagination and explicit close across
     const owner = new TodoOrganizer(store), access = { actor: "user" as const, actorId: "web-user" };
     assert.deepEqual(owner.list(access).items, []);
     assert.equal(owner.get(batch.batch_id, access).status, "done");
-    assert.deepEqual(owner.get(batch.batch_id, access).candidates.map(c => c.decision?.action ?? null), [null, null, "ignored"]);
+    assert.deepEqual(owner.get(batch.batch_id, access).candidates.map(c => c.decision?.action ?? null), [null, null, "ignored", null]);
     assert.equal(owner.close(batch.batch_id, access).revision, closed.revision);
     const first = owner.list(access, "all");
     assert.deepEqual(first.items.map(batch => batch.batch_id), Array.from({ length: 50 }, (_, index) => `done-${index}`).sort().reverse());

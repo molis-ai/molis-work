@@ -16,6 +16,17 @@ export type {
 } from "./boundaries.js";
 
 export { actionViewFor, fakeActionClient, fakeBoundActionClient } from "./action-fakes.js";
+export {
+  IsolatedHostBoundaryError,
+  createIsolatedPluginHarness,
+} from "./isolated-plugin-host.js";
+export type {
+  IsolatedActionStub,
+  IsolatedPluginDefinition,
+  IsolatedPluginHarness,
+  IsolatedPluginHarnessOptions,
+  IsolatedPluginRuntime,
+} from "./isolated-plugin-host.js";
 export { loopbackModel } from "./loopback-model.js";
 export type { LoopbackModelAnswer, LoopbackModelRequest } from "./loopback-model.js";
 

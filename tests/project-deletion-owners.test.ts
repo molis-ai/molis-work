@@ -78,7 +78,7 @@ function seed(home: string, projectId: string): void {
   const lingguang = openLingguangStore(home, projectId);
   const spark = lingguang.create({ title: "想法", body: "私密想法" });
   const talk = lingguang.openConversation([spark.id]);
-  lingguang.addReply(talk.conversation.id, "聊聊", "好", lingguang.conversation(talk.conversation.id));
+  lingguang.addReply(talk.conversation.id, "聊聊", "好");
   lingguang.close();
 
   const images = openImagesDatabase(home, projectId);

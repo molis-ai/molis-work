@@ -19,8 +19,6 @@ test("native proposal provenance sorts sources and rejects premature confirmatio
   assert.deepEqual(input, before);
   assert.equal(provenance.normalizeProposalSource({ ...input, confidence: 1, requires_user_confirmation: true }, 0).confidence, 1);
   const cases = [
-    { input: { ...input, source_refs: [" "] }, code: "goals.goal_tree_proposal.source_required", message: "第 3 个条目至少需要一个来源引用" },
-    { input: { ...input, reason: " " }, code: "goals.goal_tree_proposal.reason_required", message: "第 3 个条目必须说明业务理由" },
     ...[-1, 2, NaN, Infinity].map((confidence) => ({ input: { ...input, confidence },
       code: "goals.goal_tree_proposal.confidence_invalid", message: "第 3 个条目的置信度必须在 0 到 1 之间" })),
     { input: { ...input, requires_user_confirmation: false }, code: "goals.goal_tree_proposal.user_confirmation_required",
@@ -35,11 +33,22 @@ test("native proposal provenance sorts sources and rejects premature confirmatio
   });
 });
 
-test("malformed proposal sources report all missing facts without inventing confidence or provenance", () => {
+test("malformed proposal sources report all missing facts without inventing confidence", () => {
   assert.throws(() => provenance.normalizeProposalSource({ reason: "已讨论的方案" } as never, 0), error => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.kind, "invalid");
-    assert.deepEqual((error.details!.issues as Array<{ path: string }>).map(issue => issue.path), ["items[0].source_refs", "items[0].confidence"]);
+    assert.deepEqual((error.details!.issues as Array<{ path: string }>).map(issue => issue.path), ["items[0].confidence"]);
     return true;
+  });
+});
+
+// BP goals proposal provenance: an item without a source or a reason is taken as it is (asking again would pay for the answer twice);
+// the empty field is what the proposal shows as "未给来源" / "未给理由".
+test("BP goals proposal provenance an item without a source or a reason is taken, its gaps left empty for the proposal to show", () => {
+  assert.deepEqual(provenance.normalizeProposalSource({ source_refs: [" "], reason: " ", confidence: 0.5 }, 0), {
+    source_refs: [], reason: "", confidence: 0.5, requires_user_confirmation: true,
+  });
+  assert.deepEqual(provenance.normalizeProposalSource({ reason: "", confidence: 1 } as never, 0), {
+    source_refs: [], reason: "", confidence: 1, requires_user_confirmation: true,
   });
 });

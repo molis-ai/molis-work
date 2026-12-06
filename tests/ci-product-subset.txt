@@ -1,526 +1,84 @@
-# Test files the CI job `product-subset` runs (specs/archive/repository-anti-corruption §4.7, W2-16, decision #14).
-# One path per line; a line that starts with # is a comment. The rules this file must keep are in scripts/ci-product-subset/plan.mjs and
-# are checked by `pnpm health:check`; docs/system/PACKAGE-BOUNDARIES.md (the section 「产品子集作业」) says how the job runs and how it
-# joins Verify.
-#
-# What belongs here: the fast user-flow files that pass on Linux. What does not: the contract, gate and security tests the blocking jobs
-# already run (`pnpm test:security` too, since the `security-invariants` job joins Verify under decision #14; deduplication against
-# accepted main f47fa0da removed 28 files), files the Linux probe marks darwin or live (scripts/ci-linux-probe/select.mjs), and browser
-# files other than the smokes.
-# This first list comes from the Linux probe run 37895261962 on main (11878059): every file that passed there, carried no mark, was
-# not already run by the blocking job and took 5 seconds or less, plus the main flow of each product area ("Main flows", each at
-# most 60 seconds there) and the i18n test.
-#
-# Time: the job has a budget (.github/workflows/ci.yml: the files below in 15 minutes, the smokes in 8) and the run fails when files
-# are left unstarted, so the list stays inside it. A file you add is timed by the job (job summary, "Slowest files"); a file that
-# runs long on Linux does not belong here until it is made faster.
-# A flaky file is neither deleted from here nor skipped: it goes to tests/quarantine.json with an owner and an end date (30 days at most).
-
-# Browser smokes (3 to 5), each a different way in: a new project from the onboarding, direct addresses into the shell, the Goals page
-# following changes made elsewhere, leaving a Coding session for the project chooser and back, the Assistant dock taking a message.
-tests/assistant-dock-ime.e2e.test.ts
-tests/context-onboarding-blank.e2e.test.ts
-tests/goals-refresh.e2e.test.ts
-tests/project-management-navigation.e2e.test.ts
-tests/shell-direct-links.e2e.test.ts
-
-# Main flows: the main action or HTTP flow of each product area, and the i18n test (W2-16).
-tests/assistant-business-gateway.test.ts
-tests/call-budget.test.ts
-tests/coding-actions.test.ts
-tests/coding-product-http.test.ts
-tests/feed-item-actions.test.ts
-tests/git-product-http.test.ts
-tests/goals-actions.test.ts
-tests/goals-library-actions.test.ts
-tests/goals-command-actions.test.ts
-tests/goals-lifecycle-actions.test.ts
-tests/goals-web-actions.test.ts
-tests/home-event-actions.test.ts
-tests/i18n.test.ts
-tests/inbox-action-scenes.test.ts
-tests/issue-naming.test.ts
-tests/jelly-actions.test.ts
-tests/home-plugin-stage-pages.test.ts
-tests/local-web-actions.test.ts
-tests/mcp.test.ts
-tests/pages-actions.test.ts
-tests/pages-unicode-actions.test.ts
-tests/plugin-platform-composition.test.ts
-tests/project-plugins.test.ts
-tests/runtime-integration.test.ts
-tests/schedule-actions.test.ts
-tests/shelf-actions.test.ts
-tests/todo-plugin.test.ts
-tests/workspace-project-actions.test.ts
-
-# Fast files, by area.
-
-# agent
-tests/agent-action-tools-prologue.test.ts
-tests/agent-budget-prologue.test.ts
-tests/agent-built-plugins-workbench.test.ts
-tests/agent-definitions.test.ts
-tests/agent-host-wiring.test.ts
-tests/agent-host.test.ts
-tests/agent-pending-questions.test.ts
-tests/agent-plugin-identity.test.ts
-tests/agent-prompt-layers.test.ts
-tests/agent-question-types.test.ts
-tests/agent-reference-questions.test.ts
-tests/agent-review-http.test.ts
-tests/agent-review-provenance.test.ts
-tests/agent-review-provenance-node.test.ts
-tests/agent-review-surface.test.ts
-tests/agent-run-wait.test.ts
-tests/agent-workspace-none.test.ts
-
-# artifact
-tests/artifact-compare-moved.test.ts
-tests/artifact-links.test.ts
-tests/artifact-reference-ui.test.ts
-tests/artifact-subject-context.test.ts
-
-# assistant
-tests/assistant-answers.test.ts
-tests/assistant-attachments.test.ts
-tests/assistant-attention.test.ts
-tests/assistant-character.test.ts
-tests/assistant-executor.test.ts
-tests/assistant-executor-product.test.ts
-tests/assistant-contributions.test.ts
-tests/assistant-delegation.test.ts
-tests/assistant-diagnostics.test.ts
-tests/assistant-followups.test.ts
-tests/assistant-followups-collaborator.test.ts
-tests/assistant-http-logging.test.ts
-tests/assistant-image-restart-http.test.ts
-tests/assistant-island-script.test.ts
-tests/assistant-material.test.ts
-tests/assistant-memory-error-model.test.ts
-tests/assistant-reminders.test.ts
-tests/assistant-tool-words.test.ts
-tests/assistant-turns.test.ts
-tests/assistant-undo.test.ts
-tests/assistant-work-budget.test.ts
-tests/assistant-work-continuity.test.ts
-tests/assistant-continuation-control.test.ts
-
-# characters
-tests/characters-action-client.test.ts
-tests/characters-action-handlers.test.ts
-tests/characters-agent-host.test.ts
-tests/characters-appearance.test.ts
-tests/characters-import.test.ts
-tests/characters-module.test.ts
-tests/characters-native-execution.test.ts
-tests/characters-prologue.test.ts
-
-# coding
-tests/coding-artifacts.test.ts
-tests/coding-background-tasks.test.ts
-tests/coding-work-events.test.ts
-tests/mainline-line-read.test.ts
-tests/coding-background-wait.test.ts
-tests/coding-batch33-reconcile.test.ts
-tests/coding-changeset-http.test.ts
-tests/coding-checkers-settings.test.ts
-tests/coding-client-scripts.test.ts
-tests/coding-collab-handoff.test.ts
-tests/coding-commit-draft.test.ts
-tests/coding-companion-inputs.test.ts
-tests/coding-continuation.test.ts
-tests/coding-delegation-waits.test.ts
-tests/coding-delegation.test.ts
-tests/coding-diagnose-after-write.test.ts
-tests/coding-events.test.ts
-tests/coding-experience.test.ts
-tests/coding-history-requirements.test.ts
-tests/coding-long-session.test.ts
-tests/coding-mcp-settings-client.test.ts
-tests/coding-mcp.test.ts
-tests/coding-net-change.test.ts
-tests/coding-plan-amend-http.test.ts
-tests/coding-plan-dependencies.test.ts
-tests/coding-plugin-activation.test.ts
-tests/coding-project-work.test.ts
-tests/coding-projection.test.ts
-tests/coding-question-card.test.ts
-tests/coding-next-steps.test.ts
-tests/coding-recovery.test.ts
-tests/coding-report-usage.test.ts
-tests/coding-review-card.test.ts
-tests/coding-session-messages.test.ts
-tests/coding-session-recovery.test.ts
-tests/coding-session-title.test.ts
-tests/coding-step-claims.test.ts
-tests/coding-store.test.ts
-tests/coding-ui.test.ts
-tests/coding-work-executor.test.ts
-tests/coding-writers.test.ts
-
-# connector
-tests/connector-cli.test.ts
-tests/connector-local-actions.test.ts
-tests/connector-record-actions.test.ts
-tests/connector-document-import.test.ts
-tests/connector-method-directory.test.ts
-tests/connector-oauth-choice.test.ts
-tests/connector-oauth-declarations.test.ts
-tests/connector-provider-contracts.test.ts
-
-# context
-tests/context-ledger.test.ts
-tests/context-materialization.test.ts
-tests/context-onboarding-artifacts.test.ts
-tests/context-onboarding-documents.test.ts
-tests/context-owner-isolation.test.ts
-
-# feed
-tests/feed-assistant-context.test.ts
-tests/feed-connectors.test.ts
-tests/feed-contract.test.ts
-tests/feed-goal-promotion-authority.test.ts
-tests/feed-goal-promotion.test.ts
-tests/feed-goal-query.test.ts
-tests/feed-inbox-pages-loop.test.ts
-tests/feed-item-tags.test.ts
-tests/feed-local-history-delete.test.ts
-tests/feed-module-repositories.test.ts
-tests/feed-native-plugin.test.ts
-tests/feed-receive-chain.test.ts
-tests/feed-rich-content.test.ts
-tests/feed-sync-concurrency.test.ts
-tests/feed.test.ts
-
-# gmail
-tests/gmail-factory-boundaries.test.ts
-
-# goal
-tests/goal-decision-attention.test.ts
-tests/goal-deliverable-proposals.test.ts
-tests/goal-event-create-flow.test.ts
-tests/goal-event-history.test.ts
-tests/goal-event-imported-requirements.test.ts
-tests/goal-events.test.ts
-tests/goal-input-bindings.test.ts
-tests/goal-momentum-prototype.test.ts
-tests/goal-momentum.test.ts
-tests/goal-tree-event-flow.test.ts
-
-# goals
-tests/goals-client-request.test.ts
-tests/goals-command-module.test.ts
-tests/goals-context-ui.test.ts
-tests/goals-dialogs-ui.test.ts
-tests/goals-document-ui.test.ts
-tests/goals-kanban-ui.test.ts
-tests/goals-momentum-ui.test.ts
-tests/goals-navigation-model.test.ts
-tests/goals-policy-ui.test.ts
-tests/goals-query-facts.test.ts
-tests/goals-query-module.test.ts
-tests/goals-relation-ui.test.ts
-tests/goals-status-ui.test.ts
-tests/goals-stored-json.test.ts
-tests/goals-tree-ui.test.ts
-
-# memory
-tests/clean-home-memory-baseline.test.ts
-tests/memory-clear-restart.test.ts
-tests/memory-formation.test.ts
-tests/memory-initialization.test.ts
-tests/memory-learning.test.ts
-tests/memory-plugin-save.test.ts
-tests/memory-runtime-policy.test.ts
-tests/memory-review-remember-cancellation.test.ts
-tests/memory-review-forget-revocation.test.ts
-tests/memory-list-revocation.test.ts
-tests/memory-source-snapshot-withdrawal.test.ts
-tests/memory-use-receipts.test.ts
-tests/prologue-memory-run-context.test.ts
-tests/memory-spoken.test.ts
-tests/memory-text.test.ts
-tests/memory-upkeep.test.ts
-
-# model
-tests/model-dns.test.ts
-tests/model-prompt-cache.test.ts
-tests/model-protocol-mapping.test.ts
-tests/model-providers.test.ts
-tests/model-thinking.test.ts
-
-# pages
-tests/pages-conversion.test.ts
-tests/pages-draft-race.test.ts
-tests/pages-drag-preview.test.ts
-tests/pages-drag-target.test.ts
-tests/pages-import-content.test.ts
-tests/pages-input-rules.test.ts
-tests/pages-landing-late-authority.test.ts
-tests/pages-plugin.test.ts
-tests/pages-surface-naming.test.ts
-
-# plugin
-tests/plugin-action-route.test.ts
-tests/plugin-artifact-client.test.ts
-tests/plugin-authoring.test.ts
-tests/plugin-capability-availability.test.ts
-tests/plugin-catalog-companions.test.ts
-tests/plugin-dependency-resolution.test.ts
-tests/plugin-durable-coordination.test.ts
-tests/plugin-event-recovery.test.ts
-tests/plugin-events.test.ts
-tests/plugin-host-executor.test.ts
-tests/plugin-input-graph.test.ts
-tests/plugin-isolation-restart.test.ts
-tests/plugin-lifecycle-states.test.ts
-tests/plugin-market-catalog.test.ts
-tests/plugin-model-selection.test.ts
-tests/plugin-notification-bell.test.ts
-tests/plugin-package.test.ts
-tests/plugin-panel-seam.test.ts
-tests/plugin-picker-pins.test.ts
-tests/plugin-private-storage.test.ts
-tests/plugin-rail-selection.test.ts
-tests/plugin-release-artifact.test.ts
-tests/plugin-runtime-integration.test.ts
-tests/plugin-tab-groups-multiselect.test.ts
-
-# project
-tests/project-approvals.test.ts
-tests/project-arrival-chooser.test.ts
-tests/project-arrival-http.test.ts
-tests/project-arrival.test.ts
-tests/project-brief.test.ts
-tests/project-deletion-assistant.test.ts
-tests/project-deletion-declarations.test.ts
-tests/project-deletion-memory.test.ts
-tests/project-deletion-owners.test.ts
-tests/project-plugin-registry.test.ts
-tests/project-policy-save.test.ts
-tests/project-recycle.test.ts
-tests/project-settings-accordion.test.ts
-tests/project-settings-stage.test.ts
-
-# prologue
-tests/prologue-approval-attachment.test.ts
-tests/prologue-approval-bridge.test.ts
-tests/prologue-checkpoints.test.ts
-tests/prologue-compaction.test.ts
-tests/prologue-git.test.ts
-tests/prologue-inference-images.test.ts
-tests/prologue-inference-native.test.ts
-tests/prologue-input-claims.test.ts
-tests/prologue-materials.test.ts
-tests/prologue-memory-formation.test.ts
-tests/prologue-model-controls.test.ts
-tests/prologue-model-retry.test.ts
-tests/prologue-node-start-order.test.ts
-tests/prologue-project-board.test.ts
-tests/prologue-recovery.test.ts
-tests/prologue-review-child-command.test.ts
-tests/prologue-review-feedback.test.ts
-tests/prologue-start-refusal.test.ts
-tests/prologue-status-projection.test.ts
-tests/prologue-step-amend.test.ts
-tests/prologue-stop-review.test.ts
-tests/prologue-storage-claims.test.ts
-tests/prologue-stream.test.ts
-tests/prologue-subagents.test.ts
-tests/prologue-taskboard.test.ts
-
-# session
-tests/session-project-binding-router.test.ts
-
-# Other areas
-tests/announce-guard.test.ts
-tests/arrival-components.test.ts
-tests/artifacts-module.test.ts
-tests/builtin-plugin-composition.test.ts
-tests/catalog-connectors.test.ts
-tests/chrome-inner-scroll.test.ts
-tests/cli-protocol.test.ts
-tests/cognia-ai.test.ts
-tests/cognia-runtime.test.ts
-tests/cognia-workbench.test.ts
-tests/contextual-interaction.test.ts
-tests/coss-control-language.test.ts
-tests/creative-artifact-promote.test.ts
-tests/creative-tools-plugins.test.ts
-tests/cross-device-client.test.ts
-tests/demo-plugin-sample.test.ts
-tests/desktop-shell-bootstrap.test.ts
-tests/diff-plugin.test.ts
-tests/document-import-providers.test.ts
-tests/execution-lifetime.test.ts
-tests/form-draft-questions.test.ts
-tests/form-draft-retry.test.ts
-tests/form-fillpage-answer-length.test.ts
-tests/functions-agent-references.test.ts
-tests/functions-version-contract.test.ts
-tests/generated-plugin-prompts.test.ts
-tests/git-operation-review.test.ts
-tests/git-plugin.test.ts
-tests/governance-collaboration-module.test.ts
-tests/governance-provenance.test.ts
-tests/home-offer-actions.test.ts
-tests/host-inference-completion.test.ts
-tests/im-browser-state.test.ts
-tests/im-domain.test.ts
-tests/im-local-project.test.ts
-tests/images-plugin.test.ts
-tests/images-providers.test.ts
-tests/images-service.test.ts
-tests/import-boundary-template.test.ts
-tests/inbox-native-plugin.test.ts
-tests/inbox-prepared-pages.test.ts
-tests/interaction-examples.test.ts
-tests/interaction-reask.test.ts
-tests/interaction-recovery.test.ts
-tests/jelly-calendar.test.ts
-tests/jelly-replication.test.ts
-tests/lingguang-store.test.ts
-tests/list-silent-refresh.test.ts
-tests/local-host-checkpoint.test.ts
-tests/mcp-protocol.test.ts
-tests/package-dev-requirements.test.ts
-tests/personal-artifact-owner.test.ts
-tests/planning-engine.test.ts
-tests/plugin-interaction-answer.test.ts
-tests/ppt-subject-kind.test.ts
-tests/primitives.test.ts
-tests/projects-module.test.ts
-tests/question-rules-consistency.test.ts
-tests/prompt-registration.test.ts
-tests/runtime-binding-error-codes.test.ts
-tests/runtime-binding-ledger.test.ts
-tests/runtime-context-entry.test.ts
-tests/runtime-dependency-flatten.test.ts
-tests/runtime-host.test.ts
-tests/schedule-conversation-tasks.test.ts
-tests/schedule-plugin.test.ts
-tests/schedule-task-runner.test.ts
-tests/scheduler.test.ts
-tests/search-evidence-runtime.test.ts
-tests/search-references.test.ts
-tests/secret-store-format.test.ts
-tests/personal-goals-sync.test.ts
-tests/personal-goals-sync-refusal.test.ts
-tests/personal-sync-scheduler.test.ts
-tests/sync-device.test.ts
-tests/sync-json-content.test.ts
-tests/sync-item-isolation.test.ts
-tests/sync-selection-dependencies.test.ts
-tests/workbench-client-compression.test.ts
-tests/builtin-sync-bindings.test.ts
-tests/server-cli.test.ts
-tests/server-database-baseline.test.ts
-# PG-026-S1-S3-8: original registration failure keeps the copy; changed originals refuse processing.
-tests/shelf-original-feedback-http.test.ts
-tests/shelf-settings.test.ts
-tests/soft-workbench-refinement.test.ts
-tests/system-search-artifact-open.test.ts
-tests/system-search.test.ts
-tests/tab-reorder.test.ts
-tests/tab-split-drop.test.ts
-tests/tab-strip-share.test.ts
-tests/tab-workspace-ops.test.ts
-tests/tab-workspace-view.test.ts
-tests/todo-actions.test.ts
-tests/todo-from-inbox.test.ts
-tests/todo-organize.test.ts
-tests/typesafe-inference-port.test.ts
-tests/uninstall-catalog.test.ts
-tests/uninstall-receipt.test.ts
-tests/observation-coverage-plan.test.ts
-tests/observation-layer.test.ts
-tests/attention-atomic-effects.test.ts
-tests/v1.test.ts
-tests/visual-foundation.test.ts
-tests/design-system-giants.test.ts
-tests/web-mutation-key-settle.test.ts
-tests/web-route-table.test.ts
-tests/web-service-settings-client.test.ts
-tests/work-placement.test.ts
-tests/workbench-asset-cache.test.ts
-tests/served-script-text.test.ts
-tests/workbench-local-links.test.ts
-tests/workbench-ui-platform.test.ts
-tests/workflow-content-actions.test.ts
-tests/workflow-station-kinds.test.ts
-tests/workflows-delegation.test.ts
-tests/workflows-project-deletion.test.ts
-tests/workflows-stop-and-token.test.ts
-tests/workspace-directory.test.ts
-tests/workspace-git-index.test.ts
-tests/workspace-git-read.test.ts
-tests/replica-dependencies.test.ts
-tests/workspace-production-events.test.ts
-
-tests/connector-status.test.ts
-tests/connector-consumer-usages.test.ts
-
-# SYS-01/02/03: material exclusion, deletion and round budget through production owners.
-tests/knowledge-cards.test.ts
-tests/knowledge-reads.test.ts
-tests/canonical-json-value.test.ts
-tests/feed-rule-replication.test.ts
-tests/characters-replication.test.ts
-tests/schedule-replication.test.ts
-tests/issues-replication.test.ts
-
-tests/memory-unknown-facts.test.ts
-# W5-06 PRR-12: every shown plugin's stage page is drawn once, from the Manifest view that opens it.
-tests/declared-stages.test.ts
-# W5-16 RAC-104: original Runtime configuration recovery and read-only credential preflight through production owners.
-# W5-16 RAC-105-A: real process exclusion, owner capability refusal and crash/release recovery.
-# W5-06 RAC-75～78: view placement declarations are checked by the SDK and read by the rail, settings, creates and starts.
-tests/view-placement-declarations.test.ts
-# BL-635 RAC-1115: every name the workbench entry gives out has an importer outside the workbench, or a listed reason to stay.
-tests/workbench-entry-exports.test.ts
-# SQLD-06 (SQLD-b): .nvmrc, the workflows and engines name one Node patch; on that Node the SQLite is the one the plugin statement check was read against.
-tests/sqlite-version-notice.test.ts
-# SQLD-01..04: what the project connection promises its callers, on the driver underneath it (the macOS-only compile list is in sqlite-build-options).
-tests/sqlite-driver-conformance.test.ts
-# 14 T10 FSS-71: the personal Assistant replies in the page's language; work with no page reads the Home's last-used record.
-tests/reply-language.test.ts
-# FSS-54, FSS-56, FSS-58: the baseline files of the interface parse and hold the 194 frozen names, nothing keeps a second table, and what ships has a row. A broken file stops the Host at import: a build defect caught here, before a release.
-tests/ui-baseline.test.ts
-tests/ui-resources.test.ts
-# 14 T8 FSS-60, FSS-63, FSS-69: the Host's text context: words a session registers and takes back, a language that ends with its scope, one context per process.
-tests/host-ui-text.test.ts
-
-# Account session and Host refusal tests already run in the blocking security-invariants job (pnpm test:security).
+# Decision 85 curated CI product subset (<= 80 high-signal files, slimmed from 442).
+# Covers: required i18n, 5 golden browser smokes, core host/storage/runtime/plugin/agent contracts,
+# and one fast representative per built-in plugin and platform vertical.
+# Full suite runs nightly on main, at stage gates (57/76/90), and on core engine swaps.
 tests/account-client.test.ts
 tests/account-inflight-effects.test.ts
-
-# 2026-11-08 low A-1: D0215 / D0217 / D0232 (existing security cases remain in test:security)
-tests/goals-plugin-prefix-routes.test.ts
-tests/goals-contract-ownership.test.ts
-tests/memory-retention-roundtrip.test.ts
-tests/goals-project-database.test.ts
-tests/goal-events-state.test.ts
-
-tests/desktop-account-entry.test.ts
-tests/project-guidance-actions.test.ts
-tests/anysearch-single-owner.test.ts
-
-# Security refusals only the full suite ran (user 12-02): fast, non-browser files that assert a C-xx / S-xx refusal itself and that no
-# blocking job named; the PR that added them says which refusal each one keeps.
-tests/goal-progress-plugin-identity.test.ts
-tests/project-directories.test.ts
-tests/secret-store-missing-key.test.ts
-tests/feed-evidence-holds.test.ts
-tests/connector-connection-declarers.test.ts
-tests/host-log-listeners.test.ts
+tests/agent-host.test.ts
+tests/agent-review-provenance.test.ts
+tests/artifact-links.test.ts
+tests/artifacts-module.test.ts
+tests/assistant-contributions.test.ts
+tests/assistant-diagnostics.test.ts
+tests/assistant-dock-ime.e2e.test.ts
+tests/attention-atomic-effects.test.ts
+tests/builtin-plugin-composition.test.ts
+tests/call-budget.test.ts
+tests/catalog-connectors.test.ts
+tests/characters-module.test.ts
+tests/cli-protocol.test.ts
+tests/coding-continuation.test.ts
+tests/coding-delegation.test.ts
+tests/cognia-ai.test.ts
+tests/connector-oauth-choice.test.ts
+tests/context-materialization.test.ts
+tests/context-onboarding-blank.e2e.test.ts
+tests/desktop-shell-bootstrap.test.ts
+tests/diff-plugin.test.ts
 tests/evaluation-service.test.ts
-tests/git-worktrees.test.ts
-tests/cli-goals-actions.test.ts
-tests/feed-out-rules.test.ts
-tests/connector-call-control.test.ts
-
-# Goal transport and trusted-review refusals that replaced the boundary scans (113-2, user 12-03): the behavior rejections themselves.
-tests/resident-management-actions.test.ts
-tests/management-door-identity.test.ts
-tests/goal-management-identity.test.ts
+tests/execution-lifetime.test.ts
+tests/feed-assistant-context.test.ts
+tests/form-draft-retry.test.ts
+tests/git-plugin.test.ts
+tests/goals-project-database.test.ts
+tests/goals-refresh.e2e.test.ts
+tests/governance-collaboration-module.test.ts
+tests/i18n.test.ts
+tests/im-domain.test.ts
+tests/images-providers.test.ts
+tests/inbox-native-plugin.test.ts
+tests/issues-replication.test.ts
+tests/jelly-calendar.test.ts
+tests/lingguang-store.test.ts
+tests/local-host-checkpoint.test.ts
+tests/local-web-actions.test.ts
+tests/mainline-line-read.test.ts
+tests/mcp-protocol.test.ts
+tests/mcp.test.ts
+tests/memory-clear-restart.test.ts
+tests/memory-spoken.test.ts
+tests/model-protocol-mapping.test.ts
+tests/model-providers.test.ts
+tests/observation-layer.test.ts
+tests/pages-conversion.test.ts
+tests/plugin-dependency-resolution.test.ts
+tests/plugin-isolation-restart.test.ts
+tests/plugin-lifecycle-states.test.ts
+tests/project-approvals.test.ts
+tests/project-management-navigation.e2e.test.ts
+tests/project-plugin-registry.test.ts
+tests/projects-module.test.ts
+tests/prologue-approval-bridge.test.ts
+tests/prologue-checkpoints.test.ts
+tests/prologue-status-projection.test.ts
+tests/prompt-registration.test.ts
+tests/reply-language.test.ts
+tests/runtime-dependency-flatten.test.ts
+tests/runtime-host.test.ts
+tests/schedule-plugin.test.ts
+tests/secret-store-format.test.ts
+tests/server-cli.test.ts
+tests/shelf-settings.test.ts
+tests/shell-direct-links.e2e.test.ts
+tests/sqlite-driver-conformance.test.ts
+tests/sync-item-isolation.test.ts
+tests/system-search.test.ts
+tests/tab-workspace-ops.test.ts
+tests/todo-actions.test.ts
+tests/ui-baseline.test.ts
+tests/uninstall-catalog.test.ts
+tests/web-mutation-key-settle.test.ts
+tests/web-route-table.test.ts
+tests/workbench-client-compression.test.ts
+tests/workbench-ui-platform.test.ts
+tests/workflows-delegation.test.ts

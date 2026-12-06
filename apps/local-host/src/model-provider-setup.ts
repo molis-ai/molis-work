@@ -154,8 +154,9 @@ export function modelCheckProblem(raw: string): string {
   const reason = code === "MODEL_HTTP_ERROR" ? httpReason(status)
     : code === "MODEL_NETWORK_FAILED" ? (/resolved|ENOTFOUND/i.test(raw) ? uiText.text("workbench.model-provider-setup.host-address-could-not-be-found-check-base")
       : /ECONNREFUSED/i.test(raw) ? uiText.text("workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base") : uiText.text("workbench.model-provider-setup.could-not-connect-address-check-base-url-network"))
-    : code === "MODEL_RESPONSE_INVALID" || raw === "模型返回了空内容" ? uiText.text("workbench.model-provider-setup.service-answered-but-not-api-format-check-base")
-    : /超时/.test(raw) ? uiText.text("workbench.model-provider-setup.no-response-came-back-check-address-network-then")
+    : code === "MODEL_KEYLESS_REMOTE" ? uiText.text("workbench.model-provider-setup.keyless-service-only-reaches-this-machine")
+    : code === "MODEL_RESPONSE_INVALID" ? uiText.text("workbench.model-provider-setup.service-answered-but-not-api-format-check-base")
+    : code === "MODEL_TIMEOUT" ? uiText.text("workbench.model-provider-setup.no-response-came-back-check-address-network-then")
     : uiText.text("workbench.model-provider-setup.check-did-not-finish-code", { code: code ?? "unknown" });
   return reason;
 }

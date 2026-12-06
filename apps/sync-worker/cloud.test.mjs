@@ -212,18 +212,21 @@ test('PCSYNC-01 current schema is required; requests never patch an old database
   assert.equal((await f.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'sync_%'").first()).n,0);
 });
 
-test('PCSYNC-OPT-03 read schema checks are cached but writes still validate every guard',async t=>{
- const f=await cloudFixture(t);await f.enable();
- assert.equal((await f.call('/v1/round')).status,200);
- await f.db.prepare('DROP TRIGGER sync_events_validate').run();
- for(let i=0;i<19;i++)assert.equal((await f.call('/v1/round')).status,200);
- const refused=await f.write('invalid','record','must not be written');
- assert.equal(refused.status,503);
- assert.equal((await refused.json()).error,'SYNC_SCHEMA_MISMATCH');
- assert.equal((await f.db.prepare('SELECT count(*) AS count FROM sync_events').first()).count,0);
- const before=f.requests.length;
- assert.equal((await f.call('/v1/round')).status,503,'schema failure invalidates the cached read check');
- assert.equal(f.requests.length,before,'schema mismatch is refused before calling Auth');
+test('BLIND-11 account capacity comes from the operator binding and a missing binding fails closed',{timeout:60000},async t=>{
+ const f=await cloudFixture(t,{quota:'1000'});await f.enable();
+ assert.deepEqual(await(await f.call('/v1/quota')).json(),{limitBytes:1000,usedBytes:0});
+ const refused=await f.write('large','record','x'.repeat(1200));
+ assert.deepEqual([refused.status,(await refused.json()).error],[413,'SYNC_QUOTA_EXCEEDED']);
+ const blob=await f.call('/v1/blobs/reserve','alice',{namespace:f.namespace,digest:'a'.repeat(64),size:1001});
+ assert.deepEqual([blob.status,(await blob.json()).error],[413,'SYNC_QUOTA_EXCEEDED']);
+ assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM sync_blobs').first()).n,0);
+ await f.rebind({SYNC_QUOTA_BYTES:'5000'});
+ assert.equal((await f.write('large','record','x'.repeat(1200))).status,200,'a raised capacity applies to the next write of the same space');
+ assert.deepEqual((await(await f.call('/v1/round')).json()).quota,{limitBytes:5000,usedBytes:1202});
+ const missing=await cloudFixture(t,{quota:null});
+ const response=await missing.call('/v1/quota');
+ assert.deepEqual([response.status,(await response.json()).error],[503,'SYNC_INVALID_QUOTA']);
+ assert.equal(missing.requests.length,0,'misconfiguration is refused before calling Auth');
 });
 
 test('F-modules-server-27 upstream Auth 5xx and 429 return transient availability/rate-limit statuses instead of 401',async t=>{

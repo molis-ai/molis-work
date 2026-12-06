@@ -19,7 +19,7 @@ export async function applyMigrations(db){
 }
 
 /** Synthetic upstream + ephemeral D1 only. No Cloudflare credentials or live Auth. */
-export async function cloudFixture(t,{authOrigin='https://auth.example.test',mode='cloud',schema=true,rateLimit=600,imAuth,signedAuth,permanentCleanup=true}={}) {
+export async function cloudFixture(t,{authOrigin='https://auth.example.test',mode='cloud',schema=true,rateLimit=600,imAuth,signedAuth,permanentCleanup=true,quota='100000000'}={}) {
   const {Miniflare,Response,convertV4MiniflareOptions}=await import(process.env.MOLIS_SYNC_MINIFLARE_MODULE||'miniflare');
   const requests=[];
   const options={modulesRoot:fileURLToPath(new URL('./dist/',import.meta.url)),modules:[{type:'ESModule',path:fileURLToPath(new URL('./dist/index.js',import.meta.url))},{type:'CompiledWasm',path:fileURLToPath(new URL('./dist/index_bg.wasm',import.meta.url))}],compatibilityDate:'2026-09-19',d1Persist:false,r2Persist:false,ratelimits:{SYNC_RATE_LIMIT:{namespace_id:'471982705',simple:{limit:rateLimit,period:60}}},r2Buckets:{FILES:"isolated-blobs"},d1Databases:{DB:'cloud-quota-test'},bindings:{DEPLOYMENT_MODE:mode,AUTH_ORIGIN:authOrigin,APPLICATION_ID:'work'},outboundService:async request=>{
@@ -34,6 +34,7 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
     // Auth v1 identity shape: the Worker reads data.user.{userId,issuer} and data.session.applicationId.
     return Response.json({data:{user:{issuer:new URL(authOrigin).origin,userId:user,displayName:user,email:null},session:{applicationId:user==='wrong-app'?'other':'work'}}});
   }};
+  if(quota!==null)options.bindings.SYNC_QUOTA_BYTES=quota;
   if(signedAuth)options.bindings.SYNC_READ_AUTH='signed';
   if(permanentCleanup)options.bindings.SYNC_PERMANENT_CLEANUP='enabled';
   const mf=new Miniflare(convertV4MiniflareOptions(options));
@@ -45,10 +46,14 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
   const selection={plugin_id:'58428a6b-851a-40e2-93d3-8aae2772b3fd',publisher_id:'example',publisher_signature:'synthetic-only',collection_id:'records',schema_version:1};
   const namespace=JSON.stringify([selection.plugin_id,selection.publisher_id,selection.publisher_signature,selection.collection_id,selection.schema_version]);
   const enable=async(user='alice')=>{
-    const policy={spaceId:space(user),revision:0,selections:[selection]};const result=await call('/v1/policy',user,policy,'PUT');assert.equal(result.status,200);return result.json();
+    const policy={spaceId:space(user),revision:0,selections:[selection]};const result=await call('/v1/policy',user,policy,'PUT');assert.equal(result.status,200);
+    // Tests also seed events with direct SQL, which bypasses the Worker's per-write capacity publication.
+    if(quota!==null)await db.prepare('INSERT INTO sync_quota VALUES (?,?) ON CONFLICT(space) DO NOTHING').bind(space(user),Number(quota)).run();
+    return result.json();
   };
   const write=(operation,key,value,{user='alice',base=0,policyRevision=1,attachments=[]}={})=>call('/v1/changes',user,{namespace,policyRevision,mutation:{operationId:operation,key,base,value},attachments});
   const transport=(url,options={})=>{const headers=new Headers(options.headers);if(options.body instanceof Uint8Array)headers.set('Content-Length',String(options.body.byteLength));return mf.dispatchFetch(String(url),{...options,headers});};
-  const writeMode=async value=>{options.bindings.SYNC_WRITE_MODE=value;await mf.setOptions(convertV4MiniflareOptions(options));db=await mf.getD1Database('DB');bucket=await mf.getR2Bucket('FILES');};
-  return {get db(){return db;},call,space,namespace,selection,enable,write,requests,transport,writeMode,get bucket(){return bucket;},scheduled:async()=>{const worker=await mf.getWorker();return worker.scheduled({cron:'17 * * * *',scheduledTime:Date.now()});}};
+  const rebind=async bindings=>{Object.assign(options.bindings,bindings);await mf.setOptions(convertV4MiniflareOptions(options));db=await mf.getD1Database('DB');bucket=await mf.getR2Bucket('FILES');};
+  const writeMode=value=>rebind({SYNC_WRITE_MODE:value});
+  return {get db(){return db;},call,space,namespace,selection,enable,write,requests,transport,writeMode,rebind,get bucket(){return bucket;},scheduled:async()=>{const worker=await mf.getWorker();return worker.scheduled({cron:'17 * * * *',scheduledTime:Date.now()});}};
 }

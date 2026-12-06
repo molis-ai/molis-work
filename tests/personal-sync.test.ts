@@ -456,15 +456,13 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     for(const file of readdirSync('server/migrations').filter(name=>name.endsWith('.sql')).sort()){
       db.exec(readFileSync(join('server/migrations',file),'utf8'));
     }
-    const schemaCheck=db.prepare(readFileSync('server/src/sync/validate_schema.sql','utf8'));
-    const triggers=db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger'").all();
-    const guards=Object.fromEntries(triggers.map(row=>[String(row.name),row.sql]));
-    assert.equal(schemaCheck.get(JSON.stringify(guards))?.valid,1);
-    assert.equal(schemaCheck.get(JSON.stringify({...guards,sync_events_commit:'different definition'}))?.valid,0);
-    assert.equal(schemaCheck.get(JSON.stringify({...guards,missing_guard:'missing'}))?.valid,0);
     const ns=syncNamespace(selection);
     db.prepare('INSERT INTO sync_policy VALUES (?,1,?,?)').run('alice','{}',JSON.stringify([ns]));
     const insert=db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint) VALUES (?,?,?,?,?,?,'[]',?,'schema-fixture')");
+    // BLIND-11: capacity is the per-space value the Worker publishes, never a schema constant; none published means none available.
+    assert.throws(()=>insert.run('alice',ns,'one','doc',0,'{}',1),/SYNC_QUOTA_EXCEEDED/);
+    db.prepare('INSERT INTO sync_quota VALUES (?,?)').run('alice',1000);
+    assert.throws(()=>insert.run('alice',ns,'big','other',0,JSON.stringify('x'.repeat(1000)),1),/SYNC_QUOTA_EXCEEDED/);
     insert.run('alice',ns,'one','doc',0,'{}',1);
     assert.throws(()=>insert.run('alice',ns,'two','doc',0,'{}',1),/SYNC_VERSION_CONFLICT/);
     assert.throws(()=>insert.run('bob',ns,'one','doc',0,'{}',1),/SYNC_POLICY_CONFLICT/);

@@ -12,4 +12,6 @@ The desktop Host uses its active account token. Every discussion request checks 
 
 Publish a project with `POST /v1/im/shares` using `tenantId`, `localProjectId` and `title`. The response's project ID is scoped to the verified publisher. Team members discover projects through `GET /v1/im/shares?tenantId=…` and open a room with `POST /v1/im/rooms/ensure`. Only the publisher can withdraw the share through `POST /v1/im/shares/revoke`. The D1 transaction checks the project share when writing. Auth membership changes take effect at the final remote membership check before the write.
 
+Discussion write bodies are read through the same streaming bound as sync batches: above 2 MiB they are refused with 413 `ITEM_TOO_LARGE` before being buffered. Errors return stable codes in `{"error":code}`; the desktop Host turns them into localized messages.
+
 Under `/v1/im/rooms/{roomId}/`, use `bootstrap` to open, `changes?afterSequence=…` with `If-None-Match` to catch up, and `messages`, `threads`, `read` and `search` for discussion operations. Messages and topic creation use a stable client ID per author and room. A client advances its cursor only through the messages it has consumed.

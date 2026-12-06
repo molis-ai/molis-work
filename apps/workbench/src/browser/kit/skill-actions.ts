@@ -6,13 +6,13 @@ import { adoptDraft, createDraft, discardDraft, dismissSource, listDrafts, listV
 import { written, type SkillEntry, type WritingContext } from "./writing-context.js";
 import { diffOf, draftBand, textOf, upstreamMarkup, versionsMarkup } from "./workshop.js";
 
-// A Skill's own actions on the 「能力包」 page (batches 41 and 42): open a draft of it (a change, a copy, a restored version, its source's
+// A Skill's own actions on the 「能力包」 page (batches 41 and 42): open a draft of it (a change, a copy, its source's
 // newer version), delete it and take that back, set it to auto; and what its detail shows under 08's heading.
 
 export function skillActions(c: WritingContext, edit: DraftEditing) {
   const { project, view, draw, say } = c;
-  /** The deleted Skill's fields and state for content restore; the version compared in a detail. */
-  let removed: { source: SkillAuthoredSource; state: SkillCatalogEntry["state"] } | undefined, openVersion: { key: string; version: number } | undefined;
+  /** The deleted Skill's fields and state for content restore. */
+  let removed: { source: SkillAuthoredSource; state: SkillCatalogEntry["state"] } | undefined;
   let undeleting = false;
 
   async function undelete(): Promise<void> {
@@ -71,13 +71,11 @@ export function skillActions(c: WritingContext, edit: DraftEditing) {
   }
 
   /** The detail's own versions and source, for the Skill open now. False when it is none of these. */
-  async function inDetail(name: string, value: string | undefined): Promise<boolean> {
+  async function inDetail(name: string): Promise<boolean> {
     const entry = c.skillOf(view.item);
     if (!entry || !name.startsWith("sk-version") && !name.startsWith("sk-up-")) return false;
     const scope = entry.skill.pack.scope, skillId = entry.skill.ref.skill_id, based = entry.skill.based_on;
     if (name === "sk-versions-retry") { c.versions.delete(entry.key); draw(); return true; }
-    if (name === "sk-version-diff") { const version = Number(value); openVersion = openVersion?.key === entry.key && openVersion.version === version ? undefined : { key: entry.key, version }; draw(); return true; }
-    if (name === "sk-version-restore") { await edit.create(scope, { kind: "own", skill_id: skillId, from_version: Number(value) }, undefined, "compare"); return true; }
     if (name === "sk-up-take") { await edit.create(scope, { kind: "own", skill_id: skillId, from_source: true }, undefined, "compare"); return true; }
     if (name === "sk-up-later" && based?.newer_version) { await dismissSource(project, scope, skillId, based.newer_version); await c.reload(); draw("detail"); return true; }
     if (name === "sk-up-see" && based) {
@@ -97,7 +95,7 @@ export function skillActions(c: WritingContext, edit: DraftEditing) {
     const top = [entry.skill.draft ? draftBand(entry.skill.ref.version) : "", based?.newer_version ? upstreamMarkup(based.source.name, based.newer_version, c.upstream.get(entry.key)) : "", ownership(entry.key, mine, Boolean(entry.skill.draft))].join("");
     box.querySelector(":scope > header")?.insertAdjacentHTML("afterend", top);
     if (!mine) return;
-    const shown = () => versionsMarkup(c.versions.get(entry.key), entry.skill.ref.version, openVersion?.key === entry.key ? openVersion.version : undefined);
+    const shown = () => versionsMarkup(c.versions.get(entry.key));
     const outer = box.querySelector(".kit-outer");
     if (outer) outer.insertAdjacentHTML("beforebegin", shown()); else box.insertAdjacentHTML("beforeend", shown());
     if (c.versions.has(entry.key)) return;

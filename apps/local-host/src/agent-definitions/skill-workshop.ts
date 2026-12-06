@@ -205,12 +205,7 @@ export class SkillWorkshop {
       return { target: { ...kept, rebase: sourceOf(source) } as SkillDraftTarget, fields: input.fields ?? withReplacements(skillFields(source), lineage.replacements),
         replacements: lineage.replacements, carried };
     }
-    let fields = input.fields;
-    if (!fields && target.from_version !== undefined && target.from_version !== own.ref.version) {
-      fields = (await this.versions(caller, scope, target.skill_id)).versions.find(version => version.version === target.from_version)?.fields;
-      if (!fields) throw skillErrors.authored_unknown(`找不到这个技能的第 ${target.from_version} 版`);
-    }
-    return { target: kept, fields: fields ?? skillFields(own), replacements: this.store.lineageOf(scopeRef, target.skill_id)?.replacements ?? {}, carried };
+    return { target: kept, fields: input.fields ?? skillFields(own), replacements: this.store.lineageOf(scopeRef, target.skill_id)?.replacements ?? {}, carried };
   }
 
   async create(caller: ActionExecutionContext, input: SkillDraftCreateRequest): Promise<SkillDraft> {

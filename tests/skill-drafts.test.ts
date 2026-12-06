@@ -360,7 +360,7 @@ test("PWA-104 five known answers each replayed on this revision; re-running one 
   } finally { await h.close(); }
 });
 
-test("PWA-14 PWA-105 the current authored package supplies the editable Skill and an unavailable revision cannot be restored; a discarded draft can be taken back", mac, async () => {
+test("PWA-14 PWA-105 the current authored package supplies the editable Skill, the only version it keeps (decision 70); a discarded draft can be taken back", mac, async () => {
   const h = await harness(null);
   try {
     const first = await h.write(fields("周报整理", { body: "第一版做法。" }));
@@ -370,9 +370,7 @@ test("PWA-14 PWA-105 the current authored package supplies the editable Skill an
     const listed = await h.call<{ versions: SkillVersion[] }>(h.person, skillDraftActions.versions, { scope: "project", skill_id: first.skill_id });
     assert.deepEqual(listed.versions.map(version => [version.version, version.fields.body]), [[2, "第二版做法。"]], "only the installed content is available");
     assert.ok(listed.versions[0]?.adopted_at);
-    await assert.rejects(h.draft({ scope: "project", target: { kind: "own", skill_id: first.skill_id, from_version: 1 } }),
-      refused("skills.authored_unknown"));
-    const current = await h.draft({ scope: "project", target: { kind: "own", skill_id: first.skill_id, from_version: 2 } });
+    const current = await h.draft({ scope: "project", target: { kind: "own", skill_id: first.skill_id } });
     assert.deepEqual([current.fields.body, current.base?.version], ["第二版做法。", 2]);
     await h.call(h.person, skillDraftActions.discard, { draft_id: current.draft_id });
 

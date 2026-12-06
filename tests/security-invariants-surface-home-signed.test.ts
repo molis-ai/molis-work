@@ -164,7 +164,7 @@ test("S-surface-composition SCS-11 a project package stage opens only its exact 
   assert.equal(records.get(record.install_id)?.state, "running");
   const live = records.get(record.install_id)!;
   await body(await f.post("/api/plugin-trust/installed/uninstall", { plugin_id: owner, keep_data: false,
-    target: { install_id: live.install_id, installation_generation: live.installation_generation, version: live.version, manifest_digest: live.manifest_digest } }));
+    target: { install_id: live.install_id, installation_generation: live.installation_generation, version: live.version, manifest_digest: live.manifest_digest, package_digest: live.package_digest } }));
   assert.equal((await f.description()).groups.some(group => group.owner_plugin_id === owner), false);
   await refuseChanged(await f.request(navigation.frame_path));
   await f.install();

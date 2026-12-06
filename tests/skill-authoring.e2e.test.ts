@@ -180,22 +180,11 @@ test("SKP-11 PWA-14 PWA-103 PWA-105 SKL-41-2-AU-10 B42-F02 B42-F05 B42-F06 B42-F
   [skill] = await mine();
   assert.deepEqual([skill?.ref.version, skill?.state], [2, "auto"], "adopting keeps the person's choice of state");
 
-  // 版本：列出全部；对照旧版；恢复第 1 版先开一份草稿（已知答案跟着技能走，要先回放两条），采用存成第 3 版。
-  await page.wait("document.querySelectorAll('.sk-version').length === 2", { describe: state });
-  await page.click(act("sk-version-diff", "1"));
-  await page.wait("!!document.querySelector('.sk-version-diff .sk-diff')", { describe: state });
+  // 版本：决定 70 起技能只留现行一版、保存即生效，没有历史版可对照或恢复：版本区只列现行的第 2 版，也没有对照、恢复的按钮。
+  await page.wait("document.querySelectorAll('.sk-version').length === 1 && !!document.querySelector('.sk-version[data-live]')", { describe: state });
+  assert.equal(await page.evaluate("document.querySelectorAll('[data-kit-act=sk-version-diff], [data-kit-act=sk-version-restore]').length"), 0, "no older version to compare or restore");
   await page.evaluate("document.querySelector('[data-sk-versions]').scrollIntoView({ block: 'start' })");
   await shot("versions-1440");
-  await page.click(act("sk-version-restore", "1"));
-  await page.wait("!!document.querySelector('[data-sk-work] .sk-compare')", { describe: state });
-  assert.match(await text("[data-sk-bar]"), /先回放/);
-  await page.click(`[data-sk-bar] [data-kit-act="sk-run"]`);
-  await page.wait("document.querySelectorAll('.sk-case [data-kit-act=sk-run]').length === 2 && document.querySelectorAll('.sk-case [data-kit-act=sk-run]')[0].innerText.includes('再回放')", { describe: state });
-  await page.click(`[data-sk-bar] [data-kit-act="sk-run"]`);
-  await page.wait("[...document.querySelectorAll('.mw-replay-cell')].some(cell => cell.dataset.verdict === 'match') && document.querySelector('[data-sk-bar]')?.innerText.includes('采用为新版')", { describe: state });
-  await page.click(act("sk-adopt"));
-  await page.wait(noticeHas("已采用为第 3 版"), { describe: state });
-  assert.equal((await mine())[0]?.ref.version, 3);
 
   // 放弃草稿可以撤销。
   await page.click(act("skill-edit"));

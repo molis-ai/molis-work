@@ -81,7 +81,7 @@ export function skillConsumerOf(pluginId: string, projectId?: string | null): st
   return isPluginSceneName(scene) ? scene : "agent";
 }
 
-/** The scenes the packages kept in this Home declare, each with its package's name, read from their bundles without verifying them, as `PluginPackageStore.scopeOf` reads. */
+/** The scenes the packages installed in this Home declare, each with its package's name, read from the Manifests they were installed with. */
 function keptPackageScenes(home: string): Array<{ scene: string; name: string }> {
   const scenes: Array<{ scene: string; name: string }> = [];
   for (const { manifest } of readHomePluginInstallations(home)) {

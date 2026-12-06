@@ -122,9 +122,9 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
       assert.equal(own.length, 9); assert.ok(own.every(view => view.availability.available && view.provider.plugin_id === ISSUES_PLUGIN_ID));
     }
     const { install } = await partitionInstallation(host, a, ISSUES_PLUGIN_ID);
-    assert.notEqual(install.install_id, ISSUES_PLUGIN_ID);
+    assert.equal(install.install_id, ISSUES_PLUGIN_ID, "decision 70: the installation is the plugin UUID");
     assert.ok(catalogs[0]!.filter(view => view.capability_id.startsWith("issues.")).every(view => view.provider.plugin_install_id === install.install_id),
-      "providers name the installation that owns their grants, separately from the public plugin id");
+      "providers name the installation that owns their grants");
     const saved = await host.actionClient(a.reference).invoke(user("a"), issuesActions.create, input) as Issue;
     assert.ok(existsSync(partitionPluginScope(home, "a", ISSUES_PLUGIN_ID, install.install_id).libraryPath()), "the record is in project a's own library");
     await host.actionClient(b.reference).discover(user("b"));

@@ -79,7 +79,7 @@ test("RAC-2645 a Runtime consent shape that still carries the removed project co
     assert.ok(old.includes("approved_capability_ids") && !current.includes("approved_capability_ids"));
     const db = new DatabaseSync(file);
     db.exec(old + " PRAGMA user_version=1;");
-    db.prepare("INSERT INTO plugin_consents VALUES (?,?,?,?,?,?,?,?,?,?)").run("kept", "3dcde547-2dcc-4d12-89a1-2c67adfad5b9", "publisher", "default_wiring", "default_wiring", "old", "then", "user", null, null);
+    db.prepare("INSERT INTO plugin_consents VALUES (?,?,?,?,?,?,?,?,?)").run("kept", "3dcde547-2dcc-4d12-89a1-2c67adfad5b9", "default_wiring", "default_wiring", "old", "then", "user", null, null);
     db.close();
     const bytes = readFileSync(file), files = readdirSync(directory);
     assert.throws(() => new HomeConsentLedger(home).revoke("kept", "now"), /结构与当前基线不一致/u);
@@ -149,7 +149,7 @@ test("RAR-02 held RO plugin-runtime reads reuse their handle, see live writes, a
   const catalog = await MolisWorkProjectCatalog.open({ homeDirectory: home });
   t.after(() => { catalog.close(); releaseHeldHomeSqlite(home); rmSync(root, { recursive: true, force: true }); });
   const ledger = new HomeConsentLedger(home);
-  const observed = () => readHomePluginInstallations(home, () => ({ publisher: { signature: "sig-1" } }) as never).map(item => item.install_id);
+  const observed = () => readHomePluginInstallations(home, () => ({ plugin_uuid: "plugin-1" }) as never).map(item => item.install_id);
   assert.deepEqual(observed(), [], "missing plugin-runtime store stays absent");
   // Initialize bound store through the writable ledger.
   assert.deepEqual(ledger.consents("missing"), []);
@@ -158,7 +158,7 @@ test("RAR-02 held RO plugin-runtime reads reuse their handle, see live writes, a
   const { db: writer } = openHomePluginStore(home);
   try {
     writer.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("install-1", JSON.stringify({
-      install_id: "install-1", plugin_id: "plugin-1", version: "1.0.0", manifest_digest: "digest", state: "active",
+      install_id: "install-1", plugin_id: "plugin-1", version: "1.0.0", manifest_digest: "digest", execution: "host", state: "active",
     }));
   } finally { writer.close(); }
   assert.deepEqual(observed(), ["install-1"]);

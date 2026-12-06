@@ -11,8 +11,9 @@ const FRAME_QUERY = FRAME_PARAM + "=" + FRAME_VALUE;
 
 type Release = Omit<SurfaceInstallationRef, "scope">;
 
+/** A built-in runs from no kept package: its reference carries no package digest at all, so it reads the same after a JSON round trip. */
 export function installedPageRelease({ install_id, installation_generation, version, manifest_digest, package_digest }: Release): Readonly<Release> {
-  return Object.freeze({ install_id, installation_generation, version, manifest_digest, package_digest });
+  return Object.freeze({ install_id, installation_generation, version, manifest_digest, ...(package_digest === undefined ? {} : { package_digest }) });
 }
 
 export { sameInstalledRelease };
@@ -36,7 +37,7 @@ export function requestedStageInstallation(url: URL): SurfaceInstallationRef | u
   const { scope, install_id, installation_generation, version, manifest_digest, package_digest } = value;
   if ((scope !== "project" && scope !== "home") || !identityPart(install_id) || !identityPart(installation_generation)
     || typeof version !== "string" || !identityPart(manifest_digest) || (package_digest !== undefined && !identityPart(package_digest))) throw invalid();
-  return { scope, install_id, installation_generation, version, manifest_digest, package_digest };
+  return { scope, install_id, installation_generation, version, manifest_digest, ...(package_digest === undefined ? {} : { package_digest }) };
 }
 const identityPart = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
 

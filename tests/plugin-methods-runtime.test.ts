@@ -212,11 +212,9 @@ test("RAC-193 PG-051 two installations side by side: one stopping leaves the oth
       assert.deepEqual((await first.platform.start([{ definition: agentProbe() }])).running, [AGENT_PROBE]);
       assert.deepEqual((await second.platform.start([{ definition: agentProbe({ author: "probe-second" }) }])).running, [AGENT_PROBE]);
       const ids = (platform: ReturnType<typeof platformIn>) => platform.platform.runtime.list().filter(record => record.plugin_id === AGENT_PROBE).map(record => record.install_id);
-      assert.equal(new Set([...ids(first), ...ids(second)]).size, 2, "two installations, one per author");
+      // Decision 70: the installation is the plugin UUID, whoever the Manifest names as its author; the two projects each run that one installation.
+      assert.deepEqual([...ids(first), ...ids(second)], [AGENT_PROBE, AGENT_PROBE], "one installation per plugin UUID, in each project");
       const registry = homeAgentDefinitions(home);
-      // RAC-198: two installations are what the “多个安装” notice is for.
-      const notes = () => registry.registrations().find(row => row.owner_id === AGENT_PROBE)?.notes ?? [];
-      assert.ok(notes().some(note => note.includes("此插件有多个安装")), JSON.stringify(notes()));
       const [view] = registry.prompts().filter(item => item.owner_id === AGENT_PROBE);
       registry.save(view!.key, "先列出缺的", "tester");
       await first.platform.runtime.stop(ids(first)[0]!);

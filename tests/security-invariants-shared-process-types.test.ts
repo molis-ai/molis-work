@@ -78,11 +78,11 @@ for (const order of [[RESEARCH, WRITING], [WRITING, RESEARCH]] as const) {
     const research = started.get(RESEARCH)!.processItems!.record({ ...excerpt("research:1", "研究摘录"), ...forged } as Parameters<NonNullable<PluginHostServices["processItems"]>["record"]>[0]);
     const writing = started.get(WRITING)!.processItems!.record({ ...excerpt("writing:1", "写作摘录"), ...forged } as Parameters<NonNullable<PluginHostServices["processItems"]>["record"]>[0]);
     assert.deepEqual([research.artifact.producer_plugin_id, writing.artifact.producer_plugin_id], [RESEARCH, WRITING]);
-    assert.deepEqual([research.artifact.producer_binding_signature, writing.artifact.producer_binding_signature], [`sig-${RESEARCH}`, `sig-${WRITING}`]);
+    assert.deepEqual([research.artifact.producer_binding_signature, writing.artifact.producer_binding_signature], [RESEARCH, WRITING]);
     assert.deepEqual([research.artifact.project_id, research.artifact.owner_actor_id], [DEMO_PROJECT_ID, ACTOR]);
     // A version another user recorded under the research plugin is personal to that user.
     p.versions.processItems.commands.registerVersion({ ...excerpt("research:other-person", "别人的摘录"), project_id: DEMO_PROJECT_ID, actor_id: "someone-else",
-      producer: { plugin_id: RESEARCH, plugin_version: "1.0.0", binding_signature: `sig-${RESEARCH}` } });
+      producer: { plugin_id: RESEARCH, plugin_version: "1.0.0", binding_signature: RESEARCH } });
 
     const reader = started.get(READER)!.artifacts!;
     // BL375-02: no filter is everything the reader may read, from both producers, each named by the platform.

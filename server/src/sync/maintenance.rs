@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
 use worker::{Bucket, D1Database, Env};
 
-const PROJECT_CATALOG_NS: &str = "json_valid(namespace) AND json_extract(namespace,'$[0]') LIKE 'io.molis.work.module.projects.%' AND json_extract(namespace,'$[3]')='projects'";
+const PROJECT_CATALOG_NS: &str = "json_valid(namespace) AND json_extract(namespace,'$[0]') LIKE 'io.molis.work.module.projects.%' AND json_extract(namespace,'$[1]')='projects'";
 
 /** Claim first: restoring a deleted head and purging it compete on the same D1 row. */
 pub(crate) async fn claim(
@@ -54,7 +54,7 @@ async fn cascade_expired_projects(db: &D1Database, scope: Option<&str>) -> ApiRe
                  AND p.key=json_extract(c.key,'$[0]')
                  AND json_valid(p.namespace)
                  AND json_extract(p.namespace,'$[0]') LIKE 'io.molis.work.module.projects.%'
-                 AND json_extract(p.namespace,'$[3]')='projects'
+                 AND json_extract(p.namespace,'$[1]')='projects'
              )
            ORDER BY c.revision LIMIT 50
          )"
@@ -69,7 +69,7 @@ async fn cascade_expired_projects(db: &D1Database, scope: Option<&str>) -> ApiRe
               AND p.key=json_extract(c.key,'$[0]')
               AND json_valid(p.namespace)
               AND json_extract(p.namespace,'$[0]') LIKE 'io.molis.work.module.projects.%'
-              AND json_extract(p.namespace,'$[3]')='projects'
+              AND json_extract(p.namespace,'$[1]')='projects'
           )
           AND EXISTS(SELECT 1 FROM sync_events e WHERE e.space=c.space AND e.namespace=c.namespace AND e.key=c.key)
         ORDER BY c.revision LIMIT 50

@@ -22,7 +22,7 @@ test("RAC-711 the Host marks each built-in from its own registration: what it br
   assert.deepEqual(market.find(entry => entry.id === "feed")?.companions, ["inbox"]);
 });
 
-test("RAC-711 a running plugin gets the marks from the application registration for its UUID", () => {
+test("RAC-711 a running plugin gets the marks only when it is the built-in itself: its UUID with the build's own Manifest", () => {
   // Feed is a built-in that brings Inbox along (no built-in is personal since batch 108): the mark a running copy may carry.
   const feed = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "feed")!;
   const manifests = new Map([
@@ -37,8 +37,9 @@ test("RAC-711 a running plugin gets the marks from the application registration 
   const [builtin, other] = runningPluginDirectory(source(feed.manifest.publisher.publisher_id));
   assert.deepEqual([builtin!.id, builtin!.chosen, builtin!.companions], ["feed", true, ["inbox"]]);
   assert.deepEqual([other!.id, other!.chosen, "personal" in other!, "companions" in other!], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", false, false, false]);
-  const [renamed] = runningPluginDirectory(source("Another author"));
-  assert.deepEqual([renamed!.id, renamed!.chosen, renamed!.companions], ["feed", true, ["inbox"]]);
+  // A Manifest that takes a built-in's UUID with other content is not that built-in (S-75 ①): keyed by its own id, no marks.
+  const [impostor] = runningPluginDirectory(source("Another author"));
+  assert.deepEqual([impostor!.id, impostor!.chosen, "companions" in impostor!], [feed.manifest.plugin_uuid, false, false]);
 });
 
 test("RAC-710 forged marks are dropped: changes still bring companions and take plugins out, and a platform part is no plugin to remove", { timeout: 60_000 }, async t => {

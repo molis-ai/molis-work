@@ -74,7 +74,6 @@ interface Override { key: string; revision: number; base_version: number; body: 
 
 const keyOf = (ownerId: string, promptId: string) => `${ownerId}/${promptId}`;
 const isProtectedPrompt = (prompt: { override_policy?: PromptOverridePolicy }): boolean => prompt.override_policy === "protected";
-const MULTI_INSTALL_NOTE = "此插件有多个安装：优先显示启用安装中的最新 Prompt 默认版本；各次调用仍使用自己的发布版本，你的修改由这些安装共享。";
 
 /**
  * The prompt a role's material is: the first of its prompts that no later role of the same owner also composes. A role whose prompts all
@@ -159,8 +158,7 @@ export class AgentDefinitions {
       for (const [id, prompt] of selected) prompts.set(id, prompt);
     }
     const owner = preferred.at(-1)!;
-    this.owners.set(ownerId, { ...owner, prompts: [...prompts.values()],
-      ...(declarations.length > 1 ? { notes: [...new Set(declarations.flatMap(item => item.notes ?? [])), MULTI_INSTALL_NOTE] } : {}) });
+    this.owners.set(ownerId, { ...owner, prompts: [...prompts.values()] });
   }
 
   hasPrompt(ownerId: string, promptId: string): boolean { return Boolean(this.owners.get(ownerId)?.prompts.some(prompt => prompt.prompt_id === promptId)); }
@@ -362,14 +360,7 @@ export class AgentDefinitions {
       if (owner.source.kind === "plugin" && owner.source.state === "disabled") {
         issues.push({ level: "warning", text: readWorkbenchText("workbench.agent-definitions.plugin-disabled", resolvedLocale) });
       }
-      for (const note of owner.notes ?? []) {
-        issues.push({
-          level: "warning",
-          text: note === MULTI_INSTALL_NOTE
-            ? readWorkbenchText("workbench.agent-definitions.multiple-installations", resolvedLocale)
-            : note,
-        });
-      }
+      for (const note of owner.notes ?? []) issues.push({ level: "warning", text: note });
       const stale = views.filter(view => view.default_updated);
       if (stale.length) {
         issues.push({

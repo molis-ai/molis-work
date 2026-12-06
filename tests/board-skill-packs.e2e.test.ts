@@ -81,18 +81,18 @@ test("08 skill packs: the board's five new parts, named, in both languages, insi
     assert.match(seen.folds[0] ?? "", lang === "zh" ? /^看详情\|看详情：写周度复盘$/ : /^Details\|Details: Write the weekly review$/);
 
     const links = await evaluate<Array<{ sameLine: boolean; offset: number; reach: number; height: number; bare: number }>>(LINKS);
-    assert.equal(links.length, 8, "the status lines with a link: three in the item rows, five beside marks");
+    assert.equal(links.length, 6, "the status lines with a link: two in the item rows, four beside marks (decision 70: no publisher revocation)");
     for (const link of links) {
       if (link.sameLine) assert.ok(link.offset <= 1.5, `${lang} ${width}px: the link sits on the mark's centre line (${link.offset}px off)`);
       assert.ok(Math.abs(link.height - link.bare) <= 0.5, `${lang} ${width}px: the link's reach takes no line room (${link.height} vs ${link.bare})`);
       if (width <= 600) assert.ok(link.reach >= 44, `${lang}: the link is a 44px target on a phone (${link.reach})`);
     }
-    // Unavailable: the three settings are greyed and cannot be changed while the plugin is off, revoked or broken.
+    // Unavailable: the three settings are greyed and cannot be changed while the plugin is off or broken (decision 70: nothing is revoked).
     const locked = await evaluate<{ rows: number; enabled: number; radios: boolean }>(`(() => {
       const rows = [...document.querySelectorAll('#item-choice .mw-item--stack[data-off]')];
       return { rows: rows.length, enabled: rows.flatMap((row) => [...row.querySelectorAll('.mw-toggle')]).filter((b) => !b.disabled).length,
         radios: [...document.querySelectorAll('#list-detail [data-list-panel][data-off] fieldset')].every((f) => f.disabled) }; })()`);
-    assert.deepEqual(locked, { rows: 3, enabled: 0, radios: true });
+    assert.deepEqual(locked, { rows: 2, enabled: 0, radios: true });
     if (width <= 600) {
       const small = await evaluate<string[]>(`[...document.querySelectorAll('#item-choice .mw-item__under .mw-toggle, #item-details summary, #alert-actions .mw-alert__actions .mw-btn, #item-choice .mw-alert__actions .mw-btn, .mw-item__pick')]
         .filter((el) => el.getBoundingClientRect().height).flatMap((el) => el.getBoundingClientRect().height >= 44 ? [] : [el.className + ' ' + Math.round(el.getBoundingClientRect().height)])`);

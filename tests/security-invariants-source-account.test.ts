@@ -450,7 +450,7 @@ test("S-95 C7: an upgrade's preview marks the origins the installed version lack
     assertIntegrationsFree: async value => f.registry.assertFree(value), installed: async () => [...rows], control: async () => ({ state: "disabled" }),
     installInProject: async (_project, release) => {
       const manifest = release.packaged!.manifest;
-      rows.splice(0, rows.length, { record: { plugin_id: manifest.plugin_uuid, version: manifest.version, state: "running" } as PluginInstanceRecord, manifest });
+      rows.splice(0, rows.length, { record: { plugin_id: manifest.plugin_uuid, package_digest: release.digest, version: manifest.version, state: "running" } as PluginInstanceRecord, manifest });
       await f.attachManifest(manifest);
     } });
   const who = { project_id: PROJECT, actor_id: "person" }, request = (url: string) => f.within(account => account.request({ url }));

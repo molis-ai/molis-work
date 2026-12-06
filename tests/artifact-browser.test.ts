@@ -350,7 +350,7 @@ test("Artifact type folds use the names their owners declare, and an undeclared 
     artifact_id: "feed-capture",
     version: 1,
     artifact_type_id: "io.molis.work.feed.capture",
-    producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", plugin_version: "1.0.0", binding_signature: "official-feed-binding" },
+    producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", plugin_version: "1.0.0", binding_signature: "04e96c4f-993a-405f-8b01-d65d1b47ef51" },
     content: { kind: "inline", payload: { title: "Captured item" } },
   }));
   const html = await (await surface("/artifacts")).text();
@@ -403,8 +403,8 @@ test("FSS-35 FSS-38 the Artifact version list uses the active producer release o
       return versions.map(item => [item.title, item.type_title, item.reference.version]).sort();
     };
   };
-  const first = await start("First raw label", "1.0.0", 1, "First display label", "first-binding");
-  const second = await start("Second raw label", "2.0.0", 2, "Second display label", "second-binding");
+  const first = await start("First raw label", "1.0.0", 1, "First display label", id);
+  const second = await start("Second raw label", "2.0.0", 2, "Second display label", id);
   assert.deepEqual(await first(), [["Original from this producer", "First display label", 1], ["Same ID from a different publisher", artifactType, 1]]);
   assert.deepEqual(await second(), [["Original from this producer", "Second display label", 1]]);
 });
@@ -522,7 +522,7 @@ test("each visible type is previewed by its owner: Pages renders its own version
   const body = { type: "doc", content: [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "季度目标" }] },
     { type: "paragraph", content: [{ type: "text", text: "保持每周发布。<script>attack()</script>" }] }] };
   library.artifacts.commands.registerVersion(inProject({ artifact_id: "pages-page-q3", artifact_type_id: "io.molis.work.pages.document",
-    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
     content: { kind: "inline", payload: { title: "季度计划", page_id: "page-q3", goal_id: "", body } },
     origin: { kind: "pinned", subject: { kind: "pages_document", id: "page-q3" }, revision: "4" }, title: "季度计划", media_type: "application/json" }));
   const list = await (await surface("/artifacts")).text();

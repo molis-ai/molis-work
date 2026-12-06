@@ -562,7 +562,7 @@ test("PluginRuntime.install refuses the same version with another Manifest, and 
     const buildA = definition("0.3.0", [], undefined, undefined, { build: "A" });
     runtime.install({ definition: buildA, deployment: "local" });
     assert.throws(() => runtime.install({ definition: definition("0.3.0", [], undefined, undefined, { build: "B" }), deployment: "local" }),
-      (error: unknown) => (error as { code?: string }).code === "plugin.definition_conflict" && /请递增版本/.test((error as Error).message));
+      (error: unknown) => (error as { code?: string }).code === "plugin.definition_conflict" && /请先确认要替换的内容/.test((error as Error).message));
     // The one way through is the Manifest naming its own version as a compatible source (the Manifest contract allows exactly that).
     const declared = definition("0.3.0", [], undefined, { compatible_from_versions: ["0.3.0"] }, { build: "B" });
     assert.doesNotThrow(() => runtime.install({ definition: declared, deployment: "local" }));

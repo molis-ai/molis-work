@@ -88,7 +88,8 @@ export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[
   const artifacts = new Map((held.artifacts ?? []).map(record => [key(record), record]));
   const processItems = new Map((held.processItems ?? []).map(record => [key(record), record]));
   const own = <T extends FixedVersionRecord>(pluginId: string, record: T | undefined): T | null => {
-    if (record && record.producer_plugin_id !== pluginId) throw new ActionError("artifacts.plugin_denied", "这条成果线不是这个插件的");
+    // As `ownsRecord`: the producer is the plugin, and the binding the platform stamped is that plugin's UUID (decision 70).
+    if (record && (record.producer_plugin_id !== pluginId || record.producer_binding_signature !== pluginId)) throw new ActionError("artifacts.plugin_denied", "这条成果线不是这个插件的");
     return record ?? null;
   };
   const usable = <T extends FixedVersionRecord>(record: T | undefined): T | null => {

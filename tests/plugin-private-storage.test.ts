@@ -11,7 +11,7 @@ import { MemoryPluginRuntimeRepository, PluginRuntime, PluginSupervisor, SqliteP
 import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import type { PluginPrivateStorage, PluginDefinition, PluginExecutor, PluginManifest, PluginStartContext, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-test("Plugin private storage persists opaque values, isolates signatures and rejects revoked or missing grants", async () => {
+test("Plugin private storage persists opaque values, isolates installations and rejects revoked or missing grants", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-private-"));
   const file = join(directory, "private.db");
   let db = openPluginTestDatabase(file);
@@ -20,10 +20,12 @@ test("Plugin private storage persists opaque values, isolates signatures and rej
     type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; },
     async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
   }) });
-  async function install(signature: string, grant = true) {
+  // Decision 70: an installation is its plugin UUID, so another plugin is the one place private values must not reach.
+  const ORIGINAL = base.manifest.plugin_uuid, OTHER = "7d0c1f4e-2b8a-4c3d-9e6f-5a1b2c3d4e5f";
+  async function install(pluginId: string, grant = true) {
     const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
     let storage!: PluginPrivateStorage;
-    const manifest = { ...base.manifest, publisher: { ...base.manifest.publisher, signature },
+    const manifest = { ...base.manifest, plugin_uuid: pluginId,
       permissions: [...base.manifest.permissions,
         { permission: "storage:private", reason: "Keep personal notes locally" }] };
     const definition: PluginDefinition = { manifest, async start(context) {
@@ -36,15 +38,15 @@ test("Plugin private storage persists opaque values, isolates signatures and rej
     return { runtime, storage, installId: result.install.install_id };
   }
   try {
-    const original = await install("publisher-one");
-    const other = await install("publisher-two");
-    const denied = await install("publisher-one", false);
+    const original = await install(ORIGINAL);
+    const other = await install(OTHER);
+    const denied = await install(ORIGINAL, false);
     const value = JSON.stringify({ note: "一条私人记录", custom: ["'", "<p>", null, 17] });
     original.storage.set("../../outside", value);
     assert.equal(original.storage.get("../../outside"), value);
     assert.equal(existsSync(join(directory, "outside")), false, "keys are data, not file paths");
     assert.equal(other.storage.get("../../outside"), null);
-    other.storage.set("../../outside", "different publisher");
+    other.storage.set("../../outside", "another plugin");
     assert.throws(() => denied.storage.get("../../outside"), (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
       && error.code === "plugin.grant_denied");
     assert.throws(() => denied.storage.set("../../outside", "overwrite"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing","plugin.upgrade_validation_failed","plugin.upgrade_rollback_failed"].includes(error.code) && error.kind === "invalid"));
@@ -54,17 +56,17 @@ test("Plugin private storage persists opaque values, isolates signatures and rej
     db.close();
     db = openTestSqlite(file);
     owner = new SqlitePluginPrivateStorage(db);
-    const recovered = await install("publisher-one");
+    const recovered = await install(ORIGINAL);
     assert.equal(recovered.installId, original.installId);
     assert.equal(recovered.storage.get("../../outside"), value);
     assert.equal(recovered.storage.delete("absent"), false);
     assert.equal(recovered.storage.delete("../../outside"), true);
     assert.equal(recovered.storage.get("../../outside"), null);
-    const stillOther = await install("publisher-two");
-    assert.equal(stillOther.storage.get("../../outside"), "different publisher");
+    const stillOther = await install(OTHER);
+    assert.equal(stillOther.storage.get("../../outside"), "another plugin");
     await stillOther.runtime.uninstall(stillOther.installId, { retain_private_data: false });
     owner.deleteInstallationData(stillOther.installId);
-    const cleared = await install("publisher-two");
+    const cleared = await install(OTHER);
     assert.equal(cleared.storage.get("../../outside"), null);
   } finally { db.close(); rmSync(directory, { recursive: true, force: true }); }
 });
@@ -110,7 +112,7 @@ test("startup never upgrades an installed version; an explicit upgrade validates
     assert.equal(storage.get("draft:one"), "未发送的需求");
     const freshRuntime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
     const sameVersionChanged = { ...next, manifest: { ...next.manifest, name: "Different same-version manifest" } };
-    assert.throws(() => freshRuntime.install({ definition: sameVersionChanged, deployment: "local", grants }), /递增版本/);
+    assert.throws(() => freshRuntime.install({ definition: sameVersionChanged, deployment: "local", grants }), /请先确认要替换的内容/);
 
     const invalid = make("1.2.0", { migratableFrom: ["1.1.0"], validate: true });
     invalid.validateUpgrade = async () => { throw new Error("记录格式无法读取"); };

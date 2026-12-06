@@ -203,20 +203,16 @@ export function draftsStrip(drafts: readonly SkillDraftSummary[], linked: Readon
   return open + restored;
 }
 
-/** In an own Skill's detail: its versions from the scope's releases, each but the one in use comparable and restorable. */
-export function versionsMarkup(versions: readonly SkillVersion[] | "failed" | undefined, live: number, open?: number): string {
+/** In an own Skill's detail: the version in use, the only one a Skill keeps (decision 70), and when it was adopted. */
+export function versionsMarkup(versions: readonly SkillVersion[] | "failed" | undefined): string {
   if (versions === undefined) return `<section class="kit-sec sk-versions" data-sk-versions><h4>${esc(improve("versions"))}</h4><p class="kit-note" role="status">${esc(improve("versions-reading"))}</p></section>`;
   if (versions === "failed") return `<section class="kit-sec sk-versions" data-sk-versions><h4>${esc(improve("versions"))}</h4><p class="kit-inline-empty">${esc(improve("versions-failed"))}${button(readText("common.control.retry"), { variant: "link", attrs: act("sk-versions-retry") })}</p></section>`;
-  const current = versions.find(item => item.version === live);
-  const rows = [...versions].sort((a, b) => b.version - a.version).map(item => {
-    const isLive = item.version === live, when = item.adopted_at ? improve("version-at", { at: dateArg(item.adopted_at, "date") }) : "";
-    const acts = isLive ? "" : `${button(improve(open === item.version ? "version-hide" : "version-compare"), { variant: "ghost", attrs: { ...act("sk-version-diff", String(item.version)), "aria-expanded": open === item.version } })}${button(improve("version-restore"), { icon: "undo", attrs: act("sk-version-restore", String(item.version)) })}`;
-    const diff = open === item.version && current ? `<div class="sk-version-diff">${diffOf(textOf(fieldsLike(item.fields)), textOf(fieldsLike(current.fields)))}</div>` : "";
-    return `<li class="mw-item sk-version"${isLive ? " data-live" : ""}>${icon(isLive ? "check" : "history")}<span class="sk-version__text"><strong>${esc(improve(isLive ? "version-live" : "version", { v: item.version }))}</strong>${when ? `<small>${esc(when)}</small>` : ""}</span><span class="mw-item__end">${acts}</span>${diff}</li>`;
+  const rows = versions.map(item => {
+    const when = item.adopted_at ? improve("version-at", { at: dateArg(item.adopted_at, "date") }) : "";
+    return `<li class="mw-item sk-version" data-live>${icon("check")}<span class="sk-version__text"><strong>${esc(improve("version-live", { v: item.version }))}</strong>${when ? `<small>${esc(when)}</small>` : ""}</span></li>`;
   }).join("");
   return `<section class="kit-sec sk-versions" data-sk-versions><h4>${esc(improve("versions"))}</h4><ul class="mw-items">${rows}</ul></section>`;
 }
-const fieldsLike = (fields: SkillVersion["fields"]) => ({ ...fields, when_not_to_use: fields.when_not_to_use ?? "" });
 
 /** At the top of a copy's detail when its source has a newer version: the copy stays in use; see, bring in, or leave it. */
 export function upstreamMarkup(source: string, version: number, seeing?: string): string {

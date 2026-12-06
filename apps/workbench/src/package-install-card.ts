@@ -80,9 +80,10 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   if (sheet.installed_elsewhere) return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + (wide ? 44 : 58) + pad + foot);
   const body = rows(sheet.permissions.length, sheet.jobs.length ? 1 : 0);
   const news = sheet.from_version !== null && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
-  // The handover and uninstall lines wrap independently. Leave a separate line for a changed author.
+  // The handover and uninstall lines wrap independently: at the narrow step the longest language (English, Japanese) takes three and four.
+  // Leave a separate line for a changed author.
   const author = sheet.replacing_author === undefined ? 0 : wide ? 1 : 2, left = sheet.takes_over_uninstalled;
-  const replacement = sheet.from_version !== null ? ((wide ? 4 : 6) + author) * 18 + gap
+  const replacement = sheet.from_version !== null ? ((wide ? 4 : 7) + author) * 18 + gap
     : left ? ((left.data_kept ? (wide ? 2 : 3) : 0) + (left.agreements_kept ? (wide ? 2 : 3) : 0) + author) * 18 + gap : 0;
   return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + replacement + body + pad + foot);
 }

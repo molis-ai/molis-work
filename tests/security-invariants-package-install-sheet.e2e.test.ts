@@ -91,7 +91,8 @@ async function open(t: TestContext) {
 
 test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet lists every permission with no switch, and only the person's own press puts the install off", { timeout: 180_000 }, async t => {
   const p = await open(t); if (!p) return;
-  const { browser, child } = p, publisher = packageAuthor(), bundle = sheetPackage(publisher);
+  // The Manifest names its author "example" (as before decision 70): the chip must show exactly what the package wrote.
+  const { browser, child } = p, publisher = packageAuthor("example"), bundle = sheetPackage(publisher);
 
   // Made-up opens from the frame: a target with a name more, a message with a field more, no package, a bad id.
   await child.evaluate(`(() => { const port = window.isPort, bundle = ${JSON.stringify(bundle)};

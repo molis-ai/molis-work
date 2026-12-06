@@ -238,7 +238,6 @@ export type SkillDraftCreateTarget = {
 } | {
     kind: "own";
     skill_id: string;
-    from_version?: number;
     from_source?: true;
 } | {
     kind: "custom";

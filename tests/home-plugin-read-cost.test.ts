@@ -130,7 +130,7 @@ test("MEM-42 ASR-12 the next read-only read sees a Home's own installation and i
     const { db } = openHomePluginStore(home);
     try {
       db.prepare("INSERT OR REPLACE INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("install-a", JSON.stringify({
-        install_id: "install-a", plugin_id: manifest.plugin_uuid, version: "1.0.0", manifest_digest: "digest", state,
+        install_id: "install-a", plugin_id: manifest.plugin_uuid, version: "1.0.0", manifest_digest: "digest", execution: "host", state,
       }));
     } finally { db.close(); }
   };
@@ -148,12 +148,12 @@ test("BLIND-28 reads a package's installed action declarations with no running p
   const home = await realpath(await mkdtemp(join(tmpdir(), "home-package-declarations-")));
   t.after(async () => { releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
   const bundle = codeBundle(), pkg = readKeptPackage(bundle.payload);
-  new PluginPackageStore(home).save(bundle, pkg);
+  const kept = new PluginPackageStore(home).save(bundle, pkg);
   const { db } = openHomePluginStore(home);
   try {
     const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { owners: ISOLATED_OWNERS, scope: "project" });
     const { install } = runtime.install({
-      definition: { manifest: pkg.manifest, execution: "sandbox", start() { assert.fail("reading declarations must not start the plugin"); } },
+      definition: { manifest: pkg.manifest, execution: "sandbox", package_digest: kept.digest, start() { assert.fail("reading declarations must not start the plugin"); } },
       deployment: "local", grants: ["storage:private"],
     });
     const [found] = readHomePluginInstallations(home, undefined, { availableOnly: true });

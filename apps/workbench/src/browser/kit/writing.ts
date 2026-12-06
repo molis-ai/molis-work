@@ -11,7 +11,7 @@ import { draftsStrip, workshopMarkup } from "./workshop.js";
 export type { WritingFocus } from "./writing-context.js";
 
 // What the person does with a Skill's drafts on the 「能力包」 page (batch 42, scheme B): open one (a new Skill, a change, a copy, a
-// restored version, a source's newer version), write in it (saved as they type), ask the assistant to change it, keep known answers
+// source's newer version), write in it (saved as they type), ask the assistant to change it, keep known answers
 // and replay them, compare, adopt or discard it. The page (page.ts) keeps the view and draws; this routes the page's actions and
 // events to the parts that keep the draft's turns (draft-editing.ts, draft-turns.ts, skill-actions.ts).
 
@@ -126,7 +126,7 @@ export function skillWriting(page: WritingPage) {
 
   /** One of the page's actions that is the drafts'; others are left to the page. */
   async function run(name: string, value: string | undefined, origin: HTMLElement): Promise<void> {
-    if (await skill.start(name, value, origin) || await skill.inDetail(name, value)) return;
+    if (await skill.start(name, value, origin) || await skill.inDetail(name)) return;
     if (view.asking && name.startsWith("au-")) return fromSentence(name, value);
     if (view.workshop) return turns.run(view.workshop, name, value, origin);
   }
@@ -137,7 +137,7 @@ export function skillWriting(page: WritingPage) {
    */
   function holds(name: string, go: () => void): boolean {
     if (name !== "retry") addressedDraft = null;
-    const opensAnother = ["skill-new", "skill-edit", "skill-copy", "skill-delete", "sk-open", "sk-undiscard", "au-undelete", "sk-version-restore", "sk-up-take"].includes(name);
+    const opensAnother = ["skill-new", "skill-edit", "skill-copy", "skill-delete", "sk-open", "sk-undiscard", "au-undelete", "sk-up-take"].includes(name);
     if (!opensAnother && (name.startsWith("au-") || name.startsWith("sk-") || name.startsWith("skill-"))) return false;
     if (view.asking && !view.asking.busy) view.asking = undefined;
     const w = view.workshop;

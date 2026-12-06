@@ -275,3 +275,5 @@ Finished means: module responsibilities are reasonable, code ownership is clear,
 Check that personal sync preserves existing remote selections, distinguishes continuation from failure and binds each bulk choice to an inspected revision and state. Never expose unselected owner content.
 
 Verify idle sync does not poll the local UI or Billing. Resume must honor the current lease, device consent and server backoff. Check authenticated byte ranges and digest verification before publication.
+
+For personal sync, test expiry after tombstone consumption, stale selections, dormant journals, late revocation and no delete echo. Confirm that local copies preserve verified attachment bytes and remap owner references without transferring authorization or implying cloud backup. Test oversized item recovery after a lost receipt.

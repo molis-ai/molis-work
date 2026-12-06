@@ -209,3 +209,5 @@ ln -snf "$HOME/.molis-work/<release>/skills/molis-plugin-dev" "$HOME/.cursor/ski
 Sync owners may declare isConcurrentSingleton for independently created singletons. Classify only matching owner-side collisions. Never apply a resolution from this hint.
 
 The shell sync.status hint is private to the Host. Plugin refresh still uses declared topics and scoped invalidation.
+
+Local project copy is explicit and independent of upload selection. Supply copy handlers through the declared sync binding. Keep identity mapping and typed cross-owner references with the owner. Never transfer credentials, device grants or live processes.

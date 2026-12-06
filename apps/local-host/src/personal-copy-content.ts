@@ -47,7 +47,7 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
   const targetKey=(projectId:string,ownerId:string)=>JSON.stringify([projectId,ownerId]);
   const sourceProject=(id:string)=>{
     const title=sourceTitles.get(id);
-    if(title===undefined||!readPartitionReachSync(sourceHome,id,false))throw denied();
+    if(title===undefined||!readPartitionReachSync(sourceHome,id,'copy-source'))throw denied();
     return {title};
   };
   const targetProject=(id:string)=>targetCatalog(catalog=>{
@@ -78,7 +78,7 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
   const context=(home:string,spaceId:string,direction:'source'|'target',id:string,plugin:string,check:()=>void):AggregateCopyContext=>{
     const member=()=>{
       check();
-      const catalog=readPartitionReachSync(home,id,direction==='target');
+      const catalog=readPartitionReachSync(home,id,direction==='target'?'copy-target':'copy-source');
       const entry=reachEntry(plugin);
       if(!catalog||!entry||!pluginReachable(entry,catalog))throw denied();
     };
@@ -118,7 +118,7 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
           if(!registration||!entry)continue;
           const ports=new Map<string,CopyPort>();
           for(const projectId of sourceTitles.keys()){
-            const catalog=readPartitionReachSync(sourceHome,projectId,false);
+            const catalog=readPartitionReachSync(sourceHome,projectId,'copy-source');
             if(!catalog||!pluginReachable(entry,catalog))continue;
             const port=openPartitionProjectCopyOwner(sourceHome,projectId,registration,context(sourceHome,space.spaceId,'source',projectId,id,check));
             if(port){ports.set(projectId,port);opened.push(port);}

@@ -76,7 +76,7 @@ export async function listCopyableLocalProjects(
       .map(project => ({
         project_id: project.project_id,
         display_name: project.display_name,
-        plugins: catalog.listProjectPlugins(project.project_id),
+        plugins: catalog.listProjectPlugins(project.project_id).filter(id=>!catalog.disabledPartitionPlugins(project.project_id).includes(id)),
       }))
       .sort((a, b) => a.project_id.localeCompare(b.project_id));
   });

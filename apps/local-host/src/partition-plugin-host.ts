@@ -219,7 +219,7 @@ export function partitionPluginMembershipChanged(home: string, pluginId: string,
  * Reads `partitionId`'s enabled built-in plugin keys read-only without creating `catalog.db` or waking any plugin: `undefined` when no catalog
  * exists, `null` when the catalog says the partition is not there. A catalog that cannot be read throws: that tells nothing of the partition.
  */
-export function readPartitionReachSync(home: string, partitionId: string, allowRecycled=true): ReadonlySet<string> | null | undefined {
+export function readPartitionReachSync(home: string, partitionId: string, scope: "active"|"copy-source"|"copy-target"="active"): ReadonlySet<string> | null | undefined {
   const catalogPath = path.join(home, "projects", "catalog.db");
   if (!existsSync(catalogPath)) return undefined;
   const storage = new LocalSqliteStorage(catalogPath, { readonly: true });
@@ -230,7 +230,14 @@ export function readPartitionReachSync(home: string, partitionId: string, allowR
       outputs_directory: path.join(home, "outputs"),
       plugins: BUILTIN_PLUGIN_REGISTRY,
     });
-    if(!allowRecycled&&projects.recycle.isRecycled(partitionId))return null;
+    if(projects.recycle.isRecycled(partitionId)){
+      return scope==='copy-target'&&projects.recycle.isStagedCopy(partitionId)
+        ?new Set(projects.lifecycle.stagedCopyPlugins(partitionId)):null;
+    }
+    if(scope!=='active'){
+      const disabled=new Set(projects.query.disabledPartitionPlugins(partitionId));
+      return new Set(projects.query.projectPluginMembership(partitionId).plugins.filter(id=>!disabled.has(id)));
+    }
     return projectReachablePlugins({ projectPluginMembership: id => projects.query.projectPluginMembership(id) }, partitionId);
   } finally {
     storage.close();

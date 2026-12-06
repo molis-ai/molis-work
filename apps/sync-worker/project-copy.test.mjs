@@ -29,7 +29,9 @@ test('PCSYNC-OPT-15 copied Goal content opens in a second personal Home through 
     c.addProjectPlugin({project_id:p.project_id,plugin_id:'goals',actor_id:'local-user'});return p;
   });
   await local.withProject(molisWorkHostProjectReference({databasePath:source.database_path,projectId:source.project_id}),async runtime=>{
-    new GoalProjectApplication(runtime.store).goalEvents.createIntent({project_id:source.project_id,goal_id:'local-goal',title:'Research',outcome:'Portable goal content',actor_id:'runtime',actor_kind:'runtime',idempotency_key:'local-intent'});
+    const app=new GoalProjectApplication(runtime.store);
+    app.projectOpened(source.project_id);
+    app.goalEvents.createIntent({project_id:source.project_id,goal_id:'local-goal',title:'Research',outcome:'Portable goal content',actor_id:'runtime',actor_kind:'runtime',idempotency_key:'local-intent'});
   },{activatePlugins:true});
   const [a,b]=runtimes;
   for(const runtime of runtimes)await runtime.registration.refresh();

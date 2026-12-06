@@ -154,3 +154,5 @@ Host-only `subject_state_capture` / `provideSubjectState` 只交接原注册授�
 Replica inspectCurrent optionally reads the current authorized portable value without preparing a push. Owner isConcurrentSingleton labels independent creation for display only.
 
 The shared shell frame sync.status carries only sequence and a null partition. Consumers re-read their authorized projection and ignore unrelated frames.
+
+Project copy owners report original byte lengths and stable digests. Section owners may define a portable fork. The optional discardUnsubmitted port targets one frozen operation with evidence that no server write succeeded. It preserves newer local changes.

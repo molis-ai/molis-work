@@ -60,7 +60,7 @@ function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:Sy
       check(input);const facts=readFacts();definition.validate?.(facts);validateLinked(facts);
       if(!Object.values(facts).some(part=>Object.values(part).some(rows=>rows.length)))return null;
       const history=journal?.read();return withProjectSectionsExtras({...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:projectId,title:context.project(projectId).title},
-        facts:(history?mapReplicaSequences(facts,fields,history.encode):facts) as Record<string,ProjectReplicaRows>,...(history?{journal:history.value}:{})},parts,readReplicaExtras(db,key) as ProjectSectionsExtras|undefined);
+        facts:(history?mapReplicaSequences(facts,fields,history.encode):facts) as Record<string,ProjectReplicaRows>,...(history?{journal:history.value as ProjectReplicaRows}:{})},parts,readReplicaExtras(db,key) as ProjectSectionsExtras|undefined);
     },
     readReceived(input:string,value:unknown){check(input);if(value===null)return null;const {copy,extras}=received(value);return withProjectSectionsExtras(copy,parts,extras);},
     apply(input:string,value:unknown){

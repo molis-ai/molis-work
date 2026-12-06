@@ -200,3 +200,5 @@ One visible tab per Home session holds the event stream. The chooser and project
 Personal sync uses dependency-aware selection. History compares authorized current data with retained values. Bulk resolution skips waiting rows and changed revisions.
 
 Sync status, manual progress and conflict transfers share the shell event stream. Read once on entry, on sync.status or reset, and once after a lost connection reopens. Do not poll the local status endpoints.
+
+The local project preview lists portable collections, object and original sizes, remaining storage where available and local-only items. Quota is advisory. Repeat exclusions after the local write and keep cloud consent independent.

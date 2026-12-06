@@ -157,3 +157,5 @@ SQL 内容 owner 可声明 `ProjectReplicaTable.journalUpdateCondition`，仅决
 复制尝试结束即关闭被保留的提交检查；每 20 个同步 owner 提交让出事件循环并复核授权，不把大批次期间的退出/撤权推迟到全部结束。Shelf 清理在同一授权下保存扫描位置，Host 的文档注册复用该适配器；关闭账号后缓存仍拒绝读写，重启可安全重扫。
 
 Module 持有的 Home 内容使用 home-store 的 path/owner，Host 从现有 HomeStoreDeclaration.replication 取得工厂并核对主人；插件目录不 import Module 实现。项目 section 墓碑在同一事务以空行集调用 owner restore，仅保留本机高水位，不恢复业务对象。
+
+For section-based project forks, opt in through SyncSectionsDefinition.copy and expose the binding through partitionSync. Return stable asset IDs, enumerate references and regenerate identities using the copy receipt. Reuse owner validation and the library transaction. Keep opaque user text unchanged. The owner must never replay approval effects.

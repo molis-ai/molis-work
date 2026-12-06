@@ -3846,7 +3846,6 @@
     "workbench.native-tray.quit-confirm-active-body": "実行中のターミナルまたはバックグラウンドタスクがあります。終了するとこれらも停止します。",
     "workbench.native-tray.quit-confirm-cancel": "キャンセル",
     "workbench.native-tray.quit-confirm-title": "Molis Workを終了しますか？",
-    "workbench.native-tray.quit-confirm-upgrading-body": "データをアップグレード中です。今終了すると処理が中断されます。完了してから終了することをおすすめします。",
     "workbench.native-tray.quit-keep-service": "Molis Workを終了（バックグラウンドサービスは継続）",
     "workbench.native-tray.restore-appearance": "既定の外観に戻す",
     "workbench.native-tray.syncing": "同期中",

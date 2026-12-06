@@ -93,11 +93,10 @@ pub(crate) fn spare_port() -> Option<u16> {
 
 /// The shell's IPC grants. They are the files in `runtime-capabilities/`, with the proved port put
 /// in; nothing else is granted, and they name no other port, host or scheme.
-const CAPABILITY_TEMPLATES: [&str; 5] = [
+const CAPABILITY_TEMPLATES: [&str; 4] = [
     include_str!("../../../src-tauri/runtime-capabilities/default.json"),
     include_str!("../../../src-tauri/runtime-capabilities/context-directories.json"),
     include_str!("../../../src-tauri/runtime-capabilities/main-external-links.json"),
-    include_str!("../../../src-tauri/runtime-capabilities/main-rollback.json"),
     include_str!("../../../src-tauri/runtime-capabilities/main-running.json"),
 ];
 
@@ -142,7 +141,7 @@ mod tests {
     fn res08_s14_grants_reach_only_the_proved_port() {
         for port in [4173_u16, 4190] {
             let granted = capabilities(port);
-            assert_eq!(granted.len(), 5);
+            assert_eq!(granted.len(), 4);
             for capability in &granted {
                 assert!(!capability.contains("{port}"));
                 let value: serde_json::Value = serde_json::from_str(capability).unwrap();

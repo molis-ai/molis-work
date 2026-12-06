@@ -36,8 +36,6 @@ const PERMISSIONS = new Map<string, string[]>([
   ["context-directories", ["allow-context-directories"]],
   // Personal login was added by this branch: fixed loopback account routes only, not a general HTTP bridge.
   ["main-external-links", ["allow-open-external-url", "allow-personal-account-request"]],
-  // Going back a version (U3 §5.4): one command, from 设置 › 更新 in the main window only (S-desktop-rollback-main-only).
-  ["main-rollback", ["allow-rollback-to-previous"]],
   // RES-08: 设置 › 运行 (the main window's page only).
   ["main-running", ["allow-runtime-settings"]],
 ]);
@@ -215,20 +213,6 @@ test("S-desktop-host-environment C-06 the desktop starts its service with a clea
   const service = readFileSync(fileURLToPath(new URL("../apps/desktop/adapters/tauri/src/web_service.rs", import.meta.url)), "utf8");
   assert.match(service, /set_service_environment\(&mut command, service_environment\(\)\)/u, "the service is started through it");
   assert.doesNotMatch(service, /\.envs\(service_environment\(\)\)/u, "not on top of the App's whole environment");
-});
-
-test("S-desktop-rollback-main-only going back a version is granted to the main window's update page alone, and the command checks the caller before it stops anything", () => {
-  const grant = capabilities.filter(capability => (capability.permissions as string[]).includes("allow-rollback-to-previous"));
-  assert.deepEqual(grant.map(capability => capability.identifier), ["main-rollback"], "no other capability carries it");
-  assert.deepEqual(grant[0]!.windows, ["main"], "not any other window");
-  assert.deepEqual(grant[0]!.remote!.urls, ["http://127.0.0.1:{port}/settings/update*"], "only the page with the confirm dialog");
-  const permission = readFileSync(join(SHELL, "permissions", "rollback.toml"), "utf8");
-  assert.match(permission, /commands\.allow = \["rollback_to_previous"\]/u, "the permission allows that one command");
-  const source = readFileSync(fileURLToPath(new URL("../apps/desktop/adapters/tauri/src/rollback.rs", import.meta.url)), "utf8");
-  const command = source.slice(source.indexOf("pub(crate) async fn rollback_to_previous"));
-  const checked = command.indexOf("rollback_source(window.label()"), stopped = command.indexOf("go_back(");
-  assert.ok(checked > 0 && checked < stopped, "the window and its address are checked before the Host is stopped");
-  assert.match(source, /fn s_desktop_rollback_main_only_refuses_every_other_window_and_origin/u, "the Rust refusal test stays");
 });
 
 // SYS-14 S-14: the production HTTP server proves this Home's identity over the exact bytes.

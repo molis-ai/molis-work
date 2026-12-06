@@ -340,10 +340,10 @@ for (const kind of ["browser", "desktop"] as const) for (const failure of ["expi
 });
 
 for (const ending of ["cancelled", "expired"] as const) for (const stage of ["document", "reference", "authority"] as const) test(`APR-13: ${ending} during approval ${stage} read publishes and saves no new review`, async () => {
-  let time = Date.now(); const now = () => new Date(time);
+  const time = Date.now(), now = () => new Date(time);
   const queue = new AgentReviewQueue({ now }), entered = deferred(), release = deferred(); let active = true, saved = 0;
   const pending: ProloguePending = { ref: { kind: "pending", id: "original", revision: 1 }, kind: "effect-approval", state: "open", why: "Original request",
-    effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" }, expiresAtWallMs: time + 60_000 };
+    effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
   const hold = async (at: typeof stage) => { if (stage === at) { entered.resolve(); await release.promise; } };
   const bridge = new PrologueApprovalBridge({ queue, now, recordRequest: async () => { saved += 1; }, pendings: {
     read: async () => pending,
@@ -356,10 +356,31 @@ for (const ending of ["cancelled", "expired"] as const) for (const stage of ["do
   try {
     const mirrored = bridge.mirrorPending({ pendingRef: pending.ref, owner: { project_id: "project", plugin_id: "plugin" }, run: { session_id: "session", run_id: "run" } });
     const refused = assert.rejects(mirrored, { code: "agent.pending_not_open" });
-    await entered.promise; if (ending === "cancelled") active = false; else time = pending.expiresAtWallMs!;
+    await entered.promise; if (ending === "cancelled") active = false; else pending.state = "expired";
     release.resolve(); await refused;
     assert.equal(queue.list("project").length, 0); assert.equal(saved, 0);
   } finally { release.resolve(); await bridge.close(); }
+});
+
+test("Decision 70: an open approval pending waits without wall-clock expiry refusal", async () => {
+  let time = Date.now(); const now = () => new Date(time);
+  const queue = new AgentReviewQueue({ now });
+  const pending: ProloguePending = { ref: { kind: "pending", id: "open-wait", revision: 1 }, kind: "effect-approval", state: "open", why: "Wait for person",
+    effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
+  const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
+    read: async () => pending,
+    document: async () => ({ kind: "tool-operation", tool: "surface-act", summary: "Wait for person", fields: [] }),
+    reference: async () => ({ owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "prologue:open-wait", version: "version" }),
+    approvalAuthority: async () => ({ beforeEffect() {}, assertCurrent() {} }),
+    canAnswer: () => true,
+    answer: async () => ({ authorized: true }),
+  } });
+  try {
+    time += 24 * 60 * 60_000;
+    const request = await bridge.mirrorPending({ pendingRef: pending.ref, owner: { project_id: "project", plugin_id: "plugin" }, run: { session_id: "session", run_id: "run" } });
+    assert.equal(request.review_id, "prologue:open-wait");
+    assert.equal(queue.list("project").length, 1);
+  } finally { await bridge.close(); }
 });
 
 for (const node of ["missing", "unreadable", "coordinates"] as const) test(`APR-13: browser ${node} target is approved only when the exact intended point is reviewable`, { timeout: 30_000 }, async t => {

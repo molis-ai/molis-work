@@ -37,7 +37,7 @@ export const WORK_BRIEF_STYLES = `
 .wb-fn[data-stale]{background:var(--surface-soft);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line-strong)}
 .wb-fn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .wb-pop{position:absolute;z-index:30;top:calc(100% + 6px);left:0;right:0;width:auto;max-width:360px;transform-origin:top left;animation:craft-drop var(--dur-move) var(--ease-quint,ease-out) both;display:grid;gap:10px;padding:12px}
-.wb-pop--end{left:auto;right:0;width:max-content;max-width:min(420px,calc(100vw - 32px));transform-origin:top right}
+.wb-pop--end{left:auto;right:0;width:max-content;max-width:min(420px,calc(100vw - 32px));max-height:65vh;overflow-y:auto;overscroll-behavior:contain;transform-origin:top right}
 .wb-pop .mw-preview-card{box-shadow:none;padding:0;background:none}
 .wb-pop-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .wb-pop-foot>.wb-slot{flex:1 1 100%}

@@ -77,7 +77,7 @@ test("Runtime event tools create, configure, report and reopen without Claim or 
     assert.equal(replayed.observed_event_cursor, created.observed_event_cursor);
 
     const configured = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.events.configure__v1", {
-      goal_id, expected_version: 0, idempotency_key: "cfg-1", types: [localType()],
+      goal_id, idempotency_key: "cfg-1", types: [localType()],
     }));
     assert.equal(configured.replayed, false);
     assert.equal(configured.config.version, 1);
@@ -160,7 +160,7 @@ test("Runtime event tools create, configure, report and reopen without Claim or 
       field_id: "entry", name: "怎样体验", purpose: "从哪里开始", format: "text", required: false,
     });
     await mcp.callTool("molis_work_v1_action_goals.events.configure__v1", {
-      goal_id, expected_version: 1, idempotency_key: "cfg-2", types: [v2],
+      goal_id, idempotency_key: "cfg-2", types: [v2],
     });
     const stillOld = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.events.read__v1", {
       goal_id, event_id: reported.events[0]!.event_id,
@@ -273,7 +273,7 @@ test("missing stable Session identity rejects event writes with no Goal or event
     }));
     assert.equal(created.goal.title, "稳定 native Session");
     assert.match(JSON.parse(await mcp.callTool("molis_work_v1_action_goals.events.configure__v1", {
-      goal_id: created.goal.goal_id, expected_version: 0, idempotency_key: "native-cfg",
+      goal_id: created.goal.goal_id, idempotency_key: "native-cfg",
       types: [localType()],
     })).config.updated_by, /^runtime:codex:native-session$/);
   } finally {
@@ -435,7 +435,7 @@ test("no-config note and combined report progress persist; implicit focus, illeg
     );
 
     await mcp.callTool("molis_work_v1_action_goals.events.configure__v1", {
-      goal_id, expected_version: 0, idempotency_key: "note-cfg", types: [localType()],
+      goal_id, idempotency_key: "note-cfg", types: [localType()],
     });
     // The requirement is the platform's (contract-design §10).
     const projectRef = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });

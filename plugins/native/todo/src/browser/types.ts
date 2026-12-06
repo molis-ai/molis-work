@@ -1,26 +1,27 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { TodoBatch, TodoCandidate, TodoChange, TodoItem } from "../contract.js";
 
 export type { UiClientTranslate as Translate } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type TodoClientHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "route" | "pluginRoute" | "pluginId" | "projectId" | "projectTitle" | "readRefusal" | "confirmBox" | "surfaceFor" | "invokeAction">;
+  "route" | "pluginRoute" | "pluginId" | "projectId" | "projectTitle" | "readRefusal" | "confirmBox" | "surfaceFor" | "invokeAction" | "scope" | "onRefresh">;
 
 /** One request to the Todo routes; `path` is relative to the current plugin, or is a full `/api/…` path. */
-export type TodoRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>) => Promise<T>;
+export type TodoRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
 export type TodoFlag = "overdue" | "due_today" | "planned_past" | "planned_today" | "stale";
 export interface TodoRow extends TodoItem { readonly flags: readonly TodoFlag[] }
 
-export interface ListPayload {
+export interface ListPayload extends Page<TodoRow> {
+  readonly total: number;
   readonly today: string;
   readonly counts: Record<string, number>;
-  readonly items: TodoRow[];
 }
 export interface ItemPayload { readonly item: TodoItem; readonly change_id?: string | null }
 export interface DetailPayload {
   readonly item: TodoItem;
-  readonly history: TodoChange[];
+  readonly history: Page<TodoChange>;
   readonly backlinks: Backlink[];
 }
 export interface Backlink { readonly item_id: string; readonly title: string; readonly relation: string | null }
@@ -96,12 +97,11 @@ export interface TodoState {
   counts: Record<string, number>;
   today: string;
   listSeq: number;
+  listCursor: string | null;
+  listTotal: number;
   selected: TodoItem | null;
   works: AssistantWork[];
-  worksTimer: number;
-  /** Just after handing a todo over, its work may not have started yet: keep looking until then. */
-  watchWorksUntil: number;
-  history: TodoChange[];
+  history: Page<TodoChange>;
   backlinks: Backlink[];
   linkPool: TodoRow[];
   picked: Set<string>;
@@ -156,22 +156,25 @@ export interface TodoPage {
   tellAssistant(purpose: string, item: TodoItem, extra?: Record<string, unknown>): void;
   publishContext(): void;
   load(): Promise<void>;
+  loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
   renderList(): void;
   renderBatch(): void;
   renderReminders(): void;
-  loadReminders(): Promise<void>;
-  loadBatches(): Promise<void>;
+  loadReminders(signal?: AbortSignal): Promise<void>;
+  loadBatches(signal?: AbortSignal): Promise<void>;
   renderReview(): void;
   openDetail(id: string, keepEdits?: boolean): Promise<void>;
   reloadDetail(id: string): Promise<boolean>;
+  refreshDetail(signal: AbortSignal): Promise<void>;
+  refreshLinkPool(signal?: AbortSignal): Promise<void>;
+  moreHistory(): Promise<void>;
   closeDetail(): Promise<void>;
   flush(): Promise<void>;
   setStatus(id: string, status: string): Promise<void>;
   setBusy(value: boolean): void;
   renderQuick(): void;
   paintSave(): void;
-  watchWorks(): void;
-  loadWorks(item: TodoItem): Promise<void>;
+  loadWorks(item: TodoItem, signal?: AbortSignal): Promise<void>;
   post<T = ItemPayload>(item: TodoItem, tail: string, body?: Record<string, unknown>): Promise<T>;
   candidateOf(id: string): { batch: TodoBatch; candidate: TodoCandidate } | null;
   queueSave(name: string): void;

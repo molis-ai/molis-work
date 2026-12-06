@@ -19,7 +19,7 @@ test("reported work and an applied closure reach momentum activity and completio
   const recordWork = async (goal_id: string, title: string) => {
     await actions.invoke(goalsActions.create, { goal_id, title, outcome: `${title}有可读的交付`, idempotency_key: `${goal_id}:create`,
       requirements: [{ requirement_id: `${goal_id}:delivered`, statement: "交付正文已记录" }] });
-    await actions.invoke(goalsActions.configure, { goal_id, expected_version: 0, idempotency_key: `${goal_id}:configure`,
+    await actions.invoke(goalsActions.configure, { goal_id, idempotency_key: `${goal_id}:configure`,
       types: [{ type_id: "work", version: 1, name: "交付", purpose: "保留工作事实",
         fields: [{ field_id: "body", name: "正文", purpose: "原文", format: "longtext" as const, required: true }] }],
       requirement_bindings: [{ type_id: "work", requirement_id: `${goal_id}:delivered` }] });

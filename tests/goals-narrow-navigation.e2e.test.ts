@@ -87,9 +87,11 @@ function isHiddenFromUse(pane: PaneSnapshot["tree"]): boolean {
 }
 
 test("narrow Goal drawer shows the list, restores the stored view, and keeps work tabs", { timeout: 60_000 }, async (t) => {
-  const browser = await openGoalBrowser(t);
+  // The demo project under its own address, so the page's change notices reach it like every project's.
+  const browser = await openGoalBrowser(t, true);
   if (!browser) return;
-  const { store, before, origin, sessionId, command, evaluate, waitFor, click, navigate, reloadPage, showGoalStageList } = browser;
+  const { store, before, sessionId, command, evaluate, waitFor, click, navigate, reloadPage, showGoalStageList } = browser;
+  const origin = `${browser.origin}/projects/${browser.projectId}`;
   const inbox = await pluginFrameBrowser(t, browser, "inbox");
   await command("Network.enable", {}, sessionId);
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
@@ -145,16 +147,8 @@ test("narrow Goal drawer shows the list, restores the stored view, and keeps wor
 
   const app = new GoalProjectApplication(store);
   const beforeCursor = await evaluate<number>("Number(document.querySelector('[data-goal-event-document]')?.dataset.goalEventCursor || 0)");
-  const note = app.goalEvents.recordNote({
-    project_id: DEMO_PROJECT_ID,
-    goal_id: "CORE",
-    actor_id: "web-user",
-    actor_kind: "user",
-    body: "narrow-nav refresh note",
-    idempotency_key: "narrow-nav-refresh-note",
-  });
-  assert.equal(note.recorded, true);
-  await evaluate("document.dispatchEvent(new Event('visibilitychange')); true");
+  // Someone else records a note through Goals' own route; its change notice brings the open Goal up to date (no page polling).
+  await browser.web.post(`/projects/${browser.projectId}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/CORE/event-note`, { body: "narrow-nav refresh note", idempotency_key: "narrow-nav-refresh-note" });
   await waitFor(`Number(document.querySelector('[data-goal-event-document]')?.dataset.goalEventCursor || 0) > ${beforeCursor}`);
   assert.match(await evaluate<string>("document.querySelector('[data-goal-event-document]')?.textContent || ''"), /narrow-nav refresh note/);
 
@@ -163,11 +157,11 @@ test("narrow Goal drawer shows the list, restores the stored view, and keeps wor
   state = await snap();
   assert.equal(state.hasMobileSwitch, false);
 
-  const after = boardSnapshot(store, DEMO_PROJECT_ID);
+  const after = boardSnapshot(store, browser.projectId!);
   assert.deepEqual(after.goals, before.goals);
   assert.deepEqual(after.relations, before.relations);
   assert.deepEqual(after.runs, before.runs);
-  assert.ok(app.goalEvents.readState(DEMO_PROJECT_ID, "CORE").goal_event_cursor > beforeCursor);
+  assert.ok(app.goalEvents.readState(browser.projectId!, "CORE").goal_event_cursor > beforeCursor);
 });
 
 test("narrow list, graph return and desktop side-by-side keep usable geometry", { timeout: 60_000 }, async (t) => {

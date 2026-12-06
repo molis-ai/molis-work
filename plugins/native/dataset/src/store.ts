@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { allPages, cursorParts, pageOf, pageSize } from "./pagination.js";
 import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -62,13 +64,22 @@ export class DatasetStore {
 
   /** Every table, counted in the library: a listing never parses or carries the tables' cells, however many rows they hold. */
   list(): DatasetSummary[] {
-    return this.rows<Omit<DatasetRowDb, "columns_json" | "rows_json"> & { column_count: number; row_count: number }>(`SELECT id, title, description, status,
+    return allPages(page => this.listPage(page));
+  }
+
+  listPage(page: PageRequest): Page<DatasetSummary> {
+    const after = page.cursor == null ? null : cursorParts(page.cursor, 3);
+    const size = pageSize(page);
+    const rows = this.rows<Omit<DatasetRowDb, "columns_json" | "rows_json"> & { column_count: number; row_count: number }>(`SELECT id, title, description, status,
       created_at, updated_at, version, artifact_id, artifact_version, publication_pending_json,
       json_array_length(columns_json) AS column_count, json_array_length(rows_json) AS row_count
-      FROM datasets ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE`).map(({ column_count, row_count, ...row }) => {
+      FROM datasets ${after ? "WHERE datetime(updated_at) < datetime(?) OR (datetime(updated_at) = datetime(?) AND (title COLLATE NOCASE, id) > (?, ?))" : ""}
+      ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE, id LIMIT ?`,
+      after ? [after[0]!, after[0]!, after[1]!, after[2]!, size + 1] : [size + 1]).map(({ column_count, row_count, ...row }) => {
       const { columns: _columns, rows: _rows, ...summary } = fromRow({ ...row, columns_json: "[]", rows_json: "[]" }, this.partition);
       return { ...summary, column_count: Number(column_count), row_count: Number(row_count) };
     });
+    return pageOf(rows, size, row => [row.updated_at, row.title, row.id]);
   }
 
   get(id: string): DatasetRecord {
@@ -279,27 +290,31 @@ export class DatasetStore {
     });
   }
 
-  listVersions(id: string): DatasetVersionRecord[] {
-    this.get(id);
-    const rows = this.db.all("SELECT id, dataset_id, note, snapshot_json, created_at FROM dataset_versions WHERE dataset_id = ? ORDER BY datetime(created_at) DESC", [id]);
-    return rows.map((row) => ({
+  versionPage(id: string, page: PageRequest): Page<DatasetVersionRecord> {
+    if (!this.db.get("SELECT id FROM datasets WHERE id = ?", [id])) throw datasetErrors.not_found("找不到这张表");
+    const after = page.cursor == null ? null : cursorParts(page.cursor, 2);
+    const size = pageSize(page);
+    const rows = this.db.all(`SELECT id, dataset_id, note, snapshot_json, created_at FROM dataset_versions WHERE dataset_id = ?
+      ${after ? "AND (created_at, id) < (?, ?)" : ""} ORDER BY created_at DESC, id DESC LIMIT ?`, [id, ...after ?? [], size + 1]);
+    const versions = rows.map((row) => ({
       id: String(row.id),
       dataset_id: String(row.dataset_id),
       note: String(row.note),
       snapshot: JSON.parse(String(row.snapshot_json)) as DatasetRecord,
       created_at: String(row.created_at),
     }));
+    return pageOf(versions, size, version => [version.created_at, version.id]);
   }
 
   rollback(id: string, versionId: string): DatasetRecord {
-    const versions = this.listVersions(id);
-    const target = versions.find((item) => item.id === versionId);
+    const row = this.db.get("SELECT snapshot_json FROM dataset_versions WHERE dataset_id = ? AND id = ?", [id, versionId]);
+    const target = row && JSON.parse(String(row.snapshot_json)) as DatasetRecord | undefined;
     if (!target) throw datasetErrors.not_found("找不到这个版本");
     return this.update(id, {
-      title: target.snapshot.title,
-      description: target.snapshot.description,
-      columns: target.snapshot.columns,
-      rows: target.snapshot.rows,
+      title: target.title,
+      description: target.description,
+      columns: target.columns,
+      rows: target.rows,
     });
   }
 

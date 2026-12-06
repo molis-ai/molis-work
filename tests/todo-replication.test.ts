@@ -57,7 +57,7 @@ test("PCSYNC-TODO-UNDO-01: remote history is undoable through actions after reop
   const received = b!.get(created.id, access);
   assert.equal(received.notes, "交付前核对");
   assert.ok(received.revision > a!.get(created.id, access).revision);
-  const history = b!.history(created.id, access);
+  const history = b!.history(created.id, access).items;
   assert.equal(history.length, 2);
   assert.equal(history[0]!.change_id, edited.change_id);
   assert.equal(history[0]!.revision_after, received.revision, "the page's undo eligibility matches the item");
@@ -71,7 +71,7 @@ test("PCSYNC-TODO-UNDO-01: remote history is undoable through actions after reop
   } finally { reopened.close(); }
   f.replicas[0]!.receive(f.take(1));
   assert.equal(a!.get(created.id, access).notes, "");
-  assert.ok(a!.history(created.id, access).find(change => change.change_id === edited.change_id)?.reverted_by);
+  assert.ok(a!.history(created.id, access).items.find(change => change.change_id === edited.change_id)?.reverted_by);
   assert.equal(f.replicas[0]!.next(), null);
   assert.equal(f.replicas[1]!.next(), null);
 });
@@ -144,7 +144,7 @@ test("PCSYNC-TODO-UNDO-03: clock rollback keeps causal history order and batch u
   f.replicas[1]!.receive(f.take());
   f.replicas[1]!.receive(f.take());
   for (const id of [first.id, second.id]) {
-    const history = b!.history(id, access);
+    const history = b!.history(id, access).items;
     assert.equal(history[0]!.kind, "status");
     assert.ok(history[0]!.at < history[1]!.at);
   }

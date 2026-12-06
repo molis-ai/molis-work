@@ -46,7 +46,7 @@ test("relation actions preserve original receipts, direction, history, graph rul
     const old = await host.withProject(ref, r => goalApplicationOf(r).goals.commands.addRelation(project.project_id, relation,
       { actor_id: caller.actor_id, idempotency_key: input.idempotency_key }));
     assert.deepEqual(await actions.invoke(goalsActions.relationAdd, input), { ...old, replayed: true });
-    const record = (await actions.invoke(goalsActions.relations, { goal_id: "parent" })).relations.find(r => r.relation_id === old.relation_id)!;
+    const record = (await actions.invoke(goalsActions.relations, { goal_id: "parent" })).items.find(r => r.relation_id === old.relation_id)!;
     assert.equal(record.from_goal_id, "child"); assert.equal(record.to_goal_id, "parent");
     assert.equal(record.created_by, caller.actor_id); assert.equal(record.reason, "Own this result");
     assert.equal(record.state, "active");
@@ -64,8 +64,14 @@ test("relation actions preserve original receipts, direction, history, graph rul
     assert.deepEqual(await snapshot(), before);
     const proposed = await actions.invoke(goalsActions.relationAdd, { ...input, from_goal_id: "parent", to_goal_id: "child", state: "proposed", idempotency_key: "proposed" });
     await assert.rejects(actions.invoke(goalsActions.relationDeactivate, { relation_id: proposed.relation_id, reason: "Not active", idempotency_key: "bad-remove" }), { code: "goals.relation.not_active" });
-    const pending = (await actions.invoke(goalsActions.relations, {})).relations.find(r => r.relation_id === proposed.relation_id)!;
+    const pending = (await actions.invoke(goalsActions.relations, {})).items.find(r => r.relation_id === proposed.relation_id)!;
     assert.equal(pending.state, "proposed");
+    // BLIND pagination: follow a real relation cursor across both endpoints, including proposed edges.
+    const firstPage = await actions.invoke(goalsActions.relations, { goal_id: "parent", page_size: 1 });
+    assert.ok(firstPage.next_cursor);
+    const lastPage = await actions.invoke(goalsActions.relations, { goal_id: "parent", page_size: 1, cursor: firstPage.next_cursor });
+    assert.equal(lastPage.next_cursor, null);
+    assert.deepEqual([...firstPage.items, ...lastPage.items].map(row => row.relation_id).sort(), [old.relation_id, proposed.relation_id].sort());
     const remove = { relation_id: old.relation_id, reason: "  No longer belongs here  ", idempotency_key: "existing-remove" };
     const oldRemove = await host.withProject(ref, r => goalApplicationOf(r).goals.commands.deactivateRelation(project.project_id,
       { relation_id: remove.relation_id, reason: remove.reason }, { actor_id: caller.actor_id, idempotency_key: remove.idempotency_key }));
@@ -191,11 +197,11 @@ test("Web relations and rules use live action policy for writes and selected pag
     const added = await write("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/parent/relations", relation, "web-add"); assert.equal(added.status, 200, await added.clone().text());
     const { relation_id } = await added.json() as { relation_id: string };
     assert.equal((await (await write("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/parent/relations", relation, "web-add")).json() as { replayed: boolean }).replayed, true);
-    const row = (await actions.invoke(goalsActions.relations, { goal_id: "parent" })).relations.find(r => r.relation_id === relation_id)!;
+    const row = (await actions.invoke(goalsActions.relations, { goal_id: "parent" })).items.find(r => r.relation_id === relation_id)!;
     assert.equal(row.from_goal_id, "child"); assert.equal(row.to_goal_id, "parent"); assert.equal(row.created_by, "web-user");
     denied.add(goalsActions.relationDeactivate.capability_id);
     assert.equal((await write(`/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/relations/${relation_id}/deactivate`, { reason: "Remove" }, "web-remove")).status, 403);
-    assert.equal((await actions.invoke(goalsActions.relations, {})).relations.find(r => r.relation_id === relation_id)?.state, "active");
+    assert.equal((await actions.invoke(goalsActions.relations, {})).items.find(r => r.relation_id === relation_id)?.state, "active");
     denied.clear();
     assert.equal((await write(`/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/relations/${relation_id}/deactivate`, { reason: "Remove" }, "web-remove")).status, 200);
     const rulePath = "/api/settings/authorizations/project-rules?project=" + encodeURIComponent(project.project_id);

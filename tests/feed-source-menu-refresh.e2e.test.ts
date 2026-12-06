@@ -167,7 +167,7 @@ test('RAC-2840: an unrelated Goal refresh preserves the current source menu and 
   await page(b, t);
   const c0 = (await client.get<{ observed_event_cursor: number }>(prefix + '/api/board/cursor')).observed_event_cursor;
   // T01-BOARD-CURSOR-01: first synchronize the independent platform cursor, then observe the controlled Goal write.
-  await b.waitFor(`Number(document.querySelector('#molis-work-data').boardCursor) >= ${c0}`);
+  await b.waitFor(`JSON.parse(document.querySelector('#molis-work-data').textContent).snapshot.cursor >= ${c0}`);
   const gate = refreshGate(b), failures: unknown[] = [];
   try {
     await gate.start(); gate.control(); const initial = await snapshot(b);
@@ -180,7 +180,7 @@ test('RAC-2840: an unrelated Goal refresh preserves the current source menu and 
     await gate.arm(); const goalId = randomUUID();
     await client.post(prefix + '/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals', { goal_id: goalId, title: 'An unrelated Goal', outcome: 'Refresh the collection', why: 'Keep the current menu', business_logic: 'Public write', priority: 10, acceptance_criteria: ['Visible in the next public snapshot'] });
     const c1 = await cursorAfter(client, prefix, c0), commit = await gate.response(goalId); assert.ok(commit >= c1);
-    const held = await snapshot(b); assert.equal(held.cursor, c0); assert.equal(held.selected, ''); assert.equal(held.task, 'all'); assert.equal(held.surface, 'feed'); assert.ok(held.attention.some(cursor => cursor > c0)); gate.check();
+    const held = await snapshot(b); assert.equal(held.cursor, c0); assert.equal(held.selected, ''); assert.equal(held.task, 'all'); assert.equal(held.surface, 'feed'); gate.check();
     await native(b, 'summary'); await child(b).waitFor('window.__feedMenuTest.snapshot().menuOpen'); const open = await snapshot(b); assert.ok(open.same && open.bodySame); gate.check();
     await gate.release();
     // is-syncing is already false before refresh: this is a task-after state, not proof of an observed rAF transition.

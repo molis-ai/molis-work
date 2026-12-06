@@ -82,13 +82,13 @@ node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts
 
 ## 开发要求
 
-Skill 草稿的未存输入归当前编辑对象：保存失败保持编辑区，离开前检查同一对象的保存结果；回放/案例读取不把另一入口的修订号配上本地旧字段，迟到采用回执不关闭后开的草稿。回归 `tests/skill-draft-recovery.e2e.test.ts`（QEA-101/102）走隔离 Home 的真实保存、并发修订和实际采用回执。
+Skill 编辑保存即生效（决定 70）：表单的改动只在页面里，按「保存」才写；保存失败保持编辑区与原文，原位重试只再存一次；离开表单就是不要没保存的改动，什么都不写；切换设置分类时缓存的页面保留正在编辑的表单。回归 `tests/skill-editor-recovery.e2e.test.ts`（QEA-101/110）走隔离 Home 的真实保存。
 
 资料导入的选择队列归工作台：进行中“停止后续”等待当前文件真实回执，再停止启动其余文件；成功项不重发，未开始和失败项保留。标题栏/Escape 只收起，空闲页脚取消才清空选择；在线单项进行中写“收起”。两种执行入口用同一批次生命周期控制，资料版本及内容复用仍由 artifacts owner 维护（QEA-23～25）。
 
 插件设置中，安装即授权（用户 2026-11-28）：每个插件列出它声明的权限与用途，没有逐项开关；Home disabled/crashed 仍按安装、插件、发布者签名与信任配对。回归：`tests/plugin-permission-switch.e2e.test.ts`（RAC-959、SCS-08）。
 
-目录 SSR 与目录 section 共用实际 `data-directory-panel` 身份；owner 提供的另一目录别名不代表 owner 自己有目录。已存目录宽度从同项目/collection 的 session UI 键在首绘前应用到本页 workspace，和 resizer 共用 `directory-width.ts` 的边界；嵌入 pane 跳过，缺少偏好仍由响应式 CSS 决定。回归见 `tests/declared-stages.test.ts` 与原完整 `tests/load-geometry.e2e.test.ts`。
+目录 SSR 与目录 section 共用实际 `data-directory-panel` 身份；owner 提供的另一目录别名不代表 owner 自己有目录。已存目录宽度从同项目/collection 的 session UI 键在首绘前应用到本页 workspace，和 resizer 共用 `directory-width.ts` 的边界；嵌入 pane 跳过，缺少偏好仍由响应式 CSS 决定。回归见 `tests/declared-stages.test.ts`。
 
 - 浏览器交互回归先等待生产界面的可操作状态，再取点：按 [VUX-22 自然高度折叠合同](../../specs/visual-ui-experience/spec.md#disclosure-segmented)，展开到容纳目标按钮后，才由现有点击助手滚动并验证命中（`tests/feed-capture.e2e.test.ts`）。保留原等待上限、严格点击与业务结果断言；超时或遮挡仍失败，不增加固定睡眠、不关闭动效、不改产品布局。Feed 的预览零入箱、规则保存与真实消费、停用提供方后保留绑定仍由原用例验收。
 - 负责：工作台界面的组合根：导航、插件选择、设置页、Functions 编辑器、Goal 终端（`src/terminal/`），以及进入工作台之前的页面——项目选择页与简介、开场与 Welcome、新建项目引导、更新页（`src/arrival/`、`src/context-onboarding-renderer.ts`、`src/scripts/context-onboarding.ts`）。
@@ -102,7 +102,7 @@ Skill 草稿的未存输入归当前编辑对象：保存失败保持编辑区�
 - 依赖：组合根：按 `package.json` 装配已登记的包，只做装配与 IO，不写业务规则。方向见[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节。
 - 不变量：
   - 项目设置的签名插件启用提交该按钮渲染时的安装编号、代次、版本和摘要。过期响应由原请求报告，按钮不换用更新的安装重试。个人空间的启用沿现有宿主设置动作。
-  - 窄屏仍显示完整内容（`DESIGN.md` Layout、VUX-40）：放置完成卡的长项目名在卡内换行，移动与关闭按钮留在视口内；首页对象行在窄屏与后备字体下仍保留标题和状态。回归 `tests/chinese-completion-layout.e2e.test.ts`、`tests/surface-home-workbench.e2e.test.ts`、原 `tests/chinese-layers.e2e.test.ts` 与 `tests/placement-card-clearance.e2e.test.ts`。
+  - 窄屏仍显示完整内容（`DESIGN.md` Layout、VUX-40）：放置完成卡的长项目名在卡内换行，移动与关闭按钮留在视口内；首页对象行在窄屏与后备字体下仍保留标题和状态。回归 `tests/chinese-completion-layout.e2e.test.ts`、`tests/surface-home-workbench.e2e.test.ts`。
   - Home 工具（目录项 `runtime.keys`，现在是 Issue 的 `Mod+Shift+I`）是开关：按钮或组合键打开它的侧栏视图并把键盘送进视图文档，从视图里再按一次收起。组合键在同源框架里（侧栏视图、嵌入窗格，以及本机 Host 发的讨论页）由 `homeToolKeysScript()` 转交给外壳；从视图里收起时键盘回到打开它的地方，打开前没有焦点就离开侧栏；带组合键的视图在页面空闲时预载，第一次按下就可用。视图可回报 `molis:side-status`（`busy` / `attention`），外壳在它的页签和按钮上标点，侧栏收起时也看得到。Home 插件侧栏始终只展示当前页。验证见 `tests/issue-global-navigation.e2e.test.ts`。
   - 可见插件页面的非终端内容中，`Mod+K` 与 `Mod+F` 经同一 plugin-frame 桥进入外壳的全局搜索，分别保留开关与打开／聚焦语义。组合由可信外壳提供；子页已处理、组合输入、重复键和终端目标不转发。嵌套侧栏搜索还需核对同源、真实来源框、当前打开且可见的非 inert 页，不接受消息自报身份。原 Home 工具键与讨论页召回路径保持。回归见 `tests/global-ui-interaction.e2e.test.ts`（RAC-2800、2802）、`tests/issue-global-navigation.e2e.test.ts`（RAC-2801～2803）。
   - 侧栏脚本（`side-panel*.ts`）发出时去掉整行注释：说明留在源码里，不进页面资源。

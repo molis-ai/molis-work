@@ -10,8 +10,10 @@ export interface PluginImageConnectionState {
   readonly available: boolean;
   readonly has_key: boolean;
   readonly reason?: string;
-  /** Opaque concurrency precondition; contains no credential, ciphertext or secret reference. */
+  /** Opaque snapshot used before dispatch. Editing account metadata can change it. */
   readonly revision: string;
+  /** Identifies the current use of this bound account. Cancellation by the connector invalidates it, including across a rebind to the same account. */
+  readonly authorization_id: string | null;
 }
 export interface PluginImageGenerationRequest extends PluginImageTarget {
   readonly expected_revision: string;
@@ -29,7 +31,7 @@ export interface PluginImageGenerationClient {
   unbind(slot_id: string): Promise<void>;
   generate(request: PluginImageGenerationRequest, options?: { readonly signal?: AbortSignal }): Promise<{
     readonly images: readonly { readonly bytes: Uint8Array; readonly mime?: string }[];
-    /** Host snapshot checked for this result; consumers recheck it before later business writes. */
+    /** Connection revision used to send this request. Later edits to its metadata do not invalidate the pictures. */
     readonly revision: string;
   }>;
 }

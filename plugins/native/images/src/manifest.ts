@@ -36,7 +36,8 @@ export const imagesManifest: PluginManifest = {
   // Each partition's own jobs and pictures (specs/unified-partition-plugins §4.2, batch 108); the image services are the person's.
   databases: { partition: IMAGES_DATABASE },
   // Its generations in the Home's list of background work, read from its own library without starting it (V17, batch 108).
-  overview_projection: { kinds: ["background_task"] },
+  overview_projection: { kinds: ["background_task"], refresh: { revalidate_on_visible: true } },
+  mainline: { refresh: { revalidate_on_visible: true } },
   person_settings: { keys: IMAGES_PERSON_SETTINGS },
   owner_files: IMAGES_OWNER_FILES,
   image_generation: IMAGES_IMAGE_GENERATION,
@@ -65,6 +66,7 @@ export const imagesManifest: PluginManifest = {
       }],
     },
     contributions: [IMAGES_UI_CONTRIBUTION_ID],
-    views: [{ view_id: "directory", slot: "navigator", title: "图片", title_text: { key: "images.directory.view-directory" }, contribution_id: IMAGES_UI_CONTRIBUTION_ID, icon: "image", hue: "pink", order: 60, group: "make" }],
+    views: [{ view_id: "directory", slot: "navigator", title: "图片", title_text: { key: "images.directory.view-directory" }, contribution_id: IMAGES_UI_CONTRIBUTION_ID, icon: "image", hue: "pink", order: 60, group: "make",
+      refresh: { revalidate_on_visible: true } }],
   },
 };

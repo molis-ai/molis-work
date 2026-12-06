@@ -127,6 +127,8 @@
     "issues.actions.discard.description": "撤回刚存下、之后还没改过的问题记录；如果已经编辑过，会保留记录并说明原因。",
     "issues.actions.list.title": "查看问题列表",
     "issues.actions.list.description": "列出你在当前空间记下的问题。",
+    "issues.actions.subject-read.title": "读取问题正文",
+    "issues.actions.subject-read.description": "读取一条问题的标题、描述和当前版本。",
     "issues.actions.read.title": "查看问题详情",
     "issues.actions.read.description": "读取一条个人问题的完整描述、追问答复、截图和当前版本。",
     "issues.actions.create.title": "记录问题",

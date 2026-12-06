@@ -14,7 +14,7 @@ export interface JellyPage {
   run(work: () => Promise<unknown> | unknown): void;
   show(change: () => void): Promise<void>;
   refresh(): Promise<void>;
-  loadNotes(): Promise<void>;
+  loadNotes(append?: boolean): Promise<void>;
   loadDayNote(): Promise<void>;
   queueSave(editor: NoteEditor): void;
   saveNote(editor: NoteEditor): Promise<void>;
@@ -229,6 +229,7 @@ export function bindPageEvents(page: JellyPage): void {
       state.categoriesOpen = false;
       paint();
     } else if (act === "retry") run(refresh);
+    else if (act === "more-notes") run(async () => { await loadNotes(true); paint(); });
     else if (act === "new-note")
       run(async () => {
         await saveNote(state.note);

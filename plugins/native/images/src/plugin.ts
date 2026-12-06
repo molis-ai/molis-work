@@ -6,18 +6,19 @@ import { imagesManifest } from "./manifest.js";
 import { IMAGES_FILES_READ, IMAGES_FILES_WRITE } from "./owner-files.js";
 import { imagesRoutes } from "./routes.js";
 import { ImagesService } from "./service.js";
-import { ImagesConnections } from "./connections.js";
+import { ImagesConnections, IMAGES_CONNECTIONS_SETTING } from "./connections.js";
+import { IMAGES_DIRECTORY_TOPIC } from "./refresh.js";
 import { imagesUiContribution } from "./ui.js";
 
 export function createImagesPlugin(): PluginDefinition {
   const services = new WeakMap<Parameters<PluginDefinition["start"]>[0], ImagesService>();
   return { manifest: imagesManifest, partitionSync: syncBindings, async start(context) {
     context.requireGrant("storage:private");
-    const { database, ownerFiles, imageGeneration, background, personSettings, due } = context.services ?? {};
+    const { database, ownerFiles, imageGeneration, background, personSettings, due, ui } = context.services ?? {};
     if (!database || !ownerFiles || !imageGeneration || !background || !personSettings) throw new ActionError("actions.unredeemed", "宿主未提供图片运行服务");
     const connections = new ImagesConnections(personSettings);
     if (!context.project_id) throw new ActionError("actions.unredeemed", "宿主未提供图片运行服务");
-    const current = new ImagesService({ installationGeneration: context.installation_generation, projectId: context.project_id, database, connections, ...(due ? { due } : {}), files: ownerFiles, imageGeneration, background, sync:context.sync, syncClient:context.services?.sync });
+    const current = new ImagesService({ installationGeneration: context.installation_generation, projectId: context.project_id, database, connections, ...(due ? { due } : {}), files: ownerFiles, imageGeneration, background, ui, sync:context.sync, syncClient:context.services?.sync });
     services.set(context, current);
     let recovering = true;
     const control = (...needed: string[]) => {
@@ -40,7 +41,10 @@ export function createImagesPlugin(): PluginDefinition {
     }
     finally { recovering = false; }
     // The services this instance may use for a caller that may not read them (an Agent's generation): read once now, as the plugin itself.
-    personSettings.onChange(() => { connections.list(); });
+    personSettings.onChange(() => {
+      connections.list();
+      ui?.invalidate({ topics: [IMAGES_DIRECTORY_TOPIC], subjects: [{ kind: "person_setting", id: IMAGES_CONNECTIONS_SETTING }] });
+    });
     try { connections.list(); } catch { /* None to remember: a generation then asks the person to add one. */ }
     return { kind: "app", sync: syncBindings(context), views: [imagesUiContribution], actions: createImagesActionHandlers({ service: () => current, directory: context.services?.actions?.directory }),
       routes: imagesRoutes(context),

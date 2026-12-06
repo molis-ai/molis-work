@@ -79,8 +79,6 @@ test("event document writes planning, report, concern, decision and closure thro
   }
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-  // The board's real 4-second refresh: since #150 it is a polled timeout (the UI lifecycle's poll), not an interval.
-  await command("Page.addScriptToEvaluateOnNewDocument", { source: `(()=>{const original=window.setTimeout;window.setTimeout=function(fn,ms,...args){if(ms===4000&&typeof fn==='function')window.__refreshTick=fn;return original.call(this,fn,ms,...args);};})()` }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/" + encodeURIComponent(goalId) }, sessionId));
     await browser.openGoalWork();
   await waitDom(`document.querySelector('[data-goal-event-document]')?.dataset.goalView === ${JSON.stringify(goalId)}`);
@@ -223,26 +221,23 @@ test("event document writes planning, report, concern, decision and closure thro
   assert.ok(retryKey);
   const beforeReviewCursor = app.goalEvents.readState(DEMO_PROJECT_ID, goalId).goal_event_cursor;
   await evaluate(`(() => {
-    if (typeof window.__refreshTick !== "function") throw new Error("Missing real refresh callback");
     const real = window.fetch.bind(window);
-    let once = true, boardReads = 0;
-    // Run the real refresh now and wait for the board reads it starts, as the old awaited interval callback did.
-    const refreshNow = async () => {
-      window.__refreshTick();
-      await new Promise(resolve => setTimeout(resolve, 0));
-      while (boardReads > 0) await new Promise(resolve => setTimeout(resolve, 20));
-    };
     window.fetch = async (input, init) => {
-      const board = String(input).includes("/api/board");
-      if (board) boardReads += 1;
-      try {
-        const response = await real(input, init);
-        if (once && String(input).endsWith("/event-state")) {
-          once = false;
-          await refreshNow();
-        }
-        return response;
-      } finally { if (board) boardReads -= 1; }
+      const response = await real(input, init);
+      if (String(input).endsWith("/event-state")) {
+        window.fetch = real;
+        // Deliver a directory refresh during conflict review. Release the review response when Goals applies the projection.
+        const tree = document.querySelector("[data-tree-scroll]");
+        const applied = new Promise(resolve => {
+          const observer = new MutationObserver(() => { observer.disconnect(); resolve(); });
+          observer.observe(tree.querySelector("[data-goal-list-view]") ?? tree, { childList: true });
+        });
+        document.querySelector('[data-work-surface="goals"]').dispatchEvent(new CustomEvent("molis-work:view-refresh", {
+          detail: { trigger: "invalidated", target: { topics: ["view:tree"] } },
+        }));
+        await applied;
+      }
+      return response;
     };
   })()`);
   await click("[data-conflict-retry]");
@@ -263,7 +258,7 @@ for (const action of ["resolve", "overturn"] as const) test(`W2-18-CONCERN-EVIDE
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
   const goal = app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: "证据处理", outcome: "真实后续事实", requirements: [{ requirement_id: "delivered", statement: "真实结果" }], actor_id: "web-user", actor_kind: "user", idempotency_key: "concern-goal" }).goal;
-  app.goalEvents.configure({ project_id: DEMO_PROJECT_ID, goal_id: goal.goal_id, actor_id: "web-user", actor_kind: "user", expected_version: 0, idempotency_key: "concern-config",
+  app.goalEvents.configure({ project_id: DEMO_PROJECT_ID, goal_id: goal.goal_id, actor_id: "web-user", actor_kind: "user", idempotency_key: "concern-config",
     types: [{ type_id: "delivery", version: 1, name: "交付", purpose: "真实结果", fields: [{ field_id: "body", name: "内容", purpose: "证据", format: "text", required: true }] }],
     requirement_bindings: [{ type_id: "delivery", requirement_id: "delivered" }] });
   app.goalEvents.report({ project_id: DEMO_PROJECT_ID, goal_id: goal.goal_id, actor_id: "web-user", actor_kind: "user", idempotency_key: "concern-report",
@@ -369,7 +364,7 @@ test("W2-18-GOAL-PIN-RETRY-01 a lost real Pages/Goal receipt must be reconciled 
   await click(submit);
   await waitFor("document.querySelector('[data-event-form=closure] [data-form-status]')?.textContent.includes('暂时不确定是否固定成功') && !document.querySelector('[data-event-form=closure] [type=submit]').disabled");
   const versions = () => openProjectVersionStores(store).artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, artifactId).map(row => row.version);
-  const linked = async () => (await (await fetch(origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/" + goal.goal_id + "/deliverables")).json() as { deliverables: Array<{ reference: { version: number } }> }).deliverables.map(row => row.reference.version);
+  const linked = async () => (await (await fetch(origin + prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/" + goal.goal_id + "/deliverables")).json() as { items: Array<{ reference: { version: number } }> }).items.map(row => row.reference.version);
   assert.deepEqual(versions(), [1]); assert.deepEqual(await linked(), [1]);
   await click(submit); await waitFor("!document.querySelector('[data-event-form=closure] [type=submit]').disabled");
   assert.equal(await evaluate("window.__pinPosts"), 1);

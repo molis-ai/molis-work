@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ServerResponse } from "node:http";
 import test from "node:test";
+import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { imagesActions as actions, imagesManifest, IMAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-images";
 import { imageRuntimeFixture, imageTerminal, imageUntil, imageReply, IMAGE_PNG } from "./fixtures/images-runtime.js";
 
@@ -18,7 +19,7 @@ test("Images Runtime persists bytes, isolates projects and deduplicates concurre
   assert.equal((await client.invoke(actions.start, input)).job.id, job.id); assert.equal(f.calls.length, 1);
   const image = await client.invoke(actions.image, { id: job.id, image_id: job.images[0]!.id });
   assert.equal(image.base64, IMAGE_PNG); assert.equal(image.mime_type, "image/png");
-  assert.deepEqual((await f.client("project-b").invoke(actions.list, {})).jobs, []);
+  assert.deepEqual(await f.client("project-b").invoke(actions.list, {}), { items: [], next_cursor: null });
   await assert.rejects(f.client("project-b").invoke(actions.image, { id: job.id, image_id: job.images[0]!.id }), { code: "images.not_found" });
   await client.invoke(actions.deleteConnection, { id: connection.id });
   assert.equal((await client.invoke(actions.get, { id: job.id })).job.status, "succeeded");
@@ -86,25 +87,43 @@ test("PG-017 P2c: a start without images:read still runs, leaves unreferenced fi
   assert.equal(existsSync(orphan), false, "the next start with the grant reclaimed it");
 });
 
-for (const invalidation of ["caller", "install", "delete-project"] as const) {
+for (const invalidation of ["caller", "install", "delete-project", "cancel", "disable-and-enable"] as const) {
   test(`W5-01-IMGPORT-02 W5-01-IMGPORT-03: ${invalidation} refuses late success and failure records`, async t => {
-    let reply: (() => void) | undefined, allowed = true;
-    const f = await imageRuntimeFixture(t, { respond: (_input, response) => { reply = () => imageReply(response); } });
+    const requested = Promise.withResolvers<ServerResponse>(), completed = Promise.withResolvers<void>();
+    let allowed = true;
+    const f = await imageRuntimeFixture(t, { respond: (_input, response) => requested.resolve(response), context: context => {
+      const background = context.services!.background!;
+      return { ...context, services: { ...context.services!, background: { ...background,
+        start: (work, options) => background.start(async control => { try { return await work(control); } finally { completed.resolve(); } }, options),
+      } } };
+    } });
     const client = f.client("project-a", { assert_authority_current: () => { if (!allowed) throw new Error("caller revoked"); } });
-    const { connection } = await f.connection(), { job } = await client.invoke(actions.start, { request_id: "late", connection_id: connection.id, prompt: "固定原文" });
-    await imageUntil(() => !!reply);
+    const { connection, account } = await f.connection(), { job } = await client.invoke(actions.start, { request_id: "late", connection_id: connection.id, prompt: "固定原文" });
+    const response = await requested.promise;
+    withConnectorConnections(f.home, store => store.rename(account, "改过名字的账号"));
     if (invalidation === "caller") allowed = false;
     if (invalidation === "install") f.platform.supervisor.revoke(imagesManifest.plugin_uuid);
     if (invalidation === "delete-project") assert.equal(await f.clearProject("project-a"), true);
-    reply!(); await new Promise(resolve => setTimeout(resolve, 300));
+    const cancelled = invalidation === "cancel" ? (await client.invoke(actions.cancel, { id: job.id })).job : undefined;
+    if (cancelled) assert.equal(cancelled.status, "cancelled");
+    if (invalidation === "disable-and-enable") withConnectorConnections(f.home, store => {
+      store.setEnabled(account, false);
+      store.setEnabled(account, true);
+    });
+    imageReply(response);
+    await completed.promise;
     // Deleting the project deletes its partition's library (batch 108): nothing of the job is left to write to.
     if (invalidation === "delete-project") assert.equal(existsSync(f.library()), false);
     else {
       const db = new DatabaseSync(f.library(), { readOnly: true });
-      try { assert.deepEqual({ ...db.prepare("SELECT status,images_json,error FROM jobs WHERE id=?").get(job.id) }, { status: "running", images_json: "[]", error: "" }); }
+      try {
+        assert.deepEqual({ ...db.prepare("SELECT status,images_json,error,finished_at FROM jobs WHERE id=?").get(job.id) },
+          { status: cancelled ? "cancelled" : "running", images_json: "[]", error: cancelled?.error ?? "", finished_at: cancelled?.finished_at ?? null });
+      }
       finally { db.close(); }
     }
     assert.deepEqual(f.assets(), []);
+    assert.equal(f.calls.length, 1);
   });
 }
 
@@ -155,7 +174,7 @@ test("W5-01-IMGPORT-03: project deletion cancels admission before any job or pro
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const f = await imageRuntimeFixture(t, { context: context => {
     const database = context.services!.database!;
-    return { ...context, services: { ...context.services, database: { ...database, async transaction(beforeEffect, write) {
+    return { ...context, services: { ...context.services!, database: { ...database, async transaction(beforeEffect, write) {
       if (pause) { pause = false; entered.resolve(); await release.promise; }
       return database.transaction(beforeEffect, write);
     } } } };
@@ -166,7 +185,7 @@ test("W5-01-IMGPORT-03: project deletion cancels admission before any job or pro
   await entered.promise;
   assert.equal(await f.clearProject("project-a"), true);
   release.resolve(); await refused;
-  assert.deepEqual((await f.client().invoke(actions.list, {})).jobs, []); assert.equal(f.calls.length, 0);
+  assert.deepEqual(await f.client().invoke(actions.list, {}), { items: [], next_cursor: null }); assert.equal(f.calls.length, 0);
   const next = await f.client().invoke(actions.start, input);
   assert.equal((await imageTerminal(f.client(), next.job.id)).status, "succeeded"); assert.equal(f.calls.length, 1);
 });
@@ -177,24 +196,26 @@ for (const position of ["before-create", "after-create"] as const) {
     let pause = true;
     const f = await imageRuntimeFixture(t, { context: context => {
       const files = context.services!.ownerFiles!;
-      return { ...context, services: { ...context.services, ownerFiles: { ...files, async write(run) {
+      return { ...context, services: { ...context.services!, ownerFiles: { ...files, async write(run) {
         if (!pause) return files.write(run);
         pause = false;
-        if (position === "after-create") await files.write(run);
-        entered.resolve(); await release.promise;
-        if (position === "before-create") await files.write(run);
+        const atDeletion = () => { entered.resolve(); return release.promise; };
+        if (position === "before-create") await atDeletion();
+        const result = await files.write(run);
+        if (position === "after-create") await atDeletion();
+        return result;
       } } } };
     } });
     const { connection } = await f.connection();
     await f.client().invoke(actions.start, { request_id: position, connection_id: connection.id, prompt: "删除交错" });
     await entered.promise; assert.equal(await f.clearProject("project-a"), true); release.resolve();
     await new Promise(resolve => setTimeout(resolve, 50));
-    assert.deepEqual((await f.client().invoke(actions.list, {})).jobs, []);
+    assert.deepEqual(await f.client().invoke(actions.list, {}), { items: [], next_cursor: null });
     // Deleting the project takes its partition's files with it (batch 108), a picture written before the deletion included.
     assert.equal(f.assets().length, 0);
     await f.platform.supervisor.restart(imagesManifest.plugin_uuid);
     assert.deepEqual(f.assets(), []);
-    assert.deepEqual((await f.client().invoke(actions.list, {})).jobs, []);
+    assert.deepEqual(await f.client().invoke(actions.list, {}), { items: [], next_cursor: null });
   });
 }
 
@@ -218,7 +239,7 @@ test("RAC-329 a caller without images:files:write can read and list but can neit
   assert.ok(withoutFiles.includes("images:generate") && withoutFiles.includes("images:delete") && withoutFiles.includes("images:read"));
   const limited = f.client("project-a", { permissions: withoutFiles });
   await assert.rejects(limited.invoke(actions.start, { request_id: "no-files", connection_id: connection.id, prompt: "没有文件权限" }), { code: "actions.forbidden" });
-  assert.deepEqual((await limited.invoke(actions.list, {})).jobs, []); assert.equal(f.calls.length, 0); assert.deepEqual(f.assets(), []);
+  assert.deepEqual(await limited.invoke(actions.list, {}), { items: [], next_cursor: null }); assert.equal(f.calls.length, 0); assert.deepEqual(f.assets(), []);
   const started = await f.client().invoke(actions.start, { request_id: "with-files", connection_id: connection.id, prompt: "有文件权限" });
   const done = await imageTerminal(f.client(), started.job.id);
   assert.equal(done.status, "succeeded"); assert.equal(f.assets().length, 1);
@@ -285,7 +306,7 @@ test("RAC-2119 the action schema stays the outer gate: one character past its ma
   const input = { request_id: "past-schema", connection_id: connection.id, prompt: "界限" };
   await assert.rejects(client.invoke(actions.start, { ...input, prompt: WIDE.repeat(32_001) }), { code: "actions.input_invalid" });
   await assert.rejects(client.invoke(actions.start, { ...input, request_id: WIDE.repeat(129) }), { code: "actions.input_invalid" });
-  assert.deepEqual((await client.invoke(actions.list, {})).jobs, []); assert.equal(f.calls.length, 0);
+  assert.deepEqual(await client.invoke(actions.list, {}), { items: [], next_cursor: null }); assert.equal(f.calls.length, 0);
 });
 
 test("ARF-3 settled generations stop consuming Home capacity and disappear from active background tasks", async t => {
@@ -303,7 +324,10 @@ test("ARF-3 settled generations stop consuming Home capacity and disappear from 
   await assert.rejects(b.invoke(actions.start, input("three")), { code: "images.busy" });
   // The vendor answers both with an error: they settle as failed.
   for (const response of held) { response.writeHead(500, { "content-type": "application/json" }); response.end("{}"); }
-  await imageUntil(async () => (await a.invoke(actions.list, {})).jobs.every(job => job.status === "failed"));
+  await imageUntil(async () => {
+    const page = await a.invoke(actions.list, {});
+    return page.next_cursor === null && page.items.length === 2 && page.items.every(job => job.status === "failed");
+  });
   assert.equal((await a.invoke(actions.start, input("one"))).job.status, "failed");
   const tasks = (await a.invoke(actions.backgroundTasks, {})).tasks;
   assert.deepEqual(tasks.map(task => task.subject.id).sort(), [first.id, second.id].sort());
@@ -317,23 +341,35 @@ test("ARF-3 settled generations stop consuming Home capacity and disappear from 
   const third = (await b.invoke(actions.start, input("three"))).job;
   assert.equal((await imageTerminal(b, third.id)).status, "succeeded");
   await a.invoke(actions.delete, { id: first.id });
-  const remaining = (await a.invoke(actions.list, {})).jobs.filter(job => job.id !== third.id);
+  const history = await a.invoke(actions.list, {});
+  assert.equal(history.next_cursor, null);
+  const remaining = history.items.filter(job => job.id !== third.id);
   assert.equal(remaining.length, 1);
   assert.equal(remaining[0]!.finished_at, tasks.find(task => task.subject.id === second.id)!.updated_at);
   assert.equal(f.calls.length, 3);
 });
 
 test("B-I1: the person's edit to the service while the vendor draws keeps the images, made with the model the job started with", async t => {
-  const held: ServerResponse[] = [];
-  const f = await imageRuntimeFixture(t, { respond: (_input, response) => { held.push(response); } });
-  const client = f.client(), { connection } = await f.connection();
-  const { job } = await client.invoke(actions.start, { request_id: "edit-while-drawing", connection_id: connection.id, prompt: "留下这张" });
-  await imageUntil(() => held.length === 1);
+  const requested = Promise.withResolvers<ServerResponse>();
+  const f = await imageRuntimeFixture(t, { respond: (_input, response) => requested.resolve(response) });
+  const client = f.client(), { connection, account } = await f.connection();
+  const port = f.contexts.at(-1)!.services!.imageGeneration!, target = { slot_id: connection.id, base_url: connection.base_url };
+  const original = port.inspect(target);
+  const input = { request_id: "edit-while-drawing", connection_id: connection.id, prompt: "留下这张" };
+  const { job } = await client.invoke(actions.start, input);
+  const response = await requested.promise;
   await f.client(null).invoke(actions.saveConnection, { ...f.input, id: connection.id, name: "改过名字", model: "another-model" });
-  imageReply(held[0]!);
+  withConnectorConnections(f.home, store => store.rename(account, "改过名字的账号"));
+  assert.notEqual(port.inspect(target).revision, original.revision, "the actual bound account revision changed before the provider replied");
+  imageReply(response);
   const done = await imageTerminal(client, job.id);
   assert.equal(done.status, "succeeded");
   assert.equal(done.images.length, 1);
   assert.equal(done.model, f.input.model, "the job says which model made it");
+  assert.equal(done.connection_name, connection.name);
+  const edited = (await client.invoke(actions.connections, {})).connections.find(service => service.id === connection.id)!;
+  assert.deepEqual([edited.name, edited.model], ["改过名字", "another-model"]);
+  assert.equal((await client.invoke(actions.image, { id: job.id, image_id: done.images[0]!.id })).base64, IMAGE_PNG);
+  assert.equal((await client.invoke(actions.start, input)).job.id, job.id);
   assert.equal(f.calls.length, 1, "nothing was asked again");
 });

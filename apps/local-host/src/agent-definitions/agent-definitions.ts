@@ -6,7 +6,7 @@ import { applySqliteBaseline, openBaselineHomeSqlite, openHomeSqliteDatabase, ty
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AgentDeclarations, notRunning } from "./agent-declarations.js";
 import { SKILL_TABLES_SQL, SkillSettingsStore } from "./skill-settings.js";
-import { SKILL_WORK_TABLES_SQL, SkillDraftStore } from "./skill-drafts.js";
+import { SKILL_WORK_TABLES_SQL, SkillCaseStore } from "./skill-cases.js";
 import type { AgentManifest, AgentPromptText, AgentRoleExecution, AgentSkillDeclaration, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentBodyIn, type InstructionPrompt, type PromptOverridePolicy } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -100,15 +100,15 @@ export class AgentDefinitions {
   private readonly scopes = new Map<string, Map<string, AgentDefinitionRegistration>>();
   /** Each Skill's state in each scope and its uses: the catalog's two tables, in this store. */
   readonly skills: SkillSettingsStore;
-  /** Drafts of Skills, their known answers and replays, and the copies' sources: four tables, in this store. */
-  readonly skillDrafts: SkillDraftStore;
+  /** The known answers of the person's own Skills and the copies' sources: two tables, in this store. */
+  readonly skillCases: SkillCaseStore;
   /** Each prompt's recent uses, kept per key. */
   readonly uses: PromptUses;
 
   constructor(private readonly db: DatabaseSync, private readonly now = () => new Date()) {
     applySqliteBaseline(db, AGENT_DEFINITIONS_STORE, AGENT_DEFINITIONS_BASELINE);
     this.skills = new SkillSettingsStore(db, now);
-    this.skillDrafts = new SkillDraftStore(db, now);
+    this.skillCases = new SkillCaseStore(db, now);
     this.uses = new PromptUses(db);
   }
 

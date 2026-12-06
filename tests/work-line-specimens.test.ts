@@ -71,7 +71,7 @@ test("POLISH-43 (the parts): the card stack's card answers one question in place
   }
 });
 
-test("WLN-37 (as specs/work-line §16 rewrote it), POLISH-16: the three lists are keys inside the input's slot; in the open list a source that cannot be read stands above what scrolls, the rest reads, and 办完 ends in 更早 N (their behaviour: tests/work-line-layout.e2e.test.ts)", () => {
+test("WLN-37 (as specs/work-line §16 rewrote it), POLISH-16: the three lists are keys inside the input's slot; in the open list a source that cannot be read stands above what scrolls, the rest reads, and 办完 ends in 更早 N", () => {
   const html = main(frame("zh"));
   const lines = part(html, "wl-line").split('<div class="work-line" data-work-line').slice(1);
   assert.equal(lines.length, 3);

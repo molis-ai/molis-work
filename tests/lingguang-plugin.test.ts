@@ -201,19 +201,19 @@ test("RAC-31 RAC-32 快记、重开还在；项目隔离；丢掉后离开列表
   assert.deepEqual([spark.project_id, spark.source_kind, spark.status], [projectId, "manual", "inbox"]);
   const second = (await f.http<{ spark: LingguangSpark }>("", { body: "再丢一条没有标题的" })).spark;
   const third = (await f.http<{ spark: LingguangSpark }>("", { title: "要丢掉的", body: "确认后离开" })).spark;
-  const listed = await f.http<{ sparks: LingguangSpark[] }>("");
-  assert.deepEqual(new Set(listed.sparks.map(item => item.title)), new Set(["要丢掉的", "再丢一条没有标题的", "窗边的光"]));
+  const listed = await f.http<{ items: LingguangSpark[] }>("");
+  assert.deepEqual(new Set(listed.items.map(item => item.title)), new Set(["要丢掉的", "再丢一条没有标题的", "窗边的光"]));
   assert.equal((await f.request("?project_id=other")).status, 403);
   assert.equal((await f.request("", { project_id: "other", title: "Denied" })).status, 403);
-  assert.equal((await f.http<{ sparks: LingguangSpark[] }>("")).sparks.length, 3, "identity comes from the Runtime instance");
+  assert.equal((await f.http<{ items: LingguangSpark[] }>("")).items.length, 3, "identity comes from the Runtime instance");
   assert.deepEqual(await f.http("/discard", { ids: [third.id, second.id] }), { ok: true });
   await f.host.closeProject(f.project.reference);
-  const kept = await f.http<{ sparks: LingguangSparkSummary[] }>("");
-  assert.equal(kept.sparks.length, 1);
-  assert.equal(kept.sparks[0]?.summary, "下午三点，灰尘在亮里转。");
-  assert.equal("body" in kept.sparks[0]!, false, "a list row carries the first line, not the body");
+  const kept = await f.http<{ items: LingguangSparkSummary[] }>("");
+  assert.equal(kept.items.length, 1);
+  assert.equal(kept.items[0]?.summary, "下午三点，灰尘在亮里转。");
+  assert.equal("body" in kept.items[0]!, false, "a list row carries the first line, not the body");
   const reopened = openLingguangStore(f.home, f.project.project_id), other = openLingguangStore(f.home, "other");
-  try { assert.deepEqual(reopened.list(), kept.sparks); assert.deepEqual(other.list(), [], "another partition's library has none of them"); } finally { reopened.close(); other.close(); }
+  try { assert.deepEqual(reopened.list(), kept.items); assert.deepEqual(other.list(), [], "another partition's library has none of them"); } finally { reopened.close(); other.close(); }
 });
 
 test("RAC-31 改正文会写入原库；头脑风暴使用注入模型并保存真实回复", async t => {

@@ -54,7 +54,7 @@ const SEEN = (roles: string[]) => `(() => {
       return [...section.querySelectorAll('*')].filter((el) => visible(el) && !el.closest('[hidden]') && el.getBoundingClientRect().right > Math.min(edge, W) + 1).slice(0, 3)
         .map((el) => section.id + ' ' + el.tagName.toLowerCase() + '.' + String(el.className).split(' ')[0] + ' ' + Math.round(el.getBoundingClientRect().right) + '>' + Math.round(edge)); }),
     // Words are wrapped, never cut: nothing is clipped, no ellipsis anywhere in these parts.
-    // Words sit on the type scale (the audit's, tests/fixtures/order-audit.ts) and a mark stays on the first line of the words beside it.
+    // Words sit on the type scale (DESIGN.md Order) and a mark stays on the first line of the words beside it.
     offScale: sections.flatMap((s) => [...s.querySelectorAll('*')].filter((el) => visible(el) && !el.matches('.mw-sr-only') && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && ![11, 12, 13, 15, 17, 20, 24, 30].includes(Math.round(parseFloat(getComputedStyle(el).fontSize)))).map((el) => name(el).slice(0, 16) + ' ' + getComputedStyle(el).fontSize)),
     marks: [...document.querySelectorAll('#look-proof .mw-look-proof__rows li')].map((li) => { const ring = li.querySelector('.mw-state-ring').getBoundingClientRect(), words = document.createRange(); words.selectNodeContents(li.children[1]); const line = words.getClientRects()[0];
       return Math.round(Math.abs((ring.top + ring.bottom) / 2 - (line.top + line.bottom) / 2) * 10) / 10; }).filter((off) => off > 1.5),

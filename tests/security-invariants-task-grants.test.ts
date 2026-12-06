@@ -260,13 +260,13 @@ test("B112-13 the calendar task grant reads events while only the notes grant re
     assert.ok(gateway);
     const result = await gateway.invoke(calendar, range);
     assert.ok(result && typeof result === "object");
-    assert.deepEqual(Object.keys(result).sort(), ["categories", "items"]);
+    assert.deepEqual(Object.keys(result).sort(), ["categories", "items", "next_cursor"]);
     await assert.rejects(gateway.invoke(days, range), { code: "mcp.action_revoked" });
   });
   await task.set("daily", [{ provider_id: JELLY_PLUGIN_ID, group_id: "notes" }]);
   await task.run({ grant_subject: "daily" }, async gateway => {
     assert.ok(gateway);
-    assert.deepEqual(await gateway.invoke(days, range), { days: [date] });
+    assert.deepEqual(await gateway.invoke(days, range), { items: [date], next_cursor: null });
     await assert.rejects(gateway.invoke(calendar, range), { code: "mcp.action_revoked" });
   });
 });

@@ -51,7 +51,7 @@ test("W2-18-DATASET-SCHEMA-01 B-D2: a headerless CSV is refused without touching
   for (const csv of ["", "\ufeff"]) {
     await assert.rejects(f.bound.invoke(datasetActions.import, { id: dataset.id, csv }), { code: "dataset.invalid" });
     assert.deepEqual((await f.bound.invoke(datasetActions.get, { id: dataset.id })).dataset, before);
-    assert.deepEqual((await f.bound.invoke(datasetActions.list, {})).datasets, [(({ columns, rows, ...rest }) => ({ ...rest, column_count: columns.length, row_count: rows.length }))(before)]);
+    assert.deepEqual((await f.bound.invoke(datasetActions.list, {})).items, [(({ columns, rows, ...rest }) => ({ ...rest, column_count: columns.length, row_count: rows.length }))(before)]);
   }
   for (const header of ["A".repeat(81), "🟢".repeat(81)]) {
     const imported = (await f.bound.invoke(datasetActions.import, { id: dataset.id, csv: header + '\r\n"left\nright, ""quote"""' })).dataset;

@@ -108,21 +108,14 @@ export const CAPABILITY_PACK_STYLES = `
   .mw-leave-bar__text { flex: 1 1 160px; min-width: 0; margin: 0; }
   .mw-leave-bar__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
   .mw-leave-bar:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
-  .mw-leave-bar[data-tone="attention"] { background: var(--amber-soft); animation: craft-rise var(--dur-move) var(--ease-quint); }
 
-  /* 11 · An adopt bar (batch 42, docs/design/skill-improvement): at the foot of a draft, the main act first, then the others, then one
-     sentence of where it stands; while a step is owed, a save is under way or failed, the sentence carries a mark. Asking once more
-     (the replay differs) is a leave bar in the attention tone above it, in place, never a dialog. */
-  .mw-adopt-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--line); }
-  .mw-adopt-bar__status { display: inline-flex; align-items: flex-start; gap: 6px; flex: 1 1 160px; min-width: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-  .mw-adopt-bar__status[data-state="owed"] { color: var(--ink-soft); }
-  .mw-adopt-bar__status[data-state="failed"] { color: var(--tone-blocked); }
-  .mw-adopt-bar__status > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--muted); }
-  .mw-adopt-bar__status[data-state="failed"] > svg { color: var(--tone-blocked); }
-  .mw-adopt-bar__status .mw-state-ring { flex: none; margin-top: 2px; }
-  .mw-adopt-stack { display: grid; gap: 10px; min-width: 0; }
+  /* 11 · A save bar (docs/design/skill-improvement): at the foot of a form that is saved with one press, the main act first, then the
+     others, then one sentence of where it stands; while a save is under way the sentence carries a mark. */
+  .mw-save-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--line); }
+  .mw-save-bar__status { display: inline-flex; align-items: flex-start; gap: 6px; flex: 1 1 160px; min-width: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .mw-save-bar__status .mw-state-ring { flex: none; margin-top: 2px; }
 
-  /* 12 · A replay grid (batch 42): one row per entry (the Assistant, Coding), one column per version (the one in use, the draft); each
+  /* 12 · A replay grid (batch 42): one row per entry (the Assistant, Coding), one column per side (the Skill in effect, the form being written); each
      cell its verdict, where it differs and the way to its result. Narrow, each cell takes the row and names its column itself. */
   .mw-replay-grid { container: mw-replay-grid / inline-size; display: grid; gap: 6px; min-width: 0; }
   .mw-replay-grid__row { display: grid; grid-template-columns: minmax(84px, 120px) repeat(var(--mw-replay-cols, 2), minmax(0, 1fr)); gap: 6px; align-items: stretch; min-width: 0; }
@@ -151,7 +144,7 @@ export const CAPABILITY_PACK_STYLES = `
   .mw-ask-row__line > .mw-input { flex: 1 1 200px; min-width: 0; }
   .mw-ask-row__go { display: inline-flex; flex: none; }
   .mw-ask-row__after { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; animation: craft-rise var(--dur-move) var(--ease-quint); }
-  @media (prefers-reduced-motion: reduce) { .mw-leave-bar[data-tone="attention"], .mw-ask-row__after { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .mw-ask-row__after { animation: none; } }
   .mw-ask-row__after:empty { display: none; }
 
   /* 14 · A placeholder list (batch 42): what a general Skill leaves to fill, one per row, the placeholder on the left and the person's own on the right. */
@@ -272,30 +265,21 @@ type RenderedHtml = string;
 
 /**
  * 10 · A leave bar: what is unsaved, then the ways on (`actions`: buttons, the main one last, as in every row of actions). It takes the
- * focus where it appears and is named by its own sentence (`id` when a page shows more than one). `tone: "attention"` asks once more
- * about something the person is waiting on (an adopt whose replay differs): the same bar on the attention tint, arriving in place.
+ * focus where it appears and is named by its own sentence (`id` when a page shows more than one).
  */
-export function renderLeaveBar(options: { text: string; actions: RenderedHtml; id?: string; tone?: "attention"; attrs?: Record<string, AttrValue> }): string {
+export function renderLeaveBar(options: { text: string; actions: RenderedHtml; id?: string; attrs?: Record<string, AttrValue> }): string {
   const id = escapeHtml(options.id ?? "mw-leave-bar-text");
-  return `<div class="mw-leave-bar" data-slot="leave-bar" role="group" aria-labelledby="${id}" tabindex="-1"${options.tone ? ` data-tone="${options.tone}"` : ""}${renderAttrs(options.attrs)}><p class="mw-leave-bar__text" id="${id}">${escapeHtml(options.text)}</p><div class="mw-leave-bar__actions">${options.actions}</div></div>`;
+  return `<div class="mw-leave-bar" data-slot="leave-bar" role="group" aria-labelledby="${id}" tabindex="-1"${renderAttrs(options.attrs)}><p class="mw-leave-bar__text" id="${id}">${escapeHtml(options.text)}</p><div class="mw-leave-bar__actions">${options.actions}</div></div>`;
 }
 /**
- * 11 · An adopt bar: the main act (`primary`), the others (`actions`), then `status`, one sentence of where it stands. `state` marks
- * that sentence: `owed` (a step is still owed before the main act, and the sentence says which), `saving`, or `failed` (the last
- * change was not saved; the blocked tone and a mark, never grey words alone). The sentence keeps its node across saves, so a page
- * updates its text (`[data-adopt-status]`) rather than redrawing it; it is announced only when owed or failed. `confirm` is asked once
- * above it, in place: a leave bar in the attention tone with its sentence and two ways on, inserted once when it is asked and not
- * redrawn after (it arrives with a rise); while it is shown, the page lowers the bar's own main act to a secondary one, so there is one
- * main act in view.
+ * 11 · A save bar: the main act (`primary`, saving), the others (`actions`), then `status`, one sentence of where the form stands
+ * (unsaved changes, none, saving). `state: "saving"` marks that sentence with a running ring. The sentence keeps its node, so a page
+ * updates its text while the person types (`[data-save-status]`) rather than redrawing the bar. A save that failed is said above the
+ * bar by the page, with a way to try again.
  */
-export function renderAdoptBar(options: { primary: RenderedHtml; actions?: RenderedHtml; status: string; state?: "owed" | "saving" | "failed";
-  confirm?: { text: string; actions: RenderedHtml; id?: string }; attrs?: Record<string, AttrValue> }): string {
-  const mark = options.state === "owed" ? icon("info") : options.state === "failed" ? icon("alert") : options.state === "saving" ? renderStateRing({ state: "running" }) : "";
-  const announced = options.state === "owed" || options.state === "failed";
-  const bar = `<div class="mw-adopt-bar" data-slot="adopt-bar"${renderAttrs(options.attrs)}>${options.primary}${options.actions ?? ""}<span class="mw-adopt-bar__status"${
-    options.state ? ` data-state="${options.state}"` : ""}${announced ? ` role="${options.state === "failed" ? "alert" : "status"}"` : ""}>${mark}<span data-adopt-status>${escapeHtml(options.status)}</span></span></div>`;
-  if (!options.confirm) return bar;
-  return `<div class="mw-adopt-stack">${renderLeaveBar({ text: options.confirm.text, actions: options.confirm.actions, id: options.confirm.id ?? "mw-adopt-confirm-text", tone: "attention" })}${bar}</div>`;
+export function renderSaveBar(options: { primary: RenderedHtml; actions?: RenderedHtml; status: string; state?: "saving"; attrs?: Record<string, AttrValue> }): string {
+  return `<div class="mw-save-bar" data-slot="save-bar"${renderAttrs(options.attrs)}>${options.primary}${options.actions ?? ""}<span class="mw-save-bar__status"${
+    options.state ? ` data-state="${options.state}"` : ""}>${options.state ? renderStateRing({ state: "running" }) : ""}<span data-save-status>${escapeHtml(options.status)}</span></span></div>`;
 }
 
 export type ReplayVerdict = "match" | "differs" | "unknown" | "none";

@@ -18,7 +18,6 @@ export const materialErrors = defineErrorCodes("material", {
   file_too_large: "too_large",
   http: "invalid",
   image_too_large: "too_large",
-  insufficient_content: "invalid",
   invalid_arguments: "invalid",
   invalid_data: "invalid",
   invalid_document: "invalid",

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { advanceReadCheckGeneration } from "./action-scope.js";
 
 import {
@@ -93,6 +94,22 @@ export class PluginHostEvents {
     if (!delivery || !this.#current(delivery)) return false;
     this.#enqueue(delivery);
     return true;
+  }
+
+  /**
+   * Queue one addressed host event for the installation that owns objects of `subjectKind` here: the one whose subject reader declares
+   * that kind (as `assistant.works.related` decides). Returns how many it was queued for; none when no running installation owns the kind.
+   */
+  notifySubjectOwner(subjectKind: string, input: HostEventInput): number {
+    this.#type(input, "addressed");
+    if (this.#closed) return 0;
+    let queued = 0;
+    for (const pluginId of this.#lifecycle.enabledPluginIds()) {
+      const owns = (this.#lifecycle.manifest(pluginId)?.actions ?? []).some(definition => isSubjectReader(definition.action) && definition.action.subject_kinds.includes(subjectKind));
+      const installation = this.#lifecycle.installation(pluginId);
+      if (owns && installation && this.notify({ plugin_id: pluginId, install_id: installation.install_id }, input)) queued += 1;
+    }
+    return queued;
   }
 
   /**

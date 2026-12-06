@@ -63,7 +63,6 @@ is gone. The release workflow still runs `scripts/verify-release-versions.mjs --
 | `table-owners.json` | The table-owner allowances: `shared` (tables several packages write on purpose: owner, users, reason; empty today), `same_name` (a table two packages each create in different databases: `workspaces`, `jobs`), `areas` (a directory inside a package that owns its tables as a package would: Feed's `src/store`). Checked in both directions, so an entry that no longer matches the code fails | People, in review |
 | `page-asset-budgets.json` | Reference sizes for routes, total payloads and the four first-screen routes' cold and warm ceilings, read by the on-demand tools `pnpm page-assets:check` and `node scripts/gates/first-screen.mjs`. Not a CI gate; raising a ceiling or moving an asset off a route is explained in the PR | People, in review |
 | `first-screen.json` | The fixed project and requests the first-screen sampler measures (`scripts/first-screen/manifest.mjs`) | With the change that needs it |
-| `call-budget.json` | Reference call counts per host request scenario, measured by `tests/call-budget.test.ts`. The `personalOverview` part is the proof of security invariant S-partition-wake-scope (the personal overview opens no project library and wakes no plugin instance); other numbers change with the change that moves them | With the change, in review |
 | `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit`), see "Static checks" | People, in review |
 
 ## On-demand tools

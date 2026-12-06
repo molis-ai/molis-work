@@ -12,11 +12,11 @@
 | --- | --- | --- | --- | --- | --- |
 | VUX-01 | 人工 | `assistant-rich-lists.e2e` | 未走 | 未做 | 行宽、余量与密度的观感 |
 | VUX-02 | 人工 | — | 未走 | 未做 | 信息层级的观感；没有可量的断言，靠 [人工] 与场景复查 |
-| VUX-03 | 人工 | `geometry-boundaries.e2e` | 未走 | 未做 | 明暗字重校准的观感、真机字体 |
+| VUX-03 | 人工 | 原用例已随 `113-2` 退役（用户 2026-12-06），评审时看 | 未走 | 未做 | 明暗字重校准的观感、真机字体 |
 | VUX-04 | 人工 | `chinese-layers.e2e`、`chinese-walkthrough.e2e`、`stream-text.e2e`、`text-wrap.e2e` | 未走 | 未做 | 孤字尾行的观感 |
 | VUX-05 | 工程 | `chinese-layers.e2e`、`chinese-walkthrough.e2e`、`narrow-surfaces.e2e`、`truncation-tip.e2e` | 未走 | 未做 | — |
 | VUX-06 | 工程 | `hover-actions.e2e`、`pages-size-keys.e2e` | 未走 | 未做 | — |
-| VUX-07 | 人工 | `geometry-boundaries.e2e` | 未走 | 未做 | 阴影层级、细线在缩放下的观感 |
+| VUX-07 | 人工 | 原用例已随 `113-2` 退役（用户 2026-12-06），评审时看 | 未走 | 未做 | 阴影层级、细线在缩放下的观感 |
 | VUX-08 | 工程 | `assistant-side-groups.e2e`、`assistant-surroundings`、`board-assistant.e2e`、`soft-workbench-refinement`、`visual-mechanisms.e2e` | 第一次（第八十九片：侧栏四组有真实内容）；第一百零八片走过 | 未做 | — |
 | VUX-09 | 工程 | `assistant-side-groups.e2e`、`assistant-surroundings`、`board-assistant.e2e` | 第一次（第八十九片，只走了非编程） | 未做 | — |
 | VUX-10 | 工程 | `board-assistant.e2e` | 未走 | 未做 | 执行级证据（模型实际读了什么）只到「已附加/可用」 |
@@ -34,7 +34,7 @@
 | VUX-22 | 工程 | `assistant-side-groups.e2e`、`visual-mechanisms.e2e` | 未走 | 未做 | — |
 | VUX-23 | 工程 | `pages-size-keys.e2e`、`split-divider.e2e`、`tab-reorder-preview.e2e` | 未走 | 未做 | — |
 | VUX-24 | 工程 | `split-divider.e2e`、`tab-split-drop` | 未走 | 未做 | — |
-| VUX-25 | 人工 | `panel-entry.e2e` | 未走 | 未做 | 标题紧凑、按任务打开的观感；居中对话框不判方向 |
+| VUX-25 | 人工 | 原用例已随 `113-2` 退役（用户 2026-12-06），评审时看 | 未走 | 未做 | 标题紧凑、按任务打开的观感；居中对话框不判方向 |
 | VUX-26 | 工程 | `agent-studio.e2e`、`assistant-scroll-follow.e2e`、`coding-question-card.e2e`、`im-follow-copy.e2e`、`scroll-follow.e2e` | 未走 | 未做 | — |
 | VUX-27 | 工程 | `overflow-fade.e2e`、`soft-workbench-refinement`、`visual-review-consumers.e2e` | 第一百零八片走过（项目页、中英文） | 未做 | — |
 | VUX-28 | 工程 | `keyboard-groups.e2e` | 未走 | 未做 | — |
@@ -59,4 +59,4 @@
 | VUX-47 | 工程 | `visual-order-details.e2e`、`visual-order.e2e` | 同上 | 未做 | — |
 | VUX-48 | 工程 | `visual-order-details.e2e`、`visual-order.e2e` | 同上 | 未做 | — |
 | VUX-49 | 工程 | `visual-order-details.e2e`、`visual-order.e2e` | 同上 | 未做 | — |
-| VUX-50 | 工程 | `visual-order-details.e2e`、`visual-order.e2e` | 同上 | 未做 | — |
+| VUX-50 | 工程 | 原用例已随 `113-2` 退役（用户 2026-12-06），评审时看 | 同上 | 未做 | — |

@@ -2,8 +2,7 @@ import { OVERLAY_AFTER, OVERLAY_BEFORE, OVERLAY_OPEN, type OverlayLayer } from "
 
 /**
  * Opens every menu, popover and dialog a screen offers, one at a time, and hands each to `read` while it is up, scoped
- * to the layer (`data-audit-scope`). Used by tests/chinese-layers (the Chinese audits) and tests/visual-order-details
- * (the order audit), so both reach the same layers the same way.
+ * to the layer (`data-audit-scope`). Used by tests/dialog-submit-rules, so every layer is reached the way a person reaches it.
  *
  * The controls on screen that open a layer: what says it does (`aria-haspopup`, `popovertarget`, a closed `<details>`
  * whose content floats); buttons whose label asks for something that takes a dialog (create, rename, delete, archive,

@@ -15,7 +15,7 @@ test("Assistant keeps the failed Send's draft and work from details, and its mod
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?desktop=1&openPlugin=todo` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
   await waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')");
   // Only observe an actual response; leave the request and reply consumed by the product untouched.
   await evaluate(`(() => { window.g3Sends = []; const send = window.fetch.bind(window); window.fetch = async (url, init) => {

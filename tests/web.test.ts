@@ -85,8 +85,8 @@ function readGoalTreeBrowserLayout(): Promise<GoalTreeBrowserLayout | null> {
   mkdirSync(profilePath);
   const longTitle = "建立即刻平台五十位以上经过逐项核验且保留完整证据边界的高质量人工智能创作者详细基线名单";
   writeFileSync(htmlPath, `<!doctype html>
-    <html><head><meta charset="utf-8"><style>${WORKBENCH_STYLES}</style></head>
-    <body data-board-view="current" data-desktop-shell="true" data-native-desktop="true">
+    <html data-native-desktop="true"><head><meta charset="utf-8"><style>${WORKBENCH_STYLES}</style></head>
+    <body data-board-view="current" data-desktop-shell="true">
       <div class="app"><main class="workspace" style="--tree-width: 519px; width: 1178px; height: 760px">
         <aside class="tree-pane" data-desktop-directory="goals">
           <section class="desktop-directory-panel desktop-tree-directory">

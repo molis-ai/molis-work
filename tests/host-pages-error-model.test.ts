@@ -282,7 +282,7 @@ async function artifactEdge(t: TestContext, failure: { current: unknown }, invok
   const actions: BoundActionClient = { discoverOne: async () => undefined, discover: async () => [], invoke };
   const handle = hostModule.createLocalArtifactHttp();
   return serve((request, response, url) => hostModule.runWithLocale(request.headers["accept-language"] === "en" ? "en" : "zh", () => handle(request, response, url.pathname, {
-    projectId: "p1", routePrefix: "/projects/p1", projectTitle: "项目", actions, controlToken: "token", desktopShell: false, pageCsp: "default-src 'none'",
+    projectId: "p1", routePrefix: "/projects/p1", projectTitle: "项目", actions, controlToken: "token", pageCsp: "default-src 'none'",
   })), t);
 }
 

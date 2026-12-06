@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { markNativeWindow } from "./fixtures/native-window.js";
 
-// specs/visual-ui-experience VUX-34 (the engineering part of [人工]): in the desktop shell (`?desktop=1`), the title bar's
+// specs/visual-ui-experience VUX-34 (the engineering part of [人工]): in the desktop app window (marked by `markNativeWindow`), the title bar's
 // drag regions never take a press meant for a control. Every control in the top band of the project page, its plugins,
 // settings, the project chooser and onboarding — buttons, links, tabs, fields, splitters and anything drawn with a hand
 // or resize cursor — is pressed at its middle and the press is decided by the same rule the desktop shell's drag script
@@ -58,12 +59,13 @@ test("VUX-34: title-bar drag regions never take a control's press, and a notice 
   const { evaluate, waitFor, command, sessionId, navigate, origin, projectId } = browser;
   const found: string[] = [];
   let regions = 0, read = 0;
+  await markNativeWindow(command, sessionId);
   for (const width of [1440, 1024]) {
     await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-    const paths = [["project", `/projects/${projectId}/?desktop=1`], ...PAGES.map((id) => [id, `/projects/${projectId}/?openPlugin=${id}&desktop=1`]),
-      ["project settings", `/projects/${projectId}/?openPlugin=project-settings&desktop=1`], ["settings", "/settings?desktop=1"], ["chooser", "/?desktop=1"],
-      ["onboarding", "/onboarding?mode=new-project&desktop=1"]];
+    const paths = [["project", `/projects/${projectId}/`], ...PAGES.map((id) => [id, `/projects/${projectId}/?openPlugin=${id}`]),
+      ["project settings", `/projects/${projectId}/?openPlugin=project-settings`], ["settings", "/settings"], ["chooser", "/"],
+      ["onboarding", "/onboarding?mode=new-project"]];
     for (const [id, path] of paths) {
       await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
       await command("Page.bringToFront", {}, sessionId);
@@ -80,7 +82,7 @@ test("VUX-34: title-bar drag regions never take a control's press, and a notice 
   assert.deepEqual(found, [], "a drag region takes a press meant for a control");
 
   // A notice that arrives in the background leaves the focus where the person had it.
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo&desktop=1` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
   await waitFor("document.readyState === 'complete' && typeof globalThis.molisWorkRequest?.toast === 'function' && document.querySelector('.mw-toast')", 20_000);
   const focus = await evaluate<{ before: string; during: string; after: string; toast: boolean }>(String.raw`(async () => {
     const field = [...document.querySelectorAll('input:not([type=hidden]), textarea, [contenteditable=true]')].find((el) => el.checkVisibility());

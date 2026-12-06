@@ -9,7 +9,7 @@ test("hidden Workbench pane stops global cursor reads and refreshes on return", 
     window.cursorReads=0;const originalFetch=window.fetch;
     window.fetch=(url,init)=>{if(String(url?.url||url).includes('/api/board/cursor'))window.cursorReads++;return originalFetch(url,init);};
   ` }, sessionId);
-  await navigate(() => command("Page.navigate", { url: origin + '/projects/' + projectId + '/?desktop=1' }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + '/projects/' + projectId + '/' }, sessionId));
   await waitFor("!!document.querySelector('[data-tab-workspace]')", 15_000);
   // W4-10: the board's 4-second change check runs on the Goal stage only; a pane on another plugin does not repeat it.
   await evaluate(`(()=>{const f=document.createElement('iframe');f.id='coding-pane';f.src=${JSON.stringify(origin + '/projects/' + projectId + '/?workbenchPane=other&panePlugin=coding')};document.body.append(f);})()`);

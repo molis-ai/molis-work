@@ -257,25 +257,25 @@ test("UPGR-08 a failed upgrade's card leads to 设置 › 更新 only while ther
 
 test("UPGR-08 设置 › 更新 offers going back in the desktop app, the command in a browser, and says why when it cannot", t => {
   withWorkbenchText(t);
-  const page = (update: Parameters<typeof renderUpdateSettings>[0]["update"], desktop: boolean) =>
-    renderUpdateSettings({ diagnostics: { version: "2.0.0" }, update } as Parameters<typeof renderUpdateSettings>[0], desktop).replace(/<script>[\s\S]*<\/script>/u, "");
+  const page = (update: Parameters<typeof renderUpdateSettings>[0]["update"]) =>
+    renderUpdateSettings({ diagnostics: { version: "2.0.0" }, update } as Parameters<typeof renderUpdateSettings>[0]).replace(/<script>[\s\S]*<\/script>/u, "");
   const restore = { point: { available: true, version: "1.0.0", data: "restore", written_since: "2026-11-10T08:00:00.000Z" }, held: null } as const;
-  const desktop = page(restore, true);
-  assert.match(desktop, /data-rollback-open/u);
-  assert.match(desktop, /data-rollback-dialog/u);
-  assert.match(desktop, /type="checkbox" checked data-rollback-save/u, "saving a copy first is on by default (11-04)");
-  assert.match(desktop, /2\.0\.0 → 1\.0\.0/u);
-  assert.match(desktop, /之后写的内容会回到那时的样子/u, "putting stores back says what is lost");
-  assert.doesNotMatch(page({ ...restore, point: { ...restore.point, data: "unchanged", written_since: null } }, true), /之后写的内容/u);
-  const browser = page(restore, false);
-  assert.doesNotMatch(browser, /data-rollback-open|data-rollback-dialog/u, "a browser cannot stop the local service");
-  assert.match(browser, /molis-work home rollback --confirm/u);
+  // D6-01: desktop and browser get one page; the button starts hidden beside the command, and the page script swaps them where
+  // the desktop's own commands are (bindRollback in browser/settings-update.ts).
+  const offered = page(restore);
+  assert.match(offered, /<button[^>]*data-rollback-open[^>]*hidden/u);
+  assert.match(offered, /data-rollback-dialog/u);
+  assert.match(offered, /type="checkbox" checked data-rollback-save/u, "saving a copy first is on by default (11-04)");
+  assert.match(offered, /2\.0\.0 → 1\.0\.0/u);
+  assert.match(offered, /之后写的内容会回到那时的样子/u, "putting stores back says what is lost");
+  assert.match(offered, /data-rollback-command>molis-work home rollback --confirm/u);
+  assert.doesNotMatch(page({ ...restore, point: { ...restore.point, data: "unchanged", written_since: null } }), /之后写的内容/u);
   for (const [reason, words] of [["no_previous", /还没换过版本/u], ["snapshot_missing", /又升级过数据/u], ["upgrade_unfinished", /没做完的升级/u]] as const) {
-    const refused = page({ point: { available: false, reason }, held: null }, true);
+    const refused = page({ point: { available: false, reason }, held: null });
     assert.match(refused, words, reason);
     assert.doesNotMatch(refused, /data-rollback-open/u, reason);
   }
-  const held = page({ point: { available: false, reason: "no_previous" }, held: { held_version: "1.0.0", rolled_back_from: "2.0.0" } }, true);
+  const held = page({ point: { available: false, reason: "no_previous" }, held: { held_version: "1.0.0", rolled_back_from: "2.0.0" } });
   assert.match(held, /已回到 1\.0\.0/u);
   assert.match(held, /data-rollback-lift/u);
   assert.doesNotMatch(held, /还没换过版本/u, "after going back the page says where it is, not that there is nowhere to go");

@@ -267,7 +267,7 @@ export function pageRefresh(context: RefreshContext) {
           sessionStorage.setItem(goalMoveReceiptKey, JSON.stringify({ goalId: refreshGoalId, message }));
         } catch { /* without storage the move notice is not shown after reload */ }
         saveUiState();
-        location.replace(globalThis.molisWorkNavigationUrl(route(movedPath)));
+        location.replace(route(movedPath));
         return "reloading";
       }
       const snapshot = applyCollectionOnly ? null : parsed.cloneNode(true) as Document;

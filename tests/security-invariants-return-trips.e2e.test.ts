@@ -24,7 +24,7 @@ async function open(t: TestContext) {
   await browser.setViewport(1440, 960);
   const page = await pluginFrameBrowser(t, browser, SURFACE);
   await pluginFrameInitScript(t, browser, CATCH_HOST);
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?desktop=1&openPlugin=${SURFACE}` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${SURFACE}` }, browser.sessionId));
   await browser.surfaceReady(SURFACE);
   await page.waitFor("window.pageHost?.returns", 15_000);
   const go = () => page.evaluate(`(() => { window.went = undefined;
@@ -74,7 +74,7 @@ test("S-return-trip-destination a settings address with return= opens no trip, a
   assert.equal(await settledAs(trip => ({ ...trip, href: "https://evil.example/" })), null, "a trip with an address is dropped");
   assert.equal(await settledAs(trip => ({ ...trip, from: { ...trip.from as object, surface: "javascript:alert(1)" } })), null, "a trip with a script surface is dropped");
   assert.deepEqual(await settledAs(trip => trip), { status: "ready", carry: CARRY }, "the same trip unchanged is handed back");
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?desktop=1&settingsPath=${encodeURIComponent("/settings/models?return=https://evil.example")}` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?settingsPath=${encodeURIComponent("/settings/models?return=https://evil.example")}` }, browser.sessionId));
   await browser.waitFor("document.body.dataset.desktopSurface === 'settings'", 15_000);
   assert.equal(await browser.evaluate("document.querySelector('[data-settings-return-bar]')"), null, "an address opens no trip");
   assert.equal(await stored(), undefined);
@@ -112,7 +112,7 @@ test("S-return-trip-delivery ⑯ a sign-in landing page starts as a new window: 
   await opened();
   const before = await browser.evaluate<string>("sessionStorage.getItem('molis-work:return-window')");
   // The same tab lands on the authorization's answer within the reload mark: still a new window, as a copied tab would be.
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?desktop=1&openPlugin=${SURFACE}&settingsPath=${encodeURIComponent("/settings/connectors?connected=github")}` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${SURFACE}&settingsPath=${encodeURIComponent("/settings/connectors?connected=github")}` }, browser.sessionId));
   await browser.waitFor("document.body.dataset.desktopSurface === 'settings'", 15_000);
   assert.notEqual(await browser.evaluate("sessionStorage.getItem('molis-work:return-window')"), before, "a new window number");
   assert.equal(await stored(), undefined, "the trips it was handed are removed");

@@ -330,7 +330,6 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     url.searchParams.set("openPlugin", target.surface);
     if (!ITEM_TABS.includes(target.surface) && RECORD_ROWS.includes(target.surface)) url.searchParams.set("openRecord", target.id);
     else if (ITEM_TABS.includes(target.surface)) { url.searchParams.set("openItem", target.id); if (title) url.searchParams.set("openTitle", title); }
-    const desktop = new URLSearchParams(location.search).get("desktop"); if (desktop) url.searchParams.set("desktop", desktop);
     location.assign(url.pathname + url.search);
   };
   const activate = async (item) => {

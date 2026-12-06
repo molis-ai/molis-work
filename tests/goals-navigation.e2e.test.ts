@@ -20,7 +20,7 @@ test("Goal navigation preserves history, keyboard focus, failed selection recove
   await browser.setViewport(1440, 1100);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   mark("navigate V1");
-  await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/V1?desktop=1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/V1" }, sessionId));
   mark("open V1 workspace");
   await openGoalWork(); // A Goal opens on its Frame tab; this test works in its workspace view.
   const selected = (id: string) => `document.querySelector('[data-goal-view="${id}"]') && document.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === "${id}"`;
@@ -158,7 +158,7 @@ test("Sources mutation and Feed reload preserve utility state while fresh Goal l
   const feed = await pluginFrameBrowser(t, browser, "feed");
   const prefix = `/projects/${projectId}`;
   await browser.setViewport(1440, 1000);
-  await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/V1?desktop=1#goal-records-V1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/V1#goal-records-V1" }, sessionId));
   await openGoalWork(); // A Goal opens on its Frame tab; this test works in its workspace view.
   await waitFor("document.body.dataset.desktopSurface === 'goals' && Boolean(document.querySelector('[data-plugin-strip] [data-plugin-id=\"feed\"]'))");
   await click('[data-plugin-strip] [data-plugin-id="feed"]');
@@ -182,7 +182,7 @@ test("Sources mutation and Feed reload preserve utility state while fresh Goal l
   await waitFor("document.body.dataset.desktopSurface === 'feed'");
   await feed.waitFor("document.querySelector('[data-feed-directory]')");
   assert.equal(await feed.evaluate("document.querySelector('[data-feed-directory]').dataset.feedPreset"), "feed");
-  await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/RELEASE?desktop=1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/RELEASE" }, sessionId));
   await openGoalWork(); // A Goal opens on its Frame tab; this test works in its workspace view.
   await waitFor("document.body.dataset.desktopSurface === 'goals' && Boolean(document.querySelector('[data-goal-view=RELEASE]'))");
 });

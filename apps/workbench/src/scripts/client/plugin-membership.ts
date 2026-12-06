@@ -175,7 +175,7 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
     if (pending.length) await Promise.all(pending);
   };
   const fetchPage = async () => {
-    const html=await molisWorkRequest(route('/')+(document.body.dataset.desktopShell==='true'?'?desktop=1':''),{as:'text',headers:{accept:'text/html'}});
+    const html=await molisWorkRequest(route('/'),{as:'text',headers:{accept:'text/html'}});
     return new DOMParser().parseFromString(html,'text/html');
   };
 

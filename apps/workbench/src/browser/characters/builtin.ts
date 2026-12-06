@@ -25,8 +25,7 @@ const isSystem = (role: BuiltinRole): boolean => role.source.kind === "system";
 function settingsLink(section: HTMLElement, role: BuiltinRole): string {
   // They are the Home's, not the project's; the prompts page opens in the same settings, for this project.
   const parts = location.pathname.split("/"), project = parts[1] === "projects" ? parts[2] : "";
-  return (section.dataset.characterBuiltinSettings ?? "") + "?role=" + encodeURIComponent(role.key) + (project ? "&project=" + project : "")
-    + (new URLSearchParams(location.search).get("desktop") === "1" ? "&desktop=1" : "");
+  return (section.dataset.characterBuiltinSettings ?? "") + "?role=" + encodeURIComponent(role.key) + (project ? "&project=" + project : "");
 }
 
 function roleRow(section: HTMLElement, role: BuiltinRole, model: AgentDisplayModel): HTMLElement {

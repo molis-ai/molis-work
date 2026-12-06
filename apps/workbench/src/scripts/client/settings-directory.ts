@@ -62,7 +62,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     return { query: row?.dataset.settingsAddressQuery || "", hash: row?.dataset.settingsAddressHash || "" };
   };
   const keptQuery = (search, defaults, extras, section) => {
-    const allowed = (defaults + " " + (declared(extras, section) || addressOf(section).query)).trim().split(/ +/);
+    const allowed = (defaults + " " + (declared(extras, section) || addressOf(section).query)).trim().split(/ +/).filter(Boolean);
     const kept = new URLSearchParams();
     for (const [key, value] of new URLSearchParams(search || "")) if (allowed.includes(key)) kept.append(key, value);
     const text = kept.toString();

@@ -28,7 +28,7 @@ test("no model → settings → template → a failing check saves nothing → a
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   // The page that asks is Cognia: with no text model it offers the link to the settings and keeps its model actions off.
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?desktop=1&openPlugin=cognia` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=cognia` }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'cognia'");
   await child.waitFor("document.querySelector('[data-cognia-action=model-settings]') && !document.querySelector('[data-cognia-action=model-settings]').hidden");
   const cogniaState = () => child.evaluate<{ link: boolean; ai: boolean[] }>(`({ link: !document.querySelector('[data-cognia-action=model-settings]').hidden,
@@ -132,7 +132,7 @@ test("no model → settings → template → a failing check saves nothing → a
   assert.equal(standIn.requests.length, 2, "background organization does not consume a connection check");
 
   // 6. A later visit to the same settings is the ordinary page: the provider is listed, and saving a rename does not call the provider.
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?desktop=1&settings=models` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?settings=models` }, sessionId));
   await waitFor("document.querySelector('[data-cover-chip=settings]') && document.querySelector('[data-model-provider]')", 10_000);
   assert.equal(await evaluate("document.querySelector('[data-model-detail-empty]')"), null);
   await setValue("[data-model-name]", "改了名字");
@@ -171,7 +171,7 @@ test("Cognia in a pane beside the page: its settings link opens the settings ove
   const child = await pluginFrameBrowser(t, browser, "cognia", undefined, '[data-tab-pane]:nth-of-type(1) iframe[data-plugin-frame="cognia"]');
   const paneView = await pluginFrameBrowser(t, browser, "cognia", undefined, '[data-tab-pane]:nth-of-type(2) iframe[data-plugin-frame="cognia"]');
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?desktop=1&openPlugin=cognia` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=cognia` }, sessionId));
   await child.waitFor("document.querySelector('[data-cognia-action=model-settings]') && !document.querySelector('[data-cognia-action=model-settings]').hidden");
   await click("[data-layout-open]");
   await click("[data-layout-split=right]");

@@ -33,7 +33,7 @@ export interface GoalsPagePorts<TView> {
   listJoin: (values: readonly string[]) => string;
   formatDate: (value: string | null | undefined) => string;
   renderList: (values: string[], empty: string) => string;
-  prefixLocalLinks: (html: string, routePrefix: string, desktopShell?: boolean) => string;
+  prefixLocalLinks: (html: string, routePrefix: string) => string;
   /** An Artifacts reference, as a chip. */
   renderReference: (value: string, label?: string) => string;
   /** The kinds a Goal's inputs offer to make new, from the plugins the page shows. */

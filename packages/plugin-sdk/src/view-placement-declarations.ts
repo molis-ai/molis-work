@@ -14,12 +14,12 @@ const words = (value: unknown): value is string => typeof value === "string" && 
 const GROUPS: ReadonlySet<string> = new Set(UI_VIEW_GROUPS);
 const RAILS: ReadonlySet<string> = new Set(UI_VIEW_RAILS);
 const HUES: ReadonlySet<string> = new Set(UI_VIEW_HUES);
-// T-362 (BL-543, S-47): a settings page's own address parameters. The defaults (`project`, `desktop`) and the shell's entry parameters
+// T-362 (BL-543, S-47): a settings page's own address parameters. The default (`project`) and the shell's entry parameters
 // (`settings`, `settingsPath`, `embed`) belong to the shell; the lists are explicit and bounded.
 const ADDRESS_QUERY_LIMIT = 8, ADDRESS_HASH_LIMIT = 8;
 const ADDRESS_QUERY_NAME = /^[A-Za-z0-9_-]{1,32}$/u;
 const ADDRESS_HASH = /^#[A-Za-z0-9][A-Za-z0-9._~-]{0,31}$/u;
-const ADDRESS_RESERVED_QUERY = new Set(["project", "desktop", "settings", "settingsPath", "embed"]);
+const ADDRESS_RESERVED_QUERY = new Set(["project", "settings", "settingsPath", "embed"]);
 /** The station ids the Manifest's own actions can create (`workflow_content` with the `create` role). */
 /** The ids of the Manifest's own actions a settings page may read its data with: one version, a query that only reads, for the person. */
 export function settingsReadActions(parsed: PluginManifest): ReadonlySet<string> {

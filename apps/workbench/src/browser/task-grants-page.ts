@@ -56,7 +56,6 @@ async function readTitles(post: Post, install: string, keys: ReadonlySet<string>
 /** Where 「打开」 goes: the workbench with the provider's own surface and item, as a search result opens it. */
 function openHref(project: string, target: Title): string {
   const query = new URLSearchParams({ openPlugin: target.open.surface, openItem: target.open.id, openTitle: target.title });
-  if (new URLSearchParams(location.search).get("desktop")) query.set("desktop", "1");
   return "/projects/" + encodeURIComponent(project) + "/?" + query.toString();
 }
 

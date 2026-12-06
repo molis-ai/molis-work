@@ -73,12 +73,11 @@ test("release version sources agree before packaging", () => {
   assert.equal(output.split("\n")[0], `Molis Work release version sources agree: ${packageVersion}`);
 });
 
-test("native Desktop identity self-heals before layout and survives full-page navigation", () => {
-  assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /__TAURI_INTERNALS__\|\|globalThis\.__TAURI__/);
-  assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /document\.documentElement\.dataset\.nativeDesktop="true"/);
+test("native Desktop identity comes from the window mark, never from the address (D6-01)", () => {
+  assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /if\(globalThis\.molisWorkNativeDesktop!==true\)return;/);
+  assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /root\.dataset\.nativeDesktop="true"/);
   assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /--desktop-window-safe-inline-start","88px"/);
-  assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /next\.searchParams\.set\("desktop","1"\)/);
-  assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /location\.replace\(normalized\)/);
+  assert.doesNotMatch(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /searchParams\.set\("desktop"|location\.replace/);
   // W2'-3: Shelf's hotkey and menu name the plugin; the page decides where it opens (desktop-shelf-side.e2e).
   assert.match(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /molisWorkOpenShelf=\(\)=>globalThis\.molisWorkOpenPlugin\?\.\("shelf"\)/);
   assert.doesNotMatch(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, /data-plugin-strip|desktopSurface/);
@@ -481,7 +480,8 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     });
     const workbenchAssets = `<style>${renderMolisWorkWorkbenchStylesheet()}</style><script>${renderMolisWorkWorkbenchClientScript()}</script>`;
     const browser = `${renderMolisWorkWeb(view)}${workbenchAssets}`;
-    const desktop = `${renderMolisWorkWeb(view, undefined, false, false, "", true)}${workbenchAssets}`;
+    // D6-01: the server draws one page for desktop and browser; the desktop window marks <html> itself.
+    const desktop = `${renderMolisWorkWeb(view)}${workbenchAssets}`;
     const feedDocument = ownerDocument(desktop, "data-feed-workbench");
     const directGoal = renderMolisWorkWeb(view, view.goals[0]!.goal.goal_id);
     const browserMarkup = browser.slice(0, browser.indexOf("<style>"));
@@ -489,7 +489,8 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     // The object work-terminal pane is gone (decision 77): neither page carries it nor its client.
     assert.doesNotMatch(browserMarkup, /data-tui-|class="tui-pane"|pty-client\.js/);
     assert.match(browser, /data-desktop-shell="true"/);
-    assert.doesNotMatch(browserMarkup, /data-native-desktop="true"|data-tauri-drag-region/);
+    assert.doesNotMatch(browserMarkup, /data-native-desktop/);
+    assert.match(browserMarkup, /data-tauri-drag-region/);
     assert.match(browser, /class="desktop-project-switcher navigator-project-menu"/);
     assert.match(browser, /data-global-search-open/);
     assert.match(browser, /data-global-search-dialog/);
@@ -680,7 +681,7 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(renderMolisWorkWorkbenchStylesheet(), /\.workspace-chrome\.project-island \{/);
     assert.doesNotMatch(renderMolisWorkWorkbenchStylesheet(), /\.immersive-titlebar > \.workspace-chrome \{/);
     assert.match(renderMolisWorkWorkbenchStylesheet(), /html\[data-native-desktop="true"\] body\.immersive-workbench \[data-titlebar-tabs\] \.tab-scroll/);
-    assert.match(renderMolisWorkWorkbenchStylesheet(), /\[data-native-desktop="true"\] \[data-titlebar-tabs\] \.tab-scroll \{ flex: 0 1 auto; width: max-content; min-width: 0; \}/);
+    assert.match(renderMolisWorkWorkbenchStylesheet(), /html\[data-native-desktop="true"\] body\.immersive-workbench \[data-titlebar-tabs\] \.tab-scroll \{ flex: 0 1 auto; width: max-content; min-width: 0; \}/);
     const tabWorkspaceClient = tabWorkspaceSource();
     assert.match(tabWorkspaceClient, /documentElement\.dataset\.nativeDesktop === "true"/);
     assert.match(tabWorkspaceClient, /spacer\.dataset\.tauriDragRegion = ""/);
@@ -757,15 +758,16 @@ test("the project page works without a desktop shell marker, and the object work
     assert.match(indexHtml, new RegExp(`href="${prefix}/"`));
     assert.doesNotMatch(indexHtml, noTerminalPane);
 
+    // D6-01: a leftover desktop=1 changes nothing; WAS-01/WAS-06: the only new cookie is the ordinary HttpOnly transport session.
     const desktopIndex = await webFetch(`${origin}/?desktop=1`);
-    // WAS-01/WAS-06: desktop=1 changes presentation; the only new cookie is the ordinary HttpOnly transport session.
     assert.match(desktopIndex.headers.get("set-cookie") ?? "", /^molis-work-web-[a-f0-9]+-[a-f0-9]+-[A-Za-z0-9_-]{43}=[A-Za-z0-9_-]+; Path=\/; HttpOnly; SameSite=Strict(?:;|$)/);
     // The page session lasts the browser's session; the Host's idle limit is its only end (#2499).
     assert.doesNotMatch(desktopIndex.headers.get("set-cookie") ?? "", /Max-Age|Expires/iu);
     assert.doesNotMatch(desktopIndex.headers.get("set-cookie") ?? "", /native|desktop/);
     const desktopIndexHtml = await desktopIndex.text();
     assert.match(desktopIndexHtml, /class="arrival-page immersive-workbench"/);
-    assert.match(desktopIndexHtml, new RegExp(`href="${prefix}/\\?desktop=1"`));
+    assert.match(desktopIndexHtml, new RegExp(`href="${prefix}/"`));
+    assert.doesNotMatch(desktopIndexHtml, /desktop=1|data-native-desktop/);
 
     const cookieResponse = await webFetch(`${origin}${prefix}/goals/TUI-GOAL`, {
       headers: { cookie: "molis_work_desktop=1" },
@@ -780,7 +782,7 @@ test("the project page works without a desktop shell marker, and the object work
 
     const queryPage = await (await webFetch(`${origin}${prefix}/goals/TUI-GOAL?desktop=1`)).text();
     assert.doesNotMatch(queryPage, noTerminalPane);
-    assert.match(queryPage, /data-native-desktop="true"/);
+    assert.doesNotMatch(queryPage, /data-native-desktop="true"/);
 
     const runtimeAvailability = await (
       await webFetch(`${origin}${prefix}/api/runtime-availability`)
@@ -792,7 +794,7 @@ test("the project page works without a desktop shell marker, and the object work
       await webFetch(`${origin}${prefix}/goals/TUI-GOAL`, { headers: { "x-molis-work-desktop": "1" } })
     ).text();
     assert.doesNotMatch(desktopPage, noTerminalPane);
-    assert.match(desktopPage, /data-native-desktop="true"/);
+    assert.doesNotMatch(desktopPage, /data-native-desktop="true"/, "D6-01: no request header makes a desktop page");
 
     // The legacy Host/Goals panel route stays 404, and so does every object work-terminal route: start (with or without a
     // command), the advance prompt and closing a terminal by key are no longer anything a project answers.
@@ -1296,7 +1298,7 @@ const surfacePages = async () => {
   const store = new LocalProjectDatabase(databasePath);
   try {
     const view = buildMolisWorkWebView(store, new GoalProjectApplication(store), { databasePath, projectId: DEMO_PROJECT_ID, demo: true });
-    return { desktop: renderMolisWorkWeb(view, undefined, false, false, "", true), directGoal: renderMolisWorkWeb(view, view.goals[0]!.goal.goal_id) };
+    return { desktop: renderMolisWorkWeb(view), directGoal: renderMolisWorkWeb(view, view.goals[0]!.goal.goal_id) };
   } finally {
     store.close();
   }

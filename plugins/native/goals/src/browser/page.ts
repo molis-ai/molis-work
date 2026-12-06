@@ -55,7 +55,7 @@ export function goalsPageClient(host: PageHost) {
   let frameContainer: ReturnType<typeof frameContainerClient> | null = null;
   let workFrame: ReturnType<typeof workFrameClient> | null = null;
   const directGoalRequested = /^\/(?:archive\/|trash\/)?goals\/[^/]+\/?$/.test(localPathname());
-  const navigate = (url: string) => location.assign(globalThis.molisWorkNavigationUrl(url));
+  const navigate = (url: string) => location.assign(url);
 
   const restoreLastGoal = (openGoalsDirectory = false) => {
     let goalId = "";
@@ -123,7 +123,7 @@ export function goalsPageClient(host: PageHost) {
     humanDecisionError: (...args) => proposal.humanDecisionError(...args),
   });
   const goalPageBase = () => route(trashView ? "/trash/goals/" : archiveView ? "/archive/goals/" : "/goals/");
-  const goalPageUrl = (goalId: string) => goalPageBase() + encodeURIComponent(goalId) + (document.body.dataset.nativeDesktop === "true" ? "?desktop=1" : "");
+  const goalPageUrl = (goalId: string) => goalPageBase() + encodeURIComponent(goalId);
   const dialogs = dialogsClient({
     dialog, form, route,
     refreshBoard: (force) => refresh.refreshBoard(force), updateRelationPreviews: relation.updateRelationPreviews,

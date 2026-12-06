@@ -655,9 +655,6 @@ fn should_soft_reconnect_main(
                 && url.origin().ascii_serialization() == proved_origin
                 && url.username().is_empty()
                 && url.password().is_none()
-                && url
-                    .query_pairs()
-                    .any(|(key, value)| key == "desktop" && value == "1")
         })
 }
 
@@ -689,29 +686,20 @@ fn ipc_caller_allowed(label: &str, url: Option<&Url>) -> bool {
         })
 }
 
+/// The app's own window says so once, before any page script runs (D6-01): pages take the native layout
+/// and the desktop bridges from this mark (`apps/desktop/src/shell.ts`), so no address carries a desktop flag.
+const NATIVE_WINDOW_MARK: &str = r#"globalThis.molisWorkNativeDesktop=true;if(document.documentElement)document.documentElement.dataset.nativeDesktop="true";"#;
+
 fn molis_work_reload_url(current: Option<Url>, fallback: &str) -> Option<Url> {
-    let mut url = current
+    current
         .filter(is_molis_work_web_url)
-        .or_else(|| Url::parse(fallback).ok())?;
-    let query = url
-        .query_pairs()
-        .filter(|(key, _)| key != "desktop")
-        .map(|(key, value)| (key.into_owned(), value.into_owned()))
-        .collect::<Vec<_>>();
-    url.query_pairs_mut()
-        .clear()
-        .extend_pairs(query)
-        .append_pair("desktop", "1");
-    Some(url)
+        .or_else(|| Url::parse(fallback).ok())
 }
 
 fn reload_molis_work_webviews(app: &tauri::AppHandle) {
     grant_host_capabilities(app);
     if let Some(main) = app.get_webview_window("main") {
-        let target = molis_work_reload_url(
-            main.url().ok(),
-            &format!("{}/?desktop=1", host_port::origin()),
-        );
+        let target = molis_work_reload_url(main.url().ok(), &format!("{}/", host_port::origin()));
         if let Some(url) = target {
             let _ = main.navigate(url);
         }
@@ -1364,6 +1352,7 @@ fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
         return Ok(());
     };
     let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+        .initialization_script(NATIVE_WINDOW_MARK)
         .on_new_window(|url, _features| {
             external_links::handle_new_window_request(&url);
             tauri::webview::NewWindowResponse::Deny
@@ -1491,7 +1480,7 @@ fn main() {
           match result {
             Ok(()) => {
               grant_host_capabilities(app);
-              if let Ok(url) = Url::parse(&format!("{}/?desktop=1", host_port::origin())) {
+              if let Ok(url) = Url::parse(&format!("{}/", host_port::origin())) {
                 let _ = window.navigate(url);
               }
               traffic_lights::pin_main_traffic_lights(&window);
@@ -1705,28 +1694,20 @@ mod tests {
     #[test]
     fn desktop_recovery_preserves_only_local_molis_work_navigation() {
         let current =
-            Url::parse("http://127.0.0.1:4173/projects/project-a/goals/goal-a?desktop=1").unwrap();
+            Url::parse("http://127.0.0.1:4173/projects/project-a/goals/goal-a?view=list#records")
+                .unwrap();
         assert_eq!(
-            molis_work_reload_url(Some(current.clone()), "http://127.0.0.1:4173/?desktop=1"),
+            molis_work_reload_url(Some(current.clone()), "http://127.0.0.1:4173/"),
             Some(current)
         );
         assert_eq!(
             molis_work_reload_url(
                 Url::parse("https://example.com/not-molis-work").ok(),
-                "http://127.0.0.1:4173/?desktop=1"
+                "http://127.0.0.1:4173/"
             )
             .unwrap()
             .as_str(),
-            "http://127.0.0.1:4173/?desktop=1"
-        );
-        assert_eq!(
-            molis_work_reload_url(
-                Url::parse("http://127.0.0.1:4173/projects/project-a/goals/goal-a#records").ok(),
-                "http://127.0.0.1:4173/?desktop=1"
-            )
-            .unwrap()
-            .as_str(),
-            "http://127.0.0.1:4173/projects/project-a/goals/goal-a?desktop=1#records"
+            "http://127.0.0.1:4173/"
         );
     }
 
@@ -1857,8 +1838,7 @@ mod tests {
     }
 
     // UPG-19: while its Home upgrades the main window opens the Host's own opening page, whose
-    // script reads `/upgrade-progress`; the address is the proved port's root, not the app's
-    // `?desktop=1`.
+    // script reads `/upgrade-progress`; the address is the proved port's root.
     #[test]
     fn upg19_the_upgrade_opening_page_is_the_proved_host_root() {
         let url = upgrade_opening_url(4190).expect("loopback origin");
@@ -1950,7 +1930,7 @@ mod tests {
 
     #[test]
     fn desktop_soft_reconnect_keeps_active_workbench_page_and_falls_back_otherwise() {
-        let active = Url::parse("http://127.0.0.1:4173/projects/p1?desktop=1").unwrap();
+        let active = Url::parse("http://127.0.0.1:4173/projects/p1").unwrap();
         assert!(super::should_soft_reconnect_main(
             Some(&active),
             "http://127.0.0.1:4173",
@@ -1983,10 +1963,9 @@ mod tests {
             Some(4242),
         ));
         for hard_reload in [
-            "http://127.0.0.1:4173/",
-            "http://127.0.0.1:4173/projects/p1",
+            "http://user@127.0.0.1:4173/projects/p1",
             "tauri://localhost/index.html",
-            "http://127.0.0.1:4174/?desktop=1",
+            "http://127.0.0.1:4174/",
         ] {
             assert!(
                 !super::should_soft_reconnect_main(

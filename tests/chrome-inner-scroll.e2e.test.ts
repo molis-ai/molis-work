@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { markNativeWindow } from "./fixtures/native-window.js";
 
 const scrollProbe = (chromeSelector: string, scrollerSelector: string) => `(() => {
   const chrome = document.querySelector(${JSON.stringify(chromeSelector)});
@@ -67,7 +68,8 @@ test("Window chrome stays put while chooser, settings, Feed, Artifacts and Goals
 
   // The chooser (specs/archive/project-arrival-flow): the directory and the project brief scroll on their own; the titlebar,
   // the greeting and the bottom bar never move.
-  await navigate(() => command("Page.navigate", { url: origin + "/?desktop=1" }, sessionId));
+  await markNativeWindow(command, sessionId);
+  await navigate(() => command("Page.navigate", { url: origin + "/" }, sessionId));
   await waitFor("document.body.classList.contains('arrival-page') && document.querySelector('.chooser-dir .mw-dir-row')");
   await expectContained(".arrival-titlebar", ".chooser-dir");
   await expectContained(".chooser-head", ".chooser-dir");
@@ -80,18 +82,18 @@ test("Window chrome stays put while chooser, settings, Feed, Artifacts and Goals
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
 
   // Settings open in the workbench (specs/artifact-positioning S6): its title bar stays while a category scrolls.
-  await navigate(() => command("Page.navigate", { url: origin + "/settings/appearance?desktop=1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/settings/appearance" }, sessionId));
   await waitFor("document.querySelector('[data-tab-workspace]')?.dataset.exclusive === 'settings' && !!document.querySelector('[data-work-surface=settings] [data-settings-panel=appearance]')", 15_000);
   await expectContained(".immersive-titlebar", "[data-work-surface=settings] [data-settings-stage-body]");
 
-  await navigate(() => command("Page.navigate", { url: origin + "/settings/projects?desktop=1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/settings/projects" }, sessionId));
   await waitFor("!!document.querySelector('[data-work-surface=settings] [data-settings-panel=projects] .project-manager-list')", 15_000);
   await expectContained(".immersive-titlebar", ".project-manager-list");
   await expectContained(".project-manager-index-chrome", ".project-manager-list");
   await click("[data-cover-close]");
   await waitFor("!document.querySelector('[data-tab-workspace]')?.dataset.exclusive");
 
-  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/?desktop=1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
   await waitFor("document.body.classList.contains('immersive-workbench') && document.body.dataset.desktopSurface === 'home'");
   const trafficLightClearance = await evaluate<{
     titlebarLeft: number; backLeft: number; hit: string | null; webTitlebarLeft: number;
@@ -103,9 +105,9 @@ test("Window chrome stays put while chooser, settings, Feed, Artifacts and Goals
     const backBox = back.getBoundingClientRect();
     const hit = document.elementFromPoint(22, 16);
     const covered = hit?.closest(".workspace-history-button, .immersive-titlebar");
-    document.body.removeAttribute("data-native-desktop");
+    document.documentElement.removeAttribute("data-native-desktop");
     const webLeft = titlebar.getBoundingClientRect().left;
-    document.body.dataset.nativeDesktop = "true";
+    document.documentElement.dataset.nativeDesktop = "true";
     return {
       titlebarLeft: Math.round(native.left),
       backLeft: Math.round(backBox.left),

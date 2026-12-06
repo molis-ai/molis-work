@@ -43,7 +43,7 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
   }));
   await b.setViewport(1440, 940);
   await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
-  await issue.go(`/projects/${b.projectId}/?desktop=1&settings=appearance`);
+  await issue.go(`/projects/${b.projectId}/?settings=appearance`);
   await b.waitFor(`document.querySelector(${JSON.stringify(candidate)})?.getClientRects().length && typeof molisWorkRestoreAppearance === 'function'`);
   await b.click('[data-side-tab="plugin:issues/capture"]');
   await issue.composerFocused();
@@ -153,7 +153,7 @@ test("FSS-14 FSS-27 a reply lost after the Home wrote is settled by reading the 
 test("FSS-03 FSS-27 FSS-32 a fresh Workbench retries its saved Folio font in place", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null);
   if (!b) return;
-  const workbench = `${b.origin}/projects/${b.projectId}/?desktop=1&settings=appearance`;
+  const workbench = `${b.origin}/projects/${b.projectId}/?settings=appearance`;
   const navigate = (url: string) => b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
   const fontPath = "/assets/folio-nunito-latin.woff2";
   const notice = "document.querySelector('[data-appearance-notice]')";

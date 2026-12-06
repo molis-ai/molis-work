@@ -19,7 +19,7 @@ export const ARRIVAL_STYLES = String.raw`
   /* A heading focused by the program (a new screen) is not a control; it shows no ring. */
   .arrival [tabindex="-1"]:focus-visible { outline: none; }
   .arrival-titlebar { grid-row: 1; position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; padding: 0 12px 0 20px; }
-  body[data-native-desktop="true"] .arrival-titlebar { padding-left: var(--desktop-window-safe-inline-start, 88px); }
+  html[data-native-desktop="true"] .arrival-titlebar { padding-left: var(--desktop-window-safe-inline-start, 88px); }
   .arrival-stage { grid-row: 2; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
   .arrival .arrival-bar { grid-row: 3; }
   /* Side surfaces use the stage's grid area, so a wrapping bar never covers their controls. */

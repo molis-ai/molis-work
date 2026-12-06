@@ -331,12 +331,11 @@ export interface StagePageDrawing {
   listJoin: (values: readonly string[]) => string;
   formatDocumentDate: (value: string | null | undefined) => string;
   renderList: (values: string[], empty: string) => string;
-  prefixLocalLinks: (html: string, routePrefix: string, desktopShell?: boolean) => string;
+  prefixLocalLinks: (html: string, routePrefix: string) => string;
   renderReference: (value: string, label?: string) => string;
   creatableKinds: readonly { readonly station: string; readonly title: string; readonly label?: string; readonly plugin_id: string }[];
   renderHint: (options: { id: string; label: string; text?: string; html?: string; iconName?: string }) => string;
-  withDesktopQuery: (path: string) => string;
-  settingsContextHref: (path: string, project: { project_id: string } | null, desktop: boolean) => string;
+  settingsContextHref: (path: string, project: { project_id: string } | null) => string;
   /** Existing settings document services; omitted when drawing an embedded body. */
   document?: {
     readonly lang: string;

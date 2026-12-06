@@ -291,7 +291,7 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
           const connection = new URL("/settings/connections", location.origin);
           connection.searchParams.set("connector", "typesafe");
           const current = page.address();
-          for (const key of ["project", "desktop"]) if (current.searchParams.has(key)) connection.searchParams.set(key, current.searchParams.get(key));
+          if (current.searchParams.has("project")) connection.searchParams.set("project", current.searchParams.get("project"));
           link.href = connection.pathname + connection.search;
           link.textContent = globalThis.t.text("workbench.client-events.connect-judgment-service");
           note.append(document.createTextNode(" "), link);

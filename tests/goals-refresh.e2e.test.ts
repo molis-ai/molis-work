@@ -118,7 +118,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     const { store, origin, projectId, command, sessionId, evaluate, waitFor, navigate, click } = browser;
     // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
     const prefix = `/projects/${projectId}`;
-    await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/V1?desktop=1" }, sessionId));
+    await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/V1" }, sessionId));
     await openDocument(browser);
     await evaluate(`(() => {
       const original = fetch.bind(globalThis); let held = false;
@@ -159,7 +159,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
   // QEA-161: these projection cases use a normal new project with Goals and the Workbench.
   await t.test("QEA-113 a hidden Goal keeps its document while the background collection receives an external write", { timeout: 60_000 }, async () => {
     const prefix = `/projects/${b.projectId}`;
-    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1?desktop=1" }, b.sessionId));
+    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1" }, b.sessionId));
     await openDocument(b);
     await b.click('[data-corner-home]');
     await b.waitFor("document.body.dataset.desktopSurface === 'home'");
@@ -187,7 +187,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
   await t.test("QEA-113 a visible Goal Frame refreshes its collection without reading the hidden workspace document", { timeout: 60_000 }, async t => {
     const prefix = `/projects/${b.projectId}`;
     await addGoal(b.origin, prefix, "FRAME-OTHER");
-    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1?desktop=1" }, b.sessionId));
+    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1" }, b.sessionId));
     // V1's work view loads its document in its own tab; another Goal's Frame opens in a second tab and keeps that document hidden.
     await openDocument(b);
     await showFrame(b, "FRAME-OTHER");
@@ -221,7 +221,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
   await t.test("QEA-113 hidden handwritten Goal input survives a collection refresh without blocking new directory facts", { timeout: 60_000 }, async t => {
     const prefix = `/projects/${b.projectId}`, goal = "DIRTY-COLLECTION";
     await addGoal(b.origin, prefix, goal);
-    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/" + goal + "?desktop=1" }, b.sessionId));
+    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/" + goal + "" }, b.sessionId));
     await openDocument(b);
     await b.click('[data-record-menu] > summary');
     await b.click('[data-record-menu] [data-event-form-open=concern]');
@@ -241,7 +241,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
 
   await t.test("QEA-114 the last hidden collection failure recovers on the normal poll without replacing the document or falling back to a full page", { timeout: 60_000 }, async t => {
     const prefix = `/projects/${b.projectId}`;
-    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1?desktop=1" }, b.sessionId));
+    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1" }, b.sessionId));
     await openDocument(b);
     await b.click('[data-corner-home]');
     await b.waitFor("document.body.dataset.desktopSurface === 'home'");
@@ -276,7 +276,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
 
   await t.test("QEA-114 an attention hint received during a held collection read remains pending until its own projection applies", { timeout: 60_000 }, async () => {
     const prefix = `/projects/${b.projectId}`;
-    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1?desktop=1" }, b.sessionId));
+    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1" }, b.sessionId));
     await openDocument(b);
     await b.click('[data-corner-home]');
     await b.waitFor("document.body.dataset.desktopSurface === 'home'");
@@ -318,7 +318,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
   await t.test("QEA-114 a relation save queues its forced refresh behind an earlier response and settles the actual write once", { timeout: 60_000 }, async t => {
     await b.setViewport(1440, 1000);
     const prefix = `/projects/${b.projectId}`, reason = "Forced refresh retains the confirmed direction";
-    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/CORE?desktop=1" }, b.sessionId));
+    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/CORE" }, b.sessionId));
     await openDocument(b);
     await b.evaluate(`(() => {
       const original = fetch.bind(globalThis); globalThis.__held = false; globalThis.__relationWrites = 0;
@@ -467,7 +467,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
   await t.test("QEA-114 a late collection response cannot navigate back to an archived Frame after the person selects another Goal", { timeout: 60_000 }, async st => {
     await b.setViewport(1440, 1000);
     const prefix = `/projects/${b.projectId}`;
-    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/CORE?desktop=1" }, b.sessionId));
+    await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/CORE" }, b.sessionId));
     await showFrame(b, "CORE");
     const navigations: string[] = [];
     const offNavigation = b.on("Page.frameRequestedNavigation", (event, session) => {
@@ -512,7 +512,7 @@ test("failed compact refresh falls back to the full Goal page and keeps other wo
   const { store, origin, projectId, sessionId, command, evaluate, waitFor, navigate } = browser;
   // The catalog's project owns the Goal: its pages and Runtime plugin routes are served under the project prefix.
   const prefix = `/projects/${projectId}`;
-  await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/V1?desktop=1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + prefix + "/goals/V1" }, sessionId));
   await openDocument(browser); // A Goal opens on its Frame tab; this test works in its workspace view.
   await evaluate(`(() => {
     const original = fetch.bind(globalThis);

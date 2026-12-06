@@ -145,8 +145,6 @@ export interface ContextJourney {
   oauth_status?: "pending" | "connected" | "cancelled" | "failed";
   oauth_state?: string;
   oauth_expires_at?: number;
-  /** Whether the page that started the authorization is the desktop app's, so the return goes back to it. */
-  oauth_desktop?: boolean;
   /**
    * The summary's batches: the round, its batches done and in all; `notes` are the batches whose notes are staged (by digest).
    * `batches` counts every call of the summary, done and still to come (later rounds estimated from how much the notes shrink).

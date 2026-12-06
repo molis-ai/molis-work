@@ -70,7 +70,6 @@ const HOME_PROBES: Probe[] = [
 /** Addresses inside one project, in roughly the order the table tries them. */
 const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/", html: true },
-  { method: "GET", path: "/?desktop=1", html: true },
   { method: "GET", path: "/settings", html: true },
   { method: "GET", path: "/settings/connectors", html: true },
   { method: "GET", path: "/plugins/todo", html: true },

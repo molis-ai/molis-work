@@ -369,8 +369,8 @@ test("PEQ-08 Goals styles live in plugins/native/goals as an on-demand sheet lin
   }
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
   const baseView = { project: { project_id: "p1", display_name: "Demo" }, projects: [], route_prefix: "/projects/p1", demo: false };
-  const withoutGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["schedule"] }, "tok", false);
-  const withGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["goals", "schedule"] }, "tok", false);
+  const withoutGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["schedule"] }, "tok");
+  const withGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["goals", "schedule"] }, "tok");
   assert.doesNotMatch(withoutGoals, /data-plugin-shell-style="goals"|molis-work-plugins\/goals\.css/, "PEQ-08: projects without Goals do not link goals.css");
   assert.match(withGoals, /<link rel="stylesheet" href="\/assets\/molis-work-plugins\/goals\.css" data-plugin-shell-style="goals">/, "PEQ-08: projects with Goals link goals.css on demand");
 });

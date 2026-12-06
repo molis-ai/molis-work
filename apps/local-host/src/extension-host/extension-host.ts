@@ -108,6 +108,8 @@ class PluginChannel {
       adapt: () => { throw refused("A plugin cannot send a Host service"); },
     });
     // A handle that outlives its call (a background run, a kept job): its functions are dropped when its life ends, or with the plugin.
+    // What the Host hands out comes back as itself: a transaction the plugin joins a service to is the Host's own transaction.
+    this.peer.table.keepsHandles = true;
     this.peer.table.outlive = (_binding, until) => {
       const kept = this.#hostCall();
       // Dropped a turn later: the promise the handle sent settles in the same turn, and what its settled value carries is bound to `kept`

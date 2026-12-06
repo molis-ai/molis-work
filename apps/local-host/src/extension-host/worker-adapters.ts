@@ -7,6 +7,7 @@
  * Bundled into the worker: nothing but this directory.
  */
 import type { ExtensionHostDatabaseBridge, ExtensionHostTransaction } from "./database-bridge-types.js";
+import { sameHandle } from "./marshal.js";
 
 const thenable = (value: unknown): value is PromiseLike<unknown> => !!value && (typeof value === "object" || typeof value === "function")
   && typeof (value as { then?: unknown }).then === "function";
@@ -56,8 +57,9 @@ function ownErrors(host: (call: <R>(code: () => R) => R) => void): void {
   }
 }
 
+/** The plugin's transaction handle; handed back to a Host service, it is the Host's transaction. */
 function transactionHandle(transaction: ExtensionHostTransaction) {
-  return Object.freeze({
+  return sameHandle(Object.freeze({
     get: transaction.get, all: transaction.all, run: transaction.run,
     ...(transaction.journal ? { journal: transaction.journal } : {}),
     get decision() { return transaction.decision(); },
@@ -71,5 +73,5 @@ function transactionHandle(transaction: ExtensionHostTransaction) {
       })));
       return value;
     },
-  });
+  }), transaction);
 }

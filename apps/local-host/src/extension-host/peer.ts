@@ -101,19 +101,30 @@ export class Peer<Binding> {
 
   /** Read a value the other side sent: references become stubs, sent promises promises of this side, tagged services their form on this side. */
   receive(value: unknown): unknown {
-    return decode(value, (ref, async) => this.stub(ref, undefined, async), (tag, bridged) => this.side.adapt(tag, bridged), id => {
-      const promise = new Promise((resolve, reject) => this.#awaited.set(id, { resolve, reject }));
-      // Held before anyone takes it: a promise the other side rejects is never an unhandled rejection of this side's.
-      void promise.catch(() => undefined);
-      return promise;
-    }, id => {
-      const held = this.#received.get(id)?.deref();
-      if (held) return held;
-      const controller = new AbortController();
-      this.#received.set(id, new WeakRef(controller.signal));
-      this.#controllers.set(controller.signal, controller);
-      this.#forgotten.register(controller.signal, id);
-      return controller.signal;
+    return decode(value, {
+      via: this.table,
+      stub: (ref, async) => this.stub(ref, undefined, async),
+      adapt: (tag, bridged) => this.side.adapt(tag, bridged),
+      awaiting: id => {
+        const promise = new Promise((resolve, reject) => this.#awaited.set(id, { resolve, reject }));
+        // Held before anyone takes it: a promise the other side rejects is never an unhandled rejection of this side's.
+        void promise.catch(() => undefined);
+        return promise;
+      },
+      signal: id => {
+        const held = this.#received.get(id)?.deref();
+        if (held) return held;
+        const controller = new AbortController();
+        this.#received.set(id, new WeakRef(controller.signal));
+        this.#controllers.set(controller.signal, controller);
+        this.#forgotten.register(controller.signal, id);
+        return controller.signal;
+      },
+      returned: id => {
+        const handle = this.table.handle(id);
+        if (!handle) throw Object.assign(new Error("The handle sent back is no longer held"), { name: "ActionError", code: "extension_host.call_refused", kind: "forbidden" });
+        return handle;
+      },
     });
   }
 

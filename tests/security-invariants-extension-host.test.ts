@@ -442,6 +442,32 @@ test("a plugin's database transaction runs its synchronous body in the worker, o
   assert.equal(writer.isTransaction, false);
 });
 
+test("a transaction the plugin hands back to a Host service is the Host's own transaction, and the service writes in it", async () => {
+  const { client, count } = await database();
+  const joined: unknown[] = [];
+  // A Host service that joins the plugin's transaction, as `attention.join(transaction, write)` does: it takes only a transaction it opened.
+  const service = {
+    join(transaction: { run(sql: string, parameters?: readonly unknown[]): unknown; decision?: unknown }, write: (writer: { add(body: string): void }) => void) {
+      // The form the plugin's body was handed carries `decision` as a function; the Host's own transaction carries it as a value.
+      joined.push(typeof transaction.decision);
+      write({ add: body => { transaction.run("INSERT INTO notes (body) VALUES (?)", [body]); } });
+    },
+  };
+  const { definition } = await load(`export default {
+    async write(db, service) {
+      return db.transaction(async () => {}, tx => {
+        tx.run("INSERT INTO notes (body) VALUES (?)", ["mine"]);
+        service.join(tx, writer => writer.add("the service's"));
+        return tx.all("SELECT body FROM notes ORDER BY id").map(row => row.body);
+      });
+    },
+  };`);
+  assert.deepEqual(await definition.write(client, service), ["mine", "the service's"]);
+  assert.equal(count(), 2);
+  assert.equal(joined.length, 1);
+  assert.notEqual(joined[0], "function", "the Host's own transaction, not the form the plugin was handed");
+});
+
 test("SEC: C-09 a grant taken back during a plugin's transaction in the worker writes nothing", async () => {
   const { client, writer, grants, count } = await database();
   const { definition } = await load(`export default {

@@ -15,7 +15,7 @@
 import type { PluginDatabase, PluginProjectDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginDatabaseWrites, type PluginDatabaseWrites } from "../plugin-database-client.js";
 import type { ExtensionHostDatabaseBridge, ExtensionHostTransaction } from "./database-bridge-types.js";
-import { sendBridgesAs } from "./marshal.js";
+import { returnsAs, sendBridgesAs } from "./marshal.js";
 
 /** From now on, a plugin database the Host hands a plugin in the ExtensionHost crosses as its write halves. */
 export function sendDatabaseBridges(): void {
@@ -40,16 +40,18 @@ function databaseBridge(database: PluginDatabase, writes: PluginDatabaseWrites):
 /**
  * What the plugin's body is handed: the transaction handle's members as plain functions (a getter would be read once, as it crosses). A
  * savepoint calls the plugin's own body back the same way. Nothing else of the handle crosses: no after-commit or before-commit effects.
+ * Handed back to the Host (`attention.join(transaction, …)`), it is the Host's transaction again.
  */
 function transactionForm(handle: PluginProjectDatabaseTransaction): ExtensionHostTransaction {
   // A Home library's transaction has no journal.
   const journal: unknown = (handle as Partial<PluginProjectDatabaseTransaction>).journal;
-  return {
+  // Sent back (a service joined to this transaction), the form is the transaction itself.
+  return returnsAs({
     get: (sql, parameters) => handle.get(sql, parameters as never),
     all: (sql, parameters) => handle.all(sql, parameters as never),
     run: (sql, parameters) => handle.run(sql, parameters as never),
     ...(journal ? { journal } : {}),
     decision: () => handle.decision,
     savepoint: body => handle.savepoint(() => ({ keep: body() === true, value: undefined })),
-  };
+  }, handle);
 }

@@ -30,10 +30,12 @@ import {
   type SearchQueryResponse,
   type SearchRebuildRequest,
   type SearchRebuildResponse,
+  type SearchProjectReach,
   type SearchScope,
   type SearchSourceStatus,
   type SearchStatusResponse,
 } from "@molis-ai/molis-work-contracts/services/search";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 /** One trusted way to reach a scope's sources: the calling client and the context to call it with. */
 export interface SearchAccess { client: ActionClient; caller: ActionCallContext }
@@ -61,6 +63,12 @@ export interface SearchServiceOptions {
    * agents, workflows and MCP clients of another project do not.
    */
   personalSpace?: string;
+  /**
+   * This Home's projects by name, for the local person's `everywhere` scope (BLIND-21). `open`: its partition is open for ordinary work
+   * now (not asleep, not woken only for one due entry). Only open ones are searched, each read with the person's own access to it; a
+   * closed one is named as not searched and is never opened for a keystroke. The personal space is reached as above, not through this.
+   */
+  projects?(): Promise<readonly { project_id: string; title: string; open: boolean }[]>;
   onError?(error: unknown, where: string): void;
 }
 
@@ -72,7 +80,10 @@ interface SourceView {
   kinds: Map<string, { title: string; surface: string }>;
   announcesChanges: boolean;
 }
-type Scoped = { project: boolean; personal: boolean };
+/** `elsewhere`: the person's other projects too (`everywhere`). */
+type Scoped = { project: boolean; personal: boolean; elsewhere: boolean };
+/** Another partition the local person reaches from where they are, read with their own access to it. */
+type Reached = { project_id: string; access: SearchAccess; views: readonly ActionView[]; sources: SourceView[] };
 /** The local person's access to one scope and its directory, read once per round of syncs. */
 type Owner = { access: SearchAccess; views: readonly ActionView[]; observedAt: number };
 type IndexDirectory = { sources: readonly SourceView[]; observedAt: number };
@@ -89,11 +100,12 @@ const entryKey = (kind: string, id: string) => `${kind}\u0000${id}`;
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
 
 function queryAuthority(caller: ActionCallContext, sources: readonly SourceView[], views: readonly ActionView[],
-  personal: { access: SearchAccess; sources: readonly SourceView[]; views: readonly ActionView[] } | null, kinds: readonly string[] | undefined,
+  reached: readonly Reached[], kinds: readonly string[] | undefined,
   report: (error: unknown, where: string) => void) {
   const checks = sources.map(source => {
-    const own = personal?.sources.some(candidate => candidate.key === source.key) ? personal : null;
-    const candidates = own ? own.views : views.filter(view => !personal?.views.includes(view));
+    // A source of a partition reached from here is checked against that partition's own readers, with the person's access to it.
+    const own = reached.find(other => other.sources.some(candidate => candidate.key === source.key)) ?? null;
+    const candidates = own ? own.views : views.filter(view => !reached.some(other => other.views.includes(view)));
     const readers = candidates.filter(view => isReader(view) && view.availability.available && view.provider.provider_id === source.reference.provider_id
       && view.action.subject_kinds.some(kind => source.kinds.has(kind) && (!kinds?.length || kinds.includes(kind))))
       .map(view => ({ view, valid: true }));
@@ -261,15 +273,16 @@ export class SearchService {
     const scoped = searchScope(access.caller, input.scope);
     const observedAt = this.changeSeq;
     const before = await this.callerSources(access, scoped, input);
-    const authority = queryAuthority(access.caller, before.visible, before.views, before.personal, input.kinds,
+    const authority = queryAuthority(access.caller, before.visible, before.views, before.reached, input.kinds,
       (error, where) => this.options.onError?.(error, where));
     await this.removeSources(disabledSearchSources(this.options.index, before.all), observedAt);
-    await this.catchUp(before.visible, scoped, access.caller, false, before.personal ? this.options.personalSpace : undefined);
+    await this.catchUp(before.visible, scoped, access.caller, false, before.reached.map(other => other.project_id));
     await authority.validate();
     const { views, all, visible: current } = await this.callerSources(access, scoped, input);
     // No await between this original-authority fence and disclosing indexed content/locators (ACA005).
     authority.assertCurrent();
-    if (!all.length) return { status: "empty_scope", hits: [], next_cursor: null, sources: [] };
+    const projects = before.projects ? { projects: before.projects } : {};
+    if (!all.length) return { status: "empty_scope", hits: [], next_cursor: null, sources: [], ...projects };
     const visible = current.filter(source => before.visible.some(original => original.key === source.key));
     const allowed = visible.map(source => ({ source_key: source.key,
       readable_kinds: [...source.kinds.keys()].filter(kind => authority.canRead(source, kind, views)) }));
@@ -279,7 +292,7 @@ export class SearchService {
     const pending = sources.some(source => source.state === "indexing");
     const degraded = sources.some(source => ["failed", "stale", "unavailable", "indexing"].includes(source.state));
     return { status: !hits.length && pending ? "indexing" : degraded ? "partial" : "complete", hits: hits.slice(0, limit),
-      next_cursor: offset + limit < found.total ? cursorOf(query, offset + limit) : null, sources };
+      next_cursor: offset + limit < found.total ? cursorOf(query, offset + limit) : null, sources, ...projects };
   }
 
   open(access: SearchAccess, input: SearchOpenRequest): Promise<SearchOpenResponse> {
@@ -301,10 +314,10 @@ export class SearchService {
 
   async rebuild(access: SearchAccess, input: SearchRebuildRequest): Promise<SearchRebuildResponse> {
     const scoped = searchScope(access.caller, input.scope);
-    const { all: sources, visible, personal } = await this.callerSources(access, scoped);
+    const { all: sources, visible, reached } = await this.callerSources(access, scoped);
     let cleared = 0;
     for (const source of sources) { await this.inflight.get(source.key)?.catch(() => undefined); cleared += this.options.index.removeSource(source.key); }
-    await this.catchUp(visible, scoped, access.caller, true, personal ? this.options.personalSpace : undefined);
+    await this.catchUp(visible, scoped, access.caller, true, reached.map(other => other.project_id));
     return { cleared, sources: searchStatuses(this.options, sources) };
   }
 
@@ -322,23 +335,38 @@ export class SearchService {
     clearTimeout(timer);
   }
 
-  /** The personal space seen from another project, for the local person only; null when out of scope, absent or not reachable. */
-  private async personalSpaceOf(access: SearchAccess, scoped: Scoped): Promise<{ access: SearchAccess; views: readonly ActionView[]; sources: SourceView[] } | null> {
-    const space = this.options.personalSpace;
-    if (!space || !scoped.personal || access.caller.project_id === space || access.caller.audience !== "user") return null;
+  /** Another partition read with the local person's own access to it; null when it cannot be reached now. */
+  private async reach(projectId: string): Promise<Reached | null> {
     try {
-      const { access: own, views } = await this.owner(space)();
-      return { access: own, views, sources: entrySources(views, own.caller).filter(source => source.project_id === space) };
+      const { access: own, views } = await this.owner(projectId)();
+      return { project_id: projectId, access: own, views, sources: entrySources(views, own.caller).filter(source => source.project_id === projectId) };
     } catch { return null; }
   }
 
-  /** The caller's sources in scope, from its catalog as it is now (with the personal space, for the local person), narrowed by a query's filters. */
+  /**
+   * The partitions the caller reaches beyond its own, for the local person only: the personal space when personal content is in scope, and
+   * with `everywhere` each other open project (a closed one is listed as not searched, never opened for this). `projects` names every
+   * other project for `everywhere`, and is absent otherwise.
+   */
+  private async reachedFrom(access: SearchAccess, scoped: Scoped): Promise<{ reached: Reached[]; projects?: SearchProjectReach[] }> {
+    const space = this.options.personalSpace, caller = access.caller;
+    const personal = space && scoped.personal && caller.project_id !== space && caller.audience === "user" ? await this.reach(space) : null;
+    const reached = personal ? [personal] : [];
+    if (!scoped.elsewhere) return { reached };
+    const others = (await this.options.projects?.() ?? []).filter(project => project.project_id !== caller.project_id && project.project_id !== space);
+    const found = await Promise.all(others.map(project => project.open ? this.reach(project.project_id) : null));
+    for (const other of found) if (other) reached.push(other);
+    return { reached, projects: others.map((project, at) => ({ project_id: project.project_id, title: project.title, searched: Boolean(found[at]) })) };
+  }
+
+  /** The caller's sources in scope, from its catalog as it is now (with the partitions it reaches, for the local person), narrowed by a query's filters. */
   private async callerSources(access: SearchAccess, scoped: Scoped, input?: SearchQueryRequest) {
-    const views = await access.client.discover(access.caller), personal = await this.personalSpaceOf(access, scoped);
-    const all = [...entrySources(views, access.caller), ...personal?.sources ?? []].filter(source => inSearchScope(source, scoped, this.options.personalSpace)
+    const views = await access.client.discover(access.caller), { reached, projects } = await this.reachedFrom(access, scoped);
+    const all = [...entrySources(views, access.caller), ...reached.flatMap(other => other.sources)].filter(source => inSearchScope(source, scoped, this.options.personalSpace)
       && (!input?.plugins?.length || input.plugins.includes(source.view.provider.plugin_id ?? source.reference.provider_id))
       && (!input?.kinds?.length || [...source.kinds.keys()].some(kind => input.kinds!.includes(kind))));
-    return { views: [...views, ...personal?.views ?? []], personal, all, visible: all.filter(source => source.view.availability.available) };
+    return { views: [...views, ...reached.flatMap(other => other.views)], reached, ...(projects ? { projects } : {}), all,
+      visible: all.filter(source => source.view.availability.available) };
   }
 
   /** A directory may retire a source only while its registration is still the one it observed. */
@@ -387,11 +415,11 @@ export class SearchService {
   }
 
   /** Bring the caller's sources current within the query's budget; what does not finish continues in the background. */
-  private async catchUp(sources: readonly SourceView[], scoped: Scoped, caller: ActionCallContext, force = false, alsoProject?: string): Promise<void> {
+  private async catchUp(sources: readonly SourceView[], scoped: Scoped, caller: ActionCallContext, force = false, alsoProjects: readonly string[] = []): Promise<void> {
     const reconciling = [
       ...(scoped.project && caller.project_id ? [this.reconcile(caller.project_id)] : []),
       ...(scoped.personal ? [this.reconcile(null)] : []),
-      ...(alsoProject ? [this.reconcile(alsoProject)] : []),
+      ...alsoProjects.map(projectId => this.reconcile(projectId)),
     ].map(promise => promise.catch(error => this.options.onError?.(error, "search.reconcile")));
     const owners = new Map<string, () => Promise<Owner>>();
     const ownerFor = (projectId: string | null) => { const key = projectId ?? ""; if (!owners.has(key)) owners.set(key, this.owner(projectId)); return owners.get(key)!; };
@@ -462,8 +490,11 @@ async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "pers
   const hit = decodeSearchHitId(input.hit_id);
   const hit_id = input.hit_id;
   if (hit.project_id && hit.project_id !== access.caller.project_id) {
-    // The person's own space answers them from any project, read with their own access to it; nothing else of another project does.
-    if (hit.project_id !== options.personalSpace || access.caller.audience !== "user") return { state: "unavailable", hit_id, reason: "这条结果属于其他项目" };
+    // The person's own space answers them from any project, and so does every other project of this Home when the person acts directly
+    // (BLIND-21), each read with the person's own access to it (its owner refuses a project that is not open). Nothing of another project
+    // answers anyone else.
+    const reachable = access.caller.audience === "user" && (hit.project_id === options.personalSpace || isDirectHuman(access.caller));
+    if (!reachable) return { state: "unavailable", hit_id, reason: "这条结果属于其他项目" };
     const signal = access.caller.signal;
     try {
       const own = (await owner(hit.project_id)).access;
@@ -591,7 +622,7 @@ async function authorizedSearchCatalog(index: Pick<SearchIndexPort, "sources" | 
   if (!project) throw new ActionError("actions.scope_mismatch", "索引目录需要当前项目");
   const views = await access.client.discover(access.caller);
   const before = entrySources(views, access.caller).filter(source => source.project_id === project && source.view.availability.available);
-  const authority = queryAuthority(access.caller, before, views, null, undefined, (error, where) => onError?.(error, where));
+  const authority = queryAuthority(access.caller, before, views, [], undefined, (error, where) => onError?.(error, where));
   const fences = before.map(capture);
   const assertCurrent = () => { authority.assertCurrent(); for (const fence of fences) fence(); };
   await authority.validate();
@@ -651,13 +682,17 @@ function entrySources(views: readonly ActionView[], caller: ActionCallContext): 
 function searchScope(caller: ActionCallContext, scope: SearchScope | undefined): Scoped {
   const chosen = scope ?? "all";
   if (chosen === "project" && !caller.project_id) throw new ActionError("actions.project_required", "当前没有打开项目，只能搜索个人内容");
-  return { project: chosen !== "personal" && !!caller.project_id, personal: chosen !== "project" };
+  // Every project of this Home is the person's own reach from ⌘K, and only theirs: an agent, workflow, MCP client, plugin page or
+  // background task keeps the scopes it had (C-11).
+  if (chosen === "everywhere" && !(caller.audience === "user" && isDirectHuman(caller))) throw new ActionError("actions.forbidden", "只有本人能跨项目搜索");
+  return { project: chosen !== "personal" && !!caller.project_id, personal: chosen !== "project", elsewhere: chosen === "everywhere" };
 }
 
 function inSearchScope(source: SourceView, scoped: Scoped, personalSpace: string | undefined): boolean {
   // The personal space is a project partition, but what is in it is the person's own.
   if (source.project_id && source.project_id === personalSpace) return scoped.personal || scoped.project;
-  return source.project_id ? scoped.project : scoped.personal;
+  // Another project's sources are only listed at all when the person reached it (`everywhere`).
+  return source.project_id ? scoped.project || scoped.elsewhere : scoped.personal;
 }
 
 

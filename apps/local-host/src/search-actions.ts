@@ -32,6 +32,8 @@ interface SearchHostPorts {
   ownerContext(reference: LocalHostProjectReference | undefined): Promise<ActionCallContext>;
   /** Project ids still in this Home's catalog; null until the catalog is configured. */
   knownProjects(): Promise<readonly string[] | null>;
+  /** This Home's catalog of projects by name (the person's ⌘K across projects); empty until the catalog is configured. */
+  catalogProjects?(): Promise<readonly { project_id: string; title: string }[]>;
   /** Open the personal space when it exists (never creates it), so the person finds its content from any project. */
   openPersonalSpace?(): Promise<LocalHostProjectReference | undefined>;
   onError?(error: unknown, where: string): void;
@@ -83,6 +85,8 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     },
     knownProjects: () => ports.knownProjects(),
     personalSpace: PERSONAL_SPACE_PROJECT_ID,
+    // A keystroke searches what is open; a sleeping or due-woken partition is named as not searched, never woken for it.
+    projects: async () => (await ports.catalogProjects?.() ?? []).map(project => ({ ...project, open: Boolean(backgroundProject(project.project_id)) })),
     ...(ports.onError ? { onError: ports.onError } : {}),
   });
   const access = (caller: ActionCallContext): SearchAccess => ({ client: searchClient(clientFor(caller)), caller });

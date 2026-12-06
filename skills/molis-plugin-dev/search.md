@@ -30,7 +30,9 @@
 
    `bindSearchEntriesHandler` 负责排序、游标分页和集合版本；**按决定 70（`113-4`/`113-5`/`110-1` `SLIM-20`）**：全部插件统一按当前分区（`"personal"` 或项目分区）独立分库声明搜索来源，不再新建旧 `"home"` 作用域双来源；全面取消 `32_000` 字符静默截断、`400` 候选硬顶与 `freshMs = 3_000` 盲重列，改由分块索引、游标分页与预计算切片缓存支撑（这个来源自己的刷新策略写在动作的 `search_source.refresh` 上；写了它，或有命令声明 `invalidates` 含 `search`，索引就信任来源的版本号直到收到失效）；列表里不要放已删除、已丢弃、已归档的对象——不在列表里，就会从索引里删掉。
 
-3. **能按 id 打开。** `open.surface` 是工作台插件标识，`open.id` 是对象在你页面里的 id。工作台先经 `search.open` 让你的读取器核对对象还在，再打开：支持条目标签的插件用 `molis-work:select-item`；要在自己页面里就地打开，在视图上声明 `record_kinds`，页面用 `host.onOpenRecord` 接 `open-record { kind, id, text, reason: "search" }`，自己滚到并用 SDK 的 `markRecordText` 标出命中文字；外壳不进你的页面找文字。自带插件旧的 `searchRow` 登记各插件改完后删。
+3. **能按 id 打开。** `open.surface` 是工作台插件标识，`open.id` 是对象在你页面里的 id。工作台先经 `search.open` 让你的读取器核对对象还在，再打开：支持条目标签的插件用 `molis-work:select-item`；要在自己页面里就地打开，在视图上声明 `record_kinds`，页面用 `host.onOpenRecord` 接 `open-record { kind, id, text, reason: "search" }`，自己滚到并用 SDK 的 `markRecordText` 标出命中文字；外壳不进你的页面找文字。处理器显示出记录就返回 `true`，返回 `false`、抛错或没注册时外壳给一句轻提示。本人在 ⌘K 的「全部」里会搜到别的项目的内容：点开时工作台先跳到那个项目，再在那里同样开你的视图、发同一条 `open-record`，你的页面不用分辨是从哪里来的。自带插件旧的 `searchRow` 登记各插件改完后删。
+
+   范围：`search.query` 的 `scope` 有 `all`（默认，本项目＋个人）、`project`、`personal`，以及只给本人在工作台直接用的 `everywhere`（全部打开着的项目＋个人）。插件页面、插件动作、Agent、工作流与 MCP 调 `everywhere` 一律被拒（`actions.forbidden`），别的项目的结果也打不开。
 
 ## 哪些内容能进索引
 

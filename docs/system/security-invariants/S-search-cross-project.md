@@ -1,0 +1,5 @@
+# S-search-cross-project
+
+| ID | 不变量（拒绝什么） | 代码位置 | 测试（CI 里跑） | 测试（只在本机跑） |
+| --- | --- | --- | --- | --- |
+| S-search-cross-project | 跨项目搜索只给本人（BLIND-21，守 C-11）：`search.query`、`search.status`、`search.rebuild` 的 `everywhere` 范围只有本人直接操作（`audience: "user"` 且 `isDirectHuman`：签名的人、没经插件转交、不在场景里）才能用，Agent、MCP、工作流、插件页面（哪怕带着本人的 audience）、定时与后台任务一律以 `actions.forbidden` 拒，被拒前不读任何别的项目；别的项目里的结果（个人空间以外）`search.open` 只对本人打开，其余调用者得到 `unavailable` 且不读那个项目。本人够到的每个项目都用 Host 给的本人对那个项目自己的访问去读、用那个项目自己的读取器核对；没打开的项目不为查询打开，只在结果里列名 | `horizontal/search/src/index.ts`（`searchScope`、`reachedFrom`、`reach`、`queryAuthority`、`openSearchHit`）；`apps/local-host/src/search-actions.ts`（`projects` 只把非休眠、非到期唤醒的项目标为打开） | `tests/security-invariants-search-cross-project.test.ts`「S-search-cross-project BLIND-21 the person's ⌘K finds every open project, read as that project's owner; a closed one is named, not opened」「S-search-cross-project C-11 an agent, MCP client, workflow, plugin page or scheduled task is refused the everywhere scope and reads no other project」「S-search-cross-project C-11 only the person directly opens another project's hit」 | — |

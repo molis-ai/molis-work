@@ -105,6 +105,8 @@ const headingOf = (html: string, id: string) => railSections(html).find(section 
 test("RAC-605 a plugin's name and declared texts come out escaped, and the directory data cannot end its script element", () => {
   const hostile = installed("evil", {
     title: HOSTILE, icon: "https://evil.example/x.svg", group: "make", accepts_objects: true,
+    // BLIND-21: the kinds a view opens in place reach the client as plain keys only.
+    record_kinds: ["memo", HOSTILE, 7 as unknown as string, "memo"],
     creates: { station: "notes", title: HOSTILE },
     start: { title: HOSTILE, hint: `${HOSTILE} hint`, icon: "<svg onload=x>" },
   }, HOSTILE);
@@ -117,9 +119,9 @@ test("RAC-605 a plugin's name and declared texts come out escaped, and the direc
   // 07-S2 (口径 8): ＋ reads a rail plugin's position from the directory (`order`), so it is one of the fields the client consumes.
   const evil = parsed.find(entry => entry.id === "evil") as { order?: unknown } | undefined;
   assert.equal(typeof evil?.order, "number", "the rail offers the installed plugin, and the client gets its position");
-  assert.deepEqual(evil, { id: "evil", icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, hue: null, order: evil?.order }, "the client receives a registered icon and routing fields without the publisher's display words");
+  assert.deepEqual(evil, { id: "evil", icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, record_views: { memo: "main" }, hue: null, order: evil?.order }, "the client receives a registered icon and routing fields without the publisher's display words");
   assert.deepEqual(clientPluginDirectory([hostile]).find(entry => entry.id === "evil"),
-    { id: "evil", icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, hue: null }, "an unknown icon also gets the default in the direct projection");
+    { id: "evil", icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, record_views: { memo: "main" }, hue: null }, "an unknown icon also gets the default in the direct projection");
   // Nothing the plugin wrote is markup in the page: its tag is text, its icon names no artwork.
   assert.doesNotMatch(html, /<img\b[^>]*src=x/u);
   assert.doesNotMatch(html, /<svg onload/u);

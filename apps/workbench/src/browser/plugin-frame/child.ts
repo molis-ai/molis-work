@@ -39,6 +39,7 @@ import { frameLanguage } from "./language-child.js";
 import type { FrameStageWords } from "./language.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
 import { childComposer } from "./composer-child.js";
+import { childOpenRecords } from "./open-record.js";
 
 function bindStorage(port: MessagePort, config: FrameConfig): void {
   for (const area of ["localStorage", "sessionStorage"] as const) {
@@ -118,7 +119,8 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   };
   const refresh = createRefreshHandlers(scope.signal, active => send({ type: "refresh-subscribe", active }), error => intent("showToast", [globalThis.molisWorkRequest.text(error), true]));
   refresh.setVisible(scope.visible);
-  const host = { root, scope, onRefresh: refresh.onRefresh, invalidate: (target?: InvalidateTarget) => send({ type: "invalidate", target }), mountPluginClient: ui.mountPluginClient, side: config.side,
+  const records = childOpenRecords(port, scope);
+  const host = { root, scope, onRefresh: refresh.onRefresh, onOpenRecord: records.onOpenRecord, invalidate: (target?: InvalidateTarget) => send({ type: "invalidate", target }), mountPluginClient: ui.mountPluginClient, side: config.side,
     mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: import("@molis-ai/molis-work-contracts/platform/ui").UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope, uiText.text), drafts: childDrafts(port, scope),
@@ -169,6 +171,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       scope.frame(() => { if (scope.visible && blurs === asked) dispatchEvent(new Event("focus")); });
     }
     else if (message.type === "select") { itemTab = message.itemTab; select(message.detail); }
+    else if (message.type === "open-record") records.receive(message);
     else if (message.type === "collapse") collapsePage(root);
     else if (message.type === "model-ready") document.dispatchEvent(new CustomEvent("molis-work:model-ready"));
     else if (message.type === "shelf-event") {

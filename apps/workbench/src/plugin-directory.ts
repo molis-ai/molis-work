@@ -20,6 +20,11 @@ function line(value: unknown): string | null {
 const key = (value: unknown): string | null => typeof value === "string" && KEY.test(value) ? value : null;
 const knownIcon = (name: unknown): name is PluginIconName => typeof name === "string" && icons.has(name);
 
+function recordKinds(value: unknown): { record_kinds?: string[] } {
+  const kinds = Array.isArray(value) ? [...new Set(value.flatMap(kind => { const clean = key(kind); return clean ? [clean] : []; }))] : [];
+  return kinds.length ? { record_kinds: kinds } : {};
+}
+
 function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | null {
   const viewId = key(view.view_id), title = line(view.title);
   if (!viewId || !title || !(UI_VIEW_SLOTS as readonly string[]).includes(view.slot)) return null;
@@ -30,6 +35,7 @@ function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | nul
     ...(knownIcon(view.icon) ? { icon: view.icon } : {}),
     ...(view.keep_alive === true ? { keep_alive: true } : {}),
     ...(view.accepts_objects === true ? { accepts_objects: true } : {}),
+    ...recordKinds(view.record_kinds),
     ...(view.slot === "side" && view.context_binding === "focused-object" ? { context_binding: view.context_binding } : {}),
     ...(view.slot === "side" && view.opens_items === true ? { opens_items: true } : {}),
     ...(typeof view.order === "number" && Number.isFinite(view.order) ? { order: view.order } : {}),
@@ -113,6 +119,8 @@ export interface ClientDirectoryEntry {
   /** Manifest view IDs that request retention while hidden. */
   readonly keep_alive_views: readonly string[];
   readonly accepts_objects: boolean;
+  /** Record kind → the view that opens it in place and answers `open-record` (its `record_kinds`; the first view listing a kind). */
+  readonly record_views?: Readonly<Record<string, string>>;
   readonly hue: string | null;
   readonly order?: number;
   /** The side tab (`plugin:<id>/<view>`) opening this plugin lands in, when its only place is a side view. */
@@ -141,12 +149,15 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
       const views = entry.ui.views;
       const opening = stageOpeningView(entry);
       const navigator = views.find(view => view.slot === "navigator");
+      const records: Record<string, string> = {};
+      for (const view of views) for (const kind of recordKinds(view.record_kinds).record_kinds ?? []) if (!Object.hasOwn(records, kind)) records[kind] = view.view_id;
       return {
         id: entry.id,
         icon: [opening?.icon, navigator?.icon].find(knownIcon) ?? "package",
         ...(opening ? { opening_view: opening.view_id } : {}),
         keep_alive_views: views.filter(view => view.keep_alive === true).map(view => view.view_id),
         accepts_objects: views.some(view => view.accepts_objects === true),
+        ...(Object.keys(records).length ? { record_views: records } : {}),
         hue: views.find(view => view.hue !== undefined)?.hue ?? null,
         ...place(entry.id),
         ...side(entry.id),

@@ -316,7 +316,9 @@ test("project, personal and grant scopes: nothing leaks to a caller who cannot r
   const hit = (await ask(f, owner("a"), "甲方")).hits[0]!;
   assert.equal((await f.search.open({ client: f.actions, caller: withReader }, { hit_id: hit.hit_id })).state, "ok");
   assert.equal((await f.search.open({ client: f.actions, caller: client }, { hit_id: hit.hit_id })).state, "unavailable");
-  assert.equal((await f.search.open({ client: f.actions, caller: owner("b") }, { hit_id: hit.hit_id })).state, "unavailable");
+  // Another project's hit opens for the person acting directly (BLIND-21), never for a client of that project.
+  assert.equal((await f.search.open({ client: f.actions, caller: owner("b") }, { hit_id: hit.hit_id })).state, "ok");
+  assert.equal((await f.search.open({ client: f.actions, caller: { ...client, project_id: "b" } }, { hit_id: hit.hit_id })).state, "unavailable");
 });
 
 test("a source revoked while the query waits for the index answers nothing from that query", async t => {

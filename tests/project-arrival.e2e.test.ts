@@ -331,7 +331,7 @@ test("BCS-01 BCS-02 BCS-03: the chooser searches the person's own content in the
   const [filter, button] = [await box(".chooser-search"), await box(".chooser-personal-search")];
   assert.ok(button.top >= filter.bottom, `under the filter: ${JSON.stringify({ filter, button })}`);
   assert.ok(Math.abs(button.width - filter.width) <= 1, "as wide as the filter");
-  assert.equal(await evaluate("document.querySelector('.chooser-personal-search').textContent.trim()"), "搜索个人内容");
+  assert.equal(await evaluate("document.querySelector('.chooser-personal-search').textContent.trim()"), "搜索全部内容");
   // The filter and the project in view stay as they were while the dialog comes and goes.
   await click("#chooser-q");
   await command("Input.insertText", { text: "foot" }, sessionId);
@@ -352,9 +352,10 @@ test("BCS-01 BCS-02 BCS-03: the chooser searches the person's own content in the
   await click(".chooser-personal-search");
   await waitFor("document.querySelector('[data-global-search-dialog]').open && document.activeElement === document.querySelector('[data-global-search]')");
   assert.equal(await evaluate("document.querySelector('[data-chooser-search-error]').hidden"), true, "the retry clears the failure");
-  assert.equal(await evaluate("document.querySelector('[data-global-search-dialog]').getAttribute('aria-label')"), "搜索个人内容");
-  assert.equal(await evaluate("document.querySelector('[data-global-search-scopes]')"), null, "the person's own content is the one scope");
-  assert.equal(await evaluate("document.querySelector('[data-global-search-status]').textContent"), "搜索个人内容");
+  assert.equal(await evaluate("document.querySelector('[data-global-search-dialog]').getAttribute('aria-label')"), "搜索全部内容");
+  // BLIND-21: from the project list the person searches every open project and their own content, or their own content only.
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-global-search-scope-option]')].filter(option => !option.hidden).map(option => option.dataset.globalSearchScopeOption)"), ["everywhere", "personal"]);
+  assert.equal(await evaluate("document.querySelector('[data-global-search-status]').textContent"), "搜索全部项目与个人内容");
   await press("Escape");
   await waitFor("!document.querySelector('[data-global-search-dialog]').open && document.activeElement === document.querySelector('.chooser-personal-search')");
   assert.equal(await evaluate("document.getElementById('chooser-q').value"), "foot");

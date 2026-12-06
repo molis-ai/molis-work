@@ -1,5 +1,7 @@
 # 风险
 
+风险总览与详情响应手动刷新、当前项目的风险写入和视图重新可见。重新可见时会读取 Schedule 中的复查状态。风险列表和关联选择框按 `next_cursor` 续读，筛选条件贯穿各页。
+
 把项目的风险记成自己的对象：总览按状态分组，详情里看描述、影响 × 可能性、应对、关联对象与进展，到点由 Schedule 开一轮复查。别的插件引用风险（Goal 的顾虑写 `cited_subjects`，Work Brief 读 `risk.list` 与读取器），不复制它的内容。
 
 包名：`@molis-ai/molis-work-plugin-risk`。工作区内部包，是每个项目 Plugin Runtime 的一个插件（`createRiskPlugin()`，登记上的 `project_runtime`），不在宿主里手写装配。需求见 [specs/risk-plugin/spec.md](../../../specs/risk-plugin/spec.md)，设计见 [implementation.md](../../../specs/risk-plugin/implementation.md)。

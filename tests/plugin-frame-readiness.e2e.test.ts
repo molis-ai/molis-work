@@ -173,10 +173,8 @@ test("D70: a framed view not ready after 10 s only says it is still loading; its
 test("D70 M1: a frame bundle still downloading after 10 s says so with no Reload, and an inert above it that is not loading is never touched", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   await browser.command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
-  await browser.waitFor("document.body.dataset.desktopSurface === 'home'");
-  // From here the workbench's own request for the frame bundle waits until the test lets it through (the deferred client's
-  // script load, which embeds its own copy of the slow note).
+  // From the page's start the workbench's own request for the frame bundle waits until the test lets it through (the deferred
+  // client's script load, which embeds its own copy of the slow note). The page asks for it early: the Goals page's change notices use it.
   const handlers = browser.server.listeners("request");
   let held = true;
   const waiting: Array<() => void> = [];
@@ -188,6 +186,8 @@ test("D70 M1: a frame bundle still downloading after 10 s says so with no Reload
     else respond();
   });
   t.after(release);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
+  await browser.waitFor("document.body.dataset.desktopSurface === 'home'");
   await browser.click("[data-plugin-picker-popover] [data-plugin-id=lingguang]");
   const root = "document.querySelector('[data-work-surface=lingguang]')";
   await browser.waitFor(`${root}?.dataset.uiClientState === 'loading'`);

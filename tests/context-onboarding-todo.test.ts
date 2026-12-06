@@ -67,7 +67,7 @@ async function fixture(t: TestContext, todoModel: ((input: ModelPromptInput) => 
         .invoke(placementActions.move, { object, to_project_id: to });
     },
     /** Todo's own batches in a partition (the personal space unless named), as its page reads them. */
-    todoBatches: async (projectId = PERSONAL_SPACE_PROJECT_ID) => (await (await take(dir, projectId, todoOrganizeActions.list)).invoke(todoOrganizeActions.list, {})).batches,
+    todoBatches: async (projectId = PERSONAL_SPACE_PROJECT_ID) => (await (await take(dir, projectId, todoOrganizeActions.list)).invoke(todoOrganizeActions.list, {})).items,
   };
   // Todo is in the personal space, where onboarding drafts: the platform adds no plugin there on its own (V6).
   await withCatalog({ homeDirectory: dir }, catalog => catalog.addProjectPlugin({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: "todo", actor_id: LOCAL_PERSON_ACTOR_ID }));
@@ -107,7 +107,7 @@ test("onboarding gives an overview and todo drafts; the kept drafts become the n
   try { assert.equal(again.list({ actor: "user", actorId: "test" }).length, 2, "重试不重复加入"); } finally { again.close(); }
   assert.equal(calls, 1, "草稿只整理一次");
   const actions = await ports.actions(dir, adopted.project_id);
-  const { batches } = await actions.invoke((await import("@molis-ai/molis-work-plugin-todo")).todoOrganizeActions.list, {});
+  const { items: batches } = await actions.invoke((await import("@molis-ai/molis-work-plugin-todo")).todoOrganizeActions.list, {});
   assert.deepEqual(batches.map(batch => batch.candidates.filter(candidate => !candidate.decision).map(candidate => candidate.title)), [["今天催小李确认预算"]]);
 });
 

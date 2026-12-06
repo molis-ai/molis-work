@@ -4,22 +4,6 @@
 // files of the working tree (or of a commit) and a reader. Existence always means "tracked in the snapshot", never "on
 // disk", so an ignored build output or a local scratch file cannot make a link look fine here and broken in CI.
 import path from "node:path";
-import { allowedRoots } from "./allowlist.mjs";
-
-/**
- * Files that are live documentation: Markdown at a root entry the allow-list names (tooling/gates/root-allowlist.json, read
- * through allowlist.mjs) outside every archive, vendored build and generated evidence folder. A root entry the allow-list
- * does not name (outputs/, .zcode/) is not documentation of this repository: the allow-list says what may sit at the root.
- */
-export function liveDocs(snapshot) {
-  const roots = allowedRoots(snapshot);
-  return snapshot.files.filter((file) => {
-    if (!/\.md$/.test(file)) return false;
-    const parts = file.split("/");
-    if (!roots.has(parts[0])) return false;
-    return !parts.some((part) => part === "archive" || part === "node_modules" || part === ".impeccable" || part === "dist");
-  });
-}
 
 /**
  * The text split into prose and inline code. Fenced blocks are dropped from all three (their lines are blanked, so line

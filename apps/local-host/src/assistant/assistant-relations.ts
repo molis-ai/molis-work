@@ -68,7 +68,8 @@ interface WorkRelation {
 export class AssistantRelations {
   private readonly ledger;
 
-  constructor(db: DatabaseSync, now?: () => Date) {
+  /** `changed` hears each work whose links changed, so the work's objects hear of it too (`host.assistant.work.changed`). */
+  constructor(db: DatabaseSync, now?: () => Date, private readonly changed?: (workId: string) => void) {
     // Its tables are part of the Assistant store's baseline (ASSISTANT_STORE_BASELINE).
     this.ledger = createContextLedger(ledgerDatabase(db), { initializeSchema: false,
       authorize: access => access.actor_id === ACCESS.actor_id && access.scope.kind === ACCESS.scope.kind && access.scope.id === ACCESS.scope.id,
@@ -94,10 +95,12 @@ export class AssistantRelations {
   link(work: WorkIdentity, relation: AssistantRelation, object: RelatedObject, cause: string): void {
     this.ledger.commands.put(ACCESS, { key: this.key(work, relation, object), type: ASSISTANT_RELATIONS[relation],
       source: this.workRef(work), target: this.objectRef(work, object), cause });
+    this.changed?.(work.work_id);
   }
 
   unlink(work: WorkIdentity, relation: AssistantRelation, object: Pick<RelatedObject, "kind" | "id">, cause: string): void {
     this.ledger.commands.remove(ACCESS, this.key(work, relation, object), cause);
+    this.changed?.(work.work_id);
   }
 
   /** Every current relation of one work: by kind of relation, then oldest first. */

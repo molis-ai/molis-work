@@ -89,18 +89,30 @@ test("ISSUE-03 ISSUE-04 store preserves original words, persists versions and re
   assert.throws(() => second.read(issue.id), { code: "actions.missing" });
 });
 
-test("ISSUE-03 list pagination is bounded and stable when a newer record arrives", async t => {
+test("ISSUE-03 SLIM-20 issue pages keep their place across a newer record and a deleted cursor row", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-pages-")), connection = openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {}, { install_id: "issues-test", installation_generation: "1" });
   t.after(async () => { connection.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(connection.client, "owner");
-  for (let n = 0; n < 5; n++) await store.create({ ...original, title: String(n) }, caller);
-  const before = store.list({ limit: 5 }).items.map(item => item.id);
-  const page = store.list({ limit: 2 });
-  await new Promise(resolve => setTimeout(resolve, 2));
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 1) });
+  const before: string[] = [];
+  for (let n = 0; n < 5; n++) before.push((await store.create({ ...original, title: String(n) }, caller)).id);
+  before.sort().reverse(); // Tied timestamps sort by descending id.
+  await store.create({ ...original, type: "bug" }, caller);
+  const page = store.list({ type: "experience", page_size: 2, cursor: null });
+  assert.deepEqual(page.items.map(item => item.id), before.slice(0, 2));
+  assert.equal(typeof page.next_cursor, "string");
+  t.mock.timers.tick(1);
   await store.create({ ...original, title: "newer" }, caller);
-  const rest = store.list({ limit: 5, cursor: page.next_cursor! });
+  await store.delete({ id: page.items[1]!.id, expected_version: 1 }, caller);
+  const rest = store.list({ type: "experience", page_size: 5, cursor: page.next_cursor });
   assert.deepEqual([...page.items, ...rest.items].map(item => item.id), before);
-  assert.throws(() => store.list({ limit: 101 }), { code: "actions.input_invalid" });
+  assert.equal(rest.next_cursor, null);
+  const selected = store.list({ id: before[0] });
+  assert.deepEqual(selected.items, [page.items[0]]);
+  assert.equal("images" in selected.items[0]!, false);
+  assert.deepEqual(new IssueStore(connection.client, "another-owner").list({ id: before[0] }).items, []);
+  assert.throws(() => store.list({ cursor: "broken" }), { code: "actions.input_invalid" });
+  assert.throws(() => store.list({ page_size: 101 }), { code: "actions.input_invalid" });
   await assert.rejects(store.create({ ...original, title: " \n" }, caller), { code: "actions.input_invalid" });
 });
 

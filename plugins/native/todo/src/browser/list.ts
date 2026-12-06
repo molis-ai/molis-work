@@ -1,4 +1,4 @@
-import { iconSvg, isoDay, make } from "./dom.js";
+import { iconSvg, make } from "./dom.js";
 import { groupsFor, renderRow, summaryText } from "./list-rows.js";
 import type { ListPayload, TodoPage } from "./types.js";
 
@@ -42,6 +42,7 @@ export function installList(page: TodoPage): void {
   page.renderList = () => {
     const top = el.list.scrollTop;
     el.loading.hidden = true;
+    page.$("[data-todo-more]").hidden = state.listCursor === null;
     el.rowsEl.replaceChildren();
     const emptyKey = state.query ? "search" : state.view;
     el.empty.hidden = state.items.length > 0;
@@ -60,53 +61,74 @@ export function installList(page: TodoPage): void {
       for (const item of group.items) fold.append(renderRow(page, item));
       el.rowsEl.append(fold);
     }
-    el.summary.textContent = summaryText(page);
+    el.summary.textContent = state.listCursor === null ? summaryText(page) : uiText.text("todo.summary.page", { shown: state.items.length, total: state.listTotal });
     el.summary.hidden = !el.summary.textContent;
     el.bench.querySelectorAll<HTMLElement>("[data-todo-view]").forEach((button) => {
       const view = button.dataset.todoView ?? "";
       const label = VIEW_KEYS[view] ? uiText.text(VIEW_KEYS[view]!) : (button.dataset.todoViewLabel ?? "");
       button.dataset.todoViewLabel = label;
       const count = state.counts[view];
-      button.textContent = label + (count && !["all", "closed"].includes(view) ? ` ${count}` : "");
+      if (view !== "review") button.textContent = label + (count && !["all", "closed"].includes(view) ? ` ${count}` : "");
       mark(button);
     });
     page.renderBatch();
     el.list.scrollTop = top;
   };
 
-  page.load = async () => {
+  let lastQuery = "", loadedSize = 0;
+  const readList: TodoPage["loadList"] = async (signal, more = false) => {
     const seq = ++state.listSeq;
     const reviewing = state.view === "review";
     el.reviewEl.hidden = !reviewing;
     el.rowsEl.hidden = reviewing;
     if (reviewing) {
+      page.$("[data-todo-more]").hidden = true;
       el.empty.hidden = true;
       el.loading.hidden = true;
       el.summary.hidden = true;
       el.batchBar.hidden = true;
-      await page.loadBatches();
-      if (seq !== state.listSeq) return;
       el.bench.querySelectorAll<HTMLElement>("[data-todo-view]").forEach(mark);
-      void page.loadReminders().catch(() => undefined);
+      lastQuery = "";
       return;
     }
-    const params = new URLSearchParams({ view: state.query ? "all" : state.view });
+    const params = new URLSearchParams({ view: state.query ? "search" : state.view });
     if (state.query) params.set("q", state.query);
-    const payload = await page.request<ListPayload>("GET", `/items?${params}`);
-    if (seq !== state.listSeq) return;
-    let items = payload.items || [];
-    if (state.query) {
-      params.set("view", "closed");
-      const closed = await page.request<ListPayload>("GET", `/items?${params}`);
-      if (seq !== state.listSeq) return;
-      items = [...items, ...closed.items];
-    }
+    const query = params.toString();
+    const sameView = query === lastQuery;
+    if (more) {
+      if (!sameView || state.listCursor === null) return;
+      params.set("cursor", state.listCursor);
+    } else if (sameView && loadedSize) params.set("page_size", String(loadedSize));
+    const payload = await page.request<ListPayload>("GET", `/items?${params}`, undefined, signal);
+    if (seq !== state.listSeq || signal?.aborted) return;
+    const items = more ? [...new Map([...state.items, ...payload.items].map(item => [item.id, item])).values()] : [...payload.items];
+    const unchanged = sameView && payload.today === state.today && payload.next_cursor === state.listCursor && payload.total === state.listTotal
+      && Object.entries(payload.counts).every(([view, count]) => state.counts[view] === count)
+      && items.length === state.items.length && items.every((item, index) => {
+        const prior = state.items[index]!;
+        return item.id === prior.id && item.revision === prior.revision && item.reminder_acknowledged_at === prior.reminder_acknowledged_at;
+      });
+    loadedSize = more ? items.length : sameView ? loadedSize : 0;
+    lastQuery = query;
+    state.listCursor = payload.next_cursor;
+    state.listTotal = payload.total;
     state.items = items;
-    state.counts = payload.counts || {};
-    void page.loadReminders().catch(() => undefined);
-    void page.loadBatches().catch(() => undefined);
-    state.today = payload.today || isoDay(new Date());
-    for (const id of [...state.picked]) if (!items.some((item) => item.id === id)) state.picked.delete(id);
-    page.renderList();
+    state.counts = payload.counts;
+    state.today = payload.today;
+    for (const id of state.picked) if (!items.some(item => item.id === id)) state.picked.delete(id);
+    if (!unchanged || !signal) page.renderList();
+  };
+  // A refresh arriving during “Show more” rereads the expanded window once it is ready.
+  let nextPage: Promise<void> | undefined;
+  page.loadList = async (signal, more) => {
+    if (more) {
+      nextPage ??= readList(signal, true).finally(() => { nextPage = undefined; });
+      return nextPage;
+    }
+    if (signal && nextPage) await nextPage.catch(() => undefined);
+    if (!signal?.aborted) await readList(signal);
+  };
+  page.load = async () => {
+    await Promise.all([page.loadList(), page.loadBatches(), page.loadReminders()]);
   };
 }

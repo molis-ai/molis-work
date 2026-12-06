@@ -22,8 +22,8 @@ export function createTypeForms(primitives: GoalsDocumentUiPrimitives, shared: E
     </div>`;
   }
 
-  function renderTypeForm(doc: GoalEventDocumentView): string {
-    return `<form class="event-form mw-form" data-event-form="type" data-config-version="${doc.state.config.version}" data-agreement-version="${doc.state.agreement.version}" hidden>
+  function renderTypeForm(): string {
+    return `<form class="event-form mw-form" data-event-form="type" hidden>
       <header class="event-form-heading"><button type="button" class="mw-btn mw-btn--link" data-event-reader="planning">${uiText("goals.event-forms-type.back-record-templates")}</button><h2>${uiText("goals.event-forms-type.new-event-type")}</h2>
       <p class="form-lead">${uiText("goals.event-forms-type.applies-only-current-goal-registering-type-does-not")}</p></header>
       <div class="event-form-body"><input type="hidden" name="type_id" value="${newToken("type")}">
@@ -39,7 +39,7 @@ export function createTypeForms(primitives: GoalsDocumentUiPrimitives, shared: E
   }
 
   function renderTypeEditForms(doc: GoalEventDocumentView): string {
-    return doc.types.map((type) => `<form class="event-form mw-form" data-event-form="type-edit" data-type-id="${escapeHtml(type.type_id)}" data-config-version="${doc.state.config.version}" hidden>
+    return doc.types.map((type) => `<form class="event-form mw-form" data-event-form="type-edit" data-type-id="${escapeHtml(type.type_id)}" hidden>
       <header class="event-form-heading"><button type="button" class="mw-btn mw-btn--link" data-event-reader="planning">${uiText("goals.event-forms-type.back-record-templates")}</button><h2>${uiText("goals.event-forms-type.register-new-version")} · ${escapeHtml(type.name)}</h2>
       <p class="form-lead">${uiText("goals.event-forms-type.historical-events-stay-version-that-time-new-reports", { version: type.version + 1 })}</p></header>
       <div class="event-form-body"><input type="hidden" name="type_id" value="${escapeHtml(type.type_id)}">

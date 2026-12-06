@@ -139,6 +139,8 @@
     "issues.actions.discard.description": "Removes a newly saved issue only if it hasn’t been edited since saving; otherwise keeps it and explains why.",
     "issues.actions.list.title": "List issues",
     "issues.actions.list.description": "Lists the issues you recorded in the current space.",
+    "issues.actions.subject-read.title": "Read issue text",
+    "issues.actions.subject-read.description": "Reads the title, description, and current version of one issue.",
     "issues.actions.read.title": "Read issue details",
     "issues.actions.read.description": "Reads a personal issue’s full description, follow-up answers, screenshots, and current version.",
     "issues.actions.create.title": "Create issue",

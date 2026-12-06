@@ -162,7 +162,6 @@ test("F-goals-04 & F-goals-06: replication includes acknowledge_goal_event and a
       goal_id: "G1",
       actor_id: "runtime-1",
       actor_kind: "runtime",
-      expected_version: 0,
       idempotency_key: "cfg-g1",
       types: [{
         type_id: "check",

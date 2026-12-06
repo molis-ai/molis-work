@@ -1,5 +1,7 @@
 # Dataset 数据表入口
 
+表目录与快照历史接受 `cursor` 和 `page_size`，返回 `items` 与 `next_cursor`。目录响应手动刷新与本插件的写入通知。快照只影响本表目录，表内容的变动也通知搜索。刷新保留正在编辑的单元格。
+
 个人空间同步：`replica(context)` 同步表结构、单元格、保存版本与固定成果引用。以一份表及其历史为冲突单元；目标设备编辑版本独立递增，不采用源设备 CAS。待恢复发布不会被覆盖；超出当前 512 KiB 聚合上限会报错并保留原数据。当前仅显式启用的本机联调。回归：`tests/plugin-aggregate-replication.test.ts`。
 
 本机表格：改列改行、粘贴与导出 CSV、保存快照及回滚、发布 Artifact。业务数据在每个分区自己的 `libraries/<plugin_uuid>.db`（由宿主的按分区装配（`apps/local-host/src/partition-plugin-host.ts`）在每个启用它的分区（个人空间与项目）各起一个实例），保留原表、快照和 Artifact 身份。

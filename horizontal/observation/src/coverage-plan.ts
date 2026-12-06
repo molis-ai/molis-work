@@ -23,7 +23,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // This covers a plugin's protected source review and fixed-version comparison (each plugin registers its own rows), delivery between
   // plugins (`placement.convert` and the receiving plugin's own action),
   // and dynamic Skill/Kit scene candidate reads and bindings (`kit.catalog.list`, `skills.kit.report`, `skills.catalog.list`,
-  // `skills.import.preview`, `skills.import.confirm`, `skills.drafts.adopt`, `plugins.install.preview`), and signed package repair through the two protected settings actions
+  // `skills.import.preview`, `skills.import.confirm`, `skills.authored.save`, `plugins.install.preview`), and signed package repair through the two protected settings actions
   // (`plugins.installed.repair`).
   // Signed scenario tool calls and their approved commands share the agent tool and gateway exits. Studio calls the selected installation's four image actions here.
   // Characters lists signed templates and records their explicit adoption through this same gateway.
@@ -101,6 +101,10 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   { owner: "service:home", fact: "home.placement_carry_settle", entries: ["background"], state: "complete" },
   // Each panel write on an Assistant work, joined to that work; the call's content is the exit's, the rounds it started are the agent's.
   { owner: "service:assistant", fact: "assistant.work", entries: ["workbench"], state: "complete" },
+  // `host.assistant.work.changed@1` (batch 113, #2654): when an Assistant work changes, the Host tells the installation that owns each object
+  // it relates to (`notifySubjectOwner`), only while it runs. The change is the work's own record above and the view it refreshes through
+  // `refresh.triggers` is an invalidation, so the notice makes no fact; a failed announcement is written to the Host's diagnostic log only.
+  { owner: "service:assistant", fact: "assistant.work_change_notice", entries: ["host"], state: "by_rule", reason: "host_diagnostic_only" },
   { owner: "service:home", fact: "home.selection", entries: ["workbench"], state: "complete" },
   // Portable person-settings sync channel (`horizontal/person-settings`, wired in `personal-config-sync.ts`): each change received and each
   // upload confirmed, never the setting's key or value (batch 108).

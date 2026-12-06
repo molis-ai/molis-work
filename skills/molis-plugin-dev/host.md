@@ -54,7 +54,7 @@ Declare `owner_files: { entries, read_permission, write_permission }` in the Man
 
 ### 生图
 
-真实生图统一通过 `services.imageGeneration` 获取（官方内置、创作台与外部插件一视同仁，无宿主白名单特权限制）：在 Manifest 里声明 `image_generation`，装在项目里的插件在那个项目里拿到，连接跟着本人，用本人在设置里配好的生图服务。任务调度和图片校验归插件自己拥有。Manifest 不再能自报模型选择（`settings_entries.model_configuration` 已退役）。不要把 Home 路径或凭据解析器交给插件（守住 `C-02`）。删项目时平台停掉该分区内未完成的后台生图任务。调用范围、声明字段与路由字节响应见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#生图与项目清理)。
+真实生图统一通过 `services.imageGeneration` 获取（官方内置、创作台与外部插件一视同仁，无宿主白名单特权限制）：在 Manifest 里声明 `image_generation`，装在项目里的插件在那个项目里拿到，连接跟着本人，用本人在设置里配好的生图服务。任务调度和图片校验归插件自己拥有。发送时使用 `inspect` 的 `revision`，交付和落库时核对执行授权与原绑定的 `authorization_id`，这样改名后仍能保存已付费的图片。Manifest 不再能自报模型选择（`settings_entries.model_configuration` 已退役）。不要把 Home 路径或凭据解析器交给插件（守住 `C-02`）。删项目时平台停掉该分区内未完成的后台生图任务。调用范围、声明字段与路由字节响应见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#生图与项目清理)。
 
 ### 本机命令行工具
 
@@ -180,6 +180,7 @@ Inbox 的显式判断与 Feed 入箱事件已这样接通，参考 `plugins/nati
 宿主事件（X-6，S-54）：宿主自己发的事件，现在有两条（类型与载荷在合同 `platform/plugin`）：
 
 - `host.review.settled@1`（`HOST_REVIEW_SETTLED_EVENT`、`HostReviewSettledPayload`）：只发给发起这个审查的那个安装。
+- `host.assistant.work.changed@1`（`HOST_ASSISTANT_WORK_CHANGED_EVENT`、`HostAssistantWorkChangedPayload`）：与本插件某个对象相关的助理工作变了（新建、开始一轮、状态或关联变化），只发给在这个分区里拥有该对象种类的安装（主体读取动作声明了 `subject.kind` 的那个，与 `assistant.works.related` 同一规则）。载荷只有 `{ work_id, subject }`。列出相关工作的视图在 `refresh.triggers` 写上它，收到就整视图重读，由插件自己决定重读哪些；不按对象缩小范围（留到 X4）。
 - `host.workspace.changed@1`（`HOST_WORKSPACE_CHANGED_EVENT`、`HostWorkspaceChangedPayload`）：插件发起、人批准的工作区操作执行完（成功、失败、不明）时，或 Agent 经人批准的写入在本项目的某个工作目录里执行完时，广播给本项目里订阅了它、持有 `workspace:read` 的每个安装。载荷只有 `{ workspace_id, cause }`；收到就重读那个工作区，不要按 `cause` 分支。
 
 1. Manifest `events.subscribes` 写 `{ event_type_id: "host.review.settled", type_version: 1 }`（或 `host.workspace.changed`），不写 `from_plugin_ids`（写了读 Manifest 时就拒绝）。订阅 `host.workspace.changed` 还要在 `permissions` 里声明 `workspace:read`，没声明读 Manifest 时就拒绝；人关掉这项授权就收不到。

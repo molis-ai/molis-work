@@ -10,6 +10,7 @@ import { assistantLineAcceptance } from "../acceptance-review.js";
 import { ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable } from "./assistant-line-actions.js";
 import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
 import { onAttentionChangeOf } from "../attention-changes.js";
+import { announceAssistantWorkChanged } from "./assistant-work-change-events.js";
 import { assistantRelatedRegistration, relatedWorks, type RelatedWorksSource } from "./assistant-related-action.js";
 import { executorInputActions } from "./assistant-executor-input.js";
 import { AssistantThreads } from "./assistant-threads.js";
@@ -155,12 +156,13 @@ function watchTaskReports(ports: AssistantHttpPorts, tableOf: (projectId: string
 }
 
 /** One Assistant per Home. Its store is opened once and lives as long as the Host that serves it. */
-const services = new WeakMap<MolisWorkLocalHost, { home: string; service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; reports: AssistantTaskReports }>();
+const services = new WeakMap<MolisWorkLocalHost, { home: string; service: AssistantService; store: AssistantStore; threads: AssistantThreads; surroundings: ReturnType<typeof assistantSurroundings>; reports: AssistantTaskReports; workChanges: () => void }>();
 
 /** The Host owns the shared Assistant; closing a borrowed HTTP transport does not release it. */
 export function closeAssistantService(host: MolisWorkLocalHost): void {
   services.get(host)?.service.continuations.close();
   services.get(host)?.reports.close();
+  services.get(host)?.workChanges();
   services.delete(host);
 }
 
@@ -271,7 +273,10 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   });
   // A plugin can join after the conversation started. Read the task providers with the person's current grants on each table read.
   const taskTable = personTaskTable(ports.projectReference, freshPersonClient);
-  const entry = { home: ports.homeDirectory, service, store, threads, surroundings, reports: watchTaskReports(ports, taskTable, service.reports) };
+  // Each object a work relates to hears that the work changed, through its owner's declared refresh trigger (`host.assistant.work.changed`).
+  existing?.workChanges();
+  const workChanges = store.onChange(workId => { void announceAssistantWorkChanged(ports.homeDirectory, store, WEB_ACTOR, workId); });
+  const entry = { home: ports.homeDirectory, service, store, threads, surroundings, reports: watchTaskReports(ports, taskTable, service.reports), workChanges };
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));

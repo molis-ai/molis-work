@@ -21,6 +21,36 @@ async function fixture(t: test.TestContext, completeText: HostCompleteText | nul
   return { home, host, ref, caller, client, bound, invoke };
 }
 
+test("BCDR-02 Dataset cursors survive a removed anchor and a newer table; every snapshot can be restored", async t => {
+  const home = await mkdtemp(join(tmpdir(), "dataset-pages-"));
+  const store = openDatasetStore(home, "a");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const ids = ["A", "a", "B", "C"].map(title => store.create({ title }).id);
+  const db = openPartitionLibraryDatabase(home, "a", DATASET_PLUGIN_ID);
+  try { db.prepare("UPDATE datasets SET updated_at = ?").run("2026-01-01T12:00:00.000Z"); } finally { db.close(); }
+  const first = store.listPage({ page_size: 2 });
+  assert.deepEqual(first.items.map(row => row.id), ids.slice(0, 2).sort());
+  assert.ok(first.next_cursor);
+  store.delete(first.items[1]!.id);
+  store.create({ title: "Inserted before the cursor" });
+  const last = store.listPage({ cursor: first.next_cursor, page_size: 2 });
+  assert.deepEqual(last.items.map(row => row.id), ids.slice(2));
+  assert.equal(last.next_cursor, null);
+  const id = ids[2]!;
+  for (const title of ["Version A", "Version B", "Version C"]) {
+    store.update(id, { title });
+    store.saveVersion(id, title);
+  }
+  const newest = store.versionPage(id, { page_size: 2 });
+  assert.ok(newest.next_cursor);
+  const oldest = store.versionPage(id, { page_size: 2, cursor: newest.next_cursor });
+  assert.equal(oldest.next_cursor, null);
+  assert.deepEqual([...newest.items, ...oldest.items].map(v => v.note).sort(), ["Version A", "Version B", "Version C"]);
+  const snapshot = oldest.items[0]!;
+  assert.equal(store.rollback(id, snapshot.id).title, snapshot.note);
+  assert.throws(() => store.listPage({ cursor: "bad" }), { code: "dataset.invalid" });
+});
+
 test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV and Artifact share original storage", async t => {
   const f = await fixture(t);
   const { invoke } = f;
@@ -28,7 +58,7 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV a
   for (const action of Object.values(actions)) assert.ok(catalog.some(item => item.capability_id === action.capability_id));
   assert.equal(catalog.find(item => item.capability_id === actions.generateAi.capability_id)!.availability.available, false);
   const { dataset } = await invoke("create", { title: "Original" });
-  assert.equal((await invoke("list")).datasets[0].id, dataset.id);
+  assert.equal((await invoke("list")).items[0].id, dataset.id);
   await assert.rejects(f.client.invoke({ ...f.caller, project_id: "b" }, actions.list, {}), { code: "actions.scope_mismatch" });
   await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["dataset:read"] }, actions.create, {}), { code: "actions.forbidden" });
   // A project named in the input is dropped before the handler: the dataset is made in the caller's own project.
@@ -49,7 +79,7 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV a
   await assert.rejects(f.bound.invoke(actions.import, { id: dataset.id, csv: 'col\n"broken' }), { code: "dataset.invalid" });
   assert.deepEqual((await invoke("get", { id: dataset.id })).dataset, imported);
   const snapshot = (await invoke("snapshot", { id: dataset.id, note: "Original snapshot" })).version;
-  assert.equal((await invoke("versions", { id: dataset.id })).versions[0].id, snapshot.id);
+  assert.equal((await invoke("versions", { id: dataset.id })).items[0].id, snapshot.id);
   await invoke("update", { id: dataset.id, rows: [] });
   assert.equal((await invoke("rollback", { id: dataset.id, version_id: snapshot.id })).dataset.rows.length, 2);
   const promoted = await invoke("promote", { id: dataset.id });
@@ -63,10 +93,10 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV a
   try { foreign = elsewhere.create({ title: "Private" }).id; assert.equal(store.get(dataset.id).artifact_version, 1); } finally { store.close(); elsewhere.close(); }
   for (const definition of [actions.get, actions.versions, actions.export, actions.delete]) await assert.rejects(f.bound.invoke(definition, { id: foreign }), { code: "dataset.not_found" });
   const another = await fixture(t);
-  assert.deepEqual((await another.bound.invoke(actions.list, {})).datasets, []);
+  assert.deepEqual((await another.bound.invoke(actions.list, {})).items, []);
   await f.host.closeProject(f.ref);
-  assert.equal((await invoke("versions", { id: dataset.id })).versions[0].id, snapshot.id);
-  await invoke("delete", { id: dataset.id }); assert.deepEqual((await invoke("list")).datasets, []);
+  assert.equal((await invoke("versions", { id: dataset.id })).items[0].id, snapshot.id);
+  await invoke("delete", { id: dataset.id }); assert.deepEqual((await invoke("list")).items, []);
 });
 
 test("决定 70: a save that read an earlier version merges cell by cell: another writer's cells, rows and columns stay; a cell both changed is the person's", async t => {
@@ -111,7 +141,7 @@ test("决定 70: a save that read an earlier version merges cell by cell: anothe
   // The stamps are the store's: an export, a snapshot and a pinned version hold the content only.
   assert.ok(late.rows.every((row: { changed_at_version?: number }) => Number.isSafeInteger(row.changed_at_version)));
   assert.deepEqual((await invoke("export", { id: read.id })).dataset, datasetContent(late));
-  assert.deepEqual((await invoke("versions", { id: read.id })).versions[0].snapshot.rows, datasetContent(written).rows);
+  assert.deepEqual((await invoke("versions", { id: read.id })).items[0].snapshot.rows, datasetContent(written).rows);
   const promoted = await invoke("promote", { id: read.id });
   await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => {
     const payload = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, promoted.artifact)!.payload as { rows: object[] };
@@ -153,7 +183,7 @@ test("Dataset deletion rolls version removal back when the SQL boundary refuses 
     db.exec("CREATE TRIGGER fail_delete BEFORE DELETE ON datasets BEGIN SELECT RAISE(ABORT, 'fixture delete failure'); END");
     await assert.rejects(bound.invoke(actions.delete, { id: dataset.id }), /not authorized/);
     assert.equal((await bound.invoke(actions.get, { id: dataset.id })).dataset.id, dataset.id);
-    assert.equal((await bound.invoke(actions.versions, { id: dataset.id })).versions[0]!.id, saved.version.id);
+    assert.equal((await bound.invoke(actions.versions, { id: dataset.id })).items[0]!.id, saved.version.id);
   } finally { db.close(); }
 });
 

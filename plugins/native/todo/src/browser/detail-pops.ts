@@ -1,6 +1,7 @@
+import { readTodoPages } from "./request.js";
 import { dateOf, monthDay, STATUS_RINGS, todayOf, weekday } from "./detail-head.js";
 import { isoDay, make, pad } from "./dom.js";
-import type { TodoPage } from "./types.js";
+import type { TodoPage, TodoRow } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -176,6 +177,20 @@ export function installPops(page: TodoPage): void {
     });
   };
 
+  let poolRead = 0;
+  page.refreshLinkPool = async (signal) => {
+    const selected = state.selected, ticket = ++poolRead;
+    if (!selected) return;
+    const items = await readTodoPages<TodoRow>(page.request, "/items?view=all", signal);
+    if (signal?.aborted || ticket !== poolRead || state.selected?.id !== selected.id) return;
+    const unchanged = items.length === state.linkPool.length && items.every((item, i) => {
+      const other = state.linkPool[i]!;
+      return item.id === other.id && item.title === other.title && item.status === other.status;
+    });
+    state.linkPool = items;
+    if (!unchanged && open?.name === "link") paintLinks();
+  };
+
   const show = (anchor: HTMLElement) => {
     const name = anchor.dataset.todoPopOpen ?? "";
     const again = open?.anchor === anchor;
@@ -189,6 +204,7 @@ export function installPops(page: TodoPage): void {
     } else if (name === "link") {
       linkSearch.value = "";
       paintLinks();
+      void page.refreshLinkPool(page.host.scope.signal).catch(error => { if (!page.host.scope.signal.aborted) page.detailHint(error.message, true); });
     }
     open = { pop, anchor, name };
     pop.hidden = false;

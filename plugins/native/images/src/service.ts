@@ -1,18 +1,19 @@
-import type {PluginSyncContext, PluginSyncClient} from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { portableImageBytes } from "./portable-record.js";
 import { createHash, randomUUID } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabase, PluginExecutionControl, PluginOwnerFilesClient, PluginImageGenerationClient, PluginBackgroundClient, PluginDueClient, PluginDueOutcome } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginExecutionControl, PluginOwnerFilesClient, PluginImageGenerationClient, PluginBackgroundClient, PluginDueClient, PluginDueOutcome, PluginSyncContext, PluginSyncClient, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { GeneratedImage, ImageConnection, ImageConnectionInput, ImageGenerateInput, ImageJob } from "./contract.js";
 import { imagesErrors } from "./error.js";
 import { normalizeImageBaseUrl } from "./providers.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { ImagesStore, INTERRUPTED } from "./store.js";
+import { ImagesStore, INTERRUPTED, pageCursor, pagePosition } from "./store.js";
 import type { ImagesConnectionChanges, ImagesConnections, StoredConnection } from "./connections.js";
 import { runImageJob } from "./service-job.js";
 import { IMAGES_ASSETS } from "./owner-files.js";
-import { IMAGES_INPUT_LIMITS } from "./limits.js";
+import { IMAGES_INPUT_LIMITS, IMAGES_PAGE_SIZE } from "./limits.js";
+import { IMAGE_JOB_TOPICS } from "./refresh.js";
 
 export type ImagesControl = Omit<PluginExecutionControl, "project_id">;
 
@@ -40,6 +41,7 @@ export interface ImagesServiceOptions {
   files: PluginOwnerFilesClient;
   imageGeneration: PluginImageGenerationClient;
   background: PluginBackgroundClient;
+  ui?: Pick<PluginUiClient, "invalidate">;
 }
 
 export class ImagesService {
@@ -74,6 +76,24 @@ export class ImagesService {
   listConnections(): ImageConnection[] {
     this.assertOpen();
     return this.options.connections.list().map(connection => this.publicConnection(connection));
+  }
+
+  connectionPage({ cursor, page_size = IMAGES_PAGE_SIZE }: PageRequest): Page<ImageConnection> {
+    this.assertOpen();
+    const compare = (left: Pick<StoredConnection, "created_at" | "id">, right: typeof left) => {
+      if (left.created_at !== right.created_at) return left.created_at < right.created_at ? -1 : 1;
+      return left.id === right.id ? 0 : left.id < right.id ? -1 : 1;
+    };
+    let remaining = this.options.connections.list();
+    if (cursor != null) {
+      const [created_at, id] = pagePosition(cursor);
+      const position = { created_at, id };
+      remaining = remaining.filter(row => compare(row, position) > 0);
+    }
+    remaining.sort(compare);
+    const items = remaining.slice(0, page_size).map(row => this.publicConnection(row));
+    const last = items.at(-1);
+    return { items, next_cursor: last && remaining.length > items.length ? pageCursor(last) : null };
   }
 
   canStartOrReplay(projectId: string | null | undefined): boolean {
@@ -140,6 +160,12 @@ export class ImagesService {
   }
 
   listJobs(projectId: string): ImageJob[] { this.assertOpen(); this.partition(projectId); return this.store.listJobs().map(job => this.executionState(job)); }
+  historyPage(projectId: string, request: PageRequest): Page<ImageJob> {
+    this.assertOpen();
+    this.partition(projectId);
+    const page = this.store.historyPage(request);
+    return { ...page, items: page.items.map(job => this.executionState(job)) };
+  }
   getJob(projectId: string, id: string): ImageJob { this.assertOpen(); this.partition(projectId); return this.executionState(this.store.getJob(textField(id, "任务 ID", 128))); }
 
   async deleteJob(projectId: string, id: string, control: ImagesControl): Promise<void> {
@@ -155,13 +181,18 @@ export class ImagesService {
     })}:undefined;
     const job = await this.write(control, store => store.deleteJob(snapshot.id,retained));
     if (job.images.length) {
-      await this.options.files.write(writer => {
-        requireSynchronous(control.assert_authority_current?.());
-        const referenced = this.store.referencedFiles();
-        for (const image of job.images) if (!referenced.has(image.filename)) writer.removeTree(`${IMAGES_ASSETS}/${image.filename}`);
-      });
+      try {
+        await this.options.files.write(writer => {
+          requireSynchronous(control.assert_authority_current?.());
+          const referenced = this.store.referencedFiles();
+          for (const image of job.images) if (!referenced.has(image.filename)) writer.removeTree(`${IMAGES_ASSETS}/${image.filename}`);
+        });
+      } catch (error) {
+        // The row is already gone. A failed command will not deliver its metadata's invalidation.
+        this.invalidateJobs([job.id], control);
+        throw error;
+      }
     }
-
   }
 
   async start(projectId: string, input: ImageGenerateInput, control: ImagesControl): Promise<ImageJob> {
@@ -202,7 +233,8 @@ export class ImagesService {
     try {
       const execution = await this.options.background.start(async background => {
         if (!await admitted) return;
-        const outcome = await runImageJob({ ...this.options, job, connection, revision: state.revision, control: background, current: open, unchanged: current,
+        const outcome = await runImageJob({ files: this.options.files, imageGeneration: this.options.imageGeneration, job, connection, binding: state,
+          control: background, current: open, unchanged: current,
           read: () => this.store.getJob(job.id), write: (check, apply) => this.write(check, apply) });
         recorded = outcome === "recorded";
       }, { signal: controller.signal });
@@ -280,13 +312,23 @@ export class ImagesService {
     return this.options.connections.batch(apply);
   }
 
-  private write<T>(control: ImagesControl, apply: (store: ImagesStore) => T): Promise<T> {
-    return this.options.database.transaction(() => control.beforeEffect(), transaction => {
+  private async write<T>(control: ImagesControl, apply: (store: ImagesStore) => T): Promise<T> {
+    const changedJobs: string[] = [];
+    const result = await this.options.database.transaction(() => control.beforeEffect(), transaction => {
       this.assertOpen();
       control.signal?.throwIfAborted();
       requireSynchronous(control.assert_authority_current?.());
-      return apply(new ImagesStore(transaction,this.options.projectId,this.options.syncClient));
+      return apply(new ImagesStore(transaction, this.options.projectId, this.options.syncClient, changedJobs));
     });
+    this.invalidateJobs(changedJobs, control);
+    return result;
+  }
+
+  private invalidateJobs(ids: readonly string[], control: ImagesControl): void {
+    if (ids.length && !this.closed && !control.signal?.aborted) {
+      try { this.options.ui?.invalidate({ topics: IMAGE_JOB_TOPICS, subjects: ids.map(id => ({ kind: "image_job", id })) }); }
+      catch { /* The view's authority may end after commit. The committed job still belongs to the caller. */ }
+    }
   }
 
   private publicConnection(connection: StoredConnection): ImageConnection {

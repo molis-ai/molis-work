@@ -60,13 +60,13 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   assert.equal((await call(reader, "list")).ai_available, false);
   let { dataset } = await call(writer, "create", { title: "外部数据表" });
   assert.equal((await call(reader, "get", { id: dataset.id })).dataset.title, dataset.title);
-  assert.deepEqual((await call(other(), "list")).datasets, []);
+  assert.deepEqual((await call(other(), "list")).items, []);
   for (const [client, name, args] of [[other(), "get", { id: dataset.id }], [reader, "create", {}]] as const) {
     assert.equal((await answer(client, name, args)).isError, true);
   }
   // A project named in the arguments is dropped before the handler (W1-b): the table is made in the writer's own project, never in B.
   const scoped = (await call(writer, "create", { title: "本项目", project_id: "b" })).dataset;
-  assert.ok((await call(reader, "list")).datasets.some((one: { id: string }) => one.id === scoped.id)); assert.deepEqual((await call(other(), "list")).datasets, []);
+  assert.ok((await call(reader, "list")).items.some((one: { id: string }) => one.id === scoped.id)); assert.deepEqual((await call(other(), "list")).items, []);
   await call(writer, "delete", { id: scoped.id });
   dataset = (await call(writer, "import", { id: dataset.id, csv: '姓名,说明\r\n一骏,"first\r\nsecond, ""quote"""' })).dataset;
   const csv = (await call(reader, "export", { id: dataset.id })).csv;
@@ -81,7 +81,7 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   assert.deepEqual([dataset.title, dataset.columns.at(-1).name], ["读得早的改动", "MCP 列名"]);
   dataset = (await call(writer, "rollback", { id: dataset.id, version_id: version.id })).dataset;
   assert.deepEqual(dataset.columns, original.columns); assert.deepEqual(dataset.rows, original.rows);
-  assert.equal((await call(reader, "versions", { id: dataset.id })).versions[0].id, version.id);
+  assert.equal((await call(reader, "versions", { id: dataset.id })).items[0].id, version.id);
   const db = openPartitionLibraryDatabase(home, a.project_id, DATASET_PLUGIN_ID);
   try {
     const sentinel = (await call(writer, "create", { title: "Constraint fixture" })).dataset;
@@ -112,5 +112,5 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const store = openDatasetStore(home, a.project_id);
   try { assert.deepEqual(store.get(dataset.id), recovered.dataset); } finally { store.close(); }
   await call(writer, "delete", { id: dataset.id });
-  assert.deepEqual((await call(reader, "list")).datasets, []);
+  assert.deepEqual((await call(reader, "list")).items, []);
 });

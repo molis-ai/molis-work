@@ -59,14 +59,14 @@ export function createFixHandlers(ports: BriefPorts, database: PluginDatabase, a
       if (!database.transactionProjectRow || !artifacts || !join) throw workBriefErrors.unavailable("当前环境不能发出成果");
       await caller.beforeEffect();
       const artifactId = "work-brief-" + brief_id, at = ports.now();
-      const fixed = await database.transactionProjectRow(brief_id, row => {
+      const { fixed, created } = await database.transactionProjectRow(brief_id, row => {
         const current = row.read();
         if (!current) throw workBriefErrors.not_found("简报已不存在", { brief_id });
         // Versions are append-only, so the one fixed is the same whatever was saved since; the row, its fixed marks and title are read
         // and written in this transaction, so a mark another call added meanwhile is kept and a version it already fixed is not fixed twice.
         const revision = Number(current.version), fixedNow = JSON.parse(String(current.fixed_json || "{}")) as Record<string, BriefFixed>;
         const already = fixedNow[String(shown.version)];
-        if (already) return already;
+        if (already) return { fixed: already, created: false };
         return join(row, writer => {
           const head = writer.head(artifactId), written = Math.max(Number(current.artifact_version), head?.version ?? 0);
           const previous = written > 0 ? artifacts.readOwn({ artifact_id: artifactId, version: written }) : null;
@@ -82,10 +82,11 @@ export function createFixHandlers(ports: BriefPorts, database: PluginDatabase, a
           const mark: BriefFixed = { artifact_id: artifact.artifact_id, artifact_version: artifact.version, at };
           if (!row.compareAndSet(revision, { updated_at: at, fixed_json: JSON.stringify({ ...fixedNow, [String(shown.version)]: mark }) }))
             throw workBriefErrors.conflict("固定时简报已变化，请重新读取", { brief_id });
-          return mark;
+          return { fixed: mark, created: true };
         });
       });
       const after = ports.read(store => store.get(brief_id));
+      if (created) ports.invalidate(after, "pin");
       return { brief: after, version: { ...shown, fixed }, artifact: { artifact_id: fixed.artifact_id, version: fixed.artifact_version } };
     }),
   ];

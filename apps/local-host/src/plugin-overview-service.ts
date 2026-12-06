@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  OVERVIEW_KINDS, OVERVIEW_MAIN_TABLE, OVERVIEW_ROW_LIMIT, type OverviewKind, type PluginInstanceRecord, type PluginManifest, type PluginOverviewClient,
+  OVERVIEW_KINDS, OVERVIEW_MAIN_TABLE, type OverviewKind, type PluginInstanceRecord, type PluginManifest, type PluginOverviewClient,
   type PluginOverviewRows, type PluginProjectDatabase, type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { overviewColumns } from "@molis-ai/molis-work-plugin-sdk";
@@ -52,11 +52,6 @@ export function pluginOverviewFor(manifest: PluginManifest, context: Pick<Plugin
           const checkedKind = kindOf(kind);
           beforeWrite();
           const values = overviewColumns(checkedKind, row);
-          const found = db.prepare(`SELECT 1 AS found FROM ${OVERVIEW_MAIN_TABLE} WHERE install_id = ? AND kind = ? AND row_id = ?`).get(install, checkedKind, values.row_id);
-          if (!found) {
-            const total = Number((db.prepare(`SELECT count(*) AS total FROM ${OVERVIEW_MAIN_TABLE} WHERE install_id = ? AND kind = ?`).get(install, checkedKind) as { total: number }).total);
-            if (total >= OVERVIEW_ROW_LIMIT) throw new ActionError("actions.input_invalid", `总览表的 ${checkedKind} 至多 ${OVERVIEW_ROW_LIMIT} 行，先删掉不再需要的行`);
-          }
           const columns = ["install_id", ...Object.keys(values)];
           db.prepare(`INSERT INTO ${OVERVIEW_MAIN_TABLE} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})
             ON CONFLICT (install_id, kind, row_id) DO UPDATE SET ${Object.keys(values).filter(column => column !== "kind" && column !== "row_id").map(column => `${column} = excluded.${column}`).join(", ")}`)

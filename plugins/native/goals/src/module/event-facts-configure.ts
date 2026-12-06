@@ -25,7 +25,6 @@ export class GoalEventConfiguration {
     const hash = requestHash({
       project_id: input.project_id,
       goal_id: input.goal_id,
-      expected_version: input.expected_version,
       types: input.types ?? [],
       requirement_bindings: input.requirement_bindings ?? [],
     });
@@ -42,14 +41,8 @@ export class GoalEventConfiguration {
       if (replay) return { ...replay, replayed: true };
 
       const goal = requireWritableGoal(this.context, input.project_id, input.goal_id);
-      const current = this.records.config.getConfig(input.goal_id);
-      const currentVersion = current?.current_version ?? 0;
-      if (input.expected_version !== currentVersion) {
-        throw goalErrors["goals.event_config.version_conflict"](`配置版本已是 ${currentVersion}，不能用期望版本 ${input.expected_version} 覆盖`, { current_version: currentVersion, expected_version: input.expected_version });
-      }
-
       const actorKind = eventActorKind(input.actor_kind);
-      const nextVersion = currentVersion + 1;
+      const nextVersion = (this.records.config.getConfig(goal.goal_id)?.current_version ?? 0) + 1;
       const at = this.context.now().toISOString();
       const addedTypes = this.configWrites.applyTypes(goal, input, nextVersion, at);
       const addedBindings = this.configWrites.applyBindings(goal, input, addedTypes, nextVersion, at);

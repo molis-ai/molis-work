@@ -83,6 +83,8 @@ export const goalsManifest: PluginManifest = {
   demo_seed: { capability_id: goalsDemoSeedAction.capability_id, version: goalsDemoSeedAction.version },
   actions: localizeManifestActions([...GOALS_ACTIONS, goalsDemoSeedAction, ...goalsPresentationActions], ACTION_TEXT),
   presentation: goalsPresentation,
+  home: { refresh: { revalidate_on_visible: true } },
+  mainline: { refresh: { revalidate_on_visible: true } },
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "goals", title: "目标", title_text: { key: "goals.read-group.goals.title" },
     description: "目标的状态、正文、进展记录、关系与资料", description_text: { key: "goals.read-group.goals.description" },
@@ -105,9 +107,9 @@ export const goalsManifest: PluginManifest = {
     contributions: [GOALS_TREE_UI_CONTRIBUTION_ID, GOALS_STAGE_CONTRIBUTION_ID],
     page_routes: GOALS_PAGE_ROUTES,
     views: [
-      { view_id: "stage", slot: "stage", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID,
+      { view_id: "stage", refresh: { revalidate_on_visible: true }, slot: "stage", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID,
         stage_data: { action: "goals.stage.read", input: ["collection", "view", "goal_id", "projection", "route_kind"] } },
-      { view_id: "tree", slot: "navigator", title: "Goals", contribution_id: GOALS_TREE_UI_CONTRIBUTION_ID, icon: "target", hue: "blue", order: 10, rail: "core", pinned_default: true, accepts_objects: true },
+      { view_id: "tree", refresh: { revalidate_on_visible: true }, slot: "navigator", title: "Goals", contribution_id: GOALS_TREE_UI_CONTRIBUTION_ID, icon: "target", hue: "blue", order: 10, rail: "core", pinned_default: true, accepts_objects: true },
     ],
   },
 };

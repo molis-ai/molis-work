@@ -6,9 +6,55 @@ import { join } from "node:path";
 import { agentAuthorizationActions, type AuthorizationDetail, type AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { randomUUID } from "node:crypto";
+import { HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+
+/** The settings page's own read: the Host's control token, as the workbench sends it. */
+function settingsRead<Output>(f: Awaited<ReturnType<typeof openTestHome>>, query: Record<string, string> = {}): Promise<Output> {
+  return new Promise<Output>((resolve, reject) => {
+    httpGet(f.origin + "/api/settings/authorizations?" + new URLSearchParams(query), { headers: { "x-molis-work-control-token": f.controlToken } }, response => {
+      response.setEncoding("utf8");
+      let body = "";
+      response.on("data", chunk => { body += chunk; });
+      response.once("error", reject);
+      response.once("end", () => {
+        try { assert.equal(response.statusCode, 200, body); resolve(JSON.parse(body) as Output); }
+        catch (error) { reject(error); }
+      });
+    }).once("error", reject);
+  });
+}
+
+test("C-09: the permissions page lists what an uninstalled plugin left, and only the person takes it all back at once", { timeout: 30_000 }, async t => {
+  const f = await openTestHome(t), uuid = randomUUID(), ledger = new HomeConsentLedger(f.home);
+  ledger.record({ plugin_id: uuid, publisher_signature: "", manifest_digest: "left-behind", granted_by: "user", grants: [{ kind: "default_group", subject: "notes" }],
+    at: new Date().toISOString() });
+  const service = f.host.permissions!.service, me: Parameters<typeof service.revoke>[0] = { principal: { kind: "human", entry: "workbench" }, project_id: null };
+  await service.recordGrant(me, { scope: { kind: "home" }, subjectKey: `plugin:${uuid}`, capability: "local:network", origin: "explicit_grant", source: "install_consent" });
+  const told: string[] = [];
+  t.after(service.onRevoked((event: PermissionRevokedEvent) => { told.push(event.subjectKey); }));
+  const listed = await settingsRead<AuthorizationList>(f, { owner: "uninstalled-plugin" });
+  assert.deepEqual(listed.owners, [{ owner: "uninstalled-plugin", state: "complete" }]);
+  // Plugins shipped with the app or installed somewhere are not listed: only the UUID that is gone.
+  assert.deepEqual(listed.entries.map(row => [row.id, row.status, row.scope.length, row.changes]), [[uuid, "active", 2, ["revoke"]]]);
+  const [entry] = listed.entries;
+  for (const audience of ["agent", "mcp"] as const) {
+    await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID),
+      project_id: null, permissions: [] }, agentAuthorizationActions.change, { owner: "uninstalled-plugin", id: uuid, expected: entry!.expected, kind: "revoke" }), { code: "actions.forbidden" });
+  }
+  await assert.rejects(f.web.post("/api/settings/authorizations", { owner: "uninstalled-plugin", id: uuid, expected: "older", kind: "revoke" }), { code: "actions.conflict" });
+  assert.equal((await service.listGrants({ subjectKey: `plugin:${uuid}`, effect: "allow" })).items.length, 1, "a refused revocation changes nothing");
+  const changed = await f.web.post<AuthorizationDetail>("/api/settings/authorizations", { owner: "uninstalled-plugin", id: uuid, expected: entry!.expected, kind: "revoke" });
+  assert.deepEqual([changed.status, changed.changes], ["revoked", []]);
+  assert.deepEqual(told, [`plugin:${uuid}`], "the permission service tells every listener at once");
+  assert.equal((await service.listGrants({ subjectKey: `plugin:${uuid}`, effect: "allow" })).items.length, 0);
+  assert.ok(ledger.consents(uuid).every(row => row.revoked_at !== null));
+  assert.deepEqual((await settingsRead<AuthorizationList>(f, { owner: "uninstalled-plugin" })).entries, []);
+});
 test("H1: an old Assistant settings page cannot overwrite the person's newer confirmation choice", { timeout: 30_000 }, async t => {
   const f = await openTestHome(t), project = await f.createProject("Authorization settings", ["todo"]);
   const path = `/projects/${project.project_id}/api/assistant/capabilities`;

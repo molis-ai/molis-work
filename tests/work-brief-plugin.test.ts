@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
-import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
+import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
 import type { PresentationOverview } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, overviewReadAction, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -48,6 +49,97 @@ async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
 }
 let request = 0;
 const once = () => "request-" + ++request;
+
+async function allVersions(read: (page: PageRequest) => Promise<Page<BriefVersionHead>>): Promise<BriefVersionHead[]> {
+  const versions: BriefVersionHead[] = [], seen = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const page = await read({ cursor, page_size: 7 });
+    versions.push(...page.items);
+    cursor = page.next_cursor;
+    if (cursor !== null) { assert.ok(!seen.has(cursor), "history advances"); seen.add(cursor); }
+  } while (cursor !== null);
+  return versions;
+}
+
+test("S01/S02/S03/S11/S12 brief changes invalidate the affected slices for that brief, once committed", async t => {
+  const { f, here, call, risk } = await fixture(t);
+  const invalidations = t.mock.method(pluginPagesFor(f.home).events.slices, "invalidate");
+  const expectChange = (id?: string, topics: string[] = []) => {
+    const delivered = invalidations.mock.calls.flatMap(({ arguments: [owner, target] }) =>
+      owner.plugin_uuid === WORK_BRIEF_PLUGIN_ID ? [{ partition: owner.partition_id, subjects: target.subjects, topics: [...(target.topics ?? ["self"])].sort() }] : []);
+    assert.deepEqual(delivered, id ? [{ partition: here.project_id, subjects: [{ kind: "brief", id }], topics: [...topics].sort() }] : []);
+    invalidations.mock.resetCalls();
+  };
+  const draft = { claims: [{ text: "First wording", supplied_by: "owner" }] };
+  const input = { request_id: once(), draft };
+  const saved = await call<BriefSaved>(workBriefActions.save, input), id = saved.brief.brief_id;
+  const versionTopics = ["self", "home", "overview", "search"];
+  expectChange(id, versionTopics);
+  await call(workBriefActions.save, input);
+  expectChange();
+  assert.equal((await call<BriefRefreshed>(workBriefActions.refresh, {})).changed, false);
+  expectChange();
+  await risk("New source item");
+  assert.equal((await call<BriefRefreshed>(workBriefActions.refresh, {})).changed, true);
+  expectChange(id, versionTopics);
+  await call(workBriefActions.edit, { brief_id: id, claim_id: "absent", text: null });
+  expectChange();
+  await call(workBriefActions.edit, { brief_id: id, claim_id: saved.version!.claims[0]!.claim_id, text: "My wording" });
+  expectChange(id, versionTopics);
+  const proposal = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft });
+  expectChange(id, ["self"]);
+  await call(workBriefActions.resolve, { brief_id: id, proposal_id: proposal.proposal!.proposal_id, discard: true });
+  expectChange(id, ["self"]);
+  const next = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft });
+  expectChange(id, ["self"]);
+  await call(workBriefActions.resolve, { brief_id: id, proposal_id: next.proposal!.proposal_id,
+    choices: next.proposal!.conflicts.map(conflict => ({ claim_id: conflict.claim_id, take: "mine" })) });
+  expectChange(id, versionTopics);
+  await call(workBriefActions.fix, { brief_id: id });
+  expectChange(id, ["self", "search"]);
+  await call(workBriefActions.fix, { brief_id: id });
+  expectChange();
+  const topic = await call<BriefSaved>(workBriefActions.save, { request_id: once(), new_topic: true, title: "Topic", draft: {
+    ...draft, next: [{ text: "Discuss", why: "Decide together", act: { kind: "assistant" } }] } });
+  expectChange(topic.brief.brief_id, ["self", "home", "search"]);
+  await call(workBriefActions.setNext, { brief_id: topic.brief.brief_id, option_id: topic.version!.next[0]!.option_id, state: "later" });
+  expectChange(topic.brief.brief_id, ["self"]);
+});
+
+test("S01/S02 brief list cursors cross tied updates and search pages retain their collection revision", async t => {
+  const { f, here, call } = await fixture(t);
+  const save = (title?: string) => call<BriefSaved>(workBriefActions.save, { request_id: once(), ...(title ? { new_topic: true, title } : {}),
+    draft: { claims: [{ text: title ?? "Home", supplied_by: "owner" }] } });
+  assert.deepEqual(await call(workBriefActions.list, {}), { items: [], next_cursor: null });
+  const home = await save(), ids: string[] = [];
+  for (const title of ["One", "Two", "Three"]) ids.push((await save(title)).brief.brief_id);
+  const db = openSqliteConnection(pluginLibraryFile(partitionRoot(f.home, here.project_id), WORK_BRIEF_PLUGIN_ID));
+  try { db.prepare("UPDATE briefs SET updated_at = ? WHERE scope = 'topic'").run("2020-01-01T00:00:00.000Z"); }
+  finally { db.close(); }
+  ids.sort();
+  const first = await call<Page<BriefRecord>>(workBriefActions.list, { page_size: 2 });
+  assert.deepEqual(first.items.map(brief => brief.brief_id), [home.brief.brief_id, ids[0]]);
+  assert.ok(first.next_cursor);
+  const newer = await save("New since page one");
+  const last = await call<Page<BriefRecord>>(workBriefActions.list, { cursor: first.next_cursor, page_size: 2 });
+  assert.deepEqual(last.items.map(brief => brief.brief_id), ids.slice(1));
+  assert.equal(last.next_cursor, null);
+  assert.deepEqual((await call<Page<BriefRecord>>(workBriefActions.list, { cursor: null, page_size: 2 })).items.map(brief => brief.brief_id),
+    [home.brief.brief_id, newer.brief.brief_id]);
+  const search = workBriefPresentationActions.find(action => action.capability_id === "work-brief.search.entries")!;
+  const page = (cursor: string | null) => call<SearchEntriesPage>(search, { cursor, limit: 2 });
+  const a = await page(null);
+  assert.ok(a.next_cursor);
+  const b = await page(a.next_cursor);
+  assert.ok(b.next_cursor);
+  const c = await page(b.next_cursor);
+  assert.equal(c.next_cursor, null);
+  assert.deepEqual([a, b, c].flatMap(part => part.entries.map(entry => entry.subject.id)), [home.brief.brief_id, newer.brief.brief_id, ...ids].sort());
+  assert.deepEqual([b.collection_revision, c.collection_revision], [a.collection_revision, a.collection_revision]);
+  await call(workBriefActions.edit, { brief_id: newer.brief.brief_id, text: "Index the changed brief" });
+  assert.notEqual((await page(null)).collection_revision, a.collection_revision);
+});
 
 test("AC-M1-02 a partition's brief restores its content and retains concurrent edits without execution", { timeout: 90_000 }, async t => {
   const { owner, source, target, requests } = await syncOwnerPair(t, ["risk", "work-brief"]);
@@ -142,7 +234,8 @@ test("WBR-10 WBR-12 a refresh reads the sources without a model, saves a version
   const { call, risk, client, caller } = await fixture(t);
   const offered = await client.discover(caller);
   assert.equal(offered.some(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && view.action.scope !== "home"), false, "nothing of Goals is offered in this project");
-  assert.deepEqual(await call<BriefView>(workBriefActions.get, {}), { brief: null, version: null, versions: [], proposal: null, edits: [], marks: [] });
+  assert.deepEqual(await call<BriefView>(workBriefActions.get, {}), { brief: null, version: null, proposal: null, edits: [], marks: [] });
+  assert.deepEqual(await call(workBriefActions.versions, {}), { items: [], next_cursor: null });
   const first = await call<BriefRefreshed>(workBriefActions.refresh, {});
   assert.equal(first.changed, true);
   assert.equal(first.version.version, 1);
@@ -174,7 +267,7 @@ test("WBR-03 WBR-07 a saved brief freezes what each sentence stood on; an unread
     [["交付有延期风险。", [[cite, "供应商延期", "1", RISK_ID]], undefined], ["我已口头确认预算。", [], "owner"]]);
   assert.equal(version.sources.find(row => row.plugin_id === RISK_ID)!.turn, "waiting", "something of this source waits for the person");
   assert.deepEqual(await call<BriefSaved>(workBriefActions.save, { request_id: "r-1", draft }), saved, "the same request returns the same result");
-  assert.equal((await call<BriefView>(workBriefActions.get, {})).versions.length, 1);
+  assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1]);
   assert.equal(await code(call(workBriefActions.save, { request_id: "r-1", draft: { claims: [{ text: "另一份", supplied_by: "owner" }] } })), "work_brief.conflict");
   for (const [claims, expected] of [
     [[{ text: "没有依据的断言。" }], "work_brief.invalid"],
@@ -182,7 +275,7 @@ test("WBR-03 WBR-07 a saved brief freezes what each sentence stood on; an unread
     [[{ text: "依据不存在。", cites: [{ kind: "risk", id: "risk-gone" }] }], "work_brief.cite_unreadable"],
     [[{ text: "种类没人提供。", cites: [{ kind: "nobody", id: "x" }] }], "work_brief.cite_unreadable"],
   ] as const) assert.equal(await code(call(workBriefActions.save, { request_id: "r-" + expected + claims[0]!.text, draft: { claims } })), expected);
-  assert.equal((await call<BriefView>(workBriefActions.get, {})).versions.length, 1, "a refused draft saves nothing");
+  assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1], "a refused draft saves nothing");
 });
 
 test("WBR-05 a draft that disagrees with the person's own change waits as a proposal; mine, theirs and discard each leave the other side intact", { timeout: 90_000 }, async t => {
@@ -248,7 +341,8 @@ test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes 
   const old = await call<BriefView>(workBriefActions.get, { brief_id: id, version: 1, compare_with: 1 });
   assert.equal(old.version!.claims[0]!.cites[0]!.title, "供应商延期");
   assert.equal(old.version!.fixed!.artifact_id, fixed.artifact.artifact_id);
-  assert.equal(old.versions.find(head => head.version === 1)!.fixed!.artifact_version, 1);
+  const versions = await allVersions(page => call(workBriefActions.versions, { brief_id: id, ...page }));
+  assert.equal(versions.find(head => head.version === 1)!.fixed!.artifact_version, 1);
   const claim = old.version!.claims[0]!.claim_id;
   // Editing the brief's words never writes to the source (WBR-17).
   const before = await riskNow(made.risk_id);
@@ -665,7 +759,8 @@ test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given
   });
   const texts = merged.version!.claims.map(claim => claim.text);
   assert.ok(texts.length > 41 && texts.includes("本人保留第 1 条") && texts.includes("第 41 条结论") && texts.includes("新提案 41"), JSON.stringify(texts.length));
-  assert.equal((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).versions.length, merged.version!.version, "every version stays");
+  const history = () => allVersions(page => call(workBriefActions.versions, { brief_id: briefId, ...page }));
+  assert.deepEqual((await history()).map(head => head.version), Array.from({ length: merged.version!.version }, (_, i) => merged.version!.version - i), "every version stays");
   // A newer draft that agrees with the person's change is saved as a new version, and the proposal still waiting goes (WBR-05).
   const waitingAgain = await call<BriefSaved>(workBriefActions.save, { request_id: once(), brief_id: briefId, draft: { claims: [{ claim_id: firstClaim, text: "另一种写法", supplied_by: "owner" as const }] } });
   assert.ok(waitingAgain.proposal);
@@ -684,7 +779,7 @@ test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given
   let latest = agreeing;
   for (let index = 0; index < 61; index++) latest = await call<BriefSaved>(workBriefActions.edit, { brief_id: briefId, text: `补充 ${index + 1}` });
   assert.ok(latest.version!.version > 60);
-  assert.equal((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).versions.length, latest.version!.version, "every version past 60 stays");
+  assert.deepEqual((await history()).map(head => head.version), Array.from({ length: latest.version!.version }, (_, i) => latest.version!.version - i), "every version past 60 stays");
   const mutation = a.withReplica(replica => replica.next());
   assert.ok(mutation, "replica.next() serializes a brief past 40 sentences");
 });

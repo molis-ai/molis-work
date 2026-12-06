@@ -30,6 +30,8 @@ export async function imageRuntimeFixture(t: TestContext, options: {
   respond?: (input: Record<string, unknown>, response: ServerResponse, request: IncomingMessage) => void | Promise<void>;
   context?: (context: PluginStartContext) => PluginStartContext;
   definition?: (definition: PluginDefinition) => PluginDefinition;
+  /** The test supplies generation in process. Its settings still name an HTTPS origin. */
+  provider?: { readonly origin: string };
   /** False when the test binds its own Prologue inference for this Home (no resident Host then). */
   inference?: false;
 } = {}) {
@@ -71,7 +73,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
     }
   });
   // A keyed HTTPS service (decision 98: Images uses only keyed services); the person pins an account to it through the connection card.
-  const provider = await httpsImageProvider(t, async (request, response) => {
+  const provider = options.provider ?? await httpsImageProvider(t, async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
     const input = JSON.parse(raw) as Record<string, unknown>; calls.push(input);

@@ -28,7 +28,7 @@ test("BRC-04 · one background search directory refreshes the two changed source
   const editedForm = (await call(formActions.update, { id: form.id, read_version: form.version, description: "heliotrope" })).form;
   const bus = pluginPagesFor(home.home).events;
   const seed = Promise.withResolvers<void>();
-  const stopSeed = bus.listen(frame => {
+  const stopSeed = bus.subscribe(bus.cursor, frame => {
     if (frame.kind === "attention" && frame.partition_id === project.project_id) seed.resolve();
   });
   t.after(stopSeed);
@@ -72,7 +72,7 @@ test("BRC-04 · one background search directory refreshes the two changed source
   // The debounce starts on delivery of the two search invalidations.
   const sources = new Set([PAGES_PLUGIN_ID, FORM_PLUGIN_ID]);
   const delivered = Promise.withResolvers<void>();
-  const stop = bus.listen(frame => {
+  const stop = bus.subscribe(bus.cursor, frame => {
     if (frame.kind !== "invalidate" || frame.partition_id !== project.project_id || !frame.topics.includes("search")) return;
     sources.delete(frame.plugin_uuid);
     if (!sources.size) delivered.resolve();

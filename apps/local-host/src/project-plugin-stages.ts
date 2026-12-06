@@ -88,7 +88,7 @@ export function renderPartitionPluginStages(
  * W5-06 (PG-060): the stage of a built-in plugin this project's Runtime runs is drawn by its running instance, not from the build
  * catalog, so a stopped, failed or refused instance does not come back on the page from the catalog; it gets the unavailable
  * shell in its stage instead. Each stage drawn here is reported by its contribution id, so the shell's declared stages do not draw
- * it again. A Home plugin's stage is the Home's (`renderHomePluginStages`).
+ * it again. Partition-scoped plugin stages are rendered by `renderPartitionPluginStages`.
  */
 export function renderProjectRuntimeStages(state: ProjectPluginState, store: LocalProjectDatabase,
   options: ProjectRuntimeStageOptions) {

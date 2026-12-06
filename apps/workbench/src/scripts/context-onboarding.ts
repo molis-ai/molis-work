@@ -175,7 +175,7 @@ ${CONTEXT_ONBOARDING_WELCOME_PART}
       const open = expanded === row.id && !pickerOf(row.id), has = rowCount(row) > 0, own = !pickerOf(row.id) && !unavailable;
       const caption = row.id === 'mail' ? mailCaption() : row.caption;
       return '<div class="ob-source' + (open ? ' is-open' : '') + (has ? ' has-items' : '') + '" role="listitem" data-src="' + row.id + '">' + dirRow({title:row.name, caption:caption, icon:row.icon, end:rowAct(row), selected:open, cls:unavailable ? 'is-unavailable' : '', attrs:{'data-open':row.id, disabled:unavailable, 'aria-expanded':own ? String(open) : null, 'aria-controls':own ? 'cfgp-' + row.id : null}}) + (open ? '<div class="ob-source__cfg" id="cfgp-' + row.id + '">' + rowConfig(row) + '</div>' : '') + '</div>';
-    }).join('') + '</div>' + (native ? '' : picker('directory')) + picker('files') + picker('chat');
+    }).join('') + '</div><p class="ob-quiet">' + esc(readText("workbench.context-onboarding.drop-files-here")) + '</p>' + (native ? '' : picker('directory')) + picker('files') + picker('chat');
   }
   const fileCount = s => included(s).length || s.files?.length || 0;
   function groupFor(s) {
@@ -694,6 +694,43 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
       } else if(el.dataset.upload){ await acceptUpload(el); changed=true; }
       if(changed)await save();
     }catch(e){error=keepFailure(e);failed=true;}finally{busy=false;counting=null;if(changed||failed)render(el.id);}
+  });
+  // Files and folders dragged onto the sources are taken like the ones picked (BLIND-16): files join 「选择文件」; a folder, in the web
+  // page, is the folder source with its paths kept (the desktop app reads folders where they are, so there its files join the files).
+  const dropped = async items => {
+    const files = [], folder = [];
+    const read = entry => new Promise((resolve, reject) => entry.file(resolve, reject));
+    const walk = async (entry, into) => {
+      if (entry.isFile) { const file = await read(entry); Object.defineProperty(file, 'webkitRelativePath', { value: entry.fullPath.replace(/^\//, '') }); into.push(file); return; }
+      const reader = entry.createReader();
+      for (let batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject)); batch.length; batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject))) {
+        for (const child of batch) await walk(child, into);
+      }
+    };
+    // An item with no entry (a browser that gives none) is still its file.
+    for (const { entry, file } of items) {
+      if (entry?.isDirectory) await walk(entry, native ? files : folder);
+      else if (entry) files.push(await read(entry));
+      else if (file) files.push(file);
+    }
+    if (folder.length) await acceptUpload({ dataset: { upload: 'directory' }, files: folder });
+    if (files.length) await acceptUpload({ dataset: { upload: 'files' }, files });
+    return folder.length + files.length > 0;
+  };
+  window.molisDropZone?.('.ob-sources', on => document.querySelector('.ob-sources')?.toggleAttribute('data-dropping', on));
+  root.addEventListener('dragover', e => {
+    if (!e.target.closest?.('.ob-sources') || busy || !e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+  });
+  root.addEventListener('drop', async e => {
+    if (!e.target.closest?.('.ob-sources') || busy || !e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    // The items are read now: the drop's list is gone once this handler waits.
+    const items = [...e.dataTransfer.items].filter(item => item.kind === 'file').map(item => ({ entry: item.webkitGetAsEntry?.() || null, file: item.getAsFile() }));
+    let changed = false;
+    try { busy = true; render(); changed = await dropped(items); if (changed) await save(); }
+    catch (failure) { error = keepFailure(failure); }
+    finally { busy = false; counting = null; render(); }
   });
   root.addEventListener('invalid',showMissingBlankName,true);
   root.addEventListener('submit',submitBlankName);

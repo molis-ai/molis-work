@@ -3090,6 +3090,7 @@
     "workbench.context-onboarding.change": "Change",
     "workbench.context-onboarding.chat-history": "Chat history",
     "workbench.context-onboarding.chat-source-hint": "Import text exported from Lark, Slack, or another chat service",
+    "workbench.context-onboarding.drop-files-here": "You can also drag files or folders onto the list above.",
     "workbench.context-onboarding.sessions": "Sessions in AI tools",
     "workbench.context-onboarding.sessions-hint": "Read the Claude Code, Codex and other sessions filed to this project",
     "workbench.context-onboarding.sessions-hint-new": "Read the sessions filed to the project once it is made",

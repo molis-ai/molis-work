@@ -2868,6 +2868,7 @@
     "workbench.context-onboarding.change": "変更",
     "workbench.context-onboarding.chat-history": "チャット履歴",
     "workbench.context-onboarding.chat-source-hint": "LarkやSlackなどから書き出したテキスト履歴を取り込みます",
+    "workbench.context-onboarding.drop-files-here": "ファイルやフォルダを上の一覧に直接ドラッグすることもできます。",
     "workbench.context-onboarding.sessions": "AIツールのセッション",
     "workbench.context-onboarding.sessions-hint": "このプロジェクトに紐付けたClaude CodeやCodexなどのセッションを読み取ります",
     "workbench.context-onboarding.sessions-hint-new": "プロジェクト作成後に、紐付けたセッションを読み取ります",

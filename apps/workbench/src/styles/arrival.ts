@@ -204,6 +204,8 @@ export const ARRIVAL_STYLES = String.raw`
   .ob-error svg { width: 14px; height: 14px; flex: none; }
   .ob-quiet { color: var(--muted); font-size: 13px; }
   .ob-sources { display: flex; flex-direction: column; max-width: 480px; padding: 4px; border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--lift-1); }
+  /* Files dragged over the sources (BLIND-16): the list says it takes them. */
+  .ob-sources[data-dropping] { outline: 2px dashed var(--accent); outline-offset: 2px; }
   .ob-source + .ob-source { border-top: 1px solid var(--line); }
   .ob-source .mw-dir-row--meta { grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; height: auto; min-height: 56px; padding: 8px 10px; border-radius: var(--r-row, 10px); }
   .ob-source .mw-dir-row__icon { width: 32px; height: 32px; margin: 0; border-radius: var(--r-control, 8px); background: var(--rail); color: var(--ink-soft); }

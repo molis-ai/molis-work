@@ -140,6 +140,34 @@ test("Batch 33 component catalog specimens (#recovery-closures) pass layout audi
   assert.equal(boardDom.hasReconcile, true, "PlanProgress card offers 确认已完成 and 重新运行 for unknown_outcome steps");
 });
 
+test("BLIND-16: a file dropped on the sources is taken like a picked one", { timeout: 120_000 }, async t => {
+  const b = await openRecoveryBrowser(t);
+  if (!b) return;
+  const { command, sessionId, evaluate, waitFor, click, setView } = b;
+  await b.navigate(() => command("Page.navigate", { url: `${b.origin}/` }, sessionId));
+  await setView(1440, "light");
+  await waitFor("document.querySelector('.opening.is-done')");
+  for (const step of ["language", "appearance"]) {
+    await click("[data-action=intro-next]");
+    await waitFor(`document.querySelector('.welcome')?.dataset.step === '${step}'`);
+  }
+  await click("[data-action=intro-next]");
+  await waitFor("document.querySelector('[data-ob-view=sources]')");
+  const taken = await evaluate(`(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["# 拖进来的说明\\n周五发布。\\n"], "DROPPED.md", { type: "text/markdown" }));
+    const zone = document.querySelector('.ob-sources');
+    const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data });
+    zone.dispatchEvent(over);
+    const drop = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data });
+    zone.dispatchEvent(drop);
+    return [over.defaultPrevented, drop.defaultPrevented];
+  })()`);
+  assert.deepEqual(taken, [true, true], "the sources take the drag and the drop");
+  await waitFor("document.querySelector('.ob-right')?.textContent.includes('DROPPED.md')");
+  assert.equal(await evaluate("document.querySelector('[data-src=files]')?.classList.contains('has-items')"), true, "the dropped file joins 「选择文件」");
+});
+
 test("ONB-36, ONB-38, ONB-39, ONB-40, ONB-42, C2, C3, C6: real browser upload persistence, secret-hold choice, 5-cell funnel, and scope-delta layout", { timeout: 150_000 }, async t => {
   const b = await openRecoveryBrowser(t);
   if (!b) return;

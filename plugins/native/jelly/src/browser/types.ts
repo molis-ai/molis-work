@@ -3,7 +3,8 @@ import type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellySeries 
 
 export type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellySeries };
 /** What the workbench hands the Jelly page: its own actions, the shared toast (with 「撤销」), and how a refused read is said. */
-export type JellyHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "invokeAction" | "showToast" | "readRefusal">;
+type PageHost = UiPluginClientHost<HTMLElement, HTMLDialogElement>;
+export type JellyHost = Pick<PageHost, "invokeAction" | "showToast" | "readRefusal" | "onRefresh">;
 /** A failed action: the Host's Error with its `code`, HTTP `status` and, for a conflict, which row and its revision now. */
 export type Failure = Error & { status?: number; code?: string; details?: { id?: string; revision?: number } };
 export type NoteSummary = Pick<JellyNote, "id" | "title" | "day" | "revision" | "updated_at"> & { excerpt: string };
@@ -40,7 +41,7 @@ export interface JellyState {
   draft: Draft | null;
   /** The rail's note for the selected day and the notes tab's open note. */
   dayNote: NoteEditor; note: NoteEditor;
-  notes: NoteSummary[]; noteQuery: string; noteRead: boolean;
+  notes: NoteSummary[]; notesCursor: string | null; noteQuery: string; noteRead: boolean;
   categoriesOpen: boolean;
   /** Words the page says where the asked-for item would have been (a gone entry or note), until the next click. */
   /** Words that stay at the top until the next click: a text key of Jelly's, or what the platform said about a refused read. */

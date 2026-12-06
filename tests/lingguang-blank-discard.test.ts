@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-lingguang";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { lingguangHost } from "./fixtures/lingguang-host.js";
@@ -78,7 +79,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     calls.push({ method, path: parsed.pathname, body, keepalive: init?.keepalive });
     if (parsed.pathname === "/api/placement/describe") return json({ associations: [] });
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks") {
-      if (method === "GET") return json({ sparks: [...store.values()].filter(item => item.status === "inbox") });
+      if (method === "GET") return json({ items: [...store.values()].filter(item => item.status === "inbox"), next_cursor: null });
       created += 1;
       const made = spark(`S${created}`, String(body.title ?? "未命名灵光"), String(body.body ?? ""));
       store.set(made.id, made);
@@ -116,11 +117,16 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   }) as typeof fetch;
   const restoreText = installPageClientText("zh", chinesePagePacks("lingguang"));
   const factory = Function(`return (${LINGGUANG_CLIENT_FACTORY_SCRIPT})`)() as (host: ReturnType<typeof lingguangHost>) => void;
-  factory(lingguangHost(lifetime));
+  const delivery = createRefreshHandlers(new AbortController().signal, () => {}, error => { throw error; });
+  let handled = Promise.resolve();
+  const onRefresh = (handler: Parameters<typeof delivery.onRefresh>[0]) =>
+    delivery.onRefresh(event => { handled = Promise.resolve(handler(event)); return handled; });
+  factory(lingguangHost(lifetime, { onRefresh }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
     store, calls, fire, parts, part, lifetime,
+    async refresh() { delivery.receive({ trigger: "invalidated" }); await handled; },
     editorOpen: () => part("[data-lingguang-stage-workspace]").hidden === false,
     expanded: () => attributes.get("data-expanded"),
     /** What the surface tells the Assistant and the placement bar it has in hand (null before the page has said anything). */
@@ -146,6 +152,25 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     restore() { restoreText(); Object.assign(globalThis, { fetch: saved.fetch, document: saved.document, window: saved.window, location: saved.location }); },
   };
 }
+
+test("BCDR-01 BCDR-03 a scoped refresh updates an open spark, preserves typing and stops on unload", async () => {
+  const page = await mounted([spark("S1", "Spark", "Original")]);
+  try {
+    await page.workbenchSelects("S1");
+    const body = page.part("[data-lingguang-body]");
+    page.store.set("S1", { ...page.store.get("S1")!, body: "Another view's edit", updated_at: "2026-10-10" });
+    await page.refresh();
+    assert.equal(body.value, "Another view's edit");
+    await page.write({ body: "Still typing" });
+    page.store.set("S1", { ...page.store.get("S1")!, body: "Concurrent edit", updated_at: "2026-10-11" });
+    await page.refresh();
+    assert.equal(body.value, "Still typing");
+    page.lifetime.unload();
+    const requests = page.calls.length;
+    await page.refresh();
+    assert.equal(page.calls.length, requests);
+  } finally { page.restore(); }
+});
 
 test("a new spark left blank is discarded when the person goes back to the list, without asking", async () => {
   const page = await mounted([spark("OLD", "想法", "有内容")]);

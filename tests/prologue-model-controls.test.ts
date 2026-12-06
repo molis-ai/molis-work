@@ -51,7 +51,7 @@ async function fixture(t: import("node:test").TestContext, models: Record<string
   const owner = { project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "web-user" };
   const directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Model controls" });
-  const role = { role_id: "reader", version: 1, execution: "read-only" as const, host_tools: ["read-file"], prompts: [] };
+  const role = { role_id: "reader", execution: "read-only" as const, host_tools: ["read-file"], prompts: [] };
   const startOn = (target: typeof adapter, extra: object = {}) => target.start({ ...owner, session, directory, role_id: "reader", task: "Where do release notes go?", role, model_selection: { provider_id: "p", model_id: "small" }, ...extra } as never);
   const start = (extra: object = {}) => startOn(adapter, extra);
   const settle = async (ref: { session_id: string; run_id: string }, on = adapter) => {

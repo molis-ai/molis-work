@@ -27,7 +27,7 @@ type ReportBody = { report: { body_markdown: string; run_id: string }; html: str
 
 const run = (run_id: string, role_id: string, turns: Array<{ kind: "user" | "assistant"; text: string }>): AgentRunView => ({
   ref: { session_id: "sdk", run_id }, phase: "completed", started_at: "2026-10-23T00:00:00Z", ended_at: "2026-10-23T00:01:00Z",
-  frozen: { role_id, role_version: 1, execution: "read-only", model_id: "fixture-model", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null },
+  frozen: { role_id, execution: "read-only", model_id: "fixture-model", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null },
   turns: turns.map((turn, index) => ({ turn_id: `${run_id}-${index}`, ...turn, at: null })),
   activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [],
 });

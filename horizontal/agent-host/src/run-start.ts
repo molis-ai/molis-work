@@ -449,9 +449,9 @@ export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRoleDec
       assertChildRoleTools(childExecution, tools, ownWorkspace, hostTools, business);
       if (role.workspace === "business" && execution === "read-only" && childExecution !== "read-only") throw agentErrors.role_execution_exceeded("只读父角色不能派出业务操作子角色");
       if (EXECUTION_CAPABILITIES[childExecution].some(capability => adapter.descriptor.capabilities[capability] === "unsupported")) throw agentErrors.capability_unavailable("运行时不能执行声明的子角色操作");
-      const prompt = authority.prompts?.find(prompt => prompt.prompt_id === child.role_id && prompt.version === child.version);
-      if (!prompt) throw agentErrors.role_not_declared("子角色缺少声明版本的正文");
-      return [{ role_id: child.role_id, version: child.version, name: child.name, execution: childExecution, host_tools: [...tools],
+      const prompt = authority.prompts?.find(prompt => prompt.prompt_id === child.role_id);
+      if (!prompt) throw agentErrors.role_not_declared("子角色缺少正文");
+      return [{ role_id: child.role_id, name: child.name, execution: childExecution, host_tools: [...tools],
         prompts: composeRolePrompts({ ...child, prompts: [...(role.prompts ?? []).filter(id => authority.prompts?.some(p => p.prompt_id === id && p.layer === "base")), child.role_id] }, authority) }];
     });
     if (!declared.length) throw agentErrors.role_not_declared("没有可分派的子角色");
@@ -503,7 +503,6 @@ export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boo
     || JSON.stringify(handle.frozen.mcp_tools) !== JSON.stringify(mcp)
     || JSON.stringify(handle.frozen.compaction) !== JSON.stringify(compaction && { prompt_id: compaction.prompt.prompt_id, version: compaction.prompt.version, above_tokens: expectedAboveTokens })
     || handle.frozen.role_id !== role.role_id
-    || handle.frozen.role_version !== role.version
     || handle.frozen.execution !== execution
     || handle.frozen.reply_locale !== replyLocale
     || JSON.stringify(handle.frozen.skills.map(skill => [skillRefKey(skill.ref), skill.origin, skill.named])) !== JSON.stringify(skills.map(skill => [skillRefKey(skill.ref), skill.origin, skill.named]));

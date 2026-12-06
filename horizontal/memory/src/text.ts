@@ -1,6 +1,6 @@
 /**
- * Deterministic text rules of the memory service: recall keywords, sameness, and the gate's secret and
- * instruction shapes. No model is asked; the same text always gives the same answer.
+ * Deterministic text rules of the memory service: recall keywords, sameness, and the gate's instruction shapes. No model is asked;
+ * the same text always gives the same answer. Nothing here refuses a password: what the person asks to keep is kept (user decision 61).
  */
 
 /** Recall keywords: Latin words of three or more characters, and every adjacent pair of Chinese characters. */
@@ -64,24 +64,6 @@ export function fold(raw: string): string {
 export function sameWords(left: string, right: string): boolean {
   const folded = fold(left);
   return folded !== "" && folded === fold(right);
-}
-
-const SECRET_SHAPES: readonly RegExp[] = [
-  /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}/,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /\b(?:password|passwd|pwd|secret|token|api[_ -]?key|access[_ -]?key)\s*[:=：]\s*\S{6,}/i,
-  /(?:密码|口令|密钥|令牌|验证码)\s*(?:是|为|[:=：])\s*\S{4,}/,
-  // A long run mixing letters and digits, as keys and tokens are; plain hex (commit ids, checksums) is not a secret.
-  /\b(?![0-9a-f]{32,}\b)(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}\b/,
-];
-
-/** Credentials and secrets never go into long-term memory (spec §6.2, §11). */
-export function looksLikeSecret(text: string): boolean {
-  return SECRET_SHAPES.some(shape => shape.test(text));
 }
 
 const INSTRUCTION_SHAPES: readonly RegExp[] = [

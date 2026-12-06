@@ -84,6 +84,7 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   host(MEMORY_TOOLS.remember, "gateway", true, "Keep a memory for the person."),
   host(MEMORY_TOOLS.list, "gateway", false, "List the person's memories."),
   host(MEMORY_TOOLS.forget, "gateway", true, "Forget one of the person's memories."),
+  host(MEMORY_TOOLS.erase, "gateway", true, "Erase a passage from one of the person's memories."),
   host(MEMORY_TOOLS.propose, "gateway", false, "Suggest a memory for the person to keep."),
 ];
 

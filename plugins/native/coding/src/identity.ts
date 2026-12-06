@@ -31,7 +31,6 @@ export interface CodingIdentityLayer {
 export interface CodingIdentityView {
   role_id: string;
   role_name: string;
-  role_version: number;
   execution: AgentFrozenStart["execution"];
   /** What this role may call. Empty is a real answer: it may call nothing. */
   host_tools: readonly string[];
@@ -106,7 +105,6 @@ export function projectCodingIdentity(input: CodingIdentityInput): CodingIdentit
   return {
     role_id: input.frozen.role_id,
     role_name: input.role_name,
-    role_version: input.frozen.role_version,
     execution: input.frozen.execution,
     host_tools: [...input.frozen.host_tools],
     layers,

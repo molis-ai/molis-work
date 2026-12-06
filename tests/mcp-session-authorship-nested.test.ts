@@ -72,7 +72,7 @@ test("a Runtime without a stable Session cannot start a workflow whose first sta
     await assert.rejects(mcp.callTool(START, { id: f.workflow.workflow_id }),
       (error: unknown) => error instanceof ActionError && error.code === "kernel.runtime_identity_missing" && error.kind === "invalid" && /稳定 Session/.test(error.message));
     assert.deepEqual(f.authors, [], "the station's create never ran");
-    assert.equal((await f.person.invoke(w.get, { id: f.workflow.workflow_id })).instances.length, 0, "no run was started");
+    assert.equal((await f.person.invoke(w.instances, { id: f.workflow.workflow_id })).items.length, 0, "no run was started");
   } finally { await mcp.close(); }
 });
 
@@ -82,7 +82,7 @@ test("with a stable Session the same workflow starts and the station's content i
   try {
     const started = JSON.parse(await mcp.callTool(START, { id: f.workflow.workflow_id })) as { instance: { instance_id: string } };
     assert.ok(started.instance.instance_id);
-    assert.equal((await f.person.invoke(w.get, { id: f.workflow.workflow_id })).instances.length, 1);
+    assert.equal((await f.person.invoke(w.instances, { id: f.workflow.workflow_id })).items.length, 1);
     assert.deepEqual(f.authors, [`${CLIENT}:native-session`]);
   } finally { await mcp.close(); }
 });

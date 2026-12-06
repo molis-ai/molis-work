@@ -45,7 +45,7 @@ git ls-tree -r --name-only e4bdeb12 -- .impeccable
 
 ## 根目录
 
-根目录只放仓库本身的入口文件、包目录和配置，名字都登记在 `tooling/gates/root-allowlist.json`，每个名字带理由。原先数名单外条目、只许减少的门禁（`scripts/gates/root-entries.mjs`）已随 `113-2` 退役，规则改由评审把关：确实要在根目录加一个名字，就把它连同理由加进这份名单，并在 PR 里写明为什么不能放在别处。
+根目录只放仓库本身的入口文件、包目录和配置。原先数名单外条目的门禁（`scripts/gates/root-entries.mjs`）与它读的名单 `tooling/gates/root-allowlist.json` 已随 `113-2` 退役，规则改由评审把关：确实要在根目录加一个名字，在 PR 里写明为什么不能放在别处。
 
 下面这些以前在根目录，已经移走：
 

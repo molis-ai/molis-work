@@ -28,10 +28,9 @@ const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.ma
 async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[]) {
   // Every sub-task holds a step on the board, so it is told once how the board is used.
   const instructionsRef = await stageInstructions(runtime, [...role.prompts.map(prompt => prompt.body), TASKBOARD_PROMPT.body].join("\n\n"));
-  // The role's own version is part of the id, so a restored child can be checked against the exact role it was given.
   // A child reads no memory: the Host chose the parent round's memories for that round alone. Said explicitly, since an
   // undeclared policy now follows the parent's.
-  return runtime.characters.create({ id: `${id}@${role.version}`, name: role.name, role: role.role_id,
+  return runtime.characters.create({ id, name: role.name, role: role.role_id,
     ...(instructionsRef ? { instructionsRef } : {}), tools, memoryPolicy: { recall: false, write: false } });
 }
 
@@ -39,8 +38,7 @@ async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, 
 export function childRoleRestorer(runtime: Runtime) {
   const preparing = new Map<string, Promise<void>>();
   return async (ref: ExactRef<"character">, role: ChildRole, child: SubagentHandle, business: boolean): Promise<void> => {
-    const suffix = `@${role.version}`;
-    if (ref.revision !== 1 || !ref.id.startsWith("molis-child-") || !ref.id.endsWith(suffix)) throw agentErrors.role_not_declared("原子角色版本不可核验");
+    if (ref.revision !== 1 || !ref.id.startsWith("molis-child-")) throw agentErrors.role_not_declared("原子角色不可核验");
     try {
       const one = runtime.characters.resolve(ref);
       if (!sameRef(one.ref, ref) || one.input.role !== role.role_id) throw agentErrors.role_not_declared("原子角色登记不可用");
@@ -51,7 +49,7 @@ export function childRoleRestorer(runtime: Runtime) {
     const existing = preparing.get(ref.id);
     if (existing) return existing;
     const tools = [...role.host_tools.map(prologueToolName), ...(business ? businessChildTools(child.tools ?? [], role.execution) : [])];
-    const publication = registerChildRole(runtime, ref.id.slice(0, -suffix.length), role, tools).then(one => {
+    const publication = registerChildRole(runtime, ref.id, role, tools).then(one => {
       if (!sameRef(one.ref, ref)) throw agentErrors.role_not_declared("原子角色引用不一致");
     });
     preparing.set(ref.id, publication);

@@ -49,7 +49,7 @@ function sessionKeeper() {
     name: "Round sessions", kind: "app", publisher: { publisher_id: "example", signature: "round-sessions" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [agentHostCapabilities.startRun.capability_id, agentHostCapabilities.listActions.capability_id, agentOfferActions.run.capability_id] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    agent: { roles: [{ role_id: "builder", version: 1, execution: "workspace-write", prompts: ["builder"], host_tools: [] }], prompts: [{ prompt_id: "builder", version: 1 }] } },
+    agent: { roles: [{ role_id: "builder", execution: "workspace-write", prompts: ["builder"], host_tools: [] }], prompts: [{ prompt_id: "builder", version: 1 }] } },
     agent_prompts: [{ prompt_id: "builder", version: 1, body: "Work in the project's workspace.", layer: "role" }],
     async start(context) { contexts.push(context); return { kind: "app" }; } };
   return { definition, contexts };
@@ -114,7 +114,7 @@ async function world(t: TestContext) {
       rounds.push({ session_id: given.session.session_id, tools: role.actions!.client });
       trusted.push(role.instructions_trusted);
       const ref = { run_id: `r${rounds.length}`, session_id: given.session.session_id };
-      const frozen = { role_id: role.role_id, role_version: role.version, execution: role.execution,
+      const frozen = { role_id: role.role_id, execution: role.execution,
         model_id: "probe", prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, version: prompt.version, layer: promptLayerOf(prompt) })), host_tools: [...role.host_tools],
         skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, directory: { canonical_path: home, realpath_verified: true as const }, action_tools: given.action_tools,
         ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}) };

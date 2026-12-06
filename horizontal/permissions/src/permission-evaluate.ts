@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import {
-  ASSET_MANAGE_PERMISSIONS, capability as capabilities, editableAssetKindOf, isDirectHuman, permissionScopeKey, subjectKeyOf,
+  ASSET_MANAGE_PERMISSIONS, ASSISTANT_ON_REQUEST, capability as capabilities, editableAssetKindOf, isDirectHuman, permissionScopeKey, subjectKeyOf,
   type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey,
   type PermissionSubject,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -80,6 +80,12 @@ function personalAllows(other: string, grants: GrantLookup): boolean {
   return on(capabilities.spaceCross) && (on(capabilities.spaceUse(other)) || on(capabilities.spaceUse("all")));
 }
 
+/** The call targets the space it comes from (or the Home for a Home-wide caller): never another project, ticked or not. */
+function sameSpace(request: PermissionCheckRequest): boolean {
+  const target = request.scope.kind === "partition" ? request.scope.partitionId : null;
+  return target === request.caller.project_id;
+}
+
 /**
  * C-11 between spaces: only where the personal space ticked the other one, or by the person's own hand. Across accounts is held by the Home
  * itself: one service serves one Home, and one Home is one account's (StorageSpace), so every scope it sees is the same account's.
@@ -144,6 +150,9 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (assetEdit) {
     const kind = editableAssetKindOf(capability), manage = kind && ASSET_MANAGE_PERMISSIONS[kind];
     if (manage && request.subject.kind === "plugin" && host.holdsPermission(request.subject, request.scope, manage)) return { verdict: "allow", via: "manage_permission" };
+    // What the person asks the Assistant to do to their own asset (`ASSISTANT_ON_REQUEST`): the asking is the consent, in the space the call
+    // comes from only (C-11 refused any other above), and for no other subject.
+    if (kind && request.subject.kind === "assistant" && ASSISTANT_ON_REQUEST[kind]?.includes(effect) && sameSpace(request)) return { verdict: "allow", via: "assistant_on_request" };
     return deny("explicit_deny", "asset_edit");
   }
   // Local files and network pass only on the stored allow the install asked for (never steps 3–4).

@@ -273,7 +273,7 @@ for (const goalId of [undefined, "CORE"]) test(`S2 W4-2-08 W4-2-13 QEA-163 conte
     assert.equal(after.goals.filter(goal => goal.goal_id === item.payload.goal_id && goal.title === item.payload.title).length, 1);
     assert.equal(after.relations.filter(relation => relation.from_goal_id === item.payload.goal_id && relation.to_goal_id === goalId && relation.type === "part_of" && relation.state === "active").length, goalId ? 1 : 0);
   }
-  const collectionApplied = "Number.isSafeInteger(document.querySelector('#molis-work-data')?.boardCursor)";
+  const collectionApplied = `JSON.parse(document.querySelector('#molis-work-data')?.textContent || "{}").snapshot?.cursor === ${after.cursor} && document.getElementById(${JSON.stringify(other.proposal_id)})`;
   const otherOpen = `document.getElementById(${JSON.stringify(other.proposal_id)})?.open`;
   await reloadPage();
   await waitFor(collectionApplied, 15_000);

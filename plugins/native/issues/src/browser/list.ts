@@ -12,7 +12,7 @@ const MINUTE_MS = 60_000;
 
 /** The list: the person's captures that are still on their way, then their saved records, newest first. */
 export function installList(page: IssuesPage): void {
-  const { el, state, host, mac } = page;
+  const { el, state, host, mac, scope } = page;
   const when = (iso: string) => {
     const date = new Date(iso), now = new Date();
     const minutes = Math.round((now.getTime() - date.getTime()) / MINUTE_MS), today = new Date(now).setHours(0, 0, 0, 0);
@@ -22,7 +22,7 @@ export function installList(page: IssuesPage): void {
       : date.getTime() >= today ? t.text("issues.when.today", { time }) : date.getTime() >= yesterday.getTime() ? t.text("issues.when.yesterday", { time })
       : t.text("issues.when.date", { date: dateArg(iso, "month-day") });
   };
-  const excerpt = (item: Pending) => item.text.trim().split("\n")[0]!.slice(0, 90) || t.text("issues.list.screenshots", { count: item.images.length });
+  const excerpt = (item: Pending) => item.text.trim().split("\n", 1)[0] || t.text("issues.list.screenshots", { count: item.images.length });
   const row = (id: string, title: string, meta: string, kind = "") =>
     '<li><button type="button" class="issues-row"' + (id === state.fresh ? " data-craft-new" : "") + ' data-issue-id="' + esc(id) + '"'
     + (kind ? ' data-state="' + kind + '"' : "") + ">" + (kind ? '<span data-mw-state="' + (kind === "organizing" ? "running" : "answer") + '" aria-hidden="true"></span>' : "")
@@ -35,26 +35,76 @@ export function installList(page: IssuesPage): void {
     const status = state.pending.some((item) => item.state === "attention") ? "attention" : state.pending.length ? "busy" : "";
     if (status !== state.reported) { state.reported = status; host.status?.(status); }
     page.remember();
+    const focused = el.list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.issueId : undefined;
     el.list.removeAttribute("aria-busy");
     el.list.innerHTML = state.pending.map((item) => row(item.id, excerpt(item), item.state === "organizing" ? t.text("issues.list.organizing") : issueNoteText(item.note, item.missingShots), item.state)).join("")
       // Where it was written (the place before the project) tells two short titles apart at a glance.
       + state.rows.map(savedRow).join("")
       || '<li class="issues-empty">' + esc(t.text("issues.list.empty", { keys: mac ? "⌘⇧I" : "Ctrl+Shift+I" })) + "</li>";
     page.$("more").hidden = !state.next;
+    if (focused) (el.list.querySelector<HTMLElement>(`[data-issue-id="${CSS.escape(focused)}"]`) ?? el.desc).focus({ preventScroll: true });
     state.fresh = null;
   };
-  page.load = async (more = false) => {
-    const epoch = ++state.listEpoch;
-    const result = await page.api<IssueListResult>("list" + (more && state.next ? "?cursor=" + encodeURIComponent(JSON.stringify(state.next)) : ""));
-    if (epoch !== state.listEpoch) return;
-    state.rows = more ? [...state.rows, ...result.items] : result.items;
-    state.next = result.next_cursor;
-    state.pending = state.pending.filter((item) => !item.restored || !state.rows.some((saved) => saved.id === item.id));
-    page.render();
+  const readPage = (cursor: string | null, signal: AbortSignal) =>
+    page.api<IssueListResult>(cursor === null ? "list" : "list?cursor=" + encodeURIComponent(cursor), undefined, signal);
+
+  // Serialize a person's “Load more” with refreshes. A local save or undo can still finish during a read.
+  let reading = Promise.resolve();
+  const load = (signal: AbortSignal, read: (rows: IssueSummary[]) => Promise<IssueListResult | undefined>) => {
+    const done = reading.then(async () => {
+      while (!signal.aborted) {
+        const rows = state.rows;
+        const result = await read(rows);
+        scope.assertCurrent(signal);
+        if (!result) return;
+        if (rows !== state.rows) continue;
+        state.rows = [...result.items];
+        state.next = result.next_cursor;
+        state.pending = state.pending.filter(item => !item.restored || !state.rows.some(saved => saved.id === item.id));
+        page.render();
+        return;
+      }
+    });
+    reading = done.catch(() => undefined);
+    return done;
   };
-  page.refresh = () => page.load().catch((error: unknown) => {
-    if (isAbort(error)) return;
+  let more: Promise<void> | undefined;
+  page.loadMore = () => more ??= load(scope.signal, async rows => {
+    if (state.next === null) return;
+    const result = await readPage(state.next, scope.signal);
+    return { items: [...rows, ...result.items], next_cursor: result.next_cursor };
+  }).finally(() => { more = undefined; });
+
+  // Reread only as far as the person has paged. The owner supplies both the order and each continuation.
+  const readWindow = async (count: number, signal: AbortSignal): Promise<IssueListResult> => {
+    const items: IssueSummary[] = [];
+    let cursor: string | null = null;
+    do {
+      const result = await readPage(cursor, signal);
+      scope.assertCurrent(signal);
+      items.push(...result.items);
+      cursor = result.next_cursor;
+    } while (cursor !== null && items.length < count);
+    return { items, next_cursor: cursor };
+  };
+  page.refreshList = (signal, ids) => load(signal, async rows => {
+    if (!ids) return readWindow(rows.length, signal);
+    const known = new Map(rows.map(row => [row.id, row]));
+    if ([...ids].some(id => !known.has(id))) return readWindow(rows.length, signal);
+    // A known row needs only its summary, including when it had screenshots.
+    for (const id of ids) {
+      const result = await page.api<IssueListResult>("list?id=" + encodeURIComponent(id), undefined, signal);
+      scope.assertCurrent(signal);
+      const item = result.items[0];
+      if (!item) known.delete(id);
+      else if (item.created_at === known.get(id)!.created_at) known.set(id, item);
+      else return readWindow(rows.length, signal);
+    }
+    return { items: [...known.values()], next_cursor: state.next };
+  }).catch((error: unknown) => {
+    if (signal.aborted || !scope.alive || isAbort(error)) return;
     el.list.removeAttribute("aria-busy");
     el.list.innerHTML = '<li class="issues-empty">' + esc(t.text("issues.list.read-failed")) + ' <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-issue-reload>' + esc(t.text("issues.list.retry")) + "</button></li>";
+    page.$("more").hidden = true;
   });
 }

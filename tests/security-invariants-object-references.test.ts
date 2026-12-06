@@ -75,7 +75,7 @@ test("S-26 a reference answer the Host cannot confirm never reaches the run", { 
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     const owner = { project_id: "a", plugin_id: "caller", install_id: "i", actor_id: "web-user" };
     const session = await adapter.createSession({ ...owner, workspace: "business", title: "S-26" });
-    const role = { role_id: "asker", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+    const role = { role_id: "asker", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
     const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "asker", role, task: "约一个复盘会" });
     const question = await until(async () => (await adapter.read(handle.ref)).awaiting_input[0], "the question");
     return { adapter, run: handle.ref, question };

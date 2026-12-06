@@ -9,7 +9,7 @@ import type { AgentRunHandle } from "@molis-ai/molis-work-contracts/services/age
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 
 const owner = { project_id: "p", plugin_id: "fixture", install_id: "i", actor_id: "person" };
-const manifest = { roles: [{ role_id: "reader", version: 1, name: "Reader", execution: "read-only" as const, host_tools: [], workspace: "none" as const }], prompts: [] };
+const manifest = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, host_tools: [], workspace: "none" as const }], prompts: [] };
 for (const revoke of [false, true]) test(`real Node transport executes the original Agent dispatch fence; revoked=${revoke}`, { timeout: 30_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-c3-fence-")); let requests = 0, synchronousChecks = 0, current = true;
   const server = createServer(async (req, res) => {

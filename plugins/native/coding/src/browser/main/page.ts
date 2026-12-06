@@ -89,6 +89,8 @@ export interface State {
   liveRun: string;
   liveTicket: number;
   loading: boolean;
+  /** A read was asked for while one was under way: read again after it. */
+  readAgain: boolean;
   materialSelections: Map<string, readonly unknown[]>;
   materialTicket: number;
   mcpChoices: McpToolRef[];
@@ -106,7 +108,6 @@ export interface State {
   paintFrame: number;
   phases: Record<string, string>;
   planEntries: PlanEntry[];
-  pollingTicks: number;
   ports: PagePorts;
   progressSaving: boolean;
   progressTicket: number;

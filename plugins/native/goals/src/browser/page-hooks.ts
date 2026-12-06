@@ -8,7 +8,7 @@ import type { momentumClient } from "./momentum.js";
 import type { CanvasView } from "./momentum-viewport.js";
 import type { navigationClient } from "./navigation.js";
 import { stripCopyIds, type PageHost, type PaneRoot, type PaneShowing, type SavedUi, type WorkbenchTab } from "./page-host.js";
-import type { GoalDataElement, PageState, pageRefresh } from "./page-refresh.js";
+import type { PageState, pageRefresh } from "./page-refresh.js";
 import type { panelsClient } from "./panels.js";
 import type { relationClient } from "./relation.js";
 import type { treeClient } from "./tree.js";
@@ -18,7 +18,6 @@ import type { workFrameClient } from "./work-frame.js";
 export interface HookParts {
   readonly host: PageHost;
   readonly page: PageState;
-  readonly goalData: GoalDataElement;
   readonly documentPane: HTMLElement;
   readonly treeScroll: HTMLElement | null;
   readonly collectionView: boolean;
@@ -54,7 +53,7 @@ const FOCUS_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "
 
 /** The hooks object of the Goals page client. */
 export function pageHooks(parts: HookParts) {
-  const { host, page, goalData, documentPane, treeScroll, collectionView, documentCollection, directGoalRequested, storageKey, goalMoveReceiptKey,
+  const { host, page, documentPane, treeScroll, collectionView, documentCollection, directGoalRequested, storageKey, goalMoveReceiptKey,
     frameContainer, workFrame, stageList, visibleGoals, applySelection, restoreLastGoal, activateFocusSection, revealFocusTarget, loadGoalDocument,
     loadGoalDocumentInto, ensureCopiedEventDocument, eventDocument, panels, dialogs, lifecycle, momentum, tree, relation, navigation, refresh } = parts;
   const { workspace, directoryPane: treePane, showToast, lifetime, getSurface, setWorkSurface, setDirectory, setWorkspaceMode,
@@ -310,33 +309,18 @@ export function pageHooks(parts: HookParts) {
   const run = () => {
     relation.updateRelationPreviews();
     relation.updateAllRelationFormPreviews();
-    // Off the Goal stage, fold attention hints into the next board poll (W4-10).
-    // Goals' snapshot cursor belongs to another journal; neither projection has acknowledged a platform cursor yet.
     const scope = lifetime();
-    scope.poll(async signal => {
-      page.boardVisibleSignal = signal;
-      if (refresh.goalStageVisible()) await refresh.refreshBoard(false, signal);
-      else if (page.observedBoardCursor !== undefined && page.observedBoardCursor !== goalData.boardCursor) await refresh.refreshBoard(false, signal, page.observedBoardCursor);
-      const failure = refresh.takeFailure();
-      if (failure) throw failure;
-    }, 4000);
-    scope.listen(document, "molis-work:attention", event => {
-      const cursor = (event.detail as { board_cursor?: unknown } | null)?.board_cursor;
-      if (typeof cursor !== "number") return;
-      page.observedBoardCursor = Math.max(page.observedBoardCursor ?? cursor, cursor);
-      if (refresh.goalStageVisible()) void refresh.refreshBoard(false, page.boardVisibleSignal, page.observedBoardCursor);
-    });
-    const refreshVisibleGoal = () => { if (refresh.goalStageVisible()) void refresh.refreshBoard(); };
-    scope.listen(document, "molis-work:place-changed", () => requestAnimationFrame(refreshVisibleGoal));
-    scope.listen(window, "resize", refreshVisibleGoal);
-    // Splitting, unsplitting or narrowing the workspace changes which Goal panes show (102-1).
-    const tabWorkspaceRoot = q("[data-tab-workspace]");
-    if (tabWorkspaceRoot) {
-      const observer = new MutationObserver(() => requestAnimationFrame(refreshVisibleGoal));
-      observer.observe(tabWorkspaceRoot, { attributes: true, attributeFilter: ["data-solo", "data-split-narrow", "data-exclusive"] });
-      scope.own(() => observer.disconnect());
-    }
-    scope.own(() => clearTimeout(page.deferredRefreshTimer));
+    scope.own(host.onRefresh(refresh.onRefresh));
+    // A held-back change is applied once the person can see it: a menu closed, a form left, a pane or the window shown again.
+    const catchUp = () => requestAnimationFrame(refresh.catchUp);
+    const listen = (target: EventTarget, type: string, capture = false) => {
+      target.addEventListener(type, catchUp, { capture, signal: scope.signal });
+    };
+    listen(document, "toggle", true);
+    listen(document, "focusout");
+    listen(document, "reset");
+    listen(document, "visibilitychange");
+    listen(document, "molis-work:place-changed");
   };
 
   return {
@@ -353,7 +337,7 @@ export function pageHooks(parts: HookParts) {
     }),
     applyUiState,
     scrollPane: () => documentPane,
-    surfaceSet: () => frameContainer?.sync(),
+    surfaceSet: () => { frameContainer?.sync(); requestAnimationFrame(refresh.catchUp); },
     open: () => restoreLastGoal(true),
     hidden: () => { goalWorkspaceMode = workspace.dataset.workspaceMode || "graph"; },
     workspaceMode: () => goalWorkspaceMode,
@@ -400,7 +384,6 @@ export function pageHooks(parts: HookParts) {
     layout: () => momentum.scheduleGoalGraphLayout(),
     selected: () => page.selected,
     reveal: (target: Element) => revealFocusTarget(target),
-    searchActivity: () => refresh.scheduleDeferredRefresh(),
     click,
     anchor: (targetId: string) => {
       const reader = eventReaderFromTargetId(targetId), factor = goalFactorFromTargetId(targetId);

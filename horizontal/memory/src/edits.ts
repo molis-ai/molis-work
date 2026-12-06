@@ -8,7 +8,6 @@ import { assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMe
 import { MAX_TEXT, changeView, memoryActor } from "./shapes.js";
 import { fromEntryMeta, toEntryMeta } from "./facts.js";
 import { disableEarlierContentUndo } from "./places.js";
-import { looksLikeSecret } from "./text.js";
 import { memoryErrors } from "./errors.js";
 
 interface EditPorts {
@@ -33,7 +32,6 @@ export class MemoryEdits {
         let entry = located.entry;
         const text = typeof request.text === "string" ? request.text.trim() : null;
         if (text !== null && (!text || text.length > MAX_TEXT)) throw memoryErrors.invalid(`记忆内容要在 1–${MAX_TEXT} 字之间`);
-        if (text && looksLikeSecret(text)) throw memoryErrors.invalid("这段内容看起来含有密码、密钥或令牌，秘密不会进入长期记忆");
         if (request.kind && !MEMORY_FORMAL_KINDS.includes(request.kind)) throw memoryErrors.invalid("记忆类别只能是偏好、约定、背景事实或经验");
         const meta: MemoryMetaRecord = { ...located.meta, ...(request.kind ? { kind: request.kind } : {}), ...(request.applies ? { applies: request.applies } : {}),
           ...(request.expires_at !== undefined ? { expires_at: request.expires_at } : {}), updated_at: at };
@@ -152,7 +150,6 @@ export class MemoryEdits {
       if (typeof request.text !== "string" || !request.text.trim() || request.text.trim().length > MAX_TEXT)
         throw memoryErrors.invalid(`记忆内容要在 1–${MAX_TEXT} 字之间`);
       text = request.text.trim();
-      if (looksLikeSecret(text)) throw memoryErrors.invalid("这段内容看起来含有密码、密钥或令牌，秘密不会进入长期记忆");
     }
     if (request.applies !== undefined) {
       const { applies_when: _oldWhen, ...retained } = meta;

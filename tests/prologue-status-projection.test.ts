@@ -3,7 +3,7 @@ import test from "node:test";
 import { PrologueAgentAdapter, type PrologueRuntimePort, type PrologueRestoredSession, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
 
 const owner = { project_id: "status-board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "status-install", actor_id: "person" };
-const frozen = { role_id: "reader", role_version: 1, execution: "read-only" as const, model_id: "fixture", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null };
+const frozen = { role_id: "reader", execution: "read-only" as const, model_id: "fixture", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null };
 const ref = { session_id: "status-session", runtime_id: "prologue" };
 type SavedRun = NonNullable<Awaited<ReturnType<NonNullable<PrologueRuntimePort["sessions"]["restore"]>>>>["runs"][number];
 const savedFrozen: SavedRun["frozen"] = { ...frozen, workspace: "none" };
@@ -30,7 +30,7 @@ test("warm status reads the current phase after an asynchronous step board looku
     const directory = { canonical_path: "/tmp/warm-status", realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Warm status", directory });
     await adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader",
-      role: { role_id: "reader", version: 1, execution: "read-only", host_tools: ["board-read", "board-open", "board-report"], prompts: [] },
+      role: { role_id: "reader", execution: "read-only", host_tools: ["board-read", "board-open", "board-report"], prompts: [] },
       execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_artifact_id: plan.source.artifact_id, source_version: 1, text: JSON.stringify(plan) }],
     });
     const pending = adapter.readSessionStatus(session);
@@ -152,7 +152,7 @@ test("streamed text reaches a follower gathered, while a phase change goes at on
     const directory = { canonical_path: "/tmp/stream-notify", realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Stream", directory });
     const handle = await adapter.start({ ...owner, session, directory, task: "Answer", role_id: "reader",
-      role: { role_id: "reader", version: 1, execution: "read-only", host_tools: [], prompts: [] } });
+      role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
     const seen: string[] = [];
     const stop = adapter.observe(handle.ref, view => { seen.push(`${view.phase}:${view.turns.at(-1)?.text ?? ""}`); });
     assert.equal(seen.length, 1);
@@ -188,7 +188,7 @@ test("CORE-05 CORE-06: coalescing timer cancels on unsubscribe/close and invalid
   });
   const session = await liveAdapter.createSession({ ...owner, title: "Clean", directory });
   const handle = await liveAdapter.start({ ...owner, session, directory, task: "Answer", role_id: "reader",
-    role: { role_id: "reader", version: 1, execution: "read-only", host_tools: [], prompts: [] } });
+    role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
   const seenAfterStop: string[] = [];
   const stop = liveAdapter.observe(handle.ref, view => { seenAfterStop.push(view.turns.at(-1)?.text ?? ""); });
   assert.equal(seenAfterStop.length, 1);
@@ -234,7 +234,7 @@ test("CORE-05 CORE-06: coalescing timer cancels on unsubscribe/close and invalid
     const detach = restoreAdapter.observe(savedRun.ref, () => {});
     detach();
     await assert.rejects(restoreAdapter.start({ ...owner, session: restoredSession, directory, task: "Retry", role_id: "reader",
-      role: { role_id: "reader", version: 1, execution: "read-only", host_tools: [], prompts: [] } }), /start rejected/);
+      role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } }), /start rejected/);
     assert.throws(() => restoreAdapter.observe(savedRun.ref, () => {}), /找不到这次执行/);
     const reloaded = await restoreAdapter.readSession(restoredSession);
     assert.equal(restores, 2);

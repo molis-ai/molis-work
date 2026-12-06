@@ -39,7 +39,7 @@ await caller.beforeEffect();
 
 `originalText` 来自当前动作已校验的输入；示例错误码换成本插件实际声明的值。先获得有效结果，`await caller.beforeEffect()` 之后再保存并返回。结构化输出要验证字段和含义，解析失败保留原文供恢复，不写伪造的默认成功数据。
 
-调用链是 `services.model.complete` → Local Host → 同一 Home 的 Prologue Runtime → 模型。身份、授权、凭据、取消、调用预算由宿主负责；插件代码不直连模型供应商。
+调用链是 `services.model.complete` → Local Host → 同一 Home 的 Prologue Runtime → 模型。身份、授权、凭据、取消由宿主负责；等多久、回复多长由插件定（`timeout_ms`、`max_output_tokens`，D-30；不给就等到答完或被取消，回复长度按所选模型的窗口派生）。插件代码不直连模型供应商。
 
 `complete()` 返回 `{ text }` 与推理回执，不能假定它已提供流式消息、结构化校验或运行记录目录。宿主在模型派出与结果返回前复核当前 Action/安装授权及取消，插件自身仍需验证领域结果再保存。
 

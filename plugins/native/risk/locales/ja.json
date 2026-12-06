@@ -174,7 +174,7 @@
     "risk.actions.notes-add.title": "リスクの経過メモを追加",
     "risk.actions.notes-add.description": "リスクの経過タイムラインにメモを追加し、入力した内容をそのまま保存します。",
     "risk.actions.links-find.title": "関連付けできる内容を検索",
-    "risk.actions.links-find.description": "本人のページの選択欄で使います。このプロジェクトで閲覧できる内容をキーワードで検索し、関連付けや関連での絞り込みに使います。種類を指定するとその種類だけを検索し、件数はページの指定どおりです（選択欄は最大 8 件を表示）。",
+    "risk.actions.links-find.description": "このプロジェクトで閲覧できる項目をキーワードと任意の種類で検索します。結果をページごとに読み、リスクの関連付けや絞り込みに使えます。",
     "risk.actions.review-get.title": "リスク見直しを確認",
     "risk.actions.review-get.description": "Schedule に登録されたこのリスクの見直し予定、状態、前回の結果、読み取り許可を確認します。",
     "risk.actions.review-schedule.title": "リスク見直しを予定・変更",

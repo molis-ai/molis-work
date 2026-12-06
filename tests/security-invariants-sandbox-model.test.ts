@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineInstructionPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { PLUGIN_MODEL_LIMITS, type PluginDefinition, type PluginManifest, type PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginDefinition, type PluginManifest, type PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { MemoryPluginConsentLedger, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
@@ -171,14 +171,11 @@ test("S-66 RAC-232 the Host's own client refuses a request outside the plugin's 
   assert.equal(r.model.calls.length, 0, "none of them reached the model");
 });
 
-test("S-66 RAC-232 a call cancelled or revoked before the model is asked, or while it answers, gets no answer; the limits are the Host's", { timeout: 60_000 }, async t => {
+test("S-66 RAC-232 a call cancelled or revoked before the model is asked, or while it answers, gets no answer", { timeout: 60_000 }, async t => {
   const r = await rig(t);
   const cancelled = async () => { throw Object.assign(new Error("cancelled"), { code: "actions.cancelled" }); };
   assert.deepEqual(await r.call({}, { caller: { beforeEffect: cancelled } }), { error: "actions.cancelled" }, "the original call is no longer current");
   assert.equal(r.model.calls.length, 0, "the model was never asked");
-  assert.deepEqual(await r.invoke({ timeout_ms: PLUGIN_MODEL_LIMITS.max_timeout_ms + 1 }), { error: "plugin.model_limit_exceeded" }, "a timeout above the Host's ceiling");
-  assert.deepEqual(await r.invoke({ max_output_tokens: PLUGIN_MODEL_LIMITS.max_output_tokens + 1 }), { error: "plugin.model_limit_exceeded" }, "output tokens above the Host's ceiling");
-  assert.equal(r.model.calls.length, 0);
   // A guard that agrees before the model is asked and before the request is sent, and disagrees when it has answered: the answer is not handed over.
   let asks = 0;
   assert.deepEqual(await r.call({}, { caller: { beforeEffect: async () => { if (++asks > 2) await cancelled(); } } }), { error: "actions.cancelled" }, "authority gone while the model answered");

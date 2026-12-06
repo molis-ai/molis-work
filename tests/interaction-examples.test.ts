@@ -43,7 +43,7 @@ test("AC-12 §15.8 example 1: one card asks for a moment, a length and a Goal; a
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "example", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, workspace: "business", title: "Example 1" });
-  const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "帮我约一个下周的复盘会" });
   const deadline = Date.now() + 20_000;
   let pending: AgentPendingQuestion | undefined;

@@ -788,7 +788,7 @@ export interface AssistantRoundDiagnostics {
   /** Frozen at the start; null when the runtime no longer has the run. */
   frozen: {
     model_id: string;
-    role: { id: string; version: number };
+    role: { id: string };
     execution: string;
     character: { ref: CharacterRoleRef; title: string } | null;
     prompts: Array<{ prompt_id: string; version: number; layer: string; user_revision?: number }>;

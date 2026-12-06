@@ -319,7 +319,7 @@ test("Dataset：行列、CSV、导出、版本回滚，重开还在；加列是�
     await actions.invoke(datasetActions.snapshot, { id, note: "导入后" });
     await actions.invoke(datasetActions.update, { id, rows: [] });
     const versions = await actions.invoke(datasetActions.versions, { id });
-    const versionId = versions.versions[0]?.id ?? "";
+    const versionId = versions.items[0]?.id ?? "";
     const rolled = await actions.invoke(datasetActions.rollback, { id, version_id: versionId });
     const restored = rolled.dataset;
     assert.equal(restored.rows.length, 2);

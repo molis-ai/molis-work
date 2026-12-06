@@ -68,7 +68,7 @@ test("subtask original requests deliver once, continue the same child and surviv
       return reply(undefined, childCalls === 2 ? "Original child completed." : childCalls === 3 ? "Continued child completed." : "Retried child completed.");
     }
     if (++parentCalls === 1) {
-      const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0]; assert.ok(character);
+      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
       return reply({ name: "dispatch-subagent", input: { instruction: "SAI_CHILD_ORIGINAL: inspect without changing files.", tools: [], character, idempotencyKey: "sai-child" } });
     }
     return reply(undefined, "Parent finished.");
@@ -269,14 +269,14 @@ test("business subagent's first run binds its own action session and keeps write
       return reply(undefined, "The requested note was saved.");
     }
     if (++parentCalls === 1) {
-      const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0]; assert.ok(character);
+      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
       return reply({ name: "dispatch-subagent", input: { instruction: "SAI_BUSINESS_CHILD: Save one note through the approved capability.", tools: [], character, idempotencyKey: "business-child" } });
     }
     return reply(undefined, "The child is handling the note.");
   });
   try {
-    const manifest: AgentManifest = { roles: [{ role_id: "parent", version: 1, name: "Parent", workspace: "business", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS], prompts: [] }],
-      prompts: [{ prompt_id: "child", version: 1 }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", version: 1, name: "Child", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS] }] } };
+    const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", workspace: "business", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS], prompts: [] }],
+      prompts: [{ prompt_id: "child", version: 1 }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS] }] } };
     const prompts: AgentPromptText[] = [{ prompt_id: "child", version: 1, body: "Use the available business actions to finish the assigned task." }];
     const session = await f.adapter.createSession({ ...owner, title: "Business", workspace: "business" });
     const parent = await f.host.start("prologue", { ...owner, session, workspace: "business", role_id: "parent", task: "Delegate one business operation.", action_gateway: true },
@@ -318,7 +318,7 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
   const f = await fixture(body => {
     if (userTexts(body).includes("Dispatch the question child.")) {
       if (++parentCalls > 1) return reply(undefined, "Parent finished.");
-      const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0]; assert.ok(character);
+      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
       return reply({ name: "dispatch-subagent", input: { instruction: "SAI_QUESTION_CHILD: ask the original duration question.", tools: [], character, idempotencyKey: "question-child", background: true, ...(separate ? { workspace: "original-tree" } : {}) } });
     }
     if (++childCalls === 1) return reply({ name: "ask-user", input: { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true }] } });
@@ -465,7 +465,7 @@ test("stopping or failing to read one SDK child leaves its sibling able to recei
       assert.ok(userTexts(body).some(text=>text.includes(supplement)));return reply(undefined,"B finished with its own supplement");
     }
     if(++parentCalls<=2){
-      const character=JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0];assert.ok(character);
+      const character=JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0];assert.ok(character);
       const child=parentCalls===1?"A":"B";
       return reply({name:"dispatch-subagent",input:{instruction:`SAI_SIBLING_${child}: independently read.`,tools:[],character,idempotencyKey:`sibling-${child}`,background:true}});
     }

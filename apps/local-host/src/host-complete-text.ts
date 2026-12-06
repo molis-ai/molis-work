@@ -248,7 +248,6 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   const timeoutMs = request.timeoutMs === "until-cancelled" ? TIMER_MAX_MS : request.timeoutMs ?? 120_000;
   const maxOutputTokens = request.maxOutputTokens === "model-window" ? windowOutputCeiling(config.context_tokens) : request.maxOutputTokens ?? 5000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > TIMER_MAX_MS || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) throw new Error("模型调用限制无效");
-  if (request.system !== undefined && request.system.length > 64_000) throw new Error("模型指令过长");
   signal?.throwIfAborted();
   // Before dispatch a revoked source keeps its own reason; once sent, a failure after a change is that change.
   let dispatched = false, answered = false;

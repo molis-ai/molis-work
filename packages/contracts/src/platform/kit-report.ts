@@ -137,7 +137,8 @@ export type KitReportedEntry =
   | (KitReportedCommon & { kind: "prompt"; ref: { owner_id: string; prompt_id: string };
       /** The roles it belongs to (§4.2); empty means the personal assistant. */
       prompt: { use: "agent" | "instruction"; edited: boolean; roles: KitRoleRef[] } })
-  | (Omit<KitReportedCommon, "version"> & { version?: KitVersion; kind: "role"; ref: KitRoleRef;
+  // A role, like a Character, is always its current declaration: it has no version.
+  | (Omit<KitReportedCommon, "version"> & { version?: never; kind: "role"; ref: KitRoleRef;
       /** `host_tools` as declared: the pack's tools are computed from these (§4.3). */
       role: { subagent: boolean; execution?: AgentRoleExecution; host_tools: string[] } })
   | (KitReportedCommon & { kind: "tool"; ref: { tool: string }; tool: { origin: KitToolOrigin; writes: boolean } })

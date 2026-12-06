@@ -128,7 +128,7 @@ export type PermissionDenyFloor = `C-${string}` | "explicit_deny" | "cross_space
  * A refusal carries a text key for the page, never free text.
  */
 export type PermissionDecision =
-  | { readonly verdict: "allow"; readonly grantId?: string; readonly via: "action_as_grant" | "persistent_grant" | "once" | "scope_default" | "tier_default" | "manage_permission" }
+  | { readonly verdict: "allow"; readonly grantId?: string; readonly via: "action_as_grant" | "persistent_grant" | "once" | "scope_default" | "tier_default" | "manage_permission" | "assistant_on_request" }
   | {
       readonly verdict: "prompt";
       readonly promptKey: string;
@@ -212,6 +212,7 @@ export interface UnifiedPermissionService {
    * explicit deny on the same key, so installing or reseeding never turns it back on by itself.
    * Who may change a personal asset (Skill, Character, memory or judgment rule) (`asset:edit:*`) is the person alone unless a grant says otherwise, or, for a kind
    * `ASSET_MANAGE_PERMISSIONS` names, an enabled plugin that holds that kind's manage permission (`manage_permission`, user decision 103);
+   * the Assistant, for an effect `ASSISTANT_ON_REQUEST` names for that kind, in the space its call comes from (`assistant_on_request`);
    * any other subject is refused without a prompt, and a model's change is a suggestion the person adopts.
    */
   check(request: PermissionCheckRequest): PermissionDecision;
@@ -264,6 +265,15 @@ export type EditableAssetKind = typeof EDITABLE_ASSET_KINDS[number];
  * name is changed only by the person or a grant.
  */
 export const ASSET_MANAGE_PERMISSIONS: Readonly<Partial<Record<EditableAssetKind, string>>> = Object.freeze({ "judgment-rule": "functions:manage" });
+
+/**
+ * What the Assistant does to the person's own asset of a kind when the person asks it to, with no grant and no prompt: their asking is the
+ * consent (`assistant_on_request`). Only the `assistant` subject, only these effects, only in the space the call comes from (C-11 stays
+ * before it); a plugin, a workflow, an MCP server or client, a task and any other subject are refused as for any asset edit. Memory's
+ * `destructive` is erasing a passage from one memory: user decision 61, and the person's answer of 2026-12-05 「助理直接抹」 (the Assistant
+ * erases it and says which entry; only in the person's own space). One table for every kind alike.
+ */
+export const ASSISTANT_ON_REQUEST: Readonly<Partial<Record<EditableAssetKind, readonly EffectClass[]>>> = Object.freeze({ memory: Object.freeze(["destructive"] as const) });
 
 /** The kind an `asset:edit:<kind>:<id>` capability names, or undefined for any other capability. */
 export function editableAssetKindOf(capabilityId: string): EditableAssetKind | undefined {

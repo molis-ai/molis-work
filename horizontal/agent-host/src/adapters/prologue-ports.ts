@@ -114,7 +114,6 @@ export interface PrologueStartInput {
   /** Character frozen from the Plugin's own role declaration. */
   character: {
     id: string;
-    version: number;
     name: string;
     /** Composed prompt bodies. The composition stages them as a resource. */
     instructions: string;

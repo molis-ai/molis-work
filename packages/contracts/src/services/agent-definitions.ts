@@ -67,7 +67,6 @@ export interface AgentPromptRegistration extends LocalizedAgentBody {
 
 export interface AgentRoleRegistration {
   role_id: string;
-  version: number;
   name: string;
   purpose: string;
   execution: AgentRoleExecution;
@@ -148,7 +147,6 @@ export interface AgentRoleView {
   owner_id: string;
   source: AgentDefinitionSource;
   role_id: string;
-  version: number;
   name: string;
   purpose: string;
   execution: AgentRoleExecution;

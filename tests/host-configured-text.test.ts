@@ -16,7 +16,7 @@ import { feedInformationPlanAction } from "@molis-ai/molis-work-plugin-feed";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { asideReply } from "./fixtures/ending-review.js";
 import { AGENT_PROMPT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { SKILLS_PERMISSIONS, skillAuthoringActions, skillDraftActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILLS_PERMISSIONS, skillAuthoringActions, skillWorkshopActions, type SkillAuthoredFields, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observed } from "./fixtures/observation-block.js";
 
@@ -97,14 +97,13 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   const fields = { name: "周报整理", description: "用来整理进展。", body: "# 整理最近的进展", applies_to: "assistant" };
   f.answer(async () => providerReply(JSON.stringify(fields)));
   const initial = await actions.invoke(skillAuthoringActions.draft, { intent: "只给模型看的起草材料" });
-  const draft = await actions.invoke(skillDraftActions.create, { scope: "project", target: { kind: "new" }, fields: initial,
-    case: { title: "一份周报", task: "只给模型看的回放材料", expected: "按状态归类。" } });
   f.answer(async () => providerReply(JSON.stringify({ ...fields, body: "按状态归类。" })));
-  const revised = await actions.invoke(skillDraftActions.revise, { draft_id: draft.draft_id, expected_revision: draft.revision, instruction: "按状态分组" });
-  assert.equal(revised.fields.body, "按状态归类。");
+  const revised = await actions.invoke(skillWorkshopActions.revise, { scope: "project", fields: initial, instruction: "按状态分组" });
+  assert.equal(revised.body, "按状态归类。");
   f.answer(async request => providerReply(String(request.messages.at(-1)?.content).includes("对照技能回放的结果")
     ? JSON.stringify({ results: [{ index: 0, verdict: "match", differences: [] }] }) : "按状态归类。"));
-  const trial = await actions.invoke(skillDraftActions.runTrial, { draft_id: draft.draft_id, expected_revision: revised.revision, case_id: draft.cases[0]!.case_id });
+  const trial = await actions.invoke(skillWorkshopActions.runTrial, { scope: "project", fields: revised,
+    case: { title: "一份周报", task: "只给模型看的回放材料", expected: "按状态归类。" } });
   assert.equal(trial.verdict, "match");
   f.answer(async () => providerReply(JSON.stringify({ message: "只给调用方看的方案", action: null })));
   assert.equal((await actions.invoke(feedInformationPlanAction, { prompt: "只给模型看的方案材料" })).message, "只给调用方看的方案");
@@ -386,13 +385,10 @@ for (const use of ["revise", "replay"] as const) test(
     const client = f.host.homeActionClient();
     const person: ActionCallContext = { actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SKILLS_PERMISSIONS, "model:invoke"] };
     const fields = { name: "比较实际状态", description: "检查模型是否仍能用于这次回放。", applies_to: "assistant" as const, body: "# 原来写下的做法" };
-    const draft = await client.invoke(person, skillDraftActions.create, { scope: "home", target: { kind: "new" }, fields,
-      case: { title: "原答案", task: "整理当前事项", expected: "按状态归类。" } });
-    const read = () => client.invoke(person, skillDraftActions.read, { draft_id: draft.draft_id });
-    const input = { draft_id: draft.draft_id, expected_revision: draft.revision };
+    const known = { title: "原答案", task: "整理当前事项", expected: "按状态归类。" };
     const run = (caller: ActionCallContext) => use === "revise"
-      ? client.invoke(caller, skillDraftActions.revise, { ...input, instruction: "按状态逐项分组" })
-      : client.invoke(caller, skillDraftActions.runTrial, { ...input, case_id: draft.cases[0]!.case_id });
+      ? client.invoke(caller, skillWorkshopActions.revise, { scope: "home", fields, instruction: "按状态逐项分组" })
+      : client.invoke(caller, skillWorkshopActions.runTrial, { scope: "home", fields, case: known });
     const body = "# 按最新配置生成的做法";
     let answered = false, checksAfterReply = 0, switched = false;
     f.answer(async request => {
@@ -403,21 +399,17 @@ for (const use of ["revise", "replay"] as const) test(
       return { choices: [{ message: { content } }] };
     });
     const failed = run({ ...person, async validate_authority() {
-      // Inference and its Host transport each check the completed reply. The next check belongs to the Skill write.
+      // Inference and its Host transport each check the completed reply. The next check is the action's own, before it answers.
       if (!answered || ++checksAfterReply !== 3) return;
       f.catalog.models.upsert({ ...provider, models: [{ model_id: "replacement-model", enabled: true }] });
       switched = true;
     } });
     const error = await failed.then(() => undefined, (cause: { code?: string }) => cause.code);
-    assert.equal(switched, true, "the real model changed at the final write boundary");
-    const kept = await read();
-    assert.deepEqual([kept.revision, kept.fields, kept.cases, kept.trial, kept.untried], [draft.revision, draft.fields, draft.cases, undefined, draft.untried]);
-    assert.equal(error, "actions.configuration_changed");
-    await run(person);
-    const saved = await read();
-    assert.deepEqual(saved.cases, draft.cases);
-    if (use === "revise") assert.deepEqual([saved.revision, saved.fields.body, saved.untried], [draft.revision + 1, body, draft.untried]);
-    else assert.deepEqual([saved.revision, saved.trial?.verdict, saved.untried], [draft.revision, "match", []]);
+    assert.equal(switched, true, "the real model changed at the final answer boundary");
+    assert.equal(error, "actions.configuration_changed", "the reply of the original model is not handed back");
+    const answer = await run(person);
+    if (use === "revise") assert.equal((answer as SkillAuthoredFields).body, body);
+    else assert.equal((answer as SkillTrial).verdict, "match");
     const callsPerAttempt = use === "revise" ? 1 : 2;
     assert.deepEqual(f.requests.map(request => request.body.model),
       [...Array(callsPerAttempt).fill("configured-model"), ...Array(callsPerAttempt).fill("replacement-model")]);
@@ -427,10 +419,8 @@ for (const use of ["revise", "replay"] as const) test(
 test("QEA-128 replacing a connection after the Skill replies prevents sending them to the judge", { timeout: 35_000 }, async () => fixture(async f => {
   const connection = configure(f), client = f.host.homeActionClient();
   const person: ActionCallContext = { actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SKILLS_PERMISSIONS, "model:invoke"] };
-  const draft = await client.invoke(person, skillDraftActions.create, { scope: "home", target: { kind: "new" },
-    fields: { name: "分入口回放", description: "整理周报时使用。", applies_to: "both", body: "# 按状态归类" },
-    case: { title: "已知答案", task: "整理进展", expected: "按状态归类。" } });
-  const input = { draft_id: draft.draft_id, expected_revision: draft.revision, case_id: draft.cases[0]!.case_id };
+  const input = { scope: "home", fields: { name: "分入口回放", description: "整理周报时使用。", applies_to: "both", body: "# 按状态归类" },
+    case: { title: "已知答案", task: "整理进展", expected: "按状态归类。" } } as const;
   const bothStarted = Promise.withResolvers<void>(), firstChecked = Promise.withResolvers<void>();
   let outputs = 0, replied = 0, afterReply = 0, changed = false, judged = 0;
   f.answer(async request => {
@@ -444,7 +434,7 @@ test("QEA-128 replacing a connection after the Skill replies prevents sending th
     replied++;
     return { choices: [{ message: { content: "按状态归类。" } }] };
   });
-  const run = (caller: ActionCallContext) => client.invoke(caller, skillDraftActions.runTrial, input);
+  const run = (caller: ActionCallContext) => client.invoke(caller, skillWorkshopActions.runTrial, input);
   const error = await run({ ...person, signal: AbortSignal.timeout(20_000), async validate_authority() {
     if (!replied) return;
     afterReply++;
@@ -457,12 +447,9 @@ test("QEA-128 replacing a connection after the Skill replies prevents sending th
   assert.equal(changed, true);
   assert.equal(judged, 0, "no judgment request consumed replies from the invalidated connection");
   assert.equal(error, "actions.configuration_changed");
-  const read = () => client.invoke(person, skillDraftActions.read, { draft_id: draft.draft_id });
-  const kept = await read();
-  assert.deepEqual([kept.revision, kept.trial, kept.untried], [draft.revision, undefined, draft.untried]);
-  await run(person);
+  const trial = await run(person);
   assert.equal(judged, 1);
-  assert.deepEqual((await read()).trial?.cells.map(cell => [cell.consumer, cell.verdict]), [["assistant", "match"], ["coding", "match"]]);
+  assert.deepEqual(trial.cells.map(cell => [cell.consumer, cell.verdict]), [["assistant", "match"], ["coding", "match"]]);
   assert.deepEqual(f.requests.map(request => request.headers.authorization), [
     "Bearer configured-fixture-key", "Bearer configured-fixture-key",
     "Bearer new-test-model-connection", "Bearer new-test-model-connection", "Bearer new-test-model-connection",

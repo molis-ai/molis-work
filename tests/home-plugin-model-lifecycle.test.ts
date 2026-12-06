@@ -75,6 +75,38 @@ for (const invalidation of ["cancel", "disable", "revoke"] as const) {
   });
 }
 
+// C-09: the model is not let go by hand here. It waits on the request's own signal alone, so only stopping or revoking the plugin can end
+// the wait; a request already sent must be aborted by it (a call that names no timeout has no clock of its own, D-30).
+async function stoppedWhileAnswering(t: TestContext, invalidation: "disable" | "revoke") {
+  const entered = deferred(), over = deferred();
+  let sent: AbortSignal | undefined, handed = false;
+  const completeText: HostCompleteText = async (_prompt, options = {}) => {
+    const signal = options.signal!; sent = signal; entered.resolve();
+    await new Promise<void>(resolve => { if (signal.aborted) resolve(); else signal.addEventListener("abort", () => resolve(), { once: true }); });
+    throw signal.reason;
+  };
+  const { probe, client, as, platform, install } = await served(t, { completeText });
+  probe.behavior.ask = async context => {
+    try {
+      const result = await context.services!.model!.complete(instructed(probe.instruction, "original input"));
+      handed = true; context.services!.storage!.set("late", result.text); return result.text;
+    } finally { over.resolve(); }
+  };
+  const pending = client.invoke(as(probe.permissions), probe.ask, {});
+  const refused = assert.rejects(pending);
+  await Promise.race([entered.promise, pending]);
+  if (invalidation === "disable") { platform.supervisor.revoke(probe.id); await platform.runtime.stop(install.install_id); }
+  else { await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, ["storage:private"]); }
+  await over.promise; await refused;
+  assert.equal(sent?.aborted, true, "the request already sent was aborted");
+  assert.equal(handed, false);
+  if (invalidation === "disable") await platform.supervisor.enable(probe.id);
+  else await platform.supervisor.restart(probe.id);
+  assert.equal(probe.contexts.at(-1)!.services!.storage!.get("late"), null, "no business row");
+}
+test("S-66 C-09 disable while the model answers aborts the request already sent and writes nothing", { timeout: 30_000 }, t => stoppedWhileAnswering(t, "disable"));
+test("S-66 C-09 revoke while the model answers aborts the request already sent and writes nothing", { timeout: 30_000 }, t => stoppedWhileAnswering(t, "revoke"));
+
 test("W3-06-F-06 stopping revokes old storage/model/actions before its hook awaits; reinstall changes generation and does not inherit grants", { timeout: 60_000 }, async t => {
   const { probe, client, as, platform, install } = await served(t);
   const old = probe.contexts.at(-1)!, entered = deferred(), release = deferred();

@@ -72,13 +72,19 @@ export function occurrenceOf(series: JellySeries, date: string): JellyOccurrence
   return { ...base, start_date: date, end_date: jellyAddDays(date, length), ...exceptions[date]?.patch, id: `${series.id}@${date}`, series_id: series.id, original_date: date, completed_at: completions[date] ?? null };
 }
 const intersects = (entry: JellySchedule, start: string, end: string): boolean => entry.start_date <= end && entry.end_date >= start;
-/** Sorted for one day's list: multi-day first, then all-day, then by start time; ties by creation. */
+/** The same total order as the SQLite page query: multi-day first, then all-day, time, date, creation and id. */
+export type OccurrenceOrder = readonly [number, number, string, string, string];
+export function occurrenceOrder(entry: JellyOccurrence): OccurrenceOrder {
+  return [Number(entry.start_date === entry.end_date), entry.start_time ?? -1, entry.start_date, entry.created_at, entry.id];
+}
+function binaryOrder(a: string, b: string): number {
+  return a === b ? 0 : Buffer.compare(Buffer.from(a), Buffer.from(b));
+}
+export function compareOccurrenceOrder(a: OccurrenceOrder, b: OccurrenceOrder): number {
+  return a[0] - b[0] || a[1] - b[1] || binaryOrder(a[2], b[2]) || binaryOrder(a[3], b[3]) || binaryOrder(a[4], b[4]);
+}
 export function compareJellyOccurrences(a: JellyOccurrence, b: JellyOccurrence): number {
-  const aLong = a.end_date !== a.start_date, bLong = b.end_date !== b.start_date;
-  if (aLong !== bLong) return aLong ? -1 : 1;
-  if ((a.start_time === null) !== (b.start_time === null)) return a.start_time === null ? -1 : 1;
-  if (a.start_time !== null && b.start_time !== null && a.start_time !== b.start_time) return a.start_time - b.start_time;
-  return a.start_date.localeCompare(b.start_date) || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
+  return compareOccurrenceOrder(occurrenceOrder(a), occurrenceOrder(b));
 }
 export function assertJellyDateRange(start: string, end: string): void {
   const span = jellyDaysBetween(start, end);

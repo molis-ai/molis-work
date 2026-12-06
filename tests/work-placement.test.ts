@@ -391,10 +391,10 @@ test("Goals keeps a Goal's materials: bind once, list both ways, release keeps h
   const repeat = await handlers.get(goalsInputActions.bind.capability_id)!.handle(caller, { goal_id: "g1", subject: { kind: "presentation", id: "d1" }, title: "Q4 发布评审" }) as { replayed: boolean };
   assert.equal(repeat.replayed, true);
   await assert.rejects(async () => handlers.get(goalsInputActions.bind.capability_id)!.handle(caller, { goal_id: "missing", subject: { kind: "presentation", id: "d1" }, title: "x" }), /找不到这个目标/);
-  const listed = await handlers.get(goalsInputActions.list.capability_id)!.handle(caller, { subject: { kind: "presentation", id: "d1" } }) as { bindings: unknown[] };
-  assert.equal(listed.bindings.length, 1);
+  const listed = await handlers.get(goalsInputActions.list.capability_id)!.handle(caller, { subject: { kind: "presentation", id: "d1" } }) as { items: unknown[] };
+  assert.equal(listed.items.length, 1);
   assert.deepEqual(handlers.get(goalsInputActions.release.capability_id)!.handle(caller, { goal_id: "g1", binding_id: bound.binding.binding_id }), { released: true });
-  assert.equal((await handlers.get(goalsInputActions.list.capability_id)!.handle(caller, {}) as { bindings: unknown[] }).bindings.length, 0);
+  assert.equal((await handlers.get(goalsInputActions.list.capability_id)!.handle(caller, {}) as { items: unknown[] }).items.length, 0);
   assert.equal(records.length, 1, "the receipt stays as history");
 });
 

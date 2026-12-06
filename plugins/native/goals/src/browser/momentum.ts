@@ -175,10 +175,14 @@ export function momentumClient(host: MomentumHost) {
       if (replaced) replaced.toggleAttribute("inert", inert);
     }
   };
-  const loadGoalGraph = async (force = false): Promise<boolean> => {
+  const loadGoalGraph = async (force = false, signal?: AbortSignal): Promise<boolean> => {
     const graph = graphElement();
-    if (!graph || (!force && graph.dataset.loaded === "true")) return true;
-    if (goalGraphRequest) return goalGraphRequest;
+    if (signal?.aborted || !graph || (!force && graph.dataset.loaded === "true")) return true;
+    if (goalGraphRequest) {
+      if (!force) return goalGraphRequest;
+      await goalGraphRequest;
+      return signal?.aborted ? false : loadGoalGraph(true, signal);
+    }
     graph.setAttribute("aria-busy", "true");
     const status = graph.querySelector<HTMLElement>("[data-goal-momentum-status]");
     const retry = graph.querySelector<HTMLElement>("[data-retry-goal-momentum]");
@@ -190,7 +194,8 @@ export function momentumClient(host: MomentumHost) {
     goalGraphRequest = (async () => {
       try {
         const selected = getSelected();
-        const html = await molisWorkRequest<string>(route("/api/board/momentum?view=" + documentCollection + (selected ? "&goal_id=" + encodeURIComponent(selected) : "")), { as: "text", fallback: globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry") });
+        const html = await molisWorkRequest<string>(route("/api/board/momentum?view=" + documentCollection + (selected ? "&goal_id=" + encodeURIComponent(selected) : "")), { signal, as: "text", fallback: globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry") });
+        if (signal?.aborted || selected !== getSelected()) return false;
         const template = document.createElement("template");
         template.innerHTML = html;
         const next = template.content.querySelector<HTMLElement>("[data-goal-momentum]");
@@ -218,6 +223,7 @@ export function momentumClient(host: MomentumHost) {
         view.layout();
         return true;
       } catch (error) {
+        if (signal?.aborted) return false;
         const message = graph.querySelector<HTMLElement>("[data-goal-momentum-status]");
         const failure = failureOf(error);
         if (message) {
@@ -227,7 +233,7 @@ export function momentumClient(host: MomentumHost) {
         graph.querySelector("[data-retry-goal-momentum]")?.removeAttribute("hidden");
         return false;
       } finally {
-        graph.removeAttribute("aria-busy");
+        if (!signal?.aborted) graph.removeAttribute("aria-busy");
         goalGraphRequest = null;
       }
     })();

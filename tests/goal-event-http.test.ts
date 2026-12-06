@@ -33,7 +33,7 @@ test("HTTP event APIs persist intent, blank planning, typed reports, decisions a
   assert.equal(blank.config.types.length, 0);
   app.goalEvents.configure({
     project_id: BOARD, goal_id: goalId, actor_id: "web-user", actor_kind: "user",
-    expected_version: 0, idempotency_key: "cfg-1",
+    idempotency_key: "cfg-1",
     types: [{
       type_id: "scene", version: 1, name: "故事交付", purpose: "可体验片段", semantic_family: "delivery",
       fields: [{ field_id: "piece", name: "片段", purpose: "发生了什么", format: "longtext", required: true }],
@@ -128,7 +128,7 @@ test("HTTP event APIs persist intent, blank planning, typed reports, decisions a
     });
     assert.equal(conflict.status, 409);
     const conflictBody = await conflict.json() as { code: string };
-    assert.match(conflictBody.code, /stale_version|version_conflict/);
+    assert.equal(conflictBody.code, "goals.event_closure.stale_version");
   } finally {
     store.close();
   }
@@ -282,7 +282,6 @@ test("HTTP writes persist typed reports, scoped concerns and closure through the
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "http-cfg" },
       body: JSON.stringify({
-        expected_version: 0,
         types: [{
           type_id: "note", version: 1, name: "进展记录", purpose: "记下事实", semantic_family: "progress",
           fields: [{ field_id: "body", name: "内容", purpose: "原文", format: "longtext", required: true }],
@@ -408,7 +407,7 @@ test("HTTP progress uses the Goal cursor and legal field ids stay content", asyn
     assert.equal(app.goalEvents.readState(BOARD, goalId).progress_summary?.summary, "空白目标第一次记录进展");
     app.goalEvents.configure({
       project_id: BOARD, goal_id: goalId, actor_id: "web-user", actor_kind: "user",
-      expected_version: 0, idempotency_key: "special-fields",
+      idempotency_key: "special-fields",
       types: [{
         type_id: "special", version: 1, name: "合法字段", purpose: "原文",
         fields: ["requirement_id", "verdict", "title"].map((field_id) => ({
@@ -732,7 +731,7 @@ test("HTTP outcome replacement leaves the person's acceptance and the completion
   const goalId = created.goal.goal_id;
   app.goalEvents.configure({
     project_id: BOARD, goal_id: goalId, actor_id: "web-user", actor_kind: "user",
-    expected_version: 0, idempotency_key: "cfg-expire",
+    idempotency_key: "cfg-expire",
     types: [{
       type_id: "delivery", version: 1, name: "交付", purpose: "当前实际交付内容",
       fields: [{ field_id: "result", name: "结果", purpose: "可以核对的结果", format: "text", required: true }],
@@ -1205,7 +1204,7 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
   }
 });
 
-test("W3-02-H-02 actual Goals HTTP distinguishes input, owner conflict and internal failure without writing facts", async t => {
+test("W3-02-H-02 Goals HTTP saves stale configuration edits and leaves facts intact on failure", async t => {
   const home = mkdtempSync(join(tmpdir(), "goals-shared-http-errors-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const served = await serveTestHost(null, { home, host });
@@ -1224,20 +1223,34 @@ test("W3-02-H-02 actual Goals HTTP distinguishes input, owner conflict and inter
   assert.equal(invalid.status, 400);
   const badInput = await invalid.json(); assert.equal(badInput.code, "actions.input_invalid"); assert.equal(badInput.error, "title 不能为空");
   const jsonFailure = await post("", "{"); assert.equal(jsonFailure.status, 400); assert.equal((await jsonFailure.json()).code, "actions.input_invalid");
+  assert.deepEqual(await facts(), before);
   const configure = "/" + encodeURIComponent(goalId) + "/event-configure";
-  const conflict = await post(configure, JSON.stringify({ idempotency_key: "stale", expected_version: 1, types: [] }));
+  const note = { type_id: "note", version: 1, name: "进展记录", purpose: "记下事实", semantic_family: "progress",
+    fields: [{ field_id: "body", name: "内容", purpose: "原文", format: "longtext", required: true }] };
+  const first = await post(configure, JSON.stringify({ idempotency_key: "first", types: [note] }));
+  assert.equal(first.status, 200, await first.clone().text());
+  assert.ok((await first.json()).config.version > before.state.config.version);
+  const edited = await post(configure, JSON.stringify({ idempotency_key: "stale", expected_version: before.state.config.version,
+    types: [{ ...note, version: 2, name: "进展与证据" }] }));
+  assert.equal(edited.status, 200, await edited.clone().text());
+  const saved = await facts();
+  assert.equal(saved.state.config.version, (await edited.json()).config.version);
+  assert.equal(saved.state.config.types.find(type => type.type_id === "note")?.name, "进展与证据");
+  const empty = await post(configure, JSON.stringify({ idempotency_key: "empty", types: [] }));
+  assert.equal(empty.status, 400);
+  assert.equal((await empty.json()).code, "goals.event_config.no_changes");
+  const conflict = await post("/" + encodeURIComponent(goalId) + "/event-close", JSON.stringify({ kind: "complete", reason: "按先前的配置收尾",
+    expected_config_version: before.state.config.version, expected_agreement_version: saved.state.agreement.version }));
   assert.equal(conflict.status, 409);
-  const stale = await conflict.json(); assert.equal(stale.code, "goals.event_config.version_conflict");
-  assert.deepEqual(stale.details, { current_version: 0, expected_version: 1 });
-  assert.equal(host.callLog!.find(stale.call_id)[0]?.code, "goals.event_config.version_conflict", "the owner failure points to its actual diagnostic row");
+  const stale = await conflict.json(); assert.equal(stale.code, "goals.event_closure.stale_version");
+  assert.deepEqual(stale.details, { current_version: saved.state.config.version, expected_version: before.state.config.version });
+  assert.equal(host.callLog!.find(stale.call_id)[0]?.code, stale.code, "the owner failure points to its actual diagnostic row");
   // An internal failure of the owner is made the way storage makes one: the journal refuses the write Goals' command ends with, so the
   // plugin's own transaction fails and rolls back (PG-094 S12: the Host holds no Goals object to swap a method on). The Home is thrown away.
   await host.withProject(project.reference, runtime => {
     runtime.store.db.exec("CREATE TRIGGER forced_owner_failure BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'forced owner failure'); END");
   });
-  const failed = await post(configure, JSON.stringify({ idempotency_key: "internal", expected_version: 0, types: [{
-    type_id: "note", version: 1, name: "进展记录", purpose: "记下事实", semantic_family: "progress",
-    fields: [{ field_id: "body", name: "内容", purpose: "原文", format: "longtext", required: true }] }] }));
+  const failed = await post(configure, JSON.stringify({ idempotency_key: "internal", types: [{ ...note, version: 3, name: "不会写入" }] }));
   assert.equal(failed.status, 500, await failed.clone().text()); assert.equal((await failed.json()).code, "actions.execution_failed");
-  assert.deepEqual(await facts(), before, "no refused request writes a Goal event or state");
+  assert.deepEqual(await facts(), saved, "no refused request writes a Goal event or state");
 });

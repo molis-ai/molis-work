@@ -4,9 +4,10 @@ import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitActions, type GitSelected } from "./action-definitions.js";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { parseFilePath, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { parsePorcelainStatus } from "./porcelain.js";
-import { projectGit } from "./projection.js";
+import { pageGitChanges, projectGit } from "./projection.js";
 import { gitErrors } from "./errors.js";
 import { gitSays } from "./review-text.js";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./result.js";
@@ -73,14 +74,14 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     return typeof saved === "string" ? JSON.parse(saved) as Record<string, { artifact_id: string; version: number }> : {};
   };
   const key = (result: GitReviewedResult) => JSON.stringify([result.workspace_id, result.operation_id]);
-  const results = async (id?: string) => {
-    const current = await workspace(id);
-    const items = await readIndexResults(platform, current.workspace_id);
+  const results = async (input: PageRequest & { workspace_id?: string; review_id?: string }) => {
+    const current = await workspace(input.workspace_id);
+    const page = await readIndexResults(platform, current.workspace_id, input);
     if ((await workspace(current.workspace_id)).workspace_id !== current.workspace_id) throw gitErrors.invalid("这个文件夹已不在当前项目里，请重新读取结果");
-    return { workspace: current, items };
+    return { workspace: current, ...page };
   };
-  const readSaved = (result: GitReviewedResult) => {
-    const reference = savedResults()[key(result)];
+  const readSaved = (result: GitReviewedResult, references = savedResults()) => {
+    const reference = references[key(result)];
     if (!reference) return null;
     const artifact = services.outputs!.read(reference);
     if (!artifact || artifact.artifact_type_id !== GIT_RESULT_TYPE || artifact.schema_version !== GIT_RESULT_SCHEMA_VERSION) throw gitErrors.invalid("原固定结果已不可读取；不会重新生成或覆盖");
@@ -98,17 +99,17 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       if (!input || typeof input.review_id !== "string" || !input.review_id) throw gitErrors.invalid("请指定要核对的审查");
       return reconcileIndex(platform, input.review_id);
     }, reading),
-    bindOwnerPluginAction(context, gitActions.results, async input => {
-      const value = await results(input?.workspace_id);
-      return { workspace: value.workspace, results: value.items.map(result => {
-        try { return { result, saved: readSaved(result) }; }
+    bindOwnerPluginAction(context, gitActions.results, async (input = {}) => {
+      const value = await results(input), references = savedResults();
+      return { ...value, items: value.items.map(result => {
+        try { return { result, saved: readSaved(result, references) }; }
         catch (error) { return { result, saved: null, unavailable: error instanceof Error ? error.message : "固定结果不可读" }; }
       }) };
     }, browsing),
     bindOwnerPluginAction(context, gitActions.saveResult, async (input, beforeWrite) => {
       if (!input || typeof input.workspace_id !== "string" || !input.workspace_id || typeof input.review_id !== "string") throw gitErrors.invalid("结果保存请求无效");
-      const value = await results(input.workspace_id);
-      const result = value.items.find(item => item.review.review_id === input.review_id);
+      const value = await results({ workspace_id: input.workspace_id, review_id: input.review_id });
+      const result = value.items[0];
       if (!result) throw gitErrors.invalid("原操作尚未结束、结果仍未知，或不属于当前工作区，不能保存确定结果");
       const existing = readSaved(result);
       if (existing) return existing;
@@ -146,18 +147,18 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       const current = await workspace(input.workspace_id);
       return (await read({ workspace_id: current.workspace_id, kind: "conflict", path: input.path })).result;
     }, reading),
-    bindOwnerPluginAction(context, gitActions.operations, async input => {
+    bindOwnerPluginAction(context, gitActions.operations, async (input = {}) => {
       const current = await workspace(input?.workspace_id);
-      const operations = await readOperations(platform, current.workspace_id);
+      const page = await readOperations(platform, current.workspace_id, input);
       if ((await workspace(current.workspace_id)).workspace_id !== current.workspace_id) throw gitErrors.invalid("这个文件夹已不在当前项目里，请重新读取操作记录");
-      return { workspace: current, operations };
+      return { workspace: current, ...page };
     }, browsing),
     bindOwnerPluginAction(context, gitActions.prepareOperation, async (input, beforeWrite) => {
       if (!input || typeof input.workspace_id !== "string" || !input.workspace_id || typeof input.revision !== "string" || typeof input.operation_id !== "string") throw gitErrors.invalid("Git 操作请求无效");
       const current = await workspace(input.workspace_id);
       return prepareOperationReview(platform, { workspace_id: current.workspace_id, operation_id: input.operation_id, revision: input.revision, operation: gitOperation(input.operation) }, beforeWrite);
     }, reading),
-    bindOwnerPluginAction(context, gitActions.state, async input => {
+    bindOwnerPluginAction(context, gitActions.state, async (input = {}) => {
       const current = await workspace(input?.workspace_id, true), value = await read({ workspace_id: current.workspace_id, kind: "status" });
       const saved = services.storage?.get("git-selection");
       const selected = typeof saved === "string" ? JSON.parse(saved) as GitSelected : null;
@@ -166,11 +167,11 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
         const view = projectGit({ phase: notRepository ? "not-a-repository" : "error", status: null,
           message: "message" in value.result ? value.result.message : "Git 状态不可读",
           ...(value.result.outcome === "not-a-repository" && value.result.reason ? { reason: value.result.reason } : {}) });
-        return { workspace: current, view, selected: null };
+        return { workspace: current, ...pageGitChanges(view, input), selected: null };
       }
       const status = parsePorcelainStatus({ stdout: value.result.porcelain });
       if (status.head.kind !== "unborn" && value.result.head_commit) status.head = { ...status.head, commit: value.result.head_commit };
-      return { workspace: current, view: projectGit({ phase: "ready", status }), selected: selected?.workspace_id === current.workspace_id ? selected : null };
+      return { workspace: current, ...pageGitChanges(projectGit({ phase: "ready", status }), input), selected: selected?.workspace_id === current.workspace_id ? selected : null };
     }, reading),
     bindOwnerPluginAction(context, gitActions.selectDiff, async (input, beforeWrite) => {
       const sequence = ++selectionSequence;

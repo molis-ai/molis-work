@@ -22,7 +22,7 @@ const readRun = forUser(agentHostCapabilities.readRun), readSession = forUser(ag
 
 const run = (): AgentRunView => ({
   ref: { run_id: "run-1", session_id: "session-1" }, phase: "awaiting-input", started_at: "2026-10-25T10:00:00.000Z", ended_at: null,
-  frozen: { role_id: "coder", role_version: 1, execution: "workspace-write", model_id: "model-a", budget: null, directory: { canonical_path: "/work", realpath_verified: true },
+  frozen: { role_id: "coder", execution: "workspace-write", model_id: "model-a", budget: null, directory: { canonical_path: "/work", realpath_verified: true },
     prompts: [{ prompt_id: "base", version: 2, layer: "base" }], skills: [], mcp_tools: [], host_tools: ["suggest-action"],
     text_materials: [{ material_id: "m1", source_artifact_id: "a1", source_version: 1 }], model_context: { window_tokens: 200_000, prompt_includes_cache: true } },
   turns: [{ turn_id: "t1", kind: "user", text: "Fix it", at: null, sequence: 0, steer: { id: "i1", state: "read", key: "k1" } }],
@@ -117,7 +117,7 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
     async start(request) {
       starts.push(structuredClone(request));
       view = run(); view.phase = "completed"; view.ended_at = view.started_at;
-      view.frozen = { ...view.frozen, directory, role_id: request.role_id, role_version: request.role!.version, execution: request.role!.execution,
+      view.frozen = { ...view.frozen, directory, role_id: request.role_id, execution: request.role!.execution,
         text_materials: (request.text_materials ?? []).map(({ text: _text, ...metadata }) => metadata), ...(request.role!.reply_locale ? { reply_locale: request.role!.reply_locale } : {}) };
       whole.runs = [view.ref]; whole.latest_run = view;
       return { ref: view.ref, frozen: view.frozen };

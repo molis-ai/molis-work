@@ -130,8 +130,8 @@ test("SSC-24 Git in a default output directory not made yet: staging and committ
     await assert.rejects(actions.invoke(gitActions.prepareOperation, { workspace_id: output, operation_id: "commit-before-made", revision: "fixture",
       operation: { action: "commit", message: "第一次提交" } }), NOT_A_REPOSITORY);
     // The two reads list review records only: a folder not made yet has none, rather than reading as one whose permission was taken back.
-    assert.deepEqual((await actions.invoke(gitActions.operations, { workspace_id: output })).operations, [], "no operation was asked for in a folder not made yet");
-    assert.deepEqual((await actions.invoke(gitActions.results, { workspace_id: output })).results, [], "no staging was asked for in a folder not made yet");
+    assert.deepEqual((await actions.invoke(gitActions.operations, { workspace_id: output })).items, [], "no operation was asked for in a folder not made yet");
+    assert.deepEqual((await actions.invoke(gitActions.results, { workspace_id: output })).items, [], "no staging was asked for in a folder not made yet");
     assert.deepEqual(await actions.invoke(gitActions.writersList, { workspace_id: output }), [], "a folder not made yet has no worktree");
     await assert.rejects(actions.invoke(gitActions.writersPrepare, { workspace_id: output, operation_id: "writer-before-made" }),
       { code: "git.not_a_repository", message: /还没有建立/u });

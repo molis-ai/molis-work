@@ -13,7 +13,7 @@ export type Message = LingguangMessage;
 export type Scope = UiClientScope;
 
 /** What the workbench hands 灵光's client: the shared host fields it uses, the mount scope and the closing registration. */
-export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor"> {
+export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor"> {
   mountPluginClient(root: HTMLElement): Scope | null;
   readonly view: Pick<UiPageView<HTMLElement>, "onClosing">;
 }
@@ -22,7 +22,7 @@ export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTML
 export type Failure = Error & { status?: number; code?: string };
 
 /** One request to 灵光's routes (`path` is under the plugin: `/sparks`) or to a platform route (a path that starts with `/api/`). */
-export type LingguangRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>) => Promise<T>;
+export type LingguangRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
 /** What reading a file or a page returned: the text, and anything it could not read. */
 export interface Reading { text: string; title?: string; partial?: boolean; issues?: readonly string[] }
@@ -69,6 +69,7 @@ export interface LingguangState {
   conversation: Conversation | null;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   listSeq: number;
+  nextCursor: string | null;
   saveQueue: Promise<unknown>;
   sending: boolean;
   /** Sparks 「记下」 made blank, with the title the Host gave them (W2-18 decision 6). */
@@ -117,7 +118,7 @@ export interface LingguangPage {
   leaveBlank(): Promise<void>;
   leaveOnFold(): void;
   // Installed by the list part.
-  loadList(): Promise<void>;
+  loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
   renderList(): void;
   /** Puts a spark the Host returned into the list (first when new) and refreshes its row; `base` is the editor it was saved from. */
   remember(record: Spark, base: { record: Spark } | null): void;
@@ -131,6 +132,7 @@ export interface LingguangPage {
   askLink(): Promise<string | null>;
   keepReading(reading: Reading, fallbackTitle: string, origin: string): Promise<void>;
   // Installed by the chat part.
+  refreshConversation(signal: AbortSignal): Promise<void>;
   openBrainstorm(): Promise<void>;
   handOver(purpose: string, text: string): void;
   copyDispatch(button: Element): Promise<void>;

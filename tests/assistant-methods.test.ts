@@ -179,7 +179,7 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
   const counts = { bind: 0, bound: 0, skills: 0, readSkills: 0, refs: 0 };
   const skills = Array.from({ length: 20 }, (_, index) => entry(index));
   const roles = Array.from({ length: 20 }, (_, index) => ({ install_id: `r${index}`, owner_id: `o${index}`, source: { kind: "plugin" as const, plugin_id: `o${index}`, plugin_version: "1.0.0", title: "包", publisher_signature: "sig" },
-    role_id: `role-${index}`, version: 1, name: `角色 ${index}`, purpose: "p" }));
+    role_id: `role-${index}`, name: `角色 ${index}`, purpose: "p" }));
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { pages: async () => [], host: async () => { throw new Error("no round"); }, authority: async () => { throw new Error("no round"); },
     methods: {
@@ -417,7 +417,7 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
     pages: async () => [],
     host: async () => agentHost,
     authority: async () => ({
-      manifest: { roles: [{ role_id: "assistant", version: 1, name: "个人工作助理", workspace: "business", execution: "operate", prompts: [], host_tools: [] }], prompts: [] },
+      manifest: { roles: [{ role_id: "assistant", name: "个人工作助理", workspace: "business", execution: "operate", prompts: [], host_tools: [] }], prompts: [] },
       authorizedDirectories: [],
       actions: async (_runtime, _validate, session) => ({
         discover: async () => offered,
@@ -485,7 +485,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     pages: async () => [],
     host: async () => agentHost,
     authority: async () => ({
-      manifest: { roles: [{ role_id: "assistant", version: 1, name: "个人工作助理", workspace: "business", execution: "operate", prompts: [], host_tools: [] }], prompts: [] },
+      manifest: { roles: [{ role_id: "assistant", name: "个人工作助理", workspace: "business", execution: "operate", prompts: [], host_tools: [] }], prompts: [] },
       authorizedDirectories: [],
       actions: async () => ({ discover: async () => [], invoke: async () => ({ results: [] }) }),
     }),

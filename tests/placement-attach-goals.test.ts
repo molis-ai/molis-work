@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { createGoalsAttachActionHandlers, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 
 installHostUiText();
@@ -45,8 +45,8 @@ test("PEQ-04 C1 Goals' attach parts and placement's 「挂到…」 run through 
     assert.deepEqual(await call(goalsActions.attachBind.capability_id, { subject, target: goal, read: { title: "一页资料", revision: REVISION } }), { targets: [goal] });
     assert.deepEqual(await call(goalsActions.attachBind.capability_id, { subject, target: goal, read: { title: "一页资料", revision: REVISION } }), { targets: [goal] }, "binding again adds none");
     assert.deepEqual(await call(goalsActions.attachList.capability_id, { subject }), { targets: [goal] });
-    const inputs = await call<{ bindings: { goal_id: string; title: string; snapshot_digest: string | null }[] }>(goalsActions.inputsList.capability_id, { goal_id });
-    assert.deepEqual(inputs.bindings.map(binding => [binding.goal_id, binding.title, typeof binding.snapshot_digest]), [[goal_id, "一页资料", "string"]],
+    const inputs = await call<{ items: { goal_id: string; title: string; snapshot_digest: string | null }[] }>(goalsActions.inputsList.capability_id, { goal_id });
+    assert.deepEqual(inputs.items.map(binding => [binding.goal_id, binding.title, typeof binding.snapshot_digest]), [[goal_id, "一页资料", "string"]],
       "Goals names the input by what the person read, and keeps a digest of its revision");
     assert.deepEqual(await call(goalsActions.attachCandidates.capability_id, { subject }), { targets: [{ subject: goal, current: true }] });
     assert.deepEqual(await call(goalsActions.attachRelease.capability_id, { subject, target: goal }), { targets: [] }, "release runs inside the write window Goals opens");
@@ -73,20 +73,38 @@ test("PEQ-04 C1 Goals' attach parts and placement's 「挂到…」 run through 
     const pinnedAttach = await call<{ key: string }>("placement.attach", { object, project_id: project.project_id, target: goal, mode: "fixed" });
     assert.ok(pinnedAttach.key);
     assert.deepEqual(await call(goalsActions.attachList.capability_id, { subject: { kind: object.kind, id: object.id } }), { targets: [] }, "fixed-mode attach does not create a live-followed binding");
-    const fixedInputs = await call<{ inputs: Array<{ reference: { artifact_id: string; version: number }; title: string }> }>(goalsActions.artifactInputsList.capability_id, { goal_id });
-    assert.equal(fixedInputs.inputs.length, 1);
-    assert.equal(fixedInputs.inputs[0]!.title, "放好的一页");
+    const fixedInputs = await call<{ items: Array<{ reference: { artifact_id: string; version: number }; title: string }> }>(goalsActions.artifactInputsList.capability_id, { goal_id });
+    assert.equal(fixedInputs.items.length, 1);
+    assert.equal(fixedInputs.items[0]!.title, "放好的一页");
 
     // An existing artifact version also attaches directly via placement.attach.targets + placement.attach without naming any Goals route.
-    const artRef = fixedInputs.inputs[0]!.reference;
+    const artRef = fixedInputs.items[0]!.reference;
     const artObj = { kind: "artifact", id: JSON.stringify([artRef.artifact_id, artRef.version]), project_id: project.project_id };
     const artTargets = await call<{ kinds: { kind: string; targets: { id: string }[] }[] }>("placement.attach.targets", { project_id: project.project_id, object: artObj });
     assert.ok(artTargets.kinds.find(entry => entry.kind === "goal")?.targets.some(t => t.id === made.targets[0]!.id));
     await call<{ key: string }>("placement.attach", { object: artObj, project_id: project.project_id, target: { kind: "goal", id: made.targets[0]!.id }, mode: "fixed" });
-    const madeInputs = await call<{ inputs: Array<{ reference: { artifact_id: string; version: number } }> }>(goalsActions.artifactInputsList.capability_id, { goal_id: made.targets[0]!.id });
-    assert.deepEqual(madeInputs.inputs.map(i => i.reference), [artRef]);
+    const madeInputs = await call<{ items: Array<{ reference: { artifact_id: string; version: number } }> }>(goalsActions.artifactInputsList.capability_id, { goal_id: made.targets[0]!.id });
+    assert.deepEqual(madeInputs.items.map(i => i.reference), [artRef]);
   } finally {
     await host.close();
     await rm(home, { recursive: true, force: true });
   }
 }));
+
+test("the Goals attach action offers a Goal beyond the fifth directory page and keeps the attached one first", async () => {
+  const ids = Array.from({ length: 501 }, (_, i) => "g-" + i);
+  const subject = { kind: "page", id: "doc-1" }, attached = ids[500]!;
+  const handlers = createGoalsAttachActionHandlers([
+    { ...goalsActions.inputsList, handle: () => ({ items: [{ goal_id: attached, subject }], next_cursor: null }) },
+    { ...goalsActions.list, handle: (_caller, input) => {
+      const { limit, after_cursor } = input as { limit: number; after_cursor?: string };
+      const start = after_cursor ? ids.indexOf(after_cursor) + 1 : 0;
+      const page = ids.slice(start, start + limit);
+      return { goals: page.map(goal_id => ({ goal_id })), next_cursor: start + page.length < ids.length ? page.at(-1) : null };
+    } },
+  ]);
+  const action = handlers.find(item => item.capability_id === goalsActions.attachCandidates.capability_id)!;
+  const result = await action.handle({ actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" },
+    project_id: "project", permissions: ["goals:read"], beforeEffect: async () => {} }, { subject });
+  assert.deepEqual(result, { targets: [attached, ...ids.slice(0, -1)].map(id => ({ subject: { kind: "goal", id }, current: id === attached })) });
+});

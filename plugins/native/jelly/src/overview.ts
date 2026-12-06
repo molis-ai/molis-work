@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { RUN_MISSED_KEPT_MS, runHasExpired } from "@molis-ai/molis-work-contracts/platform/actions";
 import { jellyAddDays, jellyOccurrences } from "./calendar.js";
-import { OVERVIEW_EVENT_WINDOW_DAYS, OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_ROW_LIMIT, OVERVIEW_TABLE, type OverviewEventRow, type PluginDueClient, type PluginDueOutcome } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_EVENT_WINDOW_DAYS, OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, type OverviewEventRow, type PluginDueClient, type PluginDueOutcome } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { instantIn, overviewRows, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { JELLY_PROJECT_PLUGIN_ID, type JellyItem, type JellySeries } from "./contract.js";
+
+export const JELLY_EVENT_SUMMARY_LIMIT = 500;
 
 /** Shorten only keys whose native id and delivery prefix together exceed the platform limit. User ids cannot contain @. */
 function overviewId(id: string): string {
@@ -34,7 +36,7 @@ export function writeJellyOverview(db: OverviewRowsWriter, item: JellyItem, id =
     return;
   }
   if (!db.get(`SELECT 1 AS found FROM ${OVERVIEW_TABLE} WHERE kind = 'event' AND row_id = ?`, [id])
-    && Number((db.get(`SELECT count(*) AS total FROM ${OVERVIEW_TABLE} WHERE kind = 'event'`) as { total: number }).total) >= OVERVIEW_ROW_LIMIT) {
+    && Number((db.get(`SELECT count(*) AS total FROM ${OVERVIEW_TABLE} WHERE kind = 'event'`) as { total: number }).total) >= JELLY_EVENT_SUMMARY_LIMIT) {
     // Keep ongoing and upcoming events first, nearest first. When the library is full an old one-off cannot displace them.
     const now = new Date().toISOString();
     const last = db.get(`SELECT row_id FROM (
@@ -56,7 +58,7 @@ export function removeJellyOverview(db: OverviewRowsWriter, id: string): void {
 export function jellyWindowNeeded(database: Pick<OverviewRowsWriter, "get">, today: string): boolean {
   return Boolean(database.get("SELECT 1 FROM jelly_series WHERE until IS NULL OR until >= ? LIMIT 1", [today])
     || database.get(`SELECT 1 FROM jelly_items WHERE completed_at IS NULL AND end_date >= ?
-      AND (SELECT count(*) FROM ${OVERVIEW_TABLE} WHERE kind = 'event') >= ? LIMIT 1`, [today, OVERVIEW_ROW_LIMIT]));
+      AND (SELECT count(*) FROM ${OVERVIEW_TABLE} WHERE kind = 'event') >= ? LIMIT 1`, [today, JELLY_EVENT_SUMMARY_LIMIT]));
 }
 /** Re-arm on committed calendar writes, including a first series received while the partition sleeps. Keep overdue work until its delivery. */
 export function armJellyWindow(database: Pick<OverviewRowsWriter, "get">, due: PluginDueClient | undefined, advancing = false): void {

@@ -1,11 +1,14 @@
 import type { TodoChange, TodoItem } from "./contract.js";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { RecordChange } from "./refresh.js";
+import { cursorKey, finishPage, pageSize } from "./pagination.js";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { addDays } from "./dates.js";
 import { todoErrors } from "./error.js";
 import { TODO_DATABASE } from "./database.js";
 export { TODO_DATABASE };
 import { TodoStoreWrites } from "./store-writes.js";
-import { changeFromRow, changeRows, invalid, restore, toRow } from "./store-support.js";
+import { changeFromRow, changeRows, fromRow, invalid, restore, type ItemRow } from "./store-support.js";
 import { writeTodoOverview } from "./overview.js";
 import { carriedTodo, todoRecord } from "./carry.js";
 import type { TodoAccess, TodoBatchChange, TodoFields } from "./store-types.js";
@@ -26,17 +29,24 @@ export function ownTodoStores(withStore: <T>(run: (store: TodoStore) => T) => T)
 }
 
 export class TodoStore extends TodoStoreWrites {
+  /** A writer on this same transaction, with a receipt belonging only to this call. */
+  recordingChanges(record: RecordChange): TodoStore {
+    return new TodoStore(this.db, this.atomically, undefined, this.now, record);
+  }
+
   /**
    * Reminders whose time has come and that the person has not acknowledged, for todos still open, however long ago;
    * `late` marks one that passed while nobody was looking.
    */
-  dueReminders(access: TodoAccess, now: Date = this.now()): { item: TodoItem; late: boolean }[] {
-    const at = now.getTime();
-    return this.pendingReminders(access)
-      .map(item => ({ item, time: Date.parse(item.remind_at!) }))
-      .filter(entry => entry.time <= at)
-      .sort((a, b) => a.time - b.time)
-      .map(entry => ({ item: entry.item, late: entry.time < at - 30 * 60_000 }));
+  dueReminders(_access: TodoAccess, now: Date = this.now(), request: PageRequest = {}): Page<{ item: TodoItem; late: boolean }> {
+    const cursor = cursorKey(request, 2), size = pageSize(request);
+    const instant = "strftime('%Y-%m-%dT%H:%M:%fZ', remind_at)";
+    const rows = this.db.all(`SELECT *, ${instant} AS due_key FROM todo_items WHERE reminder_acknowledged_at IS NULL AND archived_at IS NULL
+      AND status IN ('open','doing','waiting') AND ${instant} <= ?
+      ${cursor ? `AND (${instant}, id) > (?, ?)` : ""} ORDER BY ${instant}, id LIMIT ?`,
+    [now.toISOString(), ...(cursor ?? []), size + 1]) as readonly (ItemRow & { due_key: string })[];
+    return finishPage(rows, size, row => [row.due_key, row.id],
+      row => ({ item: fromRow(row), late: Date.parse(row.remind_at!) < now.getTime() - 30 * 60_000 }));
   }
 
   /** “知道了”: this reminder stops showing. Not a change to the todo itself, so its revision stays. */
@@ -49,6 +59,7 @@ export class TodoStore extends TodoStoreWrites {
     if (Number(written.changes) !== 1) throw todoErrors.conflict("提醒已经改变，请刷新后再确认");
     const acknowledged = { ...current, reminder_acknowledged_at: at };
     writeTodoOverview(this.db, acknowledged);
+    this.itemChanged(current, acknowledged);
     return acknowledged;
   }
 
@@ -106,7 +117,7 @@ export class TodoStore extends TodoStoreWrites {
           this.db.run("DELETE FROM todo_changes WHERE item_id = ?", [current.id]);
           this.db.run("DELETE FROM todo_requests WHERE item_id = ?", [current.id]);
           this.db.run("DELETE FROM todo_items WHERE id = ?", [current.id]);
-          this.overviewGone(current.id);
+          this.overviewGone(current);
           removed.push(current.id);
           continue;
         }
@@ -161,13 +172,11 @@ export class TodoStore extends TodoStoreWrites {
         }
         throw todoErrors.conflict("目标位置已经有这件待办，而且内容不同；没有覆盖它");
       }
-      this.db.run(`INSERT INTO todo_items (id, title, notes, status, due_date, due_time, planned_date, remind_at, important,
-        waiting_json, sources_json, links_json, edited_fields_json, archived_at, completed_at, created_at, updated_at, revision, reminder_acknowledged_at, other_title, notes_marks_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, toRow(carried.item));
+      this.insert(carried.item);
+      this.adoptedItemChanged(carried.item.id);
       for (const change of carried.changes) this.db.run(`INSERT INTO todo_changes (change_id, item_id, batch_id, kind, actor, at, before_json, after_json, revision_after, reverted_by)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [change.change_id, change.item_id, change.batch_id, change.kind, change.actor, change.at,
         change.before === null ? null : JSON.stringify(change.before), JSON.stringify(change.after), change.revision_after, change.reverted_by]);
-      writeTodoOverview(this.db, carried.item);
       result = carried.item;
     });
     return result;
@@ -183,7 +192,7 @@ export class TodoStore extends TodoStoreWrites {
       this.db.run("DELETE FROM todo_changes WHERE item_id = ?", [id]);
       this.db.run("DELETE FROM todo_requests WHERE item_id = ?", [id]);
       removed = Number(this.db.run("DELETE FROM todo_items WHERE id = ? AND revision = ?", [id, current.revision]).changes) === 1;
-      this.overviewGone(id);
+      if (removed) this.overviewGone(current);
     });
     return removed;
   }

@@ -251,17 +251,6 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       if (loading?.key === requestKey) { host.noteCover?.(options.kind, section + (fetchPath ? " " + fetchPath : "")); return; }
       const request = { key: requestKey };
       loading = request;
-      const previous = caches.get(section), lifetime = previous && retained.get(previous);
-      if (lifetime) {
-        const saved = await lifetime.beforeReplace();
-        if (loading !== request) return;
-        if (!saved) {
-          loading = null;
-          showNode(previous); active = section; markNav(section);
-          host.noteCover?.(options.kind, section + (previous.dataset.settingsAddress ? " " + previous.dataset.settingsAddress : ""), true);
-          return;
-        }
-      }
       host.noteCover?.(options.kind, section + (fetchPath ? " " + fetchPath : ""));
       const status = document.createElement("p");
       status.dataset.settingsLoading = "1";
@@ -319,13 +308,10 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       disposePage(before);
       caches.set(section, after);
     };
-    const drop = async (section) => {
-      const before = caches.get(section), lifetime = before && retained.get(before);
-      if (lifetime && !await lifetime.beforeReplace()) return false;
-      if (caches.get(section) !== before) return false;
+    const drop = (section) => {
+      const before = caches.get(section);
       if (before) disposePage(before);
       caches.delete(section);
-      return true;
     };
     return { loadSection, loadFromHtml, getActive: () => active, caches, replaceRoot, drop };
   };
@@ -403,12 +389,11 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     if (!projectSection) return false;
     const extra = keptAddress(url, PROJECT_DEFAULTS, PROJECT_QUERY_EXTRAS, projectSection);
     projectSettings ||= bindProject();
-    // A memory session, a linked catalog item or a Skill draft the address names is opened with the address; other pages open as they are.
+    // A memory session or a linked catalog item the address names is opened with the address; other pages open as they are.
     const linkedItem = projectSection === "kit" && new URLSearchParams(extra).has("install");
     const memoryTarget = projectSection === "memory" && ["memory_session_kind", "memory_session_id", "memory_session_plugin", "memory_session_provider"].some(name => url.searchParams.has(name));
-    const draftTarget = projectSection === "kit" && url.searchParams.has("draft");
     const guidanceTarget = projectSection === "guidance" && url.searchParams.has("draft_ref");
-    openProjectSettings(projectSection, linkedItem || memoryTarget || draftTarget || guidanceTarget ? url.pathname + (linkedItem || fromPage === true ? extra : url.search) : undefined);
+    openProjectSettings(projectSection, linkedItem || memoryTarget || guidanceTarget ? url.pathname + (linkedItem || fromPage === true ? extra : url.search) : undefined);
     return true;
   };
   const openGlobalSettingsFromUrl = (href, fromPage) => {
@@ -527,7 +512,8 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     if (lastSettingsSection === section) lastSettingsSection = "appearance";
     for (const [panel, first] of [[globalSettings, "appearance"], [projectSettings, "general"]]) {
       if (!panel) continue;
-      void panel.drop(section).then(dropped => { if (dropped && panel.getActive() === section) void panel.loadSection(first); });
+      panel.drop(section);
+      if (panel.getActive() === section) void panel.loadSection(first);
     }
   };
   return {

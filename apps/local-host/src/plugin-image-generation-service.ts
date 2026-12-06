@@ -99,19 +99,21 @@ export function createPluginImageGenerationPort(home: string, namespace: string)
 async function generate(home: string, namespace: string, request: PluginImageGenerationRequest, dispatch: PluginImageGenerationDispatch) {
   const target = { slot_id: request.slot_id, base_url: imageBaseUrl(request.base_url) };
   const snapshot = imageConnectionSnapshot(home, namespace, target);
-  if (!snapshot.available || !snapshot.connection_id || snapshot.revision !== request.expected_revision) throw imagePortErrors.image_connection_changed("生图连接已改变或不可用，请重新提交");
+  if (!snapshot.available || !snapshot.connection_id || !snapshot.authorization_id || snapshot.revision !== request.expected_revision) throw imagePortErrors.image_connection_changed("生图连接已改变或不可用，请重新提交");
   // Only a keyed connection the person pinned through the connection card is ever used (decision 98).
   const connectionId = snapshot.connection_id;
-  const checkRevision = (revision: string) => {
-    dispatch.assertCurrent();
-    const current = imageConnectionSnapshot(home, namespace, target);
-    if (!current.available || current.revision !== revision) throw imagePortErrors.image_connection_changed("生图连接已改变，结果未交付");
-  };
-  await dispatch.beforeEffect(); checkRevision(snapshot.revision);
+  await dispatch.beforeEffect();
+  dispatch.assertCurrent();
+  const beforePin = imageConnectionSnapshot(home, namespace, target);
+  if (beforePin.revision !== snapshot.revision) throw imagePortErrors.image_connection_changed("生图连接已改变或不可用，请重新提交");
   // Pin only in this authorized effect. Accept our own first pin before capturing the dispatch snapshot.
   withConnectorConnections(home, store => store.assertTarget(connectionId, "image-api", target.base_url));
   const pinned = imageConnectionSnapshot(home, namespace, target);
-  const current = () => checkRevision(pinned.revision);
+  const current = () => {
+    dispatch.assertCurrent();
+    const state = imageConnectionSnapshot(home, namespace, target);
+    if (!state.available || state.authorization_id !== snapshot.authorization_id) throw imagePortErrors.image_connection_changed("本次生成使用的账号已断开或停用");
+  };
   const run = async (signal: AbortSignal) => {
     const lifetime = createExecutionLifetime({ signal, timeout: { milliseconds: IMAGE_TIMEOUT_MS, reason: imagePortErrors.image_timeout(`等待厂商响应已超过 ${IMAGE_TIMEOUT_MS / 1000} 秒。厂商可能仍在生成或计费，请检查用量后再手动重试。`) },
       monitor: { intervalMs: 200, check: current } });
@@ -136,7 +138,7 @@ async function generate(home: string, namespace: string, request: PluginImageGen
       throw providerFailure(error);
     } finally { lifetime.dispose(); }
   };
-  return withConnectorRequest(home, connectionId, dispatch.signal, run);
+  return withConnectorRequest(home, connectionId, dispatch.signal, run, { scope_id: "home", plugin_id: namespace, slot_id: target.slot_id });
 }
 
 function providerFailure(error: unknown): Error {

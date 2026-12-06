@@ -57,7 +57,7 @@ export async function suggestRound(t: TestContext) {
   let adapter = await make(); host.register(adapter);
   const owner = { project_id: "project", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };
   const authority = (execution: "read-only" | "workspace-write", hostTools: string[]): AgentStartAuthority => ({ authorizedDirectories: [home],
-    manifest: { roles: [{ role_id: "writer", version: 1, name: "Writer", execution, prompts: [], host_tools: hostTools }], prompts: [] },
+    manifest: { roles: [{ role_id: "writer", name: "Writer", execution, prompts: [], host_tools: hostTools }], prompts: [] },
     actions: async () => ({
       discover: async () => available,
       check: async (_ref: ExactActionReference, input: unknown) => {

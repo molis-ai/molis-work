@@ -10,7 +10,7 @@ import type { AgentDefinitionSource } from "@molis-ai/molis-work-contracts/servi
 
 /** Transient UI words from verified registrations; language previews omit prompt bodies and user content. */
 export type AgentDisplayModel = Record<string, { source: AgentDefinitionSource;
-  roles: Record<string, { version: number; name: string; purpose: string }>;
+  roles: Record<string, { name: string; purpose: string }>;
   prompts: Record<string, { version: number; title: string; purpose: string; used_by?: string[] }> }>;
 export interface WebSettingsProject extends WebProjectNavigation {
   database_path: string;

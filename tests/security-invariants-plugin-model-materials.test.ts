@@ -71,7 +71,7 @@ test("W5-01-SHM-01 an answer that is not JSON is handed over with its completed 
   }
 });
 
-// BL-355: fifty is the limit, not past it. The Host's own inference has its case (prologue-inference-images); this one goes through the plugin model service.
+// BL-355: many images are one call. The plugin model service sets no count or size of its own (D-30); the Host's inference has its own case (prologue-inference-images).
 test("W5-01-SHM-01 fifty images are one call: the plugin model service sends every one, in order", { timeout: 60_000 }, async t => {
   const f = await modelRuntimeFixture(t);
   const pictures = Array.from({ length: 50 }, (_, index) => Buffer.concat([png, Buffer.from([index])]));
@@ -83,12 +83,11 @@ test("W5-01-SHM-01 fifty images are one call: the plugin model service sends eve
   await f.assertClean();
 });
 
-test("W5-01-SHM-01 false images, byte limits and nonvision models refuse without dispatch or invented receipts", { timeout: 60_000 }, async t => {
+test("W5-01-SHM-01 false images, empty images and nonvision models refuse without dispatch or invented receipts", { timeout: 60_000 }, async t => {
   const f = await modelRuntimeFixture(t);
   for (const request of [
     { images: [{ bytes: Buffer.from("not an image") }] },
-    { images: Array.from({ length: 51 }, () => ({ bytes: png })) },
-    { images: [{ bytes: new Uint8Array(32 * 1024 * 1024 + 1) }] },
+    { images: [{ bytes: new Uint8Array(0) }] },
     { images: [{ bytes: png }], selection: { ...f.selection, model_id: "text" } },
   ]) {
     await assert.rejects(f.result(request), error => { assert.ok(error instanceof Error); assert.equal((error as PluginModelFailure).execution, undefined); return true; });

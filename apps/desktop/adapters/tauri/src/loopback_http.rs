@@ -260,7 +260,7 @@ mod tests {
         );
         assert!(response.success());
 
-        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{\"\r\n3\r\na\":1\r\n1\r\n}\r\n0\r\n\r\n";
+        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{\"\r\n4\r\na\":1\r\n1\r\n}\r\n0\r\n\r\n";
         assert_eq!(parse(chunked, None).unwrap().body, br#"{"a":1}"#.to_vec());
 
         assert_eq!(

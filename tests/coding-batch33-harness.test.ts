@@ -16,11 +16,11 @@ import {
   renderFileKind,
   renderMaterialsFunnel,
   renderMaterialsTrack,
-  renderPrimitiveCatalog,
   renderRoundReportCard,
   renderScopeDeltaCard,
   renderTaskAttemptBudget,
 } from "@molis-ai/molis-work-design-system";
+import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
 import {
   activeLeafSteps,
   buildEnvironmentChecklistHtml,

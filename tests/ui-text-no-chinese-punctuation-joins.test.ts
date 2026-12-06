@@ -74,7 +74,7 @@ const EXEMPT: ReadonlyArray<{ readonly file: RegExp; readonly reason: string }> 
   { file: /^apps\/local-host\/src\/agent-definitions\/(?:agent-definitions|builtin-instructions)\.ts$/u, reason: "agent instructions and their names, read by the model" },
   { file: /^plugins\/native\/[^/]+\/src\/prompts\.ts$/u, reason: "a plugin's model prompts, read by the model" },
   // 开发工具：`/__ui/catalog/bar` 的静态标本，不是产品界面（W4 会记 BL）。
-  { file: /^apps\/workbench\/src\/primitive-catalog\.ts$/u, reason: "the `/__ui/catalog/bar` development specimen board, not a product surface (W4 records it in a BL)" },
+  { file: /^apps\/workbench\/src\/board\/primitive-catalog\.ts$/u, reason: "the `/__ui/catalog/bar` development specimen board, not a product surface (W4 records it in a BL)" },
 ];
 
 /**
@@ -116,7 +116,7 @@ const JOINED_BASELINE: Readonly<Record<string, number>> = {
   "apps/local-host/src/plugin-development.ts": 1,
   "apps/local-host/src/project-deleted-hooks.ts": 2,
   "packages/design-system/src/baseline.ts": 1,
-  "packages/design-system/src/primitives/catalog-appearance-looks.ts": 1,
+  "packages/design-system/src/board/catalog-appearance-looks.ts": 1,
   "plugins/native/coding/src/continuation.ts": 1,
   "plugins/native/coding/src/history-digest.ts": 3,
   "plugins/native/coding/src/report-inputs.ts": 1,

@@ -2,6 +2,8 @@
 node_modules/
 .pnpm-store/
 dist/
+# The component board's build (`src/board/`, developer mode only), kept out of every package's `files`.
+dist-board/
 *.tsbuildinfo
 
 # Desktop / Rust

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { withPageText } from "./fixtures/page-text.js";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { CRAFT_FINISH_STYLES, PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
+import { CRAFT_FINISH_STYLES } from "@molis-ai/molis-work-design-system";
+import { PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
 
 // W5-10 R4a (specs/archive/repository-anti-corruption/slices/w5-10-design-system-giants.md): the design system's giant units were
 // cut into pieces without changing what they produce. The pieces are checked here by what they must still add up to.
@@ -25,7 +26,7 @@ test("RAC-370 the component board lists every primitive's section once and carri
   }
   const scripts = [...board.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]!);
   assert.ok(scripts.some((script) => script.includes("data-compose-menu") && script.includes("data-catalog-open")), "the demo script is not on the board");
-  assert.match(read("packages/design-system/package.json"), /src\/browser\/catalog\.ts[^&]*--outfile=dist\/catalog-client\.js/, "the demo script is built from TypeScript");
+  assert.match(read("packages/design-system/package.json"), /src\/board\/browser\/catalog\.ts[^&]*--outfile=dist-board\/catalog-client\.js/, "the demo script is built from TypeScript");
 });
 
 test("RAC-371 the finish layer's rules are one cascade cut between rules, not inside one", () => {

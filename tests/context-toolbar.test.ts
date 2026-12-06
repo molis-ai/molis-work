@@ -3,8 +3,14 @@ import { withPageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import { CONTEXT_TOOL_LIMITS } from "@molis-ai/molis-work-contracts/services/contextual";
 import {
-  CONTEXT_TOOLBAR_CLIENT_SCRIPT, CONTEXT_TOOLBAR_STYLES, CRAFT_FINISH_STYLES, PRIMITIVE_STYLES, VISUAL_FOUNDATION_STYLES, renderPrimitiveCatalog, sanitizeContextTools,
+  CONTEXT_TOOLBAR_CLIENT_SCRIPT,
+  CONTEXT_TOOLBAR_STYLES,
+  CRAFT_FINISH_STYLES,
+  PRIMITIVE_STYLES,
+  VISUAL_FOUNDATION_STYLES,
+  sanitizeContextTools,
 } from "@molis-ai/molis-work-design-system";
+import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
 
 // W1-6 (context-program §19.4): the context toolbar primitive. What a plugin publishes as its tools is read bounded and closed (T08);
 // the bar is a page program the workbench carries in its own script and sheet (W2); the shared design-system sheets do not carry it.

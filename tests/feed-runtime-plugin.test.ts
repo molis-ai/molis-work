@@ -450,7 +450,7 @@ test("D0117 RAC-518 deleting a source with its local history gives its bodies an
   assert.ok(pullRecords(f) > 0, "the pull left its search record");
   // D0117: seed both payload revisions and a different source, then exercise the real delete action.
   const signals = new SignalsModule(fromProjectConnection(f.store.db));
-  const draft = { project_id: DEMO_PROJECT_ID, source_id: f.sourceId, provider_dedupe_id: "history-probe", kind: "update", occurred_at: "2026-11-08T00:00:00.000Z", observed_at: "2026-11-08T00:00:00.000Z", payload: { title: "first" }, raw_event_id: "raw-history-probe", adapter: { plugin_id: "5079f23d-b962-4eb2-bc95-a97949994d1c", version: "1.0.0" }, provenance: {} };
+  const draft = { project_id: DEMO_PROJECT_ID, source_id: f.sourceId, provider_dedupe_id: "history-probe", kind: "update", occurred_at: "2026-11-08T00:00:00.000Z", observed_at: "2026-11-08T00:00:00.000Z", payload: { title: "first" }, raw_event_id: "raw-history-probe", adapter: { plugin_id: "5079f23d-b962-4eb2-bc95-a97949994d1c" }, provenance: {} };
   const signal = signals.commands.submitDraft(draft).signal;
   signals.commands.submitDraft({ ...draft, payload: { title: "second" } });
   const other = signals.commands.submitDraft({ ...draft, source_id: "other-source" }).signal;
@@ -1592,7 +1592,7 @@ test("RAC-510 a hand-in a capture rule matches pins its capture in the same comm
   const f = await platform(t);
   await f.client.invoke(caller(RULES).context, feedRuleActions.create, { name: "pin it", match: { contains: "pin me" } });
   const pinned = (itemId: string) => f.store.db.prepare(`SELECT i.producer_plugin_id AS plugin, i.producer_binding_signature AS signature,
-    v.producer_plugin_version AS version, v.created_by AS author FROM library_artifacts i JOIN library_artifact_versions v USING (artifact_id)
+    v.created_by AS author FROM library_artifacts i JOIN library_artifact_versions v USING (artifact_id)
     WHERE json_extract(v.metadata_json, '$.feed_item_id') = ?`).all(itemId);
   const written = await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "pin-1", title: "Please pin me", body: "b" }).then(itemOf);
   assert.deepEqual(pinned(written.item_id), [{ plugin: feedManifest.plugin_uuid, signature: feedManifest.plugin_uuid, author: OWNER }]);

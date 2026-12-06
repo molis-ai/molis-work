@@ -166,7 +166,7 @@ test("S-97 RAC-1020: what the Host's side returns is rebuilt, so no connection, 
   const receipt = { ...RECEIPT, connection_id: "c1", credential_ref: "ref", token_refs: { access: "a" } };
   const accounts = { github: { bound: true, pullable: true, title: "GitHub", connection_id: "c1", display_name: "Work", credential_ref: "ref" } };
   const { client, inAction } = rig(stub(fresh(), { open: async () => adapter, pull: async () => receipt, accounts: async () => accounts }), { project_id: "p-1" });
-  assert.deepEqual(await inAction(() => client.open("github", "github")), { adapter: { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", version: "1.3.0" } });
+  assert.deepEqual(await inAction(() => client.open("github", "github")), { adapter: { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277" } });
   assert.deepEqual(Object.keys(await inAction(() => client.pull(pullRequest))).sort(), ["completed_at", "driver_id", "receipt_id", "result", "started_at"]);
   assert.deepEqual(await inAction(() => client.accounts(["github"]), { declared: [CONNECTOR] }), { github: { bound: true, pullable: true, title: "GitHub" } });
   // What it gets is a copy: changing it changes nothing the Host's side holds.

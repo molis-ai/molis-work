@@ -212,7 +212,7 @@ test("RAC-1752: an integration's adapter and the platform's pull receipt are the
     type Receipt = { readonly status: number; readonly not_modified: boolean; readonly etag?: string; readonly last_modified?: string; readonly final_url: string; readonly feed_title?: string; readonly home_url?: string };
     export const draft: Exact<ConnectorSignalDraft, Draft> = true;
     export const adapted: Exact<ReturnType<RawEventAdapter["toSignalDraft"]>, Draft> = true;
-    export const identity: Exact<RawEventAdapter["adapter"], { plugin_id: string; version: string }> = true;
+    export const identity: Exact<RawEventAdapter["adapter"], { plugin_id: string }> = true;
     export const bound: Exact<ReturnType<PluginIntegrationContribution["bind"]>["signal_adapter"], RawEventAdapter> = true;
     export const receipt: Exact<RssFetchReceipt, Receipt> = true;
   `), []);

@@ -177,7 +177,7 @@ test("SMP-08 SMP-13 the registry reads stopped, switched-off and never-started i
     const listed = await f.invoke<StateMachineListResult>("state_machines.list", {});
     assert.equal(listed.empty_reason, undefined);
     const by = new Map(listed.entries.map(entry => [entry.owner_id, entry]));
-    assert.deepEqual(by.get("platform.plugin-runtime"), { owner: "platform", owner_id: "platform.plugin-runtime", version: null, scope: "platform",
+    assert.deepEqual(by.get("platform.plugin-runtime"), { owner: "platform", owner_id: "platform.plugin-runtime", scope: "platform",
       source: "platform", install_id: null, installation_state: null, machines: [PLUGIN_LIFECYCLE_MACHINE.describe()] });
     assert.deepEqual(by.get(f.builtin.plugin_uuid), { owner: "plugin", owner_id: f.builtin.plugin_uuid, scope: "project", source: "builtin",
       install_id: null, installation_state: null, machines: [machineOf(f.builtin.plugin_uuid)] });
@@ -231,7 +231,7 @@ test("SMP-07 SMP-08 S-state-machine-registry-metadata stored declarations are da
         assert.equal(text.includes(leaked), false, leaked);
       }
       for (const entry of listed.entries) {
-        assert.deepEqual(Object.keys(entry).filter(key => key !== "unknown").sort(), ["install_id", "installation_state", "machines", "owner", "owner_id", "scope", "source", "version"]);
+        assert.deepEqual(Object.keys(entry).filter(key => key !== "unknown").sort(), ["install_id", "installation_state", "machines", "owner", "owner_id", "scope", "source"]);
         for (const machine of entry.machines) assert.deepEqual(Object.keys(machine).sort(), ["initial", "machine_id", "states", "terminal", "version"]);
       }
     }

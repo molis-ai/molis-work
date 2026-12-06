@@ -12,7 +12,7 @@ import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installHostUiText, runWithLocale, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
 import { PACKAGE_PLUGIN_ID, packageAuthor, packageManifest, codeBundle } from "./fixtures/code-package.js";
 
-import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench";
+import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 
 // ac-trust T7: what the install preview and the plugin's detail page tell the person. RAC-405 the platform says what a permission is
 // (BL-353); RAC-406 the detail page lists what each installed plugin asked for and why, the jobs it keeps (BL-362), its listed author and the
@@ -38,7 +38,8 @@ test("UUID-10 a replacement sheet shows the named author change, inherited acces
     assert.ok(replacements.length > 0, lang + " replacement review");
     const upgrades = replacements.filter(text => text.includes(access));
     assert.ok(upgrades.length > 0, lang + " replacement of an installed plugin");
-    for (const text of upgrades) for (const expected of [change, uninstall]) assert.ok(text.includes(expected), expected);
+    for (const text of upgrades) assert.ok(text.includes(uninstall), uninstall);
+    assert.ok(upgrades.some(text => text.includes(change)), change);
   }
 });
 

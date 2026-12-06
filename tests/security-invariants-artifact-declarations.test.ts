@@ -178,7 +178,7 @@ test("RAC-416-R2 S-81 production restore preserves genuinely uninstalled history
   const r = await restoreTarget(t), asset = r.asset(OTHER, "example.old", "history");
   const result = await restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home);
   assert.equal(result.restored, 1);
-  assert.ok(result.warnings.some(warning => warning.includes(`${OTHER}@1.0.0`)));
+  assert.ok(result.warnings.some(warning => warning.includes(OTHER)));
   const read = await readRestoredAssets(r.home, r.bundle.source_project_id);
   assert.equal(read.artifacts[0]?.producer_plugin_id, OTHER);
   assert.equal(read.artifacts[0]?.artifact_type_id, "example.old");
@@ -485,7 +485,7 @@ test("RAC-417 S-82 two Homes in one process do not share names", { timeout: 120_
   await one.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
   assert.throws(() => one.install(plugin(OTHER, "1.0.0", ["example.note"])), refusal, "in the Home that holds the name");
   assert.doesNotThrow(() => two.install(plugin(OTHER, "1.0.0", ["example.note"])), "another Home's installation does not hold it");
-  assert.doesNotThrow(() => one.install(plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"])), "the owner's own replacement is not another owner");
+  assert.equal((await one.supervisor.upgrade(PRODUCER, plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]))).status, "running", "the owner's own replacement is not another owner");
 });
 
 test("F-hc-14: artifactProducerSources isolates project views and artifactActionProvider resolves link kinds dynamically", async t => {

@@ -423,7 +423,7 @@ test("UPP-34 the overview table: the SDK checks row format and retains every val
     const paged: string[] = [];
     let cursor: string | null = null, pages = 0;
     do {
-      const page: OverviewReadResult = services.readOverview(person, libraries, () => ({ readable: [a], grants: [] }), { kinds: ["task"], page_size: 200, cursor });
+      const page: OverviewReadResult = await refreshedOverview(() => services.readOverview(person, libraries, () => ({ readable: [a], grants: [] }), { kinds: ["task"], page_size: 200, cursor }));
       paged.push(...page.items.map(row => row.row_id));
       cursor = page.next_cursor;
       pages += 1;

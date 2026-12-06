@@ -71,12 +71,27 @@ export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_pl
     <script type="application/json" data-home-plugin-config>${scriptJson(homeConfig)}</script><script>${UI_REQUEST_CLIENT_SCRIPT}${appearance ? DEVICE_PREFERENCES_CLIENT_SCRIPT : ""}</script>${appearanceClientTag(appearance)}<script src="/assets/molis-work-plugin-frame.js"></script><script>
     const __homeCfg = JSON.parse(document.querySelector('script[data-home-plugin-config]')?.textContent || '{}');
     ${`if(window===top) globalThis.molisPlacement = (${PLACEMENT_FACTORY_SCRIPT})({translate:globalThis.t.text,route:path=>__homeCfg.route+path,headers:()=>molisWorkControlHeaders(),projectTitle:__homeCfg.projectTitle,openItem:(plugin,id)=>location.assign((${objectLinkAt.toString()})(__homeCfg.route,{surface:plugin,id})),openPluginRecord:(plugin,id)=>location.assign((${objectLinkAt.toString()})(__homeCfg.route,{surface:plugin,id}))});`}
-    const root = document.querySelector('[data-deferred-surface]');
-    if(root) void molisPluginFrames.mount(root,{side:__homeCfg.side,mountPluginClient:(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(),route:path=>__homeCfg.route+path,projectId:()=>__homeCfg.projectId,projectTitle:()=>__homeCfg.projectTitle${side ? `,page:(${SIDE_PAGE_SCRIPT}),status:status=>parent.postMessage({type:'molis:side-status',status},location.origin)` : ""}},__homeCfg.pack).catch(error=>{const note=document.querySelector('[data-home-status]');molisWorkRequest.show(note,error);note.hidden=false;});
-    document.querySelector('[data-home-lifecycle]')?.addEventListener('click',async(event)=>{
+    const homeNote=error=>{const note=document.querySelector('[data-home-status]');molisWorkRequest.show(note,error);note.hidden=false;};
+    const homeFrameHost={side:__homeCfg.side,mountPluginClient:(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(),route:path=>__homeCfg.route+path,projectId:()=>__homeCfg.projectId,projectTitle:()=>__homeCfg.projectTitle${side ? `,page:(${SIDE_PAGE_SCRIPT}),status:status=>parent.postMessage({type:'molis:side-status',status},location.origin)` : ""}};
+    let homeMounted=null;
+    const mountHome=()=>{const root=document.querySelector('[data-deferred-surface]');homeMounted=root?molisPluginFrames.mount(root,homeFrameHost,__homeCfg.pack):null;homeMounted?.catch(homeNote);};
+    // Turning the plugin on or off (or starting it again) changes what this page shows: its view, or why it is not there. The page the
+    // Host draws now is read and its header and main area take their place here; the old view is closed first (no page reload).
+    const followHome=async()=>{
+      const next=new DOMParser().parseFromString(await molisWorkRequest(location.pathname+location.search,{as:'text',headers:{Accept:'text/html'}}),'text/html');
+      (await homeMounted?.catch(()=>null))?.scope.dispose();homeMounted=null;
+      const main=document.querySelector('main.home-plugin-main'),theirMain=next.querySelector('main.home-plugin-main');
+      const head=document.querySelector('body > header'),theirHead=next.querySelector('body > header');
+      if(head&&!theirHead)head.remove();else if(theirHead){const node=document.importNode(theirHead,true);if(head)head.replaceWith(node);else main?.before(node);}
+      if(main&&theirMain)main.replaceWith(document.importNode(theirMain,true));
+      document.querySelector('[data-home-status]').hidden=true;
+      bindLifecycle();mountHome();
+    };
+    const bindLifecycle=()=>document.querySelector('[data-home-lifecycle]')?.addEventListener('click',async(event)=>{
       const button=event.currentTarget;button.disabled=true;
-      try{await molisWorkRequest(__homeCfg.lifecycleRoute+button.dataset.homeLifecycle,{body:{},fallback:globalThis.t.text("workbench.home-plugin-page.couldn-t-change-plugin-state")});location.reload();
-      }catch(error){const note=document.querySelector('[data-home-status]');molisWorkRequest.show(note,error);note.hidden=false;button.disabled=false;}
-    });${MICRO_INTERACTION_CLIENT_SCRIPT}${COPY_FEEDBACK_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${CRAFT_FINISH_CLIENT_SCRIPT}${REFLOW_CLIENT_SCRIPT}${SCROLL_FOLLOW_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}${SELECT_MENU_CLIENT_SCRIPT}${MEDIA_ZOOM_CLIENT_SCRIPT}${DROP_ZONE_CLIENT_SCRIPT}${OVERFLOW_FADE_CLIENT_SCRIPT}${FIELD_FIT_CLIENT_SCRIPT}${ROVING_FOCUS_CLIENT_SCRIPT}${FLOATING_DETAILS_CLIENT_SCRIPT}${TIP_CLIENT_SCRIPT}${HOME_MODEL_SETTINGS_CLIENT_SCRIPT}
+      try{await molisWorkRequest(__homeCfg.lifecycleRoute+button.dataset.homeLifecycle,{body:{},fallback:globalThis.t.text("workbench.home-plugin-page.couldn-t-change-plugin-state")});await followHome();
+      }catch(error){homeNote(error);button.disabled=false;}
+    });
+    mountHome();bindLifecycle();${MICRO_INTERACTION_CLIENT_SCRIPT}${COPY_FEEDBACK_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${CRAFT_FINISH_CLIENT_SCRIPT}${REFLOW_CLIENT_SCRIPT}${SCROLL_FOLLOW_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}${SELECT_MENU_CLIENT_SCRIPT}${MEDIA_ZOOM_CLIENT_SCRIPT}${DROP_ZONE_CLIENT_SCRIPT}${OVERFLOW_FADE_CLIENT_SCRIPT}${FIELD_FIT_CLIENT_SCRIPT}${ROVING_FOCUS_CLIENT_SCRIPT}${FLOATING_DETAILS_CLIENT_SCRIPT}${TIP_CLIENT_SCRIPT}${HOME_MODEL_SETTINGS_CLIENT_SCRIPT}
     ${side ? sideViewBridgeScript(route) : ""}${homeToolKeysScript()}${side ? `addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!document.querySelector('dialog[open],:popover-open'))parent.postMessage({type:'molis:side-close'},location.origin);});` : ""}</script>` });
 }

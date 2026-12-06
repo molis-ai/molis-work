@@ -3369,7 +3369,6 @@
     "workbench.context-onboarding.reads-up-20-email-bodies-never-reads-attachments": "Reads up to 20 email bodies. Never reads attachments or sends email.",
     "workbench.context-onboarding.reauthorization-required": "Reauthorization required",
     "workbench.context-onboarding.refresh-preview": "Refresh preview",
-    "workbench.context-onboarding.reload": "Reload",
     "workbench.context-onboarding.remove": "Remove",
     "workbench.context-onboarding.remove-source": "Remove {name}",
     "workbench.context-onboarding.request-failed-try-again": "Request failed. Try again.",

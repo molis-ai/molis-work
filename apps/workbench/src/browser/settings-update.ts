@@ -9,12 +9,14 @@ import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
  * refusal puts the switch back and says why. Without them the section stays hidden.
  *
  * 更新 (U3 §5.4): the confirm dialog asks the desktop to go back (`rollback_to_previous`, granted only to this page in the main window);
- * while it runs the page says so, and when it is done the page reloads from whichever program is serving then. A refusal comes back into
- * the dialog. 「重新装上」 lifts the hold through the Host.
+ * while it runs the page says so. When it is done another program serves this address, and none of this document's code is that
+ * program's: the window opens the address again from it (a navigation, not a refresh of this page). A refusal comes back into the
+ * dialog. 「重新装上」 lifts the hold through the Host, and this page alone is read again in place (`molisWorkRereadSettings`).
  */
 interface RunningSettings { launch_at_login: boolean; keep_running: boolean }
 interface TauriBridge { core: { invoke(command: string, args?: Record<string, unknown>): Promise<unknown> } }
-const page = globalThis as typeof globalThis & { molisWorkRequest: UiRequest; __TAURI__?: TauriBridge; molisWorkBindUpdateSettings?: (container?: ParentNode) => void };
+const page = globalThis as typeof globalThis & { molisWorkRequest: UiRequest; __TAURI__?: TauriBridge; molisWorkBindUpdateSettings?: (container?: ParentNode) => void;
+  molisWorkRereadSettings?: (node: Element) => Promise<void> };
 
 function bindRunning(root: HTMLElement, bridge: TauriBridge): void {
   root.querySelector<HTMLElement>("[data-running-switches]")?.removeAttribute("hidden");
@@ -58,7 +60,7 @@ function bindRollback(root: HTMLElement): void {
     confirm.disabled = true; error.hidden = true; dialog.close(); progress.hidden = false;
     try {
       await page.__TAURI__.core.invoke("rollback_to_previous", { saveCurrent: save?.checked ?? true });
-      location.reload();
+      location.replace(location.pathname + location.search);
     } catch (failure) {
       progress.hidden = true; confirm.disabled = false;
       error.textContent = String(failure); error.hidden = false; dialog.showModal();
@@ -79,7 +81,7 @@ function bindRollback(root: HTMLElement): void {
     lift.disabled = true;
     const note = root.querySelector<HTMLElement>("[data-rollback-lift-error]");
     if (note) note.hidden = true;
-    try { await page.molisWorkRequest("/api/update/hold/lift", { method: "POST", body: {} }); location.reload(); }
+    try { await page.molisWorkRequest("/api/update/hold/lift", { method: "POST", body: {} }); await page.molisWorkRereadSettings?.(root); }
     catch (failure) {
       lift.disabled = false;
       const target = liftError();

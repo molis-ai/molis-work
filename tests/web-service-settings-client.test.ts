@@ -43,7 +43,7 @@ function fixture(failure?: "preview" | "confirm" | "restart" | "timeout" | "unow
   button.closest = (selector: string) => selector === "[data-web-service-action]" ? button : null;
   const documentListeners = new Map<string, (event: { target: Element; preventDefault(): void }) => unknown>();
   const body = new Element(); const error = new Element(); error.hidden = true;
-  const toast = new Element(); const timers: (() => void)[] = [];
+  const toast = new Element(); const rereads: Element[] = [];
   const requests: { suffix: string; body: Record<string, unknown> }[] = [];
   let clock = 0; let healthReads = 0;
   vm.runInNewContext(pageTextScriptForPacks("zh", packs) + "\n" + WEB_SERVICE_SETTINGS_SCRIPT, {
@@ -52,7 +52,9 @@ function fixture(failure?: "preview" | "confirm" | "restart" | "timeout" | "unow
       addEventListener: (type: string, callback: (event: { target: Element; preventDefault(): void }) => unknown) => { documentListeners.set(type, callback); },
       querySelectorAll: (s: string) => s === "[data-web-service-action]" ? [button] : [],
       querySelector: (s: string) => s === "[data-web-service-error]" ? error : s.split(",").map(part => part.trim()).includes("[data-settings-toast]") ? toast : null },
-    setTimeout: (f: () => void, ms: number) => { if (ms === 500) { clock += 1000; f(); } else timers.push(f); }, location: { reload() {} },
+    setTimeout: (f: () => void, ms: number) => { if (ms === 500) { clock += 1000; f(); } },
+    // A confirmed change reads the service page again in place, never the whole page.
+    molisWorkRereadSettings: async (node: Element) => { rereads.push(node); },
     Date: { now: () => clock }, AbortSignal,
     window: { confirm() { throw new Error("Native confirm must not be used"); } },
     molisWorkRequest: pageRequest(async (url, init) => {
@@ -73,7 +75,7 @@ function fixture(failure?: "preview" | "confirm" | "restart" | "timeout" | "unow
     }),
   });
   const click = () => documentListeners.get("click")?.({ target: button, preventDefault() {} });
-  return { button, click, dialog: () => body.children[0]!, error, toast, requests, timers };
+  return { button, click, dialog: () => body.children[0]!, error, toast, requests, rereads };
 }
 
 for (const scenario of ["restart", "timeout", "unowned"] as const) {
@@ -83,11 +85,11 @@ for (const scenario of ["restart", "timeout", "unowned"] as const) {
     assert.equal(f.requests.length, 2); // Polling must never repeat the mutation.
     assert.equal(f.button.disabled, false);
     if (scenario === "restart") {
-      assert.equal(f.toast.textContent, "常驻服务已重启，连接已恢复"); assert.equal(f.timers.length, 1);
+      assert.equal(f.toast.textContent, "常驻服务已重启，连接已恢复"); assert.deepEqual(f.rereads, [f.button]);
       assert.equal(f.error.hidden, true);
     } else {
       assert.equal(f.error.hidden, false); assert.match(f.error.textContent, /还没确认/);
-      assert.equal(f.timers.length, 0); assert.doesNotMatch(f.toast.textContent, /已重启/);
+      assert.equal(f.rereads.length, 0); assert.doesNotMatch(f.toast.textContent, /已重启/);
     }
   });
 }
@@ -108,7 +110,7 @@ for (const choice of ["confirm", "cancel", "escape"] as const) {
     await pending;
     assert.deepEqual(f.requests[1], { suffix: "confirm", body: { plan_id: "plan-actual", decision: choice === "confirm" ? "confirmed" : "declined" } });
     assert.equal(f.requests.length, 2); assert.equal(f.button.disabled, false); assert.equal(f.dialog().open, false);
-    assert.equal(f.button.focused, true); assert.equal(f.timers.length, choice === "confirm" ? 1 : 0);
+    assert.equal(f.button.focused, true); assert.equal(f.rereads.length, choice === "confirm" ? 1 : 0);
   });
 }
 for (const failure of ["preview", "confirm"] as const) {
@@ -117,6 +119,6 @@ for (const failure of ["preview", "confirm"] as const) {
     if (failure === "confirm") f.dialog().querySelector("[data-service-apply]").fire("click");
     await pending;
     assert.equal(f.error.hidden, false); assert.match(f.error.textContent, /重新预览/);
-    assert.equal(f.button.disabled, false); assert.equal(f.toast.textContent, ""); assert.equal(f.timers.length, 0);
+    assert.equal(f.button.disabled, false); assert.equal(f.toast.textContent, ""); assert.equal(f.rereads.length, 0);
   });
 }

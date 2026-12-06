@@ -8,9 +8,14 @@
  * holds (open panes, focus, scroll) is lost. A plugin whose pages fill when the project has it (Feed's) is told what the server
  * renders (molis-work:plugins-changed carries the page) and fills them itself.
  *
- * What cannot be brought in line in place ends the old way, once: a plugin whose page parts cannot be changed after the page
- * loads (RELOAD_ON_MEMBERSHIP_IDS — none today), the page-owner bootstrap appearing or leaving, another part this does not know changed, or a result that does not
- * match what the server renders. The page's state is saved and the page is loaded again.
+ * A page that cannot be read (the Host did not answer) leaves the switcher showing what was saved and says why; nothing is reloaded.
+ * What cannot be brought in line in place ends the old way, once: the page-owner bootstrap appearing or leaving, a plugin that says it
+ * could not fill its pages, or a result that does not match what the server renders. The page's state is saved and the page is loaded
+ * again (the one reload left here; listed for review in batch 113 U line).
+ *
+ * `restored(stage)`: a project plugin that did not run was started again (restart, release from quarantine) from its stage. The stage
+ * becomes the one the server draws now, in place (the same element, so the pane holding it keeps it), with the directory sections and
+ * settings rows it brings; its view loads as every deferred page does.
  */
 export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
   const { route, translate: readText, projectId, saveUiState, showToast } = host;
@@ -20,6 +25,7 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
   const owned = (root = document) => new Set(tiles(root).filter((tile) => !tile.classList.contains('is-available')).map((tile) => tile.dataset.pluginTile));
   let rendered = owned(), revision = document.body.dataset.projectPluginRevision;
   const nameOf = (id) => tileOf(id)?.querySelector('.plugin-rail-item > span')?.textContent || id;
+  // The way out when the page cannot be brought in line in place (see above); a page that cannot be read never takes it.
   const reload = () => { try { saveUiState?.(); } catch { /* Best-effort UI snapshot before reload. */ } location.reload(); };
   const RETAINED_KEY = projectId ? 'molis-work:plugin-retained:' + projectId : '';
   const TOAST_KEY = projectId ? 'molis-work:plugin-toast:' + projectId : '';
@@ -180,8 +186,7 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
   };
 
   const follow = async (pluginId, adding, quiet) => {
-    let next;
-    try { next = await fetchPage(); } catch { reload(); return; }
+    const next = await fetchPage();
     const ownerBoundaryChanged = Boolean(document.getElementById('molis-work-data')) !== Boolean(next.getElementById('molis-work-data'));
     const after = owned(next);
     const came = [...after].filter((id) => !rendered.has(id)), gone = [...rendered].filter((id) => !after.has(id));
@@ -200,8 +205,6 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
       if (receipt && TOAST_KEY) try { sessionStorage.setItem(TOAST_KEY, JSON.stringify(receipt)); } catch { /* best-effort storage */ }
       reload();
     };
-    const wired = (rail()?.dataset.reloadPlugins || '').split(' ').filter(Boolean);
-    if ([...came, ...gone].some((id) => wired.includes(id))) { reloadAfter(); return; }
     // What leaves is left first: a pane showing it goes back to where it was.
     gone.forEach((id) => host.leavePlugin?.(id));
     if (ownerBoundaryChanged) { reloadAfter(); return; }
@@ -269,7 +272,7 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
         if (outcome.error) showSaved(outcome.result);
         else {
           try { await follow(pluginId, adding, quiet); }
-          catch { reload(); }
+          catch (error) { if (Array.isArray(outcome.result?.plugins)) showSaved(outcome.result); if (!quiet) showToast?.(error, true); }
         }
       } else {
         tile?.classList.toggle('is-available', available);
@@ -286,6 +289,20 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
     chain = operation.catch(() => undefined);
     return operation;
   };
+  const restored = async (stage) => {
+    const next = await fetchPage();
+    await patchShellStyles(next);
+    const mate = poolOf(next).find((node) => node.dataset.workSurface === stage.dataset.workSurface);
+    if (mate) {
+      // What the workspace set on the stage where it shows it stays; what the server draws now is added, the placeholder's mark goes.
+      stage.removeAttribute('data-project-plugin-unavailable');
+      for (const attr of [...mate.attributes]) if (attr.name !== 'hidden' && attr.name !== 'class' && stage.getAttribute(attr.name) !== attr.value) stage.setAttribute(attr.name, attr.value);
+      stage.classList.add(...mate.classList);
+      stage.replaceChildren(...[...mate.childNodes].map((node) => document.importNode(node, true)));
+    }
+    patchSections(next); patchRows(next);
+    host.directoryChanged?.();
+  };
   paintRetained();
   if (TOAST_KEY) {
     try {
@@ -293,5 +310,5 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
       if (pending) { sessionStorage.removeItem(TOAST_KEY); const parsed = JSON.parse(pending); queueMicrotask(() => showReceipt(parsed)); }
     } catch { /* best-effort storage */ }
   }
-  return { change, save };
+  return { change, save, restored };
 }`;

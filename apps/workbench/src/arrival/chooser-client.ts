@@ -230,6 +230,24 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
     } else if (detail.querySelector('.brief-none')) { const id = state.selected; state.selected = null; pick(id, { scroll: false }); }
   };
 
+  /* ───────── The project list could not be read: try again, in place ───────── */
+  // The list is read again from the page the Host draws now; only the list changes (the brief, the search and the bar follow it).
+  const readListAgain = async (button) => {
+    button.disabled = true;
+    try {
+      const html = await molisWorkRequest(location.pathname + location.search, { as: 'text', headers: { Accept: 'text/html' } });
+      const fresh = new DOMParser().parseFromString(html, 'text/html').getElementById('chooser-dir');
+      if (!fresh) { button.disabled = false; return; }
+      list.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
+      applySearch();
+      refreshTimes();
+    } catch (error) {
+      const failed = button.closest('.chooser-error');
+      if (failed?.isConnected) molisWorkRequest.show($('p', failed), error);
+      button.disabled = false;
+    }
+  };
+
   /* ───────── Events ───────── */
   root.addEventListener('click', (event) => {
     const row = event.target.closest('#chooser-dir .mw-dir-row');
@@ -242,7 +260,7 @@ export const CHOOSER_CLIENT_SCRIPT = String.raw`
     else if (act === 'clear-search') { search.value = ''; state.query = ''; applySearch(); search.focus(); }
     else if (act === 'new-named') { event.preventDefault(); location.assign(route('/onboarding?mode=new-project&name=' + encodeURIComponent(state.query.trim()))); }
     else if (act === 'retry-brief') { if (state.selected) loadBrief(state.selected, { force: true }); }
-    else if (act === 'reload') location.reload();
+    else if (act === 'reload-list') void readListAgain(target);
     else if (act === 'dismiss-upgrade-notice') {
       const box = target.closest('[data-upgrade-notice]');
       box.remove();

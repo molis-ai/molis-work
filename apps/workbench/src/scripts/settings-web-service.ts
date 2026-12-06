@@ -80,7 +80,8 @@ export const WEB_SERVICE_SETTINGS_SCRIPT = `
             await waitForRestart(result.previous_process_id);
             showStatus(globalThis.t.text("workbench.settings-web-service.service-restarted-connection-restored"));
           } else showStatus(result.message);
-          setTimeout(() => location.reload(), 450);
+          // The service page shows the service as it is now: read again in place (the toast stays, it is the shell's).
+          await globalThis.molisWorkRereadSettings?.(button);
         }
       } catch (caught) {
         const toast = document.querySelector("[data-settings-toast], [data-toast]");

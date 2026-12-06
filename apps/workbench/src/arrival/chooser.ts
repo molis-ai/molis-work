@@ -93,7 +93,7 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
       const caption = [demo ? uiText.text("workbench.chooser.demo-data") : "", opened ? time.ago(opened) : uiText.text("workbench.chooser.not-opened-yet")].filter(Boolean).join(" · ");
       return row(project, caption);
     }).join("");
-    const failed = `<div class="mw-empty mw-empty--error chooser-error" role="alert"><span class="mw-empty__mark">${icon("circle-alert")}</span><h2>${uiText("workbench.chooser.can-t-read-project-list-right-now")}</h2><p>${uiText("workbench.chooser.project-directory-computer-didn-t-answer-personal-space")}</p>${renderButton({ variant: "secondary", size: "md", icon: "refresh", label: uiText.text("common.control.retry"), attrs: { "data-act": "reload" } })}</div>`;
+    const failed = `<div class="mw-empty mw-empty--error chooser-error" role="alert"><span class="mw-empty__mark">${icon("circle-alert")}</span><h2>${uiText("workbench.chooser.can-t-read-project-list-right-now")}</h2><p>${uiText("workbench.chooser.project-directory-computer-didn-t-answer-personal-space")}</p>${renderButton({ variant: "secondary", size: "md", icon: "refresh", label: uiText.text("common.control.retry"), attrs: { "data-act": "reload-list" } })}</div>`;
     const notice = arrival.upgrade_notice;
     const resumed = notice ? `<div class="mw-alert mw-alert--${notice.unavailable > 0 ? "warning" : "success"}" data-slot="alert" role="status" data-upgrade-notice data-run-id="${escapeHtml(notice.run_id)}"><strong>${escapeHtml(notice.unavailable > 0
       ? uiText.text("workbench.chooser.upgrade-resumed-some-unavailable", { count: notice.unavailable }) : uiText.text("workbench.chooser.upgrade-resumed"))}</strong>${notice.unavailable > 0

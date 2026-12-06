@@ -10,6 +10,7 @@ import { capability, type PermissionCaller } from "@molis-ai/molis-work-contract
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { functionAuthoringActions as authoring, functionContextActions, functionsActions, ruleFunctionAction, createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { setClientSwitch } from "./fixtures/mcp-client-grants.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
@@ -332,8 +333,21 @@ test("system rule authoring shares the real Host across HTTP and internal calls,
     for (const live of published) assert.deepEqual((await reopened.invoke(authoring.get, { id: live.id })).function, live);
     const library = createFunctionsService({ home, credential: () => null });
     try { assert.equal(library.listJudgments().filter(row => row.function_key.startsWith("auth_")).length, 3); } finally { library.close(); }
+    // S-08 (batch 113 P3a, user 12-06 「每个空间一个开关（推荐）」): an external MCP client only reaches actions in a space once its
+    // switch (`client:use`) is turned on there; granting the Home action leaves each project closed until its per-space switch is turned on.
     await second.grant("runtime:codex", null, [functionsActions.invoke]);
     for (const projectId of ["client-project-a", "client-project-b"]) {
+      const closedMcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", {
+        projectId, databasePath: join(home, `${projectId}.sqlite`), webBaseUrl: second.origin,
+      }, { homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: projectId, host_declares_stable: true } }, host);
+      try {
+        await assert.rejects(
+          closedMcp.callTool("molis_work_v1_action_functions.invoke__v1", { function_key: published[0]!.function_key, input: projectId }),
+          { code: "mcp.tool_unknown" },
+          `runtime:codex must not invoke functions.invoke in ${projectId} before its per-space switch is turned on`,
+        );
+      } finally { await closedMcp.close(); }
+      await setClientSwitch(host, "runtime:codex", projectId, true);
       const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", {
         projectId, databasePath: join(home, `${projectId}.sqlite`), webBaseUrl: second.origin,
       }, { homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: projectId, host_declares_stable: true } }, host);

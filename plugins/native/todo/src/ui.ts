@@ -79,7 +79,7 @@ export function renderTodoWorkbench(model: TodoUiModel): string {
         </div>
       </header>
       <form class="todo-quick" data-todo-quick autocomplete="off">
-        <input class="mw-input todo-quick-input" data-todo-quick-input maxlength="400" aria-label="${uiText("todo.quick.label")}" placeholder="${uiText("todo.quick.placeholder")}">
+        <input class="mw-input todo-quick-input" data-todo-quick-input aria-label="${uiText("todo.quick.label")}" placeholder="${uiText("todo.quick.placeholder")}">
         <div class="todo-quick-meta">
           <div class="todo-quick-parts" data-todo-quick-parts aria-live="polite"></div>
           <button class="mw-btn mw-btn--primary" type="submit" data-todo-quick-submit disabled>${icon("plus")}<span>${uiText("todo.quick.add")}</span></button>
@@ -126,7 +126,7 @@ export function renderTodoWorkbench(model: TodoUiModel): string {
           </div>
           <header class="todo-head">
             <div class="todo-titlebox">
-              <textarea class="todo-name" data-fit data-todo-field="title" rows="1" maxlength="200" spellcheck="false" aria-label="${uiText("todo.field.what")}" placeholder="${uiText("todo.field.what")}" aria-describedby="todo-title-error"></textarea>
+              <textarea class="todo-name" data-fit data-todo-field="title" rows="1" spellcheck="false" aria-label="${uiText("todo.field.what")}" placeholder="${uiText("todo.field.what")}" aria-describedby="todo-title-error"></textarea>
               <p class="todo-title-error" id="todo-title-error" data-todo-title-error role="alert" hidden>${icon("circle-alert")}<span>${uiText("todo.error.title-empty")}</span></p>
               <div class="todo-other" data-todo-title-other></div>
             </div>
@@ -159,7 +159,7 @@ export function renderTodoWorkbench(model: TodoUiModel): string {
               <div class="todo-now-head"><span class="mw-status mw-status--hold" data-mw-state="waiting"><span>${uiText("todo.wait.label")}</span></span><span class="todo-fact todo-fact--quiet">${uiText("todo.wait.hint")}</span></div>
               <div class="todo-wait">
                 <input class="mw-input" data-todo-field="waiting.who" maxlength="80" aria-label="${uiText("todo.field.waiting-who")}" placeholder="${uiText("todo.wait.who-placeholder")}">
-                <input class="mw-input" data-todo-field="waiting.what" maxlength="200" aria-label="${uiText("todo.field.waiting-what")}" placeholder="${uiText("todo.wait.what-placeholder")}">
+                <input class="mw-input" data-todo-field="waiting.what" aria-label="${uiText("todo.field.waiting-what")}" placeholder="${uiText("todo.wait.what-placeholder")}">
                 <button class="mw-btn mw-btn--ghost" type="button" data-todo-pop-open="follow" aria-expanded="false">${icon("calendar")}<span data-todo-follow-label></span></button>
               </div>
             </section>

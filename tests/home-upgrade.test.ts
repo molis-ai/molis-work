@@ -1,6 +1,8 @@
 // UPG1-03, UPG1-04, UPG1-05, UPG1-08, UPG1-17: the upgrade process (specs/upgrade-continuity/upgrade-chain-design.md §2.2, §3.3, §5.2, §6, §7).
 // Every baseline here is a test baseline. The refusals themselves are in tests/security-invariants-home-upgrade.test.ts; the entries that
 // take the lock are in tests/home-upgrade-entries.test.ts.
+// @runs-alone: the crash cases start four child processes at once (CRASH_CHILD_CONCURRENCY); beside three other files on a four-core
+// CI runner it ran past the per-file limit twice (PR #2667), so the product subset gives it the runner to itself.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, truncateSync, writeFileSync } from "node:fs";

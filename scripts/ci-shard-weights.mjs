@@ -47,7 +47,7 @@ function reportPlans(root, table, macosTable) {
     ["Security", security, LEGS.security, JOBS.security, 1, false, table], ["Product", product, LEGS.product, JOBS.product, 1, true, table], ["Full", full, FULL_SHARDS, 3, 1, false, table],
     ["macOS", macos, LEGS.macos, JOBS.macos, JOBS.macos, false, { ...table, ...macosTable }, macosTable],
   ]) {
-    const plan = planShards(entries, { count, jobs, browserJobs, separateBrowser }, weights, (entry) => entry.file, (entry) => entry.browser);
+    const plan = planShards(entries, { count, jobs, browserJobs, separateBrowser, aloneOf: (entry) => entry.alone === true }, weights, (entry) => entry.file, (entry) => entry.browser);
     console.log(`${name}: ${entries.length} files, ${entries.filter((entry) => timed[entry.file]).length} timed; ${describeShards(plan.loads)}`);
   }
 }

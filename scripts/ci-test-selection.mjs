@@ -151,7 +151,7 @@ export function decideJob({ job, list, affected, failure, weights = {} }) {
   const targetSeconds = Math.max(360, ...selected.map((entry) => weights[entry.file] ?? 0));
   let count = 1;
   for (; count < maximum; count++) {
-    const plan = planShards(selected, { count, jobs: JOBS[job], browserJobs: job === "macos" ? JOBS.macos : 1, separateBrowser: job === "product" }, weights, (entry) => entry.file, (entry) => entry.browser);
+    const plan = planShards(selected, { count, jobs: JOBS[job], browserJobs: job === "macos" ? JOBS.macos : 1, separateBrowser: job === "product", aloneOf: (entry) => entry.alone === true }, weights, (entry) => entry.file, (entry) => entry.browser);
     if (Math.max(...plan.loads.map((load) => load.seconds)) <= targetSeconds) break;
   }
   return {

@@ -168,6 +168,29 @@ test("the browser smokes run first, then the other files, then the quarantined o
   assert.deepEqual(listed.slice(-2), ["held-fail.test.ts", "held-pass.test.ts"]);
 });
 
+test("CIP-20 a file whose header says it runs alone runs after the smokes with the runner to itself, before the files that share it", () => {
+  // It sleeps two seconds; the shared files are instant. Run beside them (two at a time) they would all finish first.
+  const root = scratch({
+    files: { ...basics(), "tests/heavy.test.ts": `// @runs-alone: starts its own child processes\n${sleeping(2)}`, "tests/ok-a.test.ts": passing, "tests/ok-b.test.ts": passing },
+    list: [...BASIC_LIST, "tests/ok-a.test.ts", "tests/heavy.test.ts", "tests/ok-b.test.ts"],
+  });
+  const run = subset(root, ["--jobs", "2", "--timeout-seconds", "30"]);
+  assert.equal(run.code, 0, run.text);
+  const lines = run.text.split("\n").filter((line) => /^\[\d+\/\d+\]/.test(line));
+  const position = (name: string) => lines.findIndex((line) => line.includes(`tests/${name}`));
+  assert.ok(Math.max(...SMOKES.map((file) => position(file.replace("tests/", "")))) < position("heavy.test.ts"), "the smokes still run first");
+  for (const name of ["ok-a.test.ts", "ok-b.test.ts", "i18n.test.ts"]) assert.ok(position("heavy.test.ts") < position(name), `${name} starts only after the file that runs alone`);
+  // Without the header line the same file shares the runner, so the instant files finish before it.
+  const plain = scratch({
+    files: { ...basics(), "tests/heavy.test.ts": sleeping(2), "tests/ok-a.test.ts": passing, "tests/ok-b.test.ts": passing },
+    list: [...BASIC_LIST, "tests/ok-a.test.ts", "tests/heavy.test.ts", "tests/ok-b.test.ts"],
+  });
+  const shared = subset(plain, ["--jobs", "2", "--timeout-seconds", "30"]);
+  assert.equal(shared.code, 0, shared.text);
+  const sharedLines = shared.text.split("\n").filter((line) => /^\[\d+\/\d+\]/.test(line));
+  assert.ok(sharedLines.findIndex((line) => line.includes("tests/heavy.test.ts")) > sharedLines.findIndex((line) => line.includes("tests/ok-b.test.ts")));
+});
+
 // ---- a run that is green ---------------------------------------------------------------------------------------------------------
 test("a flaky pass and a failing quarantined file or smoke leave the run green with exit 0", () => {
   const root = scratch({

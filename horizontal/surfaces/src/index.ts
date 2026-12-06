@@ -10,7 +10,7 @@ export {
 } from './replication.js';
 export {
   createHomeLayouts, HOME_LAYOUTS_SCHEMA_SQL, homeLayoutOf, homeLayoutRowOverridesAsCorrections,
-  type ExtendedHomeBlock, type ExtendedHomeLayout, type HomeCustomPageBlock, type HomeLayouts, type HomeRowOverride,
+  type HomeCustomPageBlock, type HomeLayouts, type HomeRowOverride,
 } from "./layout.js";
 export {
   createHomeCustomPages, HOME_CUSTOM_PAGES_SCHEMA_SQL, homeCustomPageAssetOf,

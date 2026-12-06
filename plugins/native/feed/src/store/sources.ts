@@ -119,9 +119,6 @@ export class SourcesModule implements SourcesApi {
     }),
     list: keptAfter => (this.db.all("SELECT * FROM feed_missed_pulls WHERE decision IS NULL AND due_at > ? ORDER BY due_at DESC, run_id",
       keptAfter) as Row[]).map(row => missedPull(row)),
-    expired: (bounds) => Number((this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feed_missed_pulls
-      WHERE decision IS NULL AND due_at <= ? AND (? IS NULL OR due_at > ? OR missed_at > ?)`,
-    bounds.listed_after, bounds.told_at, bounds.counted_after, bounds.told_at))?.n ?? 0),
     get: (runId) => {
       const row = this.db.get("SELECT * FROM feed_missed_pulls WHERE run_id = ?", runId) as Row | undefined;
       return row ? missedPull(row) : null;

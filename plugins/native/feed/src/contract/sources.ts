@@ -1,4 +1,3 @@
-import type { RunsExpiryBounds } from "@molis-ai/molis-work-contracts/platform/actions";
 export type SourceStatus = "active" | "paused" | "error" | "disconnected";
 /** Identity for the Sources owner's portable project section, not a plugin or authorization. */
 export const SOURCE_CONTENT_REPLICA_ID = 'sources_content';
@@ -93,10 +92,8 @@ export interface SourceMissedPulls {
    * the decision, undecided ones a month after their seven days ran out.
    */
   record(entry: Omit<MissedPullRecord, "decision">): void;
-  /** The undecided ones still waiting (`due_at` after `keptAfter`, see `runsExpiryBounds`), latest first. */
+  /** The undecided ones still waiting (`due_at` after `keptAfter`), latest first. */
   list(keptAfter: string): MissedPullRecord[];
-  /** How many undecided ones are expired and not yet told, by the rule `runsExpiryBounds` documents. */
-  expired(bounds: RunsExpiryBounds): number;
   get(runId: string): MissedPullRecord | null;
   decide(runId: string, decision: "run_now" | "skip", at: string): void;
 }

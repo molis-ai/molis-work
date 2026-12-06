@@ -72,7 +72,7 @@ const card = {
 const group = { kind: "plugin", owner_plugin_id: owner, state: "ok", items: [], plugin_card: card } satisfies SurfaceGroup;
 const description = (groups: SurfaceGroup[]): SurfaceDescription => ({ composed_by: "rules", revision: "home-r1", corrections_revision: "0", groups });
 
-test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start routes, installation bindings and card groups", async () => {
+test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes start routes, installation bindings and card groups", async () => {
   const service = new ActionService();
   let answer: unknown = description([group]), calls = 0;
   const compose = surfaceCompositionActions.compose;
@@ -81,13 +81,8 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start r
   const caller: ActionCallContext = { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project", permissions: [] };
   const home = { slot: { kind: "home" } };
   const ask = (input: unknown = home) => service.invoke(caller, compose, input);
-  assert.deepEqual(await ask({ ...home, home_order: [owner] }), answer);
-  for (const input of [
-    { ...home, home_order: [owner, owner] },
-    { slot: { kind: "attention" }, home_order: [owner] },
-  ]) await assert.rejects(ask(input), { code: "actions.input_invalid" });
+  assert.deepEqual(await ask(home), answer);
   assert.equal(calls, 1);
-  assert.deepEqual(await ask({ ...home, home_order: Array.from({ length: 501 }, (_, index) => testPluginUuid(`home-order-${index}`)) }), answer);
 
   const start = card.start[0]!;
   for (const plugin_card of [

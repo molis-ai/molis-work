@@ -112,14 +112,14 @@ test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold p
   await json(await f.post(route), 503);
   assert.equal(f.host.projects().some(project => project.project_id === f.project.project_id), false);
   await f.host.withProject(f.project.reference, () => undefined);
-  const cold = await f.read({ home_order: [f.dual.id] });
+  const cold = await f.read();
   assert.equal(findCard(cold, f.dual.id), undefined);
   assert.deepEqual(f.counts(), before, "even the already-open project read cannot prepare providers or call a model");
 
   await f.warm();
-  const result = await f.read({ home_order: ["9a903d36-2794-4606-886d-299f0c0e6422", f.dual.id] });
+  const result = await f.read();
   assert.equal(result.groups.filter(group => group.owner_plugin_id === f.dual.id).length, 1);
-  assert.equal(result.groups[1]?.owner_plugin_id, f.dual.id);
+  assert.equal(findCard(result, f.dual.id)?.state, "ok");
   assert.equal(findCard(result, "9a903d36-2794-4606-886d-299f0c0e6422"), undefined);
   const card = findCard(result, f.dual.id)?.plugin_card;
   assert.ok(card?.open);
@@ -198,7 +198,7 @@ test("SCS-07 SCS-08 Catalog hiding, actual member removal and an actual failed s
   await f.warm();
 
   await setMember(f, "inbox", false);
-  const next = await f.read({ home_order: ["e09bb1cc-e709-492a-a1f8-b27ed89514c8"] });
+  const next = await f.read();
   const disabled = findCard(next, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
   assert.equal(disabled?.state, "disabled");
   const { enable, ...rest } = disabled.plugin_card ?? {};

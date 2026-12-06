@@ -28,8 +28,8 @@ import { positionOfferIntent, takePositionOffer, withPositionOfferWindow, type O
 import { isPlacementKind } from "./surface-placement.js";
 
 type Target = NonNullable<SurfacePluginCard["open" | "enable"]> | NonNullable<SurfacePluginCard["start"]>[number];
-type Intent = { kind: "read"; home_order?: string[]; slice?: string; slice_partition?: string | null; verify?: { plugin: string; partition: string | null }[] } | { kind: "click"; owner: string; target: Record<string, unknown> }
-  | { kind: "correct"; home_order?: string[]; correction: NonNullable<ReturnType<typeof positionCorrection>> }
+type Intent = { kind: "read"; slice?: string; slice_partition?: string | null; verify?: { plugin: string; partition: string | null }[] } | { kind: "click"; owner: string; target: Record<string, unknown> }
+  | { kind: "correct"; correction: NonNullable<ReturnType<typeof positionCorrection>> }
   | { kind: "layout"; change: "save"; layout: HomeLayout } | { kind: "layout"; change: "undo" | "reset" };
 
 const invalid = () => new ActionError("actions.input_invalid", "首页请求无效");
@@ -55,17 +55,14 @@ function homeIntent(body: Record<string, unknown>, click: boolean): Intent {
     if ((layout.change === "undo" || layout.change === "reset") && Object.keys(layout).length === 1) return { kind: "layout", change: layout.change };
     throw invalid();
   }
-  if (Object.keys(body).some(key => key !== "home_order" && key !== "correct" && key !== "slice" && key !== "slice_partition" && key !== "verify")) throw invalid();
+  if (Object.keys(body).some(key => key !== "correct" && key !== "slice" && key !== "slice_partition" && key !== "verify")) throw invalid();
   if (body.verify !== undefined && (!Array.isArray(body.verify) || !body.verify.every(value => isRecord(value) && typeof value.plugin === "string" && (value.partition === null || typeof value.partition === "string")))) throw invalid();
   const partition = body.slice_partition;
   if (partition !== undefined && partition !== null && typeof partition !== "string") throw invalid();
   if ((body.slice === undefined) !== (partition === undefined)
     || body.slice !== undefined && (typeof body.slice !== "string" || body.correct !== undefined)) throw invalid();
-  const order = body.home_order;
-  if (order !== undefined && (!Array.isArray(order) || new Set(order).size !== order.length
-    || !order.every((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 200))) throw invalid();
   const correction = positionCorrection(body.correct);
-  return correction ? { kind: "correct", correction, home_order: order } : { kind: "read", home_order: order, slice: body.slice, slice_partition: partition, verify: body.verify };
+  return correction ? { kind: "correct", correction } : { kind: "read", slice: body.slice, slice_partition: partition, verify: body.verify };
 }
 
 function originalTarget(card: SurfacePluginCard | undefined, target: Record<string, unknown>): Target {
@@ -235,7 +232,6 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
       }
       const deadline = intent.kind !== "click" || intent.target.kind === "peek" ? startSurfaceRead(signal, intent.kind === "read" && webSurfaceSession() ? intent.slice ? "slice" : "home" : "bounded") : undefined;
       try {
-        const home_order = intent.kind === "click" ? undefined : intent.home_order;
         if (intent.kind === "read" && intent.verify?.length && homeDirectory) {
           const pages = pluginPagesFor(homeDirectory), session = webSurfaceSession();
           if (session) for (const { plugin } of context.catalog.entries) {
@@ -250,7 +246,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
             && (entry.plugin.scope === "home" ? null : reference.project_id) === intent.slice_partition);
           context = { ...context, catalog: { ...context.catalog, entries, plugins: entries.map(entry => entry.plugin) } };
         }
-        const sample = await composeSurface(context, { slot: { kind: "home" }, ...(home_order ? { home_order } : {}) }, deadline);
+        const sample = await composeSurface(context, { slot: { kind: "home" } }, deadline);
         requireSynchronous(transport.assert_authority_current?.());
         const deliverCurrent = (result: unknown) => { requireSynchronous(transport.assert_authority_current?.()); deliver(result); };
         if (intent.kind === "read") {

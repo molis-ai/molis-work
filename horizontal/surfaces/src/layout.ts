@@ -1,37 +1,10 @@
-import { ActionError, requireSynchronous, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PRESENTATION_FORM_KINDS, type FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { HOME_BLOCK_FORMS, HOME_PLATFORM_BLOCKS, surfaceCompositionActions, type HomeBlock, type HomeLayout, type HomePlatformBlock, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { HOME_BLOCK_FORMS, HOME_PLATFORM_BLOCKS, surfaceCompositionActions, type HomeBlock, type HomeCustomPageBlock, type HomeLayout, type HomePlatformBlock, type HomeLayoutState, type HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { SurfaceCorrection, SurfaceCorrectionsDatabase } from "./corrections.js";
 
-/**
- * Per-row override folded into `home_layouts` (batch 113 home cut 1b): replaces `surface_corrections` for the Home slot so every
- * personal arrangement on the project's first page lives in one row, changes at once, and steps back with the same undo/reset.
- */
-export interface HomeRowOverride {
-  subject: ActionSubject;
-  hidden?: true;
-  form?: FormKind;
-  pinned_position?: number;
-}
-
-/**
- * Custom page block (batch 113 home cut 2): references an actor-owned `home_custom_pages` asset rendered inside an isolated `srcdoc`
- * iframe with the minimal data/action/refresh bridge, no version table, no approval ceremony, and no 4800px cap.
- */
-export interface HomeCustomPageBlock {
-  kind: "custom_page";
-  block_id: string;
-  asset_id: string;
-  title: string;
-  hidden?: true;
-}
-
-export type ExtendedHomeBlock = HomeBlock | HomeCustomPageBlock;
-export interface ExtendedHomeLayout {
-  blocks: ExtendedHomeBlock[];
-  row_overrides?: HomeRowOverride[];
-}
+export type { HomeCustomPageBlock, HomeRowOverride };
 
 /**
  * The person's home layout (batch 113 home cut 1): one row per person in the project database. `layout_json` is the arrangement in
@@ -54,7 +27,7 @@ const counted = (value: unknown) => value === undefined || Number.isSafeInteger(
 const pinned = (value: unknown) => value === undefined || Number.isSafeInteger(value) && Number(value) >= 0;
 
 /** A block as this version reads it: only the fields it names, so a block another version added a field to is kept as far as it is understood. */
-function blockOf(value: unknown): ExtendedHomeBlock {
+function blockOf(value: unknown): HomeBlock {
   if (!isRecord(value) || (value.hidden !== undefined && value.hidden !== true)) throw invalid("首页块无效");
   const hidden = value.hidden === true ? { hidden: true as const } : {};
   if (value.kind === "platform" && (HOME_PLATFORM_BLOCKS as readonly unknown[]).includes(value.block) && counted(value.count))
@@ -84,7 +57,7 @@ function rowOverrideOf(value: unknown): HomeRowOverride {
   return override;
 }
 
-const blockKey = (block: ExtendedHomeBlock) =>
+const blockKey = (block: HomeBlock) =>
   block.kind === "platform" ? ["platform", block.block]
     : block.kind === "plugin" ? ["plugin", block.plugin_id]
       : block.kind === "custom_page" ? ["custom_page", block.block_id]
@@ -100,16 +73,16 @@ export function homeLayoutOf(value: unknown): HomeLayout {
     const overrides = value.row_overrides.map(rowOverrideOf);
     const subjectKeys = new Set(overrides.map(item => JSON.stringify([item.subject.kind, item.subject.id])));
     if (subjectKeys.size !== overrides.length) throw invalid("首页单条调整里有重复的对象");
-    return (overrides.length ? { blocks, row_overrides: overrides } : { blocks }) as unknown as HomeLayout;
+    return overrides.length ? { blocks, row_overrides: overrides } : { blocks };
   }
-  return { blocks } as unknown as HomeLayout;
+  return { blocks };
 }
 
 const ROW_FORM_CORRECTION = ((surfaceCompositionActions.correct.action.input_schema.properties as { correction: { enum: readonly SurfaceCorrection["correction"][] } }).correction.enum[0]);
 
 /** Projects a home layout's `row_overrides` into `SurfaceCorrection` records for `SurfaceCompositionService` (Home Cut 1b). */
-export function homeLayoutRowOverridesAsCorrections(layout: HomeLayout | ExtendedHomeLayout | null | undefined): SurfaceCorrection[] {
-  const overrides = (layout as ExtendedHomeLayout | null | undefined)?.row_overrides;
+export function homeLayoutRowOverridesAsCorrections(layout: HomeLayout | null | undefined): SurfaceCorrection[] {
+  const overrides = layout?.row_overrides;
   if (!overrides?.length) return [];
   const corrections: SurfaceCorrection[] = [];
   for (const entry of overrides) {

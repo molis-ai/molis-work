@@ -95,7 +95,7 @@ function harness(plugins: SurfacePlugin[], views: ActionView[], changes: Partial
   return { counts, calls, compose: (input: SurfaceRequest = request) => service.compose(input, ports) };
 }
 
-test("SCS-07 SCS-08 home is personal before reads and a supplied order only ranks visible current catalog entries", async () => {
+test("SCS-07 SCS-08 home is personal before reads and ranks visible current catalog entries deterministically", async () => {
   const a = installation("alpha", 0), b = installation("beta", 1);
   const hidden: SurfacePlugin = { ...installation("hidden", 0), home: undefined };
   const uninstalled = installation("removed", 0, { state: "uninstalled" });
@@ -108,14 +108,7 @@ test("SCS-07 SCS-08 home is personal before reads and a supplied order only rank
   const h = harness([a, b, hidden, uninstalled], []);
   const defaultOrder = await h.compose();
   assert.deepEqual(defaultOrder.groups.slice(1).map(group => group.owner_plugin_id), [a.plugin_id, b.plugin_id]);
-  const pinned = await h.compose({ ...request, home_order: [hidden.plugin_id, uninstalled.plugin_id, b.plugin_id] });
-  assert.deepEqual(pinned.groups.slice(1).map(group => group.owner_plugin_id), [b.plugin_id, a.plugin_id]);
-  assert.notEqual(pinned.revision, defaultOrder.revision);
-  await assert.rejects(h.compose({ ...request, home_order: [b.plugin_id, b.plugin_id] }), { code: "actions.input_invalid" });
-  await assert.rejects(h.compose({ slot: { kind: "discussion" }, home_order: [b.plugin_id] }), { code: "actions.input_invalid" });
-  assert.deepEqual(h.counts, { admission: 2, catalog: 2, directory: 2, corrections: 2, attention: 2, relations: 0 });
-  const longOrder = Array.from({ length: 501 }, (_, index) => ownerId("x" + index));
-  assert.deepEqual((await h.compose({ ...request, home_order: [...longOrder, b.plugin_id] })).groups.slice(1).map(group => group.owner_plugin_id), [b.plugin_id, a.plugin_id]);
+  assert.deepEqual(h.counts, { admission: 1, catalog: 1, directory: 1, corrections: 1, attention: 1, relations: 0 });
 });
 
 test("SCS-08: a dual owner's identical provider and action refs cannot mix Home and project field reads", async () => {
@@ -246,7 +239,7 @@ test("SCS-07 SCS-09 SCS-11 SCS-17 one authorised object pass deduplicates Attent
   }, { overview: async view => view === noteOverview
     ? { summary: { key: "notes.home.summary" }, subjects: [a, b, c, d, e], start: [] }
     : { summary: { key: "feed.home.summary" }, subjects: [source, { ...source }, sync, spoof], start: [] } });
-  const result = await h.compose({ ...request, subjects: [spoof], home_order: [feed.plugin_id] });
+  const result = await h.compose({ ...request, subjects: [spoof] });
   assert.deepEqual(h.counts, { admission: 1, catalog: 1, directory: 1, corrections: 1, attention: 1, relations: 1 });
   assert.deepEqual(values, [
     { view: "note.values", input: { subjects: [a, b, e, c, d], fields: ["edge", "stage"] } },

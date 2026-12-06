@@ -238,10 +238,8 @@ export async function composeHome(read: ComposeRead, home: SurfaceHomePorts) {
   const attentionRows = objects.visible.filter(row => row.attention);
   const above = new Set(attentionRows.flatMap(({ item }) => [subjectKey(item.subject), ...(item.merged ?? []).map(entry => subjectKey(entry.subject))]));
   const attended = new Set(objects.readable.filter(row => row.attention).map(row => row.item.owner_plugin_id));
-  const pinned = new Map(read.request.home_order?.map((owner, index) => [owner, index]));
-  const rank = (owner: string) => pinned.get(owner) ?? pinned.size;
   cards.sort((a, b) => Number(attended.has(b.owner)) - Number(attended.has(a.owner))
-    || rank(a.owner) - rank(b.owner) || a.order - b.order || compareCodeUnits(a.owner, b.owner));
+    || a.order - b.order || compareCodeUnits(a.owner, b.owner));
   const attentionGroup: SurfaceGroup = { kind: "attention", ...groupState(attentionRows, attention.unreadable || objects.unreadableAttention),
     items: attentionRows.map(row => row.item), ...(objects.excluded ? { excluded: objects.excluded } : {}) };
   const displayed = [...attentionRows];

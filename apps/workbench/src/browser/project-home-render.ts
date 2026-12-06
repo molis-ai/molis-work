@@ -3,9 +3,8 @@ import { escapeHtml as e, icon, PLUGIN_ICON_NAMES, renderBadge, renderButton, re
   renderPresentationForm, renderProgressSegments, say, stateRingFamily, type FirstPageTurn, type PresentationFormValues } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { correctionHeader, correctionMenu, correctionText, objectCorrections, type CorrectionRender } from "./project-correction-render.js";
-import type { HomeLayout } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { adjustBar, adjustControls, BLOCK_ROWS, blockKey, blockName, customPageBlockHtml, homeBlocks, layoutWord, rowOverrideKey, rowOverridesOf, textBlockHtml,
-  type ExtendedHomeBlock, type HomeRowOverride } from "./project-home-layout.js";
+import type { HomeBlock, HomeLayout, HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { adjustBar, adjustControls, BLOCK_ROWS, blockKey, blockName, customPageBlockHtml, homeBlocks, layoutWord, rowOverrideKey, rowOverridesOf, textBlockHtml } from "./project-home-layout.js";
 
 type ObjectTarget = { kind: "object" | "peek" | "open_result" | "place" | "hand_off"; subject: SurfaceItem["subject"];
   installation: SurfaceHomeRowDisplay["installation"]; revision?: string };
@@ -265,7 +264,7 @@ function factsLine(data: SurfaceHomeDisplay, count: number = BLOCK_ROWS.lede): s
  * set opening it, and how many more there are one press away. When the page's visible outline already draws an item and the person has
  * not set an explicit form on this plugin block, skip the outlined duplicate so each object appears once by default (User 12-06 #13).
  */
-function pluginSection(data: SurfaceHomeDisplay, block: Extract<ExtendedHomeBlock, { kind: "plugin" }>, byKey: ReadonlyMap<string, SurfaceHomeRowDisplay>,
+function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kind: "plugin" }>, byKey: ReadonlyMap<string, SurfaceHomeRowDisplay>,
   controls: Map<string, HomeControl>, view: HomePageView, overrides: ReadonlyMap<string, HomeRowOverride>, outlineVisible: boolean, fix?: CorrectionRender): string {
   const group = data.groups.find(group => group.kind === "plugin" && group.owner_plugin_id === block.plugin_id);
   if (!group) return "";
@@ -355,7 +354,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   // The column is the person's blocks in their order (batch 113 home cut 1 + 1b + 2); newly installed plugins append visible by default (User 12-06 #13).
   const blocks = homeBlocks(view.layout, data.groups.flatMap(group => group.kind === "plugin" && group.owner_plugin_id ? [group.owner_plugin_id] : []));
   const outlineVisible = blocks.some(block => block.kind === "platform" && block.block === "outline" && !block.hidden);
-  const draw = (block: ExtendedHomeBlock): string => {
+  const draw = (block: HomeBlock): string => {
     if (block.kind === "text") return textBlockHtml(block);
     if (block.kind === "custom_page") return customPageBlockHtml(block);
     if (block.kind === "plugin") return pluginSection(data, block, byKey, controls, view, overrides, outlineVisible, fix);

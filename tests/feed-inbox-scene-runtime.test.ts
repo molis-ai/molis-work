@@ -164,17 +164,19 @@ test("FI-1 RAC-482 Inbox lists a rule only when its capability can run the scene
   assert.equal((await read(mismatched, "en")).summary.reason, "“归档” isn’t available right now");
 });
 
-test("FI-1 RAC-483 Inbox keeps a judgment only while its entry is open and unchanged, and judges only open entries", async () => {
+test("FI-1 RAC-483 BP inbox judgment kept: Inbox keeps a judgment while its entry is open, marks one whose content changed since, and judges only open entries", async () => {
   const bindingUsage = (over: Partial<ActionSceneUsage> = {}) => usage({ scene_id: INBOX_NEXT_SCENE_ID, binding_id: inboxSceneBindingId(PROJECT), ...over });
   const first = inboxRuntime();
   const subject = { entry_key: "entry-1", revision: 1, status: "open", content: ["manual", JSON.stringify({ k: 1 })].join("\n") };
   const { createHash } = await import("node:crypto");
-  const revision = createHash("sha256").update(JSON.stringify(subject)).digest("hex");
+  const revision = createHash("sha256").update(subject.content).digest("hex");
   const holds = judgment({ subject: { kind: "inbox_entry", id: "entry-1", project_id: PROJECT },
     provenance: { binding_id: inboxSceneBindingId(PROJECT), binding_revision: "r1", function: FUNCTION, subject_revision: revision } });
   const run = (over: Parameters<typeof inboxRuntime>[0]) => inboxRuntime({ usages: [bindingUsage()], judgments: [holds], ...over }).ports.recommendations!(caller);
-  assert.equal((await run({})).judgments.length, 1, "unchanged entry keeps its judgment");
-  assert.equal((await run({ entry: () => entry({ revision: 2 }) })).judgments.length, 0, "a changed entry drops it");
+  assert.deepEqual((await run({})).judgments, [holds], "unchanged entry keeps its judgment");
+  assert.deepEqual((await run({ entry: () => entry({ revision: 2, status: "in_progress" }) })).judgments, [holds], "a new revision or status alone keeps it as it is");
+  assert.deepEqual((await run({ entry: () => entry({ reason: "edited" }) })).judgments, [{ ...holds, based_on_earlier_version: true }],
+    "content changed since: kept, marked as based on an earlier version");
   assert.equal((await run({ entry: () => entry({ status: "done" }) })).judgments.length, 0, "a finished entry drops it");
   assert.equal((await run({ entry: () => { throw Object.assign(new Error("gone"), { code: "inbox.entry_not_found" }); } })).judgments.length, 0, "a missing entry drops it");
   // A Feed item the caller's directory cannot read (a client not granted Feed's content read) is said to the caller, not taken for an item
@@ -192,7 +194,7 @@ test("FI-1 RAC-483 Inbox keeps a judgment only while its entry is open and uncha
   assert.deepEqual(await inboxRuntime().ports.evaluateJudgment!(["entry-1", "entry-1"], caller), { judgments: [{ ran: true }] }, "an id given twice is judged once");
 });
 
-test("FI-1 RAC-483 a judgment is recorded with the binding it came from, the content it read, and becomes an event of the entry", async () => {
+test("FI-1 RAC-483 BP inbox judgment kept: a judgment is recorded with the binding it came from, the content it read, and becomes an event of the entry", async () => {
   const runtime = inboxRuntime();
   const binding = { binding_id: inboxSceneBindingId(PROJECT), revision: "r7", function: FUNCTION } as never;
   const effects: string[] = [];
@@ -206,9 +208,15 @@ test("FI-1 RAC-483 a judgment is recorded with the binding it came from, the con
     scene_provenance: { binding_id: inboxSceneBindingId(PROJECT), binding_revision: "r7", function: FUNCTION, subject_revision: (runtime.recorded[0] as { scene_provenance: { subject_revision: string } }).scene_provenance.subject_revision },
     outcome: "ok", suggested_behavior_ids: ["inbox.done"], error_code: null });
   assert.equal(runtime.events.length, 1);
-  assert.throws(() => handler.consume(context, {}, { status: "ok", suggested_behavior_ids: [] }, { binding, state: { ...state, revision: 2 } }), { code: "actions.subject_changed" },
-    "the entry changed while the judgment ran");
-  assert.equal(runtime.recorded.length, 1, "a judgment of a changed entry is not recorded");
+  // The entry changed while the judgment ran: the paid answer is recorded as of the content the model read.
+  await handler.consume(context, {}, { status: "ok", suggested_behavior_ids: ["inbox.verify"] }, { binding, state: { ...state, content: "older content" } });
+  assert.equal(runtime.recorded.length, 2, "a judgment of a changed entry is recorded");
+  const { createHash } = await import("node:crypto");
+  assert.equal((runtime.recorded[1] as { scene_provenance: { subject_revision: string } }).scene_provenance.subject_revision, createHash("sha256").update("older content").digest("hex"),
+    "its provenance names the content it read");
+  // Revoked before the effect (C-09): nothing is written.
+  await assert.rejects(Promise.resolve().then(() => handler.consume({ ...context, beforeEffect: async () => { throw new Error("revoked"); } }, {}, { status: "ok", suggested_behavior_ids: [] }, { binding, state })), /revoked/);
+  assert.equal(runtime.recorded.length, 2, "a revoked call records nothing");
 });
 
 test("FI-6 a callback of the scene that no Inbox action started judges nothing for an entry that points at a Feed item", async () => {

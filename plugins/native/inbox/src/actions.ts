@@ -10,6 +10,8 @@ import { FEED_PLUGIN_ID } from "./identity.js";
 import type { InboxPagesDocument, InboxPagesGeneration } from "./pages-shapes.js";
 import type { InboxBriefs } from "./content-actions.js";
 import type { InboxJudgmentState, InboxJudgmentSummary } from "./route-handlers.js";
+import type { InboxJudgment } from "./projection.js";
+export type { InboxJudgment } from "./projection.js";
 
 const empty = { type: "object", properties: {} };
 const ids = { type: "array", minItems: 1, maxItems: 20, items: { type: "string", minLength: 1 } };
@@ -38,7 +40,7 @@ const judgmentProperties = { judgment_id: text, function_key: text, function_con
   subject: { type: "object", properties: { kind: { enum: ["feed_item", "inbox_entry", "home_event", "source", "session", "mcp_invoke"] }, id: text, project_id: text }, required: ["kind", "id"] },
   scene_id: nullableText, outcome: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: strings,
   error_code: nullableText, created_at: text };
-const judgmentSchema = { type: "object", properties: judgmentProperties, required: Object.keys(judgmentProperties) };
+const judgmentSchema = { type: "object", properties: { ...judgmentProperties, based_on_earlier_version: { type: "boolean" } }, required: Object.keys(judgmentProperties) };
 
 /** An entry as Inbox gives it: the owner's record, the project, and Inbox's key for it (`attentionEntryKey`), which its actions take. */
 export type InboxActionEntry = AttentionEntryRecord & { project_id: string; entry_key: string };
@@ -47,7 +49,7 @@ export interface InboxStageData {
   readonly entries: readonly InboxActionEntry[];
   readonly subjects: readonly InboxStageSubject[];
   readonly judgment?: InboxJudgmentSummary;
-  readonly judgments: readonly JudgmentRecord[];
+  readonly judgments: readonly InboxJudgment[];
 }
 
 /** Resolve only the names this stage needs; a missing subject never replaces the Inbox's original attention entry. */
@@ -155,7 +157,7 @@ export const inboxActions = {
     type: "object", properties: { summary: { type: "object", properties: { name: nullableText, enabled: { type: "boolean" }, available: { type: "boolean" }, reason: nullableText }, required: ["name", "enabled", "available", "reason"] }, function_key: functionKey, functions: { type: "array", items: { type: "object",
       properties: { function_key: { type: "string" }, name: { type: "string" } }, required: ["function_key", "name"] } } }, required: ["function_key", "functions"],
   }, ["inbox:read"]),
-  recommendations: action<PageRequest, Page<JudgmentRecord>>("inbox.judgment.recommendations", 1, "当前下一步建议", "按游标分页读取仍对应当前事项、绑定及授权的判断；旧记录保留在历史中", "query",
+  recommendations: action<PageRequest, Page<InboxJudgment>>("inbox.judgment.recommendations", 1, "当前下一步建议", "按游标分页读取当前事项在现用绑定及授权下的判断；依据较早内容的会注明，旧记录保留在历史中", "query",
     { type: "object", properties: pageFields }, pageSchema(judgmentSchema), ["inbox:read", "feed:read"]),
   writeJudgment: invalidateAfterCommit(action<{ function_key: string | null }, { function_key: string | null }>("inbox.judgment.write", 1, "设置下一步判断", "绑定一条判断规则；传空值解除绑定", "local_write", {
     type: "object", properties: { function_key: functionKey }, required: ["function_key"],
@@ -179,7 +181,7 @@ export interface InboxActionPorts {
   preparePages?(input: SubjectOffersInput, caller: ActionCallContext): Promise<InboxPagesInput | null>;
   generatePages?(input: InboxPagesInput, caller: ActionExecutionContext): Promise<InboxGeneratedPages>;
   readJudgment?(caller: ActionCallContext): InboxJudgmentState | Promise<InboxJudgmentState>;
-  recommendations?(caller: ActionCallContext, entryKeys?: ReadonlySet<string>): Promise<{ judgments: readonly JudgmentRecord[] }>;
+  recommendations?(caller: ActionCallContext, entryKeys?: ReadonlySet<string>): Promise<{ judgments: readonly InboxJudgment[] }>;
   writeJudgment?(key: string | null, caller: ActionCallContext): { function_key: string | null } | Promise<{ function_key: string | null }>;
   evaluateJudgment?(entryKeys: readonly string[], caller: ActionExecutionContext): Promise<{ judgments: readonly JudgmentRecord[] }>;
 }

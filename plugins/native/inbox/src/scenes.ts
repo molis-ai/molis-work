@@ -33,14 +33,15 @@ export interface InboxScenePorts {
 
 export function inboxSceneBindingId(projectId: string): string { return `${INBOX_NEXT_SCENE_ID}:${projectId}`; }
 
-/** Trigger identity and revision stay with the consumer; only content goes to the judgment. */
+/**
+ * Trigger identity and revision stay with the consumer; only content goes to the judgment. An entry changed while the model answered does
+ * not throw the paid answer away: it is recorded as of the content the model read, and a page shows it as based on an earlier version.
+ */
 export function createInboxSceneHandler(ports: InboxScenePorts): ActionSceneHandlerBinding {
   const checkedSubject = (state: unknown) => {
     const subject = state as InboxJudgmentSubject;
-    const current = ports.resolve(subject.entry_key);
-    if (current.revision !== subject.revision || current.status !== subject.status || current.content !== subject.content) {
-      throw new ActionError("actions.subject_changed", "判断期间事项或原始内容已变化，请重新判断");
-    }
+    // The entry must still be there to record against; how it changed meanwhile does not matter here.
+    ports.resolve(subject.entry_key);
     return subject;
   };
   return {
@@ -83,7 +84,7 @@ export interface InboxJudgmentTriggerOptions {
 }
 
 /** Judgment errors that invalidate this event's decision (an entry no longer open says `actions.subject_unavailable`); they must not turn a saved Inbox entry into an ingestion failure. */
-const TOLERATED_CODES: readonly string[] = ["actions.binding_changed", "actions.binding_missing", "actions.provider_changed", "actions.subject_changed", "actions.subject_unavailable"];
+const TOLERATED_CODES: readonly string[] = ["actions.binding_changed", "actions.binding_missing", "actions.provider_changed", "actions.subject_unavailable"];
 
 /** An automatic trigger has the same caller and scope as its event source, and asks the Inbox's own action to judge. */
 export function createInboxJudgmentTrigger(options: InboxJudgmentTriggerOptions) {

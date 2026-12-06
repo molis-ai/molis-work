@@ -1,6 +1,7 @@
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { COGNIA_ANSWER } from "./prompts.js";
 import { randomUUID } from "node:crypto";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { COGNIA_LIMITS, cogniaErrors, requireCognia, stringField, type Draft, type Reference } from "./types.js";
 import type { CogniaStores } from "./store.js";
 export interface CogniaAiPorts { runtimeLabel?: string; unavailableReason?: string; completeText?: (prompt: InstructedPrompt, options?: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }) => Promise<string>; signal?: AbortSignal; beforeEffect?: () => Promise<void> }
@@ -37,11 +38,15 @@ export async function generateCogniaDraft(stores: CogniaStores, input: Record<st
   const prompt = instructed(COGNIA_ANSWER, `用户任务：${JSON.stringify(question)}\n${fencedMaterials(references, "MATERIALS_" + randomUUID())}`);
   const raw = await ports.completeText(prompt, { signal: ports.signal, beforeDispatch: ports.beforeEffect });
   requireCognia(!ports.signal?.aborted, "生成已取消，未保存草稿", cogniaErrors.cancelled);
-  const heading = /^# ([^\r\n]+)\r?\n([\s\S]*)$/u.exec(raw.trim());
-  requireCognia(heading, "模型未返回标题和 Markdown 正文，未保存草稿；请重试。", cogniaErrors.model_invalid);
-  const title = stringField(heading[1], "模型没有返回有效标题，请重试", 500), body = stringField(heading[2], "模型没有返回有效正文，请重试", 100_000);
-  const citations = [...body.matchAll(/\[S(\d+)\]/gu)].map(m => "S" + m[1]);
-  requireCognia(citations.length > 0 && citations.every(c => references.some(r => r.label === c)), "模型缺少来源引用或引用了不存在的资料，未写入知识库；请重试。", cogniaErrors.model_invalid);
+  // A paid answer is kept as a draft for the person to review: without a `# title` the question names it, and a citation of a source that
+  // was not given is dropped; an answer citing none of its sources is kept and says so (`uncited`).
+  const heading = /^#[ \t]+([^\r\n]*)(?:\r?\n([\s\S]*))?$/u.exec(raw.trim());
+  const asked = typeof input.question === "string" && input.question.trim() ? question.trim().split(/\r?\n|\r/u)[0]!.trim() : materials.map(m => m.title).join(" / ");
+  const title = cutCharacters(heading?.[1]?.trim() || asked, 500).trim();
+  const cited = (heading ? heading[2] ?? "" : raw).replace(/\[S(\d+)\]/gu, marker => references.some(r => "[" + r.label + "]" === marker) ? marker : "");
+  requireCognia(cited.trim(), "模型没有返回正文，未保存草稿；请重试。", cogniaErrors.model_invalid);
+  const body = stringField(cited, "草稿正文超过 100,000 字符，未保存；请缩小范围后重试。", 100_000);
+  const uncited = !/\[S\d+\]/u.test(body);
   const domain_id = materials.every(m => m.domain_id === materials[0]!.domain_id) ? materials[0]!.domain_id : null;
-  return stores.write({ beforeEffect: async () => { await ports.beforeEffect?.(); } }, store => store.addDraft({ id: randomUUID(), title, body, references, mode, domain_id, saved_id: null, created_at: new Date().toISOString() }));
+  return stores.write({ beforeEffect: async () => { await ports.beforeEffect?.(); } }, store => store.addDraft({ id: randomUUID(), title, body, references, mode, domain_id, saved_id: null, created_at: new Date().toISOString(), ...(uncited ? { uncited: true as const } : {}) }));
 }

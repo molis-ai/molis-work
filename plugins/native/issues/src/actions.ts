@@ -35,10 +35,10 @@ const question = object({ status: { const: "needs_input" }, question: { type: "s
 const issueResult = { id: "id", revision: "version" };
 const subjectReader = defineSubjectContextAction("issues.subject.read", 1, "issue", "问题", ["issues:read"]);
 const subject: typeof subjectReader = { ...subjectReader, action: { ...subjectReader.action, audiences: ["user"], execution: { cost: "none" } } };
-const nameDraft = action<{ draft_id: string }, IssueNamed>("name_draft", 1, "整理并保存录入的问题", "local_write", object({ draft_id: id }), { anyOf: [object({ status: { const: "saved" }, issue }), question] }, ["user"], { ...naming("issues:write"), result_subject: { id: "issue.id", revision: "issue.version" }, description: "按 Issue 的规则给页面录入的草稿起标题、判类型，并一次存成新记录（可撤销）；依据不足时只返回一句追问，不写入。调用当前文字模型。" });
+const nameDraft = action<{ draft_id: string }, IssueNamed>("name_draft", 1, "整理并保存录入的问题", "local_write", object({ draft_id: id }), { anyOf: [object({ status: { const: "saved" }, issue }), question, object({ status: { const: "needs_type" }, title })] }, ["user"], { ...naming("issues:write"), result_subject: { id: "issue.id", revision: "issue.version" }, description: "按 Issue 的规则给页面录入的草稿起标题、判类型，并一次存成新记录（可撤销）；依据不足时只返回一句追问，不写入；认不出类型时只给标题，由本人选类型后保存。调用当前文字模型。" });
 // Writes nothing, but a metered model call is not a query that may be replayed or run where no cost is allowed: a command whose effect is read, as pages.ai is.
 const asCommand = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, operation: "command", action: { ...definition.action, kind: "operation" } });
-const suggestName = asCommand(action<IssueNamingInput, IssueNaming>("suggest_name", 1, "重新整理标题和类型", "read", object({ description, images, page }, ["description"]), { anyOf: [object({ status: { const: "named" }, title, type }), question] }, ["user"], { ...naming("issues:read"), description: "按 Issue 的规则给编辑中的问题描述和截图建议标题与类型，不写入；依据不足时只返回一句追问。调用当前文字模型。" }));
+const suggestName = asCommand(action<IssueNamingInput, IssueNaming>("suggest_name", 1, "重新整理标题和类型", "read", object({ description, images, page }, ["description"]), { anyOf: [object({ status: { const: "named" }, title, type: { anyOf: [type, { type: "null" }] } }), question] }, ["user"], { ...naming("issues:read"), description: "按 Issue 的规则给编辑中的问题描述和截图建议标题与类型，不写入；依据不足时只返回一句追问；认不出类型时类型留空，由本人选择。调用当前文字模型。" }));
 
 export const issuesActions = {
   prepare, cancel, nameDraft, suggestName, subject,

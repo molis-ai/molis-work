@@ -33,7 +33,8 @@ const KEPT = 32, LIFETIME_MS = 24 * 60 * 60 * 1000;
 /** The card's footer line: what answering leads to here (the Host draws the card and puts it in the reader's language). */
 const ANSWER_NOTE = "回答后接着生成题目。";
 const TYPES: readonly FormQuestionType[] = ["text", "singleChoice", "multiChoice", "dropdown", "rating", "date"];
-interface Asked { form_id: string; project_id: string; prompt: string; why: string; questions: AgentQuestion[]; at: number }
+interface Asked { form_id: string; project_id: string; prompt: string; why: string; questions: AgentQuestion[]; at: number; earlier: Heard[] }
+type Heard = ReturnType<typeof heard>[number];
 
 /** The model's reply, parsed: a JSON object, possibly inside a code fence. Anything else is no reply. */
 function parsed(text: string): Record<string, unknown> | null {
@@ -42,17 +43,22 @@ function parsed(text: string): Record<string, unknown> | null {
   catch { return null; }
 }
 
-/** The questions it drafted, in Form's own shape, as many as it wrote (B-F1: no count or length cap); refused whole when any is not one Form can hold. */
+/**
+ * The questions it drafted, in Form's own shape, as many as it wrote (B-F1: no count or length cap). They are paid for, so each one Form
+ * can hold is kept as written, and one it cannot is kept as a text question for the person to finish: no type Form knows, or a choice
+ * with fewer than two options, becomes text; no title gets the form's own "question n" (the store's). Only a row with nothing in it is left out.
+ */
 function drafted(value: unknown): FormQuestionInput[] {
-  if (!Array.isArray(value) || value.length < 1) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
-  return value.map(row => {
-    const item = row && typeof row === "object" ? row as Record<string, unknown> : {};
+  const rows = Array.isArray(value) ? value.flatMap((row): FormQuestionInput[] => {
+    const item: Record<string, unknown> = typeof row === "string" ? { title: row } : row && typeof row === "object" ? row as Record<string, unknown> : {};
     const title = typeof item.title === "string" ? item.title.trim() : "", type = TYPES.includes(item.type as FormQuestionType) ? item.type as FormQuestionType : null;
     const options = Array.isArray(item.options) ? item.options.filter((label): label is string => typeof label === "string" && !!label.trim()).map(label => ({ label: label.trim() })) : [];
-    const choice = type === "singleChoice" || type === "multiChoice" || type === "dropdown";
-    if (!title || !type || (choice && options.length < 2)) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
-    return { type, title, required: item.required === true, ...(choice ? { options } : {}) };
-  });
+    if (!title && !options.length) return [];
+    const choices = type === "singleChoice" || type === "multiChoice" || type === "dropdown", choice = choices && options.length >= 2;
+    return [{ type: type && (choice || !choices) ? type : "text", title, required: item.required === true, ...(choice ? { options } : {}) }];
+  }) : [];
+  if (!rows.length) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
+  return rows;
 }
 
 /** At most `units` UTF-16 units of `text`, in whole characters: the question rules count an option's description in units, not characters. */
@@ -124,19 +130,19 @@ export function createFormDrafting(ports: FormDraftPorts) {
       const request = prior ? prior.row.prompt : input.prompt.trim();
       if (!request) throw formErrors.invalid("请写下要生成什么样的题目");
       // The form's own questions stay on this computer: only the request and the answers go to the model.
-      const data = { request, ...(prior ? { answers: heard(prior.row.questions, prior.answers) } : {}) };
+      const answers = prior ? [...prior.row.earlier, ...heard(prior.row.questions, prior.answers)] : [];
+      const data = { request, ...(answers.length ? { answers } : {}) };
       const reply = parsed(await ports.completeText(instructed(FORM_DRAFT_QUESTIONS, fencedMaterials(data, "FORM_" + crypto.randomUUID().replaceAll("-", ""))), { signal: call.signal, beforeDispatch: call.beforeEffect }));
       call.signal?.throwIfAborted();
       if (!reply) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
       if (reply.status === "needs_input") {
-        // Asked once: after the person answered, a model that still cannot draft says so instead of asking again.
-        if (prior) throw formErrors.invalid("回答之后模型仍没有拟出题目，请把要求写得更具体后重试");
+        // Asked again after an answer: shown like the first time, and what was answered before goes along with the next answer.
         const questions = asked(reply.questions), interaction_id = `draft-${crypto.randomUUID()}`;
         const why = typeof reply.why === "string" && reply.why.trim() ? reply.why.trim() : "生成前想先确认几件事";
-        kept.set(interaction_id, { form_id: form.id, project_id: form.project_id, prompt: request, why, questions, at: now() });
+        kept.set(interaction_id, { form_id: form.id, project_id: form.project_id, prompt: request, why, questions, at: now(), earlier: answers });
         return { status: "needs_input", interaction: { interaction_id, why, questions, note: ANSWER_NOTE } };
       }
-      if (reply.status !== "done") throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
+      // Any other status: what it drafted so far is kept.
       return { status: "drafted", questions: drafted(reply.questions) };
     },
   };

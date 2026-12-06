@@ -6,7 +6,7 @@ import { ruleFunctionKey, type JudgmentRecord } from "@molis-ai/molis-work-contr
 import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
 import type { PluginJudgmentsClient, PluginSceneClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { inboxActions, type InboxActionPorts } from "./actions.js";
+import { inboxActions, type InboxActionPorts, type InboxJudgment } from "./actions.js";
 import { createInboxSceneHandler, inboxNextScene, inboxSceneBindingId, type InboxJudgmentSubject } from "./scenes.js";
 
 // The judgment side of Inbox's next-step scene (PG-034): which published rules may be bound, which saved judgments still hold, and how
@@ -75,7 +75,8 @@ export interface InboxSceneRuntimeOptions {
 }
 
 const OPEN = (status: string) => status === "open" || status === "in_progress";
-const subjectRevision = (subject: InboxJudgmentSubject) => createHash("sha256").update(JSON.stringify(subject)).digest("hex");
+/** What a judgment read: the content alone. A new revision or status of the entry does not make a judgment of the same content an old one. */
+const subjectRevision = (subject: InboxJudgmentSubject) => createHash("sha256").update(subject.content).digest("hex");
 
 /** The scene handler the plugin registers, and the judgment ports the Inbox action handlers take. */
 export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
@@ -144,7 +145,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       if (entryKeys?.size === 0) return { judgments: [] };
       const usage = (await scenes.usages()).find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
       if (!usage?.enabled || !usage.availability.available) return { judgments: [] };
-      const held: JudgmentRecord[] = [];
+      const held: InboxJudgment[] = [];
       for (const record of judgments.latest(INBOX_NEXT_SCENE_ID)) {
         if (entryKeys && !entryKeys.has(record.subject.id)) continue;
         const provenance = record.scene_provenance;
@@ -159,7 +160,8 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
           if (error instanceof Error && "code" in error && (error.code === "inbox.entry_not_found" || error.code === "feed.item_not_found")) continue;
           throw error;
         }
-        if (subjectRevision(subject) === provenance.subject_revision) held.push(record);
+        // A judgment of content that has changed since is kept and shown, marked as based on an earlier version.
+        held.push(subjectRevision(subject) === provenance.subject_revision ? record : { ...record, based_on_earlier_version: true });
       }
       return { judgments: held };
     },
@@ -190,13 +192,8 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       const results: JudgmentRecord[] = [];
       for (const { subject } of reads) {
         await setImmediate();
+        // A judgment of text that changed while the model answered is kept as of the text it read; `recommendations` marks it as based on an earlier version.
         results.push(await withStagedFeedContent(content, () => scenes.runScene(inboxNextScene, inboxSceneBindingId(projectId), { entry_key: subject.entry_key }), effect) as JudgmentRecord);
-        // The model took time: the item's text is read again, and a judgment on text that has since changed is reported as one. It stays in
-        // the ledger but no longer matches the entry (`recommendations` compares its text), so it is never adopted.
-        const after = await fetched(options.entry(subject.entry_key));
-        if (after.subject.revision !== subject.revision || after.subject.status !== subject.status || after.subject.content !== subject.content) {
-          throw new ActionError("actions.subject_changed", "判断期间事项或原始内容已变化，请重新判断");
-        }
       }
       return { judgments: results };
     },

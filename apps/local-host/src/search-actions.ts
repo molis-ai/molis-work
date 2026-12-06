@@ -118,10 +118,9 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     knowledge.changed(projectId);
   };
   const pages = pluginPagesFor(ports.homeDirectory);
-  // The index trusts an announcing source's listed revision, so it hears the owner's change when the Host accepts it: the next query
-  // after the owner's command re-lists, without waiting for the shell's coalesced delivery.
-  const stopRefresh = pages.events.onInvalidate((owner, target) => {
-    if (target.topics?.includes("search")) sourceChanged(owner.provider_id, owner.partition_id, target.revision);
+  // The index hears a change as its owner raises it, so the next query after the command that changed a source sees it.
+  const stopRefresh = pages.events.raised(({ owner, topics, revision }) => {
+    if (topics.includes("search")) sourceChanged(owner.provider_id, owner.partition_id, revision);
   });
   return {
     service,

@@ -11,7 +11,8 @@ type Change = Omit<Invalidation, "seq">;
 type Word = Change | { kind: "attention" | "directory"; partition_id: string | null };
 type PendingChange = { target: InvalidateTarget; origin?: string; onlyIfChanged: boolean };
 type Listener = (frame: ShellEventFrame) => void;
-type AcceptedListener = (owner: RefreshOwner, target: InvalidateTarget) => void;
+/** A change as its owner raised it, before batching and the subject proof: for in-process caches, which disclose nothing. */
+export type RaisedChange = { readonly owner: RefreshOwner; readonly topics: readonly InvalidateTopic[]; readonly revision?: string };
 type RetainedFrame = { frame: ShellEventFrame; owner?: WeakRef<RefreshOwner>; reader?: WeakRef<AbortSignal> };
 export type CheckSubjects = (frame: Change, signal: AbortSignal) => Promise<NonNullable<InvalidateTarget["subjects"]>>;
 export interface RefreshOwner {
@@ -97,7 +98,7 @@ export class ShellEvents {
   get cursor(): string { return this.epoch + ":" + this.seq; }
   private subjectReader?: CheckSubjects;
   private readonly local = new Set<Listener>();
-  private readonly accepted = new Set<AcceptedListener>();
+  private readonly raisedListeners = new Set<(change: RaisedChange) => void>();
   private readonly history: RetainedFrame[] = [];
   private readonly listeners = new Set<(entry: RetainedFrame) => void>();
   private readonly pending = new Map<RefreshOwner, Map<string, PendingChange>>();
@@ -109,7 +110,7 @@ export class ShellEvents {
   close(): void {
     this.lifetime.abort();
     this.pending.clear(); this.history.length = 0;
-    this.local.clear(); this.accepted.clear(); this.listeners.clear();
+    this.local.clear(); this.listeners.clear(); this.raisedListeners.clear();
   }
 
   bindSubjectReader(read: CheckSubjects): () => void {
@@ -127,13 +128,13 @@ export class ShellEvents {
     return () => { this.local.delete(listener); };
   }
   /**
-   * Host-side readers that must not trail the owner's change (the search index): each accepted invalidation, at once, before page
-   * delivery coalesces it and before the subject proof. Only topics and revision are for them; subjects stay with the shell's proof.
+   * Hears each change when its owner raises it, synchronously and before the shell's batching and subject proof, so an
+   * in-process index (search) is current for the next read after the command that changed it returned.
    */
-  onInvalidate(listener: AcceptedListener): () => void {
+  raised(listener: (change: RaisedChange) => void): () => void {
     if (this.lifetime.signal.aborted) return () => {};
-    this.accepted.add(listener);
-    return () => { this.accepted.delete(listener); };
+    this.raisedListeners.add(listener);
+    return () => { this.raisedListeners.delete(listener); };
   }
   subscribe(after: string | undefined, listener: (frame: ShellEventFrame, current: () => boolean, id: string) => void, session?: AbortSignal, end?: () => void): () => void {
     if (this.lifetime.signal.aborted) { end?.(); return () => {}; }
@@ -167,18 +168,24 @@ export class ShellEvents {
       target = { ...target, topics };
     }
     this.slices.invalidate(owner, target);
-    for (const listener of this.accepted) {
-      try { listener(owner, target); } catch { /* Other readers and the shell still receive the change. */ }
-    }
+    this.raise(owner, target.topics ?? ["self"], target.revision);
     this.queue(owner, target, origin, onlyIfChanged);
   }
 
   /** The original read finished after its display budget. Preserve its one-time handoff until the shell picks it up. */
   late(owner: RefreshOwner, topic: InvalidateTopic, reader: AbortSignal, partition: string | null, revision?: string): void {
     if (reader.aborted || !owner.current()) return;
+    this.raise(owner, [topic], revision);
     // This is the completion of one reader's request. Never coalesce it with a public invalidation.
     this.publish({ kind: "invalidate", partition_id: owner.partition_id, plugin_uuid: owner.plugin_uuid, topics: [topic],
       reader_partition_id: partition, ...invalidationTarget({ topics: [topic], revision }) }, owner, reader);
+  }
+
+  private raise(owner: RefreshOwner, topics: readonly InvalidateTopic[], revision?: string): void {
+    const change: RaisedChange = { owner, topics, ...(revision === undefined ? {} : { revision }) };
+    for (const listener of this.raisedListeners) {
+      try { listener(change); } catch { /* Other caches still hear the change. */ }
+    }
   }
 
   private queue(owner: RefreshOwner, target: InvalidateTarget, origin?: string, onlyIfChanged = false): void {

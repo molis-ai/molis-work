@@ -118,84 +118,29 @@ The checker also points to an unsubscribed, non-host event in `refresh.triggers`
 4. **插件自主声明资源与生命周期偏好**：插件可按需在 Manifest 声明超时（如 timeout_ms）、后台并发（concurrency）、常驻/空闲回收偏好（`lifecycle` 的 keep_warm / idle_timeout_ms / stop_timeout_ms）与隐藏视图保活（`keep_alive`），配合协作 `AbortSignal` 与流式心跳取代机械 SIGKILL。
 5. **动态能力派生配额**：模型最大输出 token 与上下文窗口从当前所选模型元数据动态派生；云同步配额由服务端套餐与增量 Delta 协议协商，客户端零硬编码配额锁。
 
-### 3. 全部 22 类平台聚合与协作场景（`S01..S22`）Opt-In Manifest 速查表
+### 3. 全部 22 类平台聚合与协作场景（`S01..S22`）怎么参与
 
-> 下表列出第 `113-4`～`113-6` 批收口后的终态统一 Opt-In Manifest 块；插件仅声明自己参与的行，未声明即零成本、零唤醒。
+协议设计稿：`specs/slimming-and-unified-permissions/s22-manifest-protocol-design.md`。22 类不是 22 套机制，只有四种形状；没写就零参与、零唤醒、零副作用。
 
-| 场景 | 平台聚合 / 协作场景 | Opt-In Manifest 块与核心字段（按需申报） | 标准插件接口与自控刷新 / 限额要点 |
-| :---: | --- | --- | --- |
-| **S01** | Home cards and refresh | `home.refresh` | The optional `refresh.action` refreshes the plugin’s slice. Publish to the `home` topic and page its records by cursor. |
-| **S02** | 全局搜索与 `⌘K` | `search`（sources：支持索引同步 list_action 与免落库实时直查 query_action，可配 refresh） | 按块索引零 32K 截断、游标分页零 400 候选顶；变更时经 `invalidate`（topics 含 search）增量更新，经 `MessagePort` 支持跨 `srcdoc` 定位高亮 |
-| **S03** | 跨项目总览 / 个人空间汇总 | `overview_projection`（开放可扩展 kinds、refresh、rolling_action、title_text） | 全员统一独立分库单表 `molis_overview_rows`，游标分页去 500 行 / 90 天硬顶；完成经外壳单 SSE 推就绪事件，彻底消除 750ms 轮询 |
-| **S04** | 主线、事项线与后台运行状态 | `mainline`（events_action / tasks_action / item_sources / refresh）与 `background`（jobs / concurrency） | 平权开放后台作业与并发声明；按 `(plugin_uuid, partition_id, revision)` 切片缓存 ＋ 渐进流式聚合，经 `invalidate`（topics 含 mainline）增量推送 |
-| **S05** | 快捷新建、选区、拖放与指令面板 | `capture`（quick_entries / drop_targets / commands，统一吸收 `intake` / `attach`） | 接收 text / url / files(mime/ext) / artifact / selection，文件走流式 `BlobHandle` 零 4000 字截断，取代首页私有随手记与桌面硬编码拖放 |
-| **S06** | 资料引用、上下文注入与 `@` 提及 | `context_providers`（subject_context / mention_sources / composer_sources） | 统一 `EntityRef` 引用，去 4 插件硬顶与 12K 静默截断，按当前模型窗口动态分段加载正文 |
-| **S07** | 成果库、文件预览与导入导出 | 统一 `artifacts`（以 visibility 合并 `process_items`，默认开放 `copy_out`）＋ `file_handlers` ＋ `data_export` | 流式导出独立分库全部表与 `owner_files`（NDJSON/tar 零 5000 行 / 2 MiB 截断与第三方禁令），支持按扩展名/MIME 注册预览与导入导出 |
-| **S08** | 定时、到期提醒与计划运行总览 | `scheduling`（wakeups / due_reminders / missed_policy / retry_policy / missed_retention_days） | 单表调度统一 `onDue` 回调与游标分页列表，去 1000 条与 500 字截断，跨时间权限直走 `UnifiedPermissionService` |
-| **S09** | 通知、待你处理与未读徽标 | `attention`（脱离主库事务、分库全员平权）＋ `badges`（query_action / refresh） | 插件经统一徽标接口自主推/更新 Dock、标签与侧栏红点/计数，随单 SSE 实时刷新，去 500 条与 4KB 硬顶 |
-| **S10** | 设置与偏好面板 | `settings`（schema 声明式自动表单 / entries / person_keys / view_id 自定义 `srcdoc` 页） | 对齐 Device / Home / Project 三层，统一 `services.settings`（去 64 键 / 16KB 限额与 `settingsClient` 内置特例） |
-| **S11** | 分屏、标签、深链、图标与顶栏动作 | `ui`（icon 支持内置名或包内清洗 SVG；views 支持 refresh / keep_alive / toolbar_actions / deep_link_aliases；assets / locales / help） | 全员统一按需懒加载 `srcdoc` iframe（无限分屏仅挂可见 N 格并尊重 `keep_alive`），Tab/图标/深链 100% 运行期动态目录驱动，零静态烘焙表 |
-| **S12** | 助理工具发现、同名消歧与角色技能 | `actions`（去 `@1` / `output_schema` / `additionalProperties: false`）＋ `methods` ＋ `agent`（无签名角色模板）＋ 热注册 `memory_scene` | 目录按 `(plugin_uuid, capability_id, partition_id)` 索引，同名全返 `{ plugin_uuid, name, official?, summary, capabilities }` 交 AI 消歧，模型预算动态派生 |
-| **S13** | 跨分区推送与云同步 | `sync`（collections，命名空间 `{ plugin_uuid, collection_id }`）＋ `push`（kinds，去 16/32/16 顶） | 全员独立分库平权接入增量 Delta 同步与跨库星型推送，大对象走 `BlobHandle`，删除客户端 100MB 硬顶 |
-| **S14** | 可选数据自迁移 | `supersedes`（前代 `plugin_uuid`）＋ `migration_action`（普通插件省略） | 平台按需提供轻量只读迁移工具访问前代分库与 `owner_files` 并可选复制长期授权，旧库保留作天然备份，零 SemVer 与重型升级引擎 |
-| **S15** | 插件间事件总线与精准失效广播 | `events`（publishes / subscribes，去版本锁、支持宽容来源订阅与 `BlobHandle` 大载荷） | 统一精准作用域 `invalidate(target)` 打通服务端事件 → 壳层单 SSE → 目标前端帧/首页切片，消除全局失效风暴 |
-| **S16** | 插件间类型化端口连线 | `ports`（inputs / outputs / input_groups） | 取消 `default_source` 内置特权与签名锁，按类型与 `plugin_uuid` 对等连线，同分区默认放行 `scope_default` |
-| **S17** | 对象放置与跨项目搬运/复制/转成 | `placement`（convertible_from / copy_adapter / relations） | 复用推送/同步对象导出原语，流式项目复制零 50K / 512MiB 硬顶与静默标题截断，遇未启目标插件支持原地一键启用 |
-| **S18** | Terminals and object context (decision 77) | No `work_terminals`. Object context goes through `ui.subject_context` (`S06`); plugins run terminals with `services.terminal` (`terminal:run`). | The assistant can invoke a plugin's terminal-backed action; plugin and assistant terminals share one underlying host. |
-| **S19** | 项目引导与场景蓝图采纳 | 通用 `onboarding_intakes` ＋ `adopts`（删除 `demo_seed` / `regenerable_demo` 特殊种姓） | 去 30/80 硬顶与封闭 Schema 锁，引导文案按发现的 `manifest.name` 动态插值，绝不硬写具体插件名 |
-| **S20** | 判断规则消费场景与成果验收 | `action_scenes`（含可选默认规则，全员平权无 `host` 保留键）＋ `acceptance`（subject_kinds） | 统一经标准事件挂接平台逐项审阅栏，去硬编码条数上限与 `home_dock_default` 特例 |
-| **S21** | 外部账号连接、集成驱动与本机工具 | `integrations`（开放 source / document_import / web_search / mailbox / repository 全驱动类型）＋ `connection_services` ＋ `local_tools` | 移除平台封闭服务表与沙箱禁令（按 `C-04` 源策略校验），流式代理零 256KB/512KB 硬顶，OAuth 完成走单 SSE，生图并入统一模型提供方 |
-| **S22** | 按需帮助、自愿状态机与观测覆盖 | `ui.help` ＋ 自愿按需 `state_machines` ＋ 可序列化 `observation` | 去 16/12/12 与 32/64/256 硬顶，运行期仅拦越权非法状态转移，所有插件平等通过 Manifest 声明观测覆盖（迁出编译期 `registration`） |
+**一条规则：参与写在动作上，策略写在块上。** 要让平台「读你的数据 / 让你做事」，就在自己 `actions[]` 的某个动作上声明角色（或用对应的 `defineXxxAction`），平台按动作目录找到它、以调用者身份经 ActionService 调、权限只问统一权限服务。Manifest 的块（`home`、`mainline`、`badges`、`overview_projection`、`ui.views[]`）只写这个面怎么刷新，不放指向动作的指针。平台能参与的面列在合同的 `PLUGIN_CONTRIBUTION_POINTS` 里（`@molis-ai/molis-work-contracts/platform/refresh`），`contributionPolicies(manifest)` 列出一份 Manifest 参与了哪些面。
 
-```ts
-// 终态 UnifiedPluginManifest 按需装配骨架（省略不参与的块）
-export interface UnifiedPluginManifestSkeleton {
-  readonly plugin_uuid: string;
-  readonly name: string;
-  readonly official?: true; // Display badge only.
-  readonly entrypoints: readonly { readonly deployment: "local" | "server"; readonly entrypoint: string }[];
-  readonly permissions?: readonly PluginPermissionDeclaration[];
-  readonly databases?: { readonly partition?: PluginPartitionDatabaseDeclaration };
-  readonly owner_files?: PluginOwnerFilesDeclaration; // entries + read/write permissions; the folder is named for plugin_uuid
-  readonly routes?: readonly PluginRouteDeclaration[];
-  readonly lifecycle?: { readonly keep_warm?: boolean; readonly idle_timeout_ms?: number; readonly stop_timeout_ms?: number };
-  readonly background?: { readonly jobs?: readonly PluginJobDeclaration[]; readonly concurrency?: number };
-  // 以下 S01..S22 均严格 Opt-In：
-  readonly ui?: { readonly icon?: string | { readonly svg_path: string }; readonly views?: readonly unknown[]; readonly assets?: readonly string[]; readonly locales?: unknown; readonly help?: unknown };
-  readonly home?: { readonly refresh?: PluginRefreshPolicy };
-  readonly presentation?: { readonly objects?: readonly unknown[] };
-  readonly search?: { readonly sources: readonly SearchSourceDeclaration[] };
-  readonly overview_projection?: { readonly kinds: readonly string[]; readonly refresh?: PluginRefreshPolicy };
-  readonly mainline?: { readonly events_action?: string; readonly tasks_action?: string; readonly refresh?: PluginRefreshPolicy };
-  readonly capture?: { readonly quick_entries?: readonly unknown[]; readonly drop_targets?: readonly unknown[]; readonly commands?: readonly unknown[] };
-  readonly context_providers?: { readonly subject_context?: readonly unknown[]; readonly composer_sources?: readonly unknown[] };
-  readonly artifacts?: unknown;
-  readonly scheduling?: { readonly wakeups?: readonly unknown[]; readonly due_reminders?: boolean; readonly missed_policy?: "run_now" | "skip" | "ask" };
-  readonly attention?: unknown;
-  readonly badges?: { readonly query_action?: string; readonly refresh?: PluginRefreshPolicy };
-  readonly settings?: unknown;
-  readonly actions?: readonly unknown[];
-  readonly methods?: readonly unknown[];
-  readonly agent?: unknown;
-  readonly memory_scene?: string;
-  readonly sync?: unknown;
-  readonly push?: unknown;
-  readonly supersedes?: string;
-  readonly migration_action?: string;
-  readonly events?: unknown;
-  readonly ports?: unknown;
-  readonly placement?: unknown;
-  readonly adopts?: readonly unknown[];
-  readonly action_scenes?: readonly unknown[];
-  readonly acceptance?: { readonly subject_kinds: readonly string[] };
-  readonly integrations?: readonly unknown[];
-  readonly connection_services?: readonly unknown[];
-  readonly local_tools?: unknown;
-  readonly local_access?: { readonly files?: boolean; readonly network?: boolean; readonly reason_text: unknown };
-  readonly state_machines?: readonly unknown[];
-  readonly observation?: unknown;
-}
-```
+| 形状 | 你写什么 | 场景 |
+| --- | --- | --- |
+| **甲 动作角色** | 动作上的角色：`search_source`（S02，自己的 `refresh` 也写在这里）、`intake` / `attach`（S05 新建、随手记、放入；S19 引导接收 `code_root` / `documents` / `drafts`；S07「从这一版继续」收 `artifact`）、`composer_source`（S06 `+` 来源）、`placement_relation` 与搬运/复制协议（S17）；类型标签：首页读数 `definePresentationOverviewAction`（S01）、后台任务 / 工作事件 / 运行记录（S04、S08）；判断场景 `action_scenes`（S20） | S01 S02 S04 S05 S06 S07 S17 S19 S20 |
+| **乙 投影行** | `overview_projection { kinds, rolling_window?, title_text?, refresh? }`（S03）、`attention { subjects, waiting? }`（S09），运行时用 SDK 写行；平台读行时不启动你的插件 | S03 S09 |
+| **丙 按类型交换** | `artifacts` / `process_items`（S07）、`ports`（S16）、`events`（S15）、`sync` / `push`（S13）；按类型 ID 配对，不按插件；列表用 `Page`，大对象用 `BlobHandle`（随 S 线原语到位） | S07 S13 S15 S16 |
+| **丁 服务声明** | `background { jobs, wakeups }` 与 `services.due`（S08）、`actions` / `methods` / `agent` / `memory_scene`（S12）、`terminal:run`（S18）、`connections` / `connection_services` / `integrations` / `image_generation` / `local_tools` / `local_access`（S21）、`ui.help` / `state_machines` / `observation.coverage`（S22） | S08 S12 S18 S21 S22 |
+| **刷新（横切）** | 面上的 `refresh`、命令上的 `invalidates`、`host.onRefresh`、`services.ui.invalidate(target?)`，见本节第 1 小节 | S01–S04 S09 S11 S15 |
+
+**外壳与你的页面（S02、S11）。** 页签图标、视图、深链别名、能就地打开的记录种类、新建入口，都从你的 Manifest 现算进外壳的目录投影；外壳不进你页面的文档。视图上：
+
+- `deep_link_aliases`：别的深链名也打开这个视图。
+- `record_kinds`：这个视图就地打开哪些种类的记录。外壳打开这类记录（搜索命中、恢复页签、链接）时打开该视图并发 `open-record { kind?, id?, text?, reason }`；页面用 `host.onOpenRecord((request, signal) => …)` 接，显示出来就返回 `true`，有 `text` 时可调 SDK 的 `markRecordText(root, text)` 标出命中文字（`@molis-ai/molis-work-plugin-sdk/open-record`）。返回 `false`、抛错或没注册，外壳给一句轻提示。`reason: "restore"` 可以不理。
+- `embeddable: true`：允许别的插件按你的 UUID 在 `ui.embedded_plugins` 里嵌这个视图。
+- `keys`（只用于 `side` 视图）：从任何分区打开它的全局快捷键，宿主分配并处理冲突。
+- `keep_alive`：隐藏时尽量保留，是偏好、不保证常驻。
+
+**不存在的块**（别写，写了会被忽略）：`capture`、`context_providers`、`file_handlers`、`data_export`、`scheduling`、`settings`、`acceptance`、`ui.icon`、`ui.assets`、`toolbar_actions`、`home.widgets`，以及 `search.sources`、`mainline.events_action` / `tasks_action`、`badges.query_action`。它们的需要分别由上表的角色、已有块或你自己页面里的界面覆盖。徽标的读数角色随 125-3 交付；`supersedes` 迁移只在第一个使用方出现时落地。
 
 ### 4. Plugin Studio Advanced Settings
 
@@ -209,7 +154,7 @@ The planned `platformIntegration` settings let authors choose and edit guidance 
 
 - `ui.locales`：`{ default, available }` 声明随包提供的语言文件（`locales/<语言>.json`，推荐覆盖 `en`/`zh`/`ja` 并向 N 语种扩展；禁止写二元 `zh`/`en` 逻辑分支），详见 [text-and-appearance.md](text-and-appearance.md)。
 - `ui.contributions`：contribution id 列表。
-- `ui.views`：`view_id`、`slot`、`title`、`contribution_id`、`icon`（优先取平台图标集；未知图标名在 `molis-work plugin validate` 构建期告警，运行期优雅回退为默认 `package` 图标，不拒装整份清单）、`order`。可选 `accepts_objects`：这个插件的标签能按 id 打开一个对象，插件收 `molis-work:select-item`。工作台对象标签名单由宿主从运行中各插件 Manifest 写入页面的 `plugin_directory` 动态派生（BL-388 已落地），内置与运行时安装的插件声明后均可按对象开标签；不声明的，命中打开插件页，有 `searchRow` 的再点那一行。
+- `ui.views`：`view_id`、`slot`、`title`、`contribution_id`、`icon`（优先取平台图标集；未知图标名在 `molis-work plugin validate` 构建期告警，运行期优雅回退为默认 `package` 图标，不拒装整份清单）、`order`。可选 `accepts_objects`：这个插件的标签能按 id 打开一个对象，插件收 `molis-work:select-item`。工作台对象标签名单由宿主从运行中各插件 Manifest 写入页面的 `plugin_directory` 动态派生（BL-388 已落地），内置与运行时安装的插件声明后均可按对象开标签；不声明的，命中打开插件页。要在自己页面里就地打开某种记录，在视图上写 `record_kinds` 并用 `host.onOpenRecord` 接（见上文「外壳与你的页面」）；`searchRow` 是自带插件的旧登记，各插件改完后删。
 - **槽（合同五选一）**：`navigator` 一级入口（底栏插件切换与 Dock）、`stage` 工作区工具面、`settings` 全局设置目录、`island` 底栏右侧的个人常驻入口（项目圆钮旁）、`side` 侧栏里的一个标签（见 [ui.md](ui.md#侧栏标签side)）。不要发明第六个。
 - 没有 `ui.commands`：界面命令没有一处调用，已取消（BL-363），Manifest 写了会被拒。
 - 贡献 descriptor 的 HTML Slot：`workbench.directory` / `workbench.main` / `workbench.overlay` / `workbench.settings` / `workbench.side`。`settings-page` 只能挂 settings。

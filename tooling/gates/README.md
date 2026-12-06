@@ -61,7 +61,6 @@ is gone. The release workflow still runs `scripts/verify-release-versions.mjs --
 | `platform-plugin-names.json` | Every platform file that still names a plugin on main: its count and the item or lane that removes it (guardrail 7). Lines are lowered or deleted as the names go; a new line is never added | The lane that removes a name lowers or deletes its line in the same PR |
 | `secret-allowlist.txt` | Known test values the secret scan lets through, each with a reason (read by `scripts/check-secrets.mjs`) | People, in review |
 | `table-owners.json` | The table-owner allowances: `shared` (tables several packages write on purpose: owner, users, reason; empty today), `same_name` (a table two packages each create in different databases: `workspaces`, `jobs`), `areas` (a directory inside a package that owns its tables as a package would: Feed's `src/store`). Checked in both directions, so an entry that no longer matches the code fails | People, in review |
-| `root-allowlist.json` | What sits at the repository root, with a reason for each name. No gate counts strays any more; a new root entry is a reviewed decision. The same names say which root folders are documentation for `scripts/gates/markdown.mjs` (used by the spec coverage report) | People, in review |
 | `page-asset-budgets.json` | Reference sizes for routes, total payloads and the four first-screen routes' cold and warm ceilings, read by the on-demand tools `pnpm page-assets:check` and `node scripts/gates/first-screen.mjs`. Not a CI gate; raising a ceiling or moving an asset off a route is explained in the PR | People, in review |
 | `first-screen.json` | The fixed project and requests the first-screen sampler measures (`scripts/first-screen/manifest.mjs`) | With the change that needs it |
 | `call-budget.json` | Reference call counts per host request scenario, measured by `tests/call-budget.test.ts`. The `personalOverview` part is the proof of security invariant S-partition-wake-scope (the personal overview opens no project library and wakes no plugin instance); other numbers change with the change that moves them | With the change, in review |
@@ -176,7 +175,7 @@ authors and reviewers:
 - Review screenshots go to the ignored `.impeccable/qa/review/`; only existing committed images are refreshed
   (`docs/system/REPOSITORY-HYGIENE.md`).
 - `docs/` holds no raw data captures and no developer-machine paths (`docs/system/REPOSITORY-HYGIENE.md`).
-- A new root entry gets a reason in `root-allowlist.json`.
+- A new root entry is a reviewed decision: the pull request says why it cannot live elsewhere (`docs/system/REPOSITORY-HYGIENE.md`).
 
 Retired outright, with nothing to follow: per-file counts and the local baseline, merge drivers and `pnpm merge:regenerate`,
 public API snapshots and `pnpm api:update`, the test typecheck baseline and `pnpm typecheck:tests:check`, `limits.json`,

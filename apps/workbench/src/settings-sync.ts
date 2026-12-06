@@ -169,8 +169,17 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
           for(const item of frozen){
             check();
             if(!dialog.open)break;
-            try{await request('/resolve',{namespace:ns,choice,...item},'POST');applied++;}
-            catch{check();} // Never retry a stale choice with a newer revision or state.
+            let result;
+            try{result=await request('/resolve',{namespace:ns,choice,...item},'POST');}
+            catch(failure){
+              check();
+              const latest=await request('/conflict?'+new URLSearchParams({namespace:ns,key:item.key}));
+              if(latest?.available===false||latest?.revision===item.revision&&latest?.state===item.state)throw failure;
+              continue; // Never retry a stale choice with a newer revision or state.
+            }
+            if(!result?.available||result.policy?.spaceId!==space||result.policy.revision!==policy)
+              throw new Error(readText("workbench.settings-sync.batch-changed"));
+            applied++;
           }
           check();return request('');
         },false,true);

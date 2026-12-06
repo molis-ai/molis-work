@@ -432,8 +432,8 @@ test('SYNC-UX-03 paged conflict resolution confirms exact versions, skips races 
      const url=new URL(String(input),location.href),path=url.pathname;
      if(!path.startsWith('/api/sync'))return original(input,init);
      if(path==='/api/sync/conflicts')return Response.json({conflicts:[{key:'two',reason:'changed'},{key:'wait',waiting:true,reason:'dependency'}]});
-     if(path==='/api/sync/conflict'){const key=url.searchParams.get('key');window.batchReads.push(key);return Response.json({key,revision:7,state:'state-'+key});}
-     if(path==='/api/sync/resolve'){const value=JSON.parse(init.body);window.batchWrites.push(value);if(value.key==='one')return Response.json({error:'stale'},{status:409});}
+     if(path==='/api/sync/conflict'){const key=url.searchParams.get('key');window.batchReads.push(key);return Response.json({key,revision:window.batchWrites.length?8:7,state:key==='one'?'a'.repeat(64):'b'.repeat(64)});}
+     if(path==='/api/sync/resolve'){const value=JSON.parse(init.body);window.batchWrites.push(value);if(window.batchUnavailable)return Response.json({available:false});if(value.key==='one')return Response.json({error:'stale'},{status:409});}
      return Response.json({available:true,device:{automatic:false},policy:{spaceId:'batch',revision:1,selections:[selection]},running:false,error:null,lastSuccess:null,progress:{selected:1,pending:0,conflicts:2,waiting:1,failures:0,unavailable:0,complete:false},collections:[{selection,title:'简报',pending:0,decisionCount:2,waitingCount:1,conflicts:[{key:'one',reason:'sync.singleton-created'}],nextConflict:{key:'one',waiting:false,snapshot:'v'},failures:[]}],unavailable:[]});
    };
  })();`},b.sessionId);
@@ -445,5 +445,10 @@ test('SYNC-UX-03 paged conflict resolution confirms exact versions, skips races 
  assert.equal(await b.evaluate('window.batchWrites.length'),0);
  await b.click('[data-sync-dialog][open] footer button');
  await b.waitFor("document.querySelector('[data-sync-dialog][open]')?.textContent.includes('已处理 1 项，跳过 1 项')");
- assert.deepEqual(await b.evaluate('window.batchWrites.map(({key,choice,state,revision})=>[key,choice,state,revision])'),[['one','remote','state-one',7],['two','remote','state-two',7]]);
+ assert.deepEqual(await b.evaluate('window.batchWrites.map(({key,choice,state,revision})=>[key,choice,state,revision])'),[['one','remote','a'.repeat(64),7],['two','remote','b'.repeat(64),7]]);
+ await b.evaluate("document.querySelector('[data-sync-dialog][open]').close();window.batchWrites=[];window.batchUnavailable=true;[...document.querySelectorAll('[data-sync-conflicts] button')].find(x=>x.textContent==='本集合全部保留本机').click()");
+ await b.waitFor("document.querySelector('[data-sync-dialog][open]')?.textContent.includes('2 个冲突')");
+ await b.click('[data-sync-dialog][open] footer button');
+ await b.waitFor("document.querySelector('[data-sync-dialog][open] [role=alert]')?.textContent.includes('列表已变化')");
+ assert.equal(await b.evaluate('window.batchWrites.length'),1);
 });

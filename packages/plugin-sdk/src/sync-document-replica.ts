@@ -21,6 +21,7 @@ export function documentReplica<T>(access: DocumentAccess<T>): SyncReplicaAdapte
     statusRevision, conflictWindow: query => window(query, visible),
     ...documentRecovery(access),
     authorizeKey:(key,value)=>inspect(state=>authorizeDocumentKey(access,state,key,value)),
+    inspectCurrent: key => inspect(state => documentRead(access,state,key)),
     cursor: () => inspect(state => state.cursor),
     ...(owner.locate?{locate:(key:string)=>inspect(state=>{authorizeDocumentKey(access,state,key);return owner.locate!(state.data,key);})}:{}),
     hasProjectChanges: projectId => inspect(state => {

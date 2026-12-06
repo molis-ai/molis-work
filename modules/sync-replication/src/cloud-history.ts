@@ -30,7 +30,8 @@ export function portableTitle(value:unknown):string|undefined {
   const root=value as Record<string,unknown>;
   const item=root.sync_runtime===1?root.value:root;
   if(!item||typeof item!=='object')return;
-  for(const candidate of [item,...Object.values(item).filter(field=>field && typeof field==='object'&&!Array.isArray(field))]){
+  const children=Object.values(item).filter(field=>field && typeof field==='object'&&!Array.isArray(field));
+  for(const candidate of children.length===1?[item,children[0]]:[item]){
     if(!candidate||typeof candidate!=='object')continue;
     const record=candidate as Record<string,unknown>;
     for(const label of [record.title,record.display_name,record.name])if(typeof label==='string'&&label.trim())return label.trim();

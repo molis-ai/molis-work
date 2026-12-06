@@ -49,10 +49,10 @@ test("C-09: the permissions page lists what an uninstalled plugin left, and only
       project_id: null, permissions: [] }, agentAuthorizationActions.change, { owner: "uninstalled-plugin", id: uuid, expected: entry!.expected, kind: "revoke" }), { code: "actions.forbidden" });
   }
   await assert.rejects(f.web.post("/api/settings/authorizations", { owner: "uninstalled-plugin", id: uuid, expected: "older", kind: "revoke" }), { code: "actions.conflict" });
-  assert.equal((await service.listGrants(PERSON_READER, { subjectKey: `plugin:${uuid}`, effect: "allow" })).items.length, 1, "a refused revocation changes nothing");
+  assert.equal((await service.listGrants(PERSON_READER, { subjectKey: `plugin:${uuid}`, effect: "allow" })).items.length, 2, "a refused revocation changes nothing (both local:network and plugin:consent live in permission_grants)");
   const changed = await f.web.post<AuthorizationDetail>("/api/settings/authorizations", { owner: "uninstalled-plugin", id: uuid, expected: entry!.expected, kind: "revoke" });
   assert.deepEqual([changed.status, changed.changes], ["revoked", []]);
-  assert.deepEqual(told, [`plugin:${uuid}`], "the permission service tells every listener at once");
+  assert.deepEqual(told, [`plugin:${uuid}`, `plugin:${uuid}`], "the permission service tells every listener at once for every revoked capability");
   assert.equal((await service.listGrants(PERSON_READER, { subjectKey: `plugin:${uuid}`, effect: "allow" })).items.length, 0);
   assert.ok(ledger.consents(uuid).every(row => row.revoked_at !== null));
   assert.deepEqual((await settingsRead<AuthorizationList>(f, { owner: "uninstalled-plugin" })).entries, []);

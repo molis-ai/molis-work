@@ -2,8 +2,10 @@
 export { SqlitePluginPrivateStorage, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL } from "./private-storage.js";
 export type { PluginPrivateStorageDatabase } from "./private-storage.js";
 export { SqlitePluginRuntimeRepository, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "./repository.js";
-export { MemoryPluginConsentLedger, PLUGIN_CONSENT_SCHEMA_SQL, SqlitePluginConsentLedger, readPluginConsents } from "./consent-ledger.js";
-export type { PluginConsentEntry, PluginConsentLedger } from "./consent-ledger.js";
+export {
+  MemoryPluginConsentLedger, PermissionConsentLedger, PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentCapability, pluginConsentsFromGrant, SqlitePluginConsentLedger,
+} from "./consent-ledger.js";
+export type { PermissionConsentBackend, PluginConsentEntry, PluginConsentLedger } from "./consent-ledger.js";
 export { assertConsentsDeclared, consentGranter, consentStands, consentSubject, declarationsNeedingConsent, ownerBuildConsents } from "./consent-rules.js";
 export type { PluginRuntimeDatabase } from "./repository.js";
 export { PLUGIN_PROJECT_DATABASES_SCHEMA_SQL, PROJECT_ROOT_REFERENCE, inspectPluginProjectSchema, inspectPluginProjectDatabase, openPluginProjectDatabase, listPluginProjectDatabases, pluginProjectDatabaseErrors, type PluginProjectDatabaseRecord, type PluginProjectSchemaInspector, type PluginSchemaObject, type PluginSchemaShape } from "./project-database.js";

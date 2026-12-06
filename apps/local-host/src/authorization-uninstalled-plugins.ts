@@ -6,8 +6,8 @@ import type { PluginConsentRecord } from "@molis-ai/molis-work-contracts/platfor
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { consentsChanged } from "./consent-revision.js";
-import { readPluginConsents } from "@molis-ai/molis-work-plugin-runtime";
-import { HomeConsentLedger, openReadOnlyHomePluginStore } from "./home-plugin-store.js";
+import { PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentsFromGrant } from "@molis-ai/molis-work-plugin-runtime";
+import { HomeConsentLedger } from "./home-plugin-store.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { heldInstalls, type HeldInstall } from "./plugin-holders.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
@@ -15,9 +15,9 @@ import { directoryWordResolver, registeredInstallationText } from "./ui-text-pro
 
 // What an uninstalled plugin left behind (#2656 security review): its agreements stay with its UUID through an uninstall (decision 70), so a
 // later install of the same UUID takes them over. Until now nothing listed them once the plugin was gone; here the person sees each UUID that
-// is installed nowhere in the Home yet still holds an agreement, and takes all of them back at once. No store of its own: the lasting grants
-// are the unified permission service's (`plugin:<uuid>` allows), the standing agreements the Home consent ledger's (read only). Revoking goes through each
-// owner's own revoke, so the permission service tells `onRevoked` at once (C-09) and the ledger writes `revoked_at`.
+// is installed nowhere in the Home yet still holds an agreement, and takes all of them back at once. One store only: all lasting grants and
+// standing declaration consents live in `UnifiedPermissionService` (`permission_grants` in `home.db`, batch 113 P3b). Revoking notifies
+// `onRevoked` at once (C-09) and writes `revoked_at` on consent rows.
 
 const PREFIX = "plugin:";
 const KIND_TEXT: Readonly<Record<PluginConsentRecord["kind"], string>> = {
@@ -48,13 +48,6 @@ async function pluginGrants(service: UnifiedPermissionService | undefined, calle
   return found;
 }
 
-/** Every row of the Home consent ledger, read without opening the store for writing; a Home with no plugin store has none. */
-function homeConsents(home: string): PluginConsentRecord[] {
-  const store = openReadOnlyHomePluginStore(home);
-  if (!store) return [];
-  try { return readPluginConsents(store); } finally { store.close(); }
-}
-
 function pluginTitle(uuid: string, held: readonly HeldInstall[]): string {
   const last = held.filter(entry => entry.record.plugin_id === uuid && entry.manifest).at(-1);
   return last?.manifest ? pluginNameWords(last.manifest, directoryWordResolver(registeredInstallationText(last.record))).name : uuid;
@@ -67,10 +60,16 @@ async function leftAgreements(home: string, caller: ActionCallContext, only?: st
   const gone = (uuid: string) => !installed.has(uuid) && !builtinPluginByManifestId(uuid) && (only === undefined || uuid === only);
   const byPlugin = new Map<string, { consents: PluginConsentRecord[]; grants: PermissionGrantRecord[] }>();
   const of = (uuid: string) => byPlugin.get(uuid) ?? byPlugin.set(uuid, { consents: [], grants: [] }).get(uuid)!;
-  for (const consent of homeConsents(home)) if (consent.revoked_at === null && gone(consent.plugin_id)) of(consent.plugin_id).consents.push(consent);
   for (const grant of await pluginGrants(homePermissionServiceNow(home), caller, only)) {
     const uuid = grant.subjectKey.slice(PREFIX.length);
-    if (gone(uuid)) of(uuid).grants.push(grant);
+    if (!gone(uuid)) continue;
+    if (grant.capability.startsWith(PLUGIN_CONSENT_CAPABILITY_PREFIX)) {
+      for (const consent of pluginConsentsFromGrant(grant)) {
+        if (consent.revoked_at === null) of(uuid).consents.push(consent);
+      }
+    } else {
+      of(uuid).grants.push(grant);
+    }
   }
   return [...byPlugin].map(([uuid, left]) => ({ uuid, title: pluginTitle(uuid, held), ...left }));
 }

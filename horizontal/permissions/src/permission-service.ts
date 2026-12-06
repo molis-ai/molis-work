@@ -104,7 +104,8 @@ export interface CopyGrantsOptions {
 
 export type PermissionSyncOp =
   | { readonly kind: "toggle"; readonly input: Parameters<UnifiedPermissionService["patchToggle"]>[1] }
-  | { readonly kind: "revoke"; readonly grantId: string };
+  | { readonly kind: "revoke"; readonly grantId: string }
+  | { readonly kind: "store"; readonly input: PermissionGrantInput; readonly effect?: "allow" | "deny"; readonly grantId?: string; readonly liftsDeny?: boolean };
 
 export type LocalPermissionService = UnifiedPermissionService & {
   copyGrantsFrom(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid, options?: CopyGrantsOptions): Promise<number>;
@@ -183,14 +184,17 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     forget(row);
     if (row.effect === "allow") revoking.push(row);
   }
-  function store(db: DatabaseSync, input: PermissionGrantInput, effect: "allow" | "deny", liftsDeny = PERSON_SOURCES.has(input.source ?? "")): Row {
+  function store(db: DatabaseSync, input: PermissionGrantInput, effect: "allow" | "deny", liftsDeny = PERSON_SOURCES.has(input.source ?? ""), explicitGrantId?: string): Row {
     if (effect === "allow" && input.subjectKey === SYSTEM_SUBJECT) throw forbidden("C-11", `${input.subjectKey} 不能持有长期授权，只能放行这一次`);
     const scopeKey = permissionScopeKey(input.scope), slot = index.get(keyOf(scopeKey, input.subjectKey, input.capability));
     const opposite = slot?.[effect === "allow" ? "deny" : "allow"];
-    let row = slot?.[effect];
+    // Remove opposite before inserting so an allow→deny transition that preserves the same grant_id (e.g. consent revoke) has no PK collision;
+    // `onRevoked` still fires only after COMMIT.
+    if (opposite && (effect === "deny" || liftsDeny)) remove(db, opposite);
+    let row = index.get(keyOf(scopeKey, input.subjectKey, input.capability))?.[effect];
     if (!row) {
       row = {
-        grant_id: randomUUID(), scope_key: scopeKey, subject_key: input.subjectKey, capability: input.capability, effect, origin: input.origin,
+        grant_id: explicitGrantId ?? randomUUID(), scope_key: scopeKey, subject_key: input.subjectKey, capability: input.capability, effect, origin: input.origin,
         source: input.source ?? null, subject_label_json: input.subjectLabel === undefined ? null : JSON.stringify(input.subjectLabel),
         coverage_json: input.coverage === undefined ? null : JSON.stringify(input.coverage), created_at: now().toISOString(),
       };
@@ -206,9 +210,6 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         remember(row);
       }
     }
-    // Denying takes the allow away (a revocation, heard at once). An allow lifts an explicit deny only when it is the person's own act on
-    // this item (a widening: nothing is told); any other allow is kept beside the deny, and the deny wins.
-    if (opposite && (effect === "deny" || liftsDeny)) remove(db, opposite);
     return row;
   }
   /**
@@ -332,6 +333,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       write(db => {
         for (const op of dbOps) {
           if (op.kind === "toggle") applyToggleInTx(db, op.input);
+          else if (op.kind === "store") store(db, op.input, op.effect ?? op.input.effect ?? "allow", op.liftsDeny, op.grantId);
           else applyRevokeInTx(db, op.grantId);
         }
       });

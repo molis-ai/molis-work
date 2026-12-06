@@ -1,3 +1,4 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createFeedInformationPlanHandler } from "./information-plan.js";
 import { addressedDefinition, isHttpFeedSourceKind } from "./source-request.js";
 import { FEED_INSTRUCTIONS } from "./prompts.js";
@@ -200,7 +201,15 @@ export function createFeedPlugin(): PluginDefinition {
       const actions = services.actions!;
       const availability = actions.availability(FEED_STAGE_INBOX_READ);
       if (!availability.available && ["actions.dependency_missing", "actions.plugin_disabled"].includes(availability.code ?? "")) return [];
-      return (await actions.invokeQuery<Record<string, never>, { entries: AttentionEntryRecord[] }>(FEED_STAGE_INBOX_READ, {})).entries;
+      // Inbox pages its list; the stage and the information plan show every open entry, so read to the last page.
+      const entries: AttentionEntryRecord[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: Page<AttentionEntryRecord> = await actions.invokeQuery<PageRequest, Page<AttentionEntryRecord>>(FEED_STAGE_INBOX_READ, { cursor });
+        entries.push(...page.items);
+        cursor = page.next_cursor;
+      } while (cursor !== null);
+      return entries;
     };
     const bindings: ActionHandlerBinding[] = [
       ...createFeedPresentationHandlers(projectId, feedPresentationRecords(ports.sql), new SourcesModule(ports.sql).query),

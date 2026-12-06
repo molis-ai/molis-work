@@ -11,7 +11,7 @@ import type { Translate } from "./types.js";
 
 const uiText = globalThis.t;
 
-type Results = Page<FormSubmissionRecord> & { analysis: ResultAnalysis };
+export type Results = Page<FormSubmissionRecord> & { analysis: ResultAnalysis };
 type Statistics = NonNullable<ResultAnalysis["statistics"]>;
 type Imported = { imported: number; skipped: number; rejected: Array<{ name: string; reason: string }> };
 

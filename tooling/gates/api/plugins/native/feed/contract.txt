@@ -101,12 +101,13 @@ export interface FeedModuleDependencies {
 }
 
 export interface FeedQuery {
+    window(page: FeedItemPage): Page<string>;
     list(projectId: string, page: FeedItemPage): FeedItemRecord[];
     get(projectId: string, itemId: string, materials?: {
-        offset: number;
+        cursor?: string | null;
         limit: number;
     }): FeedItemRecord;
-    materials(projectId: string, itemId: string, offset: number, limit: number): FeedMaterialRecord[];
+    materials(projectId: string, itemId: string, cursor: string | null, limit: number): FeedMaterialRecord[];
     hasPackage(sourceId: string, externalId: string, hash: string): boolean;
     facets(): {
         source_id: string;
@@ -312,6 +313,7 @@ export interface SourceMissedPulls {
 }
 
 export interface SourceQuery {
+    ids(): string[];
     list(projectId: string): SourceRecord[];
     get(projectId: string, sourceId: string): SourceRecord;
     find(projectId: string, syncKind: SourceSyncKind, definitionId: string | null, configFingerprint?: string): SourceRecord | null;
@@ -398,6 +400,7 @@ export declare function sourceDeletedAt(source: Pick<SourceRecord, "config">): s
 interface FeedItemPage {
     limit: number;
     offset: number;
+    cursor?: string | null;
     source_id?: string;
     item_id?: string;
     after_id?: string;

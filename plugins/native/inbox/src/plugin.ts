@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, DOCUMENT_GENERATION_ROLES, WORKFLOW_CONTENT_VERSIONS, documentGenerationRoleOf, resolveActionSubject, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type DocumentGenerationRole, type WorkflowItemRef, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import type { InvalidateTopic, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { attentionEntryKey, attentionEntryOfKey, type PluginAttentionEntryReference } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { inboxErrors } from "./errors.js";
@@ -173,7 +173,18 @@ export function createInboxPlugin(): PluginDefinition {
     const pages = createInboxPagesHandlers({
       resultsChanged: keys => invalidate(["self"], keys),
       generation: async requestId => (await ask<{ record: InboxPagesGeneration | null }>((await docGen("generations.get"))["generations.get"], { request_id: requestId })).record,
-      generations: async () => (await ask<{ records: InboxPagesGeneration[] }>(await discoverDocumentGeneratorRole(() => directory.discover(), "generations.list"), {})).records,
+      generations: async () => {
+        // The provider pages its records; Inbox's results read every page under the same role reference.
+        const list = await discoverDocumentGeneratorRole(() => directory.discover(), "generations.list");
+        const records: InboxPagesGeneration[] = [];
+        let cursor: string | null = null;
+        do {
+          const page: Page<InboxPagesGeneration> = await ask<Page<InboxPagesGeneration>>(list, { cursor });
+          records.push(...page.items);
+          cursor = page.next_cursor;
+        } while (cursor !== null);
+        return records;
+      },
       readDocument: async id => (await ask<{ document: InboxPagesDocument }>((await docGen("document.get"))["document.get"], { id })).document,
       generate: async input => ask((await docGen("generate")).generate, { ...input, inputs: [...input.inputs] }),
       generateReference: async () => (await docGen("generate")).generate,

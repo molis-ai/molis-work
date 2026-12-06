@@ -9,7 +9,7 @@ import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
 import { pluginPackageExport, pluginPackageExportHandler } from "./plugin-package-export.js";
 import { homeIntegrationRegistry } from "./builtin-integrations.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
-import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, repairInstalledPackage, type ProjectPluginHost } from "./project-plugin-ports.js";
+import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, reloadInstalledPackageInProject, repairInstalledPackage, type ProjectPluginHost } from "./project-plugin-ports.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginInstallDefinitions, pluginInstallHandlers } from "./plugin-install-actions.js";
 import { PluginInstallService } from "./plugin-install-service.js";
@@ -111,6 +111,7 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     },
     inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions, manifest, caller),
     installInProject: (projectId, release, check, complete) => installPackageInProject(source, projectId, release, check, complete),
+    reloadInstalled: (projectId, pluginId) => reloadInstalledPackageInProject(source, projectId, pluginId),
     presentationCatalog: projectId => installationPresentationCatalog(source, projectId),
     assertIntegrationsFree: async manifest => (await homeIntegrationRegistry(home)).assertFree(manifest),
     installed: (projectId, keptFor) => installedPluginsInProject(source, projectId, keptFor),

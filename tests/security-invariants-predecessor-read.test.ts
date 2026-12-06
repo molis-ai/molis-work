@@ -391,3 +391,146 @@ test("S-predecessor-read install preview shows predecessor info and opt-in grant
   const pluginCaller: PermissionCaller = { principal: { kind: "plugin", plugin_uuid: successor2 }, project_id: PROJECT_A };
   await assert.rejects(() => inheritPredecessorGrants(permissions.service, baseManifest({ plugin_uuid: successor2, supersedes: PREDECESSOR_UUID }), pluginCaller), /只有本人|forbidden|权限/);
 });
+
+test("S-predecessor-read writes zero grants on failed, refused, or cancelled install and reloads supersedes plugin after post-commit consent (C-09, S-80, S-82)", async t => {
+  const home = makeTempHome(t);
+  const failedUuid = "55555555-5555-4555-8555-555555555555";
+  const cancelledUuid = "66666666-6666-4666-8666-666666666666";
+  const midCancelUuid = "77777777-7777-4777-8777-777777777777";
+  const homeCodeUuid = "88888888-8888-4888-8888-888888888888";
+  const okUuid = "99999999-9999-4999-8999-999999999999";
+  const active = new Map<string, Set<string>>([[PROJECT_A, new Set([PREDECESSOR_UUID, failedUuid, cancelledUuid, midCancelUuid, okUuid])]]);
+  const permissions = makePermissions(t, home, active);
+  const person = personCaller(PROJECT_A);
+  const scopeA = { kind: "partition", partitionId: PROJECT_A } as const;
+  const homeScope = { kind: "home" } as const;
+
+  // Seed predecessor grants that would be inherited if confirm leaked grants before commit.
+  await permissions.service.recordActionGrant(person, { scope: homeScope, subjectKey: pluginSubjectKey(PREDECESSOR_UUID), capability: capability.localFiles, source: "install_consent" });
+  await permissions.service.recordActionGrant(person, { scope: scopeA, subjectKey: pluginSubjectKey(PREDECESSOR_UUID), capability: capability.service("terminal:run"), source: "install_consent" });
+
+  const author = packageAuthor();
+  const makeBundle = (uuid: string, extra: Partial<PluginManifest> = {}) => codeBundle(author, (_files, manifest) => ({
+    ...manifest,
+    plugin_uuid: uuid,
+    supersedes: PREDECESSOR_UUID,
+    local_access: { files: true, network: false, reason_text: { literal: "Migrate local files" } },
+    permissions: [
+      { permission: "storage:private", reason: "Store data" },
+      { permission: "terminal:run", reason: "Run terminal" },
+    ],
+    ...extra,
+  }));
+  const allGrantsFor = async (uuid: string) =>
+    (await permissions.service.listGrants(person, { subjectKey: pluginSubjectKey(uuid) }, { page_size: 50 })).items;
+  const packages = new PluginPackageStore(home);
+  const who = { project_id: PROJECT_A, actor_id: LOCAL_PERSON_ACTOR_ID };
+
+  // 1. Failed installInProject (e.g. S-82 definition conflict / startup failure) writes ZERO grants and discards saved package.
+  let reloadCalls = 0;
+  const failingInstall = new PluginInstallService({
+    ledger: new MemoryPluginConsentLedger(),
+    packages,
+    now: () => AT,
+    installInProject: async () => { throw new Error("boom: plugin startup conflict"); },
+    reloadInstalled: async () => { reloadCalls += 1; },
+    installed: async () => [],
+    control: async () => ({ state: "disabled" }),
+    recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions.service, manifest, projectId, caller),
+    inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions.service, manifest, caller),
+  });
+  const failPreview = await failingInstall.preview({ bundle: makeBundle(failedUuid) }, who);
+  await assert.rejects(() => failingInstall.confirm({ preview_id: failPreview.preview_id, consent: true, inherit_predecessor_grants: true }, who, person), /boom: plugin startup conflict/);
+  assert.deepEqual(await allGrantsFor(failedUuid), [], "failed installInProject must write zero grants");
+  assert.equal(packages.releasesOf(failedUuid).length, 0, "failed installInProject must discard saved package");
+  assert.equal(reloadCalls, 0);
+
+  // 2. Cancelled caller during installInProject (C-09) writes ZERO grants and never reloads.
+  const cancelController = new AbortController();
+  const cancellingInstall = new PluginInstallService({
+    ledger: new MemoryPluginConsentLedger(),
+    packages,
+    now: () => AT,
+    installInProject: async (_projectId, _release, assertCurrent) => {
+      cancelController.abort();
+      assertCurrent?.();
+    },
+    reloadInstalled: async () => { reloadCalls += 1; },
+    installed: async () => [],
+    control: async () => ({ state: "disabled" }),
+    recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions.service, manifest, projectId, caller),
+    inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions.service, manifest, caller),
+  });
+  const cancelPreview = await cancellingInstall.preview({ bundle: makeBundle(cancelledUuid) }, who);
+  const cancelCaller: ActionExecutionContext = { ...person, signal: cancelController.signal };
+  await assert.rejects(() => cancellingInstall.confirm({ preview_id: cancelPreview.preview_id, consent: true, inherit_predecessor_grants: true }, who, cancelCaller),
+    (error: unknown) => (error as { code?: string })?.code === "actions.cancelled");
+  assert.deepEqual(await allGrantsFor(cancelledUuid), [], "cancelled installInProject must write zero grants (C-09)");
+  assert.equal(reloadCalls, 0);
+
+  // 3. Cancellation between inheritPredecessorGrants and recordInstallConsent stops BEFORE recordInstallConsent (C-09).
+  const midController = new AbortController();
+  let consentCalls = 0;
+  const midCancelInstall = new PluginInstallService({
+    ledger: new MemoryPluginConsentLedger(),
+    packages,
+    now: () => AT,
+    installInProject: async () => undefined,
+    reloadInstalled: async () => { reloadCalls += 1; },
+    installed: async () => [],
+    control: async () => ({ state: "disabled" }),
+    inheritPredecessorGrants: async (manifest, _projectId, caller) => {
+      const n = await inheritPredecessorGrants(permissions.service, manifest, caller);
+      midController.abort();
+      return n;
+    },
+    recordInstallConsent: async (manifest, projectId, caller) => {
+      consentCalls += 1;
+      await recordInstallConsent(permissions.service, manifest, projectId, caller);
+    },
+  });
+  const midPreview = await midCancelInstall.preview({ bundle: makeBundle(midCancelUuid) }, who);
+  const midCaller: ActionExecutionContext = { ...person, signal: midController.signal };
+  await assert.rejects(() => midCancelInstall.confirm({ preview_id: midPreview.preview_id, consent: true, inherit_predecessor_grants: true }, who, midCaller),
+    (error: unknown) => (error as { code?: string })?.code === "actions.cancelled");
+  assert.equal(consentCalls, 0, "cancellation after inheritPredecessorGrants must block recordInstallConsent (C-09)");
+  assert.equal((await allGrantsFor(midCancelUuid)).some(row => row.capability === capability.readPredecessor(PREDECESSOR_UUID)), false);
+  assert.equal(reloadCalls, 0);
+
+  // 4. Home-scoped code package is refused (S-80) with zero packages and zero grants.
+  await assert.rejects(() => failingInstall.preview({ bundle: makeBundle(homeCodeUuid, { runtime: { scope: "home" } }) }, who),
+    (error: unknown) => (error as { code?: string })?.code === "plugin.home_scope_unavailable");
+  assert.deepEqual(await allGrantsFor(homeCodeUuid), []);
+  assert.equal(packages.releasesOf(homeCodeUuid).length, 0);
+
+  // 5. Successful supersedes install commits installInProject FIRST, then inherits grants, then records install consent, then reloads the live instance.
+  const order: string[] = [];
+  const orderedInstall = new PluginInstallService({
+    ledger: new MemoryPluginConsentLedger(),
+    packages,
+    now: () => AT,
+    installInProject: async () => { order.push("installInProject"); },
+    inheritPredecessorGrants: async (manifest, _projectId, caller) => {
+      order.push("inheritPredecessorGrants");
+      return inheritPredecessorGrants(permissions.service, manifest, caller);
+    },
+    recordInstallConsent: async (manifest, projectId, caller) => {
+      order.push("recordInstallConsent");
+      await recordInstallConsent(permissions.service, manifest, projectId, caller);
+    },
+    reloadInstalled: async (projectId, pluginId) => {
+      order.push(`reloadInstalled:${projectId}:${pluginId}`);
+    },
+    installed: async () => [],
+    control: async () => ({ state: "disabled" }),
+  });
+  const okPreview = await orderedInstall.preview({ bundle: makeBundle(okUuid) }, who);
+  await orderedInstall.confirm({ preview_id: okPreview.preview_id, consent: true, inherit_predecessor_grants: true }, who, person);
+  assert.deepEqual(order, [
+    "installInProject",
+    "inheritPredecessorGrants",
+    "recordInstallConsent",
+    `reloadInstalled:${PROJECT_A}:${okUuid}`,
+  ]);
+  assert.ok((await allGrantsFor(okUuid)).some(row => row.capability === capability.readPredecessor(PREDECESSOR_UUID) && row.effect === "allow"));
+});

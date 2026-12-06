@@ -58,6 +58,8 @@ export interface PluginInstallPorts {
   inheritPredecessorGrants?(manifest: PluginManifest, projectId: string, caller: ActionExecutionContext): Promise<number>;
   /** Installs a release in the current project. The owner runs `complete` synchronously after refresh and authority checks, inside its compensation window. */
   installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void): Promise<void>;
+  /** Reloads a newly installed `supersedes` plugin instance right after install consent is recorded so its live activation receives `services.predecessor`. */
+  reloadInstalled?(projectId: string, pluginId: string): Promise<void>;
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;
   presentationCatalog?(projectId: string | null): Promise<SurfaceInstallCatalog>;
   /**
@@ -426,22 +428,10 @@ export class PluginInstallService {
     assertCurrent();
     const keep = async () => {
       assertCurrent();
+      if (inHome) throw pluginErrors.home_scope_unavailable('代码包按空间安装与运行，不装进 Home');
       assertCleanupFinished(this.ports.packages.record(id));
       const release = this.ports.packages.save(held.bundle, held.pkg);
-      // Record the person's confirmed install consent (and optional intersected predecessor grants, S14) right before activating the plugin
-      // so the very first activation already observes lasting grants (`plugin:read-predecessor:<uuid>`, `local_access`, `service:*`).
-      // Predecessor inheritance runs before `recordInstallConsent` so carried-over denies are never overwritten by new allows (C-09/C-11).
-      if (caller) {
-        if (inheritPredecessorGrants && held.pkg.manifest.supersedes && this.ports.inheritPredecessorGrants) {
-          try { await this.ports.inheritPredecessorGrants(held.pkg.manifest, held.project_id, caller); }
-          catch (error) { hostLog.warn("plugins", "predecessor_grants_not_inherited", error, { plugin_id: held.pkg.manifest.plugin_uuid, supersedes: held.pkg.manifest.supersedes }); }
-        }
-        try { await this.ports.recordInstallConsent(held.pkg.manifest, inHome ? null : held.project_id, caller); }
-        catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
-      }
-      assertCurrent();
       try {
-        if (inHome) throw pluginErrors.home_scope_unavailable('代码包按空间安装与运行，不装进 Home');
         await this.ports.installInProject(held.project_id, release, assertCurrent, complete);
       } catch (error) {
         // A committed schema switch may retain the candidate even if activation failed.
@@ -451,6 +441,24 @@ export class PluginInstallService {
       }
       const obsolete = prior?.package_digest ?? stored?.package_digest;
       if (obsolete && obsolete !== release.digest) this.ports.packages.discard(id, obsolete);
+      // Record the person's confirmed install consent (and optional intersected predecessor grants, S14) ONLY after the installation
+      // commits, so a failed, refused (S-80/S-82), or cancelled (C-09) install writes zero grants. Predecessor inheritance runs before
+      // `recordInstallConsent` so carried-over denies are never overwritten by new allows (C-09/C-11).
+      if (caller) {
+        if (inheritPredecessorGrants && held.pkg.manifest.supersedes && this.ports.inheritPredecessorGrants) {
+          assertCurrent();
+          try { await this.ports.inheritPredecessorGrants(held.pkg.manifest, held.project_id, caller); }
+          catch (error) { hostLog.warn("plugins", "predecessor_grants_not_inherited", error, { plugin_id: held.pkg.manifest.plugin_uuid, supersedes: held.pkg.manifest.supersedes }); }
+        }
+        assertCurrent();
+        try { await this.ports.recordInstallConsent(held.pkg.manifest, inHome ? null : held.project_id, caller); }
+        catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
+        if (held.pkg.manifest.supersedes && this.ports.reloadInstalled) {
+          assertCurrent();
+          try { await this.ports.reloadInstalled(held.project_id, held.pkg.manifest.plugin_uuid); }
+          catch (error) { hostLog.warn("plugins", "predecessor_reload_failed", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
+        }
+      }
       return result;
     };
     return catalog ? withSurfacePresentationCheck(held.pkg.manifest, catalog, keep) : keep();

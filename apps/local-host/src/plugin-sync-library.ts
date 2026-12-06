@@ -98,7 +98,7 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
     ...(definition.dependencies ? {dependencies: (value, context, projectId) => definition.dependencies!(value, context, projectId, businessReader(authorize))} : {}),
   }));
   const aggregate = (collectionId: string, definitions: readonly SyncAggregateDefinition[]) => adapter(collectionId, (db, context) => createAggregateReplica(db, dependencies(definitions, context.authorize), context), () => 'library');
-  return createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, (id, create) => adapter(id, create, () => 'library')); }, collection(collectionId, definition) {
+  return createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, (id, create) => adapter(id, create, () => 'library'), use); }, collection(collectionId, definition) {
     return adapter(collectionId, (db, context) => {
       const owner = definition.create(port.businessDatabase(context.authorize), { ...context, actorId: port.actorId() });
       return createSqliteReplica(db, { ...owner, authorize: context.authorize, conflictState: context.conflictState });

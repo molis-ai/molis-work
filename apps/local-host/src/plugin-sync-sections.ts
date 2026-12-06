@@ -1,9 +1,12 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { PortableSections } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
+import type { ProjectCopyAsset, ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
 import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginSyncBinding, SyncSectionsDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { ProjectReplicaDefinition, ProjectReplicaRows, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { relationEdgesReplicationDefinition, relationEdgesTriggerCondition, CONTEXT_LEDGER_SCHEMA } from '@molis-ai/molis-work-module-context-ledger';
-import { LOCAL_JOURNAL_SCHEMA_SQL, PROJECT_SECTIONS_INLINE_ENCODING, createProjectReplicaSection, createProjectReplicaJournal, emptyProjectReplicaRows, mapReplicaSequences, createSqliteReplica, readReplicaExtras, receiveProjectSections, replicaMarkSql, withProjectSectionsExtras, writeReplicaExtras, type ProjectSectionsExtras } from '@molis-ai/molis-work-storage';
+import { replicaTransaction, LOCAL_JOURNAL_SCHEMA_SQL, PROJECT_SECTIONS_INLINE_ENCODING, createProjectReplicaSection, createProjectReplicaJournal, emptyProjectReplicaRows, mapReplicaSequences, createSqliteReplica, readReplicaExtras, receiveProjectSections, replicaMarkSql, withProjectSectionsExtras, writeReplicaExtras, type ProjectSectionsExtras } from '@molis-ai/molis-work-storage';
 import { createProjectChunkedContent } from './project-chunked-content.js';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createProjectEvidenceContent } from './project-replication-content.js';
@@ -81,7 +84,7 @@ function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:Sy
     },
   };
 }
-export function createPluginSectionsBinding(port:Port,collectionId:string,definition:SyncSectionsDefinition,adapter:Adapter):PluginSyncBinding{
+export function createPluginSectionsBinding(port:Port,collectionId:string,definition:SyncSectionsDefinition,adapter:Adapter,use:<T>(id:string,run:(db:ReplicaDatabase,context:Context)=>T,write?:boolean)=>T):PluginSyncBinding{
   const parts=definitions(port.manifest,definition);
   const collection = port.manifest.sync!.collections.find(row => row.id === collectionId)!;
   const identity = { plugin_id: port.manifest.plugin_uuid, publisher_id: port.manifest.publisher.publisher_id,
@@ -95,7 +98,52 @@ export function createPluginSectionsBinding(port:Port,collectionId:string,defini
   const authority=()=>{port.assertActive();grants();const context=pluginSyncAuthority(port.home,identity);context.authorize();return context;};
   const authorize=()=>{authority();grants();};
   const codec=()=>{const context=authority();return definition.journal?createProjectChunkedContent(context.spaceId,key=>{const value:unknown=JSON.parse(key);if(!Array.isArray(value)||value.length!==3||value[1]!==definition.kind||value[0]!==value[2]||typeof value[0]!=='string')throw replicaError('replica_key_invalid');return value[0];},authorize):createProjectEvidenceContent(port.home,parts,definition.kind,context.spaceId,authorize);};
-  return {collection_id:collectionId,replica:adapter(collectionId,(db,context)=>{
+  const strategy=definition.copy;
+  const localCopy=(direction:'source'|'target'):ProjectCopyOwner=>{
+    if(!strategy||!strategy.kind.startsWith(identity.plugin_id+':'))return refuse();
+    const project=port.projectId(),key=JSON.stringify([project,definition.kind,project]);
+    const call=<T>(run:(data:ReturnType<typeof owner>,ctx:Context)=>T,write=false)=>use(collectionId,(db,context)=>{
+      grants();context.authorize();context.project(project);
+      const data=owner(db,context,project,definition,parts,facts=>{
+        if(hasApprovalOutcomes(collection))verifyPluginApprovalLinks(db,project,identity,collection,facts);
+      });
+      const invoke=()=>{const result=run(data,context);grants();context.authorize();return result;};
+      return write?replicaTransaction(db,invoke):invoke();
+    },write);
+    const inspect=(asset:ProjectCopyAsset)=>{
+      if(asset.key!==key)return refuse();
+      return asset.value as PortableSections;
+    };
+    const snapshot=()=>call(data=>{
+      if(direction!=='source')return refuse();
+      const value=data.read(key);
+      return value&&strategy.ids(value).length?{key,value}:null;
+    });
+    return {kinds:[strategy.kind],
+      snapshot(id){if(id!==project)return refuse();const item=snapshot();return item?[item]:[];},
+      read(ref){const item=snapshot();return item&&ref.kind===strategy.kind&&ref.projectId===project&&strategy.ids(item.value).includes(ref.id)?item:null;},
+      references(asset){return strategy.references(inspect(asset),project);},
+      fork(asset,map){
+        if(direction!=='source'||map.sourceProjectId!==project||!map.targetProjectId)return refuse();
+        const next=strategy.fork(structuredClone(inspect(asset)),map);
+        return {key:JSON.stringify([map.targetProjectId,definition.kind,map.targetProjectId]),
+          value:{...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:map.targetSpaceId,project:{id:map.targetProjectId,title:map.targetTitle},
+            facts:next.facts,...(next.journal?{journal:next.journal}:{})}};
+      },
+      apply(asset){
+        if(direction!=='target'||asset.key!==key)return refuse();
+        call((data,context)=>{
+          const current=data.read(key);
+          if(current&&strategy.ids(current).length){
+            if(!isDeepStrictEqual(current,asset.value))throw replicaError('replica_invalid');
+            return;
+          }
+          data.apply(key,asset.value);context.authorize();
+        },true);
+      },
+    };
+  };
+  return {collection_id:collectionId,...(strategy?{copy:localCopy}:{}),replica:adapter(collectionId,(db,context)=>{
     const check=context.authorize;const guarded={...context,authorize(){grants();check();grants();}};
     guarded.authorize();
     const projectId = port.projectId();

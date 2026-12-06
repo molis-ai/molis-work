@@ -90,7 +90,7 @@ function bindProjectWindows(window: GoalsProjectWindow, before: ReadonlyMap<stri
  */
 export function createGoalsPlugin(): PluginDefinition {
   let problem: string | null = null;
-  return { manifest: goalsManifest, async start(context) {
+  return { manifest: goalsManifest, partitionSync:syncBindings, async start(context) {
     for (const permission of goalsManifest.permissions) context.requireGrant(permission.permission);
     const projectId = context.project_id, services = context.services;
     const database = services?.project_database, attention = services?.attention, ledger = services?.contextLedger, actions = services?.actions, background = services?.background;

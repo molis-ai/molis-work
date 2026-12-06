@@ -170,7 +170,7 @@ export interface PluginSyncCollectionDefinition {
   create(database: PluginSyncBusinessDatabase, context: PluginSyncOwnerContext): PluginSyncCollectionOwner;
 }
 
-export type { SyncSectionTable, SyncSectionDeclaration, SyncSectionDefinition, SyncSectionsDeclaration, SyncSectionsDefinition } from "./plugin-sync-sections.js";
+export type { PortableSections, SyncSectionTable, SyncSectionDeclaration, SyncSectionDefinition, SyncSectionsDeclaration, SyncSectionsDefinition } from "./plugin-sync-sections.js";
 
 export interface PluginSyncCollectionCopy {
   readonly kind: string;

@@ -43,12 +43,12 @@ export const goalsEventActions = {
   agree: affectsGoalSlices(action<BusinessInput<SetGoalEventAgreementInput>, GoalEventAgreementResult>("goals.agreement.set", 1, "修改目标约定", "按配置及约定版本修改结果与要求；Runtime 放宽或替换已有约定时仍须引用用户授权", "local_write",
     object({ ...base, expected_config_version: count, expected_agreement_version: count, ...changeProperties, cited_decision_id: text },
       [...required, "expected_config_version", "expected_agreement_version"]), object({ ...mutation, agreement })), "home", "search", "mainline"),
-  close: affectsGoalSlices(action<BusinessInput<SubmitGoalEventClosureInput>, GoalEventClosureResult>("goals.closure.submit", 1, "提交目标收尾", "显式请求完成或取消并说明理由；只有 completion_applied 为 true 才表示完成成立，未满足原因保留在回执中", "local_write",
-    object({ ...base, kind: enumeration(goalEventClosureKinds), result: text, reason: identifier, expected_config_version: count, expected_agreement_version: count },
-      [...required, "kind", "reason", "expected_config_version", "expected_agreement_version"]),
+  close: affectsGoalSlices(action<BusinessInput<SubmitGoalEventClosureInput>, GoalEventClosureResult>("goals.closure.submit", 1, "提交目标收尾", "显式请求完成或取消，理由与版本号可省（省略时以后写为准）；只有 completion_applied 为 true 才表示完成成立。用户本人完成时未满足项只作提示随回执返回，仅本人此前拒绝这次完成或项目规定须单独批准时不成立；其他调用方仍需全部满足", "local_write",
+    object({ ...base, kind: enumeration(goalEventClosureKinds), result: text, reason: text, expected_config_version: count, expected_agreement_version: count },
+      [...required, "kind"]),
     object({ ...mutation, completion_applied: boolean, work_status: stateProperties.work_status!, unmet_reasons: array(reason), closure })), "home", "search", "mainline"),
-  resume: affectsGoalSlices(action<BusinessInput<ResumeGoalEventWorkInput>, GoalEventResumeResult>("goals.work.resume", 1, "继续目标工作", "显式继续已经完成或取消的目标，必须说明原因；普通笔记不会自动重开", "local_write",
-    object({ ...base, reason: identifier }, [...required, "reason"]), object({ ...mutation, work_status: { const: "open" } })), "home", "search", "mainline"),
+  resume: affectsGoalSlices(action<BusinessInput<ResumeGoalEventWorkInput>, GoalEventResumeResult>("goals.work.resume", 1, "继续目标工作", "显式继续已经完成或取消的目标，可附原因；普通笔记不会自动重开", "local_write",
+    object({ ...base, reason: text }, required), object({ ...mutation, work_status: { const: "open" } })), "home", "search", "mainline"),
 } as const;
 
 /**
@@ -69,7 +69,12 @@ export function createGoalsEventActionHandlers(events: GoalEventApplication, pro
     { ...goalsEventActions.requestDecision, handle: (caller, input, acceptance?: GoalAcceptanceReading) => events.requestDecision({ ...input as BusinessInput<RequestGoalDecisionInput>, project_id: projectId, ...goalActor(caller), acceptance }) },
     { ...goalsEventActions.citeDecision, handle: (caller, input, acceptance?: GoalAcceptanceReading) => events.citeDecision({ ...input as BusinessInput<CiteGoalDecisionInput>, project_id: projectId, ...goalActor(caller), acceptance }) },
     { ...goalsEventActions.agree, handle: (caller, input, acceptance?: GoalAcceptanceReading) => events.setAgreement({ ...input as BusinessInput<SetGoalEventAgreementInput>, project_id: projectId, ...goalActor(caller), acceptance }) },
-    { ...goalsEventActions.close, handle: (caller, input, acceptance?: GoalAcceptanceReading) => events.submitClosure({ ...input as BusinessInput<SubmitGoalEventClosureInput>, project_id: projectId, ...goalActor(caller), acceptance }) },
+    // `person_entry` is never the caller's either: only the person's own call from a trusted entry is one.
+    { ...goalsEventActions.close, handle: (caller, input, acceptance?: GoalAcceptanceReading) => {
+      const actor = goalActor(caller);
+      return events.submitClosure({ ...input as BusinessInput<SubmitGoalEventClosureInput>, project_id: projectId, ...actor, acceptance,
+        person_entry: caller.audience === "user" && actor.actor_kind === "user" });
+    } },
     { ...goalsEventActions.resume, handle: (caller, input) => events.resumeWork({ ...input as BusinessInput<ResumeGoalEventWorkInput>, project_id: projectId, ...goalActor(caller) }) },
   ];
 }

@@ -105,7 +105,6 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
     await assert.rejects(client.invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.trash, trash), { code: "actions.forbidden" });
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.active, active), { code: "actions.scope_mismatch" });
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.trashed, {}), { code: "actions.scope_mismatch" });
-    await assert.rejects(bound.invoke(goalsActions.archive, { goal_id: "left", archived: true, reason: "Not complete", idempotency_key: "archive-unfinished" }));
     assert.deepEqual(await snapshot(), before);
 
     // Fail after the owner has changed placement, relations and the current Goal pointer.

@@ -24,7 +24,7 @@ export function goalLifecycleRoutes(ports: GoalsRoutePorts): PluginRouteBinding[
         archived: body.archived,
         reason: String(
           body.reason ??
-            (body.archived ? "用户从 Molis Work 归档已完成 Goal" : "用户从 Molis Work 恢复归档 Goal"),
+            (body.archived ? "用户从 Molis Work 归档 Goal" : "用户从 Molis Work 恢复归档 Goal"),
         ),
         idempotency_key: String(body.idempotency_key ?? `web-archive-${randomUUID()}`),
       });

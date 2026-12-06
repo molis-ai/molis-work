@@ -365,7 +365,11 @@ export function eventDocumentClient(host: EventDocumentHost) {
       showStatus?.(globalThis.t.text("goals.event-document-client.close-out-did-not-take-effect-top-now"));
       return;
     }
-    showStatus?.(globalThis.t.text("goals.event-document-client.saved-top-now-shows-current-authoritative-state"));
+    // The person's completion took effect; what was still unmet goes with it as a hint, kept in the closure's history entry.
+    const hints = kind === "closure" && body.completion_applied === true ? body.unmet_reasons?.length ?? 0 : 0;
+    showStatus?.(hints
+      ? globalThis.t.text("goals.event-document-client.completed-with-open-items", { count: hints })
+      : globalThis.t.text("goals.event-document-client.saved-top-now-shows-current-authoritative-state"));
     reading.form = "";
     reading.reader = "";
     hidePanels(true);

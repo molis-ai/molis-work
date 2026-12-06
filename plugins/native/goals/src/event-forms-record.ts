@@ -60,7 +60,7 @@ export function createRecordForms(primitives: GoalsDocumentUiPrimitives, shared:
     return `<form class="event-form mw-form" data-event-form="resume" hidden>
       <header class="event-form-heading"><h2>${completed ? uiText("goals.event-forms-record.continue-goal") : uiText("goals.event-forms-record.continue-cancelled-goal")}</h2>
       <p class="form-lead">${completed ? uiText("goals.event-forms-record.original-completion-facts-sources-stay-after-explicit-continue") : uiText("goals.event-forms-record.ordinary-records-will-not-restore-automatically")}</p></header>
-      <div class="event-form-body"><label><span>${uiText("goals.event-forms-record.reason")}</span><textarea name="reason" rows="3" required></textarea></label></div>
+      <div class="event-form-body"><label><span>${uiText("goals.event-forms-record.reason")}</span><textarea name="reason" rows="3"></textarea></label></div>
       <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-record.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--lg" type="submit">${uiText("goals.event-forms-record.resume-explicitly")}</button></footer></div>
     </form>`;
   }

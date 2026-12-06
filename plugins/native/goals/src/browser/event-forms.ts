@@ -105,9 +105,9 @@ export const buildPayload = (form: HTMLFormElement, kind: string, article: HTMLE
     };
   }
   if (kind === "closure") {
-    return { kind: text("kind"), result: text("result") || undefined, reason: text("reason"), expected_config_version: Number(data.get("expected_config_version")), expected_agreement_version: Number(data.get("expected_agreement_version")) };
+    return { kind: text("kind"), result: text("result") || undefined, reason: text("reason") || undefined, expected_config_version: Number(data.get("expected_config_version")), expected_agreement_version: Number(data.get("expected_agreement_version")) };
   }
-  if (kind === "resume") return { reason: text("reason") };
+  if (kind === "resume") return { reason: text("reason") || undefined };
   return {};
 };
 
@@ -125,7 +125,6 @@ export const syncConcernForm = (form: HTMLFormElement, changed: string) => {
   };
   require("title", !existing);
   require("statement", !existing);
-  require("reason", existing);
   const open = q<HTMLOptionElement>(action, 'option[value="open"]');
   if (open) open.hidden = existing;
   form.querySelectorAll<HTMLElement>("[data-concern-decision]").forEach(row => { row.hidden = !existing; });

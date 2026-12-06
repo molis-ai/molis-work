@@ -307,16 +307,20 @@ export class GoalEventStateEffects {
       );
       if (replay) return { ...replay, replayed: true };
       const goal = this.core.requireOwnedWritable(input.project_id, input.goal_id);
-      const expectedConfig = requiredVersion(
+      // Both versions are optional (BP goals closure versions optional): given, a stale one is refused; left out, the later write wins.
+      const configVersion = this.host.configVersion(goal.goal_id);
+      const expectedConfig = input.expected_config_version == null ? configVersion : requiredVersion(
         input.expected_config_version,
         "goals.event_closure.expected_config_version_required",
-        "正式收尾需要 expected_config_version",
+        "收尾的 expected_config_version 必须是非负整数",
       );
-      const expectedAgreement = requiredVersion(
-        input.expected_agreement_version,
-        "goals.event_closure.expected_agreement_version_required",
-        "正式收尾需要 expected_agreement_version",
-      );
+      const expectedAgreement = input.expected_agreement_version == null
+        ? this.records.owner.latestAgreement(goal.goal_id)?.version ?? 0
+        : requiredVersion(
+          input.expected_agreement_version,
+          "goals.event_closure.expected_agreement_version_required",
+          "收尾的 expected_agreement_version 必须是非负整数",
+        );
       this.core.assertConfigVersion(goal, expectedConfig);
       this.core.assertAgreementVersion(goal, expectedAgreement, "goals.event_closure.stale_version");
       const agreementVersion = expectedAgreement;
@@ -324,10 +328,10 @@ export class GoalEventStateEffects {
       if (status === "cancelled") {
         throw goalErrors["goals.event_closure.cancelled"]("已取消的 Goal 需要显式继续后才能再收尾");
       }
-      const reason = requiredText(input.reason, "goals.event_closure.reason_required", "收尾需要理由");
+      // The reason is optional (BP goals closure reason optional).
+      const reason = input.reason?.trim() ?? "";
       const actorKind = this.host.actorKind(input.actor_kind);
       const result = input.result?.trim() || null;
-      const configVersion = this.host.configVersion(goal.goal_id);
       if (kind === "cancel") {
         if (status === "completed") {
           this.records.outcomes.supersedeAppliedClosures(goal.goal_id, "用户取消使已完成效果不再成立");
@@ -340,7 +344,7 @@ export class GoalEventStateEffects {
           reason,
           completion_applied: false,
           unmet_reasons: [],
-          expected_config_version: input.expected_config_version,
+          expected_config_version: expectedConfig,
           expected_agreement_version: agreementVersion,
           config_version: configVersion,
           agreement_version: agreementVersion,
@@ -354,7 +358,7 @@ export class GoalEventStateEffects {
           result,
           reason,
           completionApplied: false,
-          expectedConfigVersion: input.expected_config_version,
+          expectedConfigVersion: expectedConfig,
           expectedAgreementVersion: agreementVersion,
           configVersion,
           agreementVersion,
@@ -368,7 +372,11 @@ export class GoalEventStateEffects {
         return { ...outcome, replayed: false };
       }
       const unmet = this.completionUnmet(goal, result, input.acceptance);
-      const applied = unmet.length === 0;
+      // The person completing from a trusted entry decides: what is still unmet goes with the completion as a hint, and only their
+      // own earlier refusal of this completion or the project's rule asking for a separate approval stops it (BP goals manual
+      // completion). Any other caller (an agent, an automatic path) completes only when nothing is unmet.
+      const blocking = input.person_entry === true ? unmet.filter((item) => PERSON_COMPLETION_BLOCKERS.has(item.code)) : unmet;
+      const applied = blocking.length === 0;
       const closureId = `gclo-${randomUUID()}`;
       const event = this.core.insertSystem(goal, input.actor_id, actorKind, applied ? "显式完成当前 Goal" : "记录完成报告但未生效", {
         operation: "closure_submitted",
@@ -377,7 +385,7 @@ export class GoalEventStateEffects {
         reason,
         completion_applied: applied,
         unmet_reasons: unmet,
-        expected_config_version: input.expected_config_version,
+        expected_config_version: expectedConfig,
         expected_agreement_version: agreementVersion,
         config_version: configVersion,
         agreement_version: agreementVersion,
@@ -391,13 +399,13 @@ export class GoalEventStateEffects {
         result,
         reason,
         completionApplied: applied,
-        expectedConfigVersion: input.expected_config_version,
+        expectedConfigVersion: expectedConfig,
         expectedAgreementVersion: agreementVersion,
         configVersion,
         agreementVersion,
         unmetReasons: unmet,
         // The delivery round of the platform's acceptance the completion stood on (§10.3).
-        acceptanceRound: applied ? input.acceptance!.round : null,
+        acceptanceRound: applied ? input.acceptance?.round ?? null : null,
         at: event.received_at,
       });
       if (applied) {
@@ -417,7 +425,8 @@ export class GoalEventStateEffects {
       reason: input.reason,
     });
     return this.core.mutate(input, "resume_goal_event_work", hash, (goal, actorKind) => {
-      const reason = requiredText(input.reason, "goals.event_resume.reason_required", "重新继续需要说明理由");
+      // The reason is optional (BP goals resume reason optional).
+      const reason = input.reason?.trim() ?? "";
       const previous = this.records.owner.workStatus(goal.goal_id);
       if (previous === "open") {
         throw goalErrors["goals.event_resume.already_open"]("当前已在进行，无须重开");
@@ -502,6 +511,9 @@ export class GoalEventStateEffects {
     };
   }
 }
+
+/** What still stops a person's own completion: their earlier refusal of it, and the project's rule asking for a separate approval. */
+const PERSON_COMPLETION_BLOCKERS: ReadonlySet<string> = new Set(["goals.event_closure.denied_action", "goals.event_closure.human_approval_required"]);
 
 function normalizeOptions(
   options: GoalEventDecisionOption[] | undefined,

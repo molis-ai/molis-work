@@ -243,7 +243,7 @@ export interface AddGoalRelationInput {
   to_goal_id: string;
   type: GoalRelationType;
   state?: "proposed" | "active";
-  reason: string;
+  reason?: string;
 }
 
 /** A Goal's rules. Only the user's acceptance at closure is a rule; quality checks belong to Coding (specs/coding-quality-assurance). */
@@ -388,7 +388,7 @@ export interface GoalsCommandApi {
     observed_event_cursor: number;
     replayed: boolean;
   };
-  deactivateRelation(projectId: string, input: { relation_id: string; reason: string }, write: GoalsActorWrite): {
+  deactivateRelation(projectId: string, input: { relation_id: string; reason?: string }, write: GoalsActorWrite): {
     relation: GoalRelationRecord;
     observed_event_cursor: number;
     replayed: boolean;
@@ -403,7 +403,7 @@ export interface GoalsLifecycleApi {
   ): GoalArchiveResult;
   setTrashed(
     projectId: string,
-    input: { goal_id: string; trashed: boolean; reason: string },
+    input: { goal_id: string; trashed: boolean; reason?: string },
     write: GoalsActorWrite,
   ): GoalTrashResult & { observed_event_cursor: number; replayed: boolean };
   listTrashed(projectId: string): GoalRecord[];

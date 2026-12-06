@@ -18,9 +18,7 @@ const goals_goal = defineErrorCodes("goals.goal", {
   decomposition_review_invalid: "invalid",
   exists: "invalid",
   input_source_missing: "invalid",
-  not_satisfied: "invalid",
   title_required: "invalid",
-  trash_reason_required: "invalid",
   trash_record_missing: "invalid",
   trashed: "invalid",
 });
@@ -36,10 +34,8 @@ const goals = defineErrorCodes("goals", {
 
 const goals_relation = defineErrorCodes("goals.relation", {
   already_exists: "invalid",
-  deactivation_reason_required: "invalid",
   not_active: "invalid",
   not_found: "invalid",
-  reason_required: "invalid",
   self_reference: "invalid",
 });
 
@@ -59,19 +55,15 @@ export const commandErrors = {
   "goals.goal.decomposition_review_invalid": goals_goal.decomposition_review_invalid,
   "goals.goal.exists": goals_goal.exists,
   "goals.goal.input_source_missing": goals_goal.input_source_missing,
-  "goals.goal.not_satisfied": goals_goal.not_satisfied,
   "goals.goal.title_required": goals_goal.title_required,
-  "goals.goal.trash_reason_required": goals_goal.trash_reason_required,
   "goals.goal.trash_record_missing": goals_goal.trash_record_missing,
   "goals.goal.trashed": goals_goal.trashed,
   "goals.goal_tree_proposal.relation_not_active": goals_goal_tree_proposal.relation_not_active,
   "goals.goal_tree_proposal.relation_type_invalid": goals_goal_tree_proposal.relation_type_invalid,
   "goals.not_found": goals.not_found,
   "goals.relation.already_exists": goals_relation.already_exists,
-  "goals.relation.deactivation_reason_required": goals_relation.deactivation_reason_required,
   "goals.relation.not_active": goals_relation.not_active,
   "goals.relation.not_found": goals_relation.not_found,
-  "goals.relation.reason_required": goals_relation.reason_required,
   "goals.relation.self_reference": goals_relation.self_reference,
   "goals.request.idempotency_key_reused": goals_request.idempotency_key_reused,
   "goals.request.invalid": goals_request.invalid,

@@ -29,6 +29,12 @@ test("a plan becomes steps by clause; several selected parts become one step eac
   assert.deepEqual(planSteps(fragment({ targets: [{ kind: "text_range", text: "2026 年完成迁移" }] }, "r")), ["2026 年完成迁移"]);
 });
 
+test("BP goals short steps kept: a step shorter than four characters is a step, only empty clauses are dropped", () => {
+  assert.deepEqual(planSteps(fragment({ granularity: "blocks", targets: [{ kind: "text_range", text: "1. 买菜" }, { kind: "text_range", text: "2. 洗碗；" }] }, "r")),
+    ["买菜", "洗碗"]);
+  assert.deepEqual(planSteps(fragment({ targets: [{ kind: "text_range", text: "买菜；；洗碗。" }] }, "r")), ["买菜", "洗碗"]);
+});
+
 test("W4-2-07: 拆成目标步骤 is declared by goals.tree.submit as a proposal; the fragment choices keep only progress, and the same query still prepares the proposal", () => {
   const { intake, undo, result_view } = goalsActions.treeSubmit.action;
   const person = intake as PersonIntake | undefined;

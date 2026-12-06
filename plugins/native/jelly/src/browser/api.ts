@@ -1,4 +1,5 @@
 import type { Failure, JellyHost } from "./types.js";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 const uiText = globalThis.t;
 /** The page's own actions and the versions it was written for. */
@@ -36,6 +37,20 @@ export async function call<O>(host: JellyHost, capability: JellyAction, input: u
     else if (!failure.message) failure.message = uiText.text("jelly.error.action-failed");
     throw failure;
   }
+}
+
+/** Calendar grids need every row in their period. The notes list asks for just the portion the person has opened. */
+export async function readPages<T>(read: (cursor: string | null) => Promise<Page<T>>, current: () => boolean,
+  cursor: string | null = null, minimum = Infinity): Promise<Page<T> | null> {
+  const items: T[] = [];
+  do {
+    if (!current()) return null;
+    const page = await read(cursor);
+    if (!current()) return null;
+    for (const item of page.items) items.push(item);
+    cursor = page.next_cursor;
+  } while (cursor !== null && items.length < minimum);
+  return { items, next_cursor: cursor };
 }
 export const isConflict = (error: unknown): boolean => {
   const code = (error as Failure | null)?.code;

@@ -361,7 +361,7 @@ test("X1-02 C-11 the shell sends only readable partitions on replay and after a 
 function subjectPublisher(bus: ReturnType<typeof pluginPagesFor>["events"], owner: Parameters<typeof bus.invalidate>[0]) {
   return (subjects: readonly ActionSubject[], revision: string) => {
     const sent = Promise.withResolvers<number>();
-    const stop = bus.listen(frame => {
+    const stop = bus.subscribe(bus.cursor, frame => {
       if (frame.kind === "invalidate" && frame.origin_page === "object-read" && frame.revision === revision) { stop(); sent.resolve(frame.seq); }
     });
     bus.invalidate(owner, { topics: ["self"], subjects, revision }, "object-read");
@@ -392,7 +392,7 @@ test("X1-02 X1-11 C-11 object grants filter the live stream and history through 
   await publish([{ kind: "presentation", id: "界".repeat(6000) }], "unprovable-live");
   await publish([], "empty-live");
   let marker = 0;
-  const stop = bus.listen(frame => { if (frame.kind === "directory") marker = frame.seq; });
+  const stop = bus.subscribe(bus.cursor, frame => { if (frame.kind === "directory") marker = frame.seq; });
   bus.directory(first.project_id); stop();
   const seen = (await shellFramesThrough(response, marker)).flatMap(frame => frame.kind === "invalidate" && frame.origin_page === "object-read"
     ? [[frame.revision, frame.subjects, frame.topics, frame.partition_id]] : []);
@@ -456,7 +456,7 @@ test("X1-02 X1-09 C-09 one held object proof leaves other frames live and rechec
   const owner = { plugin_uuid: randomUUID(), provider_id: "test", partition_id: "first", current: () => true };
   const peer = { ...owner, plugin_uuid: randomUUID(), partition_id: "other" };
   const slow = Promise.withResolvers<void>(), fast = Promise.withResolvers<void>();
-  t.after(events.listen(frame => { if (frame.kind === "invalidate") (frame.plugin_uuid === peer.plugin_uuid ? fast : slow).resolve(); }));
+  t.after(events.subscribe(events.cursor, frame => { if (frame.kind === "invalidate") (frame.plugin_uuid === peer.plugin_uuid ? fast : slow).resolve(); }));
   const readable = { kind: "note", id: "readable" };
   events.invalidate(owner, { subjects: [readable, { kind: "note", id: "private" }] });
   await entered.promise;

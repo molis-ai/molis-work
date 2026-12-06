@@ -133,28 +133,20 @@ export function renderWorks(page: TodoPage): void {
   page.paintDraft();
 }
 
-/** Looks for the Assistant's works on a todo, and keeps looking while one runs and this todo is open. */
+/** Read the related works for the open todo under the current refresh lifetime. */
 export function installWorks(page: TodoPage): void {
   const { state } = page;
-  page.loadWorks = async (item) => {
+  let sequence = 0;
+  page.loadWorks = async (item, signal) => {
+    const ticket = ++sequence;
     // The action's output always carries `works`; unreadable (Assistant off, no grant) shows none.
     const found = await page.host.invokeAction<{ works: AssistantWork[] }>({ capability_id: "assistant.works.related", version: 1 }, { kind: "todo_item", id: item.id })
       .then(read => read.works, () => []);
     // One work can relate to the todo more than once (where it started, and as material): list it once.
     const unique = found.filter((work, index) => found.findIndex((other) => other.work_id === work.work_id) === index);
-    if (!state.selected || state.selected.id !== item.id) return;
+    if (ticket !== sequence || signal?.aborted || state.selected?.id !== item.id || JSON.stringify(state.works) === JSON.stringify(unique)) return;
     state.works = unique;
     renderWorks(page);
-    // A round has no “finished” message for pages, so while one runs, look again now and then (only while this todo is open).
-    clearTimeout(state.worksTimer);
-    if (state.works.some((work) => work.state === "running") || Date.now() < state.watchWorksUntil) {
-      state.worksTimer = window.setTimeout(() => { if (state.selected && state.selected.id === item.id && !document.hidden) void page.loadWorks(item); }, 4000);
-    }
-  };
-  page.watchWorks = () => {
-    const asked = state.selected;
-    state.watchWorksUntil = Date.now() + 60000;
-    window.setTimeout(() => { if (asked && state.selected && state.selected.id === asked.id) void page.loadWorks(asked); }, 1500);
   };
 }
 
@@ -203,7 +195,8 @@ export function renderLinks(page: TodoPage, item: TodoItem): void {
   const backDetail = (relation: string | null) => (relation === "blocked_by" ? uiText.text("todo.relation.blocked-by-reverse") : relation === "blocks" ? uiText.text("todo.relation.blocked-by") : uiText.text("todo.relation.related"));
   const backKind = (relation: string | null) => (relation === "blocked_by" ? "blocks" : relation === "blocks" ? "blocked_by" : "related");
   const box = page.$("[data-todo-links]");
-  const drawn = `${item.id}@${item.revision}@${state.backlinks.map((back) => `${back.item_id}:${back.relation}`).join(",")}@${state.linkPool.map((other) => `${other.id}:${other.title}:${other.status}`).join(",")}`;
+  const linked = new Set([...item.links.filter(link => link.kind === "todo").map(link => link.subject.id), ...state.backlinks.map(back => back.item_id)]);
+  const drawn = JSON.stringify([item.id, item.revision, state.backlinks, state.linkPool.filter(other => linked.has(other.id)).map(other => [other.id, other.status])]);
   if (box.dataset.drawn === drawn) return;
   box.dataset.drawn = drawn;
   box.replaceChildren();
@@ -239,10 +232,11 @@ export function renderHistory(page: TodoPage): void {
   const { state } = page;
   const box = page.$("[data-todo-history]");
   box.replaceChildren();
-  const latest = state.history.find((change) => change.kind !== "revert"), newest = state.history[0];
+  const latest = state.history.items.find((change) => change.kind !== "revert"), newest = state.history.items[0];
+  page.$("[data-todo-history-more]").hidden = state.history.next_cursor === null;
   page.$("[data-todo-history-fold]").hidden = !newest;
-  page.$("[data-todo-history-summary]").textContent = newest ? uiText.text("todo.history.summary", { count: state.history.length, text: describeChange(page, newest), when: page.timeLabel(newest.at) }) : "";
-  for (const change of state.history) {
+  page.$("[data-todo-history-summary]").textContent = newest ? uiText.text("todo.history.summary", { count: state.history.total ?? state.history.items.length, text: describeChange(page, newest), when: page.timeLabel(newest.at) }) : "";
+  for (const change of state.history.items) {
     const entry = make("li", change.reverted_by ? "is-reverted" : "");
     entry.append(make("time", "", page.timeLabel(change.at)), make("span", "", describeChange(page, change) + (change.reverted_by ? uiText.text("todo.history.undone") : "")));
     if (change === latest && !change.reverted_by && state.selected && change.revision_after === state.selected.revision) {

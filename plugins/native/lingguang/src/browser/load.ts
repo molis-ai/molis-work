@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { LingguangPage, SparkSummary } from "./types.js";
 
@@ -37,14 +38,39 @@ export function installLoad(page: LingguangPage): void {
     page.renderList();
   };
 
-  page.loadList = async () => {
+  const moreButton = el.list.querySelector<HTMLButtonElement>("[data-lingguang-more]");
+  moreButton?.addEventListener("click", () => {
+    moreButton.disabled = true;
+    void page.loadList(undefined, true).catch(error => page.showNote(messageOf(error), true)).finally(() => { moreButton.disabled = false; });
+  }, { signal: page.life.signal });
+
+  page.loadList = async (signal, more = false) => {
     const seq = ++s.listSeq;
     s.loadingFor = s.wantedId;
-    const payload = await request<{ sparks?: SparkSummary[] }>("GET", api).finally(() => { if (seq === s.listSeq) s.loadingFor = null; });
-    if (seq !== s.listSeq) return;
-    s.records = payload.sparks || [];
+    const records = more ? [...s.records] : [];
+    // Keep existing picks and a requested deep link reachable even if new sparks pushed them onto a later page.
+    const held = new Set(s.picks);
+    if (s.wantedId) held.add(s.wantedId);
+    if (s.selected) held.add(s.selected.id);
+    for (const item of records) held.delete(item.id);
+    let cursor = more ? s.nextCursor : null;
+    try {
+      do {
+        const query = new URLSearchParams();
+        if (cursor !== null) query.set("cursor", cursor);
+        else if (s.records.length > 50) query.set("page_size", String(s.records.length));
+        const payload: Page<SparkSummary> = await request("GET", api + (query.size ? "?" + query : ""), undefined, signal);
+        page.life.assertCurrent(signal);
+        if (seq !== s.listSeq) return;
+        for (const item of payload.items) { records.push(item); held.delete(item.id); }
+        cursor = payload.next_cursor;
+      } while (cursor !== null && held.size);
+    } finally { if (seq === s.listSeq) s.loadingFor = null; }
+    s.nextCursor = cursor;
+    if (moreButton) moreButton.hidden = cursor === null;
+    s.records = records;
     s.picks = new Set([...s.picks].filter((id) => s.records.some((item) => item.id === id)));
-    if (s.selected && !s.records.some((item) => item.id === s.selected?.id)) page.closeWorkspace();
+    if (s.selected && el.saveStatus.dataset.mwState === "saved" && !s.records.some((item) => item.id === s.selected?.id)) page.closeWorkspace();
     page.renderList();
     if (s.selected) {
       const open = s.selected, next = s.records.find((item) => item.id === open.id);

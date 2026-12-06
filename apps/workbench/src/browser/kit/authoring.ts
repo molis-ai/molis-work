@@ -5,16 +5,16 @@ import { renderTextCount } from "@molis-ai/molis-work-design-system/capability-p
 import { renderToggleGroup } from "@molis-ai/molis-work-design-system/navigation";
 import { renderAlert, renderSpinner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { act, button, esc, readText } from "./common.js";
-import type { Fields } from "./drafts.js";
+import type { Fields } from "./editor.js";
 
 // Writing a Skill of one's own on the 「能力包」 page (specs/prologue-strategies/skill.md §10, batch 41; 定样 docs/design/skill-authoring,
-// scheme B): one sentence the assistant drafts from, or 「我自己写」, then the form. Since batch 42 the form is a draft's (workshop.ts):
-// this keeps the sentence before a new draft, the form's fields, what the form itself can tell, and whose a Skill is.
+// scheme B): one sentence the assistant drafts from, or 「我自己写」, then the form (workshop.ts), saved with one press: this keeps the
+// sentence before a new Skill, the form's fields, what the form itself can tell, and whose a Skill is.
 
 type Field = keyof SkillAuthoredFields;
 export interface SkillWritingLimits { name: number; description: number; when: number; hint: number; lines: number; chars: number; intent: number }
 
-/** A new Skill before its draft: the one sentence, and where it will live. */
+/** A new Skill before its form: the one sentence, and where it will live. */
 export interface Asking { scope: SkillScope; intent: string; busy?: boolean; failure?: string }
 
 const page = globalThis as typeof globalThis & { molisWorkRequest: UiRequest };
@@ -32,11 +32,11 @@ export const removeSkill = (project: string, skill: SkillCatalogEntry) =>
 /** One sentence into a form's fields: the assistant's first draft, which the person edits from there. */
 export const draftFromSentence = (project: string, intent: string) => page.molisWorkRequest<SkillAuthoredFields>(writingPath(project, "draft"), { body: { intent: intent.trim() } });
 
-/** A Skill's writable fields alone, to start a draft from what was read (putting a deleted one back). */
+/** A Skill's writable fields alone, to start the form from what was read, or to put a deleted one back. */
 export const fieldsOfSource = (source: SkillAuthoredSource): SkillAuthoredFields => ({ name: source.name, description: source.description, applies_to: source.applies_to, body: source.body,
   ...(source.when_not_to_use ? { when_not_to_use: source.when_not_to_use } : {}), ...(source.argument_hint ? { argument_hint: source.argument_hint } : {}) });
 
-/** What the form itself can tell before adopting; `taken` are the names of the person's other Skills in the scope. */
+/** What the form itself can tell before saving; `taken` are the names of the person's other Skills in the scope. */
 export function check(fields: Fields, limits: SkillWritingLimits, taken: ReadonlySet<string>): Partial<Record<Field, string>> {
   const { name, description, when_not_to_use, argument_hint, body } = fields, errors: Partial<Record<Field, string>> = {};
   if (!name.trim()) errors.name = say("error-name");
@@ -56,7 +56,7 @@ export const countOf = (body: string, limits: SkillWritingLimits) => {
   return { text: say("count", { l: lines, ml: limits.lines, c: chars, mc: limits.chars }), over: lines > limits.lines || chars > limits.chars };
 };
 
-/** The sentence before a new Skill's draft: the assistant drafts from it, or the person writes it themself. */
+/** The sentence before a new Skill's form: the assistant drafts from it, or the person writes it themself. */
 export function askingMarkup(a: Asking, limits: SkillWritingLimits, inProject: boolean): string {
   const failed = a.failure ? renderAlert({ title: say("draft-failed"), body: a.failure, tone: "danger", role: "alert", className: "au-failure", attrs: { tabindex: -1 } }) : "";
   const scope = inProject ? toggles(say("where"), "scope", a.scope, [["project", say("scope-project")], ["home", say("scope-home")]], Boolean(a.busy)) : "";
@@ -82,7 +82,7 @@ const toggles = (label: string, name: "applies" | "scope", current: string, item
     label, items: items.map(([value, word]) => ({ value, label: word, current: value === current, attrs: { ...act(`au-${name}`, value), disabled } })),
   })}${error ? `<p class="mw-field__error" id="au-${name}-error" data-au-error="${name === "applies" ? "applies_to" : name}">${esc(error)}</p>` : ""}</div>`;
 
-/** A draft's form: the same fields a Skill has, with the body's count. */
+/** The form: the same fields a Skill has, with the body's count. */
 export function fieldsMarkup(fields: Fields, errors: Partial<Record<Field, string>>, limits: SkillWritingLimits, disabled: boolean, scope?: SkillScope): string {
   const count = countOf(fields.body, limits);
   return `${field(errors, "name", say("name"), say("name-hint"), control(fields, errors, "name", 0, disabled))}
@@ -94,9 +94,8 @@ export function fieldsMarkup(fields: Fields, errors: Partial<Record<Field, strin
     <details class="au-more"${fields.argument_hint || errors.argument_hint ? " open" : ""}><summary>${esc(say("more"))}</summary>${field(errors, "argument_hint", say("hint"), say("hint-hint"), control(fields, errors, "argument_hint", 0, disabled))}</details>`;
 }
 
-/** In a Skill's detail: change or delete one's own (a change opens its draft), or start a copy of any other. */
-export function ownership(key: string, mine: boolean, hasDraft: boolean): string {
-  const improve = (k: string) => readText(`workbench.skill-improve.${k}`);
-  return mine ? `<div class="au-own">${button(hasDraft ? improve("open-draft") : say("edit"), { variant: hasDraft ? "primary" : "secondary", icon: "edit", attrs: act("skill-edit", key) })}${button(readText("common.control.delete"), { variant: "ghost", icon: "trash", attrs: act("skill-delete", key) })}</div>`
-    : `<div class="au-readonly"><span>${esc(say("read-only"))}</span>${button(hasDraft ? improve("open-draft") : say("copy-mine"), { icon: hasDraft ? "edit" : "copy", attrs: act("skill-copy", key) })}</div>`;
+/** In a Skill's detail: change or delete one's own, or start a copy of any other. */
+export function ownership(key: string, mine: boolean): string {
+  return mine ? `<div class="au-own">${button(say("edit"), { icon: "edit", attrs: act("skill-edit", key) })}${button(readText("common.control.delete"), { variant: "ghost", icon: "trash", attrs: act("skill-delete", key) })}</div>`
+    : `<div class="au-readonly"><span>${esc(say("read-only"))}</span>${button(say("copy-mine"), { icon: "copy", attrs: act("skill-copy", key) })}</div>`;
 }

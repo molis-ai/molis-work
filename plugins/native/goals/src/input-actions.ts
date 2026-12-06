@@ -1,16 +1,18 @@
 import { createHash } from "node:crypto";
 import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { finishPage, orderedCursor, pageFields, pageSchema, pageSize } from "./pagination.js";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { GoalEventApplication } from "./goal-event-application.js";
 import type { GoalSourceReviewOffer } from "./contract/goal-entry-actions.js";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { MATERIAL_REF_SCHEMA, type MaterialRef, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { MATERIALS_PINNED_MAX, MATERIAL_REF_SCHEMA, type MaterialRef, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { GOAL_MATERIAL_SNAPSHOT_SOURCE, GOAL_PLUGIN_OBJECT_SOURCE, goalMaterialSnapshotRef, goalPluginObjectRef, parseGoalMaterialSnapshotRef, parseGoalPluginObjectRef,
   type GoalAcceptanceReading, type GoalInputBindingRecord, type GoalInputBindingsApi } from "./contract/goals.js";
 import { CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, personAsked, usingServices } from "./action-contract.js";
-import { text, identifier, boolean, array, object, nullable, enumeration, goalConfirmedInputSchema, goalEntryActions, type GoalConfirmedInput } from "./contract/goal-actions.js";
+import { text, identifier, boolean, object, nullable, enumeration, goalConfirmedInputSchema, goalEntryActions, type GoalConfirmedInput } from "./contract/goal-actions.js";
 export type { GoalConfirmedInput } from "./contract/goal-actions.js";
 
 /**
@@ -75,17 +77,40 @@ export const goalsInputActions = {
   release: goalAction<{ goal_id: string; binding_id: string }, { released: boolean }>("goals.inputs.release", 1,
     "移除目标的输入", "结束一条输入（绑定的资料，或来源材料的输入）；原对象和原材料不受影响，记录保留为历史；已确认的来源输入只能由用户移除，其他调用者只能撤回待确认的提议", "local_write",
     object({ goal_id: identifier, binding_id: identifier }), object({ released: boolean })),
-  list: usingServices(goalAction<{ goal_id?: string | null; subject?: { kind: string; id: string } | null }, { bindings: GoalBoundObject[] }>("goals.inputs.list", 1,
+  list: usingServices(goalAction<PageRequest & { goal_id?: string | null; subject?: { kind: string; id: string } | null }, Page<GoalBoundObject>>("goals.inputs.list", 1,
     "目标的绑定资料", "列出目标绑定的插件资料，或某份资料绑定到了哪些目标；只含仍然有效的绑定。固定的平台资料按读取的人此刻的授权读回出处，读不了的只给版本", "query",
-    object({ goal_id: nullable(identifier), subject: nullable(subject) }, []), object({ bindings: array(bound) })), []),
+    object({ goal_id: nullable(identifier), subject: nullable(subject), ...pageFields }, []), pageSchema(bound)), []),
 } as const;
 
-/** A Goal's confirmed bound Plugin objects, by the owner's subject and the name they were bound under. */
-export function boundGoalObjects(records: readonly GoalInputBindingRecord[], goalId: string): Array<{ subject: { kind: string; id: string }; title: string }> {
-  return records.flatMap(record => {
-    const subjectRef = record.goal_id === goalId && record.state === "confirmed" && record.source_type === GOAL_PLUGIN_OBJECT_SOURCE ? parseGoalPluginObjectRef(record.source_ref) : null;
-    return subjectRef ? [{ subject: subjectRef, title: record.input_name }] : [];
-  });
+/** Read through nonmatching bindings until there is a full page and one known successor. References are restored outside the read window. */
+async function bindingPage<T extends Pick<GoalInputBindingRecord, "created_at" | "binding_id">>(
+  request: PageRequest, read: (after: [string, string] | undefined, limit: number) => GoalInputBindingRecord[],
+  select: (rows: GoalInputBindingRecord[]) => readonly T[] | Promise<readonly T[]>, signal?: AbortSignal, batchLimit = pageSize(request) + 1,
+): Promise<Page<T>> {
+  const position = orderedCursor(request.cursor, ["string", "string"]);
+  let after: [string, string] | undefined = position ? [String(position[0]), String(position[1])] : undefined;
+  const size = pageSize(request), matches: T[] = [];
+  while (matches.length <= size) {
+    signal?.throwIfAborted();
+    const limit = Math.min(size + 1, batchLimit);
+    const rows = read(after, limit);
+    for (const match of await select(rows)) matches.push(match);
+    signal?.throwIfAborted();
+    if (rows.length < limit) break;
+    const last = rows[rows.length - 1]!;
+    after = [last.created_at, last.binding_id];
+  }
+  return finishPage(matches, size, item => JSON.stringify([item.created_at, item.binding_id]));
+}
+
+/** Candidates are confirmed live bindings whose owner can pin for this caller. */
+export async function boundGoalObjects(request: PageRequest & { goal_id: string }, kinds: ReadonlySet<string>,
+  read: (after: [string, string] | undefined, limit: number) => GoalInputBindingRecord[], signal?: AbortSignal) {
+  const page = await bindingPage(request, read, rows => rows.flatMap(row => {
+    const subject = row.state === "confirmed" && row.source_type === GOAL_PLUGIN_OBJECT_SOURCE ? parseGoalPluginObjectRef(row.source_ref) : null;
+    return subject && kinds.has(subject.kind) ? [{ binding_id: row.binding_id, created_at: row.created_at, subject, title: row.input_name }] : [];
+  }), signal);
+  return { items: page.items.map(({ subject, title }) => ({ subject, title })), next_cursor: page.next_cursor };
 }
 
 /** What Goals asks of others for the input actions it runs in its own windows: the platform's materials service, as the caller. */
@@ -205,11 +230,13 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       if (!inputs.deactivate) throw new ActionError("actions.unavailable", "当前环境不能移除输入");
       return { released: inputs.deactivate(value.binding_id) };
     } },
-    { ...goalsInputActions.list, handle: async (caller, input) => {
-      const value = (input ?? {}) as { goal_id?: string | null; subject?: { kind: string; id: string } | null };
-      const rows = ports.read(() => active().filter(item => !value.goal_id || item.goal_id === value.goal_id));
-      return { bindings: (await restored(caller, rows)).filter(item => !value.subject || (item.subject.kind === value.subject.kind && item.subject.id === value.subject.id)) };
-    } },
+    bindActionHandler(goalsInputActions.list, (request, caller) => bindingPage(request,
+      (after, limit) => ports.read(() => inputs.list({ goal_id: request.goal_id, after, limit })),
+      async rows => {
+        const batch = rows.map(view).filter((item): item is GoalBoundObject => item !== null && item.state !== "inactive");
+        const visible = await restored(caller, batch);
+        return visible.filter(item => !request.subject || (item.subject.kind === request.subject.kind && item.subject.id === request.subject.id));
+      }, caller.signal, MATERIALS_PINNED_MAX)),
   ];
 }
 

@@ -1,23 +1,38 @@
 import type { PluginSyncClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { portableColumns, type PortableImage } from "./portable-record.js";
 import type { ImageJob, ImageJobStatus, GeneratedImage } from "./contract.js";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { imagesErrors } from "./error.js";
 import { IMAGES_DATABASE } from "./database.js";
 import { removeImagesOverview, writeImagesOverview } from "./overview.js";
+import { IMAGES_PAGE_SIZE } from "./limits.js";
 export { IMAGES_DATABASE };
 
 export type { StoredConnection } from "./connections.js";
 export const INTERRUPTED = "本机执行已中断，未自动重新生成。请先检查厂商用量，再决定是否重试。";
 type Row = Record<string, unknown>;
 
+export function pagePosition(cursor: string): [string, string] {
+  let position: unknown;
+  try { position = JSON.parse(cursor); } catch { /* Checked below together with the shape. */ }
+  if (!Array.isArray(position) || position.length !== 2 || typeof position[0] !== "string" || typeof position[1] !== "string") {
+    throw imagesErrors.invalid("分页位置无效。");
+  }
+  return [position[0], position[1]];
+}
+
+export function pageCursor(row: { created_at: string; id: string }): string {
+  return JSON.stringify([row.created_at, row.id]);
+}
 
 /**
  * Queries are side-effect free; the Runtime owns transaction and authority checks. The library is one partition's (batch 108): every job in it
  * is that partition's, so no query filters by project, and a job's `project_id` is the partition it is read in.
  */
 export class ImagesStore {
-  constructor(private readonly db: PluginDatabaseTransaction, private readonly partition: string, private readonly sync?: PluginSyncClient) {}
+  constructor(private readonly db: PluginDatabaseTransaction, private readonly partition: string, private readonly sync?: PluginSyncClient,
+    private readonly changedJobs?: string[]) {}
 
   recoverInterrupted(): void {
     const running = (this.db.all("SELECT id FROM jobs WHERE status = 'running'") as Row[]).map(row => String(row.id));
@@ -25,7 +40,7 @@ export class ImagesStore {
       [INTERRUPTED, new Date().toISOString()]);
     for (const id of running) {
       const job = this.findJob(id);
-      if (job) writeImagesOverview(this.db, job);
+      if (job) this.recordJobChange(job);
     }
   }
 
@@ -40,6 +55,15 @@ export class ImagesStore {
 
   listJobs(): ImageJob[] {
     return (this.db.all("SELECT * FROM jobs ORDER BY created_at DESC, rowid DESC") as Row[]).map(row => this.jobFromRow(row));
+  }
+
+  historyPage({ cursor, page_size = IMAGES_PAGE_SIZE }: PageRequest): Page<ImageJob> {
+    const position = cursor == null ? [] : pagePosition(cursor);
+    const where = position.length ? "WHERE (created_at, id) < (?, ?)" : "";
+    const rows = this.db.all(`SELECT * FROM jobs ${where} ORDER BY created_at DESC, id DESC LIMIT ?`, [...position, Math.min(page_size + 1, Number.MAX_SAFE_INTEGER)]);
+    const items = rows.slice(0, page_size).map(row => this.jobFromRow(row));
+    const last = items.at(-1);
+    return { items, next_cursor: last && rows.length > items.length ? pageCursor(last) : null };
   }
 
   /** A job by id alone: a partition's library holds only that partition's jobs. */
@@ -86,7 +110,7 @@ export class ImagesStore {
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [job.id, job.request_id, inputHash, job.connection_id, job.connection_name,
         job.api_format, job.model, job.prompt, job.size, job.aspect_ratio, job.status, "[]", "", job.created_at, null]);
-    writeImagesOverview(this.db, { ...job, images: [], error: "", finished_at: null });
+    this.recordJobChange(job);
     return null;
   }
 
@@ -94,7 +118,12 @@ export class ImagesStore {
     const result = this.db.run(`UPDATE jobs SET status = ?, images_json = ?, error = ?, finished_at = ?
       WHERE id = ? AND status = 'running'`, [status, JSON.stringify(images), error, finishedAt, id]);
     const job = Number(result.changes) === 1 ? this.findJob(id) : null;
-    if (job) writeImagesOverview(this.db, job);
+    if (job) this.recordJobChange(job);
+  }
+
+  private recordJobChange(job: ImageJob): void {
+    writeImagesOverview(this.db, job);
+    this.changedJobs?.push(job.id);
   }
 
   private jobFromRow(row: Row): ImageJob {

@@ -1,9 +1,11 @@
+import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { TODO_SUBJECT_KIND } from "../contract.js";
+import { TODO_BATCH_SUBJECT_KIND } from "../batch-kind.js";
+import { renderLinks } from "./detail-panels.js";
 import { runCommand } from "./commands.js";
 import { fitArea, targetElement } from "./dom.js";
 import { choiceFor } from "./review-choices.js";
 import type { TodoPage } from "./types.js";
-
-const uiText = globalThis.t;
 
 const fieldAttribute = (name: string) => (name.startsWith("waiting.") ? "waiting" : name);
 
@@ -112,27 +114,32 @@ export function listen(page: TodoPage): void {
       page.showNote(error.message, { error: true });
     });
   });
-  window.addEventListener("molis:assistant-effect", (event) => {
-    const capability = (event as CustomEvent<{ capability_id?: unknown }>).detail?.capability_id;
-    if (typeof capability !== "string" || !capability.startsWith("todo.")) return;
-    void page.load().then(async () => {
-      if (!state.selected) return;
-      if (state.dirtyKeys.size || state.saving) { page.detailHint(uiText.text("todo.note.assistant-changed")); return; }
-      await page.openDetail(state.selected.id).catch(() => page.closeDetail());
-    }).catch(() => undefined);
-  });
-  // Moved or copied from the placement panel: a todo moved away is no longer in this partition's library, so it is closed here.
-  window.addEventListener("molis:placement-changed", (event) => {
-    const detail = (event as CustomEvent<{ from?: { kind?: string; id?: string }; to?: { kind?: string } }>).detail || {};
-    if (![detail.from?.kind, detail.to?.kind].includes("todo_item")) return;
-    void page.load().then(async () => {
-      if (!state.selected || !detail.from || state.selected.id !== detail.from.id || state.dirtyKeys.size || state.saving) return;
-      try { await page.openDetail(state.selected.id); } catch { await page.closeDetail(); }
-    }).catch(() => undefined);
-  });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && !state.dirtyKeys.size) void page.load().catch(() => undefined); });
-  // The page's lifetime (pagehide) ends the reminder check too.
-  const reminderTimer = window.setInterval(() => { if (!document.hidden && !el.bench.hidden) void page.loadReminders().catch(() => undefined); }, 60000);
-  window.addEventListener("pagehide", () => window.clearInterval(reminderTimer), { once: true });
+  page.host.scope.own(page.host.onRefresh(event => refreshTodoPage(page, event)));
   window.addEventListener("beforeunload", (event) => { if (state.dirtyKeys.size || state.saving) { event.preventDefault(); event.returnValue = ""; } });
+}
+
+/** Item changes can alter sorted membership and counts. Batches also depend on adopted and matched items. */
+export async function refreshTodoPage(page: TodoPage, { target, signal }: RefreshEvent): Promise<void> {
+  if (signal.aborted || (target?.topics && !target.topics.some(topic => topic === "self" || topic === "view:todo"))) return;
+  const { state } = page, subjects = target?.subjects;
+  const all = !subjects?.length;
+  const items = new Set(subjects?.filter(subject => subject.kind === TODO_SUBJECT_KIND).map(subject => subject.id));
+  const batches = subjects?.some(subject => subject.kind === TODO_BATCH_SUBJECT_KIND);
+  const reads: Promise<void>[] = [];
+  if (all || items.size) reads.push(page.loadList(signal), page.loadReminders(signal));
+  // A hidden batch that reopens is named by its owner; a visible undecided match depends on the current item.
+  if (all || batches || state.batches.some(batch => batch.candidates.some(candidate =>
+    !candidate.decision && items.has(candidate.existing?.item_id ?? "")))) reads.push(page.loadBatches(signal));
+  const selected = state.selected;
+  if (selected && (all || items.size)) {
+    const linked = selected.links.some(link => link.kind === "todo" && items.has(link.subject.id)) || state.backlinks.some(link => items.has(link.item_id));
+    if (all || linked || items.has(selected.id)) reads.push(page.refreshDetail(signal));
+    if ((all && (selected.links.some(link => link.kind === "todo") || state.backlinks.length)) || linked || !page.$('[data-todo-pop="link"]').hidden) {
+      reads.push(page.refreshLinkPool(signal).then(() => {
+        if (!signal.aborted && state.selected?.id === selected.id) renderLinks(page, state.selected);
+      }));
+    }
+  }
+  const results = await Promise.allSettled(reads);
+  if (!signal.aborted) for (const result of results) if (result.status === "rejected") throw result.reason;
 }

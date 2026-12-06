@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  OVERVIEW_EVENT_WINDOW_DAYS, OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_ROW_LIMIT, OVERVIEW_RUN_NEEDS, OVERVIEW_TABLE, OVERVIEW_TASK_STATUSES, OVERVIEW_TEXT_LIMITS,
+  OVERVIEW_EVENT_WINDOW_DAYS, OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_RUN_NEEDS, OVERVIEW_TABLE, OVERVIEW_TASK_STATUSES, OVERVIEW_TEXT_LIMITS,
   type OverviewKind, type OverviewRowByKind, type PluginDatabaseTransaction, type PluginSqlValue,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -13,8 +13,7 @@ const OPEN_PART = /^[A-Za-z0-9._:-]{1,200}$/u;
 /**
  * Keeps the platform's overview table (`OVERVIEW_TABLE_SQL`, which the plugin writes into its partition library schema) in the same
  * transaction as the business write it sums up (specs/unified-partition-plugins §6.1). Every row is checked against the kind's format
- * before it is written, and a kind may hold at most {@link OVERVIEW_ROW_LIMIT} rows; a write past it is refused, so the plugin decides what
- * to drop. The platform reads the table read-only and stamps partition and installation itself, so nothing here names either.
+ * before it is written. The plugin decides which rows to retain. The platform reads the table read-only and stamps partition and installation itself.
  *
  * ```ts
  * await services.database.transaction(caller.beforeEffect, tx => {
@@ -36,11 +35,6 @@ export function overviewRows(tx: OverviewRowsWriter | PluginDatabaseTransaction)
   return {
     upsert<K extends OverviewKind>(kind: K, row: OverviewRowByKind[K]): void {
       const values = overviewColumns(kind, row);
-      const exists = tx.get(`SELECT 1 AS found FROM ${OVERVIEW_TABLE} WHERE kind = ? AND row_id = ?`, [kind, row.row_id]);
-      if (!exists) {
-        const count = Number((tx.get(`SELECT count(*) AS total FROM ${OVERVIEW_TABLE} WHERE kind = ?`, [kind]) as { total: number }).total);
-        if (count >= OVERVIEW_ROW_LIMIT) throw overviewInvalid(`总览表的 ${kind} 至多 ${OVERVIEW_ROW_LIMIT} 行，先删掉不再需要的行`);
-      }
       const columns = Object.keys(values);
       tx.run(`INSERT INTO ${OVERVIEW_TABLE} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})
         ON CONFLICT (kind, row_id) DO UPDATE SET ${columns.filter(column => column !== "kind" && column !== "row_id").map(column => `${column} = excluded.${column}`).join(", ")}`,

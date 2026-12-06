@@ -1,3 +1,5 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseArtifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindActionHandler, definePlacementRelationAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding,
@@ -32,8 +34,8 @@ export const goalsAttachActions = {
     part("从目标取下", "把一个对象从一个目标的输入里取下；原对象不变。", "goals:write"))),
   candidates: definePlacementRelationAction(GOALS_ATTACH_RELATION, "candidates", "goals.attach.candidates", 1,
     part("可以挂接的目标", "列出这里可以把对象挂上去的目标，已挂上的在前；只读。", "goals:read")),
-  create: authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "create", "goals.attach.create", 1,
-    part("建成目标", "用一个对象新建一个目标并把它挂上去；给了读到的内容时，开头一段作为目标的结果描述。", "goals:write"))),
+  create: affectsGoalSlices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "create", "goals.attach.create", 1,
+    part("建成目标", "用一个对象新建一个目标并把它挂上去；给了读到的内容时，开头一段作为目标的结果描述。", "goals:write"))), "home", "search", "mainline"),
 } as const;
 
 const asGoal = (goalId: string): ActionSubject => ({ kind: GOAL, id: goalId });
@@ -57,8 +59,17 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
   const artifactAdd = of(goalsArtifactInputActions.add), artifactPin = of(goalsArtifactInputActions.pin);
   const directory = of(goalPluginActions.list), create = of(goalEntryActions.create);
   // The object itself as it follows its original; a fixed version of it (`ref`) is bound and taken off on the Goal's page, not here.
-  const bindings = async (caller: ActionExecutionContext, subject: ActionSubject) => (await list(caller, { subject }) as { bindings: GoalBoundObject[] }).bindings
-    .filter(binding => !binding.ref && binding.subject.kind === subject.kind && binding.subject.id === subject.id);
+  const bindings = async (caller: ActionExecutionContext, subject: ActionSubject) => {
+    const live: GoalBoundObject[] = [];
+    let cursor: string | null = null;
+    do {
+      caller.signal?.throwIfAborted();
+      const page = await list(caller, { subject, cursor }) as Page<GoalBoundObject>;
+      for (const binding of page.items) if (!binding.ref) live.push(binding);
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    return live;
+  };
   const targets = async (caller: ActionExecutionContext, subject: ActionSubject, first?: string): Promise<PlacementRelationResult> => {
     const ids = [...new Set((await bindings(caller, subject)).map(binding => binding.goal_id))];
     return { targets: (first ? [first, ...ids.filter(id => id !== first)] : ids).map(asGoal) };
@@ -98,12 +109,12 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
       const current = new Set((await bindings(caller, input.subject)).map(binding => binding.goal_id));
       const goals: string[] = [];
       let after: string | undefined;
-      for (let page = 0; page < 5; page += 1) {
+      do {
+        caller.signal?.throwIfAborted();
         const result = await directory(caller, { limit: 100, ...(after ? { after_cursor: after } : {}) }) as { goals: { goal_id: string }[]; next_cursor?: string | null };
         goals.push(...result.goals.map(goal => goal.goal_id));
-        if (!result.next_cursor) break;
-        after = result.next_cursor;
-      }
+        after = result.next_cursor ?? undefined;
+      } while (after);
       const ordered = [...goals.filter(id => current.has(id)), ...goals.filter(id => !current.has(id))];
       return { targets: ordered.map(id => ({ subject: asGoal(id), current: current.has(id) })) };
     }),

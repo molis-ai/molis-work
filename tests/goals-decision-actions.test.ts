@@ -146,7 +146,6 @@ test("F-goals-01 & Q-goals-01 (A3): concern resolve/overturn validates cited dec
       goal_id: goalId,
       actor_id: "runtime-1",
       actor_kind: "runtime",
-      expected_version: 0,
       idempotency_key: "cfg-1",
       types: [{
         type_id: "delivery",

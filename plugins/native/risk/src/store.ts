@@ -1,3 +1,4 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { randomUUID } from "node:crypto";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -16,7 +17,7 @@ function recordOf(row: PluginSqlRow): RiskRecord {
     closed_at: maybe(row, "closed_at") };
 }
 /** How many risks one page of the overview holds. */
-export const RISK_PAGE = { default: 100, max: 200 } as const;
+export const RISK_PAGE_SIZE = 100;
 
 function cursorOf(cursor: string): [string, string] {
   try {
@@ -55,7 +56,7 @@ export class RiskStore {
    * One page of the overview: one statement for the risks and one for their links, never one request per risk (N42–N56). Newest
    * change first; `cursor` is the last row of the page before (`next_cursor`), so a page stays put while risks are added.
    */
-  list(filter: RiskListFilter = {}, page: { limit?: number; cursor?: string } = {}): { risks: RiskRow[]; next_cursor: string | null } {
+  list(filter: RiskListFilter = {}, page: PageRequest = {}): Page<RiskRow> {
     const where: string[] = [], parameters: (string | number)[] = [];
     const status = filter.status ?? "open";
     if (status === "open") where.push("status <> 'closed'");
@@ -68,22 +69,22 @@ export class RiskStore {
     }
     if (filter.linked) { where.push("risk_id IN (SELECT risk_id FROM risk_links WHERE subject_kind = ? AND subject_id = ?)"); parameters.push(filter.linked.kind, filter.linked.id); }
     if (filter.unlinked !== undefined) where.push(`${filter.unlinked ? "NOT " : ""}EXISTS (SELECT 1 FROM risk_links WHERE risk_links.risk_id = risk_items.risk_id)`);
-    if (page.cursor) {
+    if (page.cursor != null) {
       const [updatedAt, riskId] = cursorOf(page.cursor);
       where.push("(updated_at < ? OR (updated_at = ? AND risk_id > ?))"); parameters.push(updatedAt, updatedAt, riskId);
     }
-    const limit = Math.min(RISK_PAGE.max, Math.max(1, Math.trunc(page.limit ?? RISK_PAGE.default)));
+    const limit = Math.min(page.page_size ?? RISK_PAGE_SIZE, Number.MAX_SAFE_INTEGER - 1);
     const rows = this.db.all(`SELECT ${ITEM_COLUMNS} FROM risk_items ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY updated_at DESC, risk_id LIMIT ?`, [...parameters, limit + 1]).map(recordOf);
     const more = rows.length > limit, shown = rows.slice(0, limit);
-    if (shown.length === 0) return { risks: [], next_cursor: null };
+    if (shown.length === 0) return { items: [], next_cursor: null };
     const links = new Map<string, ActionSubject[]>();
-    for (const row of this.db.all(`SELECT risk_id, subject_kind, subject_id FROM risk_links WHERE risk_id IN (${shown.map(() => "?").join(", ")})
-        ORDER BY added_at, subject_kind, subject_id`, shown.map(risk => risk.risk_id))) {
+    for (const row of this.db.all(`SELECT risk_id, subject_kind, subject_id FROM risk_links WHERE risk_id IN (SELECT value FROM json_each(?))
+        ORDER BY added_at, subject_kind, subject_id`, [JSON.stringify(shown.map(risk => risk.risk_id))])) {
       const id = text(row, "risk_id");
       links.set(id, [...links.get(id) ?? [], subjectOf(row)]);
     }
     const last = shown[shown.length - 1]!;
-    return { risks: shown.map(risk => ({ ...risk, links: links.get(risk.risk_id) ?? [] })),
+    return { items: shown.map(risk => ({ ...risk, links: links.get(risk.risk_id) ?? [] })),
       next_cursor: more ? Buffer.from(JSON.stringify([last.updated_at, last.risk_id])).toString("base64url") : null };
   }
 

@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { IMAGES_CLIENT_FACTORY_SCRIPT, imagesUiContribution } from "@molis-ai/molis-work-plugin-images";
+import { IMAGES_CLIENT_FACTORY_SCRIPT, imagesManifest, imagesUiContribution } from "@molis-ai/molis-work-plugin-images";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { openStudioChrome } from "./fixtures/plugin-builder-browser.js";
@@ -138,15 +138,33 @@ test("Images uses Host lifetime: hidden views stop polling, reopening refreshes,
     if (request.url === "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs") {
       reads++;
       if (block) { pending = response; response.on("close", () => { aborted++; }); return; }
-      response.end(JSON.stringify({ jobs: [job] })); return;
+      response.end(JSON.stringify({ items: [job], next_cursor: null })); return;
     }
-    if (request.url === "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/connections") { response.end(JSON.stringify({ connections: [] })); return; }
+    if (request.url === "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/connections") { response.end(JSON.stringify({ connections: [], next_cursor: null })); return; }
     response.end(`<!doctype html><section id="parent" hidden>${body}</section><script>
       ${pageTextScript("zh", "images")}
       ${UI_REQUEST_CLIENT_SCRIPT}
       window.molisWorkControlHeaders = () => ({});
       window.mount = (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();
-      window.boot = () => (${IMAGES_CLIENT_FACTORY_SCRIPT})({ mountPluginClient: mount, translate: globalThis.t.text, route: x => x, pluginRoute: path => '/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94' + path, pluginId: '9be7b865-e8f0-45b5-9a69-56d79237ad94', projectId: () => 'project', loadMedia: (image, path) => { image.src = path; }, confirm: async () => true });
+      const refreshPolicy = ${JSON.stringify(imagesManifest.ui!.views!.find(view => view.view_id === "directory")!.refresh)};
+      window.boot = () => {
+        let scope;
+        (${IMAGES_CLIENT_FACTORY_SCRIPT})({
+          root, mountPluginClient: node => (scope = mount(node)),
+          onRefresh(handler) {
+            let first = true;
+            return scope.whenVisible(signal => {
+              if (!first && refreshPolicy.revalidate_on_visible) handler({ trigger: 'visible', signal });
+              first = false;
+              if (refreshPolicy.interval_ms === undefined) return;
+              const timer = setInterval(() => handler({ trigger: 'interval', signal }), refreshPolicy.interval_ms);
+              return () => clearInterval(timer);
+            });
+          },
+          invalidate() {}, translate: globalThis.t.text, route: x => x, pluginRoute: path => '/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94' + path,
+          pluginId: '9be7b865-e8f0-45b5-9a69-56d79237ad94', projectId: () => 'project', loadMedia: (image, path) => { image.src = path; }, confirm: async () => true
+        });
+      };
       window.root = document.querySelector('[data-images=workbench]'); root.hidden = false; boot();
     </script>`);
   });
@@ -169,7 +187,7 @@ test("Images uses Host lifetime: hidden views stop polling, reopening refreshes,
   block = false;
   await page.evaluate("document.querySelector('#parent').append(root); boot()");
   await until(() => reads === 4);
-  pending!.end(JSON.stringify({ jobs: [{ ...job, id: "stale", prompt: "过期响应" }] }));
+  pending!.end(JSON.stringify({ items: [{ ...job, id: "stale", prompt: "过期响应" }], next_cursor: null }));
   await pause(100);
   assert.equal(await page.evaluate("document.querySelector('[data-images-rows]').textContent.includes('过期响应')"), false);
   await page.click('[data-images-refresh]'); await until(() => reads === 5);

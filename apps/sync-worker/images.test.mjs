@@ -41,7 +41,7 @@ test('PCSYNC-IMG-READ-01 Images transfers saved bytes/history through actual D1/
  const clients=runtimes.map(runtime=>runtime.sync);await clients[0].run();await clients[1].run();
  await clients[0].save({spaceId:space.spaceId,revision:0,selections:[selection]});await clients[0].run();await clients[1].run();clients.forEach(c=>assert.equal(c.status().error,null));
  const restored=(await actions[1].invoke(imagesActions.get,{id:job.id})).job;assert.equal(restored.prompt,job.prompt);assert.equal(restored.connection_id,'');assert.equal(restored.status,'succeeded');
- assert.deepEqual((await actions[1].invoke(imagesActions.list,{})).jobs,[restored]);assert.deepEqual(Buffer.from((await actions[1].invoke(imagesActions.image,{id:job.id,image_id:job.images[0].id})).base64,'base64'),PNG);
+ assert.deepEqual(await actions[1].invoke(imagesActions.list,{}),{items:[restored],next_cursor:null});assert.deepEqual(Buffer.from((await actions[1].invoke(imagesActions.image,{id:job.id,image_id:job.images[0].id})).base64,'base64'),PNG);
  assert.deepEqual((await actions[1].invoke(imagesActions.connections,{})).connections,[]);assert.equal(executions,1);
  const db=new DatabaseSync(library(1));try{assert.equal(db.prepare('SELECT runner_id FROM jobs WHERE id=?').get(job.id).runner_id,null);}finally{db.close();}
  const events=await f.db.prepare('SELECT value FROM sync_events').all();assert.doesNotMatch(events.results.map(r=>r.value).join(''),/only-click|runner_id|input_hash|connection_id|filename|base_url/);assert.ok((await f.bucket.list()).objects.length>=2,'raw PNG and owner JSON are private R2 content');

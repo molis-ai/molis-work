@@ -1,0 +1,306 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createServer, request as httpRequest, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_CASES_MAX, SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, skillPlaceholders, skillWorkshopActions, type SkillAuthoredFields,
+  type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillBodyReadResult, type SkillCase, type SkillCatalogEntry, type SkillSourceFields, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
+import { currentObservationSource, readRecords } from "@molis-ai/molis-work-service-observation";
+import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { signedContentPackage } from "./fixtures/content-package.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { newPublisher } from "./fixtures/code-package.js";
+import { caller, mac } from "./fixtures/signed-package-host.js";
+import { observed } from "./fixtures/observation-block.js";
+
+// Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: saving takes effect, only the latest is kept). The
+// person edits the form and saves it: the Skill's content is the save, at once. Known answers are kept with a saved Skill; trying the
+// form against one calls only the text model, in the `trial` observation source, for each entry the Skill applies to and the Skill in
+// effect beside the form, and keeps nothing; 「告诉助理怎么改」 only returns fields. A copy of a general Skill remembers its source and is
+// told of the source's newer version without being changed (BL-166). Only the person reaches any of this (S-skill-authoring).
+
+const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
+const fields = (name: string, extra: Partial<SkillAuthoredFields> = {}): SkillAuthoredFields =>
+  ({ name, description: `用户要${name}时使用。`, applies_to: "assistant", body: `# ${name}\n\n1. 先问清楚。\n2. 再动手。`, ...extra });
+const refused = (code: string, field?: string) => (error: unknown) => error instanceof ActionError && error.code === code
+  && (field === undefined || (error.details as { field?: string } | undefined)?.field === field);
+const KNOWN = { title: "上周的周报", task: "把上周的三条进展整理成周报", material: "进展：A 完成；B 延期到周五；C 新开", expected: "周报：A 完成；B 延期到周五；C 新开。按负责人分组。" };
+
+type Model = (prompt: string) => string;
+/** A text model double: every call is answered by `answer`, and kept with the observation source it ran in. */
+function modelDouble(answer: Model) {
+  const calls: Array<{ prompt: string; source: string | undefined }> = [];
+  return { calls, complete: async (prompt: unknown) => { const text = String(prompt); calls.push({ prompt: text, source: currentObservationSource() }); return answer(text); } };
+}
+/** The try's judge answers: each result whose text names `differs` is said to differ, the others match. */
+const judge = (prompt: string) => {
+  const results = [...prompt.matchAll(/\{"index":(\d+),"output":"((?:[^"\\]|\\.)*)"\}/gu)];
+  return JSON.stringify({ results: results.map(([, index, output]) => output!.includes("differs")
+    ? { index: Number(index), verdict: "differs", differences: ["少了按负责人分组"] }
+    : { index: Number(index), verdict: "match", differences: [] }) });
+};
+const isJudge = (prompt: string) => prompt.includes("你在对照技能回放的结果");
+
+async function harness(model: ReturnType<typeof modelDouble> | null) {
+  const base = await mkdtemp(join(tmpdir(), "molis-work-skill-workshop-")), home = join(base, "home");
+  await mkdir(home);
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: (model?.complete ?? null) as never });
+  const databasePath = join(home, "project.sqlite"); seedDemoBoard(databasePath);
+  const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
+  const client = host.actionClient(reference);
+  const person: ActionCallContext = { ...caller, permissions: [...SKILLS_PERMISSIONS, ...PLUGIN_INSTALL_PERMISSIONS, "model:invoke"],
+    user_action: { source: "management", conversation_ref: "u4:skills", message_ref: "u4:skills" } };
+  const server: Server = createServer((request, response) => {
+    handlePluginTrustHttp(request, response, new URL(request.url ?? "/", "http://127.0.0.1"), { localHost: host, projectRef: reference })
+      .then(handled => { if (!handled) { response.statusCode = 404; response.end(); } }, error => { response.statusCode = 500; response.end(String(error)); });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  /** The person's own settings routes, as the page calls them. */
+  const post = async <Result>(route: string, input: object): Promise<Result> => {
+    const text = await new Promise<string>((resolve, reject) => {
+      const sent = httpRequest(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/plugin-trust/${route}`, { method: "POST", headers: { "content-type": "application/json" } }, response => {
+        const chunks: Buffer[] = []; response.on("data", chunk => chunks.push(chunk)); response.on("end", () => resolve(Buffer.concat(chunks).toString("utf8"))); response.on("error", reject);
+      });
+      sent.on("error", reject); sent.end(JSON.stringify(input));
+    });
+    const body = JSON.parse(text) as Result | { error: string; code: string; details?: unknown };
+    if (body && typeof body === "object" && "code" in body) throw new ActionError(body.code, body.error, { details: body.details as never });
+    return body as Result;
+  };
+  const save = (input: SkillAuthoredSaveRequest) => post<SkillAuthoredSaveResult>("skills/authored/save", input);
+  const call = <Result>(context: ActionCallContext, action: { capability_id: string; version: number }, input: object) => client.invoke(context, ref(action), input) as Promise<Result>;
+  const catalog = async () => (await call<{ skills: SkillCatalogEntry[] }>(person, skillCatalogActions.list, {})).skills;
+  const mine = async () => (await catalog()).filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
+  const cases = async (skillId: string) => (await call<{ cases: SkillCase[] }>(person, skillWorkshopActions.listCases, { scope: "project", skill_id: skillId })).cases;
+  const install = async (bundle: unknown) => {
+    const preview = await call<{ preview_id: string }>(person, pluginInstallActions.preview, { bundle });
+    await call(person, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
+  };
+  return { home, host, client, person, call, post, save, catalog, mine, cases, install,
+    async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await host.close(); await rm(base, { recursive: true, force: true }); } };
+}
+
+test("SKP-11 skill settings HTTP accepts a CJK form and known answer up to contract limits (> 120 KB UTF-8) and still rejects oversized bodies", async t => {
+  const f = await serveHomeRuntime(t, { completeText: (async (prompt: string) => isJudge(prompt) ? judge(prompt) : "周报") as never }), project = await f.project("Large CJK skill");
+  const largeBody = "正".repeat(20_000);
+  const largeCase = { title: "大中文已知答案", task: "任".repeat(4_000), material: "材".repeat(8_000), expected: "果".repeat(8_000) };
+  const tried = await f.request(`/projects/${project.project_id}/api/skills/trial`, {
+    method: "POST", body: { scope: "project", fields: fields("长中文技能", { body: largeBody }), case: largeCase },
+  });
+  assert.equal(tried.status, 200, "full CJK body + known answer (> 120 KB UTF-8) fits the settings HTTP route");
+  assert.equal((await tried.json() as SkillTrial).cells.length, 1);
+  const oversized = await f.request(`/projects/${project.project_id}/api/skills/trial`, {
+    method: "POST", raw: JSON.stringify({ scope: "project", fields: fields("超限", { body: "a".repeat(270_000) }), case: largeCase }),
+  });
+  assert.equal(oversized.status, 413, "requests beyond the 256 KB HTTP ceiling are still refused");
+});
+
+test("SKP-11 S-skill-authoring saving takes effect at once; the known answers stay with the saved Skill; nobody but the person saves, keeps answers, tries or revises", mac, async () => {
+  const model = modelDouble(prompt => isJudge(prompt) ? judge(prompt) : "周报：A 完成；B 延期到周五；C 新开。按负责人分组。");
+  const h = await harness(model);
+  try {
+    // A new Skill is saved as written and is in use at once (user decision 12-05, 「保存就打开」); no draft stands between.
+    const first = await h.save({ scope: "project", fields: fields("周报整理") });
+    assert.deepEqual([first.plugin_id, first.skill_version], [SKILL_AUTHORED_PLUGIN_UUIDS.project, 1]);
+    const [skill] = await h.mine();
+    assert.deepEqual([skill?.name, skill?.state, skill?.ref.version], ["周报整理", "auto", 1]);
+
+    // Known answers are kept with the saved Skill; a Skill that is not one of the person's own has none.
+    const kept = await h.call<SkillCase>(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN });
+    assert.deepEqual(await h.cases(first.skill_id), [{ case_id: kept.case_id, ...KNOWN }]);
+    await assert.rejects(h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: "nope", ...KNOWN }), refused("skills.authored_unknown"));
+    await assert.rejects(h.call(h.person, skillWorkshopActions.listCases, { scope: "project", skill_id: "nope" }), refused("skills.authored_unknown"));
+
+    // Saving a change is the Skill's content at once: the next read is the new body, and its known answers stay.
+    const changed = await h.save({ scope: "project", skill_id: first.skill_id, fields: fields("周报整理", { body: "# 周报整理\n\n按负责人分组。" }) });
+    assert.equal(changed.skill_version, 2);
+    assert.equal((await h.call<{ body: string }>(h.person, skillAuthoringActions.read, { ref: (await h.mine())[0]!.ref })).body, "# 周报整理\n\n按负责人分组。");
+    assert.deepEqual((await h.cases(first.skill_id)).map(item => item.title), [KNOWN.title]);
+
+    // Every Skill write, known answer, try and revise is the person's own: an Agent, a plugin, a workflow and an MCP caller are refused
+    // whatever they hold, and nothing changes.
+    for (const audience of ["agent", "plugin", "workflow", "mcp"] as const) {
+      const other: ActionCallContext = { ...h.person, audience, ...(audience === "agent" ? { actor_kind: "runtime" as const, audit_actor_id: "assistant:work-u4" } : {}) };
+      for (const [action, input] of [
+        [skillAuthoringActions.save, { scope: "project", fields: fields("别人写的") }],
+        [skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, title: "别人加的" }],
+        [skillWorkshopActions.removeCase, { scope: "project", skill_id: first.skill_id, case_id: kept.case_id }],
+        [skillWorkshopActions.runTrial, { scope: "project", skill_id: first.skill_id, fields: fields("周报整理"), case: KNOWN }],
+        [skillWorkshopActions.revise, { scope: "project", fields: fields("周报整理"), instruction: "改一下" }],
+      ] as const) {
+        await assert.rejects(h.call(other, action, input), (error: unknown) => error instanceof ActionError, `${action.capability_id} must be refused for ${audience}`);
+      }
+    }
+    assert.equal(model.calls.length, 0, "a refused try or revise calls no model");
+    assert.deepEqual((await h.mine()).map(item => [item.name, item.ref.version]), [["周报整理", 2]]);
+    assert.deepEqual((await h.cases(first.skill_id)).map(item => item.case_id), [kept.case_id]);
+
+    // At most SKILL_CASES_MAX known answers, checked where they are written; removing one makes room again.
+    for (let index = 2; index <= SKILL_CASES_MAX; index++) await h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, title: `第 ${index} 份` });
+    await assert.rejects(h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, title: "第六份" }), refused("skills.case_invalid", "case_id"));
+    assert.deepEqual(await h.call(h.person, skillWorkshopActions.removeCase, { scope: "project", skill_id: first.skill_id, case_id: kept.case_id }), { case_id: kept.case_id });
+    assert.equal((await h.cases(first.skill_id)).length, SKILL_CASES_MAX - 1);
+    await assert.rejects(h.call(h.person, skillWorkshopActions.removeCase, { scope: "project", skill_id: first.skill_id, case_id: kept.case_id }), refused("skills.case_invalid", "case_id"));
+    await assert.rejects(h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, expected: "  " }), refused("skills.case_invalid", "expected"));
+  } finally { await h.close(); }
+});
+
+test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observation source, keeps nothing, and only real uses of the saved version appear in the directory", mac, async () => {
+  const model = modelDouble(prompt => isJudge(prompt) ? judge(prompt) : prompt.includes("新做法") ? "按负责人分组的周报" : "没分组的周报（differs）");
+  const h = await harness(model);
+  try {
+    const first = await h.save({ scope: "project", fields: fields("周报整理", { applies_to: "both", body: "# 周报整理\n\n旧做法：照抄进展。" }) });
+    const [listed] = await h.mine();
+    const skill = await h.call<SkillCatalogEntry>(h.person, skillCatalogActions.setState, { scope: "project", install_id: listed!.ref.install_id, skill_id: listed!.ref.skill_id, state: "auto", expected_revision: 0 });
+    const uses = homeAgentDefinitions(h.home).skills;
+    const record = (entry: SkillCatalogEntry, consumer: string, scope = DEMO_PROJECT_ID) =>
+      uses.recordUse({ ref: entry.ref, name: entry.name, scope_ref: scope, caller: consumer, at: new Date().toISOString() });
+    record(skill, "assistant");
+    record(skill, "coding");
+    assert.deepEqual((await h.mine())[0]!.recent_uses, { assistant: 1, coding: 1 });
+
+    // The form being written is tried beside the Skill in effect; nothing of it is kept, and no round reads it.
+    const editing = fields("周报整理", { applies_to: "both", body: "# 周报整理\n\n新做法：按负责人分组。" });
+    const trial = await h.call<SkillTrial>(h.person, skillWorkshopActions.runTrial, { scope: "project", skill_id: first.skill_id, fields: editing, case: KNOWN });
+    assert.deepEqual(trial.cells.map(cell => [cell.consumer, cell.side, cell.verdict]).sort(),
+      [["assistant", "editing", "match"], ["assistant", "live", "differs"], ["coding", "editing", "match"], ["coding", "live", "differs"]]);
+    assert.equal(trial.verdict, "match", "the form's verdict is its own cells'");
+    assert.equal(model.calls.length, 5, "one call per entry × side, and one judge");
+    assert.deepEqual([...new Set(model.calls.map(item => item.source))], ["trial"], "every model call runs as a trial, kept apart from real work");
+    assert.ok(model.calls.some(item => item.prompt.includes("助理：")) && model.calls.some(item => item.prompt.includes("Coding：")), "each entry tries in its own role");
+    assert.ok(model.calls.every(item => !isJudge(item.prompt) ? item.prompt.includes("没有任何工具") : true), "the try's instructions say it has no tools");
+    assert.ok(model.calls.filter(item => !isJudge(item.prompt)).every(item => item.prompt.includes(KNOWN.material)), "the known answer's material is the try's input");
+    const read = await h.call<{ results: SkillBodyReadResult[] }>({ ...h.person, skill_round: { consumer: "assistant", named: [skill.ref] } }, skillCatalogActions.readBodies, { refs: [skill.ref] });
+    assert.deepEqual([skill.ref.version, (read.results[0] as { body?: string }).body?.includes("旧做法")], [1, true], "a try is no round's and changes nothing");
+    assert.deepEqual(await h.cases(first.skill_id), [], "the known answer given to a try is not kept");
+    const db = openSqliteConnection(homeSqlitePath(h.home, "agent-definitions"), { fileMustExist: true });
+    try {
+      assert.deepEqual((db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'skill_%' ORDER BY name").all() as Array<{ name: string }>).map(row => row.name),
+        ["skill_cases", "skill_lineage", "skill_settings", "skill_uses"], "no table keeps drafts or tries");
+    } finally { db.close(); }
+
+    // Saving the change is the Skill's next version; older uses cannot vouch for it.
+    const saved = await h.save({ scope: "project", skill_id: first.skill_id, fields: editing });
+    assert.equal(saved.skill_version, 2, "saving a change is the Skill's next version");
+    const [current] = await h.mine();
+    assert.equal(current!.ref.install_id, skill.ref.install_id, "the older uses have the same installation and skill");
+    assert.equal(current!.recent_uses, undefined, "old runs cannot vouch for a new version");
+    assert.equal(current!.last_used?.at !== undefined, true, "history can still report the previous use");
+    record(current!, "coding");
+    record(current!, "assistant", "other-project");
+    assert.deepEqual((await h.mine())[0]!.recent_uses, { coding: 1 });
+    record(current!, "assistant");
+    assert.deepEqual((await h.mine())[0]!.recent_uses, { assistant: 1, coding: 1 });
+    assert.equal(uses.uses(skill.ref.install_id, skill.ref.skill_id).filter(use => use.ref.version === 1).length, 2);
+
+    // A new Skill is tried alone; one that is no own Skill of this scope is refused before any model call.
+    model.calls.length = 0;
+    const fresh = await h.call<SkillTrial>(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: fields("新的", { body: "# 新的\n\n新做法。" }), case: KNOWN });
+    assert.deepEqual(fresh.cells.map(cell => [cell.consumer, cell.side]), [["assistant", "editing"]]);
+    model.calls.length = 0;
+    await assert.rejects(h.call(h.person, skillWorkshopActions.runTrial, { scope: "project", skill_id: "nope", fields: editing, case: KNOWN }), refused("skills.authored_unknown"));
+    await assert.rejects(h.call(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: { ...editing, body: "  " }, case: KNOWN }), refused("skills.authored_invalid", "body"));
+    assert.equal(model.calls.length, 0);
+  } finally { await h.close(); }
+});
+
+test("PWA-83 the try's own action call is recorded as a trial, not as real work", mac, async () => {
+  const model = modelDouble(prompt => isJudge(prompt) ? judge(prompt) : "周报：按负责人分组。");
+  const h = await harness(model);
+  try {
+    await h.call(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN });
+    h.host.observation!.layer.flush();
+    const calls = observed(h.host.observation!.layer, db => readRecords(db, { fact: "action.call" }))!.value;
+    const trial = calls.find(record => record.detail.action === "skills.trials.run@1");
+    assert.equal(trial?.source_class, "trial", "the try's action.call is a trial; the model calls' source scope does not reach the kernel exit");
+    assert.ok(calls.filter(record => record.detail.action === "skills.trials.run@1").every(record => record.source_class === "trial"));
+  } finally { await h.close(); }
+});
+
+test("BL-166 SKP-11 a copy of a general Skill remembers its source and the placeholders it replaced; the source's newer version is told, read with the replacements, or left", mac, async () => {
+  const h = await harness(null);
+  try {
+    const publisher = newPublisher(), pluginId = "401e61d8-6c37-4cd7-a2c0-50a5424ea110";
+    await h.install(signedContentPackage(publisher, { pluginId, skills: [{ id: "weekly", name: "周报", applies_to: "assistant", body: "# 周报\n\n把进展记进 ~~project tracker。\n" }] }));
+    const general = (await h.catalog()).find(skill => skill.pack.plugin_id === pluginId)!;
+    const copy = await h.call<SkillSourceFields>(h.person, skillWorkshopActions.readSource, { scope: "project", ref: general.ref });
+    assert.deepEqual(copy.source, { install_id: general.ref.install_id, plugin_id: pluginId, skill_id: "weekly", version: 1, name: "周报" });
+    assert.deepEqual([skillPlaceholders(copy.fields.body), copy.replacements], [["~~project tracker"], {}]);
+    assert.deepEqual(await h.mine(), [], "reading a source writes nothing");
+    const replacements = { "~~project tracker": "Linear" };
+    const saved = await h.save({ scope: "project", fields: { ...copy.fields, body: copy.fields.body.replace("~~project tracker", "Linear") }, lineage: { source: copy.source, replacements } });
+    const own = () => h.mine().then(rows => rows.find(row => row.ref.skill_id === saved.skill_id)!);
+    assert.deepEqual((await own()).based_on, { source: copy.source });
+
+    // The source's next version: the copy stays as it is and says so; reading it brings the new version in with the copy's replacements.
+    await h.install(signedContentPackage(publisher, { pluginId, version: "2.0.0", compatibleFrom: ["1.0.0"],
+      skills: [{ id: "weekly", version: 2, name: "周报", applies_to: "assistant", body: "# 周报\n\n把进展记进 ~~project tracker，再按负责人分组。\n" }] }));
+    assert.equal((await own()).based_on?.newer_version, 2);
+    assert.equal((await own()).ref.version, 1, "the copy in use is not changed");
+    // The capability pack's version line says it as it does of an edited prompt whose default moved on (design §2.5).
+    const kit = await h.call<{ entries: Array<{ entry_id: string; version: { change?: unknown } }> }>(h.person, { capability_id: "skills.kit.report", version: 1 }, {});
+    assert.deepEqual(kit.entries.find(item => item.entry_id.endsWith(`/${saved.skill_id}`))?.version.change, { kind: "default_updated", base_version: 1, default_version: 2 });
+    const incoming = await h.call<SkillSourceFields>(h.person, skillWorkshopActions.readSource, { scope: "project", skill_id: saved.skill_id });
+    assert.match(incoming.fields.body, /记进 Linear，再按负责人分组/u);
+    assert.deepEqual([incoming.source.version, incoming.replacements], [2, replacements]);
+    assert.equal((await own()).based_on?.newer_version, 2, "reading the newer version records nothing");
+    await assert.rejects(h.call(h.person, skillWorkshopActions.readSource, { scope: "project", skill_id: saved.skill_id, ref: general.ref }), refused("skills.authored_invalid"));
+    await assert.rejects(h.call(h.person, skillWorkshopActions.readSource, { scope: "project" }), refused("skills.authored_invalid"));
+
+    // Left: not told again until a newer version comes. Brought in: saving with the new source records it as seen.
+    assert.deepEqual(await h.call(h.person, skillWorkshopActions.dismissSource, { scope: "project", skill_id: saved.skill_id, source_version: 2 }), { skill_id: saved.skill_id, seen_version: 2 });
+    assert.equal((await own()).based_on?.newer_version, undefined, "left, it is not told again until a newer version comes");
+    await assert.rejects(h.call(h.person, skillWorkshopActions.dismissSource, { scope: "project", skill_id: "nope", source_version: 2 }), refused("skills.authored_unknown"));
+    const brought = await h.save({ scope: "project", skill_id: saved.skill_id, fields: incoming.fields, lineage: { source: incoming.source, replacements: incoming.replacements } });
+    assert.equal(brought.skill_version, 2);
+    assert.deepEqual((await own()).based_on, { source: incoming.source });
+
+    // Removing the copy forgets its source and its known answers.
+    await h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: saved.skill_id, ...KNOWN });
+    homeAgentDefinitions(h.home).skillCases.forgetSkill(DEMO_PROJECT_ID, saved.skill_id);
+    assert.equal(homeAgentDefinitions(h.home).skillCases.lineageOf(DEMO_PROJECT_ID, saved.skill_id), undefined);
+    assert.deepEqual(await h.cases(saved.skill_id), []);
+  } finally { await h.close(); }
+});
+
+test("QEA-107 a known answer is written only while its Skill is still there: the owner is rechecked inside the write, so a removed Skill gets no orphan answer", mac, async () => {
+  const h = await harness(null);
+  try {
+    const first = await h.save({ scope: "project", fields: fields("周报整理") });
+    const store = homeAgentDefinitions(h.home).skillCases, owner = `skill:${DEMO_PROJECT_ID}/${first.skill_id}`;
+    // A removal through the settings door waits for a write already under way (the action service runs them one at a time); the store
+    // still checks the owner in the same transaction as the write, so a Skill gone by then leaves nothing behind.
+    assert.throws(() => store.putCase(owner, KNOWN, undefined, () => { throw new ActionError("skills.authored_unknown", "gone"); }), refused("skills.authored_unknown"));
+    assert.deepEqual(store.cases(owner), [], "nothing is written when the owner is gone");
+    const [skill] = (await h.mine()).filter(item => item.ref.skill_id === first.skill_id);
+    await h.post("skills/authored/remove", { scope: "project", skill_id: first.skill_id, expected_version: skill!.ref.version });
+    await assert.rejects(h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN }), refused("skills.authored_unknown"));
+    assert.deepEqual(store.cases(owner), [], "no answer is left for the removed Skill");
+  } finally { await h.close(); }
+});
+
+test("PWA-14 「告诉助理怎么改」 returns the rewritten fields and saves nothing; an answer that is no Skill and a Home without a text model are refused", mac, async () => {
+  const answers: string[] = [];
+  const model = modelDouble(() => answers.shift() ?? "");
+  const h = await harness(model);
+  try {
+    const before = fields("周报整理");
+    answers.push("```json\n" + JSON.stringify({ name: "周报整理", description: "用户要整理周报时使用。", applies_to: "nobody", body: "# 周报整理\n\n按负责人分组。" }) + "\n```");
+    const revised = await h.call<SkillAuthoredFields>(h.person, skillWorkshopActions.revise, { scope: "project", fields: before, instruction: "按负责人分组" });
+    assert.deepEqual([revised.body, revised.applies_to], ["# 周报整理\n\n按负责人分组。", "assistant"]);
+    assert.ok(model.calls[0]!.prompt.includes("按负责人分组"));
+    assert.deepEqual(await h.mine(), [], "a revision is handed back to the form and saves nothing");
+    answers.push("我不太确定。");
+    await assert.rejects(h.call(h.person, skillWorkshopActions.revise, { scope: "project", fields: before, instruction: "随便" }), refused("skills.draft_unreadable"));
+  } finally { await h.close(); }
+  const none = await harness(null);
+  try {
+    await assert.rejects(none.call(none.person, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN }),
+      refused("actions.connection_required"), "no text model says where to set one up");
+    await assert.rejects(none.call(none.person, skillWorkshopActions.revise, { scope: "project", fields: fields("周报整理"), instruction: "改一下" }), refused("actions.connection_required"));
+  } finally { await none.close(); }
+});

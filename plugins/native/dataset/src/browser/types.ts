@@ -10,7 +10,7 @@ export type Version = DatasetVersionRecord;
 
 /** What the workbench hands Dataset's client: the shared host fields it uses. */
 export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal"> {
+  "onRefresh" | "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal"> {
   mountPluginClient(root: HTMLElement): Scope | null;
 }
 
@@ -18,7 +18,7 @@ export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDi
 export type Failure = Error & { code?: string };
 
 /** One request to Dataset's routes; `path` is under the plugin (`/datasets`, `/datasets/<id>/versions`). */
-export type DatasetRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>) => Promise<T>;
+export type DatasetRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
 /** What the person has typed into the editor: the title, the description and the table as the cells hold it. */
 export interface Draft { title: string; description: string; columns: Column[]; rows: Row[] }
@@ -108,12 +108,13 @@ export interface DatasetPage {
   readDraft(): Draft;
   renderTable(record: Dataset, options?: { readonly fromTop?: boolean }): void;
   showMoreRows(): void;
-  renderVersions(versions: readonly Version[]): void;
+  renderVersions(versions: readonly Version[], append: boolean): void;
+  loadVersions(id: string, signal?: AbortSignal, more?: boolean): Promise<void>;
   // Installed by the list part.
   renderList(): void;
   markSelected(id: string): void;
   remember(record: Dataset, redraw: boolean): void;
-  loadList(): Promise<void>;
+  loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
   listFailed(error: unknown): void;
   // Installed by the editor part.
   fillEditor(record: Dataset): Promise<void>;

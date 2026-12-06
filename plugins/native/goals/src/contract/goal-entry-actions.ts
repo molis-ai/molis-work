@@ -7,7 +7,7 @@ import type { BoardSnapshot, CreateGoalIntentInput, CreateGoalIntentResult, Goal
 import type { GoalTreeProposalCheckInput, GoalTreeProposalCheckResult, GoalTreeProposalDecideInput, GoalTreeProposalDecisionResult,
   GoalTreeProposalListQuery, GoalTreeProposalListResult, GoalTreeProposalRecord, GoalTreeProposalSubmitInput } from "./governance-collaboration.js";
 import { goalIntentSourceKinds } from "./goal-events.js";
-import { goalAction } from "./goal-action-definition.js";
+import { affectsGoalSlices, goalAction } from "./goal-action-definition.js";
 import { text, identifier, count, boolean, object, array, nullable, enumeration, scope, change, effect, decision, goalDirectoryItemSchema } from "./goal-event-action-schemas.js";
 import { boardSnapshotSchema } from "./goal-snapshot-action-schemas.js";
 import * as tree from "./goal-tree-action-schemas.js";
@@ -139,7 +139,7 @@ export const goalEntryActions = {
     "读取当前项目的结构提案；可按提案 ID 或根目标筛选", "query", tree.treeReadInputSchema, tree.treeReadResultSchema),
   treeCheck: goalAction<Business<GoalTreeProposalCheckInput>, GoalTreeProposalCheckResult>("goals.tree.check", 1, "检查结构提案",
     "检查提案的事实基线及目标关系约束，保存检查结果；预检回滚正式目标和关系变更", "local_write", tree.treeCheckInputSchema, tree.treeCheckResultSchema),
-  treeDecide: protectedDecision(treeDecide, treeReview),
+  treeDecide: affectsGoalSlices(protectedDecision(treeDecide, treeReview), "home", "search", "mainline"),
   treeReview,
   active: goalAction<{ goal_id: string; reason: string; idempotency_key: string }, ReturnType<GoalsCommandApi["setActiveGoal"]>>("goals.active.set", 1, "设为当前目标",
     "选择当前未完成且不在归档/回收站的目标；不启动工作，不改变完成状态", "local_write",
@@ -147,20 +147,20 @@ export const goalEntryActions = {
   /** The board in the snapshot no longer carries a name. */
   snapshot: goalAction<Record<string, never>, BoardSnapshot>("goals.snapshot.read", 1, "读取项目目标完整快照",
     "读取当前项目的目标资料：全部目标、关系和结构提案；不含事件正文，需要时用 goals.events.list 或 goals.history.list 读取", "query", object({}), boardSnapshotSchema),
-  decide: protectedDecision(decide, eventReview),
+  decide: affectsGoalSlices(protectedDecision(decide, eventReview), "home", "search", "mainline"),
   eventReview,
-  create: withPromotionRole(goalAction<GoalCreateActionInput, CreateGoalIntentResult>("goals.create", 1, "创建目标", "保存目标原始意图、要求及关系；创建本身不会完成目标。重试须保留相同 idempotency_key", "local_write",
+  create: affectsGoalSlices(withPromotionRole(goalAction<GoalCreateActionInput, CreateGoalIntentResult>("goals.create", 1, "创建目标", "保存目标原始意图、要求及关系；创建本身不会完成目标。重试须保留相同 idempotency_key", "local_write",
     object({ title: identifier, outcome: text, why: text, business_logic: text, priority: { type: "number", minimum: 0, maximum: 100 },
       goal_id: { ...text, title: "目标" }, parent_goal_id: text, dependency_goal_ids: { type: "array", items: text },
       requirements: { type: "array", items: object({ requirement_id: text, statement: identifier, human_decision_required: boolean }, ["statement"]) },
       source_kind: { enum: [...goalIntentSourceKinds] }, idempotency_key: identifier }, ["title", "idempotency_key"]),
     object({ goal: object({ goal_id: text, project_id: text, title: text, outcome: text }), replayed: boolean, observed_event_cursor: count,
-      recorded: { const: true }, completion_effect: { const: false } }), false, GOALS_START_INTAKE), "create"),
+      recorded: { const: true }, completion_effect: { const: false } }), false, GOALS_START_INTAKE), "create"), "home", "search", "mainline"),
   directoryItem: withPromotionRole(goalAction<{ goal_id: string }, GoalEventDirectoryItem | null>("goals.directory.read", 1, "读取目标目录项", "按目标 ID 读取目录摘要；不存在、已归档或已丢弃时返回 null", "query",
     object({ goal_id: goalIdField }), nullable(goalDirectoryItemSchema)), "directory.read"),
   inputsReviewSource: { ...inputSourceReview, action: { ...inputSourceReview.action, scheduling: "concurrent" as const,
     required_actions: [{ capability_id: materialsActions.read.capability_id, version: materialsActions.read.version, provider_id: MATERIALS_PROVIDER_ID }] } },
-  inputsReviewChange: { ...protectedInputReview, action: { ...protectedInputReview.action, scheduling: "concurrent" as const } },
+  inputsReviewChange: affectsGoalSlices({ ...protectedInputReview, action: { ...protectedInputReview.action, scheduling: "concurrent" } }, "search"),
   inputsConfirm: withPromotionRole(goalAction<{ goal_id: string; source: { kind: "feed_item"; id: string }; name: string; snapshot_digest: string; reason: string }, { binding: GoalConfirmedInput; replayed: boolean }>("goals.inputs.confirm", 1,
     "确认来源材料为目标的输入", "把一条来源材料（目前是 Feed 消息）按确认时内容的摘要记为目标的输入；用户调用记为已确认，助理、Agent、工作流和外部工具调用只记为待确认，等用户在目标的输入里认可或移除；不复制、不移动原材料，重复确认返回原记录，来源已被提议、还在等用户认可时用户的确认被拒绝（先认可）", "local_write",
     object({ goal_id: goalIdField, source: confirmedSource, name: { ...identifier, maxLength: 200 }, snapshot_digest: snapshotDigest, reason: { ...identifier, maxLength: 300 } }),

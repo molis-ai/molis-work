@@ -23,8 +23,9 @@ export function createIssuesPlugin(): PluginDefinition {
       bindPluginActionRoute(context, issuesActions.discard, request => request.body as IssueDelete),
       bindPluginActionRoute(context, issuesActions.list, request => ({
         ...(request.query.type ? { type: request.query.type as IssueList["type"] } : {}),
-        ...(request.query.limit ? { limit: Number(request.query.limit) } : {}),
-        ...(request.query.cursor ? { cursor: JSON.parse(request.query.cursor) as IssueList["cursor"] } : {}),
+        ...(request.query.id !== undefined ? { id: request.query.id } : {}),
+        ...(request.query.page_size !== undefined ? { page_size: Number(request.query.page_size) } : {}),
+        ...(request.query.cursor !== undefined ? { cursor: request.query.cursor } : {}),
       })),
       bindPluginActionRoute(context, issuesActions.read, request => ({ id: request.query.id ?? "" })),
       bindPluginActionRoute(context, issuesActions.create, request => request.body as IssueCreate),

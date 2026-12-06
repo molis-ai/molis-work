@@ -392,7 +392,7 @@ test("run from a checkout whose path has a space and a non-ASCII letter, the com
   made.push(parent);
   const checkout = path.join(parent, "sp ace é");
   mkdirSync(path.join(checkout, "scripts", "gates"), { recursive: true });
-  for (const file of ["check-spec-coverage.mjs", "rust-test-source.mjs", "gates/spec-coverage.mjs", "gates/markdown.mjs", "gates/allowlist.mjs"]) {
+  for (const file of ["check-spec-coverage.mjs", "rust-test-source.mjs", "gates/spec-coverage.mjs", "gates/markdown.mjs"]) {
     copyFileSync(fileURLToPath(new URL(`../scripts/${file}`, import.meta.url)), path.join(checkout, "scripts", file));
   }
   for (const [file, text] of Object.entries(BASE)) {

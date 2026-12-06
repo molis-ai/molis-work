@@ -165,7 +165,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
     await page.command("Page.navigate", { url: f.origin + path });
     await page.wait("!globalThis.scenePreviousDocument && document.readyState === 'complete'");
   };
-  const openNewDraftForm = async () => {
+  const openNewForm = async () => {
     await page.wait("!!document.querySelector('[data-kit-body] .mw-item__pick')");
     await page.click('[data-kit-settings] [data-kit-act="skill-new"]');
     await page.wait("!!document.querySelector('[data-kit-settings] [data-kit-act=\"au-self\"]')");
@@ -188,7 +188,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
 
   // 2. Open project Skill settings (`/projects/:id/settings/kit`): `"Field Notes"` is visible & bindable on a new Skill.
   await go(`/projects/${project.project_id}/settings/kit`);
-  await openNewDraftForm();
+  await openNewForm();
   assert.equal(await page.evaluate("document.querySelector('[data-kit-act=\"au-applies\"][data-kit-v=\"field-notes\"]')?.textContent?.trim()"), "Field Notes");
   assert.match(await page.evaluate<string>("document.querySelector('[data-kit-act=\"au-applies\"][data-kit-v=\"both\"]')?.textContent ?? ''"), /Field Notes/);
   await page.fill("#au-name", "现场纪要方法");
@@ -196,16 +196,15 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   await page.fill("#au-body", "# 现场纪要\n\n按时间线列出关键观察。");
   await page.click('[data-kit-settings] [data-kit-act="au-applies"][data-kit-v="field-notes"]');
   await page.wait("document.querySelector('[data-kit-act=\"au-applies\"][data-kit-v=\"field-notes\"]')?.getAttribute('aria-pressed') === 'true'");
-  await page.wait("document.querySelector('[data-sk-bar] .mw-adopt-bar__status')?.innerText.includes('已自动保存')");
-  await page.click('[data-kit-settings] [data-kit-act="sk-adopt"]');
-  await page.wait("document.querySelector('[data-kit-notice]')?.innerText.includes('已采用')");
+  await page.click('[data-kit-settings] [data-sk-bar] [data-kit-act="sk-save"]');
+  await page.wait("document.querySelector('[data-kit-notice]')?.innerText.includes('已保存')");
   await page.wait("!!document.querySelector('[data-kit-skill] .mw-facts')");
   assert.match(await page.evaluate<string>("document.querySelector('[data-kit-skill] .mw-facts')?.innerText ?? ''"), /Field Notes/);
   assert.match(await page.evaluate<string>("document.querySelector('.kit-outer')?.innerText ?? ''"), /Field Notes/);
 
   // 3. Home Skill settings (`/settings/kit`) must NOT expose the project-only third-party scene.
   await go("/settings/kit");
-  await openNewDraftForm();
+  await openNewForm();
   assert.equal(await page.evaluate("!!document.querySelector('[data-kit-act=\"au-applies\"][data-kit-v=\"field-notes\"]')"), false, "project scene must not appear in Home Skill settings");
   assert.doesNotMatch(await page.evaluate<string>("document.querySelector('[data-kit-act=\"au-applies\"][data-kit-v=\"both\"]')?.textContent ?? ''"), /Field Notes/);
 
@@ -213,7 +212,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   const disableResp = await f.request(`/projects/${project.project_id}/api/plugin-trust/installed/disable`, { method: "POST", body: { plugin_id: "9f39a651-249d-4fcb-9915-0b25dec581b8" } });
   assert.equal(disableResp.status, 200);
   await go(`/projects/${project.project_id}/settings/kit`);
-  await openNewDraftForm();
+  await openNewForm();
   assert.equal(await page.evaluate("!!document.querySelector('[data-kit-act=\"au-applies\"][data-kit-v=\"field-notes\"]')"), false, "disabled plugin scene disappears immediately");
   assert.doesNotMatch(await page.evaluate<string>("document.querySelector('[data-kit-act=\"au-applies\"][data-kit-v=\"both\"]')?.textContent ?? ''"), /Field Notes/);
 
@@ -228,7 +227,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   });
   assert.equal(enableResp.status, 200);
   await go(`/projects/${project.project_id}/settings/kit`);
-  await openNewDraftForm();
+  await openNewForm();
   assert.equal(await page.evaluate("document.querySelector('[data-kit-act=\"au-applies\"][data-kit-v=\"field-notes\"]')?.textContent?.trim()"), "Field Notes");
 
   const overview2 = await (await f.request(`/projects/${project.project_id}/api/plugin-trust/overview`)).json() as typeof overview;
@@ -238,7 +237,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   });
   assert.equal(uninstallResp.status, 200);
   await go(`/projects/${project.project_id}/settings/kit`);
-  await openNewDraftForm();
+  await openNewForm();
   assert.equal(await page.evaluate("!!document.querySelector('[data-kit-act=\"au-applies\"][data-kit-v=\"field-notes\"]')"), false, "uninstalled plugin scene disappears immediately");
   assert.doesNotMatch(await page.evaluate<string>("document.querySelector('[data-kit-act=\"au-applies\"][data-kit-v=\"both\"]')?.textContent ?? ''"), /Field Notes/);
 });

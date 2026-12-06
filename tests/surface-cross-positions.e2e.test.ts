@@ -352,7 +352,7 @@ test("IUI-21: changing an actual owner's displayed values replaces the Home row 
   await b.evaluate(`window.__originalHomeRow = ${dom(item(0))}; ${dom(title(0))}.focus()`);
   assert.equal(await b.evaluate(`document.activeElement === ${dom(title(0))}`), true);
   await read(0);
-  // Off the Goal stage the change reaches the page with the next attention beat (15 s, W4-10), then the Home reads again: allow two beats.
+  // Feed's command sends its change notice for its Home slice, and the Home reads that slice again.
   await b.waitFor(`${dom(item(0))} !== window.__originalHomeRow && ${dom(item(0))}?.checkVisibility()`, 40_000);
   assert.equal(await b.evaluate(`document.activeElement === ${dom(title(0))}`), true);
   await b.evaluate(`window.__originalHomeRow = ${dom(item(1))}; ${dom(title(1))}.focus(); ${dom(title(0))}.focus()`);

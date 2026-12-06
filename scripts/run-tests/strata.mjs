@@ -1,6 +1,7 @@
 /**
  * Test suite strata for CI scheduling:
- * - VISUAL_AUDIT_TESTS: full-screen VUX multi-width/multi-surface crawl tests (~1.35 CPU-hr). They inform and block nothing
+ * - VISUAL_AUDIT_TESTS: full-screen multi-width crawl tests that also check behaviour (113-2 deleted the ones that only checked
+ *   looks, user 2026-12-06). They inform and block nothing
  *   (113-2 retired the separate visual-audit workflow): nightly and integration `full-suite.yml` runs and local runs include them,
  *   pull request `full-suite` runs leave them out.
  * - isGateMetaTest: guardrail, CI and runner self-tests already exercised by the `checks` job of `ci.yml` when their inputs
@@ -8,32 +9,15 @@
  */
 
 export const VISUAL_AUDIT_TESTS = Object.freeze([
-  "tests/chinese-layers-mobile.e2e.test.ts",
-  "tests/chinese-layers-settings-desktop.e2e.test.ts",
-  "tests/chinese-layers-settings-mobile.e2e.test.ts",
-  "tests/chinese-layers-settings-tablet.e2e.test.ts",
-  "tests/chinese-layers-tablet.e2e.test.ts",
-  "tests/chinese-layers.e2e.test.ts",
-  "tests/chinese-walkthrough.e2e.test.ts",
   "tests/dialog-submit-rules.e2e.test.ts",
   "tests/english-walkthrough.e2e.test.ts",
-  "tests/geometry-boundaries.e2e.test.ts",
-  "tests/load-geometry.e2e.test.ts",
-  "tests/narrow-surfaces.e2e.test.ts",
   "tests/remaining-forms-viewport.e2e.test.ts",
   "tests/repeat-no-accumulation.e2e.test.ts",
   "tests/touch-targets-dark.e2e.test.ts",
-  "tests/touch-targets-fine-pointer-dark.e2e.test.ts",
-  "tests/touch-targets-fine-pointer.e2e.test.ts",
   "tests/touch-targets.e2e.test.ts",
   "tests/truncation-tip-desktop.e2e.test.ts",
   "tests/truncation-tip-mobile.e2e.test.ts",
   "tests/truncation-tip.e2e.test.ts",
-  "tests/visual-order-details-dark.e2e.test.ts",
-  "tests/visual-order-details-layers.e2e.test.ts",
-  "tests/visual-order-details-phone.e2e.test.ts",
-  "tests/visual-order-details.e2e.test.ts",
-  "tests/visual-order.e2e.test.ts",
 ]);
 
 const VISUAL_AUDIT_SET = new Set(VISUAL_AUDIT_TESTS);

@@ -1,8 +1,10 @@
-import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { InvalidateTarget, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageByKey, pageFields, pageSchema } from "./pagination.js";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ContextAccess, ContextEdge, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, usingServices } from "./action-contract.js";
-import { text, identifier, boolean, array, object, nullable } from "./contract/goal-actions.js";
+import { text, identifier, boolean, object, nullable } from "./contract/goal-actions.js";
 import { goalRef, isGoalRef } from "./ledger-refs.js";
 
 /**
@@ -23,20 +25,23 @@ export interface GoalDeliverable {
  * The two ways a Goal links an exact version in the 成果库: handing it in (`goal.output`) and taking it as an input
  * (`goal.input`, A4b). Both follow the same rules; each has its own proposal edge and error codes.
  */
-interface LinkRole { readonly type: string; readonly proposal: string; readonly code: string; readonly noun: string; readonly item: string; readonly items: string }
-const OUTPUT_ROLE: LinkRole = { type: "goal.output", proposal: "goal.output.proposal", code: "goals.deliverable", noun: "交付物", item: "deliverable", items: "deliverables" };
-const INPUT_ROLE: LinkRole = { type: "goal.input", proposal: "goal.input.proposal", code: "goals.artifact_input", noun: "输入", item: "input", items: "inputs" };
+interface LinkRole { readonly type: string; readonly proposal: string; readonly code: string; readonly noun: string; readonly item: string }
+const OUTPUT_ROLE: LinkRole = { type: "goal.output", proposal: "goal.output.proposal", code: "goals.deliverable", noun: "交付物", item: "deliverable" };
+const INPUT_ROLE: LinkRole = { type: "goal.input", proposal: "goal.input.proposal", code: "goals.artifact_input", noun: "输入", item: "input" };
 const reference = object({ artifact_id: identifier, version: { type: "integer", minimum: 1 } });
 const subject = object({ kind: identifier, id: identifier });
 /** A link is written to the ledger and the version is read from its owner as the caller: both are asked of the caller's grants (see `usingServices`). */
 const linking = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
-  usingServices(definition, [CONTEXT_LEDGER_WRITE_PERMISSION, ARTIFACTS_READ_PERMISSION]);
+  usingServices({ ...definition, action: { ...definition.action, invalidates: [] } }, [CONTEXT_LEDGER_WRITE_PERMISSION, ARTIFACTS_READ_PERMISSION]);
 // Pinning delegates to a live object owner whose current association is not fixed by this input.
 const pinning = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
   linking({ ...definition, action: { ...definition.action, delegation: "confirmation-only" } });
 const reading = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
   usingServices(definition, [ARTIFACTS_READ_PERMISSION]);
 const deliverable = object({ goal_id: text, reference, title: text, artifact_type_id: text, recorded_at: text, proposed: boolean, reason: nullable(text) });
+type GoalPageRequest = PageRequest & { goal_id: string };
+type PinCandidate = { subject: { kind: string; id: string }; title: string };
+const goalPage = object({ goal_id: identifier, ...pageFields }, ["goal_id"]);
 const reason = { type: "string", minLength: 1, maxLength: 300 };
 
 /**
@@ -51,13 +56,13 @@ export const goalsDeliverableActions = {
   remove: linking(goalAction<{ goal_id: string; reference: ArtifactReference }, { removed: boolean }>("goals.deliverables.remove", 1,
     "移除目标的交付物", "不再把这一版算作目标的交付物，或撤回、拒绝对它的提议；成果本身不受影响，记录保留为历史。只有用户能移除已确认的交付物", "local_write",
     object({ goal_id: identifier, reference }), object({ removed: boolean }))),
-  list: reading(goalAction<{ goal_id: string }, { deliverables: GoalDeliverable[] }>("goals.deliverables.list", 1,
-    "目标的交付物", "列出目标交付的成果版本，以及还在等用户确认的提议（proposed）", "query", object({ goal_id: identifier }), object({ deliverables: array(deliverable) }))),
+  list: reading(goalAction<GoalPageRequest, Page<GoalDeliverable>>("goals.deliverables.list", 1,
+    "目标的交付物", "列出目标交付的成果版本，以及还在等用户确认的提议（proposed）", "query", goalPage, pageSchema(deliverable))),
   pin: pinning(goalAction<{ goal_id: string; subject: { kind: string; id: string }; reason?: string }, { deliverable: GoalDeliverable; replayed: boolean }>("goals.deliverables.pin", 1,
     "固定并交付", "把一份资料（文档、问卷、演示稿、数据表）的当前内容固定为成果库里的一版，并记为目标的交付物；每次固定都是新的一版，原对象之后仍可修改。由助理等调用时只记为提议", "local_write",
     object({ goal_id: identifier, subject, reason }, ["goal_id", "subject"]), object({ deliverable, replayed: boolean }))),
-  candidates: goalAction<{ goal_id: string }, { objects: Array<{ subject: { kind: string; id: string }; title: string }> }>("goals.deliverables.candidates", 1,
-    "可以当场固定的资料", "列出目标绑定的资料里，能当场固定为成果的那些", "query", object({ goal_id: identifier }), object({ objects: array(object({ subject, title: text })) })),
+  candidates: goalAction<GoalPageRequest, Page<PinCandidate>>("goals.deliverables.candidates", 1,
+    "可以当场固定的资料", "列出目标绑定的资料里，能当场固定为成果的那些", "query", goalPage, pageSchema(object({ subject, title: text }))),
 } as const;
 
 /** The versions the person confirmed as the Goal's deliverables (never proposals). Synchronous: read inside a window. */
@@ -76,8 +81,8 @@ export const goalsArtifactInputActions = {
   remove: linking(goalAction<{ goal_id: string; reference: ArtifactReference }, { removed: boolean }>("goals.artifact_inputs.remove", 1,
     "移除目标的成果输入", "不再把这一版算作目标的输入，或撤回、拒绝对它的提议；成果本身不受影响。只有用户能移除已确认的输入", "local_write",
     object({ goal_id: identifier, reference }), object({ removed: boolean }))),
-  list: reading(goalAction<{ goal_id: string }, { inputs: GoalDeliverable[] }>("goals.artifact_inputs.list", 1,
-    "目标的成果输入", "列出目标作为输入的成果版本，以及还在等用户确认的提议（proposed）", "query", object({ goal_id: identifier }), object({ inputs: array(deliverable) }))),
+  list: reading(goalAction<GoalPageRequest, Page<GoalDeliverable>>("goals.artifact_inputs.list", 1,
+    "目标的成果输入", "列出目标作为输入的成果版本，以及还在等用户确认的提议（proposed）", "query", goalPage, pageSchema(deliverable))),
   /** 「固定这一版」 when a Goal takes an object as input (one entry for both kinds, artifact-positioning 五.1). */
   pin: pinning(goalAction<{ goal_id: string; subject: { kind: string; id: string }; reason?: string }, { input: GoalDeliverable; replayed: boolean }>("goals.artifact_inputs.pin", 1,
     "固定这一版作为输入", "把一份资料（文档、问卷、演示稿、数据表）的当前内容固定为成果库里的一版，并记为目标的输入；目标认的是这一版，原对象之后仍可修改。由助理等调用时只记为提议", "local_write",
@@ -88,6 +93,7 @@ export const goalsArtifactInputActions = {
 export interface GoalArtifactHeader { title: string; artifact_type_id: string; availability: string; lifecycle_state: string }
 
 export interface GoalDeliverablePorts {
+  invalidate(target: InvalidateTarget): void;
   readonly projectId: string;
   /** Current directory membership; archived or trashed Goals are unavailable. */
   goalExists(goalId: string): boolean;
@@ -103,7 +109,7 @@ export interface GoalDeliverablePorts {
   /** The kinds of object some owner can pin for this caller. */
   pinnableKinds(caller: ActionExecutionContext): Promise<readonly string[]>;
   /** The Goal's confirmed bound materials (its input bindings). */
-  boundObjects(goalId: string): ReadonlyArray<{ subject: { kind: string; id: string }; title: string }>;
+  boundObjects(request: GoalPageRequest, kinds: ReadonlySet<string>, signal?: AbortSignal): Promise<Page<PinCandidate>>;
 }
 
 export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts): ActionHandlerBinding[] {
@@ -113,6 +119,11 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
   type Headers = ReadonlyMap<string, GoalArtifactHeader | null>;
   const headersOf = async (caller: ActionExecutionContext, references: readonly ArtifactReference[]): Promise<Headers> => new Map(await Promise.all(
     [...new Map(references.map(reference => [artifactSubjectId(reference), reference])).values()].map(async reference => [artifactSubjectId(reference), await ports.readArtifact(caller, reference)] as const)));
+  const changed = (caller: ActionExecutionContext, goalId: string) => {
+    caller.signal?.throwIfAborted();
+    caller.assert_authority_current?.();
+    ports.invalidate({ topics: ["view:stage"], subjects: [{ kind: "goal", id: goalId }] });
+  };
   const links = (role: LinkRole) => {
     const keyOf = (goalId: string, ref: ArtifactReference, type = role.type) => `${type}:${goalId}:${artifactSubjectId(ref)}`;
     const refOf = (edge: ContextEdge): ArtifactReference => ({ artifact_id: edge.target.id, version: edge.target.version! });
@@ -146,13 +157,15 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
         .map(edge => ports.ledger.commands.remove(at, edge.key, edge.type === role.type ? `${role.code}_removed` : `${role.code}_declined`));
       return { removed: removed.some(Boolean) };
     };
-    const edges = (caller: ActionCallContext, goalId: string) => [role.type, role.proposal].flatMap(type => ports.ledger.query.list(access(caller), { type }))
-      .filter(edge => edge.state === "active" && isGoalRef(edge.source, goalId) && shown(edge));
-    /** The listing's versions are only known once the edges are read, so their headers are asked after, outside the read. */
-    const list = async (caller: ActionExecutionContext, goalId: string) => {
-      const found = ports.read(() => { requireGoal(goalId); return edges(caller, goalId); });
-      const headers = await headersOf(caller, found.map(refOf));
-      return { [role.items]: found.map(edge => view(edge, headers)).filter((item): item is GoalDeliverable => item !== null) };
+    const list = async (caller: ActionExecutionContext, request: GoalPageRequest): Promise<Page<GoalDeliverable>> => {
+      const page = ports.read(() => {
+        requireGoal(request.goal_id);
+        const at = access(caller);
+        const edges = [role.type, role.proposal].flatMap(type => ports.ledger.query.list(at, { type, source: goalRef(request.goal_id, at.scope) }));
+        return pageByKey(edges.filter(edge => edge.state === "active" && shown(edge)), request, edge => JSON.stringify([edge.type === role.type ? 0 : 1, edge.key]));
+      });
+      const headers = await headersOf(caller, page.items.map(refOf));
+      return { items: page.items.map(edge => view(edge, headers)!), next_cursor: page.next_cursor };
     };
     return { record, remove, list };
   };
@@ -164,10 +177,16 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
       const value = input as Ref;
       ports.read(() => requireGoal(value.goal_id));
       const headers = await headersOf(caller, [value.reference]);
-      return ports.write(caller, () => { requireGoal(value.goal_id); return role.record(caller, value.goal_id, value.reference, value.reason, headers); });
+      const result = await ports.write(caller, () => { requireGoal(value.goal_id); return role.record(caller, value.goal_id, value.reference, value.reason, headers); });
+      if (!result.replayed) changed(caller, value.goal_id);
+      return result;
     } },
-    { ...actions.remove, handle: (caller, input) => { const value = input as Ref; return ports.write(caller, () => { requireGoal(value.goal_id); return role.remove(caller, value.goal_id, value.reference); }); } },
-    { ...actions.list, handle: (caller, input) => role.list(caller, (input as { goal_id: string }).goal_id) },
+    bindActionHandler(actions.remove, async (value, caller) => {
+      const result = await ports.write(caller, () => { requireGoal(value.goal_id); return role.remove(caller, value.goal_id, value.reference); });
+      if (result.removed) changed(caller, value.goal_id);
+      return result;
+    }),
+    bindActionHandler(actions.list, (input, caller) => role.list(caller, input)),
   ];
   /** Fixing goes through the owner of the object (it may wait), and the link is written after, once the caller is still allowed to. */
   const bindPin = (action: typeof goalsDeliverableActions.pin | typeof goalsArtifactInputActions.pin, role: ReturnType<typeof links>): ActionHandlerBinding => ({ ...action, handle: async (caller, input) => {
@@ -176,18 +195,19 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
     const reference = await ports.pin(caller, value.subject);
     const headers = await headersOf(caller, [reference]);
     caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
-    return ports.write(caller, () => { requireGoal(value.goal_id); return role.record(caller, value.goal_id, reference, value.reason, headers); });
+    const result = await ports.write(caller, () => { requireGoal(value.goal_id); return role.record(caller, value.goal_id, reference, value.reason, headers); });
+    if (!result.replayed) changed(caller, value.goal_id);
+    return result;
   } });
   return [
     ...bindLinks(goalsDeliverableActions, outputs),
     ...bindLinks(goalsArtifactInputActions, inputs),
     bindPin(goalsDeliverableActions.pin, outputs),
     bindPin(goalsArtifactInputActions.pin, inputs),
-    { ...goalsDeliverableActions.candidates, handle: async (caller, input) => {
-      const value = input as { goal_id: string };
-      const bound = ports.read(() => { requireGoal(value.goal_id); return ports.boundObjects(value.goal_id); });
-      const kinds = new Set(await ports.pinnableKinds(caller));
-      return { objects: bound.filter(item => kinds.has(item.subject.kind)).map(item => ({ subject: item.subject, title: item.title })) };
-    } },
+    bindActionHandler(goalsDeliverableActions.candidates, async (value, caller) => {
+      ports.read(() => requireGoal(value.goal_id));
+      const kinds = await ports.pinnableKinds(caller);
+      return ports.boundObjects(value, new Set(kinds), caller.signal);
+    }),
   ];
 }

@@ -1,30 +1,27 @@
 import type { KitEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import type { SkillCatalogEntry, SkillDraftSummary, SkillScope, SkillVersion } from "@molis-ai/molis-work-contracts/services/skills";
+import type { SkillCatalogEntry, SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SkillWritingLimits } from "./authoring.js";
 import { readText, type Kit } from "./common.js";
-import { listDrafts, type Fields } from "./drafts.js";
+import type { Fields } from "./editor.js";
 import type { View } from "./view.js";
 
-// What the parts of the Skill drafts on the 「能力包」 page share (batch 42): the page they draw on, which Skills are the person's,
-// and what is kept between draws. writing.ts builds it once; draft-editing.ts, draft-turns.ts and skill-actions.ts work on it.
+// What the parts of the Skill editor on the 「能力包」 page share: the page they draw on, which Skills are the person's, and what is
+// kept between draws. writing.ts builds it once; editor-typing.ts, editor-turns.ts and skill-actions.ts work on it.
 
-export type WritingFocus = "au" | "au-error" | "au-failure" | "au-applies" | "au-scope" | "sk-title" | "sk-ask" | "sk-replay" | "sk-confirm" | "sk-case" | "sk-side" | "sk-tab" | "sk-conflict";
+export type WritingFocus = "au" | "au-error" | "au-failure" | "au-applies" | "au-scope" | "sk-title" | "sk-ask" | "sk-replay" | "sk-case" | "sk-side" | "sk-tab";
 export type SkillEntry = Extract<KitEntry, { kind: "skill" }>;
 export type FieldName = Exclude<keyof Fields, "applies_to">;
 
-/** The settings shell owns the loaded page's address and the lifetime of its cached editor. */
+/** The settings shell owns the loaded page's address and the lifetime of its cached page. */
 export interface KitSettingsPage {
   address(): URL;
-  replace(next: URL, options?: { history: "replace" }): void;
-  retain(lifetime: { beforeReplace(): Promise<boolean>; dispose(): void }): void;
+  retain(lifetime: { dispose(): void }): void;
 }
 
 export interface WritingPage {
   root: HTMLElement;
   project: string;
-  address: Pick<KitSettingsPage, "address" | "replace">;
-  active(): boolean;
   view: View;
   kit(): Kit | undefined;
   load(): Promise<void>;
@@ -44,11 +41,9 @@ export interface WritingContext extends WritingPage {
   ownSkills(scope: SkillScope): SkillEntry[];
   /** Opens one of the person's own Skills in its pack. */
   showOwn(scope: SkillScope, skillId: string): SkillEntry | undefined;
-  /** Reads the kit and the drafts again; what was read for a Skill's detail is read again too. */
+  /** Reads the kit again; what was read for a Skill's detail is read again too. */
   reload(): Promise<void>;
-  /** Drafts not adopted yet; each own Skill's versions; a source's differences being shown. */
-  drafts: SkillDraftSummary[];
-  versions: Map<string, SkillVersion[] | "failed">;
+  /** A source's differences being shown, by the Skill's key. */
   upstream: Map<string, string>;
 }
 
@@ -60,7 +55,7 @@ export function writingContext(page: WritingPage): WritingContext {
   const skills = () => (page.kit()?.catalog.entries ?? []).flatMap(entry => entry.kind === "skill" ? [entry] : []);
   const ownSkills = (scope: SkillScope) => skills().filter(entry => isMine(entry.skill) && entry.skill.pack.scope === scope);
   const context: WritingContext = {
-    root, project, address: page.address, active: page.active, view: page.view, kit: () => page.kit(), load: () => page.load(), draw: focus => page.draw(focus), say: (text, tone, next) => page.say(text, tone, next), show: entry => page.show(entry),
+    root, project, view: page.view, kit: () => page.kit(), load: () => page.load(), draw: focus => page.draw(focus), say: (text, tone, next) => page.say(text, tone, next), show: entry => page.show(entry),
     limits: JSON.parse(root.dataset.skillLimits ?? "{}") as SkillWritingLimits, pageScope: project ? "project" : "home",
     isMine, skills, ownSkills,
     skillOf: key => { const entry = key ? page.kit()?.byKey.get(key) : undefined; return entry?.kind === "skill" ? entry : undefined; },
@@ -70,11 +65,10 @@ export function writingContext(page: WritingPage): WritingContext {
       return entry;
     },
     async reload() {
-      context.versions.clear(); context.upstream.clear();
-      const [, listed] = await Promise.all([page.load(), listDrafts(project, true).catch(() => context.drafts)]);
-      context.drafts = listed;
+      context.upstream.clear();
+      await page.load();
     },
-    drafts: [], versions: new Map(), upstream: new Map(),
+    upstream: new Map(),
   };
   return context;
 }

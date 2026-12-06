@@ -1,10 +1,12 @@
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isInstructedPrompt, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { PLUGIN_MODEL_LIMITS, pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginInstance } from "./action-scope.js";
 
 /** Sending a request to the model: the action declares it, the installation holds it. */
 const MODEL_INVOKE = "model:invoke";
+/** The longest a JavaScript timer waits (signed 32-bit milliseconds): a longer timeout waits this long. */
+const LONGEST_TIMER_MS = 2_147_483_647;
 /** Reading the list of models and whether one can be reached, and nothing more: no request goes out under it. */
 const MODEL_READ = "model:read";
 
@@ -18,8 +20,8 @@ export const pluginModelErrors = defineErrorCodes("plugin", {
   model_action_not_concurrent: "forbidden",
   /** The prompt or system is not an instruction this plugin registered. */
   model_instruction_refused: "invalid",
-  /** A timeout, a token count or an output kind outside what the service allows. */
-  model_limit_exceeded: "invalid",
+  /** A malformed request: an output kind other than text or JSON, a timeout or token count that is not a positive integer, an image without bytes. */
+  model_request_invalid: "invalid",
   /** An explicit selection must name both an existing provider and a model, never a partial default. */
   model_selection_invalid: "invalid",
   /** The model answered, but not with JSON, though JSON was asked for. */
@@ -41,8 +43,10 @@ export interface PluginModelDispatch {
   /** Only text deltas; the Runtime checks the original call's current authority before handing each one to the plugin. */
   readonly onText?: (delta: string) => void;
   readonly system?: InstructionPrompt;
-  readonly timeout_ms: number;
-  readonly max_output_tokens: number;
+  /** As the plugin gave it (at most the 32-bit timer clamp); absent, the call has no clock of its own and `signal` ends it. */
+  readonly timeout_ms?: number;
+  /** As the plugin gave it; absent, the Host sizes the reply from the selected model's context window. */
+  readonly max_output_tokens?: number;
 }
 
 /** The Host's side of the service: the model itself. The Runtime decides whether a call may be made; the port makes it. */
@@ -113,7 +117,8 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       const selection = selectedModel(request.selection);
       const images = copiedImages(request.images);
       const checked = checkRequest(manifest.plugin_uuid, prompt, request);
-      const signal = AbortSignal.any([caller.signal, request.signal].filter(item => item !== undefined)), onText = request.onText;
+      // The call's own signal (C-09): its caller's and its activation's, so stopping or revoking the plugin aborts a request already sent.
+      const signal = AbortSignal.any([scope.signal ?? caller.signal, request.signal].filter(item => item !== undefined)), onText = request.onText;
       const validateAuthority = (activeCaller = caller) => {
         if (activeCaller === caller) signal.throwIfAborted();
         else { activeCaller.signal?.throwIfAborted(); request.signal?.throwIfAborted(); }
@@ -139,7 +144,9 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       let receiving = true;
       const dispatch: PluginModelDispatch = { origin: { ...caller, plugin_install_id: gate.install_id }, signal,
         ...(images ? { images } : {}), ...(selection ? { selection } : {}),
-        beforeDispatch: () => authority(caller), timeout_ms: checked.timeout_ms, max_output_tokens: checked.max_output_tokens,
+        beforeDispatch: () => authority(caller),
+        ...(checked.timeout_ms === undefined ? {} : { timeout_ms: checked.timeout_ms }),
+        ...(checked.max_output_tokens === undefined ? {} : { max_output_tokens: checked.max_output_tokens }),
         ...(onText ? { onText: (delta: string) => {
           if (!receiving) throw new ActionError("actions.expired", "这次模型请求已结束，不能继续发送文字");
           signal.throwIfAborted();
@@ -192,35 +199,29 @@ function selectedModel(selection: PluginModelSelection | undefined): PluginModel
   return { provider_id: selection.provider_id, model_id: selection.model_id };
 }
 
-/** The call's request before anything is sent: whose instructions, and how much. A mistake is refused here, never clamped. */
+/** The call's request before anything is sent: whose instructions, and in what form. How long and how much is the plugin's to say. */
 function checkRequest(pluginId: string, prompt: InstructedPrompt, request: PluginModelRequest) {
   if (!isInstructedPrompt(prompt)) throw pluginModelErrors.model_instruction_refused("模型只收登记过的指令：用 instructed(指令, 数据) 组织，不能直接给一段文字");
   const own = (instruction: InstructionPrompt) => instruction.owner_id === pluginId;
   if (!own(prompt.instruction)) throw pluginModelErrors.model_instruction_refused(`指令 ${prompt.instruction.prompt_id} 不属于本插件，只能发送自己登记的指令`);
   if (request.system !== undefined && !own(request.system)) throw pluginModelErrors.model_instruction_refused(`system 指令 ${request.system.prompt_id} 不属于本插件，只能发送自己登记的指令`);
   const output = request.output ?? "text";
-  if (output !== "text" && output !== "json") throw pluginModelErrors.model_limit_exceeded(`output 只能是 "text" 或 "json"`);
-  const timeout_ms = request.timeout_ms ?? PLUGIN_MODEL_LIMITS.default_timeout_ms;
-  const max_output_tokens = request.max_output_tokens ?? PLUGIN_MODEL_LIMITS.default_output_tokens;
-  if (!Number.isSafeInteger(timeout_ms) || timeout_ms < 1 || timeout_ms > PLUGIN_MODEL_LIMITS.max_timeout_ms) {
-    throw pluginModelErrors.model_limit_exceeded(`timeout_ms 要是 1 到 ${PLUGIN_MODEL_LIMITS.max_timeout_ms} 之间的整数`);
-  }
-  if (!Number.isSafeInteger(max_output_tokens) || max_output_tokens < 1 || max_output_tokens > PLUGIN_MODEL_LIMITS.max_output_tokens) {
-    throw pluginModelErrors.model_limit_exceeded(`max_output_tokens 要是 1 到 ${PLUGIN_MODEL_LIMITS.max_output_tokens} 之间的整数`);
-  }
-  return { output, timeout_ms, max_output_tokens } as const;
+  if (output !== "text" && output !== "json") throw pluginModelErrors.model_request_invalid(`output 只能是 "text" 或 "json"`);
+  const positive = (value: number | undefined) => value === undefined || Number.isSafeInteger(value) && value > 0;
+  if (!positive(request.timeout_ms)) throw pluginModelErrors.model_request_invalid("timeout_ms 要是正整数");
+  if (!positive(request.max_output_tokens)) throw pluginModelErrors.model_request_invalid("max_output_tokens 要是正整数");
+  // The one bound left is physical: a JavaScript timer waits at most 2^31-1 ms.
+  const timeout_ms = request.timeout_ms === undefined ? undefined : Math.min(request.timeout_ms, LONGEST_TIMER_MS);
+  return { output, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
 }
 
 /** Freeze the original input before any authority wait; labels never become paths. */
 function copiedImages(images: readonly PluginModelImage[] | undefined): readonly PluginModelImage[] | undefined {
   if (images === undefined) return undefined;
-  if (!Array.isArray(images) || images.length > 50) throw pluginModelErrors.model_limit_exceeded("每次最多发送 50 张图片");
-  let total = 0;
+  if (!Array.isArray(images)) throw pluginModelErrors.model_request_invalid("images 要是图片列表");
   return images.map(image => {
-    if (!image || !(image.bytes instanceof Uint8Array) || !image.bytes.byteLength || image.bytes.byteLength > 32 * 1024 * 1024
-      || (image.label !== undefined && typeof image.label !== "string")) throw pluginModelErrors.model_limit_exceeded("图片必须提供有效字节和可选名称，单张最多 32 MiB");
-    total += image.bytes.byteLength;
-    if (total > 128 * 1024 * 1024) throw pluginModelErrors.model_limit_exceeded("图片总大小最多 128 MiB");
+    if (!image || !(image.bytes instanceof Uint8Array) || !image.bytes.byteLength
+      || (image.label !== undefined && typeof image.label !== "string")) throw pluginModelErrors.model_request_invalid("图片必须提供有效字节和可选名称");
     return { bytes: new Uint8Array(image.bytes), ...(image.label === undefined ? {} : { label: image.label }) };
   });
 }

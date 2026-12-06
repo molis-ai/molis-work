@@ -3,10 +3,11 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actionResultSubject, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, jellyActions as a, jellyManifest, JELLY_PLUGIN_ID } from "@molis-ai/molis-work-plugin-jelly";
+import { actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
+import { openJellyStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 
 const zone = "Asia/Shanghai";
 function fixture(t: { after(fn: () => Promise<void>): void }) {
@@ -33,7 +34,7 @@ test("UPP-15 Jelly is a partition plugin with seventeen typed actions and no mod
   assert.equal(Object.keys(a).length, 17);
   assert.equal(jellyManifest.runtime, undefined, "no Home runtime: one instance per partition it is enabled in");
   assert.equal(typeof jellyManifest.databases?.partition?.schema, "string");
-  assert.deepEqual(jellyManifest.overview_projection, { kinds: ["event"], rolling_window: true });
+  assert.deepEqual(jellyManifest.overview_projection, { kinds: ["event"], rolling_window: true, refresh: { revalidate_on_visible: true } });
   assert.equal(jellyManifest.routes, undefined); assert.equal(jellyManifest.settings_entries, undefined);
   assert.ok(!JELLY_ACTION_PERMISSIONS.includes("model:invoke"));
   const directory = await f.bound.discover();
@@ -45,7 +46,7 @@ test("UPP-15 Jelly is a partition plugin with seventeen typed actions and no mod
   const named = await f.bound.invoke(a.createItem, { item: { title: "named", start_date: "2026-09-01" }, actor_id: "forged-actor" } as never);
   assert.doesNotMatch(JSON.stringify(named), /forged-actor/u);
   await f.bound.invoke(a.saveNote, { title: "Home A", body: "private" });
-  assert.equal((await other.bound.invoke(a.notes, {})).notes.length, 0);
+  assert.deepEqual(await other.bound.invoke(a.notes, {}), { items: [], next_cursor: null });
 });
 
 test("a single entry is created, moved as a whole, completed, changed on what it is now, deleted and put back", async t => {
@@ -131,6 +132,118 @@ test("a weekly series answers each scope at one occurrence, and its occurrences 
   assert.deepEqual(currentUndo.rows.series[0], { ...revised, revision: revised.revision + 2 });
 });
 
+test("SLIM-20 calendar pages interleave single and recurring entries and resume after a deleted occurrence", async t => {
+  const { bound } = fixture(t);
+  const range = { start: "2026-09-07", end: "2026-09-08", page_size: 2 };
+  await bound.invoke(a.createItem, { item: { id: "trip", title: "Trip", start_date: "2026-09-06", end_date: range.end } });
+  await bound.invoke(a.createItem, { item: { id: "call", title: "Call", start_date: range.start, start_time: 600, end_time: 630 } });
+  await bound.invoke(a.createSeries, { series: { id: "standup", title: "Standup", start_date: range.start, until: range.end, weekdays: [1, 2] } });
+  const first = await bound.invoke(a.calendar, range);
+  assert.deepEqual(first.items.map(row => row.id), ["trip", "standup@2026-09-07"]);
+  assert.ok(first.next_cursor);
+  await bound.invoke(a.deleteSeries, { id: "standup", original_date: range.start, scope: "onlyThis" });
+  const rest = await bound.invoke(a.calendar, { ...range, cursor: first.next_cursor });
+  assert.deepEqual(rest.items.map(row => row.id), ["standup@2026-09-08", "call"]);
+  assert.equal(rest.next_cursor, null);
+});
+
+test("SLIM-20 a note cursor keeps its date and text filters when the previous row is deleted", async t => {
+  const { bound, home } = fixture(t), day = "2026-09-07", nextDay = "2026-09-08";
+  const store = openJellyStore(home, "a");
+  try {
+    store.write(rows => {
+      const stamp = "2026-09-07T08:30:00.000Z";
+      for (const [id, title, date] of [["a", "Find A", day], ["b", "Find B", day], ["c", "Other", day], ["d", "Find D", nextDay]] as const) {
+        rows.insert("note", { id, day: date, title, body: "", body_marks: [], other_title: null, revision: 1, created_at: stamp, updated_at: stamp });
+      }
+    });
+  } finally { store.close(); }
+  const filter = { day, query: "find", page_size: 1 };
+  const first = await bound.invoke(a.notes, filter);
+  assert.deepEqual(first.items.map(row => row.id), ["a"]);
+  assert.ok(first.next_cursor);
+  await bound.invoke(a.deleteNote, { id: "a" });
+  const rest = await bound.invoke(a.notes, { ...filter, cursor: first.next_cursor });
+  assert.deepEqual(rest.items.map(row => row.id), ["b"]);
+  assert.equal(rest.next_cursor, null);
+  const range = { start: day, end: nextDay, page_size: 1 };
+  const firstDay = await bound.invoke(a.noteDays, range);
+  assert.deepEqual(firstDay.items, [day]);
+  assert.ok(firstDay.next_cursor);
+  assert.deepEqual(await bound.invoke(a.noteDays, { ...range, cursor: firstDay.next_cursor }), { items: [nextDay], next_cursor: null });
+});
+
+test("SLIM-20 search and workflow callers can reach older records in a large Jelly library", async t => {
+  const { bound, home } = fixture(t);
+  const store = openJellyStore(home, "a");
+  const old = "2000-01-03T00:00:00.000Z", recent = "2026-09-01T00:00:00.000Z";
+  try {
+    store.write(rows => {
+      for (let i = 0; i <= 2000; i++) {
+        const entry = { title: "Meeting", kind: "event" as const, category_id: "uncategorized", start_date: "2000-01-03", end_date: "2000-01-03",
+          start_time: null, end_time: null, time_zone: "UTC", notes: "", reminder_minutes: null, revision: 1, created_at: old, updated_at: i ? recent : old };
+        rows.insert("item", { ...entry, id: `event-${i}`, completed_at: old });
+        if (i <= 500) {
+          rows.insert("series", { ...entry, id: `weekly-${i}`, weekdays: [1], until: entry.end_date, exceptions: {}, completions: {} });
+          rows.insert("note", { id: `note-${i}`, title: `Diary ${i}`, body: "", day: null, other_title: null, body_marks: [],
+            revision: 1, created_at: old, updated_at: entry.updated_at });
+        }
+      }
+    });
+  } finally { store.close(); }
+  const remaining = new Set(["event-0", "weekly-0", "note-0"]);
+  let cursor: string | null = null;
+  do {
+    const page: SearchEntriesPage = await bound.invoke(jellySearchActions.entries, { cursor, limit: 100 });
+    for (const row of page.entries) remaining.delete(row.subject.id);
+    cursor = page.next_cursor;
+  } while (cursor !== null && remaining.size);
+  assert.deepEqual([...remaining], []);
+  const choices = await bound.invoke(jellyContentActions.list, {});
+  assert.ok(choices.some(row => row.item_id === "note-0" && row.title === "Diary 0"));
+});
+
+test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a series split", async t => {
+  const { home, caller, bound } = fixture(t);
+  const db = openJellyStore(home, "a");
+  try {
+    const notices: InvalidateTarget[] = [];
+    const handlers = createJellyActionHandlers({
+      read: db.read,
+      write: async (context, run) => { await context.beforeEffect(); return db.write(run); },
+    }, { invalidate(target) { assert.ok(target); notices.push(target); } });
+    const run = (action: ActionReference, input: unknown) => {
+      const handler = handlers.find(entry => entry.capability_id === action.capability_id && entry.version === action.version);
+      assert.ok(handler);
+      return handler.handle({ ...caller, beforeEffect: async () => {} }, input);
+    };
+    const delivery = { request_id: "same-delivery", title: "Meeting notes", body: "Decisions" };
+    const receipt = await run(jellyContentActions.receive, delivery);
+    const [note] = db.read(store => store.notes());
+    assert.ok(note);
+    const noteTarget = { topics: ["self", "search"], subjects: [{ kind: "jelly_note", id: note.id }] };
+    assert.deepEqual(notices.splice(0), [noteTarget]);
+    assert.deepEqual(await run(jellyContentActions.receive, delivery), receipt);
+    assert.deepEqual(notices, []);
+
+    const { restore } = await bound.invoke(a.deleteNote, { id: note.id });
+    await run(a.restore, { rows: restore });
+    assert.deepEqual(notices.splice(0), [noteTarget]);
+    await run(a.restore, { rows: restore });
+    assert.deepEqual(notices, []);
+
+    const { series } = await bound.invoke(a.createSeries, { series: { title: "Weekly", start_date: "2026-09-07", weekdays: [1] } });
+    await run(a.updateSeries, { id: series.id, original_date: "2026-09-14", scope: "thisAndFuture", patch: { title: "Later" } });
+    const occurrences = (await bound.invoke(a.calendar, { start: "2026-09-14", end: "2026-09-14" })).items;
+    const newId = occurrences.find(entry => entry.title === "Later")?.series_id;
+    assert.ok(newId && newId !== series.id);
+    assert.deepEqual(notices, [{ topics: ["self", "overview", "search"], subjects: [
+      { kind: "jelly_item", id: series.id }, { kind: "jelly_item", id: newId },
+    ] }]);
+    for (const action of [jellyContentActions.receive, a.restore, a.updateSeries]) assert.deepEqual(action.action.invalidates, []);
+  } finally { db.close(); }
+});
+
 test("deleting a category moves its entries, including a single date's change, to uncategorized, and undo moves them back", async t => {
   const f = fixture(t);
   const { category } = await f.bound.invoke(a.saveCategory, { name: "工作", color: "#3366CC" });
@@ -200,16 +313,20 @@ test("notes keep plain text or Markdown, pin to a day, list by day or words, mer
   const calendarBeforeNotes = await f.month();
   const { note } = await f.bound.invoke(a.saveNote, { title: "周一", body: "# 要点\n\n- 订会议室", day: "2026-09-07" });
   await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { read_revision: 0, title: "随想", body: "没有日期" });
-  assert.deepEqual((await f.bound.invoke(a.notes, { day: "2026-09-07" })).notes.map(row => row.id), [note.id]);
-  assert.deepEqual((await f.bound.invoke(a.notes, { day: null })).notes.map(row => row.title), ["随想"]);
-  assert.deepEqual((await f.bound.invoke(a.notes, { query: "会议室" })).notes.map(row => [row.id, row.excerpt]), [[note.id, "# 要点 - 订会议室"]]);
+  assert.deepEqual((await f.bound.invoke(a.notes, { day: "2026-09-07" })).items.map(row => row.id), [note.id]);
+  assert.deepEqual((await f.bound.invoke(a.notes, { day: null })).items.map(row => row.title), ["随想"]);
+  assert.deepEqual((await f.bound.invoke(a.notes, { query: "会议室" })).items.map(row => [row.id, row.excerpt]), [[note.id, "# 要点 - 订会议室"]]);
   // B112-13: the calendar-only response has the same contents whether the person has pinned notes or not.
   assert.deepEqual(await f.month(), calendarBeforeNotes);
-  assert.deepEqual(Object.keys(calendarBeforeNotes).sort(), ["categories", "items"]);
-  assert.deepEqual(await f.bound.invoke(a.noteDays, { start: "2026-09-01", end: "2026-09-30" }), { days: ["2026-09-07"] });
-  assert.deepEqual(await f.bound.invoke(a.noteDays, { start: "2026-09-08", end: "2026-09-30" }), { days: [] });
+  assert.deepEqual(Object.keys(calendarBeforeNotes).sort(), ["categories", "items", "next_cursor"]);
+  assert.deepEqual(await f.bound.invoke(a.noteDays, { start: "2026-09-01", end: "2026-09-30" }), { items: ["2026-09-07"], next_cursor: null });
+  assert.deepEqual(await f.bound.invoke(a.noteDays, { start: "2026-09-08", end: "2026-09-30" }), { items: [], next_cursor: null });
   await assert.rejects(f.bound.invoke(a.noteDays, { start: "2026-09-08", end: "2026-09-07" }), { code: "jelly.invalid" });
-  assert.equal((await f.bound.invoke(a.notes, { limit: 1 })).notes.length, 1);
+  const first = await f.bound.invoke(a.notes, { page_size: 1 });
+  assert.ok(first.next_cursor);
+  const next = await f.bound.invoke(a.notes, { cursor: first.next_cursor, page_size: 1 });
+  assert.deepEqual([...first.items, ...next.items].map(row => row.title).sort(), ["周一", "随想"]);
+  assert.equal(next.next_cursor, null);
   const read = note.body;
   const saved = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 1, read_body: read, body: "# 要点\n\n- 订会议室\n- 带投影" })).note;
   assert.deepEqual([saved.title, saved.body, saved.day, saved.revision, saved.body_marks], ["周一", "# 要点\n\n- 订会议室\n- 带投影", "2026-09-07", 2, []]);

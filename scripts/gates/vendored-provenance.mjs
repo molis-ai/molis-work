@@ -3,8 +3,7 @@
 // specs/archive/repository-anti-corruption/dependencies-and-sdk-plan.md §4.4 step 1, §4.5; the folder's rules are
 // vendor/prologue-sdk/README.md).
 //
-// The counts the other health gates keep only ever fall; this one is an invariant of the working tree, like the status line
-// of a spec, so it is plugged into the `absolute` problems of scripts/check-health-gates.mjs and needs no baseline. Rules:
+// An invariant of the working tree, one of the guardrails of scripts/check-health-gates.mjs; it needs no baseline. Rules:
 //
 //   1. Every `vendor/**/*.tgz` has `<file>.sha256` ("<sha256>  <file name>") and `<file>.provenance.json` beside it.
 //   2. The `.sha256` equals the SHA-256 of the archive; the provenance's `artifact` (file, bytes, sha256, integrity) equals

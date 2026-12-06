@@ -21,7 +21,7 @@ const affected = (over: Partial<Affected> = {}): Affected => ({ changes: [{ path
 const touching = (...files: string[]) => files.map((file) => ({ file }));
 const LIST = Array.from({ length: 10 }, (_, index) => `tests/item-${index}.test.ts`);
 const PRODUCT = [...LIST.map((file) => ({ file, browser: false })), ...["a", "b", "c", "d"].map((name) => ({ file: `tests/smoke-${name}.e2e.test.ts`, browser: true }))];
-const wholeShards = { security: [1, 2, 3, 4, 5, 6, 7, 8], product: [1, 2, 3, 4, 5, 6], macos: [1, 2] };
+const wholeShards = { security: [1, 2, 3, 4, 5], product: [1, 2, 3], macos: [1, 2] };
 
 test("RAC-1760 a job runs whole when affected-tests cannot narrow it, when what it runs with changed, or when it would select nearly all", () => {
   const whole = (job: keyof typeof wholeShards, input: Partial<Record<keyof Affected, unknown>> | null, pattern: RegExp, list: Array<string | { file: string; browser: boolean }> = LIST) => {
@@ -137,7 +137,7 @@ test("RAC-1762 the outputs: files only for some, an anchored pattern that matche
   assert.ok(!only.test(`${LIST[1]}x`) && !only.test(`x${LIST[1]}`) && !only.test("tests/item-1-test-ts"), "anchored, and a dot is a dot");
   const whole = decideJob({ job: "security", list: LIST, affected: null });
   const wholeLines = outputLines({ security: whole, product: whole, macos: decideJob({ job: "macos", list: LIST, affected: null }) });
-  assert.ok(wholeLines.includes("security_files=") && wholeLines.includes("product_only=") && wholeLines.includes("security_shards=[1,2,3,4,5,6,7,8]"), wholeLines.join(" | "));
+  assert.ok(wholeLines.includes("security_files=") && wholeLines.includes("product_only=") && wholeLines.includes("security_shards=[1,2,3,4,5]"), wholeLines.join(" | "));
   assert.deepEqual(wholeLines.filter((line: string) => line.startsWith("macos_")), ["macos_mode=whole", "macos_shards=[1,2]", "macos_files="]);
 });
 
@@ -243,7 +243,7 @@ test("RAC-1763 CIP-18 end to end: ordinary docs skip all three jobs, a plugin se
   commit("an invariant test");
   const invariant = select(root);
   assert.equal(invariant.outputs.security_mode, "whole", invariant.text);
-  assert.equal(invariant.outputs.security_shards, "[1,2,3,4,5,6,7,8]");
+  assert.equal(invariant.outputs.security_shards, "[1,2,3,4,5]");
   assert.deepEqual([invariant.outputs.macos_mode, invariant.outputs.macos_shards, invariant.outputs.macos_files], ["whole", "[1,2]", ""], invariant.text);
   assert.equal(invariant.outputs.product_mode, "none", "the invariant test is not in the product list");
 
@@ -324,14 +324,14 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
   assert.doesNotMatch(selection, /pnpm install/, "no dependencies: it starts at once");
   assert.ok(!blockingJobs().includes("test-selection"), "the selector is an auxiliary Verify dependency, not a required test result");
   assert.match(jobBlock("verify"), /^    needs: \[.*test-selection\]$/m, "Verify directly receives the selection result and modes");
-  assert.deepEqual(blockingJobs(), ["build", "account-login", "gates", "gates-built", "gate-rules", "secret-scan", "native-checks", "shell-checks", "security-invariants", "security-invariants-macos", "product-subset"], "the blocking jobs are the ones of today, including the shared build and all gate jobs");
+  assert.deepEqual(blockingJobs(), ["build", "checks", "account-login", "native-checks", "security-invariants", "security-invariants-macos", "product-subset"], "the blocking jobs are the ones of today, including the shared build and the one checks job");
   assert.match(jobBlock("verify"), /^    name: Verify$/m, "the required check keeps its name");
 
   for (const [name, key] of [["security-invariants", "security"], ["product-subset", "product"]] as const) {
     const job = jobBlock(name);
     assert.match(job, /^    needs: \[test-selection, queue-check, build\]$/m, name);
     assert.ok(job.includes(`    if: \${{ !cancelled() && needs.build.result == 'success' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.test-selection.outputs.documentation_mode == 'only')) && needs.test-selection.result == 'success' && needs.test-selection.outputs.${key}_mode == 'none') }}`), `${name}: only successful none skips on a PR; all other selections run after build succeeds, except a trusted verified push`);
-    assert.ok(job.includes(`shard: \${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.${key}_mode == 'some' && needs.test-selection.outputs.${key}_shards || '${key === "security" ? "[1, 2, 3, 4, 5, 6, 7, 8]" : "[1, 2, 3, 4, 5, 6]"}') }}`), `${name}: every leg unless a selection that succeeded said fewer`);
+    assert.ok(job.includes(`shard: \${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.${key}_mode == 'some' && needs.test-selection.outputs.${key}_shards || '${key === "security" ? "[1, 2, 3, 4, 5]" : "[1, 2, 3]"}') }}`), `${name}: every leg unless a selection that succeeded said fewer`);
     assert.doesNotMatch(job, /^    continue-on-error:/m, `${name} blocks: a red run turns Verify red (decision #14, 2026-10-31)`);
     assert.ok(job.includes("${{ matrix.shard }}/${{ strategy.job-total }}"), `${name}: the shard is counted out of the legs that run`);
   }

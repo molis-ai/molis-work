@@ -236,7 +236,7 @@ The handbook explains architecture and examples; the Skill guides execution; the
 
 Order: real bugs and permission or state problems → contract and integration gaps → module boundaries → sharing and SDK extraction → cleanup → handbooks and Skills. Tie every change to a concrete problem, evidence and acceptance; finish small complete paths rather than piling up unverified refactors.
 
-Verify by risk: type checks, boundary checks, targeted tests (`node scripts/affected-tests.mjs` to pick, `node scripts/run-tests.mjs` to run), builds and real integration. The full suite runs in CI, never locally ([parallel development §5–7](../system/PARALLEL-DEVELOPMENT.md)). Gates only get stricter against the merge-base; see [tooling/gates/README.md](../../tooling/gates/README.md).
+Verify by risk: type checks, the guardrails (`pnpm health:check`, `pnpm boundary:check`, `pnpm secrets:check`), targeted tests (`node scripts/affected-tests.mjs` to pick, `node scripts/run-tests.mjs` to run), builds and real integration. The full suite runs in CI, never locally ([parallel development §5–7](../system/PARALLEL-DEVELOPMENT.md)). Only a check that holds a `C-01..C-12` floor or prevents real damage, and passes or fails on the working tree, becomes a guardrail (no number that may only go down against the merge-base); other quality rules go into the development requirements, the Skills and the review prompts, with method and examples. See [tooling/gates/README.md](../../tooling/gates/README.md).
 
 Representative end-to-end scenarios:
 

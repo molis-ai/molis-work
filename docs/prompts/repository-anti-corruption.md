@@ -129,9 +129,9 @@ List the largest files, classes and functions and review each by its reasons to 
 - **Hotspots.** Aggregate files that every line of work edits become per-package registrations that the shell only reads; large public contract files are split by domain. Acceptance: the hotspot table of section 3 drops clearly.
 - **Ownership.** Every package or area has an owner in [SSOT-MATRIX.md](../SSOT-MATRIX.md) and `.github/CODEOWNERS`. The shared core is contracts, kernel, the action service, Agent Host and the shell; changes there run the full suite in CI on the final head.
 - **Contract changes** follow [CONTRACT-CHANGES.md](../system/CONTRACT-CHANGES.md): in the pre-release phase, change in place and update every consumer in the same pull request.
-- **Public API snapshots.** Changing the public API of contracts or the plugin SDK means running `pnpm api:update`, committing the generated files and stating the impact on callers in the pull request.
+- **Public API changes.** Changing the public API of contracts or the plugin SDK means stating the impact on callers in the pull request; it is judged in review (`113-2` retired the API snapshots and `pnpm api:update`).
 - **CI.** A stable product subset runs on every pull request; intermittent failures are quarantined with an owner and expiry; the full suite runs in CI. See [tooling/gates/README.md](../../tooling/gates/README.md) for what is checked.
-- **Collaboration rules** live in [PARALLEL-DEVELOPMENT.md](../system/PARALLEL-DEVELOPMENT.md) and `AGENTS.md` points to it: merge order and hubs, the vendored Prologue package, the machine slot, baseline comparison, worktree cleanup.
+- **Collaboration rules** live in [PARALLEL-DEVELOPMENT.md](../system/PARALLEL-DEVELOPMENT.md) and `AGENTS.md` points to it: merge order and hubs, the vendored Prologue package, the machine slot, worktree cleanup.
 - **Pull request size:** split large requirements by package and layer; contracts and extension points first, implementation after.
 - **Feedback speed:** incremental builds, per-file isolated test processes, targeted test selection; remove each remaining reason something must run serially.
 
@@ -169,7 +169,7 @@ Walk every contract added since the last pass along definition → registration 
 
 ### 4.13 Gates
 
-Gates only get stricter: each is measured against the merge-base and a pull request cannot loosen it. Put into gates only rules that are stable, important and mechanically verifiable; everything else (quality, performance, style, state-machine tidiness, naming) moves forward into development requirements, Skills and Plugin Studio Advanced Settings. Do not add gates or tests that regex-scan source or docs or count things mechanically. Every gate gets one mutation check proving it really blocks. Changing a gate or CI needs the user's approval first. What exists today and how it is measured is in [tooling/gates/README.md](../../tooling/gates/README.md) and [scripts/gates/README.md](../../scripts/gates/README.md).
+Since `113-2` (decision 70) a check may block a merge only if it holds a `C-01..C-12` floor or prevents real, irreversible damage, and it passes or fails on the working tree alone: no number that may only go down, no merge-base comparison, no baseline. Today there are seven guardrails ([tooling/gates/README.md](../../tooling/gates/README.md)); everything else (quality, performance, style, state-machine tidiness, naming) moves forward into development requirements, Skills and Plugin Studio Advanced Settings. Do not add gates or tests that regex-scan source or docs or count things mechanically. Every guardrail gets one mutation check proving it really blocks. Changing a gate or CI needs the user's approval first. What exists today and how it is measured is in [tooling/gates/README.md](../../tooling/gates/README.md) and [scripts/gates/README.md](../../scripts/gates/README.md).
 
 ### 4.14 Handbooks and Skills
 
@@ -187,7 +187,7 @@ One name and one definition per concept in [GLOSSARY.md](../system/GLOSSARY.md);
 
 ### 4.16 Code style and static checks
 
-Biome covers the minimal rule set (floating promises, empty `catch`, explicit `any`, `as unknown as`, leftover debug output); all packages inherit the same strict TypeScript base. Rust, Swift, shell and Python are checked with `node scripts/gates/native-checks.mjs <rust|swift|shell|python>`.
+Biome covers the minimal rule set (floating promises, empty `catch`, explicit `any`, `as unknown as`, leftover debug output) as `pnpm lint` and an editor reminder, not a CI gate; all packages inherit the same strict TypeScript base. Rust, Swift, shell and Python are checked with `node scripts/gates/native-checks.mjs <rust|swift|shell|python>`.
 
 ### 4.17 Dependencies and the Prologue SDK
 
@@ -216,7 +216,7 @@ New capabilities such as automatic updates, crash reporting and observability, o
 
 **Each slice** states the real problem, evidence, new boundary, cost and the affected behaviour and tests; afterwards rerun the affected scenarios and tests and update the measurements of section 3.
 
-**Branches:** start from the latest `origin/main`; one topic per pull request; sync by merging `origin/main` and then run `pnpm merge:regenerate`; do not accumulate unverified refactors.
+**Branches:** start from the latest `origin/main`; one topic per pull request; sync by merging `origin/main` and resolving conflicts by hand (there are no merge drivers since `113-2`); do not accumulate unverified refactors.
 
 **Tests:** never skip, loosen or delete key assertions to pass. Tests protect behaviour and protocols, not accidental implementation. When code moves, move its tests to the new entry; no test keeps calling a retired implementation.
 
@@ -242,7 +242,7 @@ Keep one spec for the pass that links earlier rounds instead of repeating them. 
 6. the layer verdicts and violations;
 7. the large-unit list with verdicts and splits;
 8. the extension point list and the extension rehearsal results;
-9. parallel development: hotspot results, ownership, contract process, API snapshots, CI changes, feedback speed, collaboration docs;
+9. parallel development: hotspot results, ownership, contract process, public API impact notes, CI changes, feedback speed, collaboration docs;
 10. per-plugin conclusions on implementation, contracts, integration and experience;
 11. conclusions on data, state, events, permissions and lifecycle, with the database owner table;
 12. what was pushed down to Prologue, shared, kept in the business layer or deferred, and why;
@@ -251,7 +251,7 @@ Keep one spec for the pass that links earlier rounds instead of repeating them. 
 15. dependency and Prologue SDK status;
 16. the security invariants and their tests;
 17. old/new switch-overs and cleanup results; feature status decisions;
-18. new or changed gates with their mutation checks;
+18. new or changed guardrails with their mutation checks;
 19. verdicts on earlier findings (section 4.9);
 20. test expectation fixes, regression fixes, added coverage, compared with the behaviour baseline;
 21. the handbook and Skill inventory, verification and links;
@@ -273,7 +273,7 @@ Accept by the four goals, together with the final standard of the systematic rev
 **Safe in parallel**
 
 - The hotspot table of section 3 has dropped clearly; aggregate files have become per-package registrations.
-- Ownership is in SSOT and CODEOWNERS; the contract process and API snapshots work; CI runs the product subset.
+- Ownership is in SSOT and CODEOWNERS; the contract process works; CI runs the product subset.
 - Collaboration rules are in the repository and `AGENTS.md` points to them.
 - The glossary is complete.
 

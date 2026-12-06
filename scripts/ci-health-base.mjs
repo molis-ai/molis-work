@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// CI helper for the health gates (specs/archive/repository-anti-corruption §5a): prints the commit to hand to
-// `check-health-gates.mjs --base`, after making sure the clone holds what the gate reads there (that commit, the
-// merge-base of it and HEAD, and their trees) without fetching the whole history.
+// CI helper for the change selection (scripts/ci-test-selection.mjs --base): prints the commit to compare the change with,
+// after making sure the clone holds what the selection reads there (that commit, the merge-base of it and HEAD, and their
+// trees) without fetching the whole history.
 //
 // The checkout is shallow (actions/checkout fetch-depth: 2). Which commit to compare with depends on the event:
 //   pull_request   HEAD is the merge commit GitHub builds (refs/pull/N/merge); its first parent is the base branch as it

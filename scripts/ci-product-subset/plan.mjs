@@ -7,10 +7,15 @@
 //                                 right now. It stays in the list but its result does not count; every entry has an owner and
 //                                 an end date, and the end date is at most 30 days after `since`.
 //
-// This module reads and judges the two files. `readPlan` has no clock, so the health gate (scripts/gates/product-subset.mjs,
-// `pnpm health:check`) and the runner (scripts/ci-product-subset.mjs) read them the same way; the two questions that need a date
+// This module reads and judges the two files. `readPlan` has no clock, so the runner (scripts/ci-product-subset.mjs) and the
+// security-invariants check (scripts/gates/security-invariants.mjs) read them the same way; the two questions that need a date
 // (`resolvePlan`: has an entry run out, `datingProblems`: does one begin in the future) are asked by the runner with `today`.
 // Node built-ins only: it runs before any dependency is installed.
+//
+// A file that starts processes of its own and needs the runner's CPU to itself declares it in its own header with a line
+// `// @runs-alone: <why>` (RUNS_ALONE). Such an entry carries `alone: true`: the shard planner counts it as filling every slot of its
+// runner while it runs, and the runner starts it with no other file beside it. The declaration lives in the test file, never in a
+// list of names here.
 //
 // Why quarantine is a list with an end and not a skip: nothing in a test file is skipped or loosened. A quarantined file keeps
 // being run by the runner (after the files that count, with whatever time is left) and by the Linux probe and every local run;
@@ -26,6 +31,8 @@ import path from "node:path";
 import { createTestReader } from "../ci-linux-probe/select.mjs";
 
 export const LIST_FILE = "tests/ci-product-subset.txt";
+/** The header line a test file writes when it must run with no other file on its runner (it starts processes of its own). */
+export const RUNS_ALONE = /^\/\/ @runs-alone:[ \t]*\S/m;
 export const QUARANTINE_FILE = "tests/quarantine.json";
 const CODEOWNERS_FILE = ".github/CODEOWNERS";
 
@@ -138,9 +145,10 @@ export function readPlan(root) {
     if (!existsSync(path.join(root, file))) { problems.push(`${LIST_FILE}:${line}: ${file} does not exist (renamed or deleted: change the line, or remove it)`); return { file, line, marks: [], browser: false, missing: true }; }
     const { marks } = reader.classify(file);
     const browser = marks.includes("browser");
+    const alone = RUNS_ALONE.test(readFileSync(path.join(root, file), "utf8"));
     if (marks.includes("live")) problems.push(`${LIST_FILE}:${line}: ${file} is a live file (it reaches a real model or service when opted in); the subset runs without those opt-ins, so most of it would only skip`);
     if (!browser && marks.includes("darwin")) problems.push(`${LIST_FILE}:${line}: ${file} touches macOS-only paths or tools (marked darwin by the Linux probe's rules); the subset runs on Linux`);
-    return { file, line, marks, browser };
+    return { file, line, marks, browser, alone };
   });
 
   const smokes = entries.filter((entry) => entry.browser);

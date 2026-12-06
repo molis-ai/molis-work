@@ -48,11 +48,10 @@ export function testRunsInJob(job: string, gateSelection = ""): string[][] {
     .map((line) => /^\s+run: (node scripts\/run-tests\.mjs .*)$/.exec(line)?.[1])
     .filter((line): line is string => Boolean(line))
     .map((line) => {
-      const gate = /^node scripts\/run-tests\.mjs --gate-rules "\$SELECTED_GATE_TESTS"(?: --gate-rule-group (source|health|budgets))?(?: --shard .+)?$/.exec(line);
+      const gate = /^node scripts\/run-tests\.mjs --gate-rules "\$SELECTED_GATE_TESTS"(?: --shard .+)?$/.exec(line);
       if (!gate) return line.split(/\s+/);
       const tests = readdirSync(fileURLToPath(new URL("../", import.meta.url))).map(name => `tests/${name}`);
-      const group = gate[1] as "source" | "health" | "budgets" | undefined;
-      return ["node", "scripts/run-tests.mjs", ...gateRuleFiles(tests, gateSelection, group)];
+      return ["node", "scripts/run-tests.mjs", ...gateRuleFiles(tests, gateSelection)];
     });
 }
 

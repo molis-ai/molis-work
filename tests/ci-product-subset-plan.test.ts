@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,12 +6,11 @@ import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { classifyFile } from "../scripts/ci-linux-probe/select.mjs";
 import { BROWSER_SMOKES, datingProblems, dayNumber, LIST_FILE, parseList, parseQuarantine, QUARANTINE_FILE, QUARANTINE_LIMITS, readPlan, REQUIRED_ENTRIES, resolvePlan } from "../scripts/ci-product-subset/plan.mjs";
-import { productSubsetProblems } from "../scripts/gates/product-subset.mjs";
 import { blockingJobs, jobBlock, testRunsInJob } from "./fixtures/ci-workflow.js";
 
-// specs/archive/repository-anti-corruption §4.7 (W2-16, decision #14): the rules the CI product subset's two files keep, as the health gate
-// and the runner both read them (scripts/ci-product-subset/plan.mjs). Each rule is mutation-verified here on small scratch
-// repositories: the base is valid, one thing is broken, and the gate must say so. The runner's own behaviour is in
+// specs/archive/repository-anti-corruption §4.7 (W2-16, decision #14): the rules the CI product subset's two files keep, as the runner
+// reads them (scripts/ci-product-subset/plan.mjs). Each rule is mutation-verified here on small scratch repositories: the base is
+// valid, one thing is broken, and the plan must say so. The runner's own behaviour is in
 // tests/ci-product-subset.test.ts.
 //
 // The words the Linux probe marks files by are spelled in pieces, so that this file does not carry the marks of the fixtures it
@@ -23,7 +21,6 @@ const CHROME = w("google", "-chrome");
 const LIVE_ACCEPTANCE = w("MOLIS_WORK_LIVE", "_ACCEPTANCE");
 const MAC_APP = w("/Applic", "ations/Chrome.app/Con", "tents/MacOS/x");
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const gateScript = fileURLToPath(new URL("../scripts/check-health-gates.mjs", import.meta.url));
 
 const directories: string[] = [];
 after(() => { for (const directory of directories) rmSync(directory, { recursive: true, force: true }); });
@@ -81,7 +78,18 @@ test("a valid list and an empty quarantine file have no problems; a repository w
   const plan = readPlan(bare);
   assert.equal(plan.applies, false);
   assert.deepEqual(plan.problems, []);
-  assert.deepEqual(productSubsetProblems(bare), []);
+});
+
+test("CIP-20 a file runs alone only by its own header line; mentioning the words elsewhere or leaving out the reason does not count", () => {
+  const plan = readPlan(scratch({ files: {
+    "tests/flow-a.test.ts": '// first line\n// @runs-alone: starts four child processes at once\nimport test from "node:test";\ntest("ok", () => {});\n',
+    "tests/flow-b.test.ts": 'import test from "node:test";\n// a comment that says @runs-alone in passing\n// @runs-alone:\ntest("ok", () => {});\n',
+  } }));
+  assert.deepEqual(plan.problems, []);
+  const alone = (file: string) => plan.entries.find((entry: { file: string }) => entry.file === file)?.alone;
+  assert.equal(alone("tests/flow-a.test.ts"), true);
+  assert.equal(alone("tests/flow-b.test.ts"), false, "a header without a reason, or the words inside a sentence, is not the declaration");
+  assert.equal(alone("tests/i18n.test.ts"), false);
 });
 
 test("one of the two files without the other is a problem", () => {
@@ -242,43 +250,16 @@ test("the entries a file carries are its kind and marks, and a missing file is l
   assert.deepEqual(parseQuarantine(quarantine(entry())).problems, []);
 });
 
-test("the health gate prints the plan's problems with a prefix, and `pnpm health:check` runs it", () => {
+test("a listed file that is gone is a problem of the plan, which the runner refuses before it runs anything", () => {
+  // Since 113-2 no health gate reads the two files; scripts/ci-product-subset.mjs refuses a plan with problems (tests/ci-product-subset.test.ts).
   const broken = scratch({ list: [...ALWAYS, "tests/gone.test.ts"] });
-  const lines = productSubsetProblems(broken);
-  assert.ok(lines.length > 0 && lines.every((line) => line.startsWith("product subset: ")), lines.join("\n"));
-  only(lines, /tests\/gone\.test\.ts does not exist/);
-  // The hook in scripts/check-health-gates.mjs, on a scratch git repository: the same gate script, another root.
-  const git = (dir: string, ...args: string[]) => execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "user.name=gates", "-c", "user.email=gates@example.invalid", ...args], { cwd: dir, encoding: "utf8", stdio: "pipe" });
-  const repo = scratch();
-  const put = (file: string, text: string) => { mkdirSync(path.dirname(path.join(repo, file)), { recursive: true }); writeFileSync(path.join(repo, file), text); };
-  git(repo, "init", "-q", "-b", "main");
-  put("tooling/gates/limits.json", JSON.stringify({ file: 200, classLines: 100, classMethods: 30, functionLines: 80, vendoredPrologueSdk: 2 }, null, 2) + "\n");
-  put("tooling/gates/root-allowlist.json", JSON.stringify({ note: "fixture", allowed: { ".github": "ci", tests: "tests", tooling: "tooling", "package.json": "root manifest" } }, null, 2) + "\n");
-  put("package.json", JSON.stringify({ name: "fixture" }) + "\n");
-  const gate = (...args: string[]) => { const run = spawnSync(process.execPath, [gateScript, "--root", repo, ...args], { encoding: "utf8" }); return { code: run.status, out: `${run.stdout}${run.stderr}` }; };
-  assert.equal(gate("--update").code, 0);
-  git(repo, "add", "-A");
-  git(repo, "commit", "-q", "-m", "base");
-  const clean = gate("--base", "main");
-  assert.equal(clean.code, 0, clean.out);
-  for (const [name, change, expected] of [
-    ["a listed file is gone", () => rmSync(path.join(repo, "tests/flow-b.test.ts")), /product subset: .*tests\/flow-b\.test\.ts does not exist/],
-    ["a quarantine runs longer than 30 days", () => put(QUARANTINE_FILE, quarantine(entry({ expires: "2027-01-01" }))), /product subset: .*30 days/],
-  ] as const) {
-    change();
-    const broken = gate("--base", "main");
-    assert.equal(broken.code, 1, `${name}: ${broken.out}`);
-    assert.match(broken.out, expected, name);
-    git(repo, "checkout", "-q", "--", ".");
-  }
-  assert.equal(gate("--base", "main").code, 0, "restored");
+  only(readPlan(broken).problems, /tests\/gone\.test\.ts does not exist/);
 });
 
 test("on this repository: the list and the quarantine file are valid, the i18n test and 3 to 5 smokes are in, and every quarantined file is listed", () => {
   const plan = readPlan(repoRoot);
   assert.equal(plan.applies, true);
   assert.deepEqual(plan.problems, []);
-  assert.deepEqual(productSubsetProblems(repoRoot), []);
   assert.ok(plan.entries.some((item) => item.file === "tests/i18n.test.ts"));
   const smokes = plan.entries.filter((item) => item.browser);
   assert.ok(smokes.length >= BROWSER_SMOKES.min && smokes.length <= BROWSER_SMOKES.max, smokes.map((item) => item.file).join(", "));

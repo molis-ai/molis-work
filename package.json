@@ -41,8 +41,6 @@
   "scripts": {
     "dev": "node scripts/start-account-environment.mjs --env dev",
     "preflight": "node scripts/preflight-env.mjs",
-    "prepare": "node scripts/setup-merge-drivers.mjs",
-    "merge:regenerate": "node scripts/regenerate-after-merge.mjs",
     "web:personal": "node scripts/start-account-environment.mjs",
     "test:personal": "node scripts/run-tests.mjs tests/personal-auth.test.ts tests/personal-http.test.ts tests/desktop-shell-bootstrap.test.ts",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
@@ -53,7 +51,6 @@
     "boundary:check:run": "pnpm --filter @molis-ai/molis-work-test-kit... run build && node scripts/check-package-boundaries.mjs",
     "health:check": "node scripts/check-health-gates.mjs",
     "lint": "biome lint --max-diagnostics=none",
-    "api:update": "node scripts/gates/api-snapshot.mjs --update",
     "page-assets:check": "node scripts/gates/page-assets.mjs",
     "secrets:check": "node scripts/check-secrets.mjs",
     "boundary:test": "node scripts/machine-slot.mjs run test --label boundary-tests -- pnpm run boundary:test:run",
@@ -89,8 +86,7 @@
     "desktop:install:macos": "bash apps/desktop/tooling/install-macos-app.sh",
     "desktop:start:macos": "bash apps/desktop/tooling/start-macos-app.sh",
     "molis-work": "tsx apps/desktop/launchers/cli/main.ts",
-    "typecheck:tests": "node scripts/machine-slot.mjs run health --label test-types -- tsc -p tooling/types/tsconfig.tests.json",
-    "typecheck:tests:check": "node scripts/machine-slot.mjs run health --label test-types-check -- node scripts/gates/test-typecheck.mjs"
+    "typecheck:tests": "node scripts/machine-slot.mjs run health --label test-types -- tsc -p tooling/types/tsconfig.tests.json"
   },
   "dependencies": {
     "@adeptify/intelligence-client": "file:vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz",

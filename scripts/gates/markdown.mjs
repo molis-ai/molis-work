@@ -1,6 +1,6 @@
 // Shared reading of Markdown for the doc-reference gates (scripts/gates/README.md). No dependency beyond node.
 //
-// A "snapshot" is what check-health-gates.mjs hands every gate: { files: string[], read(file): string | null }, the tracked
+// A "snapshot" is what the callers hand in: { files: string[], read(file): string | null }, the tracked
 // files of the working tree (or of a commit) and a reader. Existence always means "tracked in the snapshot", never "on
 // disk", so an ignored build output or a local scratch file cannot make a link look fine here and broken in CI.
 import path from "node:path";
@@ -9,7 +9,7 @@ import { allowedRoots } from "./allowlist.mjs";
 /**
  * Files that are live documentation: Markdown at a root entry the allow-list names (tooling/gates/root-allowlist.json, read
  * through allowlist.mjs) outside every archive, vendored build and generated evidence folder. A root entry the allow-list
- * does not name (outputs/, .zcode/) is not documentation of this repository: the root-entries gate owns what happens to it.
+ * does not name (outputs/, .zcode/) is not documentation of this repository: the allow-list says what may sit at the root.
  */
 export function liveDocs(snapshot) {
   const roots = allowedRoots(snapshot);

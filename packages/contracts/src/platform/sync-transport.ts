@@ -12,13 +12,13 @@ export type SyncConflictState = (event: SyncEvent, local: unknown, localRevision
 export interface SyncBlobReference { digest:string; size:number }
 export type SyncBlobSource = SyncBlobReference & (
   | { bytes:Uint8Array; readPart?:never }
-  | { bytes?:never; readPart(offset:number,length:number,signal?:AbortSignal):Promise<Uint8Array> }
+  | { bytes?:never; readPart(offset:number,target:Uint8Array,signal?:AbortSignal):Promise<number> }
 );
 
 /** The receive path checks references against the event. The owner can install verified bytes without a local path. */
 export interface SyncBlobReader {
   (reference:SyncBlobReference):Promise<Uint8Array>;
-  /** Stage and verify the attachment now. Install only after the full event passes owner validation, never during inspection. */
+  /** Stage and verify the attachment now. Install only after owner validation, never during inspection. Each chunk is borrowed until the iterator advances. */
   stage?(reference:SyncBlobReference,install:(parts:AsyncIterable<Uint8Array>,authorize:()=>void)=>Promise<void>):Promise<void>;
 }
 /** Preserve the attachment reader through an owner scope without weakening its deferred checks. */

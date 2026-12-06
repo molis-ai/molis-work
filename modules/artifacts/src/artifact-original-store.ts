@@ -99,7 +99,7 @@ function syncOriginalDirectory(home:string,projectId:string,create:boolean){
 export function artifactOriginalSource(home:string,projectId:string,ref:SyncBlobReference,authorize:()=>void):SyncBlobSource {
   return {
     ...ref,
-    async readPart(offset,length,signal){
+    async readPart(offset,target,signal){
       authorize();signal?.throwIfAborted();
       const directory=syncOriginalDirectory(home,projectId,false);
       const unavailable=()=>artifactErrors['artifacts.artifact.not_found']('成果原件暂不可读');
@@ -111,15 +111,15 @@ export function artifactOriginalSource(home:string,projectId:string,ref:SyncBlob
         const current=syncOriginalDirectory(home,projectId,false);
         const named=current===directory?lstatSync(join(directory,ref.digest),{throwIfNoEntry:false}):null;
         if(!stat.isFile()||stat.size!==ref.size||!named?.isFile()||named.dev!==stat.dev||named.ino!==stat.ino)throw unavailable();
-        const data=Buffer.allocUnsafe(length);
-        for(let read=0;read<length;){
+        let read=0;
+        while(read<target.byteLength){
           authorize();signal?.throwIfAborted();
-          const {bytesRead}=await handle.read(data,read,length-read,offset+read);
+          const {bytesRead}=await handle.read(target,read,target.byteLength-read,offset+read);
           if(!bytesRead)throw unavailable();
           read+=bytesRead;
         }
         authorize();signal?.throwIfAborted();
-        return data;
+        return read;
       }finally{await handle.close();}
     },
   };

@@ -119,7 +119,7 @@ export function syncTransport(ports:{
     }
     return result as T;
   };
-  const binary=async(route:string,body:Buffer|undefined,check:()=>void,partSignal?:AbortSignal)=>{
+  const binary=async(route:string,body:Buffer|undefined,check:()=>void,partSignal?:AbortSignal,target?:Uint8Array)=>{
     const {response,signal}=await send(route,body,body===undefined?'GET':'PUT','application/octet-stream',check,undefined,partSignal);
     if(!response.ok)throw syncError('invalid','同步附件传输失败');
     const limit=4*1024*1024;
@@ -135,8 +135,12 @@ export function syncTransport(ports:{
         if(part.done)break;
         length+=part.value.byteLength;
         if(length>limit)throw syncError('limit','同步附件分块过大');
-        chunks.push(part.value);
+        if(target){
+          if(length>target.byteLength)throw syncError('invalid','同步附件校验失败');
+          target.set(part.value,length-part.value.byteLength);
+        }else chunks.push(part.value);
       }
+      if(target)return target.subarray(0,length);
       return chunks.length===1?chunks[0]!:Buffer.concat(chunks,length);
     } catch(error) {
       void reader.cancel(error).catch(()=>undefined);

@@ -152,7 +152,7 @@ export class PersonalSync {
       waitForContinuation:()=>waitForSyncContinuation(signal,()=>this.backoff.delay()),
       ...(onProgress?{onProgress}:{}),
       json:<T>(route:string,body?:unknown,signal?:AbortSignal)=>this.request<T>(route,body,body===undefined?'GET':'POST',check,undefined,signal),
-      binary:(route,body,signal)=>this.transport.binary(route,body===undefined?undefined:Buffer.from(body.buffer,body.byteOffset,body.byteLength),check,signal),
+      binary:(route,body,signal,target)=>this.transport.binary(route,body===undefined?undefined:Buffer.from(body.buffer,body.byteOffset,body.byteLength),check,signal,target),
     };
   }
   private db<T>(run:(db:import('node:sqlite').DatabaseSync)=>T):T {

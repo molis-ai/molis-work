@@ -15,11 +15,11 @@ import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-stor
 import {syncRoundResponse} from './fixtures/sync-round.js';
 
 const PART=4*1024*1024;
+const NETWORK_SLICE=64*1024;
 const hash=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 for(const [label,size] of [['50 MB',50_000_000],['150 MiB',150*1024*1024]] as const)test(
   `SYNC-PERF-03 S-126 actual ${label} artifact originals sync from and into the owner file store`,{timeout:60000},async t=>{
   const large=label==='150 MiB';
-  const originalPart=(part:number,corrupt=false)=>Buffer.alloc(Math.min(PART,size-part*PART),part+(corrupt?2:1));
   const root=mkdtempSync(join(tmpdir(),'sync-real-original-'));
   const homes=['source','target'].map(name=>join(root,name));
   const space=personalStorageSpace('https://auth.example.test','work','alice');
@@ -27,13 +27,28 @@ for(const [label,size] of [['50 MB',50_000_000],['150 MiB',150*1024*1024]] as co
   const clients:PersonalSync[]=[];
   t.after(()=>{clients.forEach(client=>client.close());rmSync(root,{recursive:true,force:true});});
   const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},catalog=>catalog.createProject({display_name:'Streamed original',actor_id:'alice'}));
+  await withMolisWorkProjectCatalog({homeDirectory:homes[1]},catalog=>assert.deepEqual(catalog.listProjects(),[]));
   const source=join(root,'original.bin'),sourceFd=openSync(source,'wx',0o600);
-  try{for(let part=0;part<Math.ceil(size/PART);part++)writeFileSync(sourceFd,originalPart(part));}
-  finally{closeSync(sourceFd);}
+  const samples:{length:number;good:Uint8Array;bad:Uint8Array;checksum:string;corruptedChecksum:string}[]=[];
+  try{
+    for(let part=0;part<Math.ceil(size/PART);part++){
+      const length=Math.min(PART,size-part*PART);
+      const good=Buffer.alloc(NETWORK_SLICE,part+1),bad=Buffer.alloc(NETWORK_SLICE,part+2);
+      const checksum=createHash('sha256'),corruptedChecksum=createHash('sha256');
+      for(let offset=0;offset<length;offset+=NETWORK_SLICE){
+        const count=Math.min(NETWORK_SLICE,length-offset);
+        const bytes=good.subarray(0,count);
+        checksum.update(bytes);
+        corruptedChecksum.update(bad.subarray(0,count));
+        writeFileSync(sourceFd,bytes);
+      }
+      samples.push({length,good,bad,checksum:checksum.digest('hex'),corruptedChecksum:corruptedChecksum.digest('hex')});
+    }
+  }finally{closeSync(sourceFd);}
   const stored=await storeArtifactOriginal(homes[0]!,project.project_id,source);
   const store=new LocalProjectDatabase(project.database_path);
   try{
-    new ArtifactsModule({db:store.db,appendEvent:event=>store.appendEvent(event)}).commands.registerVersion({
+    new ArtifactsModule({db:store.db,appendEvent:event=>store.appendEvent(event),eventCursor:id=>store.eventCursor(id)}).commands.registerVersion({
       project_id:project.project_id,artifact_id:'original',version:1,actor_id:'alice',artifact_type_id:IMPORTED_DOCUMENT_TYPE,schema_version:2,
       title:'Stored original',media_type:'application/octet-stream',origin:{kind:'imported',file_name:'original.bin'},producer:ARTIFACT_PRODUCER,
       content:{kind:'inline',payload:{title:'Stored original',content:'',format:'file',original_file:{filename:'original.bin',mime:'application/octet-stream',...stored}}},
@@ -90,7 +105,7 @@ for(const [label,size] of [['50 MB',50_000_000],['150 MiB',150*1024*1024]] as co
     const blob=byDigest.get(digest)!;
     assert.ok(blob);
     if(path==='/v1/blobs/reserve'||path==='/v1/blobs/status'){
-      const parts=[...blob.parts].map(([part,checksum])=>({part,checksum:corrupt&&digest===stored.sha256&&(large||part===0)?hash(originalPart(part,true)):checksum}));
+      const parts=[...blob.parts].map(([part,checksum])=>({part,checksum:corrupt&&digest===stored.sha256&&(large||part===0)?samples[part]!.corruptedChecksum:checksum}));
       return Response.json({digest,size:blob.size,ready:blob.ready,parts});
     }
     if(path==='/v1/blobs/complete'){
@@ -104,16 +119,28 @@ for(const [label,size] of [['50 MB',50_000_000],['150 MiB',150*1024*1024]] as co
     if(init?.method==='PUT'){
       const bytes=init.body as Uint8Array;
       assert.ok(bytes.byteLength<=PART);
-      blob.parts.set(part,hash(bytes));
+      const checksum=hash(bytes);
+      blob.parts.set(part,checksum);
       if(digest===stored.sha256){
         uploadedParts++;
-        assert.equal(hash(bytes),hash(originalPart(part)));
+        assert.equal(checksum,samples[part]!.checksum);
       }else blob.inline=Buffer.from(bytes);
       return new Response(null);
     }
-    if(digest===stored.sha256)downloadedParts++;
     assert.equal(existsSync(destination),false,'downloaded bytes and previews must stay in private staging');
-    return new Response(new Uint8Array(digest===stored.sha256?originalPart(part,corrupt&&(large||part===0)):blob.inline!));
+    if(digest!==stored.sha256)return new Response(new Uint8Array(blob.inline!));
+    downloadedParts++;
+    const filePart=samples[part]!,slice=corrupt&&(large||part===0)?filePart.bad:filePart.good;
+    let remaining=filePart.length;
+    // A network response consumes immutable 64 KiB slices instead of allocating and copying each 4 MiB part.
+    return new Response(new ReadableStream<Uint8Array<ArrayBufferLike>>({
+      pull(controller){
+        const count=Math.min(remaining,slice.byteLength);
+        controller.enqueue(slice.subarray(0,count));
+        remaining-=count;
+        if(!remaining)controller.close();
+      },
+    }),{headers:{'content-length':String(filePart.length)}});
   };
 
   for(const home of homes){
@@ -166,7 +193,7 @@ for(const [label,size] of [['50 MB',50_000_000],['150 MiB',150*1024*1024]] as co
     assert.ok(local);
     const db=new LocalProjectDatabase(local.database_path);
     try{
-      const row=new ArtifactsModule({db:db.db,appendEvent:e=>db.appendEvent(e)}).query.getArtifactVersion(project.project_id,{artifact_id:'original',version:1});
+      const row=new ArtifactsModule({db:db.db,appendEvent:e=>db.appendEvent(e),eventCursor:id=>db.eventCursor(id)}).query.getArtifactVersion(project.project_id,{artifact_id:'original',version:1});
       assert.deepEqual(row?.payload,{title:'Stored original',content:'',format:'file',original_file:{filename:'original.bin',mime:'application/octet-stream',...stored}});
     }finally{db.close();}
   });

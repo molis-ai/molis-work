@@ -22,7 +22,7 @@ interface Receipt extends SyncBlobReference {ready:boolean;parts:{part:number;ch
 export interface BlobChannel {
   assert():void;
   json<T>(route:string,body?:unknown,signal?:AbortSignal):Promise<T>;
-  binary(route:string,body?:Uint8Array,signal?:AbortSignal):Promise<Uint8Array>;
+  binary(route:string,body?:Uint8Array,signal?:AbortSignal,target?:Uint8Array):Promise<Uint8Array>;
   onProgress?(delta:{done:number;total:number;attachment?:string;part?:number;fresh?:boolean}):void;
   onUploadConfirmed?(operation:string,digest:string):void;
   waitForContinuation?():Promise<void>;
@@ -34,6 +34,12 @@ export function isBlobBudgetExhausted(error:unknown):boolean {
 
 /** One cycle has a bounded request budget; D1 receipts and local parts survive a process restart. */
 export function blobTransfer(home:string,channel:BlobChannel,budget:{remaining:number}={remaining:32}){
+  const available:Buffer[]=[];
+  const borrow=(size:number)=>{
+    const index=available.findIndex(buffer=>buffer.byteLength>=size);
+    return index===-1?Buffer.allocUnsafe(size):available.splice(index,1)[0]!;
+  };
+  const recycle=(buffer:Buffer)=>{available.push(buffer);};
   const exhausted=()=>syncError('busy','附件传输尚未完成，请继续同步',{sync_resume:true});
   const take=()=>{
     channel.assert();
@@ -67,12 +73,14 @@ export function blobTransfer(home:string,channel:BlobChannel,budget:{remaining:n
     if(source.bytes){
       if(source.bytes.byteLength!==reference.size||hash(source.bytes)!==reference.digest)throw syncError('invalid','同步附件校验失败');
     }else{
-      const whole=createHash('sha256');
-      for(let part=0;part<count;part++){
-        const bytes=await readSourcePart(source,part,parent);
-        whole.update(bytes);
-        checksums[part]=hash(bytes);
-      }
+      const whole=createHash('sha256'),buffer=borrow(Math.min(CHUNK,reference.size));
+      try{
+        for(let part=0;part<count;part++){
+          const bytes=await readSourcePart(source,part,parent,buffer);
+          whole.update(bytes);
+          checksums[part]=hash(bytes);
+        }
+      }finally{recycle(buffer);}
       if(whole.digest('hex')!==reference.digest)throw syncError('invalid','同步附件校验失败');
     }
     if(db(connection=>connection.prepare('SELECT 1 FROM sync_blob_uploads WHERE namespace=? AND operation=? AND digest=?').get(namespace,operation,reference.digest)))return;
@@ -94,19 +102,29 @@ export function blobTransfer(home:string,channel:BlobChannel,budget:{remaining:n
         return;
       }
       take();
-      const bytes=await readSourcePart(source,part,signal),checksum=hash(bytes);
-      if(checksums[part]!==undefined&&checksums[part]!==checksum)throw syncError('invalid','同步附件校验失败');
-      checksums[part]=checksum;
-      await channel.binary('/v1/blobs/chunk?'+new URLSearchParams({namespace,digest:reference.digest,part:String(part)}),bytes,signal);signal.throwIfAborted();channel.assert();channel.onProgress?.({attachment,part,fresh:true,done:length,total:0});
+      const buffer=source.bytes?undefined:borrow(length);
+      let reusable=true;
+      try{
+        const bytes=await readSourcePart(source,part,signal,buffer),checksum=hash(bytes);
+        if(checksums[part]!==undefined&&checksums[part]!==checksum)throw syncError('invalid','同步附件校验失败');
+        checksums[part]=checksum;
+        reusable=false;
+        await channel.binary('/v1/blobs/chunk?'+new URLSearchParams({namespace,digest:reference.digest,part:String(part)}),bytes,signal);
+        reusable=true;
+        signal.throwIfAborted();channel.assert();
+        channel.onProgress?.({attachment,part,fresh:true,done:length,total:0});
+      }finally{if(buffer&&reusable)recycle(buffer);}
     },parent);
     take();await channel.json('/v1/blobs/complete',{namespace,digest:reference.digest,partsDigest:blobPartsDigest(reference.size,checksums)},parent);parent?.throwIfAborted();channel.assert();remember();
   }
-  async function readSourcePart(source:SyncBlobSource,part:number,signal?:AbortSignal){
+  async function readSourcePart(source:SyncBlobSource,part:number,signal?:AbortSignal,buffer?:Buffer){
     channel.assert();signal?.throwIfAborted();
     const offset=part*CHUNK,length=Math.min(CHUNK,source.size-offset);
-    const bytes=source.bytes?source.bytes.subarray(offset,offset+length):await source.readPart(offset,length,signal);
+    if(source.bytes)return source.bytes.subarray(offset,offset+length);
+    const bytes=buffer!.subarray(0,length);
+    const read=await source.readPart(offset,bytes,signal);
     signal?.throwIfAborted();channel.assert();
-    if(!(bytes instanceof Uint8Array)||bytes.byteLength!==length)throw syncError('invalid','同步附件校验失败');
+    if(read!==length)throw syncError('invalid','同步附件校验失败');
     return bytes;
   }
   async function verifyDownload(namespace:string,input:SyncBlobReference,protection:SyncLocalProtection|undefined,operation:string|undefined,asBytes:boolean){
@@ -116,8 +134,8 @@ export function blobTransfer(home:string,channel:BlobChannel,budget:{remaining:n
     const expectedSize=(part:number)=>Math.min(CHUNK,reference.size-part*CHUNK);
     const corrupt=()=>syncError('invalid','同步暂存校验失败，原数据已保留');
     if(protection&&cachedParts.some(part=>!Number.isSafeInteger(part)||part<0||part>=count))throw corrupt();
-    const cached=(part:number)=>{
-      const saved=cache.read(reference,part);
+    const cached=(part:number,target?:Uint8Array)=>{
+      const saved=cache.read(reference,part,target);
       if(!saved)return null;
       if(saved.bytes.byteLength===expectedSize(part)&&hash(saved.bytes)===saved.checksum)return saved;
       if(protection)throw corrupt();
@@ -126,23 +144,29 @@ export function blobTransfer(home:string,channel:BlobChannel,budget:{remaining:n
     const verify=()=>{
       const result=asBytes?Buffer.allocUnsafe(reference.size):null;
       const whole=createHash('sha256'),checksums:string[]=[];
-      for(let part=0;part<count;part++){
-        const saved=cached(part);
-        if(!saved)return null;
-        checksums.push(saved.checksum);
-        whole.update(saved.bytes);
-        result?.set(saved.bytes,part*CHUNK);
-      }
+      const buffer=protection?undefined:borrow(Math.min(CHUNK,reference.size));
+      try{
+        for(let part=0;part<count;part++){
+          const saved=cached(part,buffer);
+          if(!saved)return null;
+          checksums.push(saved.checksum);
+          whole.update(saved.bytes);
+          result?.set(saved.bytes,part*CHUNK);
+        }
+      }finally{if(buffer)recycle(buffer);}
       channel.assert();
       if(whole.digest('hex')!==reference.digest)return null;
       return {bytes:result,async *parts(){
-        for(const [part,checksum] of checksums.entries()){
+        const buffer=protection?undefined:borrow(Math.min(CHUNK,reference.size));
+        try{
+          for(const [part,checksum] of checksums.entries()){
+            channel.assert();
+            const saved=cached(part,buffer);
+            if(saved?.checksum!==checksum)throw corrupt();
+            yield saved.bytes;
+          }
           channel.assert();
-          const saved=cached(part);
-          if(saved?.checksum!==checksum)throw corrupt();
-          yield saved.bytes;
-        }
-        channel.assert();
+        }finally{if(buffer)recycle(buffer);}
       }};
     };
     if(cachedParts.length===count&&cachedParts.every((part,i)=>part===i)){
@@ -154,12 +178,20 @@ export function blobTransfer(home:string,channel:BlobChannel,budget:{remaining:n
     const attachment=JSON.stringify(['download',namespace,operation,reference.digest]);
     channel.onProgress?.({attachment,done:0,total:reference.size});
     await transferWithinBudget(receipt.parts.length,async (part,signal)=>{
-      const expected=receipt.parts.find(p=>p.part===part)!,size=expectedSize(part);
-      const saved=cached(part);
-      if(saved?.checksum===expected.checksum){channel.onProgress?.({attachment,part,done:size,total:0});return;}
-      take();const bytes=await channel.binary('/v1/blobs/chunk?'+new URLSearchParams({namespace,digest:reference.digest,part:String(part)}),undefined,signal);signal.throwIfAborted();channel.assert();
-      if(bytes.byteLength!==size||hash(bytes)!==expected.checksum)throw syncError('invalid','同步附件校验失败');
-      cache.write(reference,part,expected.checksum,bytes);channel.onProgress?.({attachment,part,fresh:true,done:size,total:0});
+      const expected=receipt.parts.find(p=>p.part===part)!,size=expectedSize(part),buffer=borrow(size);
+      let reusable=true;
+      try{
+        const saved=cached(part,buffer);
+        if(saved?.checksum===expected.checksum){channel.onProgress?.({attachment,part,done:size,total:0});return;}
+        take();
+        reusable=false;
+        const bytes=await channel.binary('/v1/blobs/chunk?'+new URLSearchParams({namespace,digest:reference.digest,part:String(part)}),undefined,signal,buffer.subarray(0,size));
+        reusable=true;
+        signal.throwIfAborted();channel.assert();
+        if(bytes.byteLength!==size||hash(bytes)!==expected.checksum)throw syncError('invalid','同步附件校验失败');
+        cache.write(reference,part,expected.checksum,bytes);
+        channel.onProgress?.({attachment,part,fresh:true,done:size,total:0});
+      }finally{if(reusable)recycle(buffer);}
     });
     const result=verify();
     if(!result)throw syncError('invalid','同步附件校验失败');

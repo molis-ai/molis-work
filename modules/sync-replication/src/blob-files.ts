@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {closeSync,constants,fstatSync,lstatSync,mkdirSync,openSync,readFileSync,readdirSync,realpathSync,renameSync,rmdirSync,unlinkSync,writeFileSync} from 'node:fs';
+import {closeSync,constants,fstatSync,lstatSync,mkdirSync,openSync,readFileSync,readSync,readdirSync,realpathSync,renameSync,rmdirSync,unlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {syncError} from './sync-errors.js';
 
@@ -37,7 +37,7 @@ export function blobFiles(home:string,namespace:string,authorize:()=>void){
     const directory=root(digest);
     return directory?readdirSync(directory).filter(name=>partName(name)).map(Number).sort((a,b)=>a-b):[];
   };
-  const read=(digest:string,part:number)=>{
+  const read=(digest:string,part:number,target?:Uint8Array)=>{
     const directory=root(digest);
     if(!directory||!partName(String(part)))return null;
     let fd:number;
@@ -46,10 +46,26 @@ export function blobFiles(home:string,namespace:string,authorize:()=>void){
     try{
       const stat=fstatSync(fd);
       if(!stat.isFile()||stat.size<=64||stat.size>64+MAX_PART_SIZE)return null;
-      const stored=readFileSync(fd);
-      const checksum=stored.subarray(0,64).toString('ascii'),bytes=stored.subarray(64);
+      if(!target){
+        const stored=readFileSync(fd);
+        const checksum=stored.subarray(0,64).toString('ascii'),bytes=stored.subarray(64);
+        authorize();
+        return HEX.test(checksum)?{checksum,bytes}:null;
+      }
+      const size=stat.size-64;
+      if(size>target.byteLength)return null;
+      const header=Buffer.allocUnsafe(64);
+      if(readSync(fd,header,0,64,0)!==64)return null;
+      const checksum=header.toString('ascii');
+      if(!HEX.test(checksum))return null;
+      let offset=0;
+      while(offset<size){
+        const bytesRead=readSync(fd,target,offset,size-offset,64+offset);
+        if(!bytesRead)return null;
+        offset+=bytesRead;
+      }
       authorize();
-      return HEX.test(checksum)?{checksum,bytes}:null;
+      return {checksum,bytes:target.subarray(0,size)};
     }finally{closeSync(fd);}
   };
   const release=(digest:string,includeTemporary=false)=>{

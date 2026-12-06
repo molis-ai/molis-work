@@ -176,7 +176,7 @@ test("standalone Plugin CLI refuses dev and install with plugin.host_required an
     const cli = fileURLToPath(new URL("../tooling/plugin-cli/bin/molis-work-plugin.mjs", import.meta.url));
     const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd: directory, encoding: "utf8" });
     const state = join(directory, "state");
-    for (const run of [invoke("dev", directory, state, "ui:register", "--allow-unsigned-development"), invoke("dev", directory, state, "ui:register", "--allow-unsigned-development", "--locale", "en"), invoke("dev", directory, state, "ui:register", "--no-flag")]) {
+    for (const run of [invoke("dev", directory, state, "ui:register"), invoke("dev", directory, state, "ui:register", "--locale", "en")]) {
       assert.equal(run.status, 1, run.stderr);
       const refusal = JSON.parse(run.stderr) as { code: string; message: string };
       assert.equal(refusal.code, "plugin.host_required");

@@ -32,11 +32,11 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
   let store: LocalProjectDatabase | undefined;
   let privateDb: SqliteDatabase | undefined;
   try {
-    const invalid = spawnSync(process.execPath, [cli, "create", project, "invalid", "developer", "local-binding"], { encoding: "utf8" });
+    const invalid = spawnSync(process.execPath, [cli, "create", project, "invalid", "developer"], { encoding: "utf8" });
     assert.equal(invalid.status, 1);
-    execFileSync(process.execPath, [cli, "create", project, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "developer", "local-binding"]);
+    execFileSync(process.execPath, [cli, "create", project, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "developer"]);
     const original = readFileSync(join(project, "index.mjs"), "utf8");
-    const repeat = spawnSync(process.execPath, [cli, "create", project, "ec816a07-64a6-4a90-a5d1-0df59fc85458", "developer", "local-binding"], { encoding: "utf8" });
+    const repeat = spawnSync(process.execPath, [cli, "create", project, "ec816a07-64a6-4a90-a5d1-0df59fc85458", "developer"], { encoding: "utf8" });
     assert.equal(repeat.status, 1);
     assert.equal(readFileSync(join(project, "index.mjs"), "utf8"), original);
     const validated = JSON.parse(execFileSync(process.execPath, [cli, "validate", join(project, "manifest.json")], { encoding: "utf8" }));
@@ -159,20 +159,14 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const grants = definition.manifest.permissions.map(permission => permission.permission).join(",");
     // Node prints an ExperimentalWarning for node:sqlite on stderr; silence it so the
     // assertions read the CLI's own JSON contract rather than the runtime's chatter.
-    const dev = (target: string, permissions: string, flag = "--allow-unsigned-development", source = project) =>
+    const dev = (target: string, permissions: string, source = project) =>
       spawnSync(
         process.execPath,
-        ["--disable-warning=ExperimentalWarning", appCli, "plugin", "dev", source, target, permissions, flag],
+        ["--disable-warning=ExperimentalWarning", appCli, "plugin", "dev", source, target, permissions],
         { encoding: "utf8" },
       );
     // 48-1 BL-plugin-cli-dev-uncoded-errors: each refusal that is not the Manifest names its own code, not plugin.manifest_invalid.
     const refusal = (run: ReturnType<typeof dev>) => JSON.parse(run.stderr) as { developed: boolean; code: string; message: string; details?: Record<string, unknown> };
-    const unauthorized = dev(state, grants, "--not-authorized");
-    assert.equal(unauthorized.status, 1, unauthorized.stderr);
-    assert.equal(unauthorized.stdout, "");
-    assert.equal(refusal(unauthorized).code, "plugin.unsigned_development_required");
-    assert.equal(refusal(unauthorized).developed, false);
-    assert.equal(existsSync(state), false, "missing execution authority must not create development data");
     const ordinary = join(directory, "ordinary-project");
     mkdirSync(ordinary);
     writeFileSync(join(ordinary, "user-data.txt"), "keep me");
@@ -195,7 +189,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     }
     const devUncodedStderr: string[] = [];
     const devUncodedStatus = await runPluginCli(
-      ["dev", project, state, grants, "--allow-unsigned-development"],
+      ["dev", project, state, grants],
       { stdout() {}, stderr(line) { devUncodedStderr.push(line); } },
       {
         async runDevelopment() { throw new Error("boom in plugin code"); },
@@ -213,7 +207,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     ] as const) {
       const stderrLines: string[] = [];
       const status = await runPluginCli(
-        ["dev", project, state, grants, "--allow-unsigned-development"],
+        ["dev", project, state, grants],
         { stdout() {}, stderr(line) { stderrLines.push(line); } },
         {
           async runDevelopment() { throw Object.assign(new Error(message), { code, details }); },
@@ -236,10 +230,10 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     // A Manifest that really is wrong still says so, and the empty state directory it was given stays empty.
     const brokenSource = join(directory, "broken-manifest");
     cpSync(project, brokenSource, { recursive: true });
-    writeFileSync(join(brokenSource, "manifest.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(project, "manifest.json"), "utf8")), version: "01.0.0" }));
+    writeFileSync(join(brokenSource, "manifest.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(project, "manifest.json"), "utf8")), kind: "not-a-kind" }));
     const brokenState = join(directory, "broken-state");
     mkdirSync(brokenState);
-    const broken = dev(brokenState, grants, "--allow-unsigned-development", brokenSource);
+    const broken = dev(brokenState, grants, brokenSource);
     assert.equal(broken.status, 1, broken.stderr);
     assert.equal(broken.stdout, "");
     assert.equal(refusal(broken).code, "plugin.manifest_invalid", broken.stderr);
@@ -266,7 +260,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     }
     // FSS-60 FSS-62: the real `molis-work plugin dev` command draws in the language it is given, from the plugin's own files.
     const devIn = (locale: string, target: string) => spawnSync(process.execPath,
-      ["--disable-warning=ExperimentalWarning", appCli, "plugin", "dev", project, join(directory, target), grants, "--allow-unsigned-development", "--locale", locale], { encoding: "utf8" });
+      ["--disable-warning=ExperimentalWarning", appCli, "plugin", "dev", project, join(directory, target), grants, "--locale", locale], { encoding: "utf8" });
     const inEnglish = devIn("en", "state-en"), inChinese = devIn("zh", "state-zh");
     const inJapanese = devIn("ja", "state-ja");
     assert.equal(inJapanese.status, 0, inJapanese.stderr);
@@ -392,7 +386,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       assert.equal(runWithLocale("en", () => runWithPluginText(activation, () => copy.t("notes.main.source", { name: "Tom's" }))), "Source: Tom&#039;s");
     } finally { copyWords(); }
     assert.ok(existsSync(join(repositorySample, "node_modules/@molis-ai/molis-work-plugin-sdk/dist/page-globals.d.ts")));
-    const repositoryRun = dev(join(directory, "repository-state"), grants, "--allow-unsigned-development", repositorySample);
+    const repositoryRun = dev(join(directory, "repository-state"), grants, repositorySample);
     assert.equal(repositoryRun.status, 0, repositoryRun.stderr);
     const repositoryResult = JSON.parse(repositoryRun.stdout);
     assert.equal(repositoryResult.installation.state, "uninstalled");
@@ -402,7 +396,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
 
     // QRF-08: two independent authors keep both generated plugins installed in the same runtime.
     const secondProject = join(directory, "drafts");
-    execFileSync(process.execPath, [appCli, "plugin", "create", secondProject, "769402f6-4a20-40fd-b71d-43e5c07df80f", "second-author", "dev-binding"]);
+    execFileSync(process.execPath, [appCli, "plugin", "create", secondProject, "769402f6-4a20-40fd-b71d-43e5c07df80f", "second-author"]);
     execFileSync("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(directory, "npm-cache"),
       join(directory, "molis-ai-molis-work-contracts-0.0.0.tgz"), join(directory, "molis-ai-molis-work-plugin-sdk-0.0.0.tgz")],
     { cwd: secondProject });

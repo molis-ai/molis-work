@@ -727,7 +727,7 @@ test("W1-c2 S-reserved-host-prefix a development plugin whose text_prefix is the
     symlinkSync(join(REPO_ROOT, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
     const state = join(directory, "state");
     await assert.rejects(runLocalPluginDevelopment({ directory: sample, state_directory: state,
-      grants: manifest.permissions.map(value => value.permission), allow_unsigned_development: true }), { code: "plugin.id_namespace_conflict" });
+      grants: manifest.permissions.map(value => value.permission) }), { code: "plugin.id_namespace_conflict" });
     const database = homeSqlitePath(join(state, "home"), "plugin-runtime");
     if (existsSync(database)) {
       const db = openTestSqlite(database);

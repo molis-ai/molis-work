@@ -20,7 +20,7 @@
 - 安装按插件 UUID 登记。Home 级 `plugin_consents` 记录本人对声明的同意。
 - 安装与修复经 `apps/local-host/src/plugin-install-service.ts`。外壳展示权限、范围及将要替换的包，并把选择交给常驻 Host。
 - 执行与同等合同（第 113 批 X-2a）：装好的包是代码包（`manifest.json`、`index.mjs`、可选 `client.mjs` 与 `locales/`），和内置插件跑在同一个 ExtensionHost 进程里，每个插件一个 worker（`apps/local-host/src/extension-host/`）：进程只读代码根，不能写文件、起程序、直接联网，联网只经 `services.connections`，存储只经宿主服务（S-extension-host-isolation）；页面是 `srcdoc` 帧载入的 `client.mjs`，帧的策略只放行这个插件自己的页面代码。官方、自造、创作台与外装插件用同一套 Manifest 声明（`resume_summary`、`placement_relation`、`settings_entries`、`memory_scene`、`state_machines`、多语言 `ui.locales` 等），没有按来源的分支。
-- 升级兼容声明与本机开发：`upgrade_compatibility.compatible_from_versions` / `migratable_from_versions` 支持显式确认换版；`molis-work plugin dev --allow-unsigned-development` 仅用于隔离开发目录试跑，由 Runtime 的 `inProcess.admit` 守住唯一进程内例外（宿主构建不拥有的其余进程内代码一律被 `plugin.in_process_denied` 拒绝）。
+- 升级兼容声明与本机开发：`upgrade_compatibility.compatible_from_versions` / `migratable_from_versions` 支持显式确认换版；`molis-work plugin dev` 仅用于隔离开发目录试跑，由 Runtime 的 `inProcess.admit` 守住唯一进程内例外（宿主构建不拥有的其余进程内代码一律被 `plugin.in_process_denied` 拒绝）。
 - 随应用附带的分发包由应用目录中的 UUID 与内容摘要认出，也通过普通安装预览。
 
 **仍在规划中（尚未实现）**：

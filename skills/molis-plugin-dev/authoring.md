@@ -81,7 +81,7 @@ MOLIS_WORK_HOME="$plugin_dev_dir/home" MOLIS_WORK_SECRET_BACKEND=file \
 
 `dev`：真实安装、启动、poll 一次、渲染已注册 UI、卸载并撤 UI。退出码 0 只表示这次健康检查和 poll 成功，**不是**浏览器交互已验收。状态目录必须是新目录、空目录或已有 `.molis-work-plugin-development.json` 的开发目录。不要用正式项目目录。
 
-空 grant `""` 应被拒。从目录执行本地开发源码的 `dev` 命令需要显式 `--allow-unsigned-development`。普通安装包由宿主按 UUID 与整包摘要读取，代码在独立的 ExtensionHost 里运行（`C-02`）。
+空 grant `""` 应被拒。从目录执行本地开发源码的 `dev` 命令只在为开发造的隔离宿主里跑，不进用户的 Home。普通安装包由宿主按 UUID 与整包摘要读取，代码在独立的 ExtensionHost 里运行（`C-02`）。
 
 ### 从源码树构建
 

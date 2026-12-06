@@ -15,7 +15,7 @@ const COMMANDS: readonly { line: string; host?: true }[] = [
   { line: "pack <directory> <output.json>" },
   { line: "pack-content <skills-directory> <output.json> --plugin-id <id> --name <name> [--version <version>] --publisher-id <id> [--scope project|home] [--compatible-from <versions>]" },
   { line: "pack-bundled <pack-directory> <output-directory>" },
-  { line: "dev <source-directory> <isolated-state-directory> <comma-separated-grants> --allow-unsigned-development [--locale <language>]", host: true },
+  { line: "dev <source-directory> <isolated-state-directory> <comma-separated-grants> [--locale <language>]", host: true },
   { line: "install <package.json> <project-id> [--confirm]", host: true },
 ];
 
@@ -28,7 +28,6 @@ function usage(host: PluginCliHost | undefined): string {
 
 /**
  * `host_required`: `dev` and `install` asked of the standalone `molis-work-plugin`, which has no Host to run them in.
- * `unsigned_development_required`: `dev` without `--allow-unsigned-development`, refused before the Host reads anything.
  * `development_failed`: a `dev` run that stopped for a reason with no code of its own (the plugin's code threw, say); never a Manifest verdict.
  */
 /** Author notes never fail a command; the terminal shows where each one points so the author can act on it. */
@@ -37,7 +36,6 @@ const authorNotes = (notes: readonly ManifestAdvisory[]) =>
 
 const cliErrors = defineErrorCodes("plugin", {
   host_required: "unavailable",
-  unsigned_development_required: "invalid",
   development_failed: "internal",
   command_failed: "internal",
 });
@@ -49,7 +47,7 @@ export interface PluginCliOutput {
 
 export interface PluginCliHost {
   /** `locale` is the language the run renders in, one of the plugin's `ui.locales.available`; left out, its default. */
-  runDevelopment(input: { directory: string; state_directory: string; grants: string[]; allow_unsigned_development: true; locale?: string }): Promise<PluginDevelopmentResult>;
+  runDevelopment(input: { directory: string; state_directory: string; grants: string[]; locale?: string }): Promise<PluginDevelopmentResult>;
   /** Asks the Home's resident Host to preview a package, or with `confirm` to install it; answers what the Host answered. */
   install(input: { bundle_path: string; project_id: string; confirm: boolean }): Promise<Record<string, unknown>>;
 }
@@ -60,7 +58,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     return 0;
   }
   const arities: Record<string, number> = { validate: 2, create: 4, pack: 3 };
-  arities.dev = 5;
+  arities.dev = 4;
   if (args[0] === "install") return runInstall(args.slice(1), output, host);
   if (args[0] === "pack-content") {
     try {
@@ -88,7 +86,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     }
   }
   // `dev` may end with `--locale <language>`, after the arguments it reads by position.
-  const devLocale = args[0] === "dev" && args.length === 7 && args[5] === "--locale" ? args[6] : undefined;
+  const devLocale = args[0] === "dev" && args.length === 6 && args[4] === "--locale" ? args[5] : undefined;
   if (arities[args[0]!] !== args.length && devLocale === undefined) {
     output.stderr(usage(host));
     return 2;
@@ -96,9 +94,8 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
   try {
     if (args[0] === "dev") {
       if (!host) throw cliErrors.host_required("dev 要在 Molis Work 本体的命令里跑：molis-work plugin dev …（仓库里是 node dist/cli/main.js plugin dev …）；molis-work-plugin 是不带 Host 的独立工具，不另建一套数据库");
-      if (args[4] !== "--allow-unsigned-development") throw cliErrors.unsigned_development_required("开发源码执行需要 --allow-unsigned-development；grant 不是 OS sandbox");
       const result = await host.runDevelopment({ directory: args[1]!, state_directory: args[2]!,
-        grants: args[3]!.split(",").map(value => value.trim()).filter(Boolean), allow_unsigned_development: true, ...(devLocale === undefined ? {} : { locale: devLocale }) });
+        grants: args[3]!.split(",").map(value => value.trim()).filter(Boolean), ...(devLocale === undefined ? {} : { locale: devLocale }) });
       output.stdout(`${JSON.stringify(result)}\n`);
       return result.health.ok && result.poll.ok ? 0 : 1;
     }

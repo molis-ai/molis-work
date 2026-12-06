@@ -100,7 +100,7 @@ async function developmentState(t: TestContext) {
   await writeFile(join(sample, "index.mjs"), sampleSource.replace("async sync() {", 'async sync() {\n        await services.actions.invoke({ capability_id: "goals.snapshot.read", version: 1 }, {});'));
   const state = join(directory, "state");
   const run = () => runLocalPluginDevelopment({ directory: sample, state_directory: state,
-    grants: manifest.permissions.map(value => value.permission), allow_unsigned_development: true });
+    grants: manifest.permissions.map(value => value.permission) });
   assert.equal((await run()).poll.ok, true, "the real entry reaches current Goals initialize and runs the sample");
   const databasePath = join(state, "development.db");
   assert.equal(withDatabase(databasePath, db => db.prepare("SELECT COUNT(*) AS count FROM boards").get()?.count), 1,

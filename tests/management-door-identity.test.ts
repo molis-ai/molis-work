@@ -221,7 +221,7 @@ test("a plugin that lists the plugin development run under consumes is refused",
     await startProjectPlugins(host, ref);
     const entries = [
       { name: "run plugin development", capability: retiredDevelopment,
-        input: { directory: "/nonexistent", project_id, grants: [], allow_unsigned_development: true } as unknown },
+        input: { directory: "/nonexistent", project_id, grants: [] } as unknown },
     ];
     // W3-07-6-02: the old protocol is absent from the actual Host, including the normal user client.
     for (const { capability, input } of entries) await assert.rejects(hostOwnClient(host, ref).invoke(capability, input), { code: "actions.missing" });
@@ -244,17 +244,17 @@ test("W3-07-6-01 RAC-997: the plugin development run takes no actor: one named i
   // RAC-997: the door takes a Host made for development (no Home, closed after), never the project's ordinary Host.
   const host = createPrivateDevelopmentHost();
   try {
-    await assert.rejects(developInPrivateHost(ordinary, ref, { directory: "/nonexistent", project_id, grants: [], allow_unsigned_development: true }), { code: "actions.forbidden" },
+    await assert.rejects(developInPrivateHost(ordinary, ref, { directory: "/nonexistent", project_id, grants: [] }), { code: "actions.forbidden" },
       "an ordinary Host, with a Home and its projects, does not run unsigned code");
     for (const identity of [{ actor_id: "someone-else" }, { actor_id: LOCAL_PERSON_ACTOR_ID }, { actor_kind: "user" }, { audit_actor_id: "runtime:forged:session" }]) {
-      await assert.rejects(developInPrivateHost(host, ref, { directory: "/nonexistent", project_id, grants: [], allow_unsigned_development: true, ...identity } as never),
+      await assert.rejects(developInPrivateHost(host, ref, { directory: "/nonexistent", project_id, grants: [], ...identity } as never),
         { code: "actions.input_invalid" }, `refuses ${Object.keys(identity).join(" and ")}`);
     }
     // The project is the one the client opened: another project in the arguments is a scope mismatch, checked before the identity.
-    await assert.rejects(developInPrivateHost(host, ref, { directory: "/nonexistent", project_id: "foreign", grants: [], allow_unsigned_development: true, actor_id: "someone-else" } as never),
+    await assert.rejects(developInPrivateHost(host, ref, { directory: "/nonexistent", project_id: "foreign", grants: [], actor_id: "someone-else" } as never),
       { code: "actions.scope_mismatch" });
     // Without an identity the call gets as far as the directory it was asked to load: the refusal above came first.
-    await assert.rejects(developInPrivateHost(host, ref, { directory: "/nonexistent", project_id, grants: [], allow_unsigned_development: true }),
+    await assert.rejects(developInPrivateHost(host, ref, { directory: "/nonexistent", project_id, grants: [] }),
       (error: unknown) => (error as { code?: string }).code !== "actions.input_invalid");
   } finally { await host.close(); await done(); }
 });

@@ -102,7 +102,7 @@ test("a bundled entry registers under its plugin_id and names the installation w
     try {
       assert.deepEqual((await shipped.platform.start([{ definition: registerHostCode(plugin()) }])).running, [BUILT_IN]);
       const installId = shipped.installOf(BUILT_IN).install_id;
-      assert.notEqual(installId, BUILT_IN);
+      assert.equal(installId, BUILT_IN, "an installation is its plugin UUID (decision 70)");
       assert.equal(shipped.registered.length, 1);
       assert.equal(shipped.registered[0]!.provider_id, BUILT_IN);
       assert.equal(shipped.registered[0]!.plugin_install_id, installId);
@@ -207,7 +207,7 @@ test("plugin dev runs a developed plugin under its plugin_id and names its own i
     const manifest = JSON.parse(readFileSync(join(sample, "manifest.json"), "utf8")) as { permissions: Array<{ permission: string }> };
     const actions = pluginActions(store, DEMO_PROJECT_ID);
     const seen: ActionProvider[] = [];
-    const result = await runPluginDevelopment({ directory: sample, grants: manifest.permissions.map(value => value.permission), allow_unsigned_development: true }, {
+    const result = await runPluginDevelopment({ directory: sample, grants: manifest.permissions.map(value => value.permission) }, {
       repository: new MemoryPluginRuntimeRepository(), project_id: DEMO_PROJECT_ID, actor_id: "local-plugin-developer", ui: new UiHost(),
       projectLibrary: { db: store.db, path: file },
       artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
@@ -220,7 +220,7 @@ test("plugin dev runs a developed plugin under its plugin_id and names its own i
     assert.equal(seen.length, 1);
     assert.equal(seen[0]!.provider_id, seen[0]!.plugin_id);
     assert.equal(seen[0]!.plugin_install_id, result.installation.install_id);
-    assert.notEqual(seen[0]!.provider_id, result.installation.install_id);
+    assert.equal(result.installation.install_id, result.installation.plugin_id, "an installation is its plugin UUID (decision 70)");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 

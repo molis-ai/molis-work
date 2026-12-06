@@ -10,8 +10,11 @@ import { codingManifest, knowledgeCatalogMaterial, withKnowledgeTools } from "@m
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KnowledgeOrganizer, KnowledgeService, PLAIN_SECTION_CHARS, RoundBudget, grepLines, locateSections, outlineOf } from "@molis-ai/molis-work-service-knowledge";
 import { searchSourceKey } from "@molis-ai/molis-work-contracts/services/search";
-import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { openKnowledgeCards, KNOWLEDGE_HOME_TABLES, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
+
+// The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
+registerHomeTables(KNOWLEDGE_HOME_TABLES);
 
 // specs/project-knowledge K0: one set of actions every agent in a project reads knowledge through.
 

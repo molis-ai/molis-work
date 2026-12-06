@@ -14,7 +14,7 @@ import { AdoptionStore } from "@molis-ai/molis-work-service-blueprints";
 import { clearExternalSessionsProjectFile, sessionsProjectData } from "@molis-ai/molis-work-service-sessions";
 import { randomUUID } from "node:crypto";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, clearKnowledgeProject, forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, pluginLibraryFile, type HomeBlock, type HomeProjectForgetting, type HomeTables } from "@molis-ai/molis-work-storage";
+import { MEMORY_LEDGER_STORE, TEXT_SEARCH_STORE, forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, openMemoryLedger, pluginLibraryFile, type HomeBlock, type HomeProjectForgetting, type HomeTables } from "@molis-ai/molis-work-storage";
 import { HOME_DATABASE_TABLES } from "./home-stores.js";
 import { WORK_RECORDS_PRIORITY, type ProjectDeletedOwner } from "./project-deleted-hooks.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
@@ -163,10 +163,8 @@ export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
     ...declaredProjectOwners(home),
     // The running Assistant closes original work permissions; another process leaves that step pending.
     { id: "assistant", label: { key: "workbench.project-deletion.assistant" }, clear: async projectId => { await purgeAssistantProject(home, projectId); } },
-    // What the owners of tables in home.db keep of the project (mainline, home pages, onboarding journeys), as each declares it.
+    // What the owners of tables in home.db keep of the project (mainline, home pages, onboarding journeys, knowledge cards), as each declares it.
     ...homeBlockProjectOwners(home, "home"),
-    // Project knowledge's cards (what the person edited on them, and what organizing used) are a plain library any process clears.
-    { id: "knowledge", label: { key: "workbench.project-deletion.knowledge" }, clear: projectId => { clearKnowledgeProject(home, projectId); } },
     // Where a project's plugins may read an imported file again: only the Host's record of the place goes, never the person's file.
     { id: "plugin-originals", label: null, clear: projectId => { forgetProjectOriginalFiles(home, projectId); } },
     // What the person brought into the project's conversations (pictures, documents): the platform's own copy of them goes with the project.

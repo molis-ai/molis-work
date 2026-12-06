@@ -14,7 +14,7 @@ import { CHARACTERS_HOME_STORE } from "@molis-ai/molis-work-module-characters";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { HOME_PAGES_HOME_TABLES } from "@molis-ai/molis-work-service-home";
 import { FUNCTIONS_HOME_STORE } from "@molis-ai/molis-work-module-judgment-rules";
-import { HOME_BLOCKS, KNOWLEDGE_CARDS_HOME_STORE, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_STORE, TEXT_SEARCH_HOME_STORE,
+import { HOME_BLOCKS, KNOWLEDGE_HOME_TABLES, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_STORE, TEXT_SEARCH_HOME_STORE,
   homeStoreRegistry, registerHomeTables, type HomeStoreDeclaration, type HomeTables } from "@molis-ai/molis-work-storage";
 import { AGENT_DEFINITIONS_HOME_STORE } from "./agent-definitions/agent-definitions.js";
 import { AGENT_DECLARATIONS_HOME_STORE } from "./agent-definitions/agent-declarations.js";
@@ -49,7 +49,7 @@ const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeS
  * restore knows them even in a process that never opened a block, and a project deletion runs each owner's `forgetProject` from here.
  */
 export const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES, MAINLINE_HOME_TABLES, HOME_PAGES_HOME_TABLES, CONTEXT_ONBOARDING_HOME_TABLES,
-  PLUGIN_STUDIO_HOME_TABLES, CLOUD_IM_TABLES, OBSERVATION_HOME_TABLES, EVALUATION_HOME_TABLES, APPEARANCE_HOME_TABLES];
+  PLUGIN_STUDIO_HOME_TABLES, KNOWLEDGE_HOME_TABLES, CLOUD_IM_TABLES, OBSERVATION_HOME_TABLES, EVALUATION_HOME_TABLES, APPEARANCE_HOME_TABLES];
 for (const tables of HOME_DATABASE_TABLES) registerHomeTables(tables);
 const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ path }));
 
@@ -84,9 +84,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     // The Home's blocks (`home.db`, `observation.db`): the platform packages' Home-wide tables, one library each (113-4 ②); each block's
     // structure is the registered tables' (home-backup.ts).
     ...owned("packages/storage", ...at(...HOME_BLOCKS)),
-    ...owned("packages/storage", MEMORY_LEDGER_HOME_STORE,
-      MEMORY_FORGETTING_HOME_STORE, TEXT_SEARCH_HOME_STORE,
-      KNOWLEDGE_CARDS_HOME_STORE, ...at(HOME_SECURITY_DIRNAME)),
+    ...owned("packages/storage", MEMORY_LEDGER_HOME_STORE, MEMORY_FORGETTING_HOME_STORE, TEXT_SEARCH_HOME_STORE, ...at(HOME_SECURITY_DIRNAME)),
     ...owned("modules/local-collab", DISCUSSION_HOME_STORE),
     // Every Home-level plugin library, shipped or installed, at `libraries/<plugin_uuid>.db` (`pluginLibraryFile`): named by its owner's UUID.
     ...owned("apps/local-host", ...at(PLUGIN_LIBRARIES_DIRECTORY)),

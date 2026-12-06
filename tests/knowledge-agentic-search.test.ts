@@ -5,8 +5,11 @@ import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, RoundBudget, knowledgeCatalog, knowledgeCutPieces, knowledgeRef, locateSections, type KnowledgeDraft, type KnowledgeDraftInput,
   type KnowledgeLocateDraftInput } from "@molis-ai/molis-work-service-knowledge";
-import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { openKnowledgeCards, KNOWLEDGE_HOME_TABLES, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
+
+// The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
+registerHomeTables(KNOWLEDGE_HOME_TABLES);
 
 // specs/project-knowledge K4 (§6.2): the steps an agent takes to find something, after Claude Code, Codex and PageIndex — look
 // at what the project holds, narrow down by words, look at a piece's section tree, find exact lines, read from a line.

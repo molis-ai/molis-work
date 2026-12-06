@@ -157,7 +157,13 @@ ${TAB_WORKSPACE_CLONES_PART}
       section.hidden = alone && section.dataset.tabPane !== state.focusedPaneId;
     });
   };
-  matchMedia("(max-width: 760px)").addEventListener("change", markHiddenPanes);
+  // A phone-width window shows the focused pane alone too. The listener goes with the panes: the first change after they left the page removes it.
+  const phoneWidth = matchMedia("(max-width: 760px)");
+  const onPhoneWidth = () => {
+    if (!panesEl.isConnected) { phoneWidth.removeEventListener("change", onPhoneWidth); return; }
+    markHiddenPanes();
+  };
+  phoneWidth.addEventListener("change", onPhoneWidth);
   const layoutSplits = () => {
     syncSplitSizes(state.solo && !ops.soloSide(state) ? { paneId: state.solo.paneId } : state.layout.tree);
     markNarrow();

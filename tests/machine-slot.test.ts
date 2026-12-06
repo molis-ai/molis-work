@@ -6,13 +6,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
-import { assignSlots, releaseHolder, slotCapacity, slotState, slotWanted } from "../scripts/machine-slot.mjs";
+import { assignSlots, defaultSlotCapacity, releaseHolder, slotCapacity, slotState, slotWanted } from "../scripts/machine-slot.mjs";
 
 const tool = fileURLToPath(new URL("../scripts/machine-slot.mjs", import.meta.url));
 const scratch: string[] = [];
 const directory = () => { const made = mkdtempSync(path.join(tmpdir(), "molis-machine-slot-")); scratch.push(made); return made; };
 after(() => { for (const made of scratch) rmSync(made, { recursive: true, force: true }); });
-const environment = (slots: string) => ({ ...process.env, MOLIS_WORK_SLOT: "on", MOLIS_WORK_SLOT_DIR: slots, MOLIS_WORK_SLOT_HELD: "", MOLIS_WORK_SLOTS: "" });
+// Pin MOLIS_WORK_SLOTS=1 for single-slot FIFO tests; defaultSlotCapacity() scales to 2..3 on multi-core hosts (Decision 85).
+const environment = (slots: string, capacity = "1") => ({ ...process.env, MOLIS_WORK_SLOT: "on", MOLIS_WORK_SLOT_DIR: slots, MOLIS_WORK_SLOT_HELD: "", MOLIS_WORK_SLOTS: capacity });
 
 const waitFor = async (ready: () => boolean) => {
   const deadline = Date.now() + 15_000;
@@ -23,12 +24,12 @@ const waitFor = async (ready: () => boolean) => {
 };
 
 // The command stays alive until its stdin closes, so assertions never race a fixed holding duration.
-const hold = (slots: string, kind: string, name: string, cwd = directory()) => {
+const hold = (slots: string, kind: string, name: string, cwd = directory(), capacity = "1") => {
   const log = path.join(slots, "log");
   const script = `const fs=require("node:fs");const log=${JSON.stringify(log)};const name=${JSON.stringify(name)};
     fs.appendFileSync(log,name+" start\\n");process.stdin.resume();
     process.stdin.once("end",()=>fs.appendFileSync(log,name+" end\\n"));`;
-  const child = spawn(process.execPath, [tool, "run", kind, "--label", name, "--", process.execPath, "-e", script], { cwd, env: environment(slots) });
+  const child = spawn(process.execPath, [tool, "run", kind, "--label", name, "--", process.execPath, "-e", script], { cwd, env: environment(slots, capacity) });
   let output = "";
   child.stdout.on("data", (chunk) => { output += chunk; });
   child.stderr.on("data", (chunk) => { output += chunk; });
@@ -41,7 +42,7 @@ const hold = (slots: string, kind: string, name: string, cwd = directory()) => {
     started: () => existsSync(log) && readFileSync(log, "utf8").split("\n").includes(`${name} start`),
   };
 };
-const status = (slots: string) => spawnSync(process.execPath, [tool, "status"], { env: environment(slots), encoding: "utf8", timeout: 5000 });
+const status = (slots: string, capacity = "1") => spawnSync(process.execPath, [tool, "status"], { env: environment(slots, capacity), encoding: "utf8", timeout: 5000 });
 
 test("CIP-11 SLOT-01/SLOT-02: builds, non-browser tests, health and browser batches share FIFO across checkouts", async () => {
   const slots = directory();
@@ -82,11 +83,12 @@ test("CIP-11 SLOT-04: nested kinds reuse their parent's slot, including forced-o
   assert.equal(slotState(slots).holder, null);
 });
 
-test("CIP-11: direct test and health entry points wait for a build before touching their inputs", async () => {
+test("CIP-11: direct heavy test and health entry points wait for a build before touching their inputs", async () => {
   const slots = directory();
   const fixture = directory();
   const marker = path.join(fixture, "ran");
-  const file = path.join(fixture, "probe.test.mjs");
+  // Browser (.e2e.test.*) or >3 test files are heavy runs and must queue for the machine slot.
+  const file = path.join(fixture, "probe.e2e.test.mjs");
   writeFileSync(file, `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(marker)}, "ran");`);
   const holder = hold(slots, "build", "building");
   const start = (name: string, args: string[]) => {
@@ -114,6 +116,45 @@ test("CIP-11: direct test and health entry points wait for a build before touchi
     holder.stop();
     for (const { child } of commands) child.kill("SIGTERM");
     await Promise.allSettled([holder.done, ...commands.map(command => command.done)]);
+  }
+});
+
+test("D85: T0 lightweight run-tests (1..3 non-browser unit files) bypasses the global build slot, while 4+ unit files queue", async () => {
+  const slots = directory();
+  const fixture = directory();
+  const fastMarker = path.join(fixture, "fast-ran");
+  const fastFile = path.join(fixture, "fast.test.mjs");
+  writeFileSync(fastFile, `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(fastMarker)}, "fast");`);
+  const batchMarker = path.join(fixture, "batch-ran");
+  const batchFiles = [1, 2, 3, 4].map((index) => {
+    const file = path.join(fixture, `unit-${index}.test.mjs`);
+    writeFileSync(file, `import { appendFileSync } from "node:fs"; appendFileSync(${JSON.stringify(batchMarker)}, "${index}");`);
+    return file;
+  });
+  const holder = hold(slots, "build", "building");
+  let batchChild: ReturnType<typeof spawn> | null = null;
+  let batchDone: Promise<number | null> | null = null;
+  try {
+    await waitFor(holder.started);
+    // 1..3 non-browser unit files finish immediately without queueing on the occupied build slot.
+    const fast = spawnSync(process.execPath, [path.join(path.dirname(tool), "run-tests.mjs"), fastFile], { env: environment(slots), encoding: "utf8", timeout: 15_000 });
+    assert.equal(fast.status, 0, fast.stderr);
+    assert.equal(readFileSync(fastMarker, "utf8"), "fast");
+    // 4 unit files exceed the T0 threshold and must wait behind the build slot.
+    batchChild = spawn(process.execPath, [path.join(path.dirname(tool), "run-tests.mjs"), ...batchFiles], { env: environment(slots), stdio: "ignore" });
+    batchDone = new Promise<number | null>((resolve, reject) => {
+      batchChild!.once("exit", resolve);
+      batchChild!.once("error", reject);
+    });
+    await waitFor(() => slotState(slots).waiting.some((ticket: { kind: string }) => ticket.kind === "test"));
+    assert.equal(existsSync(batchMarker), false);
+    holder.release();
+    assert.equal(await batchDone, 0);
+    assert.equal(readFileSync(batchMarker, "utf8").length, 4);
+  } finally {
+    holder.stop();
+    if (batchChild) batchChild.kill("SIGTERM");
+    await Promise.allSettled([holder.done, ...(batchDone ? [batchDone] : [])]);
   }
 });
 
@@ -234,17 +275,17 @@ test("SLOT-04 slotWanted: not in CI, not inside a test, not when a parent holds 
 test("SLOT-05: a machine set to two slots runs two checkouts at once and starts the next when one ends", async () => {
   const slots = directory(), runs: ReturnType<typeof hold>[] = [];
   try {
-    const set = spawnSync(process.execPath, [tool, "capacity", "2"], { env: environment(slots), encoding: "utf8", timeout: 5000 });
+    const set = spawnSync(process.execPath, [tool, "capacity", "2"], { env: environment(slots, ""), encoding: "utf8", timeout: 5000 });
     assert.equal(set.status, 0, set.stderr);
     assert.equal(slotCapacity(slots), 2);
-    const first = hold(slots, "build", "first"); runs.push(first);
+    const first = hold(slots, "build", "first", directory(), ""); runs.push(first);
     await waitFor(first.started);
-    const second = hold(slots, "test", "second"); runs.push(second);
+    const second = hold(slots, "test", "second", directory(), ""); runs.push(second);
     await waitFor(second.started);
-    const third = hold(slots, "browser", "third"); runs.push(third);
+    const third = hold(slots, "browser", "third", directory(), ""); runs.push(third);
     await waitFor(() => slotState(slots).waiting.length === 1);
     assert.equal(third.started(), false);
-    const [held, queued] = status(slots).stdout.split("; waiting: ");
+    const [held, queued] = status(slots, "").stdout.split("; waiting: ");
     assert.match(held, /^heavy: 2\/2 occupied; /);
     for (const name of ["first", "second"]) assert.match(held, new RegExp(`(build|test) ${name} `));
     assert.match(queued, /^third /);
@@ -253,7 +294,7 @@ test("SLOT-05: a machine set to two slots runs two checkouts at once and starts 
     assert.equal(slotState(slots).holders.some((holder: { label: string }) => holder.label === "first"), true, "the first run keeps its slot");
     first.release(); third.release();
     assert.deepEqual(await Promise.all(runs.map((run) => run.done)), [0, 0, 0]);
-    assert.match(status(slots).stdout, /heavy: 0\/2 occupied; free/);
+    assert.match(status(slots, "").stdout, /heavy: 0\/2 occupied; free/);
   } finally {
     for (const run of runs) run.stop();
     await Promise.allSettled(runs.map((run) => run.done));
@@ -267,11 +308,11 @@ test("SLOT-05: one checkout never holds two slots; its next job waits without ho
   mkdirSync(path.join(checkout, "apps"));
   writeFileSync(path.join(slots, "capacity"), "3\n");
   try {
-    const build = hold(slots, "build", "build", checkout); runs.push(build);
+    const build = hold(slots, "build", "build", checkout, ""); runs.push(build);
     await waitFor(build.started);
-    const test = hold(slots, "test", "same-tree-test", path.join(checkout, "apps")); runs.push(test);
+    const test = hold(slots, "test", "same-tree-test", path.join(checkout, "apps"), ""); runs.push(test);
     await waitFor(() => slotState(slots).waiting.length === 1);
-    const other = hold(slots, "test", "other-tree"); runs.push(other);
+    const other = hold(slots, "test", "other-tree", directory(), ""); runs.push(other);
     await waitFor(other.started);
     assert.equal(test.started(), false, "a test must not read the dist its own checkout is rebuilding");
     build.release();
@@ -281,6 +322,19 @@ test("SLOT-05: one checkout never holds two slots; its next job waits without ho
   } finally {
     for (const run of runs) run.stop();
     await Promise.allSettled(runs.map((run) => run.done));
+  }
+});
+
+test("D85: defaultSlotCapacity scales to 2..3 slots when MOLIS_WORK_SLOTS and capacity file are unset", () => {
+  const fresh = directory();
+  const saved = process.env.MOLIS_WORK_SLOTS;
+  delete process.env.MOLIS_WORK_SLOTS;
+  try {
+    const cap = defaultSlotCapacity();
+    assert.ok(cap >= 2 && cap <= 3, `expected default capacity in 2..3, got ${cap}`);
+    assert.equal(slotCapacity(fresh), cap);
+  } finally {
+    if (saved !== undefined) process.env.MOLIS_WORK_SLOTS = saved;
   }
 });
 

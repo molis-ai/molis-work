@@ -53,8 +53,6 @@ AP4 保持并迁移了以下既有能力：
 
 ## 5. 当前退出与发布状态
 
-退出（`⌘Q`、托盘「退出」、关窗且没开「关掉窗口后继续运行」）：本桌面启动的 Host 没有进行中的工作时直接退出，不弹窗（D-40 B）；有工作在跑、正在升级，或 Host 读不到但子进程还活着时，先用原生对话框问一次。点 Dock 图标时，Host 已停止就先把它拉起来，主窗口隐藏或缩在程序坞里就拿出来；关闭全屏窗口转后台时先退出全屏。
-
 原混合 Tauri main.rs 已按窗口、菜单、服务、面板等职责拆分；旧 Desktop 转发、Catalog 面板兼容方法与 Web Capsule 文件均已删除，原生胶囊窗口在第 44 批删除。旧面板服务、启动配方及退役的 `goal_desktop_panels` 表均已移除；插件终端由平台启动终端服务与 `plugin_terminal_panels` 承接，Session 与 Runtime 规则归各 owner。
 
 `apps/desktop/src-tauri/` 保留 Cargo/Tauri 发布配置和资源。最终 App、DMG、zip 与 ad-hoc 签名已构建，DMG 安装至临时目录后真实启动、退出并恢复原服务。没有升级现用安装，也未进行 Developer ID 公证或公开发布。

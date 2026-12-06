@@ -30,6 +30,7 @@ struct TrayWords {
     open: String,
     quit: String,
     quit_confirm_title: String,
+    quit_confirm_body: String,
     quit_confirm_active_body: String,
     quit_confirm_upgrading_body: String,
     quit_confirm_cancel: String,
@@ -131,6 +132,7 @@ impl TrayStatusKind {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum QuitPromptKind {
+    OwnedIdle,
     OwnedActive,
     Upgrading,
 }
@@ -234,6 +236,7 @@ impl NativeLanguage {
                 &words.disconnected_tip,
                 &words.syncing_tip,
                 &words.stopped_tip,
+                &words.quit_confirm_body,
                 &words.quit_confirm_active_body,
                 &words.quit_confirm_upgrading_body,
             ]
@@ -303,6 +306,7 @@ impl NativeLanguage {
 
     pub(crate) fn quit_confirmation(&self, kind: QuitPromptKind) -> (&str, &str, &str, &str) {
         let body = match kind {
+            QuitPromptKind::OwnedIdle => &self.words.quit_confirm_body,
             QuitPromptKind::OwnedActive => &self.words.quit_confirm_active_body,
             QuitPromptKind::Upgrading => &self.words.quit_confirm_upgrading_body,
         };

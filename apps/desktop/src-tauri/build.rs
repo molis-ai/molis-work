@@ -20,6 +20,7 @@ fn tray_words() {
         "open",
         "quit",
         "quit-confirm-title",
+        "quit-confirm-body",
         "quit-confirm-active-body",
         "quit-confirm-upgrading-body",
         "quit-confirm-cancel",

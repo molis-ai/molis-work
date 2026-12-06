@@ -10,6 +10,8 @@
 
 工作台画底部的线：Host 的 `mainline.line.read@1` 交给 `readWorkLine`。它 `discover` 一次，按事件读取合同的两个类型挑出登记方，并行各问一次（只读、各限 5 秒），同一次调用里读一遍后台任务总表，按每行的 `serves` 对上事件，给每件事件定在哪一翼、排第几、线上显示什么状态；这份总表随线放在 `table` 里一起返回，页面的线与后台任务面板只读这一次（N42）。事件卡每次操作经 `mainline.line.contains@1` 以本人权限核对当前时间窗口，只问声明该对象种类的事件登记方；后台任务的读取次数为零。
 
+`slices` 只列当前读者可调用的事件源和任务源。项目停用来源或读者无权读取时，来源也不出现在局部刷新地址中。整线与局部刷新都会按对象重新关联后台任务，任务可以来自另一个已授权的来源。
+
 本人打开后台任务面板：Host 的 `background.tasks.read@1` 把调用方和它自己的客户端交给 `readBackgroundTasks`。它 `discover` 一次，按输出类型（`BACKGROUND_TASKS_OUTPUT_TYPE`）和聚合查询的规则挑出任务提供方，并行各问一次（只读、各限 2 秒），逐行检查后按更新时间排好给出；读不到的提供方只留标题和错误码。项目里自己会跑的事（定时任务、Feed 拉取等）的主人已经用运行概况的两个类型报「错过的」，总表直接读这份回答（`src/missed-runs.ts`）：错过的一次是一行等你的任务（`scheduled_run`），带「现在做一次」「跳过」两个回答，都是那个主人自己的决定动作；还没到点的不是任务，主人没有决定动作时这行只显示、没有可按的。本人点一行上的「停止」：`background.tasks.command@1` 交给 `runBackgroundTaskCommand`，它再问一遍那个提供方，命令与此刻给出的完全相同才以本人身份调用命令写明的动作。本人在事件卡或任务卡上答一项决定请求（同意、改一下、拒绝）：`background.tasks.decide@1` 交给 `decideBackgroundTask`，同样再问一遍提供方，这个任务还在问这个编号、还给这种回答才调用它写的动作；「改一下」必须带修改意见，别的回答不能带。
 
 Home 的跨项目列表复用 `backgroundTaskRows`，返回 contracts 的 `HomeBackgroundTasksReadResult`：任务行带项目，`issues` 保留不可读来源的项目、动作引用与错误码。工作台据此区分完整空列表与读取不完整；重试只重读，不发任务命令。诊断原文不进页面，任务状态仍由提供方维护。Home 选择器选中项目后仍通过同一 attention 的 `view=home` 投影读取所有已打开项目，避免叠加一次项目 Mainline 查询。停止命令进行中由页面保留，完成后的新读取再以 owner 当前命令为准。验收见 `tests/home-background-completeness.test.ts` 和对应浏览器用例。
@@ -36,6 +38,8 @@ pnpm --filter @molis-ai/molis-work-service-mainline build
 ```
 
 ## 开发要求
+
+- Each event provider has five seconds in the first line response. A late authorized result updates only that provider in the same partition and time window. Only provider revisions allow reuse across reads.
 
 - 负责：发现事件登记方与任务提供方、并行只读调用与限时、逐行检查、给事件定位置与先后、把读不到的来源写进 `issues`；执行命令前重读提供方并核对命令；安放时按声明找到任务的主人、核对事件读得到、让主人记下去处；主线的事项、排列与「装进」关联，以及它们的库。
 - 不负责：事件与任务本身、它们的状态和命令的效果（都归登记方与提供方：Coding、助理、待办、平台调度等）；对象的内容、完成与否和下一步（归来源插件）；动作的注册与授权（Host 装配，授权走动作网关）；哪些安装在这个项目里可达（Host 给 `declarations`）；任务面板与主线的界面。

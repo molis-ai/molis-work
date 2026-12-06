@@ -4,7 +4,8 @@ import test, { type TestContext } from "node:test";
 import { bindActionHandler, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts/platform/presentation";
-import type { SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
+import { replaceHomeSlice } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { probePlugin } from "./fixtures/probe-plugin.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -12,7 +13,6 @@ import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 // surface-composition §14.6: a protected home response's words, read in another language without composing again.
 const route = "/api/host/surface-home";
-type Text = { ref: string; owner: string; positions: string[] };
 type Locales = { texts?: { ref: string; owner: string; packs: { owner: string; locale: string; messages: Record<string, string> }[] }[] };
 
 const words = (half: string) => (locale: string) => ({
@@ -55,7 +55,7 @@ async function fixture(t: TestContext) {
   const read = async () => {
     const response = await f.request(prefix + route, { method: "POST", body: {}, authorized: false, headers });
     assert.equal(response.status, 200, await response.clone().text());
-    return await response.json() as SurfaceDescription & { surface_text?: Text[] };
+    return await response.json() as SurfaceHomeDisplay;
   };
   const locales = (query: Record<string, string | string[]>, extra: Record<string, string> = {}) => {
     const parameters = new URLSearchParams();
@@ -64,6 +64,30 @@ async function fixture(t: TestContext) {
   };
   return { ...f, dual, created, prefix, headers, read, locales, reads: () => reads };
 }
+
+test("X1-08 a dual card keeps the other partition's overview, opening control and word grant during a partial read", async t => {
+  const f = await fixture(t), original = await f.read();
+  const project = f.created.project_id, id = f.dual.id;
+  const projectCard = original.groups.find(group => group.owner_plugin_id === id && group.kind === "plugin")!;
+  assert.equal(original.overview_partitions?.[id], project);
+  const grant = original.surface_text?.find(text => text.owner === id);
+  assert.equal(grant?.partition_id, project);
+  const read = async (partition: string | null) => {
+    const response = await f.request(f.prefix + route, { method: "POST", authorized: false, headers: f.headers, body: { slice: id, slice_partition: partition } });
+    assert.equal(response.status, 200); return await response.json() as SurfaceHomeDisplay;
+  };
+  const home = await read(null), foreign = await read("outside-this-project");
+  assert.equal(f.reads(), 1);
+  assert.equal(foreign.groups.some(group => group.owner_plugin_id === id), false);
+  const combined = replaceHomeSlice({ ...original, slice_partitions: { ...original.slice_partitions, [id]: [null, project] } }, home, id, null);
+  assert.deepEqual(combined.groups.find(group => group.kind === "plugin" && group.owner_plugin_id === id)?.plugin_card?.summary, projectCard.plugin_card?.summary);
+  assert.deepEqual(combined.groups.find(group => group.kind === "plugin" && group.owner_plugin_id === id)?.plugin_card?.open, projectCard.plugin_card?.open);
+  assert.ok(combined.surface_text?.some(text => text.ref === grant!.ref));
+  const updated = replaceHomeSlice(combined, await read(project), id, project);
+  assert.deepEqual(updated.slice_partitions?.[id], [null, project]);
+  assert.equal(updated.surface_text?.some(text => text.ref === grant!.ref), false);
+  assert.equal(f.reads(), 2);
+});
 
 test("SCS-12 the home's own words switch language from their exact source, with no second composition or overview read", { timeout: 60_000 }, async t => {
   const f = await fixture(t);

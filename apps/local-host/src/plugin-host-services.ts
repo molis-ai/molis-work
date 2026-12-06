@@ -30,7 +30,7 @@ import {
   type StoppedServiceCalls,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { createPluginUiClient } from "@molis-ai/molis-work-ui-host";
-import { pluginHostActions } from "./plugin-actions-client.js";
+import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
 import { outsidePluginAction, pluginActivationOpen, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { openPartitionPluginDatabase, openPluginDatabase } from "./plugin-home-database-client.js";
@@ -95,7 +95,15 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
   const settingsLifetime = new AbortController();
   let active = true, stopped = false;
   const ui = createPluginUiClient(options.ui, context, definition.manifest,
-    { invalidate: () => options.invalidateView?.(context.plugin_id), active: () => active, draw: draw => runWithPluginText(context, draw) });
+    { invalidate: target => {
+      assertPluginActionCurrent(context);
+      if (options.record && options.record(context.install_id)?.state !== "running") return;
+      if (options.home) {
+        const pages = pluginPagesFor(options.home.directory);
+        const live = pages.refreshOwner(context.plugin_id, options.project_id);
+        if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
+      }
+    }, active: () => active, draw: draw => runWithPluginText(context, draw) });
   let disposeArtifacts = () => {};
   let library: ReturnType<typeof openPluginDatabase> | undefined;
   let projectLibrary: ReturnType<typeof openPluginProjectLibrary> | undefined;
@@ -185,7 +193,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       projects: pluginProjectsFor(context, options.home?.directory, assertActive, options.projects) });
     const record = readRecord();
     // The page's connection card keys this instance's image connections (ASC-70, §13.5): the namespace its own image service binds under.
-    withdrawPages = options.home ? pluginPagesFor(options.home.directory).connect({ manifest, install_id: context.install_id, instance: context, project_id: options.project_id, actor_id: options.actor_id,
+    withdrawPages = options.home ? pluginPagesFor(options.home.directory).connect({ manifest, provider_id: providerId, install_id: context.install_id, instance: context, project_id: options.project_id, actor_id: options.actor_id,
       ...(images ? { image_generation: images.declaration } : {}),
       release: record && isInstalledDefinition(definition) ? installedPageRelease(record) : undefined,
       invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId }),

@@ -11,13 +11,14 @@ export interface PluginSchedulerPorts {
   readonly record: () => PluginInstanceRecord | null;
 }
 
-const pendingRefresh = new WeakMap<NonNullable<ActionCallContext["validate_authority"]>, { action: ActionReference; refresh?: () => void }>();
+interface PendingRefresh { action: ActionReference; invalidate?: () => void }
+const pendingRefresh = new WeakMap<NonNullable<ActionCallContext["validate_authority"]>, PendingRefresh>();
 
 /** Only the scheduler's own call can defer its refresh until the owner's receipt is checked. Nested commands keep theirs. */
 export function refreshAfterScheduledAction(caller: ActionCallContext, action: ActionReference, refresh: () => void): void {
   const pending = caller.validate_authority && pendingRefresh.get(caller.validate_authority);
   if (pending && pending.action.provider_id === action.provider_id && pending.action.capability_id === action.capability_id
-    && pending.action.version === action.version) pending.refresh = refresh;
+    && pending.action.version === action.version) pending.invalidate = refresh;
   else refresh();
 }
 
@@ -65,7 +66,8 @@ export function pluginSchedulerOwner(manifest: PluginManifest, context: PluginSt
       const check = () => { control.beforeEffect(); assertAction(reference); };
       check();
       const action = { ...reference, provider_id: ports.provider_id };
-      const pending: { action: ActionReference; refresh?: () => void } = { action };
+      const pending: PendingRefresh = { action };
+      let accepted = false;
       pendingRefresh.set(check, pending);
       try {
         const result = await ports.client.invoke({ actor_id: ports.plugin_caller.actor_id, project_id: ports.plugin_caller.project_id,
@@ -82,22 +84,21 @@ export function pluginSchedulerOwner(manifest: PluginManifest, context: PluginSt
           throw error;
         });
         check();
-        if (result === undefined) return;
+        if (result === undefined) { accepted = true; return; }
         if (!result || typeof result !== "object" || Array.isArray(result)) throw new ActionError("actions.output_invalid", "定时动作没有返回有效回执");
         const reply = result as Record<string, unknown>, status = reply.status;
         if ((reply.detail !== undefined && typeof reply.detail !== "string") || (status !== undefined && status !== "ok" && status !== "failed" && status !== "plugin_unavailable")
           || (reply.view_changed !== undefined && reply.view_changed !== false)) {
           throw new ActionError("actions.output_invalid", "定时动作回执的内容或状态无效");
         }
-        if (reply.view_changed === false && (status === "ok" || status === undefined)) pending.refresh = undefined;
+        accepted = status === "ok" || status === undefined;
+        if (reply.view_changed === false && (status === "ok" || status === undefined)) pending.invalidate = undefined;
         return { ...(typeof reply.detail === "string" ? { detail: reply.detail } : {}),
           ...(status ? { status } : {}) };
       } finally {
         pendingRefresh.delete(check);
         // A wakeup cancelled or revoked after its write tells no page (BL-schedule-view-refresh-followups): product behaviour, not a security floor.
-        if (pending.refresh && stillCurrent(check)) {
-          try { pending.refresh(); } catch { /* A failed refresh hint does not change the wakeup receipt. */ }
-        }
+        if (accepted && pending.invalidate && stillCurrent(check)) pending.invalidate();
       }
     },
   };

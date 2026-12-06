@@ -214,13 +214,13 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
     });
   });
 
+  ctx.root.addEventListener("molis-work:view-refresh", () => { void act.loadList(); });
   ctx.root.addEventListener("molis-work:select-item", (event) => {
-    const d = (event as CustomEvent<{ itemId?: string | null; panel?: string; invalidate?: boolean }>).detail;
+    const d = (event as CustomEvent<{ itemId?: string | null; panel?: string }>).detail;
     if (d?.panel === "unfiled" || d?.panel === "all" || d?.panel === "project") {
       ctx.view = d.panel;
       void act.loadList();
-    } else if (d?.invalidate) {
-      void act.loadList();
+
     }
     if (d?.itemId) void act.openSession(d.itemId);
     else if (d?.itemId === null) act.clearDetail();

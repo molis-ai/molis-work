@@ -1,3 +1,7 @@
+import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
+import type { InvalidateTarget, PluginRefreshOutput, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { subscribeShellEvents } from "../shell-event-stream.js";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { childTaskView } from "./task-child.js";
 import { childEmbeds } from "./embed.js";
@@ -13,8 +17,7 @@ export function pageSelection(root: HTMLElement, scope: FrameScope, row: FramePa
   return (detail: unknown) => {
     const selection = detail && typeof detail === "object" ? detail : null;
     const itemId = selection && "itemId" in selection ? selection.itemId : undefined;
-    const invalidation = selection && "invalidate" in selection && selection.invalidate === true && itemId === undefined;
-    if (!invalidation) stop();
+    stop();
     const request = new CustomEvent("molis-work:select-item", { detail, cancelable: true });
     root.dispatchEvent(request);
     if (request.defaultPrevented) return;
@@ -82,9 +85,9 @@ export function childView(port: MessagePort, scope: FrameScope, task?: Readonly<
 
 /** Address and contribution come from the trusted mount; a child supplies neither. No owner document reaches the port. */
 export async function readOwnPageDocument(root: HTMLElement, route: (path: string) => string,
-  pluginId: string, pageId: string, scope?: FrameScope, signal?: AbortSignal): Promise<string> {
+  pageId: string, scope?: FrameScope, signal?: AbortSignal): Promise<string> {
     const language = document.documentElement.lang;
-    const check = () => molisWorkRequest(route(pluginRouteBase(pluginId) + "/view-revision"), { scope, signal, headers: { "x-molis-plugin-page": pageId } });
+    const check = () => molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": pageId } });
     await check();
     const source = await molisWorkRequest<string>(location.pathname + location.search, { as: "text", scope, signal });
     const rendered = new DOMParser().parseFromString(source, "text/html");
@@ -116,7 +119,7 @@ async function readStageDocument(path: string, language: string, current: () => 
 }
 
 /** A parameterized page remains bound to the same owner and language before and after the read. */
-export async function readInputPageDocument(root: HTMLElement, route: (path: string) => string, pluginId: string, pageId: string,
+export async function readInputPageDocument(root: HTMLElement, route: (path: string) => string, pageId: string,
   input: Readonly<Record<string, string>>, scope?: FrameScope, signal?: AbortSignal): Promise<string> {
   if (!root.dataset.pluginProducer || !root.dataset.pluginClient || !validStageInput(input)) throw new Error("View unavailable");
   const language = document.documentElement.lang;
@@ -124,17 +127,17 @@ export async function readInputPageDocument(root: HTMLElement, route: (path: str
     scope?.assertCurrent(signal);
     if (!root.isConnected || signal?.aborted) throw new Error("View unavailable");
   };
-  await readOwnPageDocument(root, route, pluginId, pageId, scope, signal);
+  await readOwnPageDocument(root, route, pageId, scope, signal);
   current();
   const path = route("/api/stage/" + encodeURIComponent(root.dataset.pluginClient)) + "?" + new URLSearchParams(input);
   const html = await readStageDocument(path, language, current, scope, signal);
-  await readOwnPageDocument(root, route, pluginId, pageId, scope, signal);
+  await readOwnPageDocument(root, route, pageId, scope, signal);
   current();
   return html;
 }
 
 export async function readPageDocument(port: MessagePort, id: number, root: HTMLElement, route: (path: string) => string,
-  pack: FramePack, pageId: string, scope: FrameScope, object?: { id: string; surface: string }, signal?: AbortSignal, input?: Readonly<Record<string, string>>): Promise<void> {
+  pageId: string, scope: FrameScope, object?: { id: string; surface: string }, signal?: AbortSignal, input?: Readonly<Record<string, string>>): Promise<void> {
   const language = document.documentElement.lang;
   const current = () => scope.assertCurrent(signal);
   try {
@@ -150,11 +153,11 @@ export async function readPageDocument(port: MessagePort, id: number, root: HTML
         + "?" + new URLSearchParams({ ...input, surface: object.surface });
       html = await readStageDocument(path, language, current, scope, signal);
       // Re-read the exact producer after the fragment: a new half or installation cannot supply this old page's result.
-      await readOwnPageDocument(root, route, pack.plugin_id, pageId, scope, signal);
+      await readOwnPageDocument(root, route, pageId, scope, signal);
     } else if (input !== undefined) {
-      html = await readInputPageDocument(root, route, pack.plugin_id, pageId, input, scope, signal);
+      html = await readInputPageDocument(root, route, pageId, input, scope, signal);
     } else {
-      html = await readOwnPageDocument(root, route, pack.plugin_id, pageId, scope, signal);
+      html = await readOwnPageDocument(root, route, pageId, scope, signal);
     }
     current();
     // Parameterized pages also replace the trusted document used to authorize their rendered connection slots.
@@ -166,4 +169,98 @@ export async function readPageDocument(port: MessagePort, id: number, root: HTML
   } catch (error) {
     if (scope.alive && !signal?.aborted) port.postMessage({ type: "document", id, error: error instanceof Error ? error.message : "View unavailable" } satisfies FrameDown);
   }
+}
+
+type Notice = Omit<RefreshEvent, "signal">;
+
+export function viewRefreshNotice(frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, visible: boolean): Notice | undefined {
+  if (frame.kind === "reset") return visible ? { trigger: "invalidated" } : undefined;
+  if (frame.kind !== "invalidate" || frame.partition_id !== grant.partition_id || frame.origin_page === grant.origin_page) return;
+  const own = frame.plugin_uuid === plugin;
+  if (!own && !grant.embedded.includes(frame.plugin_uuid)) return;
+  const topics = frame.topics.filter(topic => topic === "self" || (own ? grant.view !== undefined && topic === "view:" + grant.view.view_id : topic.startsWith("view:")));
+  if (!topics.length) return;
+  const { subjects, revision } = frame;
+  return { trigger: "invalidated", target: { topics, ...(subjects ? { subjects } : {}), ...(revision !== undefined ? { revision } : {}) } };
+}
+
+export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugin: string,
+  grant: NonNullable<FramePack["authorization"]>, route: (path: string) => string, visible: () => boolean,
+  post: (event: Notice) => void, revoke: () => void, failed: (error: unknown) => void) {
+  let stop: (() => void) | undefined;
+  const permissions = grant.refresh;
+  const view = permissions?.view;
+  const headers = { "x-molis-plugin-page": grant.page_id };
+  const dispatch = (detail: Notice) => root.dispatchEvent(new CustomEvent("molis-work:view-refresh", { detail }));
+  let revision: string | undefined;
+  const listen = () => {
+    if (stop || !permissions) return;
+    const lifetime = new AbortController();
+    const signal = AbortSignal.any([scope.signal, lifetime.signal]);
+    const handlers = createRefreshHandlers(signal, () => {}, failed);
+    handlers.setVisible(visible());
+    const verify = (source?: string) => molisWorkRequest(route("/api/host/plugin-page-check"), {
+      scope, signal, headers, body: { refresh_activation: permissions.activation, ...(source ? { refresh_source: source } : {}) },
+    });
+    const sources = new Set<string>();
+    handlers.onRefresh(async ({ trigger, target }) => {
+      const batch = [...sources]; sources.clear();
+      if (trigger !== "invalidated" && view?.action) {
+        const topic = `view:${view.view_id}` as const;
+        const answer = await molisWorkRequest<PluginRefreshOutput>(route("/api/host/plugin-page-actions"), { scope, signal, headers,
+          body: { reference: view.action, input: { trigger, topics: [topic] } } });
+        if (!answer?.changed || answer.revision !== undefined && answer.revision === revision) return;
+        revision = answer.revision;
+        if (answer.invalidated_topics && !answer.invalidated_topics.some(item => item === "self" || item === topic)) return;
+      } else if (target) revision = target.revision;
+      const embedded = batch.filter(id => id !== plugin);
+      const checks = await Promise.allSettled(embedded.map(verify));
+      if (checks.some(check => check.status === "rejected")) {
+        if (target && trigger === "invalidated" && embedded.length === batch.length && checks.every(check => check.status === "rejected")) return;
+        target = undefined;
+      }
+      try { await verify(); } catch { return; }
+      signal.throwIfAborted();
+      scope.assertCurrent();
+      if (trigger === "invalidated" && !target && !visible()) return;
+      post({ trigger, ...(target ? { target } : {}) });
+    });
+    const unbind = scope.listen(root, "molis-work:view-refresh", event => handlers.receive((event as CustomEvent<Notice>).detail));
+
+    let delivery = Promise.resolve();
+    const stream = subscribeShellEvents({ visible, frame(frame) {
+      if (frame.kind === "directory" && frame.partition_id === permissions.partition_id) {
+        void verify().catch((error: { status?: number }) => {
+          if (error.status === 403 && scope.alive && !signal.aborted) { revoke(); stop?.(); }
+        });
+        return;
+      }
+      const notice = viewRefreshNotice(frame, permissions, plugin, visible());
+      if (!notice) return;
+      delivery = delivery.then(async () => {
+        await verify(frame.kind === "invalidate" ? frame.plugin_uuid : undefined);
+        if (signal.aborted || !scope.alive || frame.kind === "reset" && !visible()) return;
+        if (frame.kind === "invalidate") sources.add(frame.plugin_uuid);
+        dispatch(notice);
+      }).catch(() => { /* The source or page closed before DOM delivery. */ });
+    } }, true);
+    const focus = () => { if (visible() && view?.refresh?.revalidate_on_focus) dispatch({ trigger: "focus" }); };
+    const blur = scope.listen(window, "focus", focus);
+    let first = true;
+    const visibility = scope.whenVisible(() => {
+      handlers.setVisible(true);
+      if (!first && view?.refresh?.revalidate_on_visible) dispatch({ trigger: "visible" });
+      first = false;
+      const timer = view?.refresh?.interval_ms === undefined ? undefined : setInterval(() => { if (visible()) dispatch({ trigger: "interval" }); }, Math.min(view.refresh.interval_ms, 2 ** 31 - 1));
+      return () => { clearInterval(timer); handlers.setVisible(false); };
+    });
+    stop = () => { lifetime.abort(); unbind(); stream.close(); blur(); visibility(); stop = undefined; };
+  };
+  scope.own(() => stop?.());
+  return {
+    subscribe(active: boolean) { if (active) listen(); else stop?.(); },
+    invalidate(target?: InvalidateTarget) {
+      void molisWorkRequest(route(pluginRouteBase(plugin) + "/invalidate"), { scope, headers, body: target ?? {} }).catch(failed);
+    },
+  };
 }

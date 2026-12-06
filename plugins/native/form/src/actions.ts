@@ -24,8 +24,13 @@ const changed = object({ form: record }), identity = { id };
 const read = ["form:read"], write = ["form:read", "form:write"];
 type Identity = { id: string };
 type Edit = Identity & { read_version?: number; edited?: readonly string[]; title?: string; description?: string; questions?: readonly FormQuestionInput[] };
+const searchChanges = { invalidates: ["self", "search"] } as const;
+const indexedWrites = new Set(["create", "update", "publish", "delete", "questions.add", "questions.draft", "promote", "close"]);
+function indexed<I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> {
+  return { ...definition, action: { ...definition.action, ...searchChanges } };
+}
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]): ActionDefinition<I, O> {
-  return createActionDefinition<I, O>(`form.${name}`, operation, { title, description, ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(name === "questions.draft" || name === "promote" ? { scheduling: "concurrent" as const } : {}) }, version);
+  return createActionDefinition<I, O>(`form.${name}`, operation, { title, description, ...(indexedWrites.has(name) ? searchChanges : {}), ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(name === "questions.draft" || name === "promote" ? { scheduling: "concurrent" as const } : {}) }, version);
 }
 const artifactPin = defineArtifactPinAction("form.artifacts.pin", 1, "form", "问卷", [...write, "artifact:write"]);
 
@@ -33,11 +38,11 @@ export const formActions = {
   /** A pinned version as the 成果库 and side panel show it (artifact-positioning A4). */
   artifactPreview: formArtifactPreview,
   /** Pins the current revision on the spot, for a Goal handing it in (A5); the same publication as `promote`. */
-  artifactPin: { ...artifactPin, action: { ...artifactPin.action, scheduling: "concurrent" as const } },
+  artifactPin: { ...artifactPin, action: { ...artifactPin.action, ...searchChanges, scheduling: "concurrent" as const } },
   /** Whether a pinned version still matches the form object it came from (A4b, 「原文已改」); compares content, not revisions. */
   artifactCompare: defineArtifactCompareAction("form.artifacts.compare", 1, "问卷", read),
   /** 「从这一版继续」 (A4b): a new 问卷 with the content of a pinned version; the version itself is unchanged. */
-  artifactContinue: defineArtifactContinueAction("form.artifacts.continue", 1, "问卷", write, { item_kind: "form", artifact_types: [{ artifact_type_id: FORM_ARTIFACT_TYPE_ID, schema_version: FORM_ARTIFACT_SCHEMA_VERSION }] }),
+  artifactContinue: indexed(defineArtifactContinueAction("form.artifacts.continue", 1, "问卷", write, { item_kind: "form", artifact_types: [{ artifact_type_id: FORM_ARTIFACT_TYPE_ID, schema_version: FORM_ARTIFACT_SCHEMA_VERSION }] })),
   list: define<Record<string, never>, { forms: FormRecord[]; ai_available: boolean; ai_unavailable_reason: string | null }>("list", 1, "问卷列表", "读取当前项目问卷和 AI 加题可用性", "query", object({}), object({ forms: array(record), ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
   get: define<{ id: string }, { form: FormRecord }>("get", 1, "读取问卷", "读取题目、选项、状态、版本和发布状态", "query", object({ id }), changed),
   create: define<{ title?: string }, { form: FormRecord }>("create", 1, "新建问卷", "在当前项目新建一份草稿问卷（可带标题）并返回它；只创建草稿，不会固定成成果版本。添加题目用「编辑问卷」", "local_write", object({ title: text }, []), changed),
@@ -65,8 +70,8 @@ export const formActions = {
    * (export here, put there, then remove here for a move); the platform rolls the carry back if a step fails.
    */
   placementExport: defineObjectExportAction("form.placement.export", 1, ["form"], "问卷", read),
-  placementPut: defineObjectPutAction("form.placement.put", 1, ["form"], "问卷", write),
-  placementRemove: defineObjectRemoveAction("form.placement.remove", 1, ["form"], "问卷", write),
+  placementPut: indexed(defineObjectPutAction("form.placement.put", 1, ["form"], "问卷", write)),
+  placementRemove: indexed(defineObjectRemoveAction("form.placement.remove", 1, ["form"], "问卷", write)),
   searchEntries: formSearchActions.entries,
   subject: formSearchActions.subject,
 };

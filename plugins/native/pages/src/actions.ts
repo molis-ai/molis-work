@@ -93,10 +93,12 @@ type WrittenFields = Fields & { markdown?: string };
 /** What Pages can start documents from: text it reads, and the Word, CSV and ZIP (e.g. Notion export) files it parses. */
 export const PAGES_READABLE_EXTENSIONS = [".md", ".markdown", ".txt", ".html", ".htm", ".csv", ".docx", ".zip"];
 export const PAGES_READABLE_FILE = new RegExp(`(?:${PAGES_READABLE_EXTENSIONS.map(extension => extension.replace(".", "\\.")).join("|")})$`, "iu");
+const searchChanges = { invalidates: ["self", "search"] } as const;
+const indexedWrites = new Set(["create", "update", "revert", "delete", "discard", "folders.delete", "import", "documents.import", "generate", "promote", "extract"]);
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[], execution?: ActionDefinition["action"]["execution"], scheduling?: ActionDefinition["action"]["scheduling"]): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`pages.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
     audiences: ["user", "workflow", "agent", "mcp"],
-    permissions, subject_kinds: [PAGES_SUBJECT_KIND], input_schema: input, output_schema: output,
+    ...(indexedWrites.has(name) ? searchChanges : {}), permissions, subject_kinds: [PAGES_SUBJECT_KIND], input_schema: input, output_schema: output,
     ...(operation !== "query" && (output as { properties?: Record<string, unknown> }).properties?.document ? { result_subject: { id: "document.id", revision: "document.version" } } : {}),
     ...(scheduling ? { scheduling } : {}) }, version);
 }
@@ -129,7 +131,7 @@ export const pagesActions = {
   /** A pinned version of a document as Markdown (artifact-positioning A4), for the 成果库 and the side panel. */
   artifactPreview: defineArtifactPreviewAction("pages.artifacts.preview", 1, "文档", read),
   /** Pins a document's current revision on the spot, for a Goal handing it in (A5); the same publication as `promote`. */
-  artifactPin: withAction(defineArtifactPinAction("pages.artifacts.pin", 1, PAGES_SUBJECT_KIND, "文档", [...read, ...write, "artifact:write"]), { scheduling: "concurrent", delegation: "confirmation-only" }),
+  artifactPin: withAction(defineArtifactPinAction("pages.artifacts.pin", 1, PAGES_SUBJECT_KIND, "文档", [...read, ...write, "artifact:write"]), { ...searchChanges, scheduling: "concurrent", delegation: "confirmation-only" }),
   /** Whether a pinned version still matches the pages object it came from (A4b, 「原文已改」); compares content, not revisions. */
   artifactCompare: defineArtifactCompareAction("pages.artifacts.compare", 1, "文档", [...read]),
   artifactDiff: define<InferActionInput<typeof artifactDiffInput>, PagesVersionDiffResult>("artifacts.diff",
@@ -140,7 +142,7 @@ export const pagesActions = {
   artifactContinue: withAction(defineArtifactContinueAction("pages.artifacts.continue", 1, "文档", [...read, ...write, MATERIALS_READ], { item_kind: PAGES_SUBJECT_KIND,
     // Its own documents, and the imported files it can read (artifact-positioning A3, A4b; PG-079).
     artifact_types: [{ artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION }, ...IMPORTED_DOCUMENT_READ_TYPES],
-    file: { extensions: PAGES_READABLE_EXTENSIONS, stored_text: true } }), { scheduling: "concurrent" }),
+    file: { extensions: PAGES_READABLE_EXTENSIONS, stored_text: true } }), { ...searchChanges, scheduling: "concurrent" }),
   /** 「被谁引用」 (artifact-positioning 五.1): documents whose text links to a version in the 成果库. */
   artifactReferrers: defineArtifactReferrersAction("pages.artifacts.referrers", 1, "文档", read),
   /**
@@ -148,8 +150,8 @@ export const pagesActions = {
    * with these three parts. A move keeps its id; a copy is an independent document.
    */
   placementExport: defineObjectExportAction("pages.placement.export", 1, [PAGES_SUBJECT_KIND], "文档", read),
-  placementPut: defineObjectPutAction("pages.placement.put", 1, [PAGES_SUBJECT_KIND], "文档", [...read, ...write]),
-  placementRemove: defineObjectRemoveAction("pages.placement.remove", 1, [PAGES_SUBJECT_KIND], "文档", [...read, ...write]),
+  placementPut: withAction(defineObjectPutAction("pages.placement.put", 1, [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), searchChanges),
+  placementRemove: withAction(defineObjectRemoveAction("pages.placement.remove", 1, [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), searchChanges),
   list: define<Record<string, never>, { documents: PagesRecord[]; folders: PagesFolder[] }>("list", 1, "文档列表", "读取当前项目全部文档和文件夹", "query", object({}), object({ documents: array(page), folders: array(folder) }), read),
   templates: define<Record<string, never>, { templates: ReturnType<typeof pagesTemplateSummaries> }>("templates", 1, "文档模板", "查看可以用于创建文档的内置模板", "query", object({}), object({ templates: array(object({ id, title: text, summary: text })) }), read),
   get: withAction(define<{ id: string }, { document: PagesRecord }>("get", 1, "读取文档", "读取当前项目里的一篇文档（标题、正文、所在文件夹和版本号）；只读。之后修改它时要带这里的 version", "query", object({ id }), object({ document: page }), read), DOCUMENT_GENERATION_PROTOCOL["document.get"]),

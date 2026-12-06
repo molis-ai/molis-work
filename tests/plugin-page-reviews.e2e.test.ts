@@ -18,28 +18,15 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     if (request.url?.endsWith("/prepare-index")) indexPreparations++;
     if (request.url?.endsWith("/operations")) commitPreparations++;
   });
-  // The page reads Git's view revision every two seconds and reads the workspace again when it changed (watchRevision in
-  // packages/ui-host). Its reads are recorded here, so the test can wait until the page has read the newest revision and refreshed for
-  // it: two reads in a row return the same revision, and the later one is made only after the refresh the earlier one started.
-  const revisions: string[] = [];
-  let revisionRead = () => {};
+  // Observe the next authoritative Git state response after approval, including its real staged path.
+  const stagedRead = Promise.withResolvers<void>();
   browser.server.on("request", (request, response) => {
-    if (request.method !== "GET" || !request.url?.includes("/view-revision")) return;
+    if (request.method !== "GET" || !request.url?.includes("/state") || !request.url.includes("920e5488-c8d1-41dc-a336-5bcfd3581a69")) return;
     const end = response.end.bind(response) as (...args: unknown[]) => unknown;
     Object.assign(response, { end: (...args: unknown[]) => {
-      try { revisions.push(String(JSON.parse(String(args[0])).revision)); } catch { /* not a revision answer */ }
-      revisionRead();
+      try { if (JSON.parse(String(args[0])).view?.staged?.some((row: { label: string }) => row.label === "note.md")) stagedRead.resolve(); } catch { /* non-state response */ }
       return end(...args);
     } });
-  });
-  /** Resolves once the page, in reads made after the `from`-th, has read and refreshed for a revision other than the one read before. */
-  const revisionSettled = (from: number) => new Promise<void>(resolve => {
-    const before = revisions[from - 1];
-    revisionRead = () => {
-      const [earlier, later] = revisions.slice(-2);
-      if (revisions.length - from >= 2 && earlier === later && later !== before) { revisionRead = () => {}; resolve(); }
-    };
-    revisionRead();
   });
   const prefix = `/projects/${browser.projectId}`, repo = join(browser.homeDirectory, "review-repo");
   await mkdir(repo);
@@ -81,7 +68,6 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   assert.equal(git("diff", "--cached", "--name-only"), "", "scripted dialog submission is not approval");
   // The Host delivers the settled outcome to the page asynchronously after the real confirmation, and that delivery
   // changes the notice before it refreshes the list. Record the change so the next open waits for it deterministically.
-  const readsBeforeDecision = revisions.length;
   await child.evaluate("const notice=document.querySelector('[data-git-notice]');notice.dataset.decisionBefore=notice.textContent;new MutationObserver(()=>{if(notice.textContent!==notice.dataset.decisionBefore)notice.dataset.decisionNoticed='1'}).observe(notice,{childList:true,characterData:true,subtree:true})");
   await browser.click("[data-page-dialog=confirm] [type=submit]");
   await child.waitFor("[...document.querySelectorAll('[data-git-path]')].some(node=>node.textContent.includes('note.md'))");
@@ -91,9 +77,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await child.waitFor("!document.querySelector('[data-git-refresh]').disabled && [...document.querySelectorAll('[data-git-path]')].some(node=>JSON.parse(node.dataset.gitPath)[1]==='index')");
   assert.equal(git("diff", "--cached", "--name-only").trim(), "note.md", "real confirmation stages the exact requested file");
   await child.waitFor("document.querySelector('[data-git-notice]').dataset.decisionNoticed==='1' && !document.querySelector('[data-git-refresh]').disabled");
-  // The decision also moves Git's view revision (its settled event reads the workspace again), and the page's next revision read
-  // refreshes the list. A row pressed during that refresh can move between press and release (#2429's merge-queue run, line 71).
-  await revisionSettled(readsBeforeDecision);
+  await stagedRead.promise;
   await child.waitFor("!document.querySelector('[data-git-refresh]').disabled");
   await child.click("[data-git-close]");
   await child.click("[data-git-path]");

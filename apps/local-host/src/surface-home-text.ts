@@ -1,8 +1,7 @@
 import type { SurfaceHomeDisplay, SurfaceHomeText } from "@molis-ai/molis-work-design-system";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import type { HomeReadSample } from "./surface-home-display.js";
+import { homeCardSource, type HomeReadSample } from "./surface-home-display.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { sameInstalledRelease } from "./installed-stage-identity.js";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -21,15 +20,6 @@ function ownedKeys(value: unknown, owner: string, into: Set<string>) {
   for (const child of Object.values(record)) ownedKeys(child, owner, into);
 }
 
-/** The one overview reader whose result a card shows; a card without exactly one has no words of its own to take. */
-function cardSource(sample: HomeReadSample, owner: string): SurfaceInstallationRef | undefined {
-  const readers = [...sample.views].filter(view => view.provider.plugin_id === owner && isPresentationOverviewReader(view));
-  const reader = readers.length === 1 ? readers[0]! : undefined;
-  const scope = reader?.provider.project_id ? "project" : "home";
-  return reader && sample.catalog.entries.find(entry => entry.plugin.plugin_id === owner && entry.installation.scope === scope
-    && entry.installation.install_id === reader.provider.plugin_install_id)?.installation;
-}
-
 function shownSources(sample: HomeReadSample, display: SurfaceHomeDisplay): Source[] {
   const sources = new Map<string, Source>();
   const add = (owner: string, installation: SurfaceInstallationRef | undefined, position: string, shown: unknown) => {
@@ -44,7 +34,7 @@ function shownSources(sample: HomeReadSample, display: SurfaceHomeDisplay): Sour
   for (const group of display.groups) {
     // A plugin's card and its outline both show words of its one overview answer (the outline's heading among them).
     if ((group.kind === "plugin" || group.kind === "outline") && group.owner_plugin_id)
-      add(group.owner_plugin_id, cardSource(sample, group.owner_plugin_id), (group.kind === "outline" ? "outline:" : "group:") + group.owner_plugin_id, group);
+      add(group.owner_plugin_id, homeCardSource(sample, group.owner_plugin_id), (group.kind === "outline" ? "outline:" : "group:") + group.owner_plugin_id, group);
   }
   for (const row of display.display.rows) {
     add(row.owner, row.installation, "row:" + JSON.stringify([row.owner, row.subject.kind, row.subject.id]), row);
@@ -67,7 +57,7 @@ export function grantSurfaceHomeText(sample: HomeReadSample, display: SurfaceHom
       const now = scope.record(installation);
       if (now?.state !== "running" || now.plugin_id !== owner || !sameInstalledRelease(installation, now)) throw new ActionError("actions.forbidden", "首页文字的来源已变化");
     });
-    if (ref) text.push({ ref, owner, positions });
+    if (ref) text.push({ ref, owner, positions, partition_id: project_id });
   }
   return { text, release: () => pages.releaseText(text.map(item => item.ref), scope.project_id) };
 }

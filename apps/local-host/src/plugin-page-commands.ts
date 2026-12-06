@@ -14,11 +14,12 @@ export function notePageCommand(messageRef: string, pluginId: string): () => voi
 }
 
 /**
- * The plugin whose own page sent this call's request, if one did. A page refreshes itself after a write of its own (BL-131), so the Host's
- * refresh after a command (batch 109) leaves that plugin's pages out: it would only read the page that asked a second time. The permission
- * service reads it too: the Host cannot prove the person clicked in a plugin's page, so a call such a page set off is no trusted act of the
- * person's (统筹 12-05 security review, option 1 only for the person's own act in the Host's trusted UI).
+ * The plugin whose own page set off this call's request, if one did, however deep the call is made under that request (it is read by the
+ * act the request's entry made, which every call of the request carries). The permission service reads it: the Host cannot prove the
+ * person clicked in a plugin's page, so a call such a page set off is no trusted act of the person's (统筹 12-05 security review, option 1
+ * only for the person's own act in the Host's trusted UI). The page echo of a refresh is another question, answered only for the direct
+ * call (`commandFromPluginPage` in plugin-actions-client.ts, X1).
  */
-export function commandFromPluginPage(caller: Pick<ActionCallContext, "user_action">): string | undefined {
+export function setOffByPluginPage(caller: Pick<ActionCallContext, "user_action">): string | undefined {
   return caller.user_action ? pageCommands.get(caller.user_action.message_ref) : undefined;
 }

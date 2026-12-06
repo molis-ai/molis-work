@@ -4,7 +4,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
 /**
  * W4-10: an idle project home tab asks the Host for little. What waits on the person (background tasks, the Assistant's
- * notices, plugin deliveries) is read when the Host says something changed (`/api/attention/events`, WLN-27, user decision
+ * notices, plugin deliveries) is read when the Host says something changed (`/api/events`, WLN-27, user decision
  * 2026-11-15), not on a beat: an idle minute with nothing changing reads it not at all. The budget is per minute of a
  * visible, untouched tab.
  */

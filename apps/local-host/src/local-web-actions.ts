@@ -29,7 +29,7 @@ export interface LocalWebStageRead {
 /** What the Host's own entry adds to the person's call: the file the person handed it (an import), never any authority. */
 export type LocalWebEntry = Pick<ActionCallContext, "original_file"> & { readonly user_action?: () => ActionUserAction; readonly stage_read?: LocalWebStageRead; readonly assertCurrent?: () => void };
 
-function localPersonCaller(reference: LocalHostProjectReference | undefined, permissions: readonly string[], signal?: AbortSignal,
+export function localPersonCaller(reference: LocalHostProjectReference | undefined, permissions: readonly string[], signal?: AbortSignal,
   originalFile?: ActionCallContext["original_file"]): ActionCallContext {
   const locale = activeLocale();
   return { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions, signal,

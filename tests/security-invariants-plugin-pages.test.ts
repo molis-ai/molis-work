@@ -9,8 +9,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginPageRequest, pluginPagesFor, projectDeletedHooksFor, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, hostEnabledPlugins, pluginPageRequest, pluginPagesFor, projectDeletedHooksFor, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
 import { deferred, homeProbe, pageIssuer, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -335,9 +336,10 @@ test("SYS-15-U5 S-47 113 P 0b PW-6 Coding and Git previews use public reads; raw
   }
   const rendered = await f.request(prefix + "/"); assert.equal(rendered.status, 200);
   for (const [source, capabilities] of [["git", ["diff.state"]], ["coding", ["diff.state"]]] as const) {
-    const opened = await f.request(prefix + "/api/host/plugin-pages", {method: "POST", body: {plugin_id: builtinPluginUuid(source)}});
+    const opened = await f.request(prefix + "/api/host/plugin-pages", {method: "POST", body: {plugin_id: builtinPluginUuid(source),
+      mount: { contribution_id: `io.molis.work.native.${source}.ui.v1`, surface: "workbench", target_slot_id: "workbench.main" }}});
     assert.equal(opened.status, 200, await opened.clone().text());
-    const {page_id} = await opened.json(), headers = {"x-molis-plugin-page": page_id};
+    const {page_id, refresh} = await opened.json(), headers = {"x-molis-plugin-page": page_id};
     for (const capability_id of capabilities) {
       const response = await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers, body: {reference: {capability_id, version: 1}, input: {}}});
       assert.equal(response.status, 200, await response.clone().text());
@@ -345,10 +347,10 @@ test("SYS-15-U5 S-47 113 P 0b PW-6 Coding and Git previews use public reads; raw
     }
     assert.equal((await f.request(prefix + "/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state", {headers})).status, 403);
     // SYS-15-U7: embedding declares only a presentation invalidation hint; ordinary routes retain their own authority.
-    assert.equal((await f.request(prefix + "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/view-revision", {headers})).status, source === "coding" || source === "git" ? 200 : 403);
+    assert.equal((await f.request(prefix + "/api/host/plugin-page-check", {method: "POST", headers, body: {refresh_activation: refresh.activation, refresh_source: "920e5488-c8d1-41dc-a336-5bcfd3581a69"}})).status, 200);
     if (source === "coding") {
       assert.equal((await f.request(prefix + "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state", {headers})).status, 403);
-      assert.equal((await f.request(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/view-revision", {headers})).status, 403);
+      assert.equal((await f.request(prefix + "/api/host/plugin-page-check", {method: "POST", headers, body: {refresh_activation: refresh.activation, refresh_source: "94020ba8-1177-4976-a21a-f2ee58b702e2"}})).status, 403);
     }
     // Flip (113 P 0b PW-6): no Manifest list decides; the page plugin's read of Diff's compare in its own space is let through by the permission service.
     const compared = await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers,
@@ -1027,4 +1029,132 @@ test("SEC: C-10 a plugin frame loads only its own page code: another plugin's cl
   assert.deepEqual(page.get("form-action"), ["'none'"]);
   const bundle = directives(framePolicy(origin, { bundle: "cognia", assets: [] }));
   assert.deepEqual(bundle.get("script-src")!.filter(value => value.includes("/molis-work-plugins/")), [`${origin}/assets/molis-work-plugins/cognia.js`], "a registered bundle names only its own file");
+});
+
+test("X1-01 C-01/C-10 shell events require same-origin Home authority and reject plugin pages", async t => {
+  const probe = partitionProbe("pageevents"), f = await servePartition(t, [probe.definition]);
+  await f.grant(probe);
+  const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
+  assert.equal(opened.status, 200);
+  const { page_id } = await opened.json();
+  for (const response of [
+    await f.homeRequest("/api/events", { authorized: false }),
+    await f.homeRequest("/api/events", { headers: { origin: "https://example.invalid" } }),
+    await f.homeRequest("/api/events", { headers: { origin: "null" } }),
+    await f.homeRequest("/api/events", { headers: { "x-molis-plugin-page": page_id } }),
+    await f.request("/api/events", { headers: { "x-molis-plugin-page": page_id } }),
+  ]) assert.equal(response.status, 403);
+});
+
+test("X1-04 C-11 a page invalidates only its own installation and cannot supply a partition or owner", async t => {
+  const one = partitionProbe("pageinvalidateone"), two = partitionProbe("pageinvalidatetwo");
+  const f = await servePartition(t, [one.definition, two.definition]);
+  await f.grant(one); await f.grant(two);
+  const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: one.id } });
+  assert.equal(opened.status, 200);
+  const { page_id, refresh } = await opened.json();
+  assert.notEqual(refresh.origin_page, page_id);
+  const frames: import("@molis-ai/molis-work-contracts/platform/shell-events").ShellEventFrame[] = [];
+  t.after(pluginPagesFor(f.home).events.listen(frame => { if (frame.kind === "invalidate") frames.push(frame); }));
+  const invalidate = (plugin: string, body: unknown, headers?: Record<string, string>) =>
+    f.request(`/api/plugins/${plugin}/invalidate`, { method: "POST", body, headers });
+  const headers = { "x-molis-plugin-page": page_id };
+  assert.equal((await invalidate(two.id, {}, headers)).status, 403);
+  assert.equal((await invalidate(one.id, {})).status, 403);
+  assert.equal((await invalidate(one.id, { plugin_uuid: two.id }, headers)).status, 403);
+  assert.equal((await invalidate(one.id, { partition_id: null }, headers)).status, 403);
+  assert.equal((await invalidate(one.id, { topics: ["search"] }, { ...headers, origin: "null" })).status, 403);
+  const received = Promise.withResolvers<void>();
+  t.after(pluginPagesFor(f.home).events.listen(frame => { if (frame.kind === "invalidate" && frame.origin_page === refresh.origin_page) received.resolve(); }));
+  assert.equal((await invalidate(one.id, { topics: ["search"] }, headers)).status, 200);
+  await received.promise;
+  assert.deepEqual(frames.map(frame => ({ ...frame, seq: 0 })), [{ seq: 0, kind: "invalidate", topics: ["search"],
+    plugin_uuid: one.id, partition_id: f.space.project_id, origin_page: refresh.origin_page }]);
+  const wide = Promise.withResolvers<Extract<(typeof frames)[number], { kind: "invalidate" }>>();
+  t.after(pluginPagesFor(f.home).events.listen(frame => { if (frame.kind === "invalidate" && frame.revision === "wide") wide.resolve(frame); }));
+  assert.equal((await invalidate(one.id, { topics: ["search"], subjects: [{ kind: "note", id: "界".repeat(6000) }], revision: "wide" }, headers)).status, 200);
+  const broad = await wide.promise;
+  assert.deepEqual([broad.topics, broad.subjects, broad.partition_id, broad.plugin_uuid], [["search"], undefined, f.space.project_id, one.id]);
+  const oversized = await invalidate(one.id, { topics: ["search"], reason: "x".repeat(256000) }, headers);
+  assert.equal((await oversized.json()).code, "actions.input_too_large");
+
+});
+
+test("X1-04 a page grant identifies its mounted view when several views share the contribution", t => {
+  const home = mkdtempSync(join(tmpdir(), "refresh-views-"));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  const probe = partitionProbe("sharedviews"), pages = pluginPagesFor(home), manifest = probe.definition.manifest;
+  const shared = { contribution_id: probe.id + ".list", title: "List" };
+  const views = [{ ...shared, slot: "navigator" as const, view_id: "directory" },
+    { ...shared, slot: "stage" as const, view_id: "items", refresh: { revalidate_on_visible: true } },
+    { ...shared, slot: "side" as const, view_id: "capture" }];
+  const activation = { manifest: { ...manifest, ui: { ...manifest.ui, views } },
+    install_id: "shared", project_id: "p", actor_id: "reader", assertCurrent() {} };
+  t.after(pages.connect(activation));
+  const stage = pages.open(probe.id, "p", "reader");
+  assert.deepEqual(stage.refresh.view, { view_id: "items", refresh: { revalidate_on_visible: true } });
+  const side = pages.open(probe.id, "p", "reader", undefined, undefined, "capture");
+  assert.equal(side.refresh.view?.view_id, "capture");
+  assert.throws(() => pages.open(probe.id, "p", "reader", undefined, undefined, "missing"));
+});
+
+test("X1-06 X1-11 C-09 revocation aborts a running page refresh and refuses late output, fallback delivery and queued calls", async t => {
+  const home = mkdtempSync(join(tmpdir(), "refresh-revoke-"));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  const probe = partitionProbe("revokerefresh"), action = probe.state;
+  const manifest = { ...probe.definition.manifest, ui: { ...probe.definition.manifest.ui, views: [
+    { view_id: "panel", slot: "navigator" as const, title: "Panel", refresh: { action: action.capability_id } },
+  ] } };
+  const pages = pluginPagesFor(home), started = deferred(), release = deferred();
+  let signal: AbortSignal | undefined, writes = 0, calls = 0;
+  t.after(pages.connect({ manifest, install_id: "refresh", actor_id: "web-user", project_id: "p", assertCurrent() {},
+    async invoke(request) { calls++; signal = request.signal; started.resolve(); await release.promise;
+      request.signal.throwIfAborted(); await request.beforeEffect(); writes++; return { changed: true, revision: "late" }; },
+  }));
+  const grant = pages.open(probe.id, "p", "web-user"), req = new IncomingMessage(new Socket());
+  req.method = "POST"; req.headers = { "x-molis-plugin-page": grant.page_id };
+  const unbind = await pages.bind(req, new URL("http://127.0.0.1/projects/p/api/host/plugin-page-actions"));
+  t.after(() => unbind?.());
+  const page = pluginPageRequest(req)!;
+  const invoke = () => page.invoke({ reference: action, input: { topics: ["self"], trigger: "manual" },
+    project_id: "p", signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect: page.beforeEffect, beforeBackgroundEffect: page.beforeEffect });
+  const first = invoke(); await started.promise;
+  const next = invoke(), live = pages.refreshOwner(probe.id, "p")!;
+  const proving = deferred();
+  const unavailable = (): never => { throw new Error("reader unavailable"); };
+  t.after(pages.events.bindSubjectReader(frame => {
+    if (frame.revision !== "in-flight") return unavailable();
+    proving.resolve();
+    return release.promise.then(unavailable);
+  }));
+  const subjects = [{ kind: "note", id: "unreadable" }];
+  const published = Promise.withResolvers<number>();
+  const stopHistory = pages.events.listen(frame => { if (frame.kind === "invalidate") published.resolve(frame.seq); });
+  pages.events.invalidate(live.owner, { topics: ["view:panel"], subjects });
+  const cursor = await published.promise - 1;
+  stopHistory();
+  const delivered: import("@molis-ai/molis-work-contracts/platform/shell-events").ShellEventFrame[] = [];
+  t.after(pages.events.subscribe(pages.events.epoch + ":" + cursor, frame => delivered.push(frame)));
+  assert.deepEqual(delivered, [{ kind: "invalidate", topics: ["view:panel"], partition_id: "p", plugin_uuid: probe.id, seq: cursor + 1 }]);
+  const frames: string[] = [];
+  t.after(pages.events.listen(frame => frames.push(frame.kind)));
+  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  t.after(permissions.close);
+  const me = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
+  const { grantId } = await permissions.service.recordGrant(me, { scope: { kind: "partition", partitionId: "p" },
+    subjectKey: `plugin:${probe.id}`, capability: "action:" + action.capability_id, origin: "explicit_grant" });
+  pages.events.invalidate(live.owner, { topics: ["self"], subjects, revision: "in-flight" });
+  await proving.promise;
+  pages.events.invalidate(live.owner, { topics: ["self"] });
+  await permissions.service.revoke(me, grantId);
+  assert.equal(signal?.aborted, true);
+  release.resolve();
+  await Promise.all([assert.rejects(first, { code: "actions.forbidden" }), assert.rejects(next, { code: "actions.forbidden" })]);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(calls, 1); assert.equal(writes, 0); assert.ok(!frames.includes("invalidate"));
+  assert.deepEqual(delivered.filter(frame => frame.kind === "invalidate").map(frame => frame.seq), [cursor + 1]);
+  const replayed: string[] = [];
+  pages.events.subscribe(pages.events.epoch + ":" + cursor, frame => replayed.push(frame.kind))();
+  assert.ok(replayed.includes("directory"));
+  assert.equal(replayed.includes("invalidate"), false, "a revoked activation cannot replay a previously delivered frame");
 });

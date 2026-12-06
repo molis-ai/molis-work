@@ -51,8 +51,7 @@ const ROUTES = new Map<string, ActionDefinition>([
 
 const DAY = 86_400_000;
 
-function workbenchLineWindow() {
-  const now = Date.now();
+function workbenchLineWindow(now = Date.now()) {
   return { from: new Date(now - 30 * DAY).toISOString(), to: new Date(now + 2 * DAY).toISOString(), now: new Date(now).toISOString() };
 }
 
@@ -67,17 +66,19 @@ export function mainlineAttention(
   project: LocalHostProjectReference,
   presentReviews = false,
 ): {
-  line(item?: string | null): Promise<WorkLineReadResult>;
+  line(item?: string | null, slice?: { plugin: string; partition: string | null; now: string }): Promise<WorkLineReadResult & { read_at: string }>;
   contains(subject: ActionSubject, signal: AbortSignal): Promise<{ on_line: boolean }>;
   summary(): Promise<{ has_items: boolean; current: string | null; source_kinds: string[] }>;
 } | null {
   if (pluginPageRequest(request) || homePageRequestBound(request)) return null;
   return {
-    line: (item?: string | null) => {
-      const window = { ...workbenchLineWindow(), ...(item ? { item } : {}) };
-      return presentReviews && webManagementAuthenticated(request)
+    line: async (item, slice) => {
+      const window = { ...workbenchLineWindow(slice ? Date.parse(slice.now) : Date.now()), ...(item ? { item } : {}),
+        ...(slice ? { source_plugin_uuid: slice.plugin, source_partition_id: slice.partition } : {}) };
+      const line = await (presentReviews && webManagementAuthenticated(request)
         ? invokePersonPageAction(host, project, mainlineActions.line, window)
-        : bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).invoke(mainlineActions.line, window);
+        : bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).invoke(mainlineActions.line, window));
+      return { ...line, read_at: window.now };
     },
     contains: (subject, signal) => bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal })
       .invoke(mainlineActions.contains, { subject, window: workbenchLineWindow() }),

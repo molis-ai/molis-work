@@ -129,7 +129,7 @@ test("RAC-2516 RAC-2518 trusted Feed and Inbox drag handles reach the actual Goa
   // A fresh owner document can gain B while this still-current handle's original projection contains only A.
   const originalHandle = await child.evaluate<string>("t403Handle");
   const originalProjection = await b.evaluate<string>("document.querySelector('[data-tab-pane][data-t403-feed-pane] [data-plugin-owner=\"04e96c4f-993a-405f-8b01-d65d1b47ef51\"][data-plugin-surface=workbench] script[data-plugin-document]').textContent");
-  const revisionHold = await sendBarrier(b,[{urlPattern:"*/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/view-revision",requestStage:"Request"}]);
+  const revisionHold = await sendBarrier(b,[{urlPattern:"*/api/host/plugin-page-check",requestStage:"Request"}]);
   try {
     const added = feed.ingestItem({source,externalId:"fresh-outside-drag-projection",title:"Fresh owner material outside the old handle",summary:"A later real record outside the original drag projection",occurredAt:new Date(Date.parse(now)-20000).toISOString(),attention:false}).item;
     assert.equal(originalProjection.includes(added.item_id),false);

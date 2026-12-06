@@ -11,7 +11,7 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { inListingPass } from "@molis-ai/molis-work-kernel";
 import { currentReadCheckGeneration, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { homeProbe, partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { watchSelfRefresh, homeProbe, partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 
 // Batch 109-3: a test fixture is a partition plugin. It runs as its own instance in each project it is reached in, with the grants its install
@@ -124,7 +124,12 @@ test("W3-06-F-02 local web discovers a scene-only installation in its project by
 test("W3-06-F-07 a project instance's operations keep POST protection, revision and their route's upload limit, and an uninstalled one answers none", { timeout: 60_000 }, async t => {
   const entries: HostLogEntry[] = [];
   t.after(captureHostLog(entries));
-  const probe = homeProbe("homeprobe", "1.0.0", "project"), { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const probe = homeProbe("homeprobe", "1.0.0", "project");
+  const panel = { contribution_id: probe.id + ".panel", kind: "embedded" as const, label: "Panel", slots: [] };
+  probe.definition.manifest = { ...probe.definition.manifest, ui: { contributions: [panel.contribution_id], views: [{ view_id: "panel", slot: "island", title: "Panel" }] } };
+  const start = probe.definition.start;
+  probe.definition.start = async context => ({ ...await start(context), views: [{ descriptor: panel, render: () => "<p>Panel</p>" }] });
+  const { home, host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
   const one = await project("Operations"), prefix = `/projects/${one.project_id}`;
   const route = (operation: string) => `${prefix}/api/plugins/${probe.id}/${operation}`;
   assert.equal((await request(route("state"))).status, 200);
@@ -146,24 +151,23 @@ test("W3-06-F-07 a project instance's operations keep POST protection, revision 
   const notInstalled = await request("/api/plugins/9a903d36-2794-4606-886d-299f0c0e6422/restart", { method: "POST", body: {} });
   assert.deepEqual([notInstalled.status, await notInstalled.json()], [400, { error: "请先选择一个 Molis Work 项目" }]);
   assert.equal((await request(`${prefix}/api/plugins/9a903d36-2794-4606-886d-299f0c0e6422/restart`, { method: "POST", body: {} })).status, 404);
-  const first = await request(route("view-revision")); assert.equal(first.headers.get("cache-control"), "no-store");
-  const revision = (await first.json()).revision;
-  assert.equal((await (await request(route("view-revision"))).json()).revision, revision);
+  const count = watchSelfRefresh(t, home, one.project_id);
+  const revision = await count(probe.id);
   // A project route without its own limit reads every plugin route's default, 12 MiB, as the Home's did (batch 109, user 2026-11-28).
   const big = await request(route("save"), { method: "POST", body: { text: "x".repeat(1_100_000) } });
   assert.equal(big.status, 200, await big.clone().text());
   // The Host makes the plugin's pages in this project read again after its completed command, as it did a Home instance's; the probe's
   // own handler never calls `services.ui.invalidate` (batch 109, user 2026-11-28).
-  const saved = (await (await request(route("view-revision"))).json()).revision;
+  const saved = await count(probe.id);
   assert.notEqual(saved, revision, "a completed command moves the revision");
   assert.equal((await request(route("state"))).status, 200);
-  assert.equal((await (await request(route("view-revision"))).json()).revision, saved, "a query moves no revision");
+  assert.equal(await count(probe.id), saved, "a query moves no revision");
   const invalid = await request(route("save"), { method: "POST", body: {} });
   assert.equal(invalid.status, 400, await invalid.clone().text());
-  assert.equal((await (await request(route("view-revision"))).json()).revision, saved, "a refused command moves no revision");
+  assert.equal(await count(probe.id), saved, "a refused command moves no revision");
   const oversized = await request(route("save"), { method: "POST", body: { text: "x".repeat(12 * 1024 * 1024) } });
   assert.equal(oversized.status, 413);
-  assert.equal((await (await request(route("view-revision"))).json()).revision, saved, "the refused upload moves no revision");
+  assert.equal(await count(probe.id), saved, "the refused upload moves no revision");
   assert.equal(probe.contexts.at(-1)!.services!.storage!.get("note")!.length, 1_100_000, "the refusals write nothing");
   // W3-06-F-06/W3-06-F-07: an uninstalled installation's routes answer nothing and cannot restart or reinstall it.
   const old = probe.contexts.at(-1)!;

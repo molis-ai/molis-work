@@ -6,10 +6,9 @@ export type Translate = UiClientTranslate;
  * What the workbench hands Schedule's client: the shared host fields it uses (the platform's reads area among them), the shell's
  * document read and its toast.
  */
-export interface ScheduleHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "pluginRoute" | "pluginId" | "confirm" | "taskGrants"> {
+export interface ScheduleHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "pluginRoute" | "pluginId" | "confirm" | "taskGrants"> {
   readonly view: Pick<UiPageView<HTMLElement>, "readDocument">;
-  /** The mounted page's lifetime (packages/ui-host client-lifecycle): it reads the platform's view revision only while the page is on screen. */
-  readonly scope: Pick<UiClientScope, "watchRevision" | "signal" | "visible">;
+  readonly scope: Pick<UiClientScope, "signal" | "visible" | "whenVisible">;
   showToast(message: string, isError?: boolean): void;
 }
 

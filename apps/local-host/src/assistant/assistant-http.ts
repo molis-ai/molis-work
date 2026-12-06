@@ -7,7 +7,7 @@ import { assertHumanReview } from "../computer/computer-policy.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
 import { scopedRoles } from "../plugin-role-offers.js";
 import { assistantLineAcceptance } from "../acceptance-review.js";
-import { assistantLineRegistration, assistantLineSource, personTaskTable } from "./assistant-line-actions.js";
+import { ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable } from "./assistant-line-actions.js";
 import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
 import { onAttentionChangeOf } from "../attention-changes.js";
 import { assistantRelatedRegistration, relatedWorks, type RelatedWorksSource } from "./assistant-related-action.js";
@@ -27,11 +27,12 @@ import { readText, pageLocale, type WebLocale } from "../web-locale.js";
 import { modelRoundLocale } from "../reply-language.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { existingPartitionPluginHost } from "../partition-plugin-host.js";
-import { bindLocalWebActions, localWebActionContext } from "../local-web-actions.js";
+import { bindLocalWebActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
+import { currentProjectPlatform } from "../project-plugins.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import { MATERIALS_PROVIDER_ID, materialsActions as materialsContract } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { ActionError, bindActionClient, pinProvider, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type EffectClass, type InferActionInput, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvider, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type EffectClass, type InferActionInput, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PROVIDER_ID, MEMORY_WRITE_PERMISSION, memoryActions as memoryContract } from "@molis-ai/molis-work-contracts/services/memory";
 import { responseAbortSignal, webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assistantCandidate } from "./assistant-memory-tools.js";
@@ -133,8 +134,20 @@ function watchTaskReports(ports: AssistantHttpPorts, tableOf: (projectId: string
     table: async projectId => {
       // Checked and entered in the same turn: a project closing is not read, and reading never reopens one.
       const reference = openNow(projectId);
-      const read = reference && await host.withProject(reference, () => runBackgroundWorkIn(ports.homeDirectory, () => tableOf(projectId)));
-      return read ?? { tasks: [], issues: [] };
+      if (!reference) return { tasks: [], issues: [] };
+      return host.withProject(reference, runtime => {
+        if (currentProjectPlatform(runtime.store, projectId)) {
+          // Attention also covers ordinary project edits. Only another task provider can have a row to report to the Assistant.
+          const reachable = host.currentProjectPluginReach(projectId);
+          const own = ASSISTANT_LINE_ACTIONS.tasks;
+          const sources = host.inspectActionMetadata(localPersonCaller(reference, []), reference, ({ action, capability_id }, provider) =>
+            action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && action.scope === "project"
+            && (provider.provider_id !== own.provider_id || capability_id !== own.capability_id)
+            && (!provider.plugin_id || reachable?.(provider.plugin_id) !== false));
+          if (!sources.length) return { tasks: [], issues: [] };
+        }
+        return runBackgroundWorkIn(ports.homeDirectory, () => tableOf(projectId));
+      });
     } });
   reports.start();
   return reports;

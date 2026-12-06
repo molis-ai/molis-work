@@ -1,4 +1,5 @@
 import type { MolisWorkProjectRuntime } from "./project-host.js";
+import { attentionChanged } from "./attention-changes.js";
 import { announceWorkspaceSettingsChange } from "./workspace-settings-events.js";
 import { ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, projectPluginActions, type VersionedProjectPluginMembership, type DirectoryChange, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -133,6 +134,8 @@ export function partitionMembersMoved(home: string, projectId: string, before: r
     if (!enabled) endPluginTerminalsInProject(home, pluginId, projectId);
     partitionPluginMembershipChanged(home, pluginId, projectId, enabled);
   }
+  // The chooser's background tasks come from the committed membership, including resting projects.
+  if (builtins || packages) attentionChanged(projectId);
   return { builtins, packages };
 }
 

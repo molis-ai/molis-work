@@ -432,7 +432,6 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly skill_round?: import("platform/action-named-skills").ActionSkillRound;
     readonly audit_actor_id?: string;
     readonly delegated_by?: string;
-    readonly enclosing_plugins?: readonly string[];
     readonly delegated_audience?: ActionAudience;
     readonly runtime_session_id?: string;
     readonly runtime_session_missing?: true;
@@ -455,6 +454,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly query_only?: true;
     readonly read_only_effects?: true;
     readonly permissions: readonly string[];
+    readonly allowed_capability_ids?: readonly string[];
     readonly allowed_actions?: readonly ActionReference[];
     readonly validate_authority?: (reference: ActionReference) => void | Promise<void>;
     readonly assert_authority_current?: (reference?: ActionReference, requiredPermissions?: readonly string[]) => void;
@@ -610,7 +610,6 @@ export interface ActionMetadata {
     readonly external?: true;
     readonly draft?: true;
     readonly plugin?: false;
-    readonly space?: "personal";
     readonly scheduling?: "concurrent";
     readonly authorship?: "session";
     readonly execution?: ActionExecutionPolicy;
@@ -4007,7 +4006,6 @@ export declare const PLUGIN_PACKAGE_FILES: {
     readonly entry: "index.mjs";
     readonly client: "client.mjs";
     readonly locales: "locales";
-    readonly prompts: "prompts";
 };
 
 export declare const PLUGIN_PROJECTS_EXIST_LIMITS: Readonly<{
@@ -5143,6 +5141,7 @@ export interface PluginManifest {
     permissions: PluginPermissionDeclaration[];
     capabilities: {
         provides: string[];
+        consumes: string[];
     };
     artifacts: {
         produces: Array<{
@@ -7295,7 +7294,7 @@ export interface SearchEntriesInput {
 export interface SearchEntriesPage {
     entries: SearchEntry[];
     next_cursor: string | null;
-    collection_revision: string;
+    collection_revision?: string;
 }
 
 export interface SearchEntry {
@@ -7670,6 +7669,9 @@ export declare const WORK_EVENTS_OUTPUT_TYPE = "molis.work-events.collection.v1"
 export declare const WORK_EVENT_COLLECTION_SCHEMA: {
     type: string;
     properties: {
+        revision: {
+            type: string;
+        };
         source: {
             type: string;
             properties: {
@@ -8444,6 +8446,7 @@ export interface WorkEvent {
 }
 
 export interface WorkEventCollection {
+    revision?: string;
     source: {
         surface: string;
         title: string;
@@ -9252,13 +9255,21 @@ export declare function sceneConfigurationActions(scene: ActionSceneDefinition):
 
 export declare const sceneMismatchTextKey: (mismatch: ActionSceneMismatch) => string;
 
-export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage;
+export declare function searchEntriesPage(entries: readonly SearchEntry[], input: SearchEntriesInput): SearchEntriesPage & {
+    collection_revision: string;
+};
 
 export declare function searchRevisionOf(parts: readonly string[]): string;
 
 export declare function searchText(value: unknown, max?: number): string;
 
 export declare const skillEntriesOf: (appliesTo: SkillAppliesTo, pluginScenes: readonly string[]) => string[];
+
+export declare function stageOpeningView(manifest: PluginManifest | {
+    readonly ui: {
+        readonly views: readonly UiViewDeclaration[];
+    };
+}): UiViewDeclaration | undefined;
 
 export declare const stateMachineActions: {
     readonly list: ActionDefinition<{

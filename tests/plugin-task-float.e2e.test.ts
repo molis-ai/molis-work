@@ -19,7 +19,7 @@ test("SAI-08/11: task projections have independent grants, retain one mount, and
   browser.server.removeAllListeners("request");
   browser.server.on("request", (request, response) => {
     const run = () => { for (const handler of handlers) handler.call(browser.server, request, response); };
-    if (request.url?.includes("/view-revision")) {
+    if (request.url?.includes("/api/host/plugin-page-check")) {
       if (refused) { response.writeHead(403, { "content-type": "application/json" }); response.end(JSON.stringify({ error: "scope revoked", code: "plugin.page_forbidden" })); return; }
       if (hold) { checks++; releases.push(run); return; }
     }

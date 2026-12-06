@@ -1,5 +1,6 @@
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
+import { watchSelfRefresh } from "./fixtures/home-runtime.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -18,7 +19,7 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { continuationEvents } from "./fixtures/continuation-ready.js";
 
 // AC-05: a round needing reconciliation publishes one update, stops polling and admits no learning.
-for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "revoke-receipt"] as const) test(`Coding background follower ${mode}${mode === "stop" ? " (W5-01-CODING-21: a stopped follower writes no state)" : mode.endsWith("-receipt") ? " (W5-01-CODING-19: a refused caller saves no running state)" : ""}`, { timeout: 30_000 }, async () => {
+for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "revoke-receipt"] as const) test(`Coding background follower ${mode}${mode === "stop" ? " (W5-01-CODING-21: a stopped follower writes no state)" : mode.endsWith("-receipt") ? " (W5-01-CODING-19: a refused caller saves no running state)" : ""}`, { timeout: 30_000 }, async t => {
   const stop = mode === "stop", interruptedReceipt = mode === "cancel-receipt" || mode === "revoke-receipt";
   const controller = new AbortController(); let valid = true;
   const assertCurrent = () => { controller.signal.throwIfAborted(); if (!valid) throw new ActionError("actions.forbidden", "original call revoked"); };
@@ -86,7 +87,8 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     // The platform's first web route announces the project as opened (BL-521), which makes Git read again once; open it
     // before the revisions below are taken, so they measure what the follower does.
     await fetch(`http://127.0.0.1:${address.port}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state`);
-    const beforeGit = git.viewRevision("920e5488-c8d1-41dc-a336-5bcfd3581a69");
+    const count = watchSelfRefresh(t, root, DEMO_PROJECT_ID);
+    const beforeGit = await count("920e5488-c8d1-41dc-a336-5bcfd3581a69");
     const body = { task: "改一个文件", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" };
     if (interruptedReceipt) {
       // R-CODING-RECEIPT-02: reject the original receipt at each post-start fence, while its accepted Run stays followed.
@@ -110,7 +112,7 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
       releaseWait();await new Promise(resolve=>setTimeout(resolve,80));
       assert.equal(sessions.get(DEMO_PROJECT_ID, "s").state,state,"late answer cannot write stopped session state");
       assert.equal(platform.events.log(DEMO_PROJECT_ID).filter(event=>event.event_type_id==="4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated").length,0);
-      assert.equal(git.viewRevision("920e5488-c8d1-41dc-a336-5bcfd3581a69"),beforeGit);
+      assert.equal(await count("920e5488-c8d1-41dc-a336-5bcfd3581a69"),beforeGit);
       return;
     }
     const deadline = Date.now() + 10_000;
@@ -123,7 +125,7 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     await new Promise(resolve => setTimeout(resolve, 200));
     assert.equal(waits, settled, "a settled round is no longer followed");
     await platform.events.drain(); await git.events.drain();
-    assert.notEqual(git.viewRevision("920e5488-c8d1-41dc-a336-5bcfd3581a69"), beforeGit);
+    assert.notEqual(await count("920e5488-c8d1-41dc-a336-5bcfd3581a69"), beforeGit);
     const events = platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated");
     assert.equal(events.length, 1);
     assert.deepEqual(events[0]!.payload, { workspace_id: "work", session_id: "sdk", run_id: "r1", phase: finalPhase });

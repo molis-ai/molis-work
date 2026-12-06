@@ -33,7 +33,5 @@ export function renderPluginDocumentShell(input: {
     + 'const {panel,itemId}=event.data,text=(value,max)=>typeof value==="string"&&value.length>0&&value.length<=max;'
     + 'const detail=text(panel,100)&&itemId===undefined?{panel}:text(itemId,1000)&&panel===undefined?{itemId}:null;if(!detail)return;'
     + 'void mounted.then(value=>{if(value?.scope.alive&&root.isConnected&&holder===frameElement&&holder.isConnected&&!holder.closest("[hidden]"))root.dispatchEvent(new CustomEvent("molis-work:select-item",{detail:{...detail,intent:"open"}}));});});'
-    + 'if(owned){const refresh=()=>root.dispatchEvent(new CustomEvent("molis-work:select-item",{detail:{invalidate:true}}));'
-    + 'parent.document.addEventListener("molis-work:plugins-changed",refresh);window.addEventListener("pagehide",()=>parent.document.removeEventListener("molis-work:plugins-changed",refresh),{once:true});}'
     + '</script></body></html>';
 }

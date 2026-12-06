@@ -64,7 +64,7 @@ export const MATERIALS_STAGE_FACTORY_SCRIPT = String.raw`(host) => {
     };
     const onSelect=(event)=>{
       const detail=event.detail||{};
-      if(!detail.itemId||(!detail.invalidate&&detail.itemId===current))return;
+      if(!detail.itemId||detail.itemId===current)return;
       void show(detail.itemId);
     };
     root.addEventListener('molis-work:select-item',onSelect);

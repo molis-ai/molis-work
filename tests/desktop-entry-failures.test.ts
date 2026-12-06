@@ -182,9 +182,9 @@ test("RAC-119 Desktop Web stops live SSE and upgraded PTY connections with real 
     assert.deepEqual(await ready, { type: "pty-program-ready", panelId });
     return panelId;
   }, f.identityHeaders);
-  const revision = await fetch(`${f.origin}/projects/${projectId}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/view-revision`, { headers: f.identityHeaders });
-  assert.equal(revision.status, 200);
-  assert.equal(typeof (await revision.json() as { revision: string }).revision, "string", "view-revision answers JSON rather than holding a poll");
+  const state = await fetch(`${f.origin}/projects/${projectId}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state`, { headers: f.identityHeaders });
+  assert.equal(state.status, 200);
+  assert.ok("workspace" in await state.json(), "an ordinary plugin read completes while the stream is open");
   assert.equal(stream.ended(), false);
   assert.equal(terminal.socket.readyState, terminal.socket.OPEN);
   assert.equal(f.child.kill("SIGTERM"), true);

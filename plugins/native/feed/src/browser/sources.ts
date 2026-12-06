@@ -204,7 +204,7 @@ export function feedSources(page: FeedPage) {
     catch (error) { try { check(); if (!status(area, error)) page.error(error); } catch { /* The source or mount changed. */ } }
     finally { try { check(); release(); } catch { /* No old-finally DOM writes. */ } }
   };
-  const changed = async () => { host.invalidateView(); await page.refresh(); };
+  const changed = async () => { host.invalidate?.(); await page.refresh(); };
   const openSource = (source: HTMLElement) => {
     const id = source.dataset.sourceEntryId!;
     page.select(id, "open"); host.openView({ surface: "source-workbench", id, intent: "select" });
@@ -255,7 +255,7 @@ export function feedSources(page: FeedPage) {
         status(form, error)?.prepend(uiText.text(uncertain ? "feed.sources.source-added" : "feed.sources.source-added-pull-schedule-wasn-t-saved"), " ");
         return;
       }
-      host.invalidateView(); await page.refresh(); page.select(id, "open", account ? "settings" : "messages");
+      host.invalidate?.(); await page.refresh(); page.select(id, "open", account ? "settings" : "messages");
       host.openView({ surface: "workbench", id, panel: account ? "settings" : "messages", intent: "open" });
       form.reset(); delete form.dataset.createdSourceId;
     });

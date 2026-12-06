@@ -119,6 +119,9 @@ export declare const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA: {
     readonly type: "object";
     readonly required: readonly ["summary", "subjects", "start"];
     readonly properties: {
+        readonly revision: {
+            readonly type: "string";
+        };
         readonly summary: import("@molis-ai/molis-work-contracts/platform/json").JsonSchema;
         readonly subjects: {
             readonly type: "array";
@@ -440,6 +443,7 @@ export interface PresentationOutlineNode {
 }
 
 export interface PresentationOverview {
+    revision?: string;
     summary: TextRef;
     subjects: ActionSubject[];
     start: Array<{

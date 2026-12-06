@@ -1,6 +1,8 @@
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { observePageRefresh, pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { watchSelfRefresh } from "./fixtures/home-runtime.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -41,7 +43,7 @@ test("RAC-2518 a late authoring create cannot revive an old source, and an expli
   const a = sourceService.register({ kind: "web_query", query: "late-authoring-A", name: "Late authoring A" }).source;
   const other = sourceService.register({ kind: "web_query", query: "late-authoring-B", name: "Late authoring B" }).source;
   for (const source of [a, other]) feed.ingestItem({ source, externalId: "authoring-material", title: "需要关注的消息", summary: "候选材料", body: "需要关注的真实测试材料", occurredAt: new Date().toISOString(), attention: false });
-  await pluginFrameInitScript(t, b, `window.t403Calls=[];window.t403Reads={total:0,pending:0};window.t403HoldCreate=true;window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{window.t403Host=host;const invoke=host.invokeAction;host.invokeAction=async(reference,input)=>{t403Calls.push(reference.capability_id);const result=await invoke(reference,input);if(t403HoldCreate&&reference.capability_id==='functions.authoring.create'){window.t403CreateEntered=true;await new Promise(resolve=>window.t403CreateRelease=resolve);window.t403CreateReturned=true;}return result;};const read=host.view.readDocument;host.view.readDocument=async(...args)=>{t403Reads.total++;t403Reads.pending++;try{return await read(...args)}finally{t403Reads.pending--}};return value(host)}:value;return true}});`);
+  await pluginFrameInitScript(t, b, `window.t403Calls=[];window.t403Reads={total:0,pending:0};window.t403HoldCreate=true;window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{${observePageRefresh}window.t403Host=host;const invoke=host.invokeAction;host.invokeAction=async(reference,input)=>{t403Calls.push(reference.capability_id);const result=await invoke(reference,input);if(t403HoldCreate&&reference.capability_id==='functions.authoring.create'){window.t403CreateEntered=true;await new Promise(resolve=>window.t403CreateRelease=resolve);window.t403CreateReturned=true;}return result;};const read=host.view.readDocument;host.view.readDocument=async(...args)=>{t403Reads.total++;t403Reads.pending++;try{return await read(...args)}finally{t403Reads.pending--}};return value(host)}:value;return true}});`);
   const child = await pluginFrameBrowser(t, b, "feed");
   await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, sessionId));
   await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
@@ -67,7 +69,7 @@ test("RAC-2518 a late authoring create cannot revive an old source, and an expli
   assert.equal(feed.outRules.list(projectId).some(rule => rule.match.source_id === a.source_id), false);
   await child.evaluate("window.t403HoldCreate=false"); await select(a.source_id);
   const readsBeforeRestore = await child.evaluate<number>("t403Reads.total");
-  await child.evaluate("t403Host.root.dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{invalidate:true}}))");
+  await child.evaluate("window.notifyPageRefresh()");
   await child.waitFor(`t403Reads.total>${readsBeforeRestore} && t403Reads.pending===0`);
   assert.equal(await child.evaluate(`document.querySelector('${section(a.source_id)}').dataset.ruleMode`), "natural", "RAC-2518 a preserved composer restores its new parent section's mode after an actual refresh");
   await child.click(section(a.source_id) + ' [data-feed-rule-preview-run]');
@@ -90,7 +92,7 @@ test("RAC-2910 the actual Feed page obeys whether its installation holds Functio
   const reference = molisWorkHostProjectReference({ databasePath, projectId });
   const feed = createLocalFeedApplication(store.db), source = createLocalFeedSourceService(store.db, projectId).register({ kind: "web_query", query: "optional-function-switch", name: "Functions switch source" }).source;
   feed.ingestItem({ source, externalId: "switch-sample", title: "开关试跑样本", summary: "需要关注的原材料", body: "只有这段样本会交给无模型判断夹具。", occurredAt: new Date().toISOString(), attention: false });
-  await pluginFrameInitScript(t, b, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{window.t403Host=host;window.t403Reads={total:0,pending:0};const read=host.view.readDocument;host.view.readDocument=async(...args)=>{t403Reads.total++;t403Reads.pending++;try{return await read(...args)}finally{t403Reads.pending--}};return value(host)}:value;return true}});`);
+  await pluginFrameInitScript(t, b, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{${observePageRefresh}window.t403Host=host;window.t403Reads={total:0,pending:0};const read=host.view.readDocument;host.view.readDocument=async(...args)=>{t403Reads.total++;t403Reads.pending++;try{return await read(...args)}finally{t403Reads.pending--}};return value(host)}:value;return true}});`);
   const child = await pluginFrameBrowser(t, b, "feed"), owner = new LocalHostHttpClient({ origin: b.origin, controlToken: b.controlToken });
   await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, sessionId));
   await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
@@ -148,7 +150,7 @@ test("RAC-2910 the actual Feed page obeys whether its installation holds Functio
     { request_id: "switch-off-content", title: "可选管理关闭后收到的消息", body: "关闭 Functions 管理不阻止这段原文进入 Feed。" });
   const collectedId = collected.subject.id;
   assert.equal(feed.getFeedItem(projectId, collectedId).title, "可选管理关闭后收到的消息");
-  await child.evaluate("t403Host.root.dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{invalidate:true}}));t403Host.openView({surface:'workbench',id:'all',intent:'open'})");
+  await child.evaluate("window.notifyPageRefresh();t403Host.openView({surface:'workbench',id:'all',intent:'open'})");
   await child.waitFor(`document.querySelector('button[data-frame-asset=feed][data-frame-asset-id="${collectedId}"]') && t403Reads.pending===0`);
   await child.click(`button[data-frame-asset=feed][data-frame-asset-id="${collectedId}"]`);
   await child.waitFor(`document.querySelector('[data-feed-detail="${collectedId}"][data-feed-detail-read=read]')?.textContent.includes('关闭 Functions 管理不阻止这段原文进入 Feed。') && t403Reads.pending===0`);
@@ -350,7 +352,7 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
       (material_id,item_id,title,source_name,preview,imported_at,updated_at) VALUES (?,?,?,?,?,?,?)`)
       .run(`page-material-${String(n).padStart(3, "0")}`, target.item_id, `Material ${n}`, "Bounded source", "Material preview", "2026-11-11T00:00:00Z", "2026-11-11T00:00:00Z");
   })();
-  await pluginFrameInitScript(t, b, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{
+  await pluginFrameInitScript(t, b, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{${observePageRefresh}
     window.pagingHost=host; window.pagingPending=0; window.pagingReads=[];
     const read=host.view.readDocument;
     host.view.readDocument=async query=>{
@@ -393,8 +395,9 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   await child.click('[data-feed-material-page="200"]');
   await child.waitFor("document.querySelector('[data-feed-detail]')?.textContent.includes('Material 204')");
   // Drive the real wakeup while the reader is on two later pages. A successful empty tick (`到期 0`) is not a Feed view change.
-  const revision = async () => (await b.web.get<{ revision: string }>(
-    `/projects/${projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/view-revision`)).revision;
+  const feedId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
+  const count = watchSelfRefresh(t, b.homeDirectory, projectId!);
+  const revision = () => count(feedId);
   const wake = () => localHost.withProject(project, async runtime => {
     const clock = scheduleServiceFor(runtime.store.db), jobs = () => clock.list("04e96c4f-993a-405f-8b01-d65d1b47ef51");
     const job = jobs().find(job => job.capability_id === "feed.sources.wake" && job.enabled);
@@ -424,8 +427,11 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   await child.waitFor("document.querySelectorAll('[data-feed-entry-id]').length===200");
   await child.evaluate(`(() => {const search=document.querySelector('[data-feed-search]'); search.value='Page message 000';search.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await child.waitFor("document.querySelectorAll('[data-feed-entry-id]').length===1");
-  await child.evaluate("pagingHost.invalidateView()");
-  await child.waitFor("pagingPending===0 && document.querySelectorAll('[data-feed-entry-id]').length===1");
+  const pages = pluginPagesFor(b.homeDirectory), sourceOwner = pages.refreshOwner(feedId, projectId!);
+  assert.ok(sourceOwner);
+  const beforeNotice = await child.evaluate<number>("pagingReads.length");
+  pages.events.invalidate(sourceOwner.owner);
+  await child.waitFor(`pagingReads.length>${beforeNotice} && pagingPending===0 && document.querySelectorAll('[data-feed-entry-id]').length===1`);
   await child.evaluate("(() => {const search=document.querySelector('[data-feed-search]'); search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));})()");
   await child.waitFor("pagingPending===0 && document.querySelectorAll('[data-feed-entry-id]').length===200");
   await child.evaluate(`pagingHost.root.dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{view:${JSON.stringify(source.source_id)},itemId:${JSON.stringify(target.item_id)}}}))`);

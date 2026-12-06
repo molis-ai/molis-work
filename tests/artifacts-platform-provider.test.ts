@@ -56,7 +56,7 @@ async function hitsOf(t: test.TestContext, registration: (host: ActionProviderRe
   const actions = new ActionService();
   actions.registerProvider(registration(hostRegistration(artifacts, db)));
   const index = openTextSearchIndex({ homeDirectory: home });
-  const search = new SearchService({ index, clock: () => 1_000_000, freshMs: 3_000, budgetMs: 5_000, refreshDelayMs: 5, indexer: async () => ({ client: actions, caller: person }) });
+  const search = new SearchService({ index, clock: () => 1_000_000, budgetMs: 5_000, refreshDelayMs: 5, indexer: async () => ({ client: actions, caller: person }) });
   t.after(async () => { await search.close(); index.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   return { actions, hits: (await search.query({ client: actions, caller: person }, { query: "季度计划" })).hits };
 }

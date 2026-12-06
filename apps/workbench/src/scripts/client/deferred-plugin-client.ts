@@ -9,7 +9,7 @@ import { slowSurface } from "./slow-surface.js";
 export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
   // Each failure says what went wrong (F-21); the toast carries it, and the button on the surface only offers to load it again.
   const packs = ${JSON.stringify(deferredSurfaceClients().map(({ id, plugin_id, bundle, assets, searchRow, recordRow }) => [id, plugin_id, bundle, assets, searchRow, recordRow]))}.map(([id, plugin_id, bundle, assets, searchRow, recordRow]) => ({ id, plugin_id, bundle, assets, searchRow, recordRow }));
-  const scripts = new Map(), mounting = new WeakMap(), selections = new WeakMap(), invalidations = new WeakMap();
+  const scripts = new Map(), mounting = new WeakMap(), selections = new WeakMap();
   const scope = host.scope;
   const platformScripts = ${JSON.stringify(PLATFORM_SURFACE_CLIENT_PATHS)};
   const loadPlatformClient = id => Object.hasOwn(platformScripts, id) ? load(platformScripts[id])
@@ -80,12 +80,10 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
           factory({ ...host, root });
         }
         root.removeAttribute('data-deferred-surface'); settle(root, 'ready');
-        for (const pendingEvents of [selections, invalidations]) {
-          const detail = pendingEvents.get(root);
-          if (detail) {
-            pendingEvents.delete(root);
-            root.dispatchEvent(new CustomEvent('molis-work:select-item', { detail }));
-          }
+        const detail = selections.get(root);
+        if (detail) {
+          selections.delete(root);
+          root.dispatchEvent(new CustomEvent('molis-work:select-item', { detail }));
         }
       } catch (error) {
         if (!root.isConnected || scope.signal.aborted) return;
@@ -103,8 +101,8 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
     const root = event.target.closest?.('[data-deferred-surface]');
     if (!root) return;
     const detail = event.detail;
-    (detail?.invalidate && detail.itemId === undefined ? invalidations : selections).set(root, detail);
-    event.stopImmediatePropagation(); void prepare(root, detail?.intent === "restore" || detail?.invalidate ? "restore" : "open");
+    selections.set(root, detail);
+    event.stopImmediatePropagation(); void prepare(root, detail?.intent === "restore" ? "restore" : "open");
   }, true);
   const visible = () => document.querySelectorAll('[data-deferred-surface]').forEach(root => {
     if (!root.closest('[hidden], [data-surface-pool]') && root.dataset.uiClientState !== 'failed') void prepare(root);

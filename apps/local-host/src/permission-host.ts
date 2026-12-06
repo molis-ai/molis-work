@@ -8,12 +8,13 @@ import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime"
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, THIS_COMPUTER_SERVICES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { heldPermissions } from "./plugin-callers.js";
 import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-service-permissions.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
 import { spaceOf } from "./personal-space.js";
-import { commandFromPluginPage } from "./plugin-page-commands.js";
+import { setOffByPluginPage } from "./plugin-page-commands.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-service-allow.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
@@ -151,7 +152,10 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   const storedAllows = createStoredServiceAllows(service);
   const stopAborts = service.onRevoked(event => {
     if (!event.subjectKey.startsWith("plugin:")) return;
-    abortPluginActivationCalls(event.subjectKey.slice("plugin:".length), pluginErrors.grant_denied("插件的授权已撤销"), event);
+    const plugin = event.subjectKey.slice("plugin:".length);
+    // The plugin's grant to refresh its pages in that scope ends with it (X1), and so does every call it has open (C-09).
+    if (home) pluginPagesFor(home).revokeRefresh(plugin, event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
+    abortPluginActivationCalls(plugin, pluginErrors.grant_denied("插件的授权已撤销"), event);
     // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
     if (event.capability.startsWith("service:")) storedAllows.end(event);
   });
@@ -236,7 +240,7 @@ type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: 
  * every plugin whose call it is made inside (the whole outer chain). A person's act in the Host's trusted UI that a plugin only hands on (its
  * action directory, its scene) is the person's own: each plugin it passed through is refused only if the person turned the service off for
  * it or it is not enabled any more (统筹 12-05 option 1: no plugin re-declares what the target names, AGENTS.md). A call a plugin's own page
- * set off (`commandFromPluginPage`: the Host cannot prove the person clicked there) is no such act: the plugins it passes through are asked
+ * set off (`setOffByPluginPage`: the Host cannot prove the person clicked there) is no such act: the plugins it passes through are asked
  * as for a plugin's own call, each needing a held service's stored allow (统筹 12-05 security review).
  */
 export function actionPermission(service: () => UnifiedPermissionService | undefined): (caller: ActionCallContext, definition: ActionAsked, provider: ActionProvider) => boolean {
@@ -266,7 +270,7 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
     // deeper what it does not hold. The person's act in the Host's trusted UI that a plugin only hands on: the person's own, so only what the
     // person turned off for a plugin it passed through, or that plugin no longer being enabled, refuses it (option 1).
     const askedOf = [...(plugin !== undefined && !own ? [plugin] : []), ...through];
-    const personsOwnAct = plugin === undefined && commandFromPluginPage(caller) === undefined;
+    const personsOwnAct = plugin === undefined && setOffByPluginPage(caller) === undefined;
     for (const permission of definition.action.permissions) {
       const effect = hostServiceEffect(permission);
       if (effect === undefined) continue;

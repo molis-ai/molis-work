@@ -2,7 +2,7 @@ import { onEventAppended } from "@molis-ai/molis-work-storage";
 
 /**
  * That something a page shows as waiting on the person may have changed (specs/work-line WLN-27; user decision 2026-11-15): the
- * page's one subscription (`GET /api/attention/events`) says so, and the page reads `GET /api/attention` once again. Nothing is
+ * page's one subscription (`GET /api/events`) says so, and the page reads `GET /api/attention` once again. Nothing is
  * polled. A change is said when a project's journal gains an event (Host modules and plugins' journal writes), a plugin's project
  * library commits a transaction (its own tables: sessions, items, tasks), the Assistant's store changes a work or a notice, or the
  * runtime asks to start a continuation (a wait is over). The word carries nothing: the read that follows is the caller's own, with

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, intakeMaterial, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderPort, PluginBackgroundClient, PluginDefinition, PluginJobControl, PluginProjectDatabase, PluginProjectDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_NOTIFICATION_DELIVERY_ACTOR } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_MAIN_TABLE, PLUGIN_NOTIFICATION_DELIVERY_ACTOR } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { PluginEvidenceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -206,8 +206,8 @@ test("RAC-506 a Runtime Feed's content action commits the source, the item and t
   assert.ok(count(`SELECT count(*) AS n FROM events WHERE object_type = '${FEED_OBJECT}' AND object_id = ? AND actor_id = ?`, written.item_id, OWNER) >= 1,
     "a journal event of the item recorded under the original caller");
   assert.equal(count(`SELECT count(*) AS n FROM events WHERE object_type = '${FEED_OBJECT}' AND object_id = ? AND actor_id = ?`, written.item_id, HOST_ACTOR), 0);
-  const snapshot = await client.invoke(caller(BODIES).context, feedQueryActions.snapshot, {}) as { feed_items: Array<{ item_id: string }> };
-  assert.ok(snapshot.feed_items.some(item => item.item_id === written.item_id), "the read answers from the same tables");
+  const snapshot = await client.invoke(caller(BODIES).context, feedQueryActions.snapshot, {}) as { items: Array<{ item_id: string }> };
+  assert.ok(snapshot.items.some(item => item.item_id === written.item_id), "the read answers from the same tables");
   const read = await client.invoke(caller(BODIES).context, feedQueryActions.item, { item_id: written.item_id }) as { item: { item_id: string; revision: number } };
   const marked = await client.invoke(caller(WRITE).context, feedItemActions.read, { item_id: written.item_id }) as { item: { item_id: string } };
   assert.equal(marked.item.item_id, read.item.item_id);
@@ -685,8 +685,8 @@ test("FI-C-04 an item synced from a research library is read by every read actio
   assert.ok(item.body?.includes(text), `the item carries the package's text: ${item.body}`);
   assert.deepEqual(item.materials.map(material => [material.content_ref?.startsWith("research:"), material.content_available, Boolean(material.preview?.includes(text))]), [[true, false, true]],
     "the material is the library's, as the sync recorded it");
-  const snapshot = await f.client.invoke(read(), feedQueryActions.snapshot, {}) as { feed_items: Array<{ item_id: string; body: string | null }> };
-  assert.equal(snapshot.feed_items.find(row => row.item_id === itemId)?.body, null, "FBR-02: directory pages never hydrate article bodies; the exact item/content readers above and below retain them");
+  const snapshot = await f.client.invoke(read(), feedQueryActions.snapshot, {}) as { items: Array<{ item_id: string; body: string | null }> };
+  assert.equal(snapshot.items.find(row => row.item_id === itemId)?.body, null, "FBR-02: directory pages never hydrate article bodies; the exact item/content readers above and below retain them");
   assert.ok((await f.client.invoke(read(), feedContentActions.read, { item_id: itemId }) as { body: string }).body.includes(text));
   assert.ok((await f.client.invoke(read(), feedSubjectAction, { subject_id: itemId }) as { content: string }).content.includes(text));
   const preview = await f.client.invoke(read(), feedRuleActions.preview, { source_id: sourceId, contains: "verifiable" }) as { samples: Array<{ item_id: string; matched: boolean }> };
@@ -1470,8 +1470,8 @@ test("FI-C-03 a synced item's retained text reaches its capture recommendation, 
   const without = (permissions: readonly string[]) => permissions.filter(permission => permission !== "evidence:read");
 
   // The recommendation holds for the text that was judged, so reading it reads the bodies; it is offered to a caller who may use the scene.
-  const recommend = (permissions: readonly string[]) => f.client.invoke(caller(permissions).context, feedRuleActions.recommendations, {}) as Promise<{ recommendations: Array<{ item_id: string; suggested_behavior_ids: string[] }> }>;
-  assert.deepEqual((await recommend(JUDGING)).recommendations.find(row => row.item_id === itemId)?.suggested_behavior_ids, ["inbox.admit"]);
+  const recommend = (permissions: readonly string[]) => f.client.invoke(caller(permissions).context, feedRuleActions.recommendations, {}) as Promise<{ items: Array<{ item_id: string; suggested_behavior_ids: string[] }> }>;
+  assert.deepEqual((await recommend(JUDGING)).items.find(row => row.item_id === itemId)?.suggested_behavior_ids, ["inbox.admit"]);
   await assert.rejects(recommend(without(JUDGING)), { code: "actions.forbidden" }, "a caller who may not read the bodies is refused, not given a shorter list");
 
   // A caller without evidence:read is refused before Goals is asked or Feed writes anything.
@@ -1522,10 +1522,10 @@ test("RAC-1034 a binding saved through the platform's scene configuration is one
   const binding = { binding_id: feedSceneBindingId(plain.rule_id), scene_id: feedCaptureScene.scene_id, scene_version: feedCaptureScene.version, project_id: DEMO_PROJECT_ID,
     function: f.judgment, enabled: true, title: "bound later", href: "/x" };
   await assert.rejects(f.client.bind(context, binding, { provider_id: target!.provider_id, expected_revision: "stale-revision" }), (error: ActionError) => error instanceof ActionError);
-  const unchanged = (await f.client.invoke(caller(READ).context, feedRuleActions.list, {}) as { rules: Array<{ rule_id: string; judgment?: unknown }> }).rules.find(rule => rule.rule_id === plain.rule_id)!;
+  const unchanged = (await f.client.invoke(caller(READ).context, feedRuleActions.list, {}) as { items: Array<{ rule_id: string; judgment?: unknown }> }).items.find(rule => rule.rule_id === plain.rule_id)!;
   assert.equal(unchanged.judgment ?? null, null, "a stale revision saved nothing");
   await f.client.bind(context, binding, { provider_id: target!.provider_id, expected_revision: target!.revision ?? null });
-  const saved = (await f.client.invoke(caller(READ).context, feedRuleActions.list, {}) as { rules: Array<{ rule_id: string; judgment?: { capability_id: string }; revision: string }> }).rules.find(rule => rule.rule_id === plain.rule_id)!;
+  const saved = (await f.client.invoke(caller(READ).context, feedRuleActions.list, {}) as { items: Array<{ rule_id: string; judgment?: { capability_id: string }; revision: string }> }).items.find(rule => rule.rule_id === plain.rule_id)!;
   assert.equal(saved.judgment?.capability_id, JUDGE.capability_id);
   assert.notEqual(saved.revision, plain.revision);
   await f.client.invoke(caller(JUDGING).context, feedContentActions.receive, { request_id: "later-1", title: "Do it later", body: "later" });
@@ -1916,7 +1916,7 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
   const control = await sync(positive, "t396-positive-control") as { created: number };
   assert.equal(control.created, 1, "the same production path and fixed response can commit an item");
   const committed = await read();
-  assert.equal((committed.feed as { feed_items: unknown[] }).feed_items.length, (before.feed as { feed_items: unknown[] }).feed_items.length + 1);
+  assert.equal((committed.feed as { items: unknown[] }).items.length, (before.feed as { items: unknown[] }).items.length + 1);
   assert.equal((committed.inbox as { entries: unknown[] }).entries.length, (before.inbox as { entries: unknown[] }).entries.length + 1);
   assert.equal((committed.artifacts as { versions: unknown[] }).versions.length, (before.artifacts as { versions: unknown[] }).versions.length + 1);
   const positiveRequests = dispatched.length, abort = new AbortController();
@@ -1972,20 +1972,39 @@ test("FBR-01 FBR-02 FBR-04 FBR-05 owner pages include later data, facets and ded
   assert.ok(prepared.every(sql => !/feed_materials/u.test(sql) && (!/feed_items/u.test(sql)
     || /^SELECT COUNT\(\*\) AS count FROM feed_items WHERE source_id = \?$/u.test(sql.trim().replace(/\s+/gu, " ")))),
     "FBR-01 source reads retain their scalar count but never load item rows or materials");
-  const read = async (offset: number): Promise<FeedDirectorySnapshot> => await f.client.invoke(caller(BODIES).context, feedQueryActions.snapshot, { offset: String(offset), filter: JSON.stringify({ sort: "title" }) }) as FeedDirectorySnapshot;
-  const pages = await Promise.all([read(0), read(200), read(400)]);
-  assert.deepEqual(pages.map(page => page.feed_items.length), [200, 200, 7]);
-  assert.equal(new Set(pages.flatMap(page => page.feed_items.map(item => item.item_id))).size, 407);
+  const read = async (cursor: string | null, page_size = 200): Promise<FeedDirectorySnapshot> =>
+    await f.client.invoke(caller(BODIES).context, feedQueryActions.snapshot, { cursor, page_size, filter: JSON.stringify({ sort: "title" }) }) as FeedDirectorySnapshot;
+  const first = await read(null); assert.ok(first.next_cursor);
+  const second = await read(first.next_cursor); assert.ok(second.next_cursor);
+  const last = await read(second.next_cursor);
+  const pages = [first, second, last];
+  assert.deepEqual(pages.map(page => page.items.length), [200, 200, 7]);
+  assert.equal(last.next_cursor, null);
+  assert.equal(new Set(pages.flatMap(page => page.items.map(item => item.item_id))).size, 407);
   assert.ok(pages.every(page => page.facets.reduce((sum, row) => sum + row.count, 0) === 407));
-  assert.ok(pages.flatMap(page => page.feed_items).every(item => item.body === null && item.materials.length === 0));
+  assert.ok(pages.flatMap(page => page.items).every(item => item.body === null && item.materials.length === 0));
+  assert.deepEqual((await read(null, 407)).items.map(item => item.item_id), pages.flatMap(page => page.items.map(item => item.item_id)));
+  // A deleted anchor cannot move the first remaining row into the previous page.
+  f.store.db.prepare("DELETE FROM feed_items WHERE item_id = ?").run(first.items.at(-1)!.item_id);
+  assert.deepEqual((await read(first.next_cursor)).items.map(item => item.item_id), second.items.map(item => item.item_id));
   const searched = await f.client.invoke(caller(BODIES).context, feedQueryActions.snapshot, { filter: JSON.stringify({ search: "Bounded 404" }) }) as FeedDirectorySnapshot;
-  assert.equal(searched.feed_items[0]?.title, "Bounded 404");
-  assert.equal(searched.feed_items.length, 1);
+  assert.equal(searched.items[0]?.title, "Bounded 404");
+  assert.equal(searched.items.length, 1);
   // FBR-11 / N1203: directory summaries preserve refusal status without exposing the full receipt.
   f.store.db.prepare("UPDATE feed_source_runs SET receipt_json = ? WHERE source_id = ?").run(JSON.stringify({ rss_http: { status: 403 }, retry_after_at: "2026-11-13T00:00:00Z", secret_body: "not-a-summary" }), source.source_id);
-  const summary = await read(0);
+  const summary = await read(null);
   assert.ok(summary.runs.some(run => run.receipt?.rss_http && JSON.stringify(run.receipt.rss_http).includes("403")));
   assert.equal(JSON.stringify(summary.runs).includes("not-a-summary"), false);
+  const runIds = Array.from({ length: 12 }, (_, n) => "history-" + String(n).padStart(2, "0"));
+  for (const id of runIds) f.store.db.prepare("INSERT INTO feed_source_runs (run_id,operation_id,source_id,phase,started_at,updated_at) VALUES (?,?,?,'terminal',?,?)")
+    .run(id, id, source.source_id, "2099-01-01T00:00:00Z", "2099-01-01T00:00:00Z");
+  const runs = feed.runPage(DEMO_PROJECT_ID, { page_size: 4 }, source.source_id);
+  assert.deepEqual(runs.items.map(run => run.run_id), runIds.slice(0, 4));
+  assert.ok(runs.next_cursor);
+  f.store.db.prepare("DELETE FROM feed_source_runs WHERE run_id = ?").run(runIds[3]!);
+  assert.deepEqual(feed.runPage(DEMO_PROJECT_ID, { cursor: runs.next_cursor, page_size: 4 }, source.source_id).items.map(run => run.run_id), runIds.slice(4, 8));
+  assert.deepEqual((await read(null)).runs.filter(run => run.run_id.startsWith("history-")).map(run => run.run_id),
+    runIds.filter(id => id !== runIds[3]), "the directory includes surviving runs beyond the former eight-run cutoff");
   const refs = Array.from({ length: 405 }, (_, n) => `molis-work-evidence/sha256/${n.toString(16).padStart(64, "0")}`);
   // A single large receipt is expanded and deduplicated inside the owner database, never loaded as a JS snapshot.
   f.store.db.prepare("UPDATE feed_source_runs SET receipt_json = ? WHERE source_id = ?").run(JSON.stringify({ content_refs: [...refs, ...refs] }), source.source_id);
@@ -1995,6 +2014,24 @@ test("FBR-01 FBR-02 FBR-04 FBR-05 owner pages include later data, facets and ded
   assert.deepEqual(refPages.flat(), expected);
   // Since batch 109-1 a partition's library holds one project, so there is no other project in it to keep these references from.
   assert.deepEqual([...feed.reads.history("foreign-source", "refs")], []);
+});
+
+test("113-6 scheduled and missed Feed pulls share the host's projection budget", async t => {
+  const f = await syncing(t);
+  const feed = createLocalFeedApplication(f.store.db), source = feed.sources.get(DEMO_PROJECT_ID, f.sourceId);
+  const now = Date.now();
+  f.store.db.transaction(() => {
+    for (let i = 0; i < 205; i++) feed.sources.upsert({ ...source, source_id: "projection-next-" + i,
+      schedule: { mode: "interval", enabled: true, interval_minutes: 60, next_pull_at: new Date(now + (120 + i) * 60_000).toISOString() } });
+    for (let i = 0; i < 255; i++) {
+      const due = new Date(now - (i + 1) * 60_000).toISOString();
+      feed.sources.missed.record({ run_id: "pull:projection-missed:" + due, source_id: source.source_id, title: "Missed", due_at: due, missed_at: due });
+    }
+  })();
+  await f.client.invoke(caller(WRITE).context, feedSourceActions.schedule, { source_id: source.source_id, mode: "interval", enabled: true, interval_minutes: 60 });
+  const projected = (prefix: string) => f.count(`SELECT COUNT(*) AS n FROM ${OVERVIEW_MAIN_TABLE} WHERE kind = 'scheduled_run' AND row_id LIKE ?`, prefix + "%");
+  assert.equal(projected("pull:projection-next-"), 205);
+  assert.equal(projected("pull:projection-missed:"), 255);
 });
 
 // QEA-74: the source owner must recheck after its actual Home hold reply, before the platform stores the body.

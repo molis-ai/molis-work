@@ -1,6 +1,7 @@
 import { ActionError, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginProjectDatabase, PluginProjectDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginProjectDatabase, PluginProjectDatabaseTransaction, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FeedRuntimePorts } from "./runtime-ports.js";
+import { FeedChanges } from "./refresh.js";
 
 /**
  * How a Runtime Feed writes (specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §11). Feed's application writes
@@ -17,7 +18,7 @@ export interface FeedWriter {
    */
   commit<T>(caller: ActionExecutionContext, body: () => T, afterWrite?: (transaction: PluginProjectDatabaseTransaction) => void): Promise<T>;
   /** The same commit for work that has no caller: a job the installation keeps, whose last check is its own `beforeEffect` and whose actor is named. */
-  commitAs<T>(guard: { beforeEffect(): Promise<void> }, actorId: string, body: () => T, afterWrite?: (transaction: PluginProjectDatabaseTransaction) => void): Promise<T>;
+  commitAs<T>(guard: { beforeEffect(): Promise<void>; signal?: AbortSignal }, actorId: string, body: () => T, afterWrite?: (transaction: PluginProjectDatabaseTransaction) => void): Promise<T>;
   /**
    * The handlers of the commands among `definitions`, each run so that its synchronous part is one commit. What the handler does after
    * its first `await` is outside the commit and cannot write (it fails loudly): that is a judgment started after the write, not a
@@ -36,17 +37,30 @@ const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   typeof value === "object" && value !== null && typeof (value as { then?: unknown }).then === "function";
 
-export function createFeedWriter(database: PluginProjectDatabase, ports: Pick<FeedRuntimePorts, "within">): FeedWriter {
-  const commitAs = <T>(
-    guard: { beforeEffect(): Promise<void> },
+export function createFeedWriter(database: PluginProjectDatabase, ports: Pick<FeedRuntimePorts, "within">, ui?: Pick<PluginUiClient, "invalidate">): FeedWriter {
+  const commitAs = async <T>(
+    guard: { beforeEffect(): Promise<void>; signal?: AbortSignal },
     actorId: string,
     body: () => T,
     afterWrite?: (transaction: PluginProjectDatabaseTransaction) => void,
-  ): Promise<T> => database.transaction(() => guard.beforeEffect(), transaction => ports.within(transaction, actorId, () => {
-    const result = body();
-    afterWrite?.(transaction);
+  ): Promise<T> => {
+    const changes = new FeedChanges();
+    const result = await database.transaction(() => guard.beforeEffect(), transaction => ports.within(transaction, actorId, () => {
+      const value = body();
+      afterWrite?.(transaction);
+      return value;
+    }, changes.add));
+    const targets = changes.targets();
+    if (targets.length && ui && !guard.signal?.aborted) {
+      // Revocation can land between the commit and publication. Keep the committed receipt.
+      try { await guard.beforeEffect(); } catch { return result; }
+      for (const target of targets) {
+        if (guard.signal?.aborted) break;
+        ui.invalidate(target);
+      }
+    }
     return result;
-  }));
+  };
   const commit = <T>(
     caller: ActionExecutionContext,
     body: () => T,

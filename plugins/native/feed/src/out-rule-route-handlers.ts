@@ -3,15 +3,32 @@ import type { FeedPluginRouteHandler } from "./routes.js";
 import type { FeedRouteHandlerPorts } from "./route-handler-ports.js";
 import { feedErrors } from "./contract/feed.js";
 import { parseFeedOutRulePatch, parseFeedOutRuleWrite } from "./out-rules.js";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 function requireRuleId(value: string | undefined): string {
   if (!value) throw feedErrors.out_rule_not_found("找不到这条捕捉规则");
   return value;
 }
 
+/** The rule editor and its HTTP directory both consume the complete authorized catalog. */
+async function directoryItems<T>(first: Page<T>, next: (cursor: string) => Promise<Page<T>>): Promise<T[]> {
+  const items = [...first.items];
+  let cursor = first.next_cursor;
+  while (cursor !== null) {
+    const page = await next(cursor);
+    for (const row of page.items) items.push(row);
+    cursor = page.next_cursor;
+  }
+  return items;
+}
+
 export function createFeedOutRuleRouteHandlers(options: FeedRouteHandlerPorts): Record<string, FeedPluginRouteHandler> {
   return {
-    "feed.out-rules.judgments": async () => ({ status: 200, body: await options.actions.invoke(feedRuleActions.judgments, {}) }),
+    "feed.out-rules.judgments": async () => {
+      const first = await options.actions.invoke(feedRuleActions.judgments, {});
+      const choices = await directoryItems(first, cursor => options.actions.invoke(feedRuleActions.judgments, { cursor }));
+      return { status: 200, body: { choices, usages: first.usages } };
+    },
     "feed.out-rules.preview-judgment": async ({ request }) => ({ status: 200, body: await options.actions.invoke(feedRuleActions.previewJudgment, request.body as unknown as { judgment: import("@molis-ai/molis-work-contracts/platform/actions").ActionReference; item_id: string }) }),
     "feed.out-rules.preview": async ({ request }) => ({ status: 200, body: await options.actions.invoke(feedRuleActions.preview, {
       source_id: typeof request.body.source_id === "string" ? request.body.source_id : "",
@@ -23,7 +40,11 @@ export function createFeedOutRuleRouteHandlers(options: FeedRouteHandlerPorts): 
       const result = await options.actions.invoke(feedRuleActions.evaluate, { item_ids: ids });
       return { status: 200, body: result };
     },
-    "feed.out-rules.list": async () => ({ status: 200, body: await options.actions.invoke(feedRuleActions.list, {}) }),
+    "feed.out-rules.list": async () => {
+      const first = await options.actions.invoke(feedRuleActions.list, {});
+      const rules = await directoryItems(first, cursor => options.actions.invoke(feedRuleActions.list, { cursor }));
+      return { status: 200, body: { rules } };
+    },
     "feed.out-rules.create": async ({ request }) => {
       const body = await options.actions.invoke(feedRuleActions.create, parseFeedOutRuleWrite(request.body));
       return { status: 201, body };

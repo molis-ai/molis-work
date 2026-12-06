@@ -4,7 +4,8 @@ import test from "node:test";
 import { attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextEdge } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { PluginArtifactClient, PluginAttentionClient, PluginContextLedgerClient, PluginProjectDatabase, PluginProjectDatabaseTransaction, PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assembleFeedApplication, createFeedRuntimePorts, FEED_PLUGIN_ID, FEED_PROJECT_DATABASE } from "@molis-ai/molis-work-plugin-feed";
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { assembleFeedApplication, createFeedRuntimePorts, createFeedWriter, FEED_PLUGIN_ID, FEED_PROJECT_DATABASE } from "@molis-ai/molis-work-plugin-feed";
 import { FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
 
 /**
@@ -204,4 +205,62 @@ test("RAC-508 Feed's events go to the bound transaction's journal as the origina
   w.transact(() => w.ports.within(w.transaction, "person-2", () => w.item(w.module, "b")));
   assert.deepEqual(w.journal().map(row => row.actorId), [ACTOR, "person-2"], "each transaction records its own caller");
   assert.throws(() => w.ports.appendEvent("another-project", "feed_item", "x", "x", "x", {}, AT), { code: "actions.forbidden" });
+});
+
+test("113-6 Feed publishes each committed target once and stays quiet on replay, rollback or refusal", async t => {
+  const w = world(); t.after(() => w.db.close());
+  const notices: InvalidateTarget[] = [];
+  let inside = false;
+  const database = standIn<PluginProjectDatabase>({
+    transaction: async <T>(before: () => Promise<void>, write: (tx: PluginProjectDatabaseTransaction) => T) => {
+      await before();
+      inside = true;
+      try { return w.transact(() => write(w.transaction)); } finally { inside = false; }
+    },
+  });
+  const writer = createFeedWriter(database, w.ports, { invalidate(target) {
+    assert.equal(inside, false, "the transaction has finished when its notice reaches the host");
+    assert.ok(target);
+    notices.push(target);
+  } });
+  const guard = { beforeEffect: async () => {} };
+  const commit = <T>(body: () => T) => writer.commitAs(guard, ACTOR, body);
+  const input = { ...ingestInput("new"), attention: false as const };
+  const { item } = await commit(() => w.app.ingestItem(input));
+  const subject = { kind: "feed_item", id: item.item_id };
+  assert.deepEqual(notices, [
+    { topics: ["self"], subjects: [subject, { kind: "source", id: "source" }] },
+    { topics: ["search", "home", "mainline"], subjects: [subject] },
+  ], "the source count changes on the page, only the new message changes the three aggregates");
+
+  await commit(() => w.app.ingestItem(input));
+  assert.equal(notices.length, 2, "a replay did not invalidate the committed message");
+  await commit(() => w.app.markRead(PROJECT, item.item_id));
+  assert.deepEqual(notices.slice(2).map(n => [[...n.topics!].sort(), n.subjects]), [
+    [["home", "search", "self"], [{ kind: "feed_item", id: item.item_id }]],
+  ]);
+  await commit(() => w.app.markRead(PROJECT, item.item_id));
+  assert.equal(notices.length, 3, "marking a read message again is silent");
+
+  await assert.rejects(commit(() => { w.app.ingestItem({ ...input, externalId: "rolled-back" }); throw new Error("rollback"); }), /rollback/);
+  await assert.rejects(writer.commitAs({ beforeEffect: async () => { throw new Error("revoked"); } }, ACTOR,
+    () => w.app.ingestItem({ ...input, externalId: "refused" })), /revoked/);
+  assert.equal(w.count(FEED_ITEMS), 1);
+  assert.equal(notices.length, 3, "neither the rolled-back nor the refused transaction published");
+
+  const missed = { run_id: "pull:source:missed", source_id: "source", title: "missed", due_at: AT, missed_at: AT };
+  await commit(() => w.app.sources.missed.record(missed));
+  await commit(() => w.app.sources.missed.record(missed));
+  await commit(() => w.app.sources.missed.decide(missed.run_id, "skip", AT));
+  await commit(() => w.app.sources.missed.decide(missed.run_id, "skip", AT));
+  const target = { topics: ["overview"], subjects: [{ kind: "source", id: "source" }] };
+  assert.deepEqual(notices.slice(3), [target, target], "only the new missed pull and its first decision change the overview");
+
+  const controller = new AbortController();
+  const late = await writer.commitAs({ signal: controller.signal, beforeEffect: async () => {
+    if (w.count(FEED_ITEMS) === 2) controller.abort();
+    controller.signal.throwIfAborted();
+  } }, ACTOR, () => w.app.ingestItem({ ...input, externalId: "already-committed" }));
+  assert.equal(w.app.getFeedItem(PROJECT, late.item.item_id).external_id, "already-committed");
+  assert.equal(notices.length, 5, "cancellation after commit suppresses delivery while preserving the committed receipt");
 });

@@ -1,6 +1,9 @@
 import type { FeedApplicationPorts } from "./application-ports.js";
 import type { FeedItemPage } from "./contract/feed-page.js";
 import { feedItemRecord } from "./application-projection.js";
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageOf, pageSize } from "./pagination.js";
+import { feedSortColumn } from "./store/items/page.js";
 
 /** Read projections belong to Feed. Background walks retain only one stable-key page at a time. */
 export class FeedReads {
@@ -8,6 +11,12 @@ export class FeedReads {
 
   page(projectId: string, page: FeedItemPage) {
     return this.ports.feed.query.list(projectId, page).map(feedItemRecord);
+  }
+
+  messagePage(projectId: string, page: FeedItemPage) {
+    const column = feedSortColumn[page.sort ?? "newest"];
+    return pageOf(this.page(projectId, { ...page, limit: page.limit + 1 }), page.limit,
+      item => JSON.stringify([item[column], item.item_id]));
   }
 
   *items(projectId: string, sourceId?: string) {
@@ -20,21 +29,11 @@ export class FeedReads {
     }
   }
 
-  detail(projectId: string, itemId: string, offset: number) {
-    return feedItemRecord(this.ports.feed.query.get(projectId, itemId, { offset, limit: 200 }));
-  }
-
-  materials(projectId: string, itemId: string, offset = 0) {
-    return this.ports.feed.query.materials(projectId, itemId, offset, 200);
-  }
-
-  *materialPages(projectId: string, itemId: string) {
-    for (let offset = 0;; offset += 200) {
-      const page = this.materials(projectId, itemId, offset);
-      if (!page.length) return;
-      yield page;
-      if (page.length < 200) return;
-    }
+  detail(projectId: string, itemId: string, request: PageRequest) {
+    const size = pageSize(request);
+    const item = feedItemRecord(this.ports.feed.query.get(projectId, itemId, { cursor: request.cursor, limit: size + 1 }));
+    const page = pageOf(item.materials, size, row => row.material_id);
+    return { item: { ...item, materials: [...page.items] }, next_cursor: page.next_cursor };
   }
 
   *history(sourceId: string, kind: "refs" | "operations") {
@@ -61,6 +60,8 @@ export class FeedReads {
   }
 
   facets() { return this.ports.feed.query.facets(); }
+
+  window(page: FeedItemPage) { return this.ports.feed.query.window(page); }
 
   hasPackage(sourceId: string, externalId: string, hash: string) {
     return this.ports.feed.query.hasPackage(sourceId, externalId, hash);

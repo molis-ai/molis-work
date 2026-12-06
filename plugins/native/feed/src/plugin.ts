@@ -111,10 +111,10 @@ export function createFeedPlugin(): PluginDefinition {
       subscribeInboxCreated: ports.subscribeInboxCreated, outRules: new FeedOutRuleStore(ports.sql),
       ...createRuntimeJudgmentTriggers({ projectId, services: judgmentServices, feed: application, hydrate, staging }) });
     assembled = feed;
-    // Its scheduled and missed pulls in the overview, written with every write (V17).
+    // Rebuild the overview in the commit that changes its scheduled or missed pulls.
     const overview = services?.overview;
     if (overview) ports.summarizeWith(transaction => overview.join(transaction, rows => writeFeedRunRows(rows, feed, projectId, Date.now())));
-    const writer = createFeedWriter(database, ports);
+    const writer = createFeedWriter(database, ports, services.ui);
     const wakeup = createFeedWakeupCoordinator({
       grants: context.grants, scheduler: services?.scheduler, database, wake: WAKE, feed, projectId,
       withinTransaction: (beforeEffect, body) => database.transaction(beforeEffect, transaction => ports.within(transaction, FEED_RECONCILE_ACTOR, () => body(transaction))),
@@ -268,7 +268,7 @@ export function createFeedPlugin(): PluginDefinition {
       onEvent: (_event, delivery) => { delivery.beforeEffect(); watch.changed(); }, actions: [
       ...writer.writing(FEED_PROJECT_ACTIONS.filter(definition => !own.has(idOf(definition))), mine.filter(binding => !own.has(idOf(binding))),
         (capabilityId, transaction) => { if (WAKE_SENSITIVE.has(capabilityId)) wakeup.sync(transaction); }),
-      // The Host has Feed's open pages read again after each command that succeeds (batch 109, user 2026-11-28).
+      // These handlers use the same writer at each of their own commit points.
       ...mine.filter(binding => own.has(idOf(binding))),
     ] };
   } };

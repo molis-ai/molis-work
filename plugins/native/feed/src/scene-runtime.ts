@@ -60,10 +60,11 @@ export function createFeedSceneRuntime(options: FeedSceneRuntimeOptions): { hand
   const captureScenes = (found: readonly ActionSceneView[]) =>
     found.filter(scene => scene.definition.scene_id === feedCaptureScene.scene_id && scene.definition.version === feedCaptureScene.version);
   const selection: FeedRuleJudgmentSelection = {
-    recommendations: async caller => {
+    recommendations: async (caller, itemIds) => {
       const usages = (await scenes.usages(caller)).filter(use => use.scene_id === feedCaptureScene.scene_id && use.enabled && use.availability.available);
       const recommendations: { item_id: string; suggested_behavior_ids: string[] }[] = [];
       for (const record of host.latestJudgments(feedCaptureScene.scene_id)) {
+        if (itemIds && !itemIds.has(record.subject.id)) continue;
         const provenance = record.scene_provenance;
         if (!provenance || record.outcome !== "ok" || record.subject.kind !== "feed_item") continue;
         const binding = usages.find(use => use.binding_id === provenance.binding_id && use.revision === provenance.binding_revision

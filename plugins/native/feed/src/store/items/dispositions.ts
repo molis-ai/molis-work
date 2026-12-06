@@ -150,13 +150,13 @@ export class FeedDispositions {
       const at = this.records.now().toISOString();
       let removed = 0;
       for (;;) {
-        const ids = db.all("SELECT item_id FROM feed_items WHERE source_id = ? ORDER BY item_id LIMIT 200", sourceId) as Array<{ item_id: string }>;
+        const ids = db.all<{ item_id: string; disposition: string }>("SELECT item_id, disposition FROM feed_items WHERE source_id = ? ORDER BY item_id LIMIT 200", sourceId);
         if (!ids.length) return removed;
-        for (const { item_id: itemId } of ids) {
+        for (const { item_id: itemId, disposition } of ids) {
           this.records.goalLinks.remove(projectId, itemId);
           this.attention.commands.deleteSubject(projectId, "feed_item", itemId);
           db.run("DELETE FROM feed_items WHERE item_id = ?", itemId);
-          this.records.appendEvent(projectId, itemId, "feed_item.deleted", "feed_item.deleted", "来源本地历史已删除", { source_id: sourceId }, at);
+          this.records.appendEvent(projectId, itemId, "feed_item.deleted", "feed_item.deleted", "来源本地历史已删除", { source_id: sourceId }, at, disposition !== "archived");
           removed++;
         }
       }

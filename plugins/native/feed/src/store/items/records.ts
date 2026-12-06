@@ -1,4 +1,6 @@
-import { feedPageSelection, type FeedItemPage } from "./page.js";
+import { feedPageSelection, feedSortColumn, type FeedItemPage } from "./page.js";
+import { pageOf } from "../../pagination.js";
+import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { randomUUID } from "node:crypto";
 import { feedErrors } from "../../contract/feed.js";
 import type {
@@ -24,25 +26,33 @@ export class FeedRecords {
     return this.options.now?.() ?? new Date();
   }
 
+  window(page: FeedItemPage) {
+    const { where, values, order } = feedPageSelection(page);
+    const column = feedSortColumn[page.sort ?? "newest"];
+    const rows = this.db.all<{ item_id: string; value: string }>(`SELECT item_id, ${column} AS value FROM feed_items${where} ORDER BY ${order} LIMIT ?`, ...values, page.limit + 1);
+    const result = pageOf(rows, page.limit, row => JSON.stringify([row.value, row.item_id]));
+    return { items: result.items.map(row => row.item_id), next_cursor: result.next_cursor };
+  }
+
   list(projectId: string, page: FeedItemPage): FeedItemRecord[] {
     const selected = feedPageSelection(page);
     // Lists never need article bodies; select their metadata before material hydration.
     const columns = "item_id,source_id,signal_id,signal_revision,kind,title,summary,source_kind,source_label,external_id,url,origin_status,priority,tags_json,author,disposition,read_at,revision,source_created_at,source_updated_at,imported_at,updated_at";
-    const items = this.db.all(`SELECT ${columns} FROM feed_items${selected.where} ORDER BY ${selected.order} LIMIT ? OFFSET ?`, ...selected.values, Math.min(200, Math.max(1, page.limit)), Math.max(0, page.offset)) as Row[];
+    const items = this.db.all(`SELECT ${columns} FROM feed_items${selected.where} ORDER BY ${selected.order} LIMIT ? OFFSET ?`, ...selected.values, Math.max(1, page.limit), Math.max(0, page.offset)) as Row[];
     if (!items.length) return [];
     // One owner query for this page: no full ledger scan and no per-item authorization/query loop.
     const links = this.goalLinks.list(projectId, items.map(row => text(row.item_id)));
     return items.map(row => mapFeedItem(row, projectId, [], links.get(text(row.item_id)) ?? null));
   }
 
-  get(projectId: string, itemId: string, page?: { offset: number; limit: number }): FeedItemRecord {
+  get(projectId: string, itemId: string, page?: { cursor?: string | null; limit: number }): FeedItemRecord {
     const row = this.db.get("SELECT * FROM feed_items WHERE item_id = ?", itemId) as Row | undefined;
     if (!row) throw feedErrors.item_not_found("找不到这个 Feed Item");
     const materials: FeedMaterialRecord[] = [];
     // Complete-content callers retain all materials, but every SQL read is bounded.
     // Readers supply a page and never hydrate the remaining materials.
-    if (page) materials.push(...this.materials(projectId, itemId, page.offset, page.limit));
-    else for (let offset = 0;; offset += 200) {
+    if (page) return mapFeedItem(row, projectId, this.materials(projectId, itemId, page.cursor ?? null, page.limit), this.goalLinks.get(projectId, itemId));
+    for (let offset = 0;; offset += 200) {
       const batch = (this.db.all("SELECT * FROM feed_materials WHERE item_id = ? ORDER BY updated_at DESC, material_id LIMIT ? OFFSET ?", itemId, 200, offset) as Row[]).map(row => mapFeedMaterial(row, projectId));
       materials.push(...batch);
       if (batch.length < 200) break;
@@ -50,9 +60,9 @@ export class FeedRecords {
     return mapFeedItem(row, projectId, materials, this.goalLinks.get(projectId, itemId));
   }
 
-  materials(projectId: string, itemId: string, offset: number, limit: number): FeedMaterialRecord[] {
-    return (this.db.all("SELECT * FROM feed_materials WHERE item_id = ? ORDER BY material_id LIMIT ? OFFSET ?",
-      itemId, Math.min(200, Math.max(1, limit)), Math.max(0, offset)) as Row[]).map(row => mapFeedMaterial(row, projectId));
+  materials(projectId: string, itemId: string, cursor: string | null, limit: number): FeedMaterialRecord[] {
+    return (this.db.all(`SELECT * FROM feed_materials WHERE item_id = ?${cursor === null ? "" : " AND material_id > ?"} ORDER BY material_id LIMIT ?`,
+      itemId, ...(cursor === null ? [] : [cursor]), limit) as Row[]).map(row => mapFeedMaterial(row, projectId));
   }
 
   hasPackage(sourceId: string, externalId: string, hash: string): boolean {
@@ -110,6 +120,7 @@ export class FeedRecords {
     reason: string,
     payload: Record<string, unknown>,
     at: string,
+    listedBeforeDeletion = true,
   ): void {
     this.db.run(`
       INSERT INTO feed_item_events (
@@ -117,5 +128,16 @@ export class FeedRecords {
       ) VALUES (?, ?, ?, ?, ?)
     `, `feed-event-${randomUUID()}`, itemId, type, JSON.stringify(payload), at);
     this.options.eventSink?.({ project_id: projectId, item_id: itemId, type: journalType, reason, payload, at });
+    if (!this.db.changed) return;
+    const current = type === "feed_item.deleted" ? undefined : this.db.get<{ source_id: string | null; disposition: string }>(
+      "SELECT source_id, disposition FROM feed_items WHERE item_id = ?", itemId);
+    const topics: InvalidateTopic[] = ["self"];
+    if (type === "feed_item.deleted" ? listedBeforeDeletion : type === "feed_item.archived" || current?.disposition !== "archived") topics.push("search", "home");
+    if (["feed_item.created", "feed_item.updated", "feed_item.promoted", "feed_item.deleted"].includes(type)) topics.push("mainline");
+    this.db.changed("feed_item", itemId, topics);
+    if (type === "feed_item.created" || type === "feed_item.updated" || type === "feed_item.deleted") {
+      const sourceId = payload.source_id ?? current?.source_id;
+      if (typeof sourceId === "string") this.db.changed("source", sourceId, ["self"]);
+    }
   }
 }

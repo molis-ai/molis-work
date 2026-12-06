@@ -42,7 +42,7 @@ export interface FeedCaptureInbox {
  */
 export class FeedCapture {
   constructor(
-    private readonly ports: Pick<FeedApplicationPorts, "outRules" | "artifacts" | "attention" | "appendEvent">,
+    private readonly ports: Pick<FeedApplicationPorts, "outRules" | "artifacts" | "attention" | "appendEvent" | "changed">,
     private readonly inbox: FeedCaptureInbox,
   ) {}
 
@@ -91,6 +91,7 @@ export class FeedCapture {
     }
     this.ports.appendEvent(item.project_id, "judgment", judgment.judgment_id, "judgment_completed", judgment.outcome,
       { judgment_id: judgment.judgment_id }, judgment.created_at);
+    this.ports.changed?.("feed_item", item.item_id, ["self"]);
     return createdEntry;
   }
 

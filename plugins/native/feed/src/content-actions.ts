@@ -15,8 +15,8 @@ export const feedSourceSubjectAction = defineSubjectContextAction("feed.source.s
  * System search: materials by title, summary, source and tags, and sources by name. Retained bodies are encrypted at rest
  * and only this owner decrypts them on request, so they never enter the plain-text index.
  */
-export const feedSearchEntriesAction = defineSearchEntriesAction("feed.search.entries", 1,
-  [{ kind: "feed_item", title: "Feed 材料", surface: "feed", glyph: "inbox" }, { kind: "source", title: "来源", surface: "feed", glyph: "inbox" }], "Feed 材料与来源", ["feed:read"]);
+export const feedSearchKinds = [{ kind: "feed_item", title: "Feed 材料", surface: "feed", glyph: "inbox" }, { kind: "source", title: "来源", surface: "feed", glyph: "inbox" }];
+export const feedSearchEntriesAction = defineSearchEntriesAction("feed.search.entries", 1, feedSearchKinds, "Feed 材料与来源", ["feed:read"]);
 
 export function createFeedContentHandlers(feed: FeedApplication, board: string, hydrate: FeedHydrate, readSubject?: (subject: ActionSubject, caller: ActionCallContext) => Promise<ActionSubjectContext>) {
   return [createFeedHomeEventsHandler(feed, board, hydrate, readSubject), feedArtifactPreviewHandler, ...bindWorkflowContentHandlers(feedContentActions, {
@@ -42,7 +42,7 @@ export function createFeedContentHandlers(feed: FeedApplication, board: string, 
 
     const items = [...feed.reads.items(board)].filter(item => item.disposition !== "archived").map((item): SearchEntry => {
       const summary = searchText([item.summary, item.source_label, item.author, ...(item.tags ?? [])].filter(Boolean).join(" · "), 1000);
-      return { subject: { kind: "feed_item", id: item.item_id }, revision: searchRevisionOf([String(item.revision), item.disposition, item.title, summary]), title: item.title,
+      return { subject: { kind: "feed_item", id: item.item_id }, revision: searchRevisionOf([String(item.revision), item.updated_at, item.disposition, item.title, summary]), title: item.title,
         summary, updated_at: item.updated_at || item.imported_at, content: "summary", open: { surface: "feed", id: item.item_id } };
     });
     const sources = feed.sources.list(board).filter(source => !isHandInSource(source.source_id)).map((source): SearchEntry => ({

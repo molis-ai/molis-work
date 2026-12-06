@@ -1,5 +1,7 @@
 import { FeedReads } from "./application-reads.js";
-import type { FeedItemPage } from "./contract/feed-page.js";
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageOf, pageSize } from "./pagination.js";
+import { FEED_PAGE_SIZE, type FeedItemPage } from "./contract/feed-page.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord, AttentionReason as ModuleAttentionReason, AttentionStatus as ModuleAttentionStatus, AttentionSubjectType as ModuleAttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { FeedItemDisposition, FeedItemRecord, FeedMaterialRecord, FeedSnapshot, FeedSourceRecord, InboxEntryReason, InboxEntryRecord, InboxEntryStatus, InboxEntrySubjectType } from "./projection.js";
@@ -44,20 +46,46 @@ export class FeedApplication {
     ports.subscribeInboxCreated(entry => this.judgments.queueEntry(entry));
   }
 
-  snapshot(projectId: string, page: FeedItemPage = { limit: 200, offset: 0 }): FeedSnapshot {
-    return { ...this.directory(projectId, page), attention_entries: this.listInboxEntries(projectId) };
+  snapshot(projectId: string, page?: FeedItemPage): FeedSnapshot {
+    const request = page ?? { limit: FEED_PAGE_SIZE, offset: 0 };
+    const { items, next_cursor, ...directory } = this.directory(projectId, request);
+    const feed_items = [...items];
+    let cursor = next_cursor;
+    while (!page && cursor !== null) {
+      const next = this.reads.messagePage(projectId, { ...request, cursor });
+      for (const item of next.items) feed_items.push(item);
+      cursor = next.next_cursor;
+    }
+    return { ...directory, feed_items, attention_entries: this.listInboxEntries(projectId) };
   }
 
-  directory(projectId: string, page: FeedItemPage): Omit<FeedSnapshot, "attention_entries"> {
+  directory(projectId: string, page: FeedItemPage) {
     const sources = this.ports.sources.query.list(projectId).map((source) => this.sources.record(source));
-    const feedItems = this.reads.page(projectId, page);
-    const runs = this.ports.listener.listRuns(projectId, { limit: 200, summaries: true }).map(sourceRunRecord);
+    const feedItems = this.reads.messagePage(projectId, page);
     return {
       sources,
-      feed_items: feedItems,
-      runs,
+      ...feedItems,
+      runs: this.runHistory(projectId),
       out_rules: this.ports.outRules?.list(projectId) ?? [],
     };
+  }
+
+  runPage(projectId: string, request: PageRequest, sourceId?: string) {
+    const size = pageSize(request);
+    const rows = this.ports.listener.listRuns(projectId, { summaries: true, source_id: sourceId, cursor: request.cursor, limit: size + 1 });
+    const page = pageOf(rows, size, run => JSON.stringify([run.started_at, run.run_id]));
+    return { items: page.items.map(sourceRunRecord), next_cursor: page.next_cursor };
+  }
+
+  runHistory(projectId: string, sourceId?: string) {
+    const runs = [];
+    let cursor: string | null = null;
+    do {
+      const page = this.runPage(projectId, { cursor }, sourceId);
+      for (const run of page.items) runs.push(run);
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    return runs;
   }
 
   getItem(projectId: string, itemId: string): FeedItemRecord {

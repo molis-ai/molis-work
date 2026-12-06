@@ -1,4 +1,5 @@
 import type { FeedItemPage } from "./feed-page.js";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AttentionApi } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -85,9 +86,10 @@ export interface IngestFeedItemInput {
 }
 
 export interface FeedQuery {
+  window(page: FeedItemPage): Page<string>;
   list(projectId: string, page: FeedItemPage): FeedItemRecord[];
-  get(projectId: string, itemId: string, materials?: { offset: number; limit: number }): FeedItemRecord;
-  materials(projectId: string, itemId: string, offset: number, limit: number): FeedMaterialRecord[];
+  get(projectId: string, itemId: string, materials?: { cursor?: string | null; limit: number }): FeedItemRecord;
+  materials(projectId: string, itemId: string, cursor: string | null, limit: number): FeedMaterialRecord[];
   hasPackage(sourceId: string, externalId: string, hash: string): boolean;
   facets(): { source_id: string; label: string; count: number }[];
   exists(itemId: string): boolean;

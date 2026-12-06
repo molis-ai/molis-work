@@ -66,6 +66,7 @@
     "workflows.handoff.judgment-hold-choice": "判定結果「{choice}」は引き継ぎ対象外のため、引き継ぎませんでした",
     "workflows.handoff.judgment-hold-no-choice": "判定結果「なし」は引き継ぎ対象外のため、引き継ぎませんでした",
     "workflows.handoff.judgment-hold-review": "判定に人の確認が必要なため、今回は引き継ぎませんでした",
+    "workflows.handoff.kept": "このステップには引き継がれなかったAIの整理結果もあります",
     "workflows.handoff.last-station": "ここが最後のステップです。今回の実行は完了しました。",
     "workflows.handoff.loading": "読み込み中…",
     "workflows.handoff.manual-done": "あなたが手動で {next} に引き継ぎました",

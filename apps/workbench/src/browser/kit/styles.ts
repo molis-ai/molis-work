@@ -13,6 +13,7 @@ const PAGE_STYLES = `
 .kit-settings .mw-check-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 32px; }
 .kit-settings .mw-check-row small { flex: 1 1 100%; padding-left: 24px; }
 .skill-full-text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.sk-ask-answer p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .kit-settings [data-kit-local-import] > select { margin-right: 8px; }
 .skill-import-row { padding-block: 12px; border-bottom: 1px solid var(--line); }
 .au-ask { display: grid; gap: 16px; min-width: 0; max-width: 680px; }

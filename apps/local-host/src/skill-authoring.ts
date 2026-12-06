@@ -12,13 +12,14 @@ import { fencedMaterials, instructed, composeInstructedPrompt, type InstructedPr
 import { CONTENT_PACKAGE_FILES, type PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SKILL_LIMITS, type PluginMethodDeclaration, type SkillAppliesTo } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_DRAFT_INTENT_CHARS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
-  type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
+  type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillFieldsProposal, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
 import type { SkillCaseStore } from './agent-definitions/skill-cases.js';
 import { builtinActiveSkillScenes, skillAudienceActive } from './memory/memory-plugin-scene.js';
 import { contentPackageDraft, type FolderSkill } from '@molis-ai/molis-work-plugin-sdk';
 import { t } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
 import { SKILL_DRAFT } from './agent-definitions/system-prompts.js';
+import { parsedJson } from './agent-definitions/skill-workshop.js';
 import { textModelRequired, type HostTextForCommit, type HostTextRequestOptions } from './host-complete-text.js';
 import type { InstalledRelease } from './installed-release.js';
 import { hostLog } from './host-log.js';
@@ -191,11 +192,13 @@ export async function saveOwnSkill(service: SkillAuthoringService, cases: SkillC
 
 /**
  * One sentence into the form's fields, by the configured text model under the registered instructions (`skills.draft`). It proposes
- * only: what comes back is cut to the form's limits and handed to the person, and an answer that is not a draft is refused.
+ * only and writes nothing. The answer that came back is handed to the person whole, for the form to show and saving to check (decision
+ * 70, D-34): nothing is cut to the form's limits, and an answer that is not the fields as JSON opens as the body of an empty form,
+ * marked `json_invalid`. Only a cancel or a withdrawn model connection (C-09) ends it without an answer.
  */
 export async function draftSkill(intent: string, complete: HostTextForCommit | undefined, authority: HostTextRequestOptions | undefined,
   resolve: (prompt: InstructedPrompt) => string = value => composeInstructedPrompt(value.instruction.body, value.data),
-  declared: (appliesTo: unknown) => boolean = appliesTo => skillAudienceActive(appliesTo, builtinActiveSkillScenes())): Promise<SkillAuthoredFields> {
+  declared: (appliesTo: unknown) => boolean = appliesTo => skillAudienceActive(appliesTo, builtinActiveSkillScenes())): Promise<SkillFieldsProposal> {
   const asked = intent.trim();
   if (!asked || asked.length > SKILL_DRAFT_INTENT_CHARS) throw skillErrors.authored_invalid(`请用 1～${SKILL_DRAFT_INTENT_CHARS} 字说想让这个技能做什么`, { field: 'intent' });
   if (!complete) throw textModelRequired('起草技能');
@@ -203,14 +206,11 @@ export async function draftSkill(intent: string, complete: HostTextForCommit | u
   const answer = await complete(resolve(instructed(SKILL_DRAFT, fencedMaterials({ intent: asked }, randomBytes(8).toString('hex')))), authority);
   await authority?.beforeDispatch?.();
   answer.validateResult();
-  const unreadable = () => skillErrors.draft_unreadable('助理没有给出能用的初稿，请再试一次，或者自己写');
-  let parsed: Record<string, unknown>;
-  try { parsed = JSON.parse(answer.value.trim().replace(/^```(?:json)?\s*/u, '').replace(/\s*```$/u, '')) as Record<string, unknown>; } catch { throw unreadable(); }
+  const parsed = parsedJson(answer.value);
   const text = (key: string) => typeof parsed?.[key] === 'string' ? (parsed[key] as string).trim() : '';
-  const name = cutHead(text('name').replace(/\s+/gu, ' '), NAME_CHARS), description = cutHead(text('description'), SKILL_LIMITS.descriptionChars);
-  const body = cutHead(text('body').replace(/\r\n?/gu, '\n').split('\n').slice(0, SKILL_LIMITS.bodyLines).join('\n'), SKILL_LIMITS.bodyChars).trim();
-  if (!name || !description || !body) throw unreadable();
-  const whenNot = cutHead(text('when_not_to_use'), SKILL_LIMITS.whenChars);
+  const name = text('name').replace(/\s+/gu, ' '), description = text('description'), body = text('body').replace(/\r\n?/gu, '\n');
+  if (!name && !description && !body) return { name: '', description: '', applies_to: 'assistant', body: answer.value.trim(), json_invalid: true };
+  const whenNot = text('when_not_to_use');
   // A well-formed name is not enough: the model may only pick someone this Home has (BL-b44-coding-scene-enum).
   const applies = declared(text('applies_to')) ? text('applies_to') as SkillAppliesTo : 'assistant';
   return { name, description, applies_to: applies, body, ...(whenNot ? { when_not_to_use: whenNot } : {}) };

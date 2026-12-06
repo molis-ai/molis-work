@@ -148,8 +148,9 @@ export interface ContextJourney {
   /**
    * The summary's batches: the round, its batches done and in all; `notes` are the batches whose notes are staged (by digest).
    * `batches` counts every call of the summary, done and still to come (later rounds estimated from how much the notes shrink).
+   * `redo` are staged notes no shorter than their batch: kept, and asked for again on the next pass.
    */
-  synthesis?: { key: string; stage: number; completed: number; total: number; notes: string[]; batches: { done: number; all: number }; timing: CallTiming };
+  synthesis?: { key: string; stage: number; completed: number; total: number; notes: string[]; redo?: string[]; batches: { done: number; all: number }; timing: CallTiming };
   /** Bytes of the chosen materials read so far and in all; a source read at the start (mail, pasted text) adds its own when read. */
   reading_bytes?: { done: number; total: number };
 }

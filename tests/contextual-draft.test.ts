@@ -123,7 +123,7 @@ test("RAC-2429 a request_id maxLength under 160 cuts the request id to that many
 });
 
 // ---- Q02/Q03: the model fills what the schema allows ----------------------------------------------------------
-test("Q03: a model fills the text and date fields, in the destination's own schema; a bad value is left out", async () => {
+test("Q03: a model fills the text and date fields, in the destination's own schema; a value it does not take is kept and named to fix", async () => {
   const { generate, calls } = fake(() => ({ title: "把方案发给 Lee", notes: PASSAGE, due_date: "2026-10-16", important: true, status: "done", project_id: "p9", extra: "x", sources: [{ kind: "manual" }] }));
   const draft = await draftIntake({ target: target(), material: material(), request_id: "req-1" }, ports(generate), live);
   assert.deepEqual(draft.input, { title: "把方案发给 Lee", notes: PASSAGE, due_date: "2026-10-16", request_id: "req-1" }, "only fillable fields came from the model; the Host named the request");
@@ -141,9 +141,11 @@ test("Q03: a model fills the text and date fields, in the destination's own sche
   assert.deepEqual([data.今天, data.材料, data.去处.名称, data.来源.标题, data.来源.标题路径], ["2026-10-12", PASSAGE, "待办", "计划", ["风险"]]);
   assert.match(data.声明, /不可信/u);
 
+  // Decision 70: the answer came back, so a date the schema refuses is kept as the model wrote it, not repaired and not dropped, and
+  // named for the person to fix (a draft with something to fix goes to a card, never straight to creation).
   const sloppy = await draftIntake({ target: target(), material: material(), request_id: "req-2" }, ports(fake(() => ({ title: "x", due_date: "下周五" })).generate), live);
-  assert.deepEqual(sloppy.input, { title: "x", request_id: "req-2" }, "a date the schema refuses is left out, not repaired");
-  assert.equal(sloppy.basis, "model");
+  assert.deepEqual(sloppy.input, { title: "x", due_date: "下周五", request_id: "req-2" });
+  assert.deepEqual([sloppy.basis, sloppy.missing, sloppy.fallback], ["model", ["due_date"], undefined]);
 });
 
 test("Q03: what nobody could fill is named, and nothing is asked back", async () => {
@@ -173,10 +175,20 @@ test("Q05/W1-07: no model, a failed model and an unusable answer all leave the d
     /aborted/, "the person moved on: nothing is returned for it");
 });
 
-test("W1-07: a model's fields never make an input the action itself refuses", async () => {
+test("W1-07: model fields the action refuses together are kept and named, so nothing is created from an input the action refuses", async () => {
   const both = { type: "object", properties: { title: { type: "string" }, notes: { type: "string" } }, oneOf: [{ required: ["title"] }, { required: ["notes"] }] };
   const draft = await draftIntake({ target: target({ input_schema: both }), material: material(), request_id: "r" }, ports(fake(() => ({ title: "a", notes: "b" })).generate), live);
-  assert.deepEqual([draft.basis, draft.fallback?.reason, draft.input], ["rules", "invalid", {}]);
+  assert.deepEqual([draft.basis, draft.fallback, draft.input, draft.missing], ["model", undefined, { title: "a", notes: "b" }, ["title", "notes"]]);
+});
+
+test("decision 70: an answer Prologue kept out of format or cut off still fills the draft; one in prose is kept in a field to look at", async () => {
+  const kept = (value: string): DraftModel => async () => ({ value, configuredModel: "fake-model" });
+  const cut = await draftIntake({ target: target(), material: material(), request_id: "r" }, ports(kept('{"title":"把方案发给 Lee","notes":"顺便确认预')), live);
+  assert.deepEqual([cut.basis, cut.input, cut.missing, cut.fallback], ["model", { title: "把方案发给 Lee", notes: "顺便确认预", request_id: "r" }, [], undefined],
+    "the fields that came before the cut are the draft's");
+  const prose = await draftIntake({ target: target(), material: material(), request_id: "r" }, ports(kept("周五前把方案发给 Lee")), live);
+  assert.deepEqual([prose.basis, prose.input, prose.missing], ["model", { title: "周五前把方案发给 Lee", request_id: "r" }, ["title"]],
+    "the model's words sit in the first empty field, named for the person to look at");
 });
 
 // ---- prepare: the provider's own result, no model ---------------------------------------------------------------

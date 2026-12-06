@@ -288,13 +288,14 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
       const events = runtime.store.db.prepare("SELECT * FROM events WHERE object_id = ?").all(result.judgments[0]!.judgment_id);
       assert.equal(events.length, 1, "Feed receives the actual judgment event");
     });
-    // Rebinding to the same function is still a changed configuration revision.
+    // Rebinding to the same function while it answers moves the configuration revision only: the paid answer is kept (decision 70, D-34).
     duringJudgment = async () => { duringJudgment = undefined; await scenes.bind(caller, { ...before[0]!, title: "changed while waiting" }); };
-    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }), { code: "actions.binding_changed" });
-    assert.equal(history().length, 1);
+    await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] });
+    assert.equal(history().length, 2);
+    // Disabling the plugin while it answers still drops it (C-09).
     duringJudgment = () => { disabled = true; };
     await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }), { code: "actions.plugin_disabled" });
-    assert.equal(history().length, 1);
+    assert.equal(history().length, 2);
     assert.deepEqual(await recommendations(), []);
     disabled = false; duringJudgment = undefined;
     await actions.invoke(caller, inboxActions.writeJudgment, { function_key: null });
@@ -304,7 +305,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     await host.close(); host = makeHost(); scenes = host.sceneClient(reference); actions = host.actionClient(reference);
     await actions.discover(caller); // the project's plugins start when it opens, and a scene is there once its plugin is
     assert.equal((await scenes.usages(caller, fn))[0]!.enabled, false, "disable preserves the binding across restart");
-    assert.equal(history().length, 1);
+    assert.equal(history().length, 2);
 
     // Any compatible registered judgment can replace Functions; the consumer does not know its ID.
     const unknown: ActionDefinition = { capability_id: `fixture.${randomUUID()}.judge`, version: 1, operation: "command", action: {
@@ -332,7 +333,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     const consumed = (await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }) as { judgments: JudgmentRecord[] }).judgments[0]!;
     assert.equal(consumed.function_key, unknown.capability_id);
     assert.deepEqual(consumed.suggested_behavior_ids, ["inbox.done"]);
-    assert.equal(history().length, 3);
+    assert.equal(history().length, 4);
     assert.deepEqual(await recommendations(), [consumed]);
     await host.withProject(reference, runtime => runtime.store.db.prepare("UPDATE feed_items SET body = ? WHERE item_id = ?").run("原文已更正", entry.subject_id));
     assert.deepEqual(await recommendations(), [], "changing the underlying material also withdraws advice without changing the Inbox entry");

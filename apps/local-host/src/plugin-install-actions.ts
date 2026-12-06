@@ -3,7 +3,7 @@ import { PLUGIN_INSTALL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platf
 import { PLUGIN_INSTALL_WRITE, PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type PluginInstalledView, type PluginUninstallResult, type PluginUninstallTarget, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 export { PLUGIN_INSTALL_PROVIDER_ID };
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillImportActions, type SkillAuthoredFields } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillImportActions, type SkillFieldsProposal } from "@molis-ai/molis-work-contracts/services/skills";
 import { PROJECT_INSTALLATION } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assertPluginPermissionSettingsEntry } from "./plugin-consent-settings-entry.js";
 import type { BundledPluginList, PluginInstallConfirmInput, PluginInstallConfirmResult, PluginInstallPreviewInput, PluginInstallPreviewResult, PluginInstallService, ProjectPackageControl } from "./plugin-install-service.js";
@@ -156,7 +156,7 @@ export interface SkillAuthoring {
   service: SkillAuthoringService;
   /** The known answers and sources a save records and a removal forgets: the catalog owner's store. */
   cases: SkillCaseStore;
-  draft(intent: string, caller: Parameters<ActionHandlerBinding["handle"]>[0]): Promise<SkillAuthoredFields>;
+  draft(intent: string, caller: Parameters<ActionHandlerBinding["handle"]>[0]): Promise<SkillFieldsProposal>;
   draftAvailability(): ActionAvailability;
 }
 

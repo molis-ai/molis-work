@@ -65,6 +65,40 @@ test("QEA-29: real HTTP scope withdrawal during Host model preparation refuses d
   } finally { release.resolve(); }
 });
 
+test("decision 70: a suggestion that came back out of shape or cut off is kept as far as it goes, and prose is kept as its reason", { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "sessions-kept-suggestion-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const userHome = path.join(root, "user"), source = path.join(userHome, ".claude", "projects", "fixture");
+  await mkdir(source, { recursive: true });
+  await writeFile(path.join(source, "kept.jsonl"), `${JSON.stringify({ sessionId: "kept", timestamp: "2026-11-10T10:00:00Z",
+    message: { role: "user", content: "Tidy the parser" } })}\n`);
+  let reply = "", sizing: unknown;
+  // Prologue keeps an answer whose structure does not check out (`kept: "structure_invalid"`, no `structured`): the text is all there is.
+  const home = await openTestHome(t, { host: { sessions: { homeRoot: userHome, env: {}, textGeneration: () => async (_prompt, request) => {
+    await request?.beforeDispatch?.();
+    sizing = [(request as { timeoutMs?: unknown } | undefined)?.timeoutMs, request?.maxOutputTokens];
+    return { value: reply, kept: "structure_invalid", run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed",
+      configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
+  } } } });
+  await home.createProject("Kept candidate");
+  const first = await home.web.get<ScopeHttpView>("/api/sessions/scope");
+  await home.web.post<ScopeHttpView>("/api/sessions/scope", { expected_revision: first.scope_revision,
+    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  const key = (await home.web.get<ExternalSessionListOutput>("/api/sessions/list?view=unfiled")).sessions[0]!.session_key;
+
+  reply = '{"items":[{"group":0,"project":0,"alternatives":[],"reason":"Parser work belongs here","evidence":[{"kind":"title","text":"Tidy the par';
+  const cut = (await home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key] })).suggestions[0]?.suggestion;
+  assert.deepEqual([cut?.status, cut?.project?.display_name, cut?.reason, cut?.evidence], ["ready", "Kept candidate", "Parser work belongs here", [{ kind: "title", text: "Tidy the par" }]],
+    "an answer cut off by its output tokens keeps the project it had already named");
+  assert.deepEqual(sizing, [undefined, "model-window"], "no clock of the suggestion's own and no output number of ours (D-30)");
+
+  reply = "This reads like the parser work in Kept candidate.";
+  const prose = (await home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key], retry: true })).suggestions[0]?.suggestion;
+  assert.deepEqual([prose?.status, prose?.project, prose?.reason], ["no_match", null, "This reads like the parser work in Kept candidate."],
+    "an answer in prose chooses nothing for the person, and its words are kept for them to read");
+});
+
 // SRB-01..SRB-16: Workbench HTTP surface for `system.sessions`, readiness projection, 50-row tool_meta grouping,
 // cross-project AI read permits, and Project Settings tool-brought directory distinction & promotion.
 

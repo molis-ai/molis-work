@@ -128,6 +128,11 @@ export interface WorkflowStep {
   /** Saved before delivery: a retry after a crash or a lost race re-sends exactly this, instead of asking the model again. */
   /** attempted_at: the station was dispatched and its result never confirmed; attempt_error: what an action said when it failed after starting. */
   readonly pending?: WorkflowHandoff & { readonly key: string; readonly attempted_at?: string; readonly attempt_error?: string };
+  /**
+   * What the model organised for this step after another call had already fixed its handoff (decision 70: an answer that came back is kept).
+   * Not handed on; kept here for the person to read or copy.
+   */
+  readonly kept_handoffs?: readonly WorkflowHandoff[];
   /** An action step keeps what it received (the next handoff reads it) and what the action returned. */
   readonly payload?: WorkflowPayload;
   readonly result?: unknown;
@@ -142,7 +147,8 @@ export interface WorkflowStep {
   readonly undone_at?: string;
 }
 
-const withoutUndoMarks = ({ undo_sent_at: _sent, undo_error: _error, undone_at: _undone, ...step }: WorkflowStep) => step;
+/** A step's marks that do not move the run: its undo (`undo_sent_at`, `undo_error`, `undone_at`) and the model answers kept beside it (`kept_handoffs`). */
+const withoutStepMarks = ({ undo_sent_at: _sent, undo_error: _error, undone_at: _undone, kept_handoffs: _kept, ...step }: WorkflowStep) => step;
 /** JSON with every object's keys in order, so two reads of the same steps compare equal however their objects were built. */
 const canonical = (value: unknown): string => JSON.stringify(value, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item)
   ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
@@ -150,20 +156,23 @@ const canonical = (value: unknown): string => JSON.stringify(value, (_key, item:
 /** The same undo command and input, however its objects were built: what was checked is what is sent. */
 export const sameUndo = (a: WorkflowStep["undo"], b: WorkflowStep["undo"]): boolean => canonical(a) === canonical(b);
 
-/** The run was written since `previous` only to mark a step's undo (`undo_sent_at`, `undo_error`, `undone_at`): nothing a run's own write depends on moved. */
-export function onlyUndoMarksMoved(previous: WorkflowInstance, latest: WorkflowInstance): boolean {
+/** The run was written since `previous` only to mark a step (its undo, or a model answer kept beside it): nothing a run's own write depends on moved. */
+export function onlyStepMarksMoved(previous: WorkflowInstance, latest: WorkflowInstance): boolean {
   return previous.status === latest.status && previous.current === latest.current && previous.title === latest.title
     && canonical(previous.chain) === canonical(latest.chain)
-    && canonical(previous.steps.map(withoutUndoMarks)) === canonical(latest.steps.map(withoutUndoMarks));
+    && canonical(previous.steps.map(withoutStepMarks)) === canonical(latest.steps.map(withoutStepMarks));
 }
 
-/** `next`, computed from `previous`, over the stored run's undo marks: a step whose marks this write did not change keeps the stored ones. */
-export function carryUndoMarks(previous: WorkflowInstance, next: WorkflowInstance, latest: WorkflowInstance): WorkflowInstance {
+/** `next`, computed from `previous`, over the stored run's step marks: a step whose undo marks or kept answers this write did not change keeps the stored ones. */
+export function carryStepMarks(previous: WorkflowInstance, next: WorkflowInstance, latest: WorkflowInstance): WorkflowInstance {
   return { ...next, steps: next.steps.map((step, index) => {
     const before = previous.steps[index], stored = latest.steps[index];
-    if (!before || !stored || step.undo_sent_at !== before.undo_sent_at || canonical(step.undo_error) !== canonical(before.undo_error) || step.undone_at !== before.undone_at) return step;
-    return { ...withoutUndoMarks(step), ...(stored.undo_sent_at ? { undo_sent_at: stored.undo_sent_at } : {}), ...(stored.undo_error ? { undo_error: stored.undo_error } : {}),
-      ...(stored.undone_at ? { undone_at: stored.undone_at } : {}) };
+    if (!before || !stored) return step;
+    const undoMoved = step.undo_sent_at !== before.undo_sent_at || canonical(step.undo_error) !== canonical(before.undo_error) || step.undone_at !== before.undone_at;
+    const undo = undoMoved ? step : stored;
+    const kept = canonical(step.kept_handoffs) !== canonical(before.kept_handoffs) ? step.kept_handoffs : stored.kept_handoffs;
+    return { ...withoutStepMarks(step), ...(undo.undo_sent_at ? { undo_sent_at: undo.undo_sent_at } : {}), ...(undo.undo_error ? { undo_error: undo.undo_error } : {}),
+      ...(undo.undone_at ? { undone_at: undo.undone_at } : {}), ...(kept?.length ? { kept_handoffs: kept } : {}) };
   }) };
 }
 

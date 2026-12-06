@@ -7,6 +7,7 @@ import { bindSearchEntriesHandler, inspectActionDeclarations } from "@molis-ai/m
 import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece } from "@molis-ai/molis-work-service-knowledge";
 import { KNOWLEDGE_HOME_TABLES, forgetHomeProject, homeSqlitePath, openKnowledgeCards, registerHomeTables } from "@molis-ai/molis-work-storage";
+import { knowledgeModelWriter } from "../apps/local-host/dist/knowledge-actions.js";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
 
 // The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
@@ -334,6 +335,30 @@ test("PMAT-16 a failed organizing is recorded on the card and tried again only w
   assert.equal(f.manage.organize(owner, {}).queued, 3);
   await f.organizer.kick("a");
   assert.deepEqual([card(f, "p1").state, card(f, "p1").brief], ["ready", "简介"]);
+});
+
+test("decision 70: a card the model wrote out of shape or cut off is kept as far as it goes, and an answer in prose becomes its brief", async t => {
+  let reply = "";
+  const asked: unknown[] = [];
+  // Prologue keeps an answer cut off by its output tokens (`kept: "truncated"`, no `structured`): the text is all there is.
+  const generate = async (_prompt: string, request?: { timeoutMs?: unknown; maxOutputTokens?: unknown }) => {
+    asked.push([request?.timeoutMs, request?.maxOutputTokens]);
+    return { value: reply, kept: "truncated" as const, run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed" as const,
+      configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
+  };
+  // No Home here, so the instruction is the registered default (no person's edits to read).
+  const f = await fixture(t, { writer: input => knowledgeModelWriter("", generate as never)!(input) });
+  await f.indexAll();
+  reply = '{"title":"试用说明整理","brief":"十月内部试用的手册，每人一个账';
+  await f.organizer.kick("a");
+  assert.deepEqual([card(f, "p1").state, card(f, "p1").title, card(f, "p1").brief], ["ready", "试用说明整理", "十月内部试用的手册，每人一个账"],
+    "the fields that came before the cut make the card");
+  assert.deepEqual(asked[0], [undefined, "model-window"], "no clock of organizing's own and no output number of ours (D-30)");
+  reply = "这份手册讲十月内部试用怎么开始。";
+  assert.equal(f.manage.organize(owner, { subjects: [{ kind: "page", id: "p1" }] }).queued, 1);
+  await f.organizer.kick("a");
+  assert.deepEqual([card(f, "p1").state, card(f, "p1").title, card(f, "p1").brief], ["ready", "试用说明整理", "这份手册讲十月内部试用怎么开始。"],
+    "an answer in prose is the card's brief, under the title it had, for the person to read and edit");
 });
 
 test("PMAT-07 a card the person edited stays when its piece leaves the catalog, and the store forgets a deleted project", async t => {

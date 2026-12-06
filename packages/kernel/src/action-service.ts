@@ -632,8 +632,11 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       await context.validate_permissions?.(scene.definition.permissions);
       assertSceneCurrent();
       const current = (await scene.handler.bindings(context)).find(b => b.binding_id === bindingId && bindingBelongsTo(b, scene, context));
-      if (!current?.enabled || actionKey(current.function) !== actionKey(binding.function) || current.revision !== binding.revision) {
-        throw new ActionError("actions.binding_changed", "判断期间场景绑定已变化");
+      // Unbound, turned off or pointed at another judgment: the answer is no longer this binding's to consume (C-09). An edit that keeps
+      // the binding on and its judgment the same leaves it the binding's answer, paid for, consumed with the binding it was made under
+      // (decision 70, D-34).
+      if (!current?.enabled || actionKey(current.function) !== actionKey(binding.function) || current.function.provider_id !== binding.function.provider_id) {
+        throw new ActionError("actions.binding_changed", "判断期间场景绑定已停用或改指向别的判断");
       }
       this.requireCompatible(context, scene, current.function, true);
       assertSceneCurrent();

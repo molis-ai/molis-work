@@ -20,12 +20,15 @@ export function editorTurns(c: WritingContext) {
 
   async function ask(w: Workshop): Promise<void> {
     if (w.asking || w.saving || !w.ask.trim()) return;
-    w.asking = true; w.askFailure = undefined; w.changed = undefined; draw("sk-ask");
+    w.asking = true; w.askFailure = undefined; w.askAnswer = undefined; w.changed = undefined; draw("sk-ask");
     try {
       const next = await revise(project, w, w.ask);
       if (view.workshop !== w) return;
-      w.changed = changedFields(sentFields(w.fields), next);
-      w.fields = fieldsOf(next); w.placeholderBase = undefined; w.ask = "";
+      if (next.json_invalid) w.askAnswer = next.answer ?? "";
+      else {
+        w.changed = changedFields(sentFields(w.fields), next);
+        w.fields = fieldsOf(next); w.placeholderBase = undefined; w.ask = "";
+      }
     } catch (cause) { w.askFailure = messageOf(cause); }
     w.asking = false;
     if (view.workshop === w) draw("sk-ask");

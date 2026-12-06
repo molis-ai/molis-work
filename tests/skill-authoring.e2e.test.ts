@@ -26,6 +26,8 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   let browser: ChromeHarness | undefined;
   t.after(async () => { try { await browser?.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
   const answers: string[] = [];
+  /** An answer that never arrives: the model call itself fails. An answer that did arrive is always handed back (decision 70, D-34). */
+  const MODEL_FAILS = "\u0000model-fails";
   const completeText = async (prompt: unknown) => {
     const text = String(prompt);
     if (text.includes("你在对照技能回放的结果")) return judge(text);
@@ -33,7 +35,9 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
       if (text.includes("纯一致样本")) return "周报：按负责人分组。";
       return text.includes("改过的做法") ? "周报：A 完成。（two-differs）" : "周报：按负责人分组。";
     }
-    return answers.shift() ?? "";
+    const answer = answers.shift() ?? "";
+    if (answer === MODEL_FAILS) throw new Error("the model call failed");
+    return answer;
   };
   const f = await serveHomeRuntime(t, { completeText: completeText as never }), project = await f.project("Skill authoring");
   browser = await ChromeHarness.start(directory, { executable: requiredHeadlessTestBrowser() });
@@ -66,7 +70,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.wait("document.activeElement?.dataset.auField === 'intent'");
   assert.equal(await page.evaluate(`document.querySelector('${act("au-draft")}').disabled`), true, "nothing to draft from yet");
   await page.fill("[data-au-field=intent]", "每周五把一周的进展整理成周报");
-  answers.push("我不确定。");
+  answers.push(MODEL_FAILS);
   await page.click(act("au-draft"));
   await page.wait("!!document.querySelector('.au-ask .au-failure')", { describe: state });
   assert.equal(await page.evaluate("document.querySelector('[data-au-field=intent]').value"), "每周五把一周的进展整理成周报", "the sentence stays");

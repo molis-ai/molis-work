@@ -341,6 +341,19 @@ export const SKILL_DRAFT_INTENT_CHARS = 1000;
 export interface SkillDraftRequest {
   intent: string;
 }
+/**
+ * What the text model proposes for the form (`skills.authored.draft`, `skills.authored.revise`): handed back whole for the person to
+ * look over and save or not; nothing is saved, cut or refused (decision 70: an answer that came back is kept). A field may be empty
+ * or longer than saving allows; the form says so and saving checks it.
+ */
+export interface SkillFieldsProposal extends SkillAuthoredFields {
+  /**
+   * The answer was not the form's fields as JSON, and nothing is guessed from it. A draft keeps its whole text as the body of an
+   * otherwise empty form; a revision leaves the form's fields as they were and keeps the text in `answer`.
+   */
+  json_invalid?: true;
+  answer?: string;
+}
 
 /*
  * Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: only the latest is kept, saving takes effect). The
@@ -385,8 +398,6 @@ export const SKILL_TRIAL_VERDICTS = ["match", "differs", "unknown"] as const;
 export type SkillTrialVerdict = (typeof SKILL_TRIAL_VERDICTS)[number];
 /** The entries a Skill is tried in (platform `"assistant"` or any plugin-declared `memory_scene`), as `applies_to` says. */
 export type SkillTrialConsumer = string;
-/** Most characters of one tried result returned and shown. */
-export const SKILL_TRIAL_OUTPUT_CHARS = 8000;
 /** One entry × one side of a try: what the model wrote with that side's body, and how it compares with the known answer. */
 export interface SkillTrialCell {
   consumer: SkillTrialConsumer;
@@ -394,8 +405,14 @@ export interface SkillTrialCell {
   side: "live" | "editing";
   output: string;
   verdict: SkillTrialVerdict;
-  /** In plain words, each place the result differs from the known answer; empty when it matches. */
+  /** In plain words, each place the result differs from the known answer; empty when it matches or was not judged. */
   differences: string[];
+  /**
+   * This cell's model call failed or ran out of time, so it has no result (`output` empty, `verdict` `unknown`); the other cells keep
+   * theirs. `error_code` is the failure's code, no text.
+   */
+  failed?: true;
+  error_code?: string;
 }
 /**
  * One try of one known answer against the form. Only the model is called, with no tools, no workspace and no actions, so a try
@@ -572,6 +589,9 @@ const authoredFields = { name: { type: "string", minLength: 1, maxLength: 80 }, 
   when_not_to_use: { type: "string", maxLength: SKILL_LIMITS.whenChars }, argument_hint: { type: "string", maxLength: SKILL_LIMITS.argumentHintChars },
   applies_to: appliesTo, body: { type: "string", minLength: 1, maxLength: SKILL_LIMITS.bodyChars } } as const;
 const authoredRequired = ["name", "description", "applies_to", "body"] as const;
+/** A model's proposal of the form's fields, whole (`SkillFieldsProposal`). */
+const proposalSchema = object({ name: text, description: text, when_not_to_use: text, argument_hint: text, applies_to: appliesTo, body: text,
+  json_invalid: { const: true }, answer: text }, [...authoredRequired]);
 const skillIdText = { type: "string", minLength: 1, maxLength: SKILL_LIMITS.skillIdChars, pattern: "^[a-z0-9][a-z0-9-]*$" } as const;
 const replacements = { type: "object", maxProperties: 50, propertyNames: { type: "string", maxLength: 80 }, additionalProperties: { type: "string", maxLength: 200 } } as const;
 
@@ -598,7 +618,7 @@ export const skillAuthoringActions = {
     scheduling: "concurrent" as const, execution: { cost: "metered" as const }, permissions: [SKILLS_MANAGE_PERMISSION, "model:invoke"],
     title: "起草一个技能", description: `本人用一句话（至多 ${SKILL_DRAFT_INTENT_CHARS} 字）说想让技能做什么，由文字模型起草名称、什么时候用、什么时候不用、给谁用和正文，交回表单由本人改；什么都不保存。没有配置文字模型时说明去哪里配置。`,
     input_schema: inputSchemaFor<SkillDraftRequest>()(object({ intent: { type: "string", minLength: 1, maxLength: SKILL_DRAFT_INTENT_CHARS } })),
-    output_schema: object({ ...authoredFields }, [...authoredRequired]) } } as ActionDefinition<SkillDraftRequest, SkillAuthoredFields>,
+    output_schema: proposalSchema } } as ActionDefinition<SkillDraftRequest, SkillFieldsProposal>,
 };
 
 const caseFields = { title: { type: "string", minLength: 1, maxLength: SKILL_CASE_LIMITS.titleChars }, task: { type: "string", minLength: 1, maxLength: SKILL_CASE_LIMITS.taskChars },
@@ -608,11 +628,10 @@ const caseId = { type: "string", minLength: 1, maxLength: 80 } as const;
 const caseSchema = object({ ...caseFields, case_id: caseId }, [...caseRequired, "case_id"]);
 const verdict = { enum: [...SKILL_TRIAL_VERDICTS] };
 const trialSchema = object({ verdict, cells: { type: "array", maxItems: 16, items: object({ consumer: SKILL_ENTRY_SCHEMA, side: { enum: ["live", "editing"] },
-  output: { type: "string", maxLength: SKILL_TRIAL_OUTPUT_CHARS }, verdict, differences: { type: "array", maxItems: 20, items: text } }) } });
-/** The form while it is written: a field may still be empty; saving checks them. */
-const editingFields = object({ name: { type: "string", maxLength: 80 }, description: { type: "string", maxLength: SKILL_LIMITS.descriptionChars },
-  when_not_to_use: authoredFields.when_not_to_use, argument_hint: authoredFields.argument_hint, applies_to: appliesTo,
-  body: { type: "string", maxLength: SKILL_LIMITS.bodyChars } }, [...authoredRequired]);
+  output: text, verdict, differences: { type: "array", items: text }, failed: { const: true }, error_code: text },
+  ["consumer", "side", "output", "verdict", "differences"]) } });
+/** The form while it is written: a field may still be empty or longer than saving allows (a kept model proposal); saving checks them. */
+const editingFields = object({ name: text, description: text, when_not_to_use: text, argument_hint: text, applies_to: appliesTo, body: text }, [...authoredRequired]);
 /** Trying, comparing, the known answers and 「告诉助理怎么改」: the person's alone, never an Agent's, a plugin's, a workflow's or an MCP tool's. */
 const personRead = { ...person, kind: "query" as const, effect: "read" as const };
 const modelRead = { ...personRead, scheduling: "concurrent" as const, execution: { cost: "metered" as const }, permissions: [SKILLS_MANAGE_PERMISSION, "model:invoke"] };
@@ -642,7 +661,7 @@ export const skillWorkshopActions = {
   revise: { capability_id: "skills.authored.revise", version: 1, operation: "query", action: { ...modelRead,
     title: "让助理改技能", description: `本人用一句话（至多 ${SKILL_REVISE_INSTRUCTION_CHARS} 字）说正在写的技能怎么改，由文字模型按这句话改写字段，交回表单由本人看过再保存；什么都不保存。没有配置文字模型时说明去哪里配置。`,
     input_schema: inputSchemaFor<SkillReviseRequest>()(object({ scope, fields: editingFields, instruction: { type: "string", minLength: 1, maxLength: SKILL_REVISE_INSTRUCTION_CHARS } })),
-    output_schema: object({ ...authoredFields }, [...authoredRequired]) } } as ActionDefinition<SkillReviseRequest, SkillAuthoredFields>,
+    output_schema: proposalSchema } } as ActionDefinition<SkillReviseRequest, SkillFieldsProposal>,
   readSource: { capability_id: "skills.sources.read", version: 1, operation: "query", action: { ...personRead,
     title: "读取技能的来源", description: "本人复制别的技能时按 ref 读它的字段和来源；或者按 skill_id 读自己那份的来源现在的版本，并套上当初换掉的占位符，用来带入来源的新版。什么都不保存。",
     input_schema: inputSchemaFor<SkillSourceReadRequest>()(object({ scope, skill_id: skillIdText, ref: skillRef }, ["scope"])),

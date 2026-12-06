@@ -34,8 +34,20 @@ export function handoffKey(page: WorkflowsPage, run: Run, index: number) {
   return index + ":bar:" + readyState(page, run.chain.links[index]!).ready;
 }
 
-/** The box under a step's heading: the record of its handoff, or what can be done about it now. */
+/** The box under a step's heading: the record of its handoff, or what can be done about it now, and any model answer kept beside it. */
 export function renderHandoff(page: WorkflowsPage, run: Run, index: number) {
+  return handoffBox(page, run, index) + keptHtml(run.steps[index]!);
+}
+
+/** What the model organised for this step after another call had already handed it on: kept for the person to read, not handed on (decision 70). */
+function keptHtml(step: Run["steps"][number]) {
+  const kept = step.kept_handoffs ?? [];
+  if (!kept.length) return "";
+  return `<details class="wf-record mw-disclosure" data-wf-kept><summary><span>${esc(uiText.text("workflows.handoff.kept"))}</span></summary><div class="wf-record__body">`
+    + kept.map(handoff => `<p class="wf-record__label">${esc(when(handoff.at))}</p>${dataHtml(handoff.output)}`).join("") + "</div></details>";
+}
+
+function handoffBox(page: WorkflowsPage, run: Run, index: number) {
   const { ui } = page;
   const step = run.steps[index]!, chain = run.chain;
   if (step.handoff) {

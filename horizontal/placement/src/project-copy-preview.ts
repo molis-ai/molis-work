@@ -76,9 +76,11 @@ function capture(input:ProjectCopyPreviewInput){
  const originals=new Map<string,number>();
  let savedBytes=0;
  const add=(source:ProjectCopySource,projectId:string|null,asset:ProjectCopyAsset)=>{
-  if(!asset||Object.keys(asset).sort().join(',')!=='key,value'||typeof asset.key!=='string'||!asset.key||asset.key.length>2000)throw errors.copy_invalid('复制资产标识无效');
+  if(!asset||Object.keys(asset).sort().join(',')!==(asset.kind===undefined?'key,value':'key,kind,value')
+    ||asset.kind!==undefined&&!source.owner.kinds.includes(asset.kind)
+    ||typeof asset.key!=='string'||!asset.key||asset.key.length>2000)throw errors.copy_invalid('复制资产标识无效');
   const key=JSON.stringify([source.ownerId,asset.key]),body=canonical(asset.value),old=entries.get(key);
-  if(old){if(old.projectId!==projectId||canonical(old.asset.value)!==body)throw errors.copy_stale('读取关联内容期间原件已变化，请重新预览');return;}
+  if(old){if(old.projectId!==projectId||old.asset.kind!==asset.kind||canonical(old.asset.value)!==body)throw errors.copy_stale('读取关联内容期间原件已变化，请重新预览');return;}
   const bytes=Buffer.byteLength(body);
   savedBytes+=bytes;
   const categoryKey=JSON.stringify([projectId,source.ownerId]);
@@ -91,7 +93,7 @@ function capture(input:ProjectCopyPreviewInput){
    if(!category.attachments.has(digest)){category.attachments.set(digest,size);category.attachmentBytes+=size;}
   }
   content.set(categoryKey,category);
-  const entry={ownerId:source.ownerId,projectId,asset:{key:asset.key,value:JSON.parse(body) as unknown}};entries.set(key,entry);queue.push({source,entry});
+  const entry={ownerId:source.ownerId,projectId,asset:{key:asset.key,value:JSON.parse(body) as unknown,...(asset.kind===undefined?{}:{kind:asset.kind})}};entries.set(key,entry);queue.push({source,entry});
  };
  // Snapshot every selected project, including empty ones, so additions invalidate confirmation too.
  for(const projectId of projects)for(const source of [...byOwner.values()].sort((a,b)=>compareCodeUnits(a.ownerId,b.ownerId))){input.authorize();for(const asset of source.owner.snapshot(projectId))add(source,projectId,asset);input.authorize();}

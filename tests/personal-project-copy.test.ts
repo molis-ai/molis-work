@@ -330,9 +330,34 @@ test('SYNC-GAP-01 losing source authorization during target preparation leaves e
   const projectIds=projects.map(row=>row.project_id),preview=await previewLocalProjectsCopy(ctx,projectIds);
   await assert.rejects(executeLocalProjectsCopy(ctx,{projectIds,fingerprint:preview.preview.fingerprint,operationId:'revocation'}),/SOURCE_GRANT_REVOKED/);
   assert.equal(applies,0);
-  await withMolisWorkProjectCatalog({homeDirectory:targetHome},catalog=>{
+  const assertBothHidden=()=>withMolisWorkProjectCatalog({homeDirectory:targetHome},catalog=>{
     assert.deepEqual(catalog.listProjects(),[]);
     assert.equal(catalog.recycle.list().length,2);
     assert.ok(catalog.recycle.list().every(row=>catalog.recycle.isStagedCopy(row.project_id)));
   });
+  await assertBothHidden();
+
+  granted=true;
+  let publications=0;
+  const interrupted:LocalProjectsCopyContext={...ctx,
+    extraTarget(ownerId,check,projectId){
+      const target=ctx.extraTarget!(ownerId,check,projectId)!;
+      return {...target,owner:{...target.owner,prepare:undefined}};
+    },
+    targetWithCatalog(options,run){return withMolisWorkProjectCatalog(options,async catalog=>{
+      const original=catalog.recycle.change;
+      catalog.recycle.change=function(input,check){
+        if(input.operation_id.startsWith('copy-publish:')&&++publications===2)throw new Error('SECOND_PUBLISH_INTERRUPTED');
+        return original.call(this,input,check);
+      };
+      try{return await run(catalog);}finally{catalog.recycle.change=original;}
+    });},
+  };
+  const request={projectIds,fingerprint:preview.preview.fingerprint,operationId:'revocation'};
+  await assert.rejects(executeLocalProjectsCopy(interrupted,request),/SECOND_PUBLISH_INTERRUPTED/);
+  assert.equal(publications,2);
+  await assertBothHidden();
+  const finished=await executeLocalProjectsCopy(interrupted,request);
+  assert.equal(finished.receipt.state,'complete');
+  await withMolisWorkProjectCatalog({homeDirectory:targetHome},catalog=>assert.equal(catalog.listProjects().length,2));
 });

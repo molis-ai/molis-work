@@ -18,3 +18,10 @@
 **当前来源与 Goal：** `horizontal/placement`（`PlacementService`），Host 装配 `apps/local-host/src/placement-actions.ts`，页面传输 `apps/local-host/src/placement-http.ts`，浏览器端 `apps/workbench/src/scripts/client/placement.ts`。需求与语义见 `specs/archive/work-placement/spec.md`；写放置协议见 [`skills/molis-plugin-dev/placement.md`](../../skills/molis-plugin-dev/placement.md)；搜索结果与放置怎样配合，见 [CALL-CHAINS §7](../system/CALL-CHAINS.md)。
 
 **已知的边界问题：** 放置的规则和对多个插件的编排放在横向服务里，关系事实已经经 Context Ledger 写入 Module 分区，没有私有表。N-03 决定「代码不搬、写清边界」；放置协议的生产方目前都是构建期插件，还没有 Runtime 插件的停用、卸载、升级用例（见 [PLUGIN-PLATFORM §9](../platform/PLUGIN-PLATFORM.md)）。
+
+
+## Copying a local project into a personal space
+
+The Settings copy flow asks each installed portable owner for the saved records in the chosen project and resolves its declared references. Preview reports counts by owner, serialized JSON bytes, and deduplicated stored original bytes. The optional live cloud quota is an estimate for later sync. Local copy still works offline or over quota.
+
+The target project remains hidden while owners assign new identities and prepare content. Owners write their own records and local sync journals. After those writes, the Host checks the current account, source membership and the grants actually used. It publishes the selected projects in one catalog transaction. A repeat of an already completed operation reads the receipt directly. Directory authorizations, active terminals and account connections stay in the source space. Enabled plugins without a currently usable portable owner are reported separately.

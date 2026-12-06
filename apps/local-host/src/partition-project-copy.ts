@@ -99,7 +99,7 @@ export function openPartitionProjectCopyOwner(home:string,projectId:string,regis
     const targetFor=(asset:ProjectCopyAsset)=>{
       const row=rows.find(candidate=>candidate.owner.kinds.includes(asset.kind??''));
       if(row)return row;
-      if(rows.length===1)return rows[0]!;
+      if(asset.kind===undefined&&rows.length===1)return rows[0]!;
       throw unavailable();
     };
     const owner:ProjectCopyOwner={kinds,

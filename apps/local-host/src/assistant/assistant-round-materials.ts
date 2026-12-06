@@ -7,7 +7,7 @@ import { findSubjectReader, type ActionSubjectContext, type ActionView } from "@
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantMethod, AssistantMethodSelection, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-rule-actions.js";
-import { SKILL_ROUND_AUTO_LIMIT, SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { MAINLINE_PROVIDER_ID, mainlineItemActions, type MainlineContentsResult, type MainlineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { capabilityDirectory, knowledgeDirectory, knowledgeFact } from "./assistant-directory.js";
 import { identity } from "./assistant-relations.js";
@@ -256,7 +256,7 @@ export class AssistantRoundMaterials {
       const skillRead = skillCatalogActions.readBodies;
       const resourceRead = skillCatalogActions.readResource;
       const methodsHeader = [
-        `目录说明：kind=skill 用 read-capability 调用 ${SKILLS_PROVIDER_ID} / ${skillRead.capability_id}@${skillRead.version}（input {"refs":["sN"]}），资源用 ${resourceRead.capability_id}@${resourceRead.version}（input {"ref":"sN","path":"..."}），每轮最多 ${SKILL_ROUND_AUTO_LIMIT} 个；kind=role 用 ${ASSISTANT_METHOD_ACTIONS.read.provider_id} / ${ASSISTANT_METHOD_ACTIONS.read.capability_id}@${ASSISTANT_METHOD_ACTIONS.read.version}（input {"plugin_id":"...","role_id":"..."}，取目录里该行的值）。`,
+        `目录说明：kind=skill 用 read-capability 调用 ${SKILLS_PROVIDER_ID} / ${skillRead.capability_id}@${skillRead.version}（input {"refs":["sN"]}），资源用 ${resourceRead.capability_id}@${resourceRead.version}（input {"ref":"sN","path":"..."}），按相关度从高到低给出；自行选的技能合计占当前模型窗口的一部分篇幅，不限个数，超出的不读（over_limit），回答里的 cut 写明几个没读；kind=role 用 ${ASSISTANT_METHOD_ACTIONS.read.provider_id} / ${ASSISTANT_METHOD_ACTIONS.read.capability_id}@${ASSISTANT_METHOD_ACTIONS.read.version}（input {"plugin_id":"...","role_id":"..."}，取目录里该行的值）。`,
         PLUGIN_MATERIAL_NOTICE,
       ].join("\n");
       const maxRowsUnits = Math.max(1000, MATERIAL_PART_UNITS - methodsHeader.length - 1);

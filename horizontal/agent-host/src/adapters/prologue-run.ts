@@ -14,6 +14,7 @@ import { isTerminalAgentPhase, agentTextMaterialContent, type AgentFrozenStart }
 import { agentErrors } from "../errors.js";
 import { projectPeerNotice } from "./prologue-peer-notices.js";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
+import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { packToDynamicTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
 import { AFTER_WRITE_EXECUTOR, afterWriteExecutor } from "./prologue-after-write.js";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
@@ -761,6 +762,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
   };
   try {
     const mcp = input.mcp_tools?.length || input.mcp_sources?.length ? roundMcp(runtime, deps.mcpLibrary, index.owner, input) : undefined;
+    // The Skills the round picks for itself get a share of this model's window as their text budget (D-15), not a fixed count.
+    const windowTokens = input.provenance.frozen.model_context?.window_tokens;
+    if (windowTokens) for (const client of new Set([input.action_gateway?.client, input.actions?.client])) client?.budgetSkills?.(skillAutoChars(windowTokens));
     const gateway = roundGateway(deps, input, mode.none, () => stopping.current !== undefined || aborted, work, mcp, DEFAULT_ROUND_EXTENSIONS);
     actionController = gateway.actionController;
     actionReviews = gateway.reviews;
@@ -883,7 +887,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const ref = { kind: "session", id: request.childSessionId, revision: 1 } as const;
       const gateway = await input.subagentGateway(role, { runtime_id: "prologue", session_id: ref.id });
       await bindBusinessSubagent(deps, ref, role, gateway, request.tools, {
-        assertCurrent: assertDispatchCurrent, stopping: () => stopping.current !== undefined || aborted, work,
+        assertCurrent: assertDispatchCurrent, stopping: () => stopping.current !== undefined || aborted, work, ...(windowTokens ? { windowTokens } : {}),
       });
     });
 

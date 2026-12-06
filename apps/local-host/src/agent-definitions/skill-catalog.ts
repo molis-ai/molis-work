@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_EXCERPT_CHARS, SKILL_ROUND_AUTO_LIMIT, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadResult,
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_EXCERPT_CHARS, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadAnswer, type SkillBodyReadResult,
   type SkillCatalogEntry, type SkillCatalogListRequest, type SkillReadRefusal, type SkillResourceContent, type SkillSceneChoice, type SkillSettingsSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AgentDefinitions } from "./agent-definitions.js";
 import { skillUseVersionKey, USES_KEPT, type SkillSetting } from "./skill-settings.js";
@@ -126,36 +126,63 @@ export function skillFields(skill: CatalogSkill): SkillAuthoredFields {
     ...(words.when_not_to_use ? { when_not_to_use: words.when_not_to_use } : {}), ...(d.argument_hint ? { argument_hint: d.argument_hint } : {}) };
 }
 
+/** Code points, as the budget counts text: a person's characters, not UTF-16 units. */
+function codePoints(text: string): number {
+  let count = 0;
+  for (const _ of text) count += 1;
+  return count;
+}
+
+/** What the model reads: the declared categories' placeholders filled with the accounts they use now (ASC-38～40). */
+function modelBody(skill: CatalogSkill, caller: ActionCallContext): string {
+  return resolveCategoryPlaceholders(skill.body, skill.declaration.connector_categories ?? [], skill.category_accounts ?? new Map(), caller.locale);
+}
+
 /** Rounds whose own picks the catalog still counts: more than any Home runs at once; the oldest leaves first. */
 const ROUNDS_KEPT = 512;
 
 export class SkillCatalog {
   /**
-   * The `auto` Skills each round read of its own choice, by the round's number (`skill_round.round`): what the limit counts. In memory
-   * only: a round does not outlive the Host that runs it, and what a round used is kept by its owner, from the round's own events.
+   * The `auto` Skills each round read of its own choice, by the round's number (`skill_round.round`), the code points of their
+   * bodies as the model received them (what the budget counts), and whether one was already cut: from then on the round reads no
+   * new one of its own choice, so a smaller, less relevant Skill never slips in after a more relevant one was cut. In memory only:
+   * a round does not outlive the Host that runs it, and what a round used is kept by its owner, from the round's own events.
    */
-  private readonly picked = new Map<string, Set<string>>();
+  private readonly picked = new Map<string, { skills: Set<string>; chars: number; full: boolean }>();
 
   constructor(private readonly ports: SkillCatalogPorts) {}
 
   /**
    * One read of a round's own choice (SKL-02): an `auto` Skill the person did not name, on a call that carries the round's number.
-   * Reading the same one again is free; a different one past `SKILL_ROUND_AUTO_LIMIT` is `over_limit`. The first read of each is
-   * recorded as used: the Host's round is what accepted it, so a read that is no round's (no number) still records nothing.
+   * Reading the same one again is free. A new one is `over_limit` once its body, as the model receives it, would take the round's
+   * picks past `skill_round.auto_chars` (user decision D-15: a text budget from the model's window, no fixed count), and so is every
+   * new one after the first cut: the order asked is the order of relevance, so the cut stops there. A round without a budget reads no
+   * Skill of its own choice (fail closed); the ones the person named are not counted here at all. The first read of each is recorded
+   * as used: the Host's round is what accepted it, so a read that is no round's (no number) still records nothing.
    */
-  private pick(skill: CatalogSkill, caller: ActionCallContext, round: string): SkillReadRefusal | undefined {
+  private pick(skill: CatalogSkill, caller: ActionCallContext, round: string, body: string): SkillReadRefusal | undefined {
     let held = this.picked.get(round);
-    const key = settingKey(skill.ref.install_id, skill.ref.skill_id);
-    if (held?.has(key)) return undefined;
-    if ((held?.size ?? 0) >= SKILL_ROUND_AUTO_LIMIT) return "over_limit";
     if (!held) {
       if (this.picked.size >= ROUNDS_KEPT) this.picked.delete(this.picked.keys().next().value!);
-      this.picked.set(round, held = new Set());
+      this.picked.set(round, held = { skills: new Set(), chars: 0, full: false });
     }
-    held.add(key);
+    const key = settingKey(skill.ref.install_id, skill.ref.skill_id);
+    if (held.skills.has(key)) return undefined;
+    const chars = codePoints(body), budget = caller.skill_round?.auto_chars;
+    if (held.full || budget === undefined || held.chars + chars > budget) {
+      held.full = true;
+      return "over_limit";
+    }
+    held.skills.add(key); held.chars += chars;
     this.ports.definitions.skills.recordUse({ ref: skill.ref, name: (skill.display ?? skill.declaration).name, scope_ref: scopeOf(caller),
       caller: caller.skill_round?.consumer ?? "agent", at: new Date().toISOString() });
     return undefined;
+  }
+
+  /** A round's own choice goes through `pick`; a read the person named, or one that is no round's, is not counted. */
+  private roundPick(skill: CatalogSkill, ref: SkillRef, caller: ActionCallContext, body: string): SkillReadRefusal | undefined {
+    const round = caller.skill_round;
+    return round?.round && !round.named.some(named => isDeepStrictEqual(named, ref)) ? this.pick(skill, caller, round.round, body) : undefined;
   }
 
   private withSnapshot<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], settings: ReadonlyMap<string, SkillSetting>, scenes: ReadonlyMap<string, ActiveSkillScene>) => Result,
@@ -194,18 +221,20 @@ export class SkillCatalog {
     return undefined;
   }
 
-  readBodies(caller: ActionCallContext, refs: readonly SkillRef[]): Promise<{ results: SkillBodyReadResult[] }> {
+  /** In the order asked, which is the AI's order of relevance: from the first that does not fit, the rest are cut, and `cut` says how many. */
+  readBodies(caller: ActionCallContext, refs: readonly SkillRef[]): Promise<SkillBodyReadAnswer> {
     return this.withSnapshot(caller, (skills, settings) => {
       const byKey = new Map(skills.map(skill => [settingKey(skill.ref.install_id, skill.ref.skill_id), skill]));
-      return { results: refs.map(ref => {
-        const key = settingKey(ref.install_id, ref.skill_id), skill = byKey.get(key), round = caller.skill_round;
-        const reason = this.refusal(skill, ref, caller, settings.get(key))
-          ?? (round?.round && !round.named.some(named => isDeepStrictEqual(named, ref)) ? this.pick(skill!, caller, round.round) : undefined);
+      const results: SkillBodyReadResult[] = refs.map(ref => {
+        const key = settingKey(ref.install_id, ref.skill_id), skill = byKey.get(key);
+        const refused = this.refusal(skill, ref, caller, settings.get(key));
+        const body = refused ? undefined : modelBody(skill!, caller);
+        const reason = refused ?? this.roundPick(skill!, ref, caller, body!);
         const detail = reason === "connection_missing" && skill && !skill.availability.available ? skill.availability.detail : undefined;
-        return reason ? { ref, ok: false as const, reason, ...(detail ? { detail } : {}) } : { ref, ok: true as const, name: (skill!.display ?? skill!.declaration).name,
-          // What the model reads: the declared categories' placeholders filled with the accounts they use now (ASC-38～40).
-          body: resolveCategoryPlaceholders(skill!.body, skill!.declaration.connector_categories ?? [], skill!.category_accounts ?? new Map(), caller.locale) };
-      }) };
+        return reason ? { ref, ok: false as const, reason, ...(detail ? { detail } : {}) } : { ref, ok: true as const, name: (skill!.display ?? skill!.declaration).name, body: body! };
+      });
+      const cut = results.filter(result => !result.ok && result.reason === "over_limit").length;
+      return cut ? { results, cut } : { results };
     });
   }
 
@@ -226,7 +255,6 @@ export class SkillCatalog {
   readResource(caller: ActionCallContext, ref: SkillRef, path: string): Promise<SkillResourceContent> {
     return this.withSnapshot(caller, (skills, settings) => {
       const skill = skills.find(item => item.ref.install_id === ref.install_id && item.ref.skill_id === ref.skill_id);
-      const round = caller.skill_round;
       const reason = this.refusal(skill, ref, caller, settings.get(settingKey(ref.install_id, ref.skill_id)));
       if (reason) throw skillErrors.read_refused("这个技能当前不能读取", { reason });
       const resource = skill!.declaration.resources?.find(item => item.path === path);
@@ -239,7 +267,7 @@ export class SkillCatalog {
       // A resource is its Skill's: reading one is choosing that Skill, so it counts as the body does — but only once the
       // resource itself is known to be readable and unchanged. A refused read never takes one of the round's choices or
       // writes a use (S-skill-catalog).
-      const chosen = round?.round && !round.named.some(named => isDeepStrictEqual(named, ref)) ? this.pick(skill!, caller, round.round) : undefined;
+      const chosen = this.roundPick(skill!, ref, caller, modelBody(skill!, caller));
       if (chosen) throw skillErrors.read_refused("这个技能当前不能读取", { reason: chosen });
       const encoding = resource.media_type.startsWith("text/") || resource.media_type === "application/json" ? "utf8" : "base64";
       return { ref, ...resource, encoding, content: bytes.toString(encoding) };

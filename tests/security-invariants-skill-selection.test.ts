@@ -5,11 +5,11 @@ import { join } from "node:path";
 import test from "node:test";
 import { SkillCatalog, homeAgentDefinitions, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_ROUND_AUTO_LIMIT, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, skillAutoChars, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { createHash } from "node:crypto";
 import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
 
-// Skill selection (specs/prologue-strategies/skill.md): the AI picks by the task, the catalog keeps the limit and the person's choices.
+// Skill selection (specs/prologue-strategies/skill.md): the AI picks by the task, the catalog keeps the text budget and the person's choices.
 
 const skillOf = (id: string): CatalogSkill => ({
   ref: { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", plugin_version: "1.0.0", publisher_signature: "signature" }, install_id: "install", installation_generation: "generation-1", skill_id: id, version: 1 },
@@ -20,7 +20,7 @@ const skillOf = (id: string): CatalogSkill => ({
 async function withCatalog(run: (catalog: SkillCatalog, skills: CatalogSkill[], definitions: ReturnType<typeof homeAgentDefinitions>) => Promise<void>): Promise<void> {
   const home = await mkdtemp(join(tmpdir(), "skill-selection-"));
   try {
-    const definitions = homeAgentDefinitions(home), skills = ["a", "b", "c", "d", "m"].map(skillOf);
+    const definitions = homeAgentDefinitions(home), skills = ["a", "b", "c", "d", "e", "m"].map(skillOf);
     for (const skill of skills) definitions.skills.set("project-a", "install", skill.ref.skill_id, skill.ref.skill_id === "m" ? "manual" : "auto", 0, "person");
     await run(new SkillCatalog({ definitions, withSkills: async (_caller, use) => use(skills), resource: () => new Uint8Array() }), skills, definitions);
   } finally { await rm(home, { recursive: true, force: true }); }
@@ -28,6 +28,8 @@ async function withCatalog(run: (catalog: SkillCatalog, skills: CatalogSkill[], 
 const agent = (round: ActionSkillRound): ActionCallContext => ({ actor_id: "assistant", project_id: "project-a", audience: "agent", principal: { kind: "assistant" }, permissions: [...SKILLS_PERMISSIONS], skill_round: round });
 const outcome = async (catalog: SkillCatalog, caller: ActionCallContext, ...skills: CatalogSkill[]) =>
   (await catalog.readBodies(caller, skills.map(skill => skill.ref))).results.map(result => result.ok ? "ok" : result.reason);
+/** Code points of one test Skill's body (`Body of a`). */
+const BODY = [..."Body of a"].length;
 
 test("S-skill-catalog: readSource strips frontmatter only from an installed package, not from a system pack or a Skill written in settings", async () => {
   await withCatalog(async (catalog, [system, mine, installed]) => {
@@ -41,25 +43,71 @@ test("S-skill-catalog: readSource strips frontmatter only from an installed pack
   });
 });
 
-test("SKL-02: a round reads at most three automatic Skills of its own choice; the next is refused as over_limit", async () => {
-  await withCatalog(async (catalog, [a, b, c, d], definitions) => {
-    assert.equal(SKILL_ROUND_AUTO_LIMIT, 3);
-    const round = agent({ consumer: "assistant", named: [], round: "round-1" });
-    assert.deepEqual(await outcome(catalog, round, a!, b!), ["ok", "ok"]);
-    assert.deepEqual(await outcome(catalog, round, a!, c!, d!), ["ok", "ok", "over_limit"], "reading one again is free; the fourth different one is refused, in the same request too");
-    assert.deepEqual(await outcome(catalog, round, d!), ["over_limit"], "and stays refused for the rest of the round");
-    assert.deepEqual(await outcome(catalog, agent({ consumer: "assistant", named: [], round: "round-2" }), d!), ["ok"], "another round counts from zero");
-    // Each pick is recorded as used once, however many times the round read it; the refused one is not.
-    assert.deepEqual(["a", "b", "c", "d"].map(id => definitions.skills.uses("install", id).length), [1, 1, 1, 1]);
+test("SKL-02 D-15: a round's own automatic Skills have a text budget from its model's window, not a count", async () => {
+  await withCatalog(async (catalog, [a, b, c, d, e], definitions) => {
+    assert.ok(skillAutoChars(8_000) >= 1 && skillAutoChars(200_000) > skillAutoChars(8_000), "a larger window gives a larger budget");
+    // Within the budget there is no count: five different ones in one round.
+    const wide = agent({ consumer: "assistant", named: [], round: "wide", auto_chars: skillAutoChars(200_000) });
+    const all = await catalog.readBodies(wide, [a!, b!, c!, d!, e!].map(skill => skill.ref));
+    assert.deepEqual([all.results.map(result => result.ok), all.cut], [[true, true, true, true, true], undefined], "more than three, nothing cut");
+    // Past the budget the rest are cut in the order asked — the AI's order of relevance — and the answer says how many.
+    const narrow = agent({ consumer: "assistant", named: [], round: "narrow", auto_chars: 2 * BODY });
+    const first = await catalog.readBodies(narrow, [a!, b!, c!, d!].map(skill => skill.ref));
+    assert.deepEqual([first.results.map(result => result.ok ? "ok" : result.reason), first.cut], [["ok", "ok", "over_limit", "over_limit"], 2]);
+    assert.deepEqual(await outcome(catalog, narrow, a!), ["ok"], "reading one again takes nothing more");
+    assert.deepEqual(await outcome(catalog, narrow, e!), ["over_limit"], "and the budget stays spent for the rest of the round");
+    assert.deepEqual(await outcome(catalog, agent({ consumer: "assistant", named: [], round: "next", auto_chars: 2 * BODY }), c!), ["ok"], "another round starts from zero");
+    // Each pick is recorded as used once; a cut one is not.
+    assert.deepEqual(["a", "b", "c", "d", "e"].map(id => definitions.skills.uses("install", id).length), [2, 2, 2, 1, 1]);
     assert.equal(definitions.skills.uses("install", "a")[0]?.caller, "assistant");
   });
 });
 
+test("SKL-02 D-15: the cut follows the order asked — after the first that does not fit, a smaller one behind it is cut too", async () => {
+  await withCatalog(async (catalog, [a, b, c, d], definitions) => {
+    // Bodies of different sizes: the second is too big for what is left, the third and fourth would still fit on their own.
+    b!.body = `Body of b ${"x".repeat(40)}`;
+    const round = agent({ consumer: "assistant", named: [], round: "mixed", auto_chars: 3 * BODY });
+    const answer = await catalog.readBodies(round, [a!, b!, c!, d!].map(skill => skill.ref));
+    assert.deepEqual([answer.results.map(result => result.ok ? "ok" : result.reason), answer.cut], [["ok", "over_limit", "over_limit", "over_limit"], 3]);
+    assert.deepEqual(await outcome(catalog, round, c!), ["over_limit"], "a later call in the same round does not slip a less relevant one in");
+    assert.deepEqual(await outcome(catalog, round, a!), ["ok"], "the one already read can be read again");
+    assert.deepEqual(["a", "b", "c", "d"].map(id => definitions.skills.uses("install", id).length), [1, 0, 0, 0]);
+  });
+});
+
+test("SKL-02 D-15 S-skill-catalog: a round without a budget reads no Skill of its own choice; the ones the person named still open", async () => {
+  await withCatalog(async (catalog, [a, b, c], definitions) => {
+    // Fail closed: a round number with no `auto_chars` is a round whose budget nobody set, not an unlimited one.
+    const round = agent({ consumer: "assistant", named: [b!.ref], round: "no-budget" });
+    const answer = await catalog.readBodies(round, [a!, b!, c!].map(skill => skill.ref));
+    assert.deepEqual([answer.results.map(result => result.ok ? "ok" : result.reason), answer.cut], [["over_limit", "ok", "over_limit"], 2]);
+    a!.declaration.resources = [{ path: "skills/a/references/x.md", role: "reference", media_type: "text/markdown", bytes: 0, sha256: createHash("sha256").update("").digest("hex") }];
+    await assert.rejects(catalog.readResource(round, a!.ref, "skills/a/references/x.md"), (error: { details?: { reason?: string } }) => error.details?.reason === "over_limit",
+      "its attached files neither");
+    assert.equal(definitions.skills.uses("install", "a").length, 0, "nothing of its own choice is recorded as used");
+  });
+});
+
+test("SKL-02 D-15: the budget counts the body the model receives, with its account placeholders filled in", async () => {
+  await withCatalog(async (catalog, [a]) => {
+    a!.declaration.connector_categories = ["mail"];
+    a!.body = "Body of a, sent from ~~mail";
+    a!.category_accounts = new Map([["mail", [{ service_id: "mail", service_title: "Mail", connection_id: "conn-1", account_label: "me@example.com" }]]]);
+    const wide = await catalog.readBodies(agent({ consumer: "assistant", named: [], round: "measure", auto_chars: skillAutoChars(200_000) }), [a!.ref]);
+    const received = wide.results[0]!.ok ? [...wide.results[0]!.body].length : 0;
+    assert.ok(received > [...a!.body].length, "filling the placeholder makes the body the model receives longer");
+    assert.deepEqual(await outcome(catalog, agent({ consumer: "assistant", named: [], round: "short", auto_chars: received - 1 }), a!), ["over_limit"],
+      "a budget the stored body fits but the received one does not");
+    assert.deepEqual(await outcome(catalog, agent({ consumer: "assistant", named: [], round: "exact", auto_chars: received }), a!), ["ok"]);
+  });
+});
+
 test("SKL-01 SKL-02: Skills the person named are outside the count, and a manual Skill opens only by name", async () => {
-  await withCatalog(async (catalog, [a, b, c, d, manual]) => {
+  await withCatalog(async (catalog, [a, b, c, d, , manual]) => {
     assert.deepEqual(await outcome(catalog, agent({ consumer: "assistant", named: [], round: "r" }), manual!), ["not_named"], "an exact reference does not get past 仅手动");
-    const round = agent({ consumer: "assistant", named: [manual!.ref, a!.ref], round: "named" });
-    assert.deepEqual(await outcome(catalog, round, manual!, a!, b!, c!, d!), ["ok", "ok", "ok", "ok", "ok"], "two named and three of its own choice");
+    const round = agent({ consumer: "assistant", named: [manual!.ref, a!.ref], round: "named", auto_chars: 2 * BODY });
+    assert.deepEqual(await outcome(catalog, round, manual!, a!, b!, c!, d!), ["ok", "ok", "ok", "ok", "over_limit"], "two named, outside the budget, and two of its own choice within it");
   });
 });
 
@@ -79,12 +127,12 @@ test("S-skill-catalog: a refused resource read takes no choice and records no us
     a.declaration.resources = [{ path: "skills/a/references/x.md", role: "reference", media_type: "text/markdown", bytes: 3, sha256: "0".repeat(64) }];
     for (const skill of skills) definitions.skills.set("project-a", "install", skill.ref.skill_id, "auto", 0, "person");
     const catalog = new SkillCatalog({ definitions, withSkills: async (_caller, use) => use(skills), resource: () => { throw new Error("the file is missing"); } });
-    const round = agent({ consumer: "assistant", named: [], round: "resource-round" });
+    const round = agent({ consumer: "assistant", named: [], round: "resource-round", auto_chars: 3 * BODY });
     await assert.rejects(catalog.readResource(round, a.ref, "skills/a/references/x.md"),
       (error: { details?: { reason?: string } }) => error.details?.reason === "resource_invalid");
     assert.equal(definitions.skills.uses("install", "a").length, 0, "a refused resource read is no use");
     assert.deepEqual(await outcome(catalog, round, skills[1]!, skills[2]!, skills[3]!), ["ok", "ok", "ok"],
-      "the refused read did not take one of the round's three choices");
+      "the refused read took none of the round's budget");
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 

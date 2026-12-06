@@ -1,6 +1,7 @@
-import { ActionError, ACTION_REFERENCE_SCHEMA, ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, defineActionUsagesAction, referencesAction,
+import { ActionError, ACTION_REFERENCE_SCHEMA, ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, defineActionUsagesAction,
   type ActionCallContext, type ActionClient, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference, type ActionUsage, type ActionUsagesInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readMcpToolPreference } from "./mcp-settings-store.js";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { grantClientId, grantProjectId, listClientGrants } from "./mcp-client-calls.js";
 
 interface ReportedActionUsage extends ActionUsage { source: ActionReference; reporter: string }
 export interface ActionUsagesResult { usages: ReportedActionUsage[]; issues: string[] }
@@ -16,7 +17,7 @@ const readDefinition: ActionDefinition<ActionUsagesInput, ActionUsagesResult> = 
  * may not read are not in that directory; one that is listed but refuses this caller is named in `issues`.
  * Registered once at Home, so every project sees the same query.
  */
-export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => ActionClient, homeDirectory?: string): ActionProviderRegistration {
+export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => ActionClient, permissions?: () => UnifiedPermissionService | undefined): ActionProviderRegistration {
   const read = readDefinition;
   const grants = defineActionUsagesAction("mcp.grants.usages", 1, "对外接入的授权", [], "home");
   // Which clients may call what is the owner's own configuration; other clients never read it.
@@ -44,17 +45,21 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
     }
     return { usages, issues };
   } }];
-  if (homeDirectory) handlers.push({ ...grantReporter, handle: async (caller, value) => {
-    const input = value as ActionUsagesInput;
-    const saved = (await readMcpToolPreference(homeDirectory)).action_grants;
-    return { usages: saved.filter(grant => grant.project_id === caller.project_id && referencesAction(grant, input.action)).map(grant => ({
-      usage_id: JSON.stringify([grant.client_id, grant.project_id]), title: grant.client_id === "agent:prologue" ? "内置 AI（Prologue）" : `MCP 客户端「${grant.client_id}」`,
-      detail: grant.enabled ? "已授权按这个版本调用" : "授权已关闭", enabled: grant.enabled,
-      href: `/settings/runtimes?${new URLSearchParams({ client: grant.client_id, ...(grant.project_id ? { project: grant.project_id } : {}) })}` })) };
+  // A client's allow or refusal of one action is kept by the permission service under the action's id (batch 113 BLIND-14), whatever its version.
+  if (permissions) handlers.push({ ...grantReporter, handle: async (caller, value) => {
+    const input = value as ActionUsagesInput, service = permissions();
+    const capability = `action:${input.action.capability_id}`;
+    const saved = service ? (await listClientGrants(service, caller, capability)).filter(grant => grant.capability === capability && grantProjectId(grant) === caller.project_id) : [];
+    return { usages: saved.map(grant => {
+      const client = grantClientId(grant), project = grantProjectId(grant), enabled = grant.effect === "allow";
+      return { usage_id: JSON.stringify([client, project]), title: client === "agent:prologue" ? "内置 AI（Prologue）" : `MCP 客户端「${client}」`,
+        detail: enabled ? "已允许调用" : "已关闭", enabled,
+        href: `/settings/runtimes?${new URLSearchParams({ client, ...(project ? { project } : {}) })}` };
+    }) };
   } });
   return {
     provider: { provider_id: "system.action-usages", title: "能力", title_text: { owner: "workbench", key: "workbench.provider.action-usages" }, kind: "system" },
-    definitions: homeDirectory ? [read, grantReporter] : [read], handlers,
+    definitions: permissions ? [read, grantReporter] : [read], handlers,
   };
 }
 export const actionUsageActions = { read: readDefinition };

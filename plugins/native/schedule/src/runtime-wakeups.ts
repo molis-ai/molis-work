@@ -7,7 +7,7 @@ import type { ScheduleRuntime } from "./runtime-actions.js";
 import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { scheduleManifest, SCHEDULE_PLUGIN_ID } from "./manifest.js";
-import { roundRole, type ScheduleTaskGrants } from "./task-grants.js";
+import { SCHEDULE_READER_ROLE } from "./roles.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { handleScheduleTaskWakeup, type ScheduledTaskRunner } from "./wakeup.js";
 import { composeScheduledTaskPrompt, parseScheduledAgentReply } from "./reply.js";
@@ -38,20 +38,18 @@ export function tellOpenPages(ui: Pick<PluginHostServices["ui"], "invalidate">, 
 }
 
 /**
- * A due conversation task's round. One read of the platform's grants per round decides what it reads: the person's categories under
- * the task's own subject (`brief`), or project files (`reader`). A failed read fails the round, and the task says so: guessing either
- * way would read what the person did not choose.
+ * A due conversation task's round, always as the read-only `reader`: it reads the project's files and, by the space's default, the
+ * project's read queries. There is no per-task grant (D-23: creating a scheduled task gives it the least read access by default).
  */
-export function scheduledTaskRunner(agents: PluginAgentClient | undefined, grants: Pick<ScheduleTaskGrants, "list">): ScheduledTaskRunner {
+export function scheduledTaskRunner(agents: PluginAgentClient | undefined): ScheduledTaskRunner {
   return { run: async task => {
     if (!agents) throw new ActionError("actions.connection_required", "当前 Home 的后台 Agent 尚未接通");
-    const role = roundRole((await grants.list()).subjects.find(subject => subject.key === task.task_id));
-    const result = await agents.run({ ...role, title: task.title, task: composeScheduledTaskPrompt(task) });
+    const result = await agents.run({ role_id: SCHEDULE_READER_ROLE, title: task.title, task: composeScheduledTaskPrompt(task) });
     return parseScheduledAgentReply(result.text);
   } };
 }
 
-export async function scheduleRuntimeWakeup(services: PluginHostServices, runtime: ScheduleRuntime, grants: ScheduleTaskGrants, installId: string,
+export async function scheduleRuntimeWakeup(services: PluginHostServices, runtime: ScheduleRuntime, installId: string,
   caller: ActionExecutionContext, input: ScheduleWakeupInput, now = Date.now) {
   if (caller.audience !== "plugin" || caller.plugin_install_id !== installId || input.plugin_id !== SCHEDULE_PLUGIN_ID) {
     throw new ActionError("actions.forbidden", "唤醒只接受本安装的调度调用");
@@ -67,7 +65,7 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
   const missed = await noteMissedWakeup(runtime.db, input, now(), write);
   if (missed) return missed;
   if (input.capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY) {
-    return handleScheduleTaskWakeup(runtime.db, input.object_ref, scheduledTaskRunner(services.agents, grants), undefined, control, write, async turn => {
+    return handleScheduleTaskWakeup(runtime.db, input.object_ref, scheduledTaskRunner(services.agents), undefined, control, write, async turn => {
       const delivered = turn.kind === "assistant";
       // The round's answer, or the sentence that it did not run and why, is written; the open pages are told once this wakeup
       // ends, after the round is reported (by the Host on success, createSchedulePlugin on failure, 96-2).

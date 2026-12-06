@@ -34,7 +34,6 @@ export function createScheduleActionPorts(options: {
   reminders?: ScheduleReminderManagement;
   operations?: ScheduledOperationManagement;
   readiness?: ScheduleActionPorts["readiness"];
-  taskReads?: ScheduleActionPorts["taskReads"];
   now?: () => Date;
 }): ScheduleActionPorts {
   const now = options.now ?? (() => new Date());
@@ -82,7 +81,6 @@ export function createScheduleActionPorts(options: {
       const task = getScheduleConversationTask(options.db, taskId);
       return task && !task.archived ? viewOf(task) : null;
     },
-    ...(options.taskReads ? { taskReads: options.taskReads } : {}),
     ...(options.readiness ? { readiness: options.readiness } : {}),
     createTask(input) {
       const created = createScheduleConversationTask(options.db, input, now);

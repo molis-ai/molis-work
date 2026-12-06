@@ -14,7 +14,7 @@ import { createPluginRuntimeReleaseArtifact, pluginPackageDigest, PluginRuntime,
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, overviewReadAction, type OverviewReadResult, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { LocalProjectDatabase } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard, DEMO_PROJECT_ID, runningPluginDirectory } from '@molis-ai/molis-work-app-local-host';
-import { closeHomeExtensionHost, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readKeptPackage, readMcpToolPreference, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
+import { closeHomeExtensionHost, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readKeptPackage, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
 import type { InstalledRelease } from '../apps/local-host/dist/installed-release.js';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
@@ -254,29 +254,6 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 }
-
-// SECURITY-INVARIANTS S-task-grant-subjects ⑩: what the person let a project installation's background tasks read goes with that installation when it
-// is uninstalled there (the installed-plugin lifecycle's `forget`), and only that: the same installation's tasks in another project, and
-// another installation's tasks here, keep theirs. The grants are written as an earlier `agent.task_grants.set` left them (setup only).
-test("S-task-grant-subjects uninstalling a plugin from a project takes its tasks' grants there with it, and leaves another project's and another installation's", mac, async () => {
-  const home = await mkdtemp(join(tmpdir(), 'installed-task-grants-'));
-  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const fixture = await publishedFixture(home, 'project');
-  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
-  try {
-    const installed = await (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store, projectId: DEMO_PROJECT_ID, homeDirectory: home,
-      actions: { registry: host.actionRegistry(fixture.ref), client: { ...host.actionClient(fixture.ref), ...host.syncActionClient(fixture.ref) }, project_id: DEMO_PROJECT_ID } }));
-    const install = fixture.install.install_id;
-    const grant = (project_id: string, install_id: string) => ({ client_id: `agent:task:${project_id}:${install_id}:daily`, project_id, capability_id: 'fixture.read',
-      version: 1, provider_id: 'fixture', permissions: [], enabled: true, generation: randomUUID() });
-    const kept = [grant('project-elsewhere', install), grant(DEMO_PROJECT_ID, 'plugin-install-another')];
-    await mkdir(join(home, 'config'), { recursive: true });
-    await writeFile(join(home, 'config', 'mcp-tools.json'), `${JSON.stringify({ version: 1, action_grants: [grant(DEMO_PROJECT_ID, install), ...kept] }, null, 2)}\n`);
-    await installed.lifecycle('uninstall', fixture.release, { keepData: true });
-    assert.deepEqual((await readMcpToolPreference(home)).action_grants.map(row => row.client_id).sort(), kept.map(row => row.client_id).sort(),
-      'kept data or not, what its tasks in this project could read goes with it');
-  } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
-});
 
 test('explicitly disabled installations stay disabled after Host restart and only an explicit enable restores discovery', mac, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-disabled-'));

@@ -1,5 +1,5 @@
 import { catalogBoardSay, catalogInlinePageText } from "./board-text.js";
-import { WORKBENCH_LANGUAGES, DEFAULT_WEB_LOCALE, type WebLocale, renderInlinePageText, renderLanguageHead, NO_FAVICON_LINK, renderImmersiveHeader, renderPluginRail, renderWorkbenchBar, renderWorkspaceChrome, renderPersonalMenuItems, builtinPluginDirectory, manifestFor, hostSurfaceDirectory, railEntries, shippedDefaultPlugins, clientPluginDirectory, appearanceHead, type WorkbenchAppearance } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { WORKBENCH_LANGUAGES, DEFAULT_WEB_LOCALE, type WebLocale, PLATFORM_AREA_STYLES, renderInlinePageText, renderLanguageHead, NO_FAVICON_LINK, renderImmersiveHeader, renderPluginRail, renderWorkbenchBar, renderWorkspaceChrome, renderPersonalMenuItems, builtinPluginDirectory, manifestFor, hostSurfaceDirectory, railEntries, shippedDefaultPlugins, clientPluginDirectory, appearanceHead, type WorkbenchAppearance } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ARRIVAL_MOTION_CLIENT_SCRIPT, COMPOSER_LOADER_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite, renderProjectMonogram, renderToggleGroup, SUBTASK_CONVERSATION_STYLES } from "@molis-ai/molis-work-design-system";
 import { renderPrimitiveCatalog, type CatalogChapterId, type CatalogHostSections, type CatalogOptions, type CatalogPage, type CatalogPluginIcon, type CatalogSay } from "@molis-ai/molis-work-design-system/board";
@@ -10,7 +10,6 @@ import { PLUGIN_ROWS_SECTION_STYLES, renderPluginRowsSection } from "./board-plu
 import { renderServiceConnectionSection, SERVICE_CONNECTION_SECTION_SCRIPT, SERVICE_CONNECTION_SECTION_STYLES } from "./service-connection-specimens.js";
 import { RETURN_TRIP_SECTION_STYLES, renderReturnTripSection } from "./return-trip-specimens.js";
 import { SETTINGS_ROWS_SECTION_STYLES, renderSettingsRowsSection } from "./settings-row-specimens.js";
-import { PLATFORM_AREA_SECTION_SCRIPT, PLATFORM_AREA_SECTION_STYLES, renderPlatformAreaSection } from "./platform-area-specimens.js";
 import { CONNECTION_NEED_SECTION_STYLES, renderConnectionNeedSection } from "./connection-need-specimens.js";
 import { PACKAGE_INSTALL_SECTION_STYLES, renderPackageInstallSection } from "./package-install-specimens.js";
 import { COLLAB_SECTION_SCRIPT, COLLAB_SECTION_STYLES, renderCollabSection } from "./collab-specimens.js";
@@ -241,7 +240,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
     { chapter: "motion", html: renderFoundationSection(boardSay) },
     { chapter: "platform", html: [
       renderAssistantBoardSection(say, lang), renderSubtaskConversationSection(), renderServiceConnectionSection(say), renderConnectionNeedSection(boardSay),
-      renderPackageInstallSection(say), renderPlatformAreaSection(say, lang), renderReturnTripSection(say), renderCollabSection(boardSay), renderSessionSourceSection(),
+      renderPackageInstallSection(say), renderReturnTripSection(say), renderCollabSection(boardSay), renderSessionSourceSection(),
     ].join("\n") },
     { chapter: "shell", html: [renderBarSection(boardSay, lang), renderNavigationSection(say, lang), renderWorkLineSection(lang)].join("\n") },
   ];
@@ -270,7 +269,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
   ${renderInlinePageText([catalogInlinePageText(lang)])}${renderLanguageHead(lang)}
   <script>${THEME_BOOTSTRAP_SCRIPT}</script>
   <link rel="stylesheet" href="/assets/molis-work-settings.css">${appearanceHead(appearance)}
-  <style>${SUBTASK_CONVERSATION_STYLES}${SUBTASK_SPECIMEN_STYLES}${ON_DEMAND_HELP_SPECIMEN_STYLES}${FOUNDATION_SPECIMEN_STYLES}${CONDITIONS_SECTION_STYLES}${ASSISTANT_SECTION_STYLES}${PLUGIN_ROWS_SECTION_STYLES}${COLLAB_SECTION_STYLES}${SESSION_SOURCE_SECTION_STYLES}${NAVIGATION_SECTION_STYLES}${SERVICE_CONNECTION_SECTION_STYLES}${RETURN_TRIP_SECTION_STYLES}${SETTINGS_ROWS_SECTION_STYLES}${PLATFORM_AREA_SECTION_STYLES}${CONNECTION_NEED_SECTION_STYLES}${PACKAGE_INSTALL_SECTION_STYLES}${environment ? ENVIRONMENT_SECTION_STYLES : ""}.mw-catalog-top__tools{display:flex;flex-wrap:wrap;gap:8px}${BOARD_PAGE_STYLES}</style>
+  <style>${SUBTASK_CONVERSATION_STYLES}${SUBTASK_SPECIMEN_STYLES}${ON_DEMAND_HELP_SPECIMEN_STYLES}${FOUNDATION_SPECIMEN_STYLES}${CONDITIONS_SECTION_STYLES}${ASSISTANT_SECTION_STYLES}${PLUGIN_ROWS_SECTION_STYLES}${COLLAB_SECTION_STYLES}${SESSION_SOURCE_SECTION_STYLES}${NAVIGATION_SECTION_STYLES}${SERVICE_CONNECTION_SECTION_STYLES}${RETURN_TRIP_SECTION_STYLES}${SETTINGS_ROWS_SECTION_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_SECTION_STYLES}${PACKAGE_INSTALL_SECTION_STYLES}${environment ? ENVIRONMENT_SECTION_STYLES : ""}.mw-catalog-top__tools{display:flex;flex-wrap:wrap;gap:8px}${BOARD_PAGE_STYLES}</style>
 </head>
 <body class="mw-catalog-page settings-page">
   ${renderIconSprite()}
@@ -280,7 +279,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
   </header>
   ${catalog}
   <script>${VISUAL_FOUNDATION_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}</script>
-  <script>${ARRIVAL_MOTION_CLIENT_SCRIPT}${SPECIMEN_SCRIPT}${COLLAB_SECTION_SCRIPT}${SERVICE_CONNECTION_SECTION_SCRIPT}${PLATFORM_AREA_SECTION_SCRIPT}</script>${environment ? `\n  <script>${ENVIRONMENT_SECTION_SCRIPT}</script>` : ""}
+  <script>${ARRIVAL_MOTION_CLIENT_SCRIPT}${SPECIMEN_SCRIPT}${COLLAB_SECTION_SCRIPT}${SERVICE_CONNECTION_SECTION_SCRIPT}</script>${environment ? `\n  <script>${ENVIRONMENT_SECTION_SCRIPT}</script>` : ""}
 </body>
 </html>`;
 }

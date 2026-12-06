@@ -46,9 +46,10 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // Batch 113-5 K1 removes `plugin-builder`: the old Studio and its project data are gone.
     // 113-4 ② item 9: the steps of the Home's blocks come from the owners' `forgetProject` in the Host's list, adding `context-onboarding`;
     // the `observation` block's two steps (work records, then their evaluation) run last of all (`WORK_RECORDS_PRIORITY`).
+    // Batch 113 P3a removes `task-grants`: a task reads by the space's default, so there is no grant ledger to clear (D-23).
     assert.deepEqual(owners.map(owner => owner.id), [
       "pages", "form", "dataset", "ppt", "work-brief", "workflows", "todo", "risk", "functions", "coding", "lingguang", "images",
-      "characters", "issues", "cognia", "jelly", "artifacts", "assistant", "mainline", "home-pages", "context-onboarding", "knowledge", "plugin-originals", "conversation-attachments", "plugin-connections", "task-grants", "automation-recommendations", "blueprints", "partition-platform", "external-sessions", "memory", "agent-sessions", "search", "observation", "evaluation",
+      "characters", "issues", "cognia", "jelly", "artifacts", "assistant", "mainline", "home-pages", "context-onboarding", "knowledge", "plugin-originals", "conversation-attachments", "plugin-connections", "automation-recommendations", "blueprints", "partition-platform", "external-sessions", "memory", "agent-sessions", "search", "observation", "evaluation",
     ]);
     assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [
       "Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "Dataset 数据表", "PPT 演示稿", "简报、它的版本与修改", "工作流程及其运行记录", "这里的待办与修改记录", "这里的风险、关联与变更记录",

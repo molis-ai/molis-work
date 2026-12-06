@@ -7,7 +7,6 @@ import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/ac
 import { childFrameAssets } from "./frame-assets.js";
 import { childPlacement } from "./placement.js";
 import { childReviews } from "./review-slots.js";
-import { childTaskGrants } from "./task-grants-area.js";
 import { childConnectionNeed } from "./connection-need.js";
 import { childPackageInstall } from "./package-install.js";
 import { childReturns } from "./returns.js";
@@ -125,7 +124,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     openView: (selection: import("@molis-ai/molis-work-contracts/platform/ui").UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope, uiText.text), drafts: childDrafts(port, scope),
     reviews: childReviews(port, scope), view: childView(port, scope, config.task), workspaces: childWorkspaces(port, scope),
-    taskGrants: childTaskGrants(port, scope), returns: childReturns(port, scope),
+    returns: childReturns(port, scope),
     ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText),
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope) } : {}),
     terminal,

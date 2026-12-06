@@ -130,7 +130,6 @@ export const PLATFORM_PROJECT_SETTINGS_REGISTRY = [
   { id: "plugins", row: { label: "workbench.settings-directory.plugins", icon: "package" } },
   { id: "kit", row: { label: "workbench.kit.title", icon: "sparkles" } },
   { id: "characters", row: { label: "workbench.settings-sections.characters", icon: "user" } },
-  { id: "grants", row: { label: "workbench.settings-sections.permissions-and-allowances", icon: "lock" } },
   { id: "rules" },
 ] as const satisfies readonly { readonly id: string; readonly row?: { readonly label: string; readonly icon: PluginIconName;
   /** Its name where the project is not beside it (the page outside the workbench). */ readonly standalone?: string } }[];

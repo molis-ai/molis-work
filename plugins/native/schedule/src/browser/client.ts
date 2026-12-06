@@ -3,7 +3,6 @@ import { wireForm } from "./form.js";
 import { wireMore } from "./more.js";
 import { wireOperation } from "./operation.js";
 import { createPage } from "./page.js";
-import { wireReads } from "./reads.js";
 import { wireRecovery } from "./recovery.js";
 import { detailOf } from "./dom.js";
 import { openNow, refreshStage, select } from "./stage.js";
@@ -13,7 +12,7 @@ const OPEN_KEY = "mw-schedule-open";
 
 /**
  * The Schedule page: create, edit, pause or archive a conversation task, and review an alarm another plugin registered. The page
- * is drawn by the server; this opens its rows, says what each task reads, and reads it again after a change.
+ * is drawn by the server; this opens its rows and reads it again after a change.
  */
 export function scheduleClient(host: ScheduleHost): void {
   const page = createPage(host);
@@ -22,7 +21,6 @@ export function scheduleClient(host: ScheduleHost): void {
   wireRecovery(page);
   wireOperation(page);
   wireForm(page);
-  wireReads(page);
   wireMore(page);
   // Keep a notice received during editing. Closing the editor or completing the write releases it. A notice while the page is
   // hidden is held by the host until it shows again.
@@ -54,7 +52,7 @@ export function scheduleClient(host: ScheduleHost): void {
     select(page, kind === "task" ? row.dataset.scheduleTaskId : row.dataset.scheduleJobId, kind);
   });
   workbench.addEventListener("click", event => void onWorkbenchClick(page, event));
-  // Another page opens one task by its id (a risk's review sends the person here to grant its reads): its detail opens; a task this
+  // Another page opens one task by its id (a risk's review sends the person here): its detail opens; a task this
   // page does not hold (archived, or another project's) is told to the workbench, which neither names it nor carries it.
   workbench.addEventListener("molis-work:select-item", event => {
     const itemId = (event as CustomEvent<{ itemId?: unknown } | undefined>).detail?.itemId;

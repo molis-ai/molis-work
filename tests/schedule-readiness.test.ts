@@ -197,8 +197,7 @@ async function scheduleDialog() {
   Object.assign(workbench, { ownerDocument: (globalThis as { document?: unknown }).document });
   Object.defineProperty(globalThis, "sessionStorage", { value: { getItem: () => null, removeItem() {} }, configurable: true, writable: true });
   globalThis.fetch = (async (url: string) => {
-    // What each task reads is read once when the page starts; this page has no task rows to mark, so its answer does not matter.
-    if (/\/grants$/.test(String(url))) return new Response(JSON.stringify({ tasks: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    // The page asks only whether a task can run now (there is no per-task grant to read, batch 113 P3a).
     assert.match(String(url), /\/api\/plugins\/4bf2ba62-9fbf-4992-afb8-a439d8224336\/readiness$/);
     return new Promise<Response>(resolve => {
       asked.push(async answer => { resolve(new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } })); await flush(); });

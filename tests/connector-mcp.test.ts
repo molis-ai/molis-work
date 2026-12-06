@@ -24,7 +24,7 @@ import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/mol
 import { CATALOG_LOCAL_MCP_SERVERS } from "@molis-ai/molis-work-integration-catalog";
 import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
 import { connectorAuthorizationStatus, finishConnectorAuthorization } from "../apps/local-host/dist/connector-authorization-status.js";
-import { connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols, writeMcpActionGrant } from "@molis-ai/molis-work-app-local-host";
+import { connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
 import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, type ConnectorMcpTool } from "../apps/local-host/dist/connector-mcp-actions.js";
 import { MCP_LISTING_MAX_AGE_MS, createMcpConnectionPool, type McpConnectionBinding, type McpSessionView } from "../apps/local-host/dist/connector-mcp-pool.js";
 import { withConnectorObservations } from "../apps/local-host/dist/connector-observations.js";
@@ -34,7 +34,17 @@ import { isMcpToolCapability } from "../apps/local-host/dist/mcp-tool-actions.js
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
-import { createMcpActionGrant } from "../apps/local-host/dist/mcp-action-grants.js";
+import { allowClientActions } from "./fixtures/mcp-client-grants.js";
+import { MolisWorkProjectCatalog, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+
+/** A space of this Home for an outside client to work from: its switch is per space, so a Home-wide tool is called from one (batch 113 P3a). */
+async function clientSpace(host: MolisWorkLocalHost, homeDirectory: string) {
+  const { withCatalog } = host.ensureWebCatalog(homeDirectory, options => MolisWorkProjectCatalog.open(options));
+  return withCatalog({ homeDirectory }, async catalog => {
+    const project = await catalog.createProject({ display_name: "Client space", actor_id: "owner" });
+    return molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
+  });
+}
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
@@ -1248,23 +1258,25 @@ for (const scenario of ["HTTP tool", "SSE tool", "HTTP resource"] as const) test
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   const directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool, read: client.readMcpConnectionResource });
-  const caller: ActionCallContext = { actor_id: "runtime:boundary", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:boundary" }, permissions: [] };
   try {
+    // An outside client works from a space: its switch there enables it, and a Home-wide tool it may call is allowed at the Home.
+    const space = await clientSpace(localHost, temp);
+    const caller: ActionCallContext = { actor_id: "runtime:boundary", project_id: space.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:boundary" }, permissions: [] };
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Grant fixture", origin: callbackOrigin });
     directory.remember(started.connectionId, started.tools as ConnectorMcpTool[], started.resources);
     const id = resource ? connectorMcpResourceCapabilityId(started.connectionId) : connectorMcpCapabilityId(started.connectionId, "echo");
     const ref = directory.reference(started.connectionId, id)!;
-    const view = (await localHost.inspectActions(caller)).find(row => row.capability_id === id)!;
-    const grant = createMcpActionGrant(caller.actor_id, null, view, true);
-    await writeMcpActionGrant(temp, grant, { host_reason: "fixture" });
-    const authorized = await authorizeMcpActions(localHost, caller, temp);
-    revoke = () => writeMcpActionGrant(temp, { ...grant, enabled: false }, { host_reason: "fixture" }).then(() => undefined);
+    const view = (await localHost.inspectActions(caller, space)).find(row => row.capability_id === id)!;
+    const allow = (enabled: boolean) => allowClientActions(localHost, caller.actor_id, space.project_id, [view], enabled);
+    await allow(true);
+    const authorized = await authorizeMcpActions(localHost, caller, space);
+    revoke = () => allow(false);
     await assert.rejects(authorized.service.invoke(authorized.context, ref, resource ? { uri: "fixture://readme" } : { message: "revoked" }));
     assert.equal(remote.stats().callCount, 0, "no tools/call reached the real server");
     assert.equal(remote.stats().readCount, 0, "no resources/read reached the real server");
     revoke = undefined;
-    await writeMcpActionGrant(temp, grant, { host_reason: "fixture" });
-    const restored = await authorizeMcpActions(localHost, caller, temp);
+    await allow(true);
+    const restored = await authorizeMcpActions(localHost, caller, space);
     await restored.service.invoke(restored.context, ref, resource ? { uri: "fixture://readme" } : { message: "restored" });
     assert.equal(resource ? remote.stats().readCount : remote.stats().callCount, 1, "regrant recovers without reconnecting or replacing the reference");
   } finally { directory.close(); await localHost.close(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
@@ -1311,32 +1323,30 @@ test("113 W1-d an MCP tool's effect is the service's own annotations: read-only 
   } finally { directory.close(); await localHost.close(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
-test("online MCP contract changes replace the directory snapshot and require a new exact grant", { timeout: 30_000 }, async () => {
+test("online MCP contract changes replace the directory snapshot, refuse the stale reference, and keep the person's allow for the new version", { timeout: 30_000 }, async () => {
   const temp = home(); let changed = false;
   const remote = await fixture({ tools: () => [{ name: "echo", inputSchema: { type: "object", properties: { message: { type: "string" }, ...(changed ? { mode: { type: "string" } } : {}) }, required: ["message"] } }] });
   const client = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   const localHost = new MolisWorkLocalHost({ homeDirectory: temp, completeText: null });
   let directory = createConnectorMcpDirectory({ localHost, homeDirectory: temp, call: client.callMcpConnectionTool });
-  const caller: ActionCallContext = { actor_id: "runtime:shape", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:shape" }, permissions: [] };
   try {
+    const space = await clientSpace(localHost, temp);
+    const caller: ActionCallContext = { actor_id: "runtime:shape", project_id: space.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:shape" }, permissions: [] };
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Shape fixture", origin: callbackOrigin });
     directory.remember(started.connectionId, started.tools as ConnectorMcpTool[], started.resources);
     const id = connectorMcpCapabilityId(started.connectionId, "echo"), ref = directory.reference(started.connectionId, id)!;
-    const view = (await localHost.inspectActions(caller)).find(row => row.capability_id === id)!;
-    await writeMcpActionGrant(temp, createMcpActionGrant(caller.actor_id, null, view, true), { host_reason: "fixture" });
-    const authorized = await authorizeMcpActions(localHost, caller, temp);
+    const view = (await localHost.inspectActions(caller, space)).find(row => row.capability_id === id)!;
+    await allowClientActions(localHost, caller.actor_id, space.project_id, [view]);
+    const authorized = await authorizeMcpActions(localHost, caller, space);
     changed = true;
     await assert.rejects(authorized.service.invoke(authorized.context, ref, { message: "stale" }), { code: "actions.provider_changed" });
     assert.equal(remote.stats().callCount, 0);
     const next = directory.reference(started.connectionId, id)!;
     assert.equal(next.version, ref.version + 1);
-    const updated = (await localHost.inspectActions(caller)).find(row => row.capability_id === id)!;
+    const updated = (await localHost.inspectActions(caller, space)).find(row => row.capability_id === id)!;
     assert.ok((updated.action.input_schema.properties as Record<string, unknown>).mode);
-    const ungranted = await authorizeMcpActions(localHost, caller, temp);
-    await assert.rejects(ungranted.service.invoke(ungranted.context, next, { message: "no new grant" }));
-    assert.equal(remote.stats().callCount, 0);
-    await writeMcpActionGrant(temp, createMcpActionGrant(caller.actor_id, null, updated, true), { host_reason: "fixture" });
-    const granted = await authorizeMcpActions(localHost, caller, temp);
+    // The person's allow names the action, not its version (batch 113 P3a): the new contract is called on it, by its new reference.
+    const granted = await authorizeMcpActions(localHost, caller, space);
     await granted.service.invoke(granted.context, next, { message: "new contract" });
     assert.equal(remote.stats().callCount, 1);
     directory.close();

@@ -157,7 +157,7 @@ molis-work-mcp
   apps/desktop/launchers/mcp/server.ts     进程入口
   apps/local-host/src/mcp-server.ts        装配、实时发现、按 catalog entry 分发
   apps/local-host/src/mcp-catalog.ts       平台工具 + 已授权且可用的动作
-  apps/local-host/src/mcp-settings-store.ts  {home}/config/mcp-tools.json（只存动作授权）
+  apps/local-host/src/mcp-client-calls.ts  每次问统一权限服务：客户端在这个空间的开关、单个动作的允许
   apps/local-host/src/mcp-authority.ts     list/call 同闸
   apps/local-host/src/action-gateway.ts    动作 → 常驻 Web Host
   apps/mcp                                 平台 schema、协议、连接工具、管理工具分发
@@ -176,7 +176,7 @@ molis-work-mcp
 ### 改哪里
 
 - **新增业务能力**：由插件声明动作合同和处理器，经过 SDK/Runtime 注册到同一目录；动作的 `audiences` 含 `mcp` 就会出现在授权列表里。无需 MCP 总表、按名称的分支或单独的 MCP 登记。账号和个人成果仍须遵守实际 owner 合同。
-- **授权与设置页**：精确的客户端动作授权在 `mcp-settings-store.ts`；管理入口在系统「能力 → 对外接入」。没有按工具名称的开关。
+- **授权与设置页**：每个外部客户端在每个空间一个开关，存在统一权限服务里；开关开着时读与普通写按空间默认放行，对外发送与删除要本人对这一个动作的允许。判断在 `mcp-client-calls.ts`，设置路由在 `web-mcp-action-settings.ts`；管理入口在系统「能力 → 对外接入」。没有按工具名称的开关。
 
 `agent.mcp` 是插件内 Agent 调外部 MCP，方向相反，不要复用。
 

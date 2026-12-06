@@ -92,7 +92,6 @@ function storeBlocks(): readonly (readonly [string, UnavailableBlock])[] {
       .map(store => [join(store.path, store.library!.file ?? `${store.path}.db`), PLATFORM_LIBRARY_BLOCKS[store.path] ?? HOME] as const),
     [AUTOMATION_PREFERENCES_PATH, { kind: "projects" }],
     [AUTOMATION_OFFERS_PATH, { kind: "projects" }],
-    [join("config", "mcp-tools.json"), { kind: "setting", page: "runtimes" }],
     [join("config", "onboarding.json"), HOME],
     [join("config", "project-arrival.json"), { kind: "projects" }],
     [UI_LOCALE_RELATIVE_PATH, { kind: "setting", page: "appearance" }],

@@ -144,9 +144,7 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
     gate = new Promise<void>(resolve => { release = resolve; });
     pending = sdk.callTool({ name: aliases.note, arguments: { ...newInput, idempotency_key: "revoked-in-flight" } });
     await Promise.race([started, pending.then(() => { throw new Error("Expected an asynchronous policy checkpoint"); })]);
-    await revokeMcpAction(served.web, { clientId, projectId: project.project_id, action: {
-      ...noteGrant, expected: { expected_generation: noteGrant.generation },
-    } });
+    await revokeMcpAction(served.web, { clientId, projectId: project.project_id, action: noteGrant });
     release!(); assert.equal((await pending).isError, true); pending = undefined; gate = undefined;
     const afterRevoke = await names();
     assert.equal(afterRevoke.includes(aliases.note), false); assert.equal(afterRevoke.includes(molisWorkActionToolName(goalsActions.note)), false);

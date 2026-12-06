@@ -1,7 +1,6 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { detailOf } from "./dom.js";
 import type { SchedulePage } from "./page.js";
-import { readTaskReads } from "./reads.js";
 
 const uiText = globalThis.t;
 
@@ -41,8 +40,6 @@ async function showMore(page: SchedulePage, button: HTMLButtonElement): Promise<
     const nextMore = nextList.querySelector("[data-schedule-more]");
     if (nextMore) button.replaceWith(nextMore); else button.remove();
     page.extended = true;
-    // The new rows say what their tasks read, as the first page's do.
-    void readTaskReads(page);
   } catch (error) {
     if (host.scope.signal.aborted) return;
     button.disabled = false;

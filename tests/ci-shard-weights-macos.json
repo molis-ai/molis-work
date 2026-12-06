@@ -50,7 +50,6 @@
  "tests/security-invariants-skill-import.test.ts": 24,
  "tests/security-invariants-surface-home-signed.test.ts": 24,
  "tests/security-invariants-surface-installation.test.ts": 14,
- "tests/security-invariants-task-grants.test.ts": 73,
  "tests/shelf-material-extraction.test.ts": 28,
  "tests/shelf-recipes.test.ts": 9,
  "tests/skill-catalog-runtime.test.ts": 29,

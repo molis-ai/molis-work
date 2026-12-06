@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LocalHost, LocalProjectDatabase, PluginHostExecutor, readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import type { HostCapabilityInvocation } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -12,6 +12,7 @@ import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { openTestHome } from "./fixtures/test-home.js";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { managementGoals } from "./goal-management-caller.js";
 import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
@@ -70,11 +71,10 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
   t.after(async () => { held = false; release.resolve(); await runtime.stop(installed.install_id); });
   await runtime.start(installed.install_id);
   const clientId = "runtime:typed-authority";
-  await home.grant(clientId, project.project_id, [origin, peer]);
-  const grants = (await readMcpToolPreference(home.home)).action_grants.filter(row => row.client_id === clientId && row.project_id === project.project_id);
+  const grants = await home.grant(clientId, project.project_id, [origin, peer]);
   const originalGrant = grants.find(row => row.capability_id === origin.capability_id), peerGrant = grants.find(row => row.capability_id === peer.capability_id);
   assert.ok(originalGrant?.enabled); assert.ok(peerGrant?.enabled);
-  assert.deepEqual(originalGrant.permissions, ["goals:write"]); assert.deepEqual(peerGrant.permissions, originalGrant.permissions);
+  assert.deepEqual(origin.action.permissions, ["goals:write"]); assert.deepEqual(peer.action.permissions, origin.action.permissions);
   const mcp = await home.mcp(clientId, project.project_id), callId = randomUUID();
   const before = await goals.invoke(goalsActions.snapshot, {});
   const pending = withCallId(callId, async () => {
@@ -83,9 +83,10 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
   });
   await Promise.race([entered.promise, pending.then(outcome => { throw new Error("SDK progress settled before the downstream policy barrier", { cause: outcome.error ?? outcome.result }); })]);
   await home.revoke(clientId, project.project_id, [origin]);
-  const current = (await readMcpToolPreference(home.home)).action_grants.filter(row => row.client_id === clientId && row.project_id === project.project_id);
-  assert.equal(current.find(row => row.capability_id === origin.capability_id)?.enabled, false);
-  assert.equal(current.find(row => row.capability_id === peer.capability_id)?.enabled, true);
+  const current = new Map((await clientGrants(home.host, clientId)).filter(row => row.capability.startsWith("action:"))
+    .map(row => [row.capability.slice("action:".length), row.effect]));
+  assert.equal(current.get(origin.capability_id), "deny");
+  assert.equal(current.get(peer.capability_id), "allow");
   assert.equal(await mcp.client.invoke(mcp.caller, peer, {}), true, "the equally permissioned peer remains genuinely usable");
   held = false; release.resolve(); const outcome = await pending;
   assert.ok(outcome.error instanceof ActionError); assert.equal(outcome.error.code, "mcp.action_revoked");

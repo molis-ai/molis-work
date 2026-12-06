@@ -206,10 +206,6 @@
       "types": "./dist/services/prompt-commands.d.ts",
       "import": "./dist/services/prompt-commands.js"
     },
-    "./services/agent-task-grants": {
-      "types": "./dist/services/agent-task-grants.d.ts",
-      "import": "./dist/services/agent-task-grants.js"
-    },
     "./services/assistant": {
       "types": "./dist/services/assistant.d.ts",
       "import": "./dist/services/assistant.js"

@@ -10,7 +10,6 @@ import { hostErrors } from "./host-errors.js";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createExternalMcpDirectory } from "./external-mcp-actions.js";
 import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from "./mcp-action-client.js";
-import { taskReadableHost } from "./task-grant-actions.js";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import {
   AgentHost,
@@ -82,10 +81,11 @@ export interface AgentHostCompositionOptions {
 
 export interface AgentHostComposition {
   /**
-   * Resolves only this live installation's declarations and the project's verified workspaces. `subject` is the task grant subject the
-   * Host composed for this round (`agent:task:…`): its action calls are that subject's, reading only what the person allowed the task.
+   * Resolves only this live installation's declarations and the project's verified workspaces. `reads` is a read-only business round (a
+   * task's round, say): its action calls read what the project's enabled parts offer, and nothing else (batch 113 P3a, D-23: a task holds
+   * the space's default, no grant of its own).
    */
-  preparePlugin(caller: HostPluginCaller, subject?: string): Promise<{ authority: AgentStartAuthority; workspaces: readonly ProjectWorkspaceRef[]; output: ProjectWorkspaceRef | null }>;
+  preparePlugin(caller: HostPluginCaller, reads?: boolean): Promise<{ authority: AgentStartAuthority; workspaces: readonly ProjectWorkspaceRef[]; output: ProjectWorkspaceRef | null }>;
   readonly inference: PrologueInferenceClient;
   readonly savedHistory: Awaited<ReturnType<typeof createPrologueNodeAdapter>>["savedHistory"];
   mcpLibrary(): Promise<AgentMcpLibrary | undefined>;
@@ -207,7 +207,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     const reference = await options.projectReference(owner.project_id); await initialize();
     if (prologue?.mcpLibrary) await externalMcp.refresh(reference, "prologue", prologue.mcpLibrary, owner);
   };
-  return { preparePlugin: (caller, subject) => preparePluginAgent(options, caller, subject), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  restoreExternalMcp, refreshExternalMcp, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
+  return { preparePlugin: (caller, reads) => preparePluginAgent(options, caller, reads), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  restoreExternalMcp, refreshExternalMcp, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
     unregister();
@@ -277,13 +277,27 @@ function derivedWorktrees(host: Pick<MolisWorkLocalHost, "projectPluginInstalls"
   return readDerivedDirectories(outputPath, host.projectPluginInstalls(projectId)).map(row => ({ worktree_id: row.worktree_id, canonical_path: row.canonical_path }));
 }
 
-async function preparePluginAgent(options: AgentHostCompositionOptions, caller: HostPluginCaller, subject?: string) {
+type RoundHost = Pick<MolisWorkLocalHost, "inspectActions" | "actionClient" | "homeActionClient"> & Partial<Pick<MolisWorkLocalHost, "permissions">>;
+
+/** What a read-only business round sees: the project's read queries only, nothing Home-wide and nothing that writes (batch 113 P3a). */
+function readOnlyHost(host: RoundHost): RoundHost {
+  return {
+    inspectActions: async (caller, reference) => reference
+      ? (await host.inspectActions(caller, reference)).filter(view => view.operation === "query" && view.action.effect === "read" && view.action.scope === "project")
+      : [],
+    actionClient: (reference, preparePlugins) => host.actionClient(reference, preparePlugins),
+    homeActionClient: () => host.homeActionClient(),
+    get permissions() { return host.permissions; },
+  };
+}
+
+async function preparePluginAgent(options: AgentHostCompositionOptions, caller: HostPluginCaller, reads?: boolean) {
   caller.assertActive();
   if (!caller.project_id || !options.projectReference) throw new ActionError("actions.connection_required", "Agent 需要项目连接目录");
   const reference = await options.projectReference(caller.project_id);
   caller.assertActive();
   const authority = await options.localHost.withProject(reference, runtime =>
-    startAuthority(runtime, caller.plugin_id, options, caller, subject));
+    startAuthority(runtime, caller.plugin_id, options, caller, reads));
   const workspaces = await workspaceGrants(options, caller.project_id), output = await options.workspaceFor(caller.project_id);
   caller.assertActive();
   return { authority, workspaces, output };
@@ -309,7 +323,7 @@ async function startAuthority(
   pluginId: string,
   options: AgentHostCompositionOptions,
   caller?: HostPluginCaller,
-  subject?: string,
+  reads?: boolean,
 ): Promise<AgentStartAuthority> {
   const { localHost, homeDirectory } = options;
   const locale = currentCallLocale(caller) ?? modelRoundLocale(homeDirectory);
@@ -341,7 +355,7 @@ async function startAuthority(
       if (localHost.lifecycle && localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
     },
     ...(original ? { original_input: original } : {}),
-    ...(caller && record && !subject ? { sessionInstallation: { generation: record.installation_generation } } : {}),
+    ...(caller && record ? { sessionInstallation: { generation: record.installation_generation } } : {}),
     // The pictures a round of this installation brings are its own attachments, read by the platform (audit §6).
     ...(attachmentOwner ? { attachmentImage: async ref => (await readConversationAttachment(homeDirectory ?? resolveConfiguredHome(), attachmentOwner, ref, { as: "image" })).image! } : {}),
     manifest: declared?.manifest ?? { roles: [], prompts: [] },
@@ -367,19 +381,19 @@ async function startAuthority(
     mcp_owner: { project_id: runtime.project_id, plugin_id: pluginId },
     actions: async (runtimeId, validate, session, skillRound, memory) => {
       const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;
-      // `actor_id` stays the grant's client id: `agent:<runtime>`, or the task grant subject the Host composed for a plugin's round, whose
-      // catalog holds only the categories its provider offers a task now. The session is the one the Host checked against the Runtime's own
-      // record when it started the round, never one read from the request or the tool input: it scopes what the tools write and who is
-      // recorded as author (`agent:<runtime>:<session>`, a task's round as well).
-      const source = subject ? taskReadableHost(localHost) : localHost;
+      // `actor_id` is the round's client id, `agent:<runtime>`: the permission service answers its calls as the Host's own Agent in this project
+      // (the space's default for reads and ordinary writes, the person's allow for a send or a deletion). A read-only business round (a task's)
+      // sees only the project's read queries. The session is the one the Host checked against the Runtime's own record when it started the round,
+      // never one read from the request or the tool input: it scopes what the tools write and who is recorded as author (`agent:<runtime>:<session>`).
+      const source = reads ? readOnlyHost(localHost) : localHost;
       // `skill_round` is the Host's word about this round (§2.3): the grant resolution gets it, so the round's own reads of `system.skills` need
-      // no separate 对外接入 grant (mcp-action-grants.ts), and the handler context gets it only on those calls. A tool call into any other
+      // no separate 对外接入 grant, and the handler context gets it only on those calls. A tool call into any other
       // plugin's action never carries it, and nothing in the tool input can set it (S-skill-delegation §2.6). The round's memory scene and
       // class restrictions, and the selection a memory read is held to, travel the same way.
       // The text budget of the Skills the round picks for itself, from its model's window once the Runtime froze it (D-15; `budgetSkills`).
       let autoChars: number | undefined;
       const baseCaller = (signal?: AbortSignal, memorySelection?: { assert_current(): void }): ActionCallContext => ({
-        actor_id: subject ?? `agent:${runtimeId}`, actor_kind: "runtime", call_id: callId,
+        actor_id: `agent:${runtimeId}`, actor_kind: "runtime", call_id: callId,
         project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale,
         ...(skillRound ? { skill_round: { ...structuredClone(skillRound), ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } } : {}),
         ...(memorySelection ? { memory_context_selection: memorySelection } : {}), ...(runtimeMemory ? { runtime_memory: structuredClone(runtimeMemory) } : {}),
@@ -391,19 +405,19 @@ async function startAuthority(
         if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
       };
       const current = async (signal?: AbortSignal, action?: ExactActionReference, memorySelection?: { assert_current(): void }) => {
-        const authorized = await authorizeMcpActions(source, baseCaller(signal, memorySelection), homeDirectory, reference, checkBefore, checkSync(signal, memorySelection));
+        const authorized = await authorizeMcpActions(source, baseCaller(signal, memorySelection), reference, checkBefore, checkSync(signal, memorySelection));
         return { ...authorized, context: action?.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
       };
       const currentOne = async (action: ActionReference, signal?: AbortSignal) => {
-        const authorized = await authorizeMcpAction(source, baseCaller(signal), action, homeDirectory, reference, checkBefore, checkSync(signal));
+        const authorized = await authorizeMcpAction(source, baseCaller(signal), action, reference, checkBefore, checkSync(signal));
         return { ...authorized, context: action.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
       };
       return {
         budgetSkills: chars => { autoChars = chars; },
         discover: async () => { const authorized = await current(); return authorized.service.discover(authorized.context); },
         discoverOne: async action => { const authorized = await currentOne(action); return authorized.service.discoverOne(authorized.context, action); },
-        prepareReview: (view, input) => prepareMcpActionReview(localHost, { actor_id: subject ?? `agent:${runtimeId}`, actor_kind: "runtime", call_id: callId,
-          project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, homeDirectory, view, input, reference,
+        prepareReview: (view, input) => prepareMcpActionReview(localHost, { actor_id: `agent:${runtimeId}`, actor_kind: "runtime", call_id: callId,
+          project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, view, input, reference,
           checkBefore, () => {
             caller?.assertActive(); if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
           }),

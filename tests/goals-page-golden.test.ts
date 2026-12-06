@@ -78,6 +78,10 @@ import type { MolisWorkWebView } from "./workbench-renderer-fixture.js";
 // Batch 113 A lane asset ⑤ (user 2026-12-06: AI only proposes, the person clicks to write) took the editor's preview line out, gave the
 // receipt its undo button and put an (here empty) proposals slot and `"proposals":[]` in the guidance page: the four settings-guidance /
 // settings-guidance-embedded records grow by exactly that, +75 characters in Chinese and +77 in English; the other records did not move. Recorded again.
+// Batch 113 P3a (D-23) took the task grants and their project settings page away, so the project settings directory row
+// `data-settings-section="grants"` (权限与放行 / Permissions, 359 / 371 characters) went from the 14 page-* records and the settings link
+// (118 / 124 characters with its line) from the six settings-general / -guidance / -rules records. Each of those 20, drawn with only that
+// row or link put back, had its old SHA-256 and length exactly; their new hashes are of the draws with it gone. The other 32 did not move.
 // The view is the demo project read once by the real owners (times and ids fixed), so the pages have a Goal tree with children, a decision
 // waiting, an archived and a trashed Goal and a proposal.
 const GOLDEN = new URL("./fixtures/goals-page-golden/", import.meta.url);

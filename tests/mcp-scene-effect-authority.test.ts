@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { ActionError, bindActionClient, retainActionAuthority, type ActionDefinition, type ActionSceneBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { recordedCallId, subjectOfferChoices, withCallId } from "@molis-ai/molis-work-kernel";
-import { readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
 import { functionContextActions, ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { revokeMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { allowClientActions, clientGrants } from "./fixtures/mcp-client-grants.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -80,7 +80,11 @@ test("W3-09-AUTH-03 a real published function cannot consume Home Dock after its
     assert.deepEqual(judgment.action.permissions, ["functions:invoke"], "the judgment does not itself grant Home's independent permissions");
     const configured = await home.web.post<{ binding: ActionSceneBinding }>(`/projects/${project.project_id}/api/home/dock-judgment`, { function_key: rule.function_key });
     assert.ok(configured.binding.enabled); bindingId = configured.binding.binding_id;
-    const savedGrants = await home.grant(clientId, project.project_id, [...ownerActions, judgment, scenePermission, functionContextActions.history, call]);
+    // The client's switch in the project is turned on with these allows; a Home-wide action among them (the published judgment) passes on
+    // that switch, since the access settings keep an outside client's allows per space (batch 113 BLIND-14).
+    const used = [...ownerActions, judgment, scenePermission, functionContextActions.history, call];
+    assert.ok(used.some(view => view.action.scope === "home"));
+    const savedGrants = await home.grant(clientId, project.project_id, used.filter(view => view.action.scope !== "home"));
     const sceneGrant = savedGrants.find(grant => grant.capability_id === scenePermission.capability_id && grant.provider_id === scenePermission.provider.provider_id);
     assert.ok(sceneGrant?.enabled);
     const mcp = await home.mcp(clientId, project.project_id), actions = bindActionClient(mcp.client, () => mcp.caller);
@@ -93,13 +97,20 @@ test("W3-09-AUTH-03 a real published function cannot consume Home Dock after its
       catch (error) { return { result: undefined, error, recorded: recordedCallId() }; }
     });
     await Promise.race([entered.promise, pending.then(() => { throw new Error("Scene settled before its real consumer's later availability wait"); })]);
-    await revokeMcpAction(home.web, { clientId, projectId: sceneGrant.project_id, action: {
-      ...sceneGrant, expected: { expected_generation: sceneGrant.generation },
-    } });
-    const current = (await readMcpToolPreference(home.home)).action_grants.filter(grant => grant.client_id === clientId && grant.enabled);
-    assert.ok(current.some(grant => grant.capability_id === call.capability_id));
-    assert.ok(current.some(grant => grant.capability_id === judgment.capability_id));
-    assert.equal(current.some(grant => grant.permissions.includes("home:read")), false);
+    // A client holds a permission through the actions it may call (batch 113 BLIND-14), so the scene's own `home:read` is withdrawn by
+    // turning off every action that carries it: the scene's action through the access settings, and the others (a Home-wide one included)
+    // as the same settings store them. The originating action itself stays on. What is stored is read from the permission service itself,
+    // since loading a directory here would wait on the test's held availability check.
+    await revokeMcpAction(home.web, { clientId, projectId: sceneGrant.project_id, action: sceneGrant });
+    const carriers = directory.filter(view => view.action.permissions.includes("home:read") && view.capability_id !== scenePermission.capability_id);
+    assert.ok(carriers.every(view => !call.action.permissions.includes("home:read") && view.capability_id !== call.capability_id));
+    await allowClientActions(home.host, clientId, project.project_id, carriers, false);
+    const current = new Map((await clientGrants(home.host, clientId)).filter(row => row.capability.startsWith("action:"))
+      .map(row => [row.capability.slice("action:".length), row.effect]));
+    assert.equal(current.get(call.capability_id), "allow");
+    assert.equal(current.has(judgment.capability_id), false, "the Home-wide judgment passes on the switch, no allow of its own");
+    assert.equal(current.get(scenePermission.capability_id), "deny");
+    for (const view of carriers) assert.equal(current.get(view.capability_id), "deny", view.capability_id);
     held = false; release.resolve(); const outcome = await pending;
     assert.ok(outcome.error instanceof ActionError);
     assert.equal(outcome.error.code, "mcp.permission_revoked");

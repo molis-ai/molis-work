@@ -10,7 +10,6 @@ import { scheduleRuntimeDatabase } from "./runtime-database.js";
 import { scheduleRuntimeActions } from "./runtime-actions.js";
 import { scheduleRuntimeWakeup, tellOpenPages } from "./runtime-wakeups.js";
 import { reconcileSchedule } from "./runtime-reconcile.js";
-import { createScheduleTaskGrants } from "./task-grants.js";
 import type { ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
 
 export function createSchedulePlugin(): PluginDefinition {
@@ -22,8 +21,8 @@ export function createSchedulePlugin(): PluginDefinition {
       throw new ActionError("actions.unredeemed", "定时任务需要公共项目库、调度、安装目录、通知与后台服务");
     }
     const runtime = scheduleRuntimeDatabase(services.project_database, services.scheduler, services.notifications,
-      services.overview ? { client: services.overview } : undefined), grants = createScheduleTaskGrants(actions);
-    services.background.keep(SCHEDULE_RECONCILE_JOB, control => reconcileSchedule(runtime, services.installations!, grants, control, value => { problem = value; },
+      services.overview ? { client: services.overview } : undefined);
+    services.background.keep(SCHEDULE_RECONCILE_JOB, control => reconcileSchedule(runtime, services.installations!, control, value => { problem = value; },
       () => services.ui.invalidate({ topics: ["self", "search", "overview"] })));
     const wakeups = new Set(Object.values(scheduleWakeupActions).map(item => item.capability_id));
     return { kind: "app", sync: syncBindings(context), views: [scheduleUiContribution], actions: scheduleManifest.actions!.map(definition => ({ ...definition,
@@ -33,14 +32,14 @@ export function createSchedulePlugin(): PluginDefinition {
         if (wakeups.has(definition.capability_id)) {
           const wakeup = input as ScheduleWakeupInput;
           try {
-            return await scheduleRuntimeWakeup(services, runtime, grants, context.install_id, caller, wakeup);
+            return await scheduleRuntimeWakeup(services, runtime, context.install_id, caller, wakeup);
           } catch (error) {
             tellOpenPages(services.ui, caller, { topics: definition.action.invalidates,
               ...definition.capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY ? { subjects: [{ kind: "schedule_task", id: wakeup.object_ref }] } : {} });
             throw error;
           }
         }
-        const bindings = await scheduleRuntimeActions(projectId, services, runtime, grants, caller, definition.capability_id);
+        const bindings = await scheduleRuntimeActions(projectId, services, runtime, caller, definition.capability_id);
         return bindings.find(binding => binding.capability_id === definition.capability_id && binding.version === definition.version)!.handle(caller, input);
       },
     })),

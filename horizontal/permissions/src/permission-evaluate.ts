@@ -13,8 +13,9 @@ import {
 export interface PermissionHost {
   /**
    * Whether the subject is enabled in this scope by the Host's own records; false is refused (C-09). A plugin is enabled while it is turned on
-   * here; an outside MCP server or client (BLIND-14) only once the person enabled it here. A subject with nothing to enable (the person, the
-   * assistant, a task, a site) is enabled.
+   * here; an outside MCP server only once the person added it here. An outside MCP client is enabled by the person's switch in the space
+   * (`client:use`, read from the grants by the evaluator), so the Host answers false for one unless it is the Host's own Agent. A subject with
+   * nothing to enable (the person, the assistant, a task, a site) is enabled.
    */
   enabled(subject: PermissionSubject, scope: PermissionScope): boolean;
   /**
@@ -94,6 +95,18 @@ function personalAllows(other: string, grants: GrantLookup): boolean {
   return on(capabilities.spaceCross) && (on(capabilities.spaceUse(other)) || on(capabilities.spaceUse("all")));
 }
 
+/**
+ * An outside MCP client is enabled in the space its call works in only while the person's switch for it there is on (`client:use`, batch 113
+ * BLIND-14): the space a partition call targets, or, for a Home-wide action, the space the call comes from. Without a space it is not enabled.
+ */
+function clientTurnedOn(request: PermissionCheckRequest, subjectKey: string, grants: GrantLookup): boolean {
+  if (request.subject.kind !== "mcp_client") return false;
+  const space = request.scope.kind === "partition" ? request.scope.partitionId : request.caller.project_id;
+  if (!space) return false;
+  const found = grants.find(permissionScopeKey({ kind: "partition", partitionId: space }), subjectKey, capabilities.clientUse);
+  return Boolean(found.allow && !found.deny);
+}
+
 /** The call targets the space it comes from (or the Home for a Home-wide caller): never another project, ticked or not. */
 function sameSpace(request: PermissionCheckRequest): boolean {
   const target = request.scope.kind === "partition" ? request.scope.partitionId : null;
@@ -138,7 +151,7 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   const held: { readonly allow?: GrantView; readonly deny?: GrantView } = THIS_COMPUTER_CAPABILITIES.has(capability) && scopeKey !== HOME_SCOPE_KEY
     ? grants.find(HOME_SCOPE_KEY, subjectKey, capability) : {};
   if (own.deny || held.deny) return deny("explicit_deny", "explicit");
-  if (!host.enabled(request.subject, request.scope)) return deny("C-09", "disabled");
+  if (!host.enabled(request.subject, request.scope) && !clientTurnedOn(request, subjectKey, grants)) return deny("C-09", "disabled");
   const folder = folderOf(capability), partition = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
   const folderMode: { readonly allow?: GrantView; readonly deny?: GrantView } = folder !== undefined && partition !== undefined
     ? grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};

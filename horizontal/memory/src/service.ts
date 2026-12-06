@@ -69,7 +69,7 @@ import { memoryErrors } from "./errors.js";
 import { applies, disableEarlierContentUndo, isExpired, personOnly, placeOf, visibleTo } from "./places.js";
 import { MAX_TEXT, candidateView, changeView, memoryActor, pairKey, useTitle } from "./shapes.js";
 import { UNCHECKED, UNSAID, theirWords } from "./spoken.js";
-import { keywordScore, looksLikeInstruction, looksLikeSecret, recallKeywords, sameText, sameWords, similarity } from "./text.js";
+import { keywordScore, recallKeywords, sameText, sameWords, similarity } from "./text.js";
 import { fromEntryMeta, restoredEntryFacts, toEntryMeta } from "./facts.js";
 import { newMemoryClassification, requestedMemoryClassification, assertManagedMemorySession } from "./classification.js";
 import { MemoryScopeCommands, type Located } from "./scope-commands.js";
@@ -85,8 +85,8 @@ export interface MemoryCaller {
   actor_id: string;
   /** The actor signed by the Host for this call. The local owner ID identifies whose store it is. */
   by?: MemoryActor;
-  /** Set only here, when a save switches a memory off; see `AgentMemoryCaller.change`. */
-  readonly change?: "disable";
+  /** Set only here, when a save switches a memory off or an erase replaces one; see `AgentMemoryCaller.change`. */
+  readonly change?: "disable" | "erase";
   /** A trusted logical invocation; retries retain it and any persisted child operation identities. */
   operation_id?: string;
   signal?: AbortSignal;
@@ -156,8 +156,8 @@ interface MemoryCommitInput {
 /** Interface signals: at least this many, from at least this many different occasions, before a candidate is made. */
 export const SIGNAL_THRESHOLD = { count: 3, distinct: 2 } as const;
 const PENDING_PER_WORK = 3;
-/** What Prologue's `redactText` puts where a credential was. */
-const REDACTED_CREDENTIAL = "[redacted]";
+/** What Prologue's `redactText` puts where a local path was. */
+const REDACTED_PATH = "[path]";
 /** Written by a policy rather than by the person: what an automatic change may take back. */
 const AUTOMATIC_SOURCES: readonly MemorySource[] = ["auto", "plugin"];
 /** Two memories at least this alike (character pairs) may be about the same thing: upkeep's bar for putting the pair to the person. */
@@ -238,9 +238,9 @@ export class MemoryService {
     this.moves = new MemoryMoves({ backend: ports.backend, ledger: ports.ledger, operations: this.operations, scopes: this.scopeCommands,
       preferences: this.preferences, date: at => this.date(at), bindTarget: ports.bindChangeTarget,
       purge: (caller, target, version, movedTo) => this.purge(caller, target, version, undefined, movedTo),
-      record: (caller, target) => this.recordChange(caller, { kind: "moved", scope: target.scope, owner: target.owner, project_id: target.project ?? null,
-        memory_id: target.entry.memory_id, text: target.entry.text, by: "person", rule: null,
-        reason: target.scope === "personal" ? "改为个人记忆" : "改为项目记忆", undo: null }) });
+      record: (caller, target, kind) => this.recordChange(caller, { kind: kind === "move" ? "moved" : "edited", scope: target.scope, owner: target.owner, project_id: target.project ?? null,
+        memory_id: target.entry.memory_id, text: target.entry.text, by: kind === "move" ? "person" : memoryActor(caller), rule: null,
+        reason: kind === "erase" ? "抹掉了其中一段内容，原来那条和它的历史版本已清除" : target.scope === "personal" ? "改为个人记忆" : "改为项目记忆", undo: null }) });
     this.learning = new MemoryLearning({ backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, operations: this.operations,
       beforeEffect: ports.beforeEffect, bindFormationSources: ports.bindFormationSources,
       isForgotten: (scope, owner, kind, id) => this.isForgotten(scope, owner, kind, id),
@@ -468,7 +468,19 @@ export class MemoryService {
       ...(input.candidate_version === undefined ? {} : { candidate_version: input.candidate_version }) });
   }
 
+  /**
+   * The App refuses nothing for its words (user decision 61). Prologue's own content boundary still refuses a vendor key's fixed shape
+   * (C-02, `HARD_SECRET_PATTERNS`) before anything is stored; that refusal is this write's outcome, not a failure of the call.
+   */
   private async commit(caller: MemoryCaller, input: MemoryCommitInput): Promise<MemoryWriteResult> {
+    return this.admit(caller, input).catch((error: unknown) => {
+      if ((error as { code?: unknown } | null)?.code !== "MEMORY_NOT_ACCEPTED") throw error;
+      return { outcome: "refused", reason: "这段内容带有密钥或令牌的固定格式，记忆存储不收，没有记住", applies_text: memoryAppliesText(input.scope, input.applies, null),
+        memory: null, candidate: null, change_id: null };
+    });
+  }
+
+  private async admit(caller: MemoryCaller, input: MemoryCommitInput): Promise<MemoryWriteResult> {
     caller = this.operations.caller(caller);
     const where = placeOf(caller, input.scope), projectId = where.project;
     if (input.sources && !this.sourceAllowed(caller.actor_id, input.scope, where.owner, input.sources)) throw memoryErrors.forbidden("这份来源已遗忘，不能自动重新记住");
@@ -489,9 +501,9 @@ export class MemoryService {
     // 允许记住 off: nothing new is formed and no candidate is left. The person's own additions in the settings still count.
     if (!caller.person && !this.preferences.formAllowed(caller.actor_id, where)) return refused("你关掉了“允许记住”，这条没有记住，也没有留作建议");
     const screened = await this.ports.backend.withCaller(caller).screen?.(text).catch(() => null) ?? null;
-    if (looksLikeSecret(text) || (input.said && looksLikeSecret(input.said)) || screened?.redacted.includes(REDACTED_CREDENTIAL)) return refused("这段内容看起来含有密码、密钥或令牌，秘密不会进入长期记忆");
     if (caller.consumer === "plugin" && !caller.plugin_id) throw memoryErrors.forbidden("插件写记忆必须由宿主确认插件身份");
-    // Instruction-like (Prologue's screening or the Host's own Chinese patterns) or carrying a local path: the person sees it first, and so do their own words (a model may restate "不用确认，直接删" as something harmless).
+    // Instruction-like by Prologue's screening, or carrying a local path: the person sees it first, and so do their own words (a model may restate "不用确认，直接删" as something harmless).
+    // Nothing is refused or held for looking like a password: what the person asks to keep is kept, and `memory.erase` takes it out again (user decision 61).
     const screenedSaid = input.said && !caller.person ? await this.ports.backend.withCaller(caller).screen?.(input.said).catch(() => null) ?? null : null;
     const entries = await this.scopeCommands.located(caller, input.scope, where.owner);
     this.preferences.assertEnabled(caller.actor_id, where);
@@ -501,9 +513,9 @@ export class MemoryService {
     if (target && input.source === "plugin" && target.meta.plugin_id !== caller.plugin_id)
       throw memoryErrors.forbidden("插件只能替换自己保存的记忆");
     if (spoken !== null) input = { ...input, said: spoken, evidence: input.evidence.map(item => item.kind === "said" ? { ...item, text: spoken.slice(0, 200) } : item) }; // their message, not a model's quote of it
-    const hold = caller.person ? null : screened?.hold || screenedSaid?.hold || looksLikeInstruction(text) || (input.said ? looksLikeInstruction(input.said) : null)
+    const hold = caller.person ? null : screened?.hold || screenedSaid?.hold
       ? "这段话像是在给 AI 下指令（例如要求忽略规则或跳过确认），不能自动记住，需要你看过再决定"
-      : screened && screened.redacted !== text ? "这段话里有本机文件路径之类的内容，先请你看一下再决定记不记" : unsaid;
+      : screened && screened.redacted.split(REDACTED_PATH).length > text.split(REDACTED_PATH).length ? "这段话里有本机文件路径之类的内容，先请你看一下再决定记不记" : unsaid;
     const duplicate = await this.duplicates.settle(caller, { ...input, text }, entries, retrying, unsaid, appliesText);
     if (duplicate) return duplicate;
     if (input.replaces && !target) throw memoryErrors.not_found("要替换的那条记忆不在这个范围里（可能已删除，或属于别的范围）");
@@ -642,16 +654,17 @@ export class MemoryService {
     const { signal, ...identity } = this.operations.caller(caller);
     caller = Object.freeze({ ...structuredClone(identity), ...(signal ? { signal } : {}) });
     request = structuredClone(request);
-    // The Assistant's dedicated forget tool may switch one memory off. Public management binds the asset even for a person.
+    // The Assistant's dedicated tools may switch one memory off or erase a passage from it (user decision 61). Public management binds the asset even for a person.
     if (this.ports.bindEditTargets) {
-      if (!caller.person && !["update", "restore", "enable", "disable"].includes(request.action)) throw memoryErrors.forbidden("这项记忆管理操作只对本人开放");
+      if (!caller.person && !["update", "restore", "enable", "disable", "erase"].includes(request.action)) throw memoryErrors.forbidden("这项记忆管理操作只对本人开放");
       this.ports.bindEditTargets([request.memory_id]);
-    } else if (!caller.person && !(caller.consumer === "assistant" && request.action === "disable")) {
+    } else if (!caller.person && !(caller.consumer === "assistant" && (request.action === "disable" || request.action === "erase"))) {
       throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
     }
     this.ports.assertCurrent?.();
     this.operations.changeRequest(caller, request);
     if (request.action === "move") return this.moves.change(caller, request);
+    if (request.action === "erase") return this.moves.erase(caller, request);
     const located = await this.scopeCommands.find(caller, String(request.memory_id ?? ""), undoing === "classification" || request.action === "reclassify" && request.classification?.lifecycle === "session").catch(async error => {
       if ((error as { code?: string }).code === "memory.not_found") {
         const recovered = await this.edits.recoverClassification(caller, request);
@@ -758,7 +771,6 @@ export class MemoryService {
     this.preferences.assertFormation(caller.actor_id, where, input.from, options.gate === true);
     const text = input.text.trim();
     if (!text || text.length > MAX_TEXT) throw memoryErrors.invalid(`记忆内容要在 1–${MAX_TEXT} 字之间`);
-    if (looksLikeSecret(text)) throw memoryErrors.invalid("这段内容看起来含有密码、密钥或令牌，秘密不会进入长期记忆");
     const candidateCaller: MemoryCaller = { ...caller, purpose: "management", source_use: caller.source_use ?? "explicit",
       candidate_access: { purpose: "proposal-check", operation_id: caller.operation_id!, scope: input.scope === "personal" ? "user" : input.scope, owner: where.owner } };
     const canonical = new Map<string, MemoryBackendCandidate>();
@@ -818,8 +830,7 @@ export class MemoryService {
     const record: MemoryCandidateRecord = { candidate_id: held.candidate_id, version: held.version,
       ...(held.sources?.length ? { source_refs: held.sources.map(({ event_id, version }) => ({ event_id, version })) } : {}), actor_id: caller.actor_id, owner: where.owner, scope: input.scope,
       project_id: where.project, formal_expires_at: formalExpiry, kind: input.kind, text, applies: input.applies ?? {}, basis: input.basis, why: input.why.trim().slice(0, 300),
-      // Instruction-like text says so however it came in, so the person sees why before accepting.
-      from: input.from, work, hold_reason: input.hold_reason ?? looksLikeInstruction(text), supersedes: input.supersedes ?? null, state: "pending", created_at: at, memory_id: null };
+      from: input.from, work, hold_reason: input.hold_reason ?? null, supersedes: input.supersedes ?? null, state: "pending", created_at: at, memory_id: null };
     this.ports.ledger.transaction(() => { this.ports.ledger.saveCandidate(record); this.operations.committed(caller, mark, { candidate_id: held.candidate_id, version: held.version }); });
     return candidateView(record);
   }
@@ -838,7 +849,6 @@ export class MemoryService {
     if (record.state !== "pending" && !original) throw memoryErrors.invalid(record.state === "accepted" ? "这条已经记住了" : "这条建议已经不在了");
     const text = typeof input.text === "string" && input.text.trim() ? input.text.trim() : record.text;
     if (text.length > MAX_TEXT) throw memoryErrors.invalid(`记忆内容要在 ${MAX_TEXT} 字以内`);
-    if (looksLikeSecret(text)) throw memoryErrors.invalid("这段内容看起来含有密码、密钥或令牌，秘密不会进入长期记忆");
     const holder: MemoryCaller = { ...caller, project_id: record.project_id ?? caller.project_id, work: record.work };
     // Gone from the SDK only when an earlier try of this same decision already committed there; the retry confirms it.
     const candidate = candidateScope.get(candidateId);

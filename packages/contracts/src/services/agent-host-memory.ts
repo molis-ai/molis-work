@@ -198,10 +198,11 @@ export interface AgentMemoryCaller {
   /** Original Run binding permits SDK explicit tools, without changing automatic task reads. */
   readonly run_explicit?: boolean;
   /**
-   * Set only by the memory owner's own code when this save switches a memory off: turning a memory off narrows its use and
-   * is allowed while forming memories is off (user 2026-11-12). Never a model or plugin input.
+   * Set only by the memory owner's own code, never a model or plugin input. `disable`: this save switches a memory off, which narrows
+   * its use and is allowed while forming memories is off (user 2026-11-12). `erase`: this save and delete replace one memory with its
+   * copy without a passage the person wanted gone (user decision 61), after the owner's own checks on who may erase it.
    */
-  readonly change?: "disable";
+  readonly change?: "disable" | "erase";
   actor_id: string;
   character_id?: string;
   project_id: string | null;

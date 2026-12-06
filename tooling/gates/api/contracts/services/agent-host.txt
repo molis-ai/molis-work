@@ -745,7 +745,7 @@ export interface AgentMemoryCaller {
     };
     readonly class_restrictions?: AgentMemoryClassPolicy;
     readonly run_explicit?: boolean;
-    readonly change?: "disable";
+    readonly change?: "disable" | "erase";
     actor_id: string;
     character_id?: string;
     project_id: string | null;
@@ -1371,6 +1371,14 @@ export interface AgentMemoryTools {
     }>>;
     forget?(memoryId: string, control: AgentMemoryToolControl): Promise<{
         forgotten: boolean;
+        note?: string;
+    }>;
+    erase?(input: {
+        memory_id: string;
+        passage: string;
+    }, control: AgentMemoryToolControl): Promise<{
+        erased: boolean;
+        memory_id?: string;
         note?: string;
     }>;
     propose?(input: {

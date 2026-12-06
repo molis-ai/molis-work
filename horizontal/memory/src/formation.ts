@@ -7,7 +7,7 @@ import { newMemoryClassification } from "./classification.js";
 import { fromEntryMeta } from "./facts.js";
 import { automaticMemoryHold, CANDIDATE_TTL_MS } from "./policy.js";
 import { quotedFrom, theirWords } from "./spoken.js";
-import { looksLikeInstruction, sameWords } from "./text.js";
+import { sameWords } from "./text.js";
 import { memoryErrors } from "./errors.js";
 
 export interface FormationPlace { scope: MemoryScope; owner: string; project: string | null; auto: boolean; kinds: readonly MemoryKind[] }
@@ -94,9 +94,9 @@ export function formedRecord(caller: MemoryCaller, slot: FormationSlot, entry: M
   return { candidate_id: entry.candidate_id, version: entry.version, source_refs: refs.map(({ event_id, version }) => ({ event_id, version })),
     actor_id: caller.actor_id, owner: slot.owner, scope: slot.scope, project_id: place.project, formal_expires_at: target?.meta.expires_at ?? null,
     kind: entry.meta.kind as MemoryKind, text: entry.text, applies: facts.applies, basis, why, from: "extraction", work: caller.work ?? null,
-    hold_reason: looksLikeInstruction(entry.text) ?? (basis === "inferred" ? quoted ? "摘自你说的话，需要你认可才会生效" : "只是推断或缺少可核验的原件，需要你认可才会生效"
+    hold_reason: basis === "inferred" ? quoted ? "摘自你说的话，需要你认可才会生效" : "只是推断或缺少可核验的原件，需要你认可才会生效"
       : basis === "explicit" ? `${single}只有一份原始表态，需要你认可才会生效`
-      : automaticMemoryHold(entry.meta.kind as MemoryKind, basis, place.auto)),
+      : automaticMemoryHold(entry.meta.kind as MemoryKind, basis, place.auto),
     supersedes: entry.replacement?.memory_id ?? null, state: "pending",
     created_at: new Date(entry.created_at_ms).toISOString(), memory_id: null };
 }

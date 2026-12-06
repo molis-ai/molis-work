@@ -171,6 +171,15 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
       try { await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: memoryId, action: "disable" }); return { forgotten: true, note: "已停用：以后不会再用到这条；它还在用户的记忆设置里，用户可以重新启用或彻底删除。" }; }
       catch (error) { if (error instanceof ActionError && error.code === "memory.not_found") return { forgotten: false }; throw error; }
       finally { invocation.dispose(); }
+    },
+    // The person's own wish, as forgetting is: the passage leaves the memory and every copy of it (user decision 61). The Runtime asks them first.
+    erase: async (request: { memory_id: string; passage: string }, call: ToolControl) => {
+      const invocation = await memoryInvocation(input, call);
+      try {
+        const result = await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: request.memory_id, action: "erase", passage: request.passage });
+        return { erased: true, ...(result.memory ? { memory_id: result.memory.memory_id } : {}), note: "已抹掉：这段换成了 ••••，原来那条和它的历史版本都已清除。" };
+      } catch (error) { if (error instanceof ActionError && error.code === "memory.not_found") return { erased: false }; throw error; }
+      finally { invocation.dispose(); }
     } }),
   };
 }

@@ -709,13 +709,13 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
     const offered = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === PACKAGE_PLUGIN_ID).map(item => [item.skill_id, item.version, item.source.kind === "plugin" && item.source.plugin_id]);
     assert.deepEqual(offered(), [["shared", 1, PACKAGE_PLUGIN_ID], ["removed-method", 1, PACKAGE_PLUGIN_ID]]);
     const roles = () => homeAgentDefinitions(h.home).offeredRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
-    const roleBodies = () => roles().map(role => [role.role_id, role.name, role.source.kind === "plugin" && role.source.plugin_version,
+    const roleBodies = () => roles().map(role => [role.role_id, role.name, role.source.kind === "plugin" && role.source.plugin_id,
       homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, undefined, "package").body]);
-    assert.deepEqual(roleBodies(), [["reviewer", "审阅角色", "1.1.0", prefix + "旧尾部"], ["leaving", "将移除角色", "1.1.0", "将移除的角色正文"]], "the preview keeps the installed roles");
+    assert.deepEqual(roleBodies(), [["reviewer", "审阅角色", PACKAGE_PLUGIN_ID, prefix + "旧尾部"], ["leaving", "将移除角色", PACKAGE_PLUGIN_ID, "将移除的角色正文"]], "the preview keeps the installed roles");
     await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
     assert.equal((await h.plugins())[0]!.version, "1.2.0");
     assert.deepEqual(offered(), [["shared", 2, PACKAGE_PLUGIN_ID], ["new-method", 1, PACKAGE_PLUGIN_ID]]);
-    const upgraded = [["reviewer", "审阅角色", "1.2.0", prefix + "新尾部"], ["joining", "新增角色", "1.2.0", "<b>仅为文本</b>"]];
+    const upgraded = [["reviewer", "审阅角色", PACKAGE_PLUGIN_ID, prefix + "新尾部"], ["joining", "新增角色", PACKAGE_PLUGIN_ID, "<b>仅为文本</b>"]];
     assert.deepEqual(roleBodies(), upgraded);
     await assert.rejects(h.install(methodPackage(publisher, { version: "1.3.0", compatibleFrom: ["1.2.0"], broken: true, methods: [shared(3)], bodies: { "skills/shared/SKILL.md": "未成功的新正文" } })));
     assert.deepEqual(offered(), [["shared", 2, PACKAGE_PLUGIN_ID], ["new-method", 1, PACKAGE_PLUGIN_ID]], "a failed upgrade leaves the installed version's bodies");

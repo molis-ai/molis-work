@@ -42,13 +42,13 @@ def load(b):
     for line in t.splitlines():
         if line.startswith(('| 交付项 |','| 原交付项 |')):
             columns=line.strip('| ').split(' | ')
-        elif re.match(r'^\| <a id="[a-z0-9-]+-item-\d+[a-z]*">',line):
+        elif re.match(r'^\| (?:<a id="[a-z0-9-]+"></a>)*<a id="[a-z0-9-]+-item-\d+[a-z0-9-]*">',line):
             # 描述里的内联代码也可含竖线。元数据列从右边读，描述保持完整。
             heading,body=line.strip('| ').split(' | ',1)
             values=body.rsplit(' | ',len(columns)-2)
             if len(values)!=len(columns)-1:raise ValueError(f'{b} 的交付项缺少表格单元格：{heading}')
             fields=dict(zip(columns[1:],values))
-            anchors=dict(re.findall(r'<a id="([a-z0-9-]+-item-(\d+[a-z]*))"></a>',heading))
+            anchors=dict(re.findall(r'<a id="([a-z0-9-]+-item-(\d+[a-z]*(?:-\d+)?))"></a>',heading))
             name=clean(heading)
             anchor=next((key for key,item_id in anchors.items() if f'{b}.{item_id}' in ids),next(iter(anchors)))
             item=dict(id=anchors[anchor],anchor=anchor,t=name,d=clean(fields[columns[1]]))

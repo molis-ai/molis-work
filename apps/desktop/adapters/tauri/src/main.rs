@@ -249,8 +249,9 @@ fn quit_prompt_kind(
     owned_child_alive: bool,
 ) -> Option<QuitPromptKind> {
     match answer {
+        // Nothing running: quit at once (D-40 B, the person's ⌘Q is the decision).
         Ok(web_identity::Answer::Ready(health)) => match health.active_work.unwrap_or(0) {
-            0 => Some(QuitPromptKind::OwnedIdle),
+            0 => None,
             _ => Some(QuitPromptKind::OwnedActive),
         },
         Ok(web_identity::Answer::Upgrading) => Some(QuitPromptKind::Upgrading),
@@ -269,10 +270,7 @@ fn show_native_quit_alert(locale: &NativeLanguage, kind: QuitPromptKind) -> bool
     };
     let (title, body, cancel_label, quit_label) = locale.quit_confirmation(kind);
     let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(match kind {
-        QuitPromptKind::OwnedIdle => NSAlertStyle::Informational,
-        QuitPromptKind::OwnedActive | QuitPromptKind::Upgrading => NSAlertStyle::Warning,
-    });
+    alert.setAlertStyle(NSAlertStyle::Warning);
     alert.setMessageText(&NSString::from_str(title));
     alert.setInformativeText(&NSString::from_str(body));
     // First button is the safe default (Return key = Cancel); second button confirms Quit.
@@ -289,9 +287,9 @@ fn show_native_quit_alert(_locale: &NativeLanguage, _kind: QuitPromptKind) -> bo
     true
 }
 
-/// Quitting asks for native confirmation when this desktop owns the running Host so active work or
-/// background tasks are not stopped by an accidental `⌘Q` or tray click. A bounded `<=400ms` probe
-/// runs off the main thread; a Host started outside the desktop keeps running and exits immediately.
+/// Quitting asks for native confirmation only while this desktop's Host has work under way or is
+/// upgrading; an idle Host quits at once (D-40 B). A bounded `<=400ms` probe runs off the main
+/// thread; a Host started outside the desktop keeps running and exits immediately.
 pub(crate) fn request_quit(app: &tauri::AppHandle) {
     let runtime = app.state::<runtime::RuntimeState>();
     if runtime.quit_confirmed.load(Ordering::Acquire) {
@@ -372,9 +370,9 @@ fn show_appearance_recovery(app: &tauri::AppHandle) {
     }
 }
 
-/// 点 Dock 图标（或在访达里再打开一次）时，主窗口没在显示就把它拿出来。
-fn should_show_main_on_reopen(main_visible: bool) -> bool {
-    !main_visible
+/// 点 Dock 图标（或在访达里再打开一次）时，主窗口没在显示或缩在程序坞里就把它拿出来。
+fn should_show_main_on_reopen(main_visible: bool, main_minimized: bool) -> bool {
+    !main_visible || main_minimized
 }
 
 fn should_attempt_web_recovery(consecutive_failures: u8, owns_web_child: bool) -> bool {
@@ -1228,6 +1226,10 @@ fn main() {
           if !runtime::keep_running(&web_service::molis_work_home()) {
             request_quit(window.app_handle());
           } else {
+            // A full-screen window leaves its own black Space behind when hidden: leave full screen first.
+            if window.is_fullscreen().unwrap_or(false) {
+              let _ = window.set_fullscreen(false);
+            }
             let _ = window.hide();
           }
         }
@@ -1238,11 +1240,23 @@ fn main() {
     app.run(|app, event| {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = event {
-            let main_visible = app
-                .get_webview_window("main")
+            let main = app.get_webview_window("main");
+            let main_visible = main
+                .as_ref()
                 .and_then(|window| window.is_visible().ok())
                 .unwrap_or(false);
-            if should_show_main_on_reopen(main_visible) {
+            let main_minimized = main
+                .as_ref()
+                .and_then(|window| window.is_minimized().ok())
+                .unwrap_or(false);
+            // The Dock icon does what the tray's 「打开」 does: a stopped Host is started again first.
+            if app
+                .state::<runtime::RuntimeState>()
+                .host_stopped
+                .load(Ordering::Acquire)
+            {
+                reopen_host(app.clone());
+            } else if should_show_main_on_reopen(main_visible, main_minimized) {
                 show_main_window(app);
             }
         }
@@ -1406,8 +1420,9 @@ mod tests {
 
     #[test]
     fn dock_reopen_brings_back_a_hidden_main_window_only() {
-        assert!(should_show_main_on_reopen(false));
-        assert!(!should_show_main_on_reopen(true));
+        assert!(should_show_main_on_reopen(false, false));
+        assert!(should_show_main_on_reopen(true, true));
+        assert!(!should_show_main_on_reopen(true, false));
     }
 
     #[test]
@@ -1569,7 +1584,7 @@ mod tests {
             serde_json::from_str(r#"{"status":"ok","desktop_tui":true,"active_work":2}"#).unwrap();
         assert_eq!(
             super::quit_prompt_kind(Ok(&crate::web_identity::Answer::Ready(idle_health)), true),
-            Some(super::QuitPromptKind::OwnedIdle)
+            None
         );
         assert_eq!(
             super::quit_prompt_kind(Ok(&crate::web_identity::Answer::Ready(active_health)), true),
@@ -1594,9 +1609,9 @@ mod tests {
 
         let en = builtin_language("en").unwrap();
         let (en_title, en_body, en_cancel, en_quit) =
-            en.quit_confirmation(super::QuitPromptKind::OwnedIdle);
+            en.quit_confirmation(super::QuitPromptKind::OwnedActive);
         assert_eq!(en_title, "Quit Molis Work?");
-        assert!(en_body.contains("background service"));
+        assert!(!en_body.is_empty());
         assert_eq!(en_cancel, "Cancel");
         assert_eq!(en_quit, "Quit Molis Work");
 

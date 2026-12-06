@@ -31,8 +31,8 @@ export async function exportPluginPackage(home: string, source: ProjectPluginHos
   let content: string;
   try { content = new PluginPackageStore(home).keptText(record.plugin_id, record.package_digest); }
   catch { throw pluginErrors.export_unavailable("留存的包读不到或内容不符", { reason: "package_missing" }); }
-  return { plugin_id: record.plugin_id, version: record.version,
-    filename: `${record.plugin_id}-${record.version}.json`, media_type: "application/json", content };
+  return { plugin_id: record.plugin_id,
+    filename: `${record.plugin_id}.json`, media_type: "application/json", content };
 }
 
 export const pluginPackageExportHandler = (home: string, source: ProjectPluginHost) =>

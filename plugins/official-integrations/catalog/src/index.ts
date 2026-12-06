@@ -101,11 +101,6 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
   const integrations = catalogIntegrations(connectorId);
   return {
     plugin_uuid: catalogPluginUuid(connectorId),
-    // 1.1.0: the account check moved to the connector action `connectors.account.read`.
-    // 1.2.0: declares its connection service and what it does with it (`connection_services`, `integrations`, and for a document
-    // import the ways of connecting it reads with).
-    // 1.3.0: a service that connects by OAuth declares its flow as data (W5-11).
-    version: "1.4.0",
     name: spec.title,
     ...(connectorId === "feishu" ? { name_text: { key: "feishu.connection.title" } } : connectorId === "wechat" ? { name_text: { key: "wechat.directory.name" } } : {}),
     kind: "integration",

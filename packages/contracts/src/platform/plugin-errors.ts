@@ -28,7 +28,6 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   install_replaced: "invalid",
   integration_declaration_conflict: "invalid",
   integration_unavailable: "unavailable",
-  kept_data_incompatible: "invalid",
   manifest_invalid: "invalid",
   package_invalid: "invalid",
   /** The package an installation names is not in the package store: no bundle, or no entry file (BL-915). Not the same as one there and not valid. */
@@ -45,11 +44,9 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   storage_input_invalid: "invalid",
   /** An uninstall stopped the installation and wrote its tombstone but did not finish the Host's cleanup (BL-915): kept on the row, listed, retried with the first data choice; nothing installs, enables or upgrades over it. */
   uninstall_cleanup_pending: "unavailable",
-  upgrade_activation_failed: "unavailable",
   upgrade_required: "invalid",
   upgrade_rollback_failed: "invalid",
   upgrade_validation_failed: "invalid",
-  upgrade_validation_missing: "invalid",
 });
 
 /**

@@ -4,7 +4,7 @@ import { isInstalledDefinition } from "./installed-plugin-definition.js";
 import { pluginPageActions } from "./plugin-page-actions.js";
 import { pluginPageFiles } from "./plugin-page-files.js";
 import { ActionError, type ActionClient, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors, type HomePluginDatabaseDeclaration, type PluginDefinition, type PluginExecutor, type PluginInstallationCleanup, type PluginInstanceRecord, type PluginStartContext, type PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type HomePluginDatabaseDeclaration, type PluginDefinition, type PluginExecutor, type PluginInstallationCleanup, type PluginInstanceRecord, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { StoppedServiceCalls, type SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost, createPluginUiClient, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
@@ -230,12 +230,5 @@ export class HomePluginExecutor implements PluginExecutor {
   }
   restorePrivateData(installId: string, snapshot: unknown): void {
     this.options.storage.restoreInstallationData(installId, snapshot as ReturnType<SqlitePluginPrivateStorage["snapshotInstallationData"]>);
-  }
-
-  async validateUpgrade(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void> {
-    if (!definition.validateUpgrade) return;
-    const storage = this.options.storage.forPlugin(context, definition.manifest);
-    await definition.validateUpgrade({ from, context: Object.freeze({ ...context,
-      services: Object.freeze({ storage: Object.freeze({ get: storage.get }) }) }) });
   }
 }

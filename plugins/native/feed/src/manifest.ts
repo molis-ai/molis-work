@@ -27,7 +27,6 @@ export const FEED_PROJECT_PLUGIN_ID = "feed";
  */
 export const feedManifest: PluginManifest = {
   plugin_uuid: FEED_PLUGIN_ID,
-  version: "0.1.0",
   name: "Feed",
   summary: "订阅来源，读消息，留下值得留的。", summary_text: { key: "feed.directory.summary" },
   kind: "native",

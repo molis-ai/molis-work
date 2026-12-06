@@ -19,8 +19,6 @@ export const runtimeFailureCodes = {
   "plugin.contribution_unredeemed": true,
   "plugin.quarantined": true,
   "plugin.upgrade_required": true,
-  "plugin.kept_data_incompatible": true,
-  "plugin.upgrade_validation_missing": true,
   "plugin.upgrade_validation_failed": true,
   "plugin.upgrade_rollback_failed": true,
 } as const;

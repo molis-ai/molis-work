@@ -82,11 +82,9 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
   const { reference, installations } = await scopeInstallations(source, caller);
   const live = installations.map(row => {
     const { record, manifest } = row, { name, summary } = kitPluginWords(row, caller.locale);
-    const upgraded = record.last_package_change;
     return { source: kitPluginSource(record, manifest, name), description: summary ?? "",
       status: row.kitEnabled ? "enabled" as const : "disabled" as const,
-      ...(record.execution === "sandbox" && manifest?.kind === "content" ? { exportable: true as const } : {}),
-      ...(upgraded ? { upgraded } : {}) };
+      ...(record.execution === "sandbox" && manifest?.kind === "content" ? { exportable: true as const } : {}) };
   });
   const store = new PluginPackageStore(home);
   const gone = (await keptUninstalled(source, reference)).filter(record => !live.some(pack => pack.source.install_id === record.install_id))
@@ -94,8 +92,8 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
     .map(record => ({ source: kitPluginSource(record, store.installedManifest(record)), description: "", status: "uninstalled" as const }));
   // The Skill packs that come with the system have no installation; each is a pack of its own, always there (batch 41).
   const system = systemSkillPacks(systemSkillsDirectory).map(pack => {
-    const { name, summary } = systemSkillPackWords(pack, caller.locale), { plugin_uuid: plugin_id, version } = pack.manifest;
-    return { source: { kind: "plugin" as const, plugin_id, title: name, version, install_id: systemPackInstallId(plugin_id), publisher_label: "Molis Work" },
+    const { name, summary } = systemSkillPackWords(pack, caller.locale), { plugin_uuid: plugin_id } = pack.manifest;
+    return { source: { kind: "plugin" as const, plugin_id, title: name, install_id: systemPackInstallId(plugin_id), publisher_label: "Molis Work" },
       description: (summary ?? ""), status: "enabled" as const };
   });
   return { entries: [], packs: [...live, ...gone, ...system] };

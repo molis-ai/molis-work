@@ -16,7 +16,7 @@
   - `defineObjectPutAction`：把带来的记录放进本分区。带 `target_id`（移动）就用原 id；这个 id 在本分区已有对象时，只认完全相同的一份（`sameCarriedRecord`，同一次移动的重试），不同就报冲突、绝不覆盖。不带（复制）就建新对象，同一个 `request_id` 总是同一份。
   - `defineObjectRemoveAction`：移动后去掉原来那份，只在仍是读出时的修订号时去；改过了就报冲突，平台把放进去的那份撤回。
   - 不要在动作输入里收目标项目，也不要自己去打开别的分区的库。这三个动作只给本人用（`audiences: ["user"]`）。
-- **库结构无版本链、升级视作新插件**：`schema` 写完整的当前结构，平台以幂等 `CREATE TABLE IF NOT EXISTS` 建表；彻底取消插件库版本号、`upgrades` 升级链与休眠期回滚引擎（旧开发 Home 直接清空重建，不写迁移也不问是否保留旧 Home）。插件升级即发布新 UUID 插件并获得全新独立分区库，确有迁移需求时由新插件声明前代插件 UUID 并调用平台轻量可选迁移工具（旧库原样保留作备份）。
+- **One baseline, no upgrade steps; upgrading means a new plugin**: `schema` holds the complete current structure, and the platform creates it idempotently (`CREATE TABLE IF NOT EXISTS`, C-12). There are no `upgrades` steps and no plugin library upgrade or rollback engine; `version` is only the library's baseline number, checked when the library opens (a mismatch stops only this plugin). During development an old dev Home is wiped and rebuilt, with no migration and no question about keeping it. To change the structure of a published plugin, publish a new plugin with a new UUID and a new partition library; a same-UUID replacement whose `databases` declaration differs is refused (`plugin.upgrade_validation_failed`). A way for the new plugin to take over the old library's data comes later.
 - **随本人走的设置不放分区库**：本人在任何分区都一样的偏好（默认服务、上次用的文件夹）声明在 `person_settings.keys`：每个键写 `key` 和 `kind`（`preference`、`secret_ref`、`connection_ref`、`local_path`）。只有 `preference` 能写 `portable: true`，跟着本人同步到他的其他设备；密钥引用、连接引用、本机路径标 `portable` 会被拒（`S-person-settings-private`）。这些设置只给本机本人和你自己的后台读写，项目 Agent、助理和别的插件都读不到。
 
 ```json

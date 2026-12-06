@@ -20,7 +20,6 @@ import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
 import { SKILL_DRAFT } from './agent-definitions/system-prompts.js';
 import { parsedJson } from './agent-definitions/skill-workshop.js';
 import { textModelRequired, type HostTextForCommit, type HostTextRequestOptions } from './host-complete-text.js';
-import type { InstalledRelease } from './installed-release.js';
 import { hostLog } from './host-log.js';
 import type { SkillImportPorts } from './skill-import.js';
 
@@ -28,7 +27,6 @@ import type { SkillImportPorts } from './skill-import.js';
 const PACKAGE_NAME = '我的技能';
 const NAME_CHARS = 80, SUMMARY_CHARS = 300;
 
-type Packaged = NonNullable<InstalledRelease['packaged']>;
 interface Who { project_id: string; actor_id: string }
 /** What a save writes: the fields, in a scope, as a new Skill or the next version of one of the person's own. */
 type SkillSave = SkillAuthoredFields & { scope: SkillScope; skill_id?: string };
@@ -82,9 +80,6 @@ const declarationOf = (skillId: string, version: number, fields: SkillAuthoredFi
 const folderSkill = (declaration: PluginMethodDeclaration, body: string | Uint8Array): FolderSkill =>
   ({ declaration, applies_to_written: true, files: new Map([[declaration.body!, typeof body === 'string' ? new TextEncoder().encode(body) : body]]) });
 
-/** The package version after these: the first, or the next major, as an import counts it. */
-const nextVersion = (retained: readonly Packaged[]): string => `${Math.max(0, ...retained.map(pkg => Number(pkg.manifest.version.split('.')[0]))) + 1}.0.0`;
-
 export class SkillAuthoringService {
   constructor(private readonly ports: SkillAuthoringPorts) {}
 
@@ -97,11 +92,9 @@ export class SkillAuthoringService {
     });
   }
 
-  /** The package holding `skills` at the scope's next version, as it will be installed. */
-  private draftOf(skills: readonly FolderSkill[], scope: SkillScope, installed: Packaged | undefined) {
-    const retained = this.ports.retainedOf(SKILL_AUTHORED_PLUGIN_UUIDS[scope]);
-    return contentPackageDraft({ plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS[scope], name: PACKAGE_NAME, scope, ...(installed ? { compatible_from: [installed.manifest.version] } : {}),
-      version: nextVersion(installed ? [...retained, installed] : retained), skills });
+  /** The package holding `skills`, as it will be installed. */
+  private draftOf(skills: readonly FolderSkill[], scope: SkillScope) {
+    return contentPackageDraft({ plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS[scope], name: PACKAGE_NAME, scope, skills });
   }
 
   private assertMayEdit(skillId: string, caller: ActionExecutionContext): void {
@@ -135,7 +128,7 @@ export class SkillAuthoringService {
     // Removed Skills can still have drafts and usage records after their package bytes are gone.
     const declaration = declarationOf(current?.skill_id ?? mintAssetUuid(), (current?.version ?? 0) + 1, fields);
     this.assertMayEdit(declaration.skill_id, caller);
-    const draft = this.draftOf([...others, folderSkill(declaration, fields.body)], input.scope, installed);
+    const draft = this.draftOf([...others, folderSkill(declaration, fields.body)], input.scope);
     const result = await this.publish(draft, who, caller,
       complete && (() => complete(declaration.skill_id)));
     return { ...result, skill_id: declaration.skill_id, skill_version: declaration.version };
@@ -149,7 +142,7 @@ export class SkillAuthoringService {
     if (!current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
     this.assertMayEdit(current.skill_id, caller);
     const rest = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
-    if (rest.length) await this.publish(this.draftOf(rest, input.scope, installed), who, caller);
+    if (rest.length) await this.publish(this.draftOf(rest, input.scope), who, caller);
     else await this.ports.uninstall(input.scope, who, caller);
     return { skill_id: input.skill_id, remaining: rest.length };
   }

@@ -64,7 +64,6 @@ export function versionStoreSchemaSql(t: VersionStoreTables): string {
     version INTEGER NOT NULL CHECK (version > 0),
     artifact_type_id TEXT NOT NULL,
     schema_version INTEGER NOT NULL CHECK (schema_version > 0),
-    producer_plugin_version TEXT NOT NULL,
     content_kind TEXT NOT NULL CHECK (content_kind IN ('inline', 'reference')),
     payload_json TEXT,
     content_ref TEXT,
@@ -219,17 +218,16 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
     const library = this.tables.library ? record as unknown as ArtifactVersionRecord : null;
     this.db.prepare(`
       INSERT INTO ${this.tables.versions} (
-        artifact_id, version, artifact_type_id, schema_version, producer_plugin_version,
+        artifact_id, version, artifact_type_id, schema_version,
         content_kind, payload_json, content_ref, content_digest, size_bytes,
         metadata_json, scope, availability, unavailable_reason, lifecycle_state,
         supersedes_version, created_by, created_at, archived_at, archived_by${library ? ", origin_json, title, media_type, trace_json" : ""}
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${library ? ", ?, ?, ?, ?" : ""})
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${library ? ", ?, ?, ?, ?" : ""})
     `).run(
       record.artifact_id,
       record.version,
       record.artifact_type_id,
       record.schema_version,
-      record.producer_plugin_version,
       record.content_kind,
       record.content_kind === "inline" ? JSON.stringify(record.payload) : null,
       record.content_ref,
@@ -296,7 +294,6 @@ export function mapFixedVersion(row: Row): FixedVersionRecord {
     artifact_type_id: String(row.artifact_type_id),
     schema_version: Number(row.schema_version),
     producer_plugin_id: String(row.producer_plugin_id),
-    producer_plugin_version: String(row.producer_plugin_version),
     producer_binding_signature: String(row.producer_binding_signature),
     owner_actor_id: String(row.owner_actor_id),
     content_kind: contentKind,

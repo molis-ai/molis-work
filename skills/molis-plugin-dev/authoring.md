@@ -102,7 +102,7 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 
 Run `molis-work plugin pack <source-directory> <bundle.json>` to include the manifest, built entry point, optional client, declared locales and method files. The CLI excludes npm dependencies, rejects unsafe paths and symbolic links, and writes a new output file. The package reader accepts up to 64 MiB.
 
-Keep the plugin UUID when replacing its content. The Host compares the complete package digest with the installed record. Identical bytes reuse the installation. Changed bytes require the person to confirm the replacement preview once, even when the display version is empty or unchanged.
+A package has no version number. Keep the plugin UUID when replacing its content. The Host compares the complete package digest with the installed record. Identical bytes reuse the installation. Changed bytes require the person to confirm the replacement preview once. A replacement whose `databases` declaration differs from the installed package is refused (`plugin.upgrade_validation_failed`); publish it as a new plugin with a new UUID.
 
 The package supplies its author label in `publisher.publisher_id`. When the label changes, show both labels. A replacement takes over existing data, permissions and connections, including signed-in external accounts. The person can uninstall the original before installing the new package. Only the application’s bundled catalog supplies an official badge.
 
@@ -119,7 +119,8 @@ Use `plugin pack-content` for a skills-only package. [Package methods](#package-
 
 - **状态与故障隔离**：`installed` → `running` / `disabled` / `crashed` / `quarantined` / `uninstalled`。所有插件统一运行在单一隔离的扩展宿主进程（ExtensionHost）中（密钥、数据库与权限全部留在宿主进程守住 `C-02`）；单个插件启动失败只影响自己，崩溃不会把用户已写好的提示词改写为 `disabled`。
 - **卸载与重装绝不清理已授予的权限（决定 70）**：卸载不删已形成的 Artifact/Signal，并且**无论用户是否勾选清除业务数据，卸载、停用与重装同一个插件 UUID 均绝不清理 `UnifiedPermissionService` 中已授予的长期权限**！一切授权以稳定插件 UUID 为主键**默认长期有效**（跨重启、升级、切分支、卸载重装持续生效），仅用户显式选「仅允许本次」或主动手动撤销（`C-09`，即时停写）才失效；重新安装同一插件包自动沿用既有权限与（若保留数据的）独立分区库，零重复弹窗。插件卸载后，它留下的同意在设置「权限与放行」的「已卸载插件留下的同意」里列出，本人可一次撤回。
-- An independent plugin gets a new UUID and a separate library. Keep the UUID to replace an installed package through the existing confirmation. [Package and install](#package-and-install)
+- An independent plugin gets a new UUID and a separate library. Keep the UUID to replace an installed package through the existing confirmation. Upgrading to a plugin with a changed database means installing a new plugin (new UUID); a way to take over the older plugin's data comes later. [Package and install](#package-and-install)
+- Kept data belongs to the plugin UUID: reinstalling the same UUID (any content) takes over the data kept at uninstall. To start fresh, the person deletes the data when uninstalling.
 
 ### 发布前自查（硬门禁与不干涉软指引）
 

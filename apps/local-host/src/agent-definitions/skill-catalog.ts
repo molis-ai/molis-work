@@ -308,7 +308,7 @@ export class SkillCatalog {
           ? { available: true as const } : { available: false as const, reason: skill.availability.reason, ...(skill.availability.detail ? { detail: skill.availability.detail } : {}) },
         usage: used ? { kind: "recent" as const, count: used.count, last_at: used.last_at, kept: { rows_per_key: USES_KEPT } } : { kind: "none" as const },
         export: exportable.has(skill.ref.install_id) ? "package" as const : "reference" as const, skill,
-        source: { kind: "plugin" as const, plugin_id: skill.pack.plugin_id, title: skill.pack.title, version: skill.pack.version, install_id: skill.ref.install_id,
+        source: { kind: "plugin" as const, plugin_id: skill.pack.plugin_id, title: skill.pack.title, install_id: skill.ref.install_id,
           publisher_label: skill.pack.publisher_label }, pack: `plugin:${skill.ref.install_id}` };
     }), scenes: active };
   }

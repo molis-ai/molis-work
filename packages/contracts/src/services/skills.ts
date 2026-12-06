@@ -136,7 +136,7 @@ export interface SkillCatalogEntry {
   runs_scripts: boolean;
   /** The body's first `SKILL_EXCERPT_CHARS` code points, so a details view does not read the body for its opening. */
   excerpt: string;
-  pack: { plugin_id: string; title: string; version: string; publisher_label: string; authored_here?: true; scope: SkillScope };
+  pack: { plugin_id: string; title: string; publisher_label: string; authored_here?: true; scope: SkillScope };
   state: SkillState;
   /** `expected_revision` for `skills.settings.set`; 0 while `off`. */
   settings_revision: number;
@@ -215,7 +215,7 @@ export interface SkillImportPreview {
   /** Used once by `skills.import.confirm`; made for this person. */
   preview_id: string;
   /** The package the import makes. Its `plugin_id` follows from the source's kind and root, so importing the same source again upgrades it. */
-  package: { plugin_id: string; version: string; installed_version: string | null };
+  package: { plugin_id: string; installed: boolean };
   /** The 「给谁用」 pre-selected for the whole import from the source: `both`. */
   applies_to: SkillAppliesTo;
   candidates: SkillImportCandidate[];
@@ -281,7 +281,6 @@ export interface SkillImportConfirmRequest {
 /** The same as `plugins.install.confirm`'s answer: importing is installing a package. */
 export interface SkillImportConfirmResult {
   plugin_id: string;
-  version: string;
 }
 
 /**
@@ -502,8 +501,8 @@ export const SKILL_CATALOG_ENTRY_SCHEMA: ActionSchema = object({
   ref: SKILL_SELECTION_SCHEMA, name: text, description: text, when_to_use: text, when_not_to_use: text, applies_to: appliesTo,
   user_invocable: { type: "boolean" }, argument_hint: text, tools: { type: "array", items: text }, resources: { type: "array", items: resourceSummary },
   connector_categories: { type: "array", items: text }, runs_scripts: { type: "boolean" }, excerpt: { type: "string", maxLength: SKILL_EXCERPT_CHARS },
-  pack: object({ plugin_id: text, title: text, version: text, publisher_label: text, authored_here: { const: true }, scope },
-    ["plugin_id", "title", "version", "publisher_label", "scope"]),
+  pack: object({ plugin_id: text, title: text, publisher_label: text, authored_here: { const: true }, scope },
+    ["plugin_id", "title", "publisher_label", "scope"]),
   state, settings_revision: count, enabled: object({ at: text, by: text, scope }), availability,
   last_used: object({ at: text, caller: pickConsumer, run_ref: text }, ["at", "caller"]),
   recent_uses: { type: "object", propertyNames: pickConsumer, additionalProperties: count },
@@ -563,7 +562,7 @@ export const skillImportActions = {
     title: "预览从本机导入技能", description: "从本机一个 Agent 的技能目录，或这个项目授权的目录里，找出可以导入的技能：名称、什么时候用、文件数与大小、能不能在内置引擎里用、会不会执行脚本、是新的还是会升级已导入的；给出导入后的包。只读来源目录之内，什么也不装。",
     input_schema: inputSchemaFor<SkillImportPreviewRequest>()(object({ source: { oneOf: [object({ kind: { const: "runtime" }, runtime_id: { enum: [...CHARACTER_IMPORT_RUNTIMES] } }),
       object({ kind: { const: "project_directory" }, directory_id: id })] } })),
-    output_schema: object({ preview_id: text, package: object({ plugin_id: text, version: text, installed_version: { type: ["string", "null"] } }), applies_to: appliesTo,
+    output_schema: object({ preview_id: text, package: object({ plugin_id: text, installed: { type: "boolean" } }), applies_to: appliesTo,
       candidates: { type: "array", maxItems: CHARACTER_IMPORT_LIMITS.skills, items: object({ skill_id: text, name: text, description: text, file_count: count, bytes: count,
         importable: { type: "boolean" }, applies_to: appliesTo, applies_to_from: { enum: ["file", "suggested"] }, compatibility: { enum: ["portable", "native-only"] }, reason: text,
         runs_scripts: { type: "boolean" }, change: { enum: ["new", "upgrade"] } },
@@ -574,7 +573,7 @@ export const skillImportActions = {
     input_schema: inputSchemaFor<SkillImportConfirmRequest>()(object({ preview_id: { type: "string", minLength: 1, maxLength: 80 },
       skill_ids: { type: "array", minItems: 1, maxItems: SKILL_LIMITS.skillsPerPackage, uniqueItems: true, items: id }, scope,
       applies_to: { type: "array", maxItems: SKILL_LIMITS.skillsPerPackage, items: object({ skill_id: id, applies_to: appliesTo }) } }, ["preview_id", "skill_ids", "scope"])),
-    output_schema: object({ plugin_id: text, version: text }) } } as ActionDefinition<SkillImportConfirmRequest, SkillImportConfirmResult>,
+    output_schema: object({ plugin_id: text }) } } as ActionDefinition<SkillImportConfirmRequest, SkillImportConfirmResult>,
 };
 
 const authoredFields = { name: { type: "string", minLength: 1, maxLength: 80 }, description: { type: "string", minLength: 1, maxLength: SKILL_LIMITS.descriptionChars },
@@ -601,7 +600,7 @@ export const skillAuthoringActions = {
     title: "保存自己写的技能", description: "本人在设置里保存自己的一个技能，保存即生效：不带 skill_id 是新建，新建的技能保存后就在用，本人随时可以关掉；带 skill_id 就把这个技能改成这次的内容，下一次用到它时用新的，进行中的那一轮不变。做成这个范围里「我的技能」包的下一个版本，用这个 Home 的发布身份签名并安装；先后保存时以后保存的为准。带 lineage 时记下它从哪个技能复制来、换掉了哪些占位符，来源出新版时会提示。",
     input_schema: inputSchemaFor<SkillAuthoredSaveRequest>()(object({ scope, skill_id: skillIdText, fields: object({ ...authoredFields }, [...authoredRequired]),
       lineage: object({ source: sourceRef, replacements }) }, ["scope", "fields"])),
-    output_schema: object({ plugin_id: text, version: text, publisher_key_id: text, skill_id: skillIdText, skill_version: skillVersion }) } } as ActionDefinition<SkillAuthoredSaveRequest, SkillAuthoredSaveResult>,
+    output_schema: object({ plugin_id: text, skill_id: skillIdText, skill_version: skillVersion }) } } as ActionDefinition<SkillAuthoredSaveRequest, SkillAuthoredSaveResult>,
   remove: { capability_id: "skills.authored.remove", version: 1, operation: "command", action: { ...person, effect: "destructive",
     title: "删除自己写的技能", description: "本人在设置里删除自己写的一个技能，一步生效、可从提示里恢复：这个范围里「我的技能」包出下一个不含它的版本；删到一个不剩时卸载这个包。别人的包和装来的技能不能这样删。",
     input_schema: inputSchemaFor<SkillAuthoredRemoveRequest>()(object({ scope, skill_id: skillIdText })),

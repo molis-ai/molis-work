@@ -9,10 +9,6 @@ import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
 
 /** Trusted Host completion inside the existing install/upgrade compensation window. */
 export interface InstalledPackageControl {
-  /** The retained installation whose data the person explicitly agreed to discard in this preview. */
-  expectedKeptGeneration?: string;
-  /** The confirmation runs irreversible cleanup once both installations have committed. */
-  afterInstall?(cleanup: () => Promise<void>): void;
   assertCurrent?(): void;
   scopeOpen?(): boolean;
   refresh?(): Promise<void>;
@@ -21,9 +17,6 @@ export interface InstalledPackageControl {
 
 }
 
-/** One key the person typed for a package: the reference the package names, the request header it goes in, and its value. */
-/** What the person chose in the confirmation besides agreeing (`PluginInstallService.confirm`). */
-export type PackageInstallChoices = Pick<InstalledPackageControl, 'expectedKeptGeneration' | 'afterInstall'>;
 
 /** A kept package: it runs under the Manifest it declared, which is the one the package was read and checked with. */
 export interface InstalledRelease {
@@ -46,7 +39,7 @@ export interface InstalledRelease {
   };
 }
 
-type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_generation' | 'version' | 'manifest_digest'>;
+type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_generation' | 'manifest_digest'>;
 
 /** A package with unfinished Host cleanup or an executor that still owns folders marked for deletion. */
 export const isPendingUninstall = (record: PluginInstanceRecord): boolean =>
@@ -55,5 +48,5 @@ export const isPendingUninstall = (record: PluginInstanceRecord): boolean =>
 
 export function sameInstalledRelease(expected: InstalledEdition, actual: InstalledEdition | null | undefined): boolean {
   return actual?.install_id === expected.install_id && actual.installation_generation === expected.installation_generation
-    && actual.version === expected.version && actual.manifest_digest === expected.manifest_digest;
+    && actual.manifest_digest === expected.manifest_digest;
 }

@@ -11,7 +11,7 @@ First-party plugins written and integrated by an author and plugins generated in
 | 5. Draw and connect | Arrange the components according to the specification; implement the operations and connect the capabilities. | Connect each operation once it passes its own checks. Mark parts that cannot yet run as unconnected. |
 | 6. Check | Check frozen contract, types, packaging, permissions, tests/examples and isolated execution. | All gates pass; the actual failure reason is visible when they fail. |
 | 7. Accept | Follow acceptance steps as a person would. | Exercise the main path, empty state, failures and narrow layout. Publish only after all pass. |
-| 8. Publish & supersede | Publish by unique UUID (no plugin versions, no runtime signing); install grants persist across uninstall/reinstall. | Regular plugins carry zero migration burden; upgrades are new plugins that optionally migrate via a lightweight toolkit when superseding an old UUID. |
+| 8. Publish & supersede | Publish by unique UUID (no plugin versions, no runtime signing); install grants persist across uninstall/reinstall. | No version or migration burden: upgrading means installing a new plugin with a new UUID; a way to take over an old UUID's data comes later. |
 
 When an object has durable state, confirm capabilities and ownership first, then define legal transitions and the Manifest declaration following [state and transitions](state-machine.md).
 
@@ -24,7 +24,7 @@ When an object has durable state, confirm capabilities and ownership first, then
 | 5 | Implement Manifest, UI, client and Host wiring. | The UI Agent arranges components; the code Agent implements and tests each operation using [generated code](generated-code.md). |
 | 6 | Run T0/T1 isolated tests, type checks and `molis-work plugin validate` (no routine `full-suite`). | Host gates G1–G6 check contract freeze, types, package, permissions, examples/tests and sandbox execution. |
 | 7 | Click through the main path in a browser. | Host uses a headless browser to exercise the acceptance steps (G7). |
-| 8 | Unique UUID publish (optional `supersedes` migration). | From Batch `113-5`, Studio becomes a specialized Coding Agent + Advanced Settings + Isolated Test Sandbox with one-click install (no version/signing upgrade ceremony). |
+| 8 | Unique UUID publish (no plugin version; taking over an old UUID's data comes later). | From Batch `113-5`, Studio becomes a specialized Coding Agent + Advanced Settings + Isolated Test Sandbox with one-click install (no version/signing upgrade ceremony). |
 
 ## Adapt to model capabilities
 

@@ -3,7 +3,6 @@ import { pluginManifestDigest } from "./identity.js";
 
 export interface PluginRuntimeReleaseArtifact {
   plugin_id: string;
-  version: string;
   manifest_digest: string;
   manifest: PluginManifest;
   /** The archived code a build the Host does not own restores from; owned code keeps only its Manifest (`persistReleaseArtifact`). */
@@ -96,7 +95,7 @@ export class MemoryPluginRuntimeReleaseArtifactRepository implements PluginRunti
   list(pluginId: string): PluginRuntimeReleaseArtifact[] {
     return [...this.artifacts.values()]
       .filter(item => item.plugin_id === pluginId)
-      .sort((left, right) => left.version.localeCompare(right.version))
+      .sort((left, right) => left.manifest_digest.localeCompare(right.manifest_digest))
       .map(item => structuredClone(item));
   }
 
@@ -110,7 +109,6 @@ export class MemoryPluginRuntimeReleaseArtifactRepository implements PluginRunti
 export function createPluginRuntimeReleaseArtifact(manifest: PluginManifest, moduleSource?: string): PluginRuntimeReleaseArtifact {
   return {
     plugin_id: manifest.plugin_uuid,
-    version: manifest.version,
     manifest_digest: pluginManifestDigest(manifest),
     manifest,
     ...(moduleSource === undefined ? {} : { module_source: moduleSource }),
@@ -119,7 +117,6 @@ export function createPluginRuntimeReleaseArtifact(manifest: PluginManifest, mod
 
 function validateArtifact(artifact: PluginRuntimeReleaseArtifact): void {
   if (artifact.plugin_id !== artifact.manifest.plugin_uuid
-    || artifact.version !== artifact.manifest.version
     || artifact.manifest_digest !== pluginManifestDigest(artifact.manifest)
     || (artifact.module_source !== undefined && !artifact.module_source.trim())) {
     throw new Error("Plugin Runtime 发行物身份不一致");

@@ -5,7 +5,6 @@ export interface PluginInstallationView {
   install_id: string;
   installation_generation: string;
   plugin_id: string;
-  version: string;
   publisher_id: string;
   name: string;
   state: PluginLifecycleState;

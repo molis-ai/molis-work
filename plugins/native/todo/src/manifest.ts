@@ -15,7 +15,6 @@ const TODO_BODY_BYTES = 1_000_000;
 
 export const todoManifest: PluginManifest = {
   plugin_uuid: TODO_PLUGIN_ID,
-  version: "0.1.0",
   name: "待办",
   name_text: { key: "todo.directory.name" },
   summary: "记下要做的事，分清今天、在等谁。", summary_text: { key: "todo.directory.summary" },

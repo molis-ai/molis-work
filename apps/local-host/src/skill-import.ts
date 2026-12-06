@@ -125,8 +125,7 @@ export class SkillImportService {
     }
     const preview_id = randomUUID();
     this.held.set(preview_id, { who, plugin_id, name: `从 ${externalTool(runtime).display_name} 导入的技能`, skills, expires: this.now() + PREVIEW_TTL_MS });
-    const retained = this.ports.retainedOf(plugin_id);
-    return { preview_id, package: { plugin_id, version: nextVersion(retained), installed_version: installed?.manifest.version ?? null }, applies_to, candidates, scenes: skillSceneChoicesOf(active) };
+    return { preview_id, package: { plugin_id, installed: installed !== undefined && installed !== null }, applies_to, candidates, scenes: skillSceneChoicesOf(active) };
   }
 
   /**
@@ -167,25 +166,19 @@ export class SkillImportService {
         throw skillErrors.import_applies_to_invalid(`${skill.declaration.skill_id} 的给谁用（${skill.declaration.applies_to}）对应的场景当前不可用，请改选其他对象`);
       }
     }
-    const installed = await this.ports.installed(held.plugin_id, input.scope, who.project_id);
-    const packageFields = { plugin_uuid: held.plugin_id, name: held.name, scope: input.scope,
-      ...(installed ? { compatible_from: [installed.manifest.version] } : {}) };
+    const packageFields = { plugin_uuid: held.plugin_id, name: held.name, scope: input.scope };
     const retained = this.ports.retainedOf(held.plugin_id);
     const skills = chosen.map(skill => {
       const prior = retained.filter(pkg => pkg.manifest.methods?.some(method => method.skill_id === skill.declaration.skill_id))
         .sort((a, b) => b.manifest.methods!.find(method => method.skill_id === skill.declaration.skill_id)!.version - a.manifest.methods!.find(method => method.skill_id === skill.declaration.skill_id)!.version)[0];
       return { ...skill, declaration: { ...skill.declaration, version: versionOf(skill, prior) } };
     });
-    const draft = contentPackageDraft({ ...packageFields, version: nextVersion(installed ? [...retained, installed] : retained), skills });
+    const draft = contentPackageDraft({ ...packageFields, skills });
     const { preview_id } = await this.ports.preview(draft, who, caller);
     return this.ports.install.confirm({ preview_id, consent: true }, who, caller);
   }
 }
 
-/** The package version an import makes: the first, or the next major after the installed one. */
-function nextVersion(retained: NonNullable<InstalledRelease['packaged']>[]): string {
-  return `${Math.max(0, ...retained.map(pkg => Number(pkg.manifest.version.split('.')[0]))) + 1}.0.0`;
-}
 
 /** A plugin UUID derived from a SHA-256 in hex: version 8, standard variant, so the same source always names the same plugin. */
 function sourcePluginUuid(hex: string): string {

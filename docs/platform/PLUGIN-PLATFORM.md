@@ -97,9 +97,9 @@ Plugin 只能在 Manifest 上限和用户实际 grant 的交集内调用；Secre
 v2 已在全部 20 个内置插件的正式宿主装配中运行（名单见 `apps/workbench/src/builtin-plugins.ts` 与 `tests/builtin-plugin-assembly-gate.test.ts`），复用 `createPluginPlatform` 的生命周期、Artifact、连线、事件及能力合同；真实 SQLite 重启路径有工程验证。构建期组合自第 44B 批起已清零（`APPROVED_BUILD_TIME_EXCEPTIONS` 为空），新的内置插件只走 Plugin Runtime。
 每个插件的具体产品完成度以自身需求书和正式运行证据为准。
 
-Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有数据。安装与替换只按插件 UUID 加内容摘要认：装好的包看整包摘要 `package_digest`，没有包的定义看 Manifest 摘要 `manifest_digest`；内容相同就是同一份安装（重复安装原样返回），内容不同就是替换，只能经本人确认的替换（Runtime 的 `upgrade`）进行，启动和重复安装都不会静默换上别的内容。没有版本号顺序：替换不分升级、降级，也不看 `compatible_from_versions`；`version` 只是显示文字。替换时执行边界（`execution`）不能变（S-75 ⑥），已有授权必须被目标 Manifest 保留；目标 Manifest 用 `migratable_from_versions` 点名当前安装时，必须提供只能读 `storage:private.get` 的 `validateUpgrade` 预检，Host 不做数据迁移。内置插件是例外（随 Host 发布，是宿主构建拥有的代码：`HOST_CODE_OWNERS` 认出的定义对象）：启动时安装记录改成 Host 这个构建的清单，保留 `install_id` 与私有数据，不恢复旧发行物，也不进市场候选（[发布策略](../releases/POLICY.md)第 7 节）。
+Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有数据。安装与替换只按插件 UUID 加内容摘要认：装好的包看整包摘要 `package_digest`，没有包的定义看 Manifest 摘要 `manifest_digest`；内容相同就是同一份安装（重复安装原样返回），内容不同就是替换，只能经本人确认的替换（Runtime 的 `upgrade`）进行，启动和重复安装都不会静默换上别的内容。插件没有版本号（Manifest 没有 `version`），也没有版本号顺序：替换不分升级、降级，没有升级兼容声明，也没有升级预检钩子。替换时执行边界（`execution`）不能变（S-75 ⑥），已有授权必须被目标 Manifest 保留；已装包的替换若库声明（`databases`）不同，以 `plugin.upgrade_validation_failed` 拒绝，要改库就作为新插件（新 UUID）装。Host 不做数据迁移：升级插件就是安装一个新插件（新 UUID、新库）；让新插件接手旧 UUID 数据的办法以后再做。卸载时保留的数据属于插件 UUID，重装同一 UUID（不论内容）就接着用；想从头开始，卸载时选删除数据。内置插件是例外（随 Host 发布，是宿主构建拥有的代码：`HOST_CODE_OWNERS` 认出的定义对象）：启动时安装记录改成 Host 这个构建的清单，保留 `install_id` 与私有数据，不恢复旧发行物，也不进市场候选（[发布策略](../releases/POLICY.md)第 7 节）。
 
-Runtime 管理的首方 Native 插件会把其工厂实现打成单文件模块，保存在该项目现有 SQLite 的 `plugin_runtime_release_artifacts` 表中，以插件 UUID 和 Manifest 摘要绑定。内置插件（宿主构建拥有的代码）在 Host 启动时跟随当前构建，不从该表恢复旧版：当前构建的发行物照旧写入，但恢复只对宿主构建不拥有的条目生效（`apps/local-host/src/project-plugins.ts` 里带发行物的监督器条目都是宿主构建拥有的代码，所以这条恢复路径在正式装配里不会触发），此外只有 Schedule 提醒读这张表，按安装记录的版本与摘要取插件显示名。宿主构建不拥有的条目在 Host 重启后若当前候选的内容与安装记录不同，就从该表恢复内容相同的那份实现；找不到就保持停用并报告，不运行内容不同的候选。首次安装、首次运行兼容实现和用户手动升级前都会保存对应发行物。除内置插件外，项目关闭、Host 启动和发布新版本都不会升级安装记录；用户手动升级才调用 Runtime 的预检、切换和回滚路径。发行物不进入插件私有数据，也不另建目录。Plugin Builder 本体也保留 Native 实现；Builder 创建的每个不可变插件发布仍随 Builder 私有数据保存，Host 重启时按 Runtime 安装记录恢复对应发布；发布新版只登记候选，库页手动升级才调用相同的 Runtime 路径。作者约定见 [插件版本升级](PLUGIN-DEVELOPMENT.md#插件版本升级)。
+Runtime 管理的首方 Native 插件会把其工厂实现打成单文件模块，保存在该项目现有 SQLite 的 `plugin_runtime_release_artifacts` 表中，以插件 UUID 和 Manifest 摘要绑定。内置插件（宿主构建拥有的代码）在 Host 启动时跟随当前构建，不从该表恢复旧版：当前构建的发行物照旧写入，但恢复只对宿主构建不拥有的条目生效（`apps/local-host/src/project-plugins.ts` 里带发行物的监督器条目都是宿主构建拥有的代码，所以这条恢复路径在正式装配里不会触发），此外只有 Schedule 提醒读这张表，按安装记录的摘要取插件显示名。宿主构建不拥有的条目在 Host 重启后若当前候选的内容与安装记录不同，就从该表恢复内容相同的那份实现；找不到就保持停用并报告，不运行内容不同的候选。首次安装、首次运行和用户手动替换前都会保存对应发行物。除内置插件外，项目关闭、Host 启动和发布新内容都不会改动安装记录；用户手动确认替换才调用 Runtime 的切换和回滚路径。发行物不进入插件私有数据，也不另建目录。Plugin Builder 本体也保留 Native 实现；Builder 创建的每个不可变插件发布仍随 Builder 私有数据保存，Host 重启时按 Runtime 安装记录恢复对应发布；发布新版只登记候选，库页手动升级才调用相同的 Runtime 路径。作者约定见 [插件版本升级](PLUGIN-DEVELOPMENT.md#插件版本升级)。
 
 ## 8. FD3 历史实现边界
 
@@ -113,13 +113,13 @@ Runtime 管理的首方 Native 插件会把其工厂实现打成单文件模块�
 
 当前项目目录通过按项声明的 [项目设置能力](PROJECT-SETTINGS.md) 读取；Workspace 已退出产品导航和运行图。设置槽、项目说明和私有存储保持各自边界。
 
-兼容启动时，`PluginStartContext.version` 表示 Runtime 实际选中的实现版本，供 UI、Artifact 和私有存储客户端验证身份。`install_id` 与 grants 仍来自原安装；安装记录的版本和 Manifest 指纹只在显式升级时改变。崩溃恢复遵循同样规则，停止或崩溃仍撤销该次执行上下文。
+启动时插件拿到的是 `install_id`（插件 UUID）与 grants，`PluginStartContext` 不再带版本；身份就是插件 UUID 加内容摘要。安装记录的 Manifest 指纹与包摘要只在本人确认替换时改变。崩溃恢复遵循同样规则，停止或崩溃仍撤销该次执行上下文。
 
-首方工作区插件可通过受控制令牌保护的 `POST /api/plugins/:pluginId/restart` 显式重试。达到恢复上限的插件继续隔离，普通重试和页面重开不解除。用户明确选择解除隔离时，Host 通过 `POST /api/plugins/:pluginId/release-quarantine` 发起一次受控恢复；启动成功才解除并重置恢复预算，失败仍隔离。两种操作均不改变安装版本、身份或 grants。
+首方工作区插件可通过受控制令牌保护的 `POST /api/plugins/:pluginId/restart` 显式重试。达到恢复上限的插件继续隔离，普通重试和页面重开不解除。用户明确选择解除隔离时，Host 通过 `POST /api/plugins/:pluginId/release-quarantine` 发起一次受控恢复；启动成功才解除并重置恢复预算，失败仍隔离。两种操作均不改变安装内容、身份或 grants。
 
 项目页上插件的占位（`apps/workbench/src/unavailable-plugin-stage.ts` 的项目分支）带这两个操作的入口，由宿主在 `project-plugin-stages.ts` 的 `restartOffer` 算出，不新增页面：监督器说启动失败、或安装是崩溃、且原因不是 `plugin.revoked`、安装没卸载，给「重启」；安装被隔离，给「解除隔离并重启」；只是被停用、被撤回同意（`plugin.revoked`）、`blocked` 或已卸载的，只写状态、不画按钮，因为重启不能把关掉的插件重新打开（路由本身也拒：撤销启用的得 409 `plugin.revoked`，已卸载的落到 404）。按钮（`data-project-plugin-restart` 与 `data-restart-plugin`）由工作台外壳的脚本发请求，带控制令牌，成功后重读页面，失败在占位里写原因；点击只认项目占位直属内容里的按钮、占位直接处在宿主的 surface pool、分栏或独占区而不嵌在别的插件舞台里，所以插件内容伪造同名按钮发不出请求，操作名只接受 `restart` 与 `release-quarantine`。占位是宿主画的静态内容，不执行插件的客户端，也不申请页面授权。Home 级插件的占位保持「查看插件状态」链接。
 
-按分区装配的插件（各插件自己的分区库实例）同样如此（109-3，第 113 批 B1）：Runtime 已持有安装、启动却失败（崩溃、已隔离、旧版本）时，分区插件宿主留下这个实例并记住失败，不在下一次请求里自动重试，只经上面的「重启」「解除隔离并重启」与升级路由恢复（`apps/local-host/src/project-plugins.ts` 的 `startPartitionPluginInstance`）。只有插件自己的代码崩溃才留实例（Runtime 记成 crashed 或 quarantined，原因只是入口失败）；平台因插件自己的声明、表或库拒绝了启动（声明不合法、结构对不上、库比这一版新、升级失败）的不留实例：没有可重启的东西，占位写原因或画升级卡片，人处理好后，下一次请求（卡片的「重新打开」）会再起一次。
+按分区装配的插件（各插件自己的分区库实例）同样如此（109-3，第 113 批 B1）：Runtime 已持有安装、启动却失败（崩溃、已隔离、旧版本）时，分区插件宿主留下这个实例并记住失败，不在下一次请求里自动重试，只经上面的「重启」「解除隔离并重启」与升级路由恢复（`apps/local-host/src/project-plugins.ts` 的 `startPartitionPluginInstance`）。只有插件自己的代码崩溃才留实例（Runtime 记成 crashed 或 quarantined，原因只是入口失败）；平台因插件自己的声明、表或库拒绝了启动（声明不合法、结构对不上、库的基线编号与声明不符）的不留实例：没有可重启的东西，占位写原因或画卡片，人处理好后，下一次请求（卡片的「重新打开」）会再起一次。
 
 ## 9. 合同台账
 

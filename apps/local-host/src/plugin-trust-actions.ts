@@ -93,7 +93,7 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
 function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: UnifiedPermissionService): PluginInstallService {
   return new PluginInstallService({ sceneAfterRestart: scene => sceneAfterRestart(home, scene), activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map(homeAgentDefinitions(home).skills.settings(scope).filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages: new PluginPackageStore(home),
     recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions, manifest, projectId, caller),
-    installInProject: (projectId, release, check, complete, choices) => installPackageInProject(source, projectId, release, check, complete, choices),
+    installInProject: (projectId, release, check, complete) => installPackageInProject(source, projectId, release, check, complete),
     presentationCatalog: projectId => installationPresentationCatalog(source, projectId),
     assertIntegrationsFree: async manifest => (await homeIntegrationRegistry(home)).assertFree(manifest),
     installed: (projectId, keptFor) => installedPluginsInProject(source, projectId, keptFor),

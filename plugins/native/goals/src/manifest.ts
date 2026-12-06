@@ -52,7 +52,6 @@ const GOALS_ROUTES: PluginRouteDeclaration[] = [
  */
 export const goalsManifest: PluginManifest = {
   plugin_uuid: GOALS_PLUGIN_ID,
-  version: "0.1.0",
   name: "Goals",
   summary: "确定目标，推进工作，留下结果。", summary_text: { key: "goals.directory.summary" },
   kind: "native",

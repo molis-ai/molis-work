@@ -8,7 +8,7 @@ import { contentDraftFromFolder, contentPayloadFromFolder, type PackContentOptio
 /** The file beside `skills/` that writes the publishing choices `pack-content` takes as options. */
 export const BUNDLED_PACK_OPTIONS_FILE = 'pack-content.json';
 // No `scope`: a signed package is installed into a project's partition and nowhere else (batch 109-3), so the key is refused as any unknown one.
-const OPTION_KEYS = new Set(['plugin_uuid', 'version', 'name', 'name_text', 'summary', 'summary_text', 'publisher_id', 'compatible_from', 'locales', 'system']);
+const OPTION_KEYS = new Set(['plugin_uuid', 'name', 'name_text', 'summary', 'summary_text', 'publisher_id', 'locales', 'system']);
 
 const invalid = (message: string): never => { throw pluginErrors.package_invalid(`${BUNDLED_PACK_OPTIONS_FILE}：${message}`); };
 const text = (value: unknown, key: string, required: boolean): string | undefined => {
@@ -23,14 +23,12 @@ export async function readBundledPackOptions(directory: string): Promise<PackCon
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return invalid('要是一个对象');
   const fields = raw as Record<string, unknown>;
   for (const key of Object.keys(fields)) if (!OPTION_KEYS.has(key)) invalid(`不认识的键 ${key}`);
-  const from = fields.compatible_from;
-  if (from !== undefined && (!Array.isArray(from) || !from.every(item => typeof item === 'string'))) invalid('compatible_from 要写成版本号的列表');
   const summary = text(fields.summary, 'summary', false);
-  return { pluginId: text(fields.plugin_uuid, 'plugin_uuid', true)!, version: text(fields.version, 'version', false), name: text(fields.name, 'name', true)!,
+  return { pluginId: text(fields.plugin_uuid, 'plugin_uuid', true)!, name: text(fields.name, 'name', true)!,
     publisherId: text(fields.publisher_id, 'publisher_id', true)!,
     ...(fields.name_text !== undefined ? { nameText: fields.name_text as PackContentOptions['nameText'] } : {}),
     ...(fields.summary_text !== undefined ? { summaryText: fields.summary_text as PackContentOptions['summaryText'] } : {}),
-    ...(summary ? { summary } : {}), ...(from ? { upgradesFrom: from as string[] } : {}),
+    ...(summary ? { summary } : {}),
     ...(fields.locales !== undefined ? { localeSource: { directory, declaration: fields.locales as PluginLocalesDeclaration } } : {}) };
 }
 

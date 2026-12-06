@@ -17,7 +17,7 @@ import type {
   PluginManifest,
   PluginPrivateStorage,
   PluginRuntimeRepository,
-  PluginUpgradeContext,
+  PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -31,7 +31,6 @@ import {
   PluginSupervisor,
   SqlitePluginEventsRepository,
   SqlitePluginRuntimeReleaseArtifactRepository,
-  pluginManifestDigest,
   SqlitePluginWiringRepository,
   outsidePluginAction,
   resolveActionProviderId,
@@ -97,7 +96,7 @@ export interface PluginPlatformOptions {
   /** Exchange data plugins record for each other, kept out of the 成果库 (specs/artifact-positioning A2). */
   processItems: ProcessItemsApplicationApi;
   ui: UiHostApi;
-  privateStorageFor(context: PluginUpgradeContext, manifest: PluginManifest): PluginPrivateStorage;
+  privateStorageFor(context: Omit<PluginStartContext, "services">, manifest: PluginManifest): PluginPrivateStorage;
   /** The Host's permission service for the platform services this partition's plugins use (batch 113 P3, `servicePermission`). */
   servicePermits?: import("@molis-ai/molis-work-plugin-runtime").PluginServicePermits;
   /** Test seam for `services.sourcePull`: the fetch its public-feed pulls go through. Production never passes it. */
@@ -261,7 +260,6 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     localePacks: identity.localePacks, databaseFor: identity.databaseFor,
     projectLibrary: projectLibraryOf(options), scheduler: options.scheduler,
     // A version switch that moves a package's library writes its new edition into this platform's install table (ruling (a), batch 109-3).
-    commitInstall: commitPartitionInstall(records),
     ...(options.partitionScope && homeInstalls ? { partitionScope: options.partitionScope } : {}),
     ...(options.projects ? { projects: options.projects } : {}),
     ...(options.sourcePullFetch ? { sourcePullFetch: options.sourcePullFetch } : {}),
@@ -378,7 +376,6 @@ type PartitionInstanceState = Pick<PluginInstanceRecord, "installation_generatio
 function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginInstanceRecord): boolean {
   return stored.installation_generation !== next.installation_generation
     || stored.plugin_id !== next.plugin_id
-    || stored.version !== next.version
     || stored.publisher_id !== next.publisher_id
     || stored.package_digest !== next.package_digest
     || stored.manifest_digest !== next.manifest_digest
@@ -391,27 +388,6 @@ function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginI
     || (stored.holds_owner_files === true) !== (next.holds_owner_files === true)
     || stored.grants.length !== next.grants.length
     || stored.grants.some((grant, index) => grant !== next.grants[index]);
-}
-
-/**
- * The commit point of a package's version switch whose partition library moved (ruling (a), batch 109-3), or whose project library
- * tables wait at their Worker's commit gate: the Home's install row is still exactly the edition the switch started from, and becomes the new
- * one.
- */
-function commitPartitionInstall(records: PluginRuntimeRepository): NonNullable<PluginHostExecutorOptions["commitInstall"]> {
-  return ({ current, next, previous }) => {
-    const stored = records.get(current.install_id);
-    if (!stored || JSON.stringify(stored) !== JSON.stringify(current) || current.execution !== "sandbox" || current.manifest_digest !== pluginManifestDigest(previous)
-      || next.install_id !== current.install_id || next.installation_generation !== current.installation_generation || next.plugin_id !== current.plugin_id) {
-      throw new ActionError("actions.provider_replaced", "安装记录或原发行版已变化，升级没有提交");
-    }
-    records.save(next);
-    // Puts the row back only while it is still exactly the edition written here: a project library whose own commit did not happen (S-59).
-    return () => {
-      const now = records.get(current.install_id);
-      if (now && JSON.stringify(now) === JSON.stringify(next)) records.save(current);
-    };
-  };
 }
 
 /**

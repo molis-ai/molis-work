@@ -140,10 +140,7 @@ export async function dispatchRuntimePluginRoute(
       sendLocalWebJson(response, 409, { error: state?.message ?? "插件升级失败", code: state?.code ?? "plugin_upgrade_failed" });
       return true;
     }
-    sendLocalWebJson(response, 200, {
-      state,
-      version: state.install_id ? platform.runtime.get(state.install_id).version : null,
-    });
+    sendLocalWebJson(response, 200, { state });
     return true;
   }
   const router = platform.router();

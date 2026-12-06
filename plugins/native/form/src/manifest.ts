@@ -23,7 +23,6 @@ const FORM_BODY_BYTES = 1_000_000;
 export const formManifest: PluginManifest = {
   plugin_uuid: FORM_PLUGIN_ID,
   sync: formSync,
-  version: "0.1.0",
   name: "Forms",
   summary: "建问卷，收答卷，看逐题汇总。", summary_text: { key: "form.directory.summary" },
   kind: "native",

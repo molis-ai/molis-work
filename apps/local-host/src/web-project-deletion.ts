@@ -52,7 +52,7 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
       const owners = projectDeletionLabels(homeDirectory ?? resolveConfiguredHome());
       const projectId = decodeLocalWebPathPart(scopeMatch[1]);
       try {
-        // Whether the dialog asks about the files in the default output directory: only when it has some (§3 「永久删除怎么做」).
+        // Whether the dialog asks about the files in the default location: only when it has some (§3 「永久删除怎么做」).
         const defaultOutput = await withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.projectDeletion.outputContents(projectId));
         sendJson(response, 200, { project_id: projectId, owners, default_output: defaultOutput });
       } catch (error) {
@@ -68,7 +68,7 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
         sendJson(response, 400, { error: uiText.text("workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key") });
         return true;
       }
-      // Only this page asks the person what happens to the files in the default output directory; nothing else is taken (SSC-23).
+      // Only this page asks the person what happens to the files in the default location; nothing else is taken (SSC-23).
       if (body.output_files !== undefined && body.output_files !== "keep" && body.output_files !== "delete") {
         sendJson(response, 400, { error: uiText.text("workbench.project-deletion.files-default-output-folder-can-only-be-kept") });
         return true;

@@ -65,7 +65,7 @@ async function changeDirectories(f: Home, projectId: string, change: string, inp
   const { revision } = await directories(f, projectId);
   return f.web.post<ProjectDirectories>(`/projects/${projectId}/api/project-settings/directories`, { change, input: { ...input, expected_revision: revision } });
 }
-const outputOf = (folders: ProjectDirectories) => folders.directories.find(row => row.roles.includes("output"))!;
+const outputOf = (folders: ProjectDirectories) => folders.directories.find(row => row.default)!;
 
 function pagesCount(f: Home, projectId: string) {
   const store = openPagesStore(f.home, projectId);
@@ -98,7 +98,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
   test(`RAC-463-FIXTURE-01 ${fixture}: a folder made the output over HTTP is read and announced once`, async t => {
     const { opened, openingIds, logs } = observe(t), workspace = await folder(t, "catalog-note"), f = await open(t, fixture);
     const project = await f.project("linked Catalog", ["pages"]);
-    const added = { workspace: outputOf(await changeDirectories(f, project.project_id, "set_output", { workspace_path: workspace.canonical_path })) };
+    const added = { workspace: outputOf(await changeDirectories(f, project.project_id, "set_default", { workspace_path: workspace.canonical_path })) };
     assert.equal(added.workspace.canonical_path, workspace.canonical_path);
     assert.deepEqual(opened, [], "settings are not a plugin route opening");
     const response = await get(f, pagesPath(project.project_id));
@@ -127,7 +127,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
     } });
     const project = await f.project("single folder", ["pages"]);
     // The catalog's folders are the project's setting; which folders the Host's reads reach is the supplied port's.
-    const linked = (await changeDirectories(f, project.project_id, "add_input", { workspace_path: catalog.canonical_path })).directories.find(row => row.canonical_path === catalog.canonical_path)!;
+    const linked = (await changeDirectories(f, project.project_id, "add", { workspace_path: catalog.canonical_path })).directories.find(row => row.canonical_path === catalog.canonical_path)!;
     const actions = f.host.actionClient(project.reference), caller = person(["workspace:read"], project.project_id);
     const fileOf = (workspace_id: string) => actions.invoke(caller, workspaceReadActions.file, { workspace_id, path: ["note.txt"], kind: "text" }) as Promise<{ outcome: string; text?: string }>;
     const read = await fileOf(supplied.workspace_id);

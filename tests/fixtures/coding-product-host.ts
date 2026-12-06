@@ -88,13 +88,13 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
     return { status: response.status, body: await response.json() as Output };
   };
   // The folder is the project's output, set in the project's settings as the person does: Coding writes and runs only there (SSC-15, SSC-17).
-  type Directories = { directories: Array<{ workspace_id: string; canonical_path: string; roles: string[] }>; revision: string };
+  type Directories = { directories: Array<{ workspace_id: string; canonical_path: string; default: boolean }>; revision: string };
   const read = await call<Directories>(project.project_id, "/api/project-settings/directories");
   assert.equal(read.status, 200, JSON.stringify(read.body));
   const set = await call<Directories>(project.project_id, "/api/project-settings/directories",
-    { change: "set_output", input: { workspace_path: directory, expected_revision: read.body.revision } });
+    { change: "set_default", input: { workspace_path: directory, expected_revision: read.body.revision } });
   assert.equal(set.status, 200, JSON.stringify(set.body));
-  const output = set.body.directories.filter(item => item.roles.includes("output"));
+  const output = set.body.directories.filter(item => item.default);
   assert.equal(output.length, 1, JSON.stringify(set.body));
   const workspaceId = output[0]!.workspace_id;
   const ended = (ref: AgentRunRef) => new Promise<AgentRunView>((resolve, reject) => {

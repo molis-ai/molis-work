@@ -161,7 +161,7 @@ export function createCodingExecutionReport(input: {
   ].filter(Boolean).join(" ") || "当前记录中无未结计划步骤或遗留提问（仍以人工审阅为准）。";
   const lastCheckpoint = run.turn_changes?.at(-1)?.files?.at(-1)?.checkpoint_id;
   const whereSummary = [
-    run.frozen.directories?.execution.kind === "worktree" ? `运行位置：独立工作树 ${run.frozen.directories.execution.worktree_id}。` : "运行位置：项目当前授权输出目录。",
+    run.frozen.directories?.execution.kind === "worktree" ? `运行位置：独立工作树 ${run.frozen.directories.execution.worktree_id}。` : "运行位置：项目里可读写的目录。",
     changedFiles.length ? `工作区含本轮 ${changedFiles.length} 个改动文件${lastCheckpoint ? `（最近检查点 ${lastCheckpoint}）` : ""}，尚未自动提交 Git。` : "工作区无本轮文件改动。",
   ].join(" ");
   const usage = codingUsageSummary(run.usage, reportChineseText);

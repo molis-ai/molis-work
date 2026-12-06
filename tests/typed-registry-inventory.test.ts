@@ -69,9 +69,9 @@ test("W3-07-9-01: the assembled Host registers no typed entry and exposes Goals 
     const folder = join(home, "output");
     await mkdir(folder);
     const { revision } = await host.actionClient(ref).invoke(user, projectDirectoryActions.get, {}) as ProjectDirectories;
-    await host.actionClient(ref).invoke(user, projectDirectoryActions.setOutput, { workspace_path: folder, expected_revision: revision });
+    await host.actionClient(ref).invoke(user, projectDirectoryActions.setDefault, { workspace_path: folder, expected_revision: revision });
     const read = await host.actionClient(ref).invoke(user, projectDirectoryActions.get, {}) as ProjectDirectories;
-    assert.equal(read.directories.find(row => row.roles.includes("output"))?.canonical_path, await realpath(folder));
+    assert.equal(read.directories.find(row => row.default)?.canonical_path, await realpath(folder));
     const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
       project_id: ref.project_id, permissions: ["goals:read", "goals:write"] };
     const directory = await host.actionClient(ref).discover(caller);

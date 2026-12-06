@@ -55,7 +55,7 @@ const review = (files: ReadonlyArray<{ path: string; before_text: string | null;
 });
 
 let shared: Promise<Fixture> | undefined;
-/** One set of repositories for the whole file: the output, an input, a parent repository, a pointer elsewhere, a link and a moved work tree. */
+/** One set of repositories for the whole file: a read-write folder, a read-only one, a parent repository, a pointer elsewhere, a link and a moved work tree. */
 function fixture(): Promise<Fixture> {
   shared ??= (async () => {
     const root = await realpath(await mkdtemp(path.join(tmpdir(), "vcs-scope-")));
@@ -74,16 +74,16 @@ function fixture(): Promise<Fixture> {
     // The person's own global and system configuration, named in their login environment (decision 96).
     await writeFile(path.join(root, "person.gitconfig"), "[user]\n\tname = Person\n\temail = person@example.invalid\n");
     await writeFile(path.join(root, "person-system.gitconfig"), "");
-    const folders: Record<string, { path: string; output: boolean }> = {
-      out: { path: out, output: true }, in: { path: input, output: false }, child: { path: path.join(parent, "child"), output: false },
-      ptr: { path: path.join(projects, "ptr"), output: false }, link: { path: path.join(projects, "link"), output: false }, moved: { path: moved, output: false },
+    const folders: Record<string, { path: string; writable: boolean }> = {
+      out: { path: out, writable: true }, in: { path: input, writable: false }, child: { path: path.join(parent, "child"), writable: false },
+      ptr: { path: path.join(projects, "ptr"), writable: false }, link: { path: path.join(projects, "link"), writable: false }, moved: { path: moved, writable: false },
     };
-    // The directory library as the Host's catalog answers it: an unknown folder is not the project's, an input is refused for writing.
+    // The directory library as the Host's catalog answers it: an unknown folder is not the project's, a read-only one is refused for writing.
     const directories: VcsDirectoryPort = {
       async workspace(projectId, workspaceId, mode) {
         const folder = projectId === "p1" ? folders[workspaceId] : undefined;
         if (!folder) throw new ActionError("projects.directory_revoked", "not this project's folder");
-        if (mode === "write" && !folder.output) throw new ActionError("projects.directory_input_only", "input only", { details: { workspace_id: workspaceId } });
+        if (mode === "write" && !folder.writable) throw new ActionError("projects.directory_read_only", "read-only", { details: { workspace_id: workspaceId } });
         return folder;
       },
     };
@@ -238,7 +238,7 @@ test("S-git-plugin-command-scope ④ directories outside what the call may use a
   const w = f.writer();
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "nope" } }), "projects.directory_revoked", "unknown folder");
   await refused(f, () => w.run({ program: "git", args: ["commit", "-F", "-"], directory: { workspace_id: "in" }, stdin: "m" }), "vcs.directory_denied", "write outside the review's folder");
-  await refused(f, () => f.writer({ workspace_id: "in" }).run({ program: "git", args: ["commit", "-F", "-"], directory: { workspace_id: "in" }, stdin: "m" }), "projects.directory_input_only", "input folder for writing");
+  await refused(f, () => f.writer({ workspace_id: "in" }).run({ program: "git", args: ["commit", "-F", "-"], directory: { workspace_id: "in" }, stdin: "m" }), "projects.directory_read_only", "read-only folder for writing");
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "out", derived: "../x" } }), "vcs.directory_denied", "derived name with ..");
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "out", derived: "never-made" } }), "vcs.directory_denied", "derived directory not allocated");
   await refused(f, () => f.read.run({ program: "git", args: ["ls-files", "--", "../b.txt"], directory: { workspace_id: "out" } }), "vcs.path_invalid", "path with ..");
@@ -255,7 +255,7 @@ test("S-git-plugin-command-scope ⑤ a parent repository and a .git pointer else
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "child" } }), "vcs.not_a_repository", "a folder inside another repository");
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "ptr" } }), "vcs.parent_repository", ".git pointing elsewhere");
   await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "moved" } }), /^vcs\.(parent_repository|not_a_repository)$/u, "core.worktree moving the work tree");
-  // The control: an allocated derived work tree whose .git names the output's worktrees and is named back.
+  // The control: an allocated derived work tree whose .git names the read-write folder's worktrees and is named back.
   const w = f.writer();
   const derived = await w.allocate({ workspace_id: "out", name: "w1" });
   assert.deepEqual(derived, { workspace_id: "out", derived: "w1" });
@@ -400,7 +400,7 @@ test("S-git-plugin-command-scope ⑨ S-11 writeReviewedFiles and publishIndex re
   await refused(f, () => w.writeReviewedFiles({ directory: dir, files: [file(), { path: "linkdir/x.txt", before_fingerprint: null, after_text: "x\n", after_mode: "100644" }] }), "vcs.link_refused", "link on the path");
   assert.equal(await lstat(path.join(f.root, "elsewhere", "x.txt")).catch(() => null), null);
   await rm(path.join(f.out, "linkdir"));
-  // A derived directory is not the output: reviewed writes go only to the review's own folder.
+  // A derived directory is not the folder itself: reviewed writes go only to the review's own folder.
   await refused(f, () => w.writeReviewedFiles({ directory: { workspace_id: "out", derived: "w1" }, files: [file()] }), /^vcs\.directory_denied$/u, "derived directory");
   assert.equal(await disk(), before, "the disk is unchanged");
 
@@ -531,7 +531,7 @@ async function vetFixture(t: { after(fn: () => Promise<void> | void): void }, op
     plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "vet-1", project_id: "p1", programs: ["git"], tempRoot: temp, environment,
     directories: { async workspace(_project, id) {
       if (!folders[id]) throw new ActionError("projects.directory_revoked", "not this project's folder");
-      return { path: folders[id]!, output: true };
+      return { path: folders[id]!, writable: true };
     } },
     process: request => {
       requests.push(request);
@@ -594,7 +594,7 @@ test("S-53 S-git-plugin-command-scope ⑤ the two checks run once per call and p
   client = v.call();
   await client.run(v.diff);
   assert.equal(await v.cost(() => client.run({ ...v.diff, directory: { workspace_id: "other" } })), one, "another folder");
-  // A derived folder of the same output is a place of its own.
+  // A derived folder of the same read-write folder is a place of its own.
   const w = v.writer();
   const derived = await w.allocate({ workspace_id: "repo", name: "w1" });
   const head = (await git(v.repo, "rev-parse", "HEAD")).trim();
@@ -726,7 +726,7 @@ test("S-53 asking where Git keeps its configuration fails without a temporary di
   await mkdir(temp);
   const install = createVcsInstall({
     plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "vet-2", project_id: "p1", programs: ["git"], tempRoot: temp, environment: { ...cleanEnv, HOME: v.home },
-    directories: { async workspace() { return { path: v.repo, output: true }; } }, process: spawnVcsProcess, assertInstall: () => {},
+    directories: { async workspace() { return { path: v.repo, writable: true }; } }, process: spawnVcsProcess, assertInstall: () => {},
   });
   t.after(() => install.dispose());
   const unhandled: unknown[] = [];

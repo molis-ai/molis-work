@@ -453,12 +453,12 @@ test("canonical workspace routing supports symlinks, multiple project candidates
       });
       assert.equal(initial.project?.project_id, first.project_id);
       assert.equal(catalog.listRuntimeContextBindings().length, 0);
-      // SSC-22: the context carries the folder's path; its row is found by that path. Each project also has its own output membership.
+      // SSC-22: the context carries the folder's path; its row is found by that path. Each project also has its own default location.
       const workspaceId = catalog.listWorkspaceDirectory().find(record => record.canonical_path === initial.context.workspace?.canonical_path)!.workspace_id;
       const atWorkspace = () => catalog.listWorkspaceMemberships().filter(membership => membership.workspace_id === workspaceId);
       const initialMembership = atWorkspace();
       assert.equal(initialMembership.length, 1);
-      assert.deepEqual(initialMembership[0]?.roles, ["input"]);
+      assert.equal(initialMembership[0]?.default, false);
       assert.equal(initialMembership[0]?.workspace_name, "ordinary-project-directory");
 
       const aliasResolved = catalog.resolveRuntimeContext(aliasSession);
@@ -482,9 +482,9 @@ test("canonical workspace routing supports symlinks, multiple project candidates
         actor_id: "runtime-codex",
       });
       assert.equal(sessionOverride.project?.project_id, second.project_id);
-      // Both projects have the folder as an input; neither is its default (no default project is kept).
-      assert.deepEqual(atWorkspace().map(membership => [membership.project_id, membership.roles]).sort(),
-        [[first.project_id, ["input"]], [second.project_id, ["input"]]].sort());
+      // Both projects have the folder; in neither is it the default directory (no default project is kept).
+      assert.deepEqual(atWorkspace().map(membership => [membership.project_id, membership.default]).sort(),
+        [[first.project_id, false], [second.project_id, false]].sort());
       assert.equal(catalog.resolveRuntimeContext(firstSession).project?.project_id, first.project_id);
       assert.equal(catalog.resolveRuntimeContext(aliasSession).project?.project_id, second.project_id);
       assert.equal(catalog.resolveRuntimeContext(workspaceContext("codex", "thread-3", workspace)).status, "suggested");
@@ -494,7 +494,7 @@ test("canonical workspace routing supports symlinks, multiple project candidates
       catalog.changeDirectories({
         project_id: second.project_id,
         actor_id: "user",
-        change: { kind: "remove_input", workspace_id: workspaceId },
+        change: { kind: "remove", workspace_id: workspaceId },
         expected_revision: catalog.projectDirectories(second.project_id).revision,
       });
       const needsChoice = catalog.resolveRuntimeContext(workspaceContext("generic", null, workspace));
@@ -522,7 +522,7 @@ test("SSC-22 SSC-17 a Runtime in a project's default output directory is offered
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: join(directory, "home", ".molis-work") });
     try {
       const project = await catalog.createProject({ display_name: "产品规划", actor_id: "user" });
-      const outputId = catalog.outputDirectory(project.project_id).workspace_id;
+      const outputId = catalog.defaultDirectory(project.project_id).workspace_id;
       const place = catalog.prepareWorkspaceDirectory(project.project_id, outputId, "write").path;
       const there = workspaceContext("codex", null, place);
       const resolved = catalog.resolveRuntimeContext(there);
@@ -531,7 +531,7 @@ test("SSC-22 SSC-17 a Runtime in a project's default output directory is offered
       const unlinked = catalog.unbindRuntimeContext({ context: there, actor_id: "runtime-codex",
         binding_scope: "workspace", project_id: project.project_id });
       assert.deepEqual([unlinked.changed, unlinked.unbound_project], [false, null]);
-      assert.deepEqual(catalog.projectDirectories(project.project_id).directories.map(item => [item.workspace_id, item.roles]), [[outputId, ["output"]]]);
+      assert.deepEqual(catalog.projectDirectories(project.project_id).directories.map(item => [item.workspace_id, item.default]), [[outputId, true]]);
       assert.equal(catalog.resolveRuntimeContext(there).status, "suggested", "the folder still offers its project");
     } finally {
       catalog.close();
@@ -724,7 +724,7 @@ test("SRB-14 no way a tool brings a directory into a project makes it the person
       assert.deepEqual(record("created")?.project_ids, [createdProject.connection!.project_id]);
       assert.deepEqual(record("created")?.person_project_ids, []);
       // The tool's relation counts once the person links it, and a terminal opened there afterwards does not take it back.
-      catalog.addWorkspaceProject({ canonical_path: terminal.canonical_path, project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+      catalog.addWorkspaceProject({ canonical_path: terminal.canonical_path, project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID });
       assert.deepEqual(record("terminal")?.person_project_ids, [projectId]);
       await catalog.commit(() => catalog.terminalPanels.insert({ install_id: "fixture", project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, panel_id: "source-panel-2",
         key: "second", subject: null, runtime: "codex", launch_command: "codex", launch_args: [], title: "终端" }, terminal.canonical_path));

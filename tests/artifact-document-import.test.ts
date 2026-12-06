@@ -443,7 +443,7 @@ test("catalog project HTTP imports keep independent snapshots and all read paths
   await mkdir(outputFolder, { recursive: true });
   await writeFile(join(outputFolder, "result.txt"), "Explicit configured workspace result");
   for (const project of [alpha, beta]) catalog.changeDirectories({ project_id: project.project_id, actor_id: "fixture-user",
-    change: { kind: "set_output", target: { workspace_path: outputFolder } }, expected_revision: catalog.projectDirectories(project.project_id).revision });
+    change: { kind: "set_default", target: { workspace_path: outputFolder } }, expected_revision: catalog.projectDirectories(project.project_id).revision });
   catalog.close();
   server = createMolisWorkWebServer({ homeDirectory: directory, projectRoot: directory, controlToken });
   await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));

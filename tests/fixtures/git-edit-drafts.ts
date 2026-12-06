@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openGoalBrowser } from "./goal-browser.js";
 import { pluginFrameBrowser } from "./plugin-frame-browser.js";
-import { setProjectOutputFolder } from "./project-directories-http.js";
+import { setProjectDefaultFolder } from "./project-directories-http.js";
 import { CODING_TAKEN } from "./coding-composer.js";
 import type { TestContext } from "node:test";
 
@@ -33,7 +33,7 @@ export async function gitEditor(t: TestContext, surface: "git" | "coding", confl
     assert.equal(merge.status, 1, merge.stderr);
     assert.equal(git("diff", "--name-only", "--diff-filter=U").split("\n").length, 2);
   }
-  const workspace = await setProjectOutputFolder(browser.web, browser.projectId, root);
+  const workspace = await setProjectDefaultFolder(browser.web, browser.projectId, root);
   const frame = await pluginFrameBrowser(t, browser, surface);
   const visible = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`;
   const codingFace = async (face: "files" | "sessions") => {

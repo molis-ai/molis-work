@@ -18,7 +18,6 @@ test("W1-18-SESSION-CONFIRM-01 a fresh Session only gets the exact workspace Pro
       canonical_path: workspacePath,
       project_id: project.project_id,
       actor_id: "user",
-      user_confirmed: true,
     });
     const context: RuntimeWorkContext = {
       runtime_id: "codex",
@@ -33,7 +32,8 @@ test("W1-18-SESSION-CONFIRM-01 a fresh Session only gets the exact workspace Pro
     assert.equal(resolution.connection, null);
     assert.deepEqual(resolution.suggested_projects.map(item => item.project_id), [project.project_id]);
     assert.equal(catalog.listRuntimeContextBindings().length, 0);
-    assert.equal(catalog.listWorkspaceMemberships().some((membership) => membership.is_default), false);
+    // Linking the folder does not make it the project's default directory: the default location stays.
+    assert.equal(catalog.listWorkspaceMemberships().some((membership) => membership.default && !membership.workspace_id.startsWith("workspace-output-")), false);
   } finally {
     catalog.close();
     await rm(directory, { recursive: true, force: true });
@@ -62,7 +62,7 @@ test("W1-18-SESSION-CONFIRM-01 formal MCP requires confirmation, restores that S
   const resolve = async () => { const reply = await call("molis_work_v1_context_resolve"); assert.equal(reply.isError, false, reply.content[0]?.text); return JSON.parse(reply.content[0]!.text); };
   try {
     const project = await catalog.createProject({ display_name: "Exact workspace", actor_id: "user" });
-    catalog.addWorkspaceProject({ canonical_path: workspace, project_id: project.project_id, actor_id: "user", user_confirmed: true });
+    catalog.addWorkspaceProject({ canonical_path: workspace, project_id: project.project_id, actor_id: "user" });
     const fresh = await resolve();
     assert.equal(fresh.status, "suggested"); assert.equal(fresh.connection, null);
     assert.deepEqual(fresh.suggested_projects.map((item: { project_id: string }) => item.project_id), [project.project_id]);

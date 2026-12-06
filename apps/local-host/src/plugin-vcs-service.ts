@@ -67,13 +67,13 @@ export interface VcsProcessResult { readonly exit_code: number; readonly stdout:
 /** Starts one program, without a shell; the default is `spawnVcsProcess`. Tests count what starts through this port. */
 export type VcsProcessPort = (request: VcsProcessRequest) => Promise<VcsProcessResult>;
 
-/** The project's directories from the directory library, read now (S-directory-output-only). */
+/** The project's directories from the directory library, read now (S-directory-read-only). */
 export interface VcsDirectoryPort {
   /**
-   * The folder `workspace_id` of the project: verified real path and state `ok`, or refused. With `mode: "write"` a folder that is only an
-   * input is refused with the library's own code (`projects.directory_input_only`). `output` says whether it is the project's output.
+   * The folder `workspace_id` of the project: verified real path and state `ok`, or refused. With `mode: "write"` a folder the person set
+   * read-only is refused with the library's own code (`projects.directory_read_only`). `writable` says whether it is read-write now.
    */
-  workspace(projectId: string, workspaceId: string, mode: "read" | "write"): Promise<{ readonly path: string; readonly output: boolean }>;
+  workspace(projectId: string, workspaceId: string, mode: "read" | "write"): Promise<{ readonly path: string; readonly writable: boolean }>;
 }
 
 /** The plugin installation that called the running action, as the Host issued its caller (S-15); never anything a plugin wrote. */
@@ -388,9 +388,9 @@ class VcsExecutor {
     const root = await sameRealDirectory(folder.path);
     if (derived === undefined) {
       const { gitdir } = await repositoryOf(root, { kind: "workspace", output: root });
-      return { kind: "workspace", root, gitdir, output: folder.output ? root : null, workspace_id: workspaceId, derived: null };
+      return { kind: "workspace", root, gitdir, output: folder.writable ? root : null, workspace_id: workspaceId, derived: null };
     }
-    if (!folder.output) throw vcsErrors.directory_denied("派生目录只在输出目录下");
+    if (!folder.writable) throw vcsErrors.directory_denied("派生目录只在可读写的目录下");
     const place = await derivedDirectory(root, this.options.install_id, derived as string);
     const { gitdir } = await repositoryOf(place, { kind: "derived", output: root });
     return { kind: "derived", root: place, gitdir, output: root, workspace_id: workspaceId, derived: derived as string };
@@ -657,7 +657,7 @@ class VcsExecutor {
   /** Replaces what the plan names by the platform's own values, after checking them against the repository and the call. */
   private async substitute(call: VcsCall, plan: VcsPlan, place: VcsPlace, argv: string[], pinned: string | undefined, configuration: Array<readonly [string, string]>) {
     if (plan.derived) {
-      if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("派生目录只在输出目录里加或移除");
+      if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("派生目录只在可读写的目录里加或移除");
       if (plan.derived.allocated) {
         if (!call.allocated.has(plan.derived.name)) throw vcsErrors.directory_denied("这个派生目录没有在这次审查里分配");
         argv[plan.derived.index] = path.join(derivedNamespace(place.output, this.options.install_id), plan.derived.name);
@@ -677,9 +677,9 @@ class VcsExecutor {
     }
     if (plan.configWrite) {
       const { key, value } = plan.configWrite;
-      if (place.kind !== "workspace" || !place.output) throw vcsErrors.config_refused("只在输出目录的仓库里写配置");
+      if (place.kind !== "workspace" || !place.output) throw vcsErrors.config_refused("只在可读写目录的仓库里写配置");
       if (key.endsWith(".remote") && !(await this.remotes(call, place)).includes(value)) throw vcsErrors.config_refused("branch.<b>.remote 只能是已配置的远端名");
-      if (key.endsWith(".molisWorkOrigin") && !validOrigin(value, place.output)) throw vcsErrors.config_refused("来源记录要写 {version:1, owner:<输出目录>, base:<提交>}");
+      if (key.endsWith(".molisWorkOrigin") && !validOrigin(value, place.output)) throw vcsErrors.config_refused("来源记录要写 {version:1, owner:<所在目录>, base:<提交>}");
     }
   }
 
@@ -840,7 +840,7 @@ class VcsExecutor {
   }
 
   /**
-   * `writeReviewedFiles` (S-git-plugin-command-scope ⑨, S-11): only the output directory of the review, only the document's files, each with
+   * `writeReviewedFiles` (S-git-plugin-command-scope ⑨, S-11): only the read-write directory of the review, only the document's files, each with
    * exactly the reviewed text and mode; the path rules and fingerprints are checked for every file before the first one is written.
    */
   async writeReviewedFiles(call: VcsCall, input: unknown): Promise<void> {
@@ -849,7 +849,7 @@ class VcsExecutor {
       throw vcsErrors.value_invalid("writeReviewedFiles 要写 {directory, files}");
     }
     const place = await this.place(call, input.directory, true);
-    if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("只写这次审查的输出目录");
+    if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("只写这次审查的可读写目录");
     const document = call.review?.document;
     const reviewedFiles = document?.shape === "file-changes" ? document.files : [];
     const seen = new Set<string>();
@@ -880,7 +880,7 @@ class VcsExecutor {
     this.alive(call);
     if (!plain(input) || !exactKeys(input, ["workspace_id", "name"]) || typeof input.name !== "string" || !DERIVED_NAME.test(input.name)) throw vcsErrors.value_invalid("allocate 要写 {workspace_id, name}，名字是小写字母、数字和连字符");
     const place = await this.place(call, { workspace_id: input.workspace_id }, true);
-    if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("派生目录只在输出目录下");
+    if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("派生目录只在可读写的目录下");
     await this.gate(call);
     const name = input.name, output = place.output;
     await this.effect(call, () => allocateDerived(output, this.options.install_id, name, () => this.alive(call)));
@@ -958,7 +958,7 @@ function presetsOf(value: unknown): { hooks: boolean; filters: boolean; pinned: 
   return chosen;
 }
 
-/** `branch.<b>.molisWorkOrigin`: exactly `{version:1, owner:<the output's real path>, base:<object id>}`. */
+/** `branch.<b>.molisWorkOrigin`: exactly `{version:1, owner:<the read-write folder's real path>, base:<object id>}`. */
 function validOrigin(value: string, output: string): boolean {
   try {
     const origin: unknown = JSON.parse(value);
@@ -1087,10 +1087,10 @@ export function catalogVcsDirectories(home: string): VcsDirectoryPort {
       return catalog({ homeDirectory: home }, projects => {
         const folder = projects.projectDirectories(projectId).directories.find(item => item.workspace_id === workspaceId);
         if (!folder || !folder.realpath_verified || folder.state !== "ok") throw vcsErrors.directory_denied("不是本项目已关联且核实过的目录");
-        const output = folder.roles.includes("output");
-        // Writing only in the output (S-directory-output-only): a folder that is only an input is refused with the library's own code.
-        if (mode === "write" && !output) projects.prepareWorkspaceDirectory(projectId, workspaceId, "write");
-        return { path: folder.canonical_path, output };
+        const writable = folder.access === "read_write";
+        // Writing only in a read-write folder (S-directory-read-only): a read-only one is refused with the library's own code.
+        if (mode === "write" && !writable) projects.prepareWorkspaceDirectory(projectId, workspaceId, "write");
+        return { path: folder.canonical_path, writable };
       });
     },
   };

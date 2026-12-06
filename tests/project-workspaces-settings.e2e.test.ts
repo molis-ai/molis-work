@@ -8,11 +8,12 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
-// 「输入与输出」 in project settings (design workbench-shared-paths 03; 05-materials-directories B1 ④): inputs that can be added, removed and
-// made the output; the one output (SSC-03), the default one until another is chosen and not made before it is used (SSC-24); a change made
-// elsewhere meanwhile is refused and read again (SSC-03); what a folder stands in for, changed and unlinked here (SSC-26), a refused folder
-// said where it was chosen (SSC-27). Git reads the output (Files did too until batch 06 retired it); a Coding session keeps the folder it was given.
-test("SSC-03 SSC-24 SSC-26 SSC-27 inputs and output: add, make output, refuse a stale revision, change and unlink what a folder stands in for; Git follows the output, Coding stays", { timeout: 150_000 }, async t => {
+// 「文件夹」 in project settings (batch 113 D-10, the two-layer directory model; design 05-materials-directories B1 ④): folders that can be
+// added, removed, switched between read-only and read-write, or made the default working directory; the one default working directory, the
+// default location until another is chosen and not made before it is used (SSC-24); a change made elsewhere meanwhile is refused and read
+// again (SSC-03); what a folder stands in for, changed and unlinked here (SSC-26), a refused folder said where it was chosen (SSC-27). Git
+// reads the default working directory; a Coding session keeps the folder it was given.
+test("SSC-03 SSC-24 SSC-26 SSC-27 D-10 folders: add, switch read-only, make the default, refuse a stale revision, change and unlink what a folder stands in for; Git follows the default, Coding stays", { timeout: 150_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded");
   if (!browser) return;
   const git = await pluginFrameBrowser(t, browser, "git");
@@ -32,13 +33,14 @@ test("SSC-03 SSC-24 SSC-26 SSC-27 inputs and output: add, make output, refuse a 
   const section = "document.querySelector('[data-project-directories]')";
   const ready = `${section}?.dataset.state==='ready' && !${section}.hasAttribute('aria-busy')`;
   const status = () => evaluate<string>(`${section}.querySelector('[data-directories-status]').textContent`);
-  const row = (list: "inputs" | "output", name: string) => `${section}.querySelector('[data-directories-${list}] [data-directory-row]:has([title$="/${name}"])')`;
-  const outputPath = () => evaluate<string>(`${section}.querySelector('[data-directories-output] [data-text=path]')?.title ?? ''`);
+  const row = (name: string) => `${section}.querySelector('[data-directories-list] [data-directory-row]:has([title$="/${name}"])')`;
+  const defaultPath = () => evaluate<string>(`${section}.querySelector('[data-directories-default] [data-text=default]')?.title ?? ''`);
   const api = (path: string, body?: unknown, method = "POST") => evaluate<any>(`(async()=>{const response=await fetch(${JSON.stringify(prefix + path)},${body === undefined ? '{}' : `{method:${JSON.stringify(method)},headers:molisWorkControlHeaders(),body:JSON.stringify(${JSON.stringify(body)})}`});return {status:response.status,body:await response.json()};})()`);
+  const picks = (path: string) => evaluate(`(()=>{const original=window.fetch;window.fetch=(input,init)=>String(input).endsWith('/api/workspaces/pick')?(window.fetch=original,Promise.resolve(Response.json({path:${JSON.stringify(path)}}))):original(input,init);})()`);
   const add = async (path: string, name: string) => {
     await evaluate(`${section}.querySelector('[data-directories-add] [name=path]').value=${JSON.stringify(path)}`);
     await click('[data-directories-add] [type=submit]');
-    await waitFor(`!!${row("inputs", name)} && ${ready}`);
+    await waitFor(`!!${row(name)} && ${ready}`);
   };
 
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -50,11 +52,14 @@ test("SSC-03 SSC-24 SSC-26 SSC-27 inputs and output: add, make output, refuse a 
   assert.match(await evaluate<string>("document.querySelector('[data-directory-panel=project-settings] [data-settings-section=workspaces]').textContent"), /文件夹/);
   await click("[data-directory-panel=project-settings] [data-settings-section=workspaces]");
   await waitFor(ready);
-  // The one output is the default output directory, named so; it is made only when first used (SSC-24).
-  assert.equal(await evaluate(`${section}.querySelectorAll('[data-directories-output] [data-directory-row]').length`), 1);
-  assert.equal(await evaluate(`${section}.querySelector('[data-directories-output] [data-text=name]').textContent`), "默认输出目录");
-  assert.ok((await outputPath()).endsWith(`/outputs/${projectId}`));
-  assert.equal(await evaluate(`!!${section}.querySelector('[data-directories-output] [data-if=unmade]')`), !defaultMade);
+  // The one folder is the default location, named so and the default working directory; it is made only when first used (SSC-24).
+  assert.equal(await evaluate(`${section}.querySelectorAll('[data-directories-list] [data-directory-row]').length`), 1);
+  const only = `${section}.querySelector('[data-directories-list] [data-directory-row]')`;
+  assert.equal(await evaluate(`${only}.querySelector('[data-text=name]').textContent`), "默认位置");
+  assert.equal(await evaluate(`!!${only}.querySelector('[data-if=default]') && ${only}.querySelector('input[data-act=access]').checked && ${only}.querySelector('input[data-act=access]').disabled`), true,
+    "the default working directory is always read-write");
+  assert.ok((await defaultPath()).endsWith(`/outputs/${projectId}`));
+  assert.equal(await evaluate(`!!${only}.querySelector('[data-if=unmade]')`), !defaultMade);
 
   t.diagnostic("a refused add keeps the path to correct");
   await command("Network.enable", {}, sessionId);
@@ -63,13 +68,20 @@ test("SSC-03 SSC-24 SSC-26 SSC-27 inputs and output: add, make output, refuse a 
   await click("[data-directories-add] [type=submit]");
   await waitFor(`${section}.querySelector('[data-directories-status]').dataset.tone==='error' && ${ready}`);
   assert.equal(await evaluate(`${section}.querySelector('[data-directories-add] [name=path]').value`), join(homeDirectory, "alpha"));
-  assert.equal(await evaluate(`${section}.querySelectorAll('[data-directories-inputs] [data-directory-row]').length`), 0);
+  assert.equal(await evaluate(`${section}.querySelectorAll('[data-directories-list] [data-directory-row]').length`), 1);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
 
   for (const name of ["alpha", "beta"]) { t.diagnostic("add " + name); await add(join(homeDirectory, name), name); }
-  assert.match(await status(), /「beta」加为输入了/);
+  assert.match(await status(), /「beta」加进来了/);
+  // Adding asks nothing more: the line that says so offers to take it back in one click (D-16), the files untouched.
+  await click(`[data-directories-status] [data-act=undo-add]`);
+  await waitFor(`!${row("beta")} && ${ready}`);
+  assert.match(await status(), /「beta」不再关联到这个项目/);
+  await add(join(homeDirectory, "beta"), "beta");
   assert.equal(await evaluate(`${section}.querySelector('[data-directories-add] [name=path]').value`), "");
-  const ids = await evaluate<Record<string, string>>(`Object.fromEntries(["alpha","beta"].map(name=>[name,${section}.querySelector('[data-directories-inputs] [data-directory-row]:has([title$="/'+name+'"])').dataset.directoryRow]))`);
+  // A folder the person adds is read-write (D-10).
+  assert.equal(await evaluate(`${row("alpha")}.querySelector('input[data-act=access]').checked && !${row("alpha")}.querySelector('[data-if=read-only]')`), true);
+  const ids = await evaluate<Record<string, string>>(`Object.fromEntries(["alpha","beta"].map(name=>[name,${section}.querySelector('[data-directories-list] [data-directory-row]:has([title$="/'+name+'"])').dataset.directoryRow]))`);
 
   t.diagnostic("a Coding session keeps the folder it was given");
   const session = await api("/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", { title: "独立目录" });
@@ -77,31 +89,37 @@ test("SSC-03 SSC-24 SSC-26 SSC-27 inputs and output: add, make output, refuse a 
   const sessionPath = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/" + session.body.session.session_id;
   assert.equal((await api(sessionPath, { configuration: { intent: "discuss", workspace_id: ids.alpha, provider_id: "", model_id: "" } }, "PATCH")).status, 200);
 
-  t.diagnostic("make beta the output");
-  await click(`[data-project-directories] [data-act=set-output][data-workspace="${ids.beta}"]`);
-  await waitFor(`(${section}.querySelector('[data-directories-output] [data-text=path]')?.title ?? '').endsWith('/beta') && ${ready}`);
-  assert.match(await status(), /输出改成「beta」了/);
-  assert.equal(await evaluate(`!!${row("output", "beta")}?.querySelector('[data-if=input]') && !!${row("output", "beta")}?.querySelector('[data-if=output]')`), true);
-  assert.equal(await evaluate(`!!${row("inputs", "beta")}?.querySelector('[data-if=same]') && !${row("inputs", "beta")}?.querySelector('[data-act=set-output]')`), true);
+  t.diagnostic("make beta the default working directory");
+  await click(`[data-project-directories] [data-act=set-default][data-workspace="${ids.beta}"]`);
+  await waitFor(`(${section}.querySelector('[data-directories-default] [data-text=default]')?.title ?? '').endsWith('/beta') && ${ready}`);
+  assert.match(await status(), /默认工作目录改成「beta」了/);
+  assert.equal(await evaluate(`!!${row("beta")}?.querySelector('[data-if=default]') && !${row("beta")}?.querySelector('[data-act=set-default]') && ${row("beta")}.querySelector('input[data-act=access]').disabled`), true);
+  assert.equal(await evaluate(`${section}.querySelectorAll('[data-directories-list] [data-directory-row]').length`), 2, "the default location, which no one chose, leaves the project; its files stay");
   assert.equal((await api(sessionPath)).body.configuration.workspace_id, ids.alpha);
-  t.diagnostic("Git reads the output");
+  t.diagnostic("Git reads the default working directory");
   await click("[data-plugin-strip] [data-plugin-id=git]");
   await git.waitFor("document.querySelector('[data-companion=git]')?.textContent.includes('beta.txt')");
 
-  t.diagnostic("standalone settings: a change made elsewhere meanwhile is refused and read again (SSC-03)");
+  t.diagnostic("standalone settings: switch alpha read-only; a change made elsewhere meanwhile is refused and read again (SSC-03)");
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/settings/workspaces" }, sessionId));
   await waitFor(ready);
-  assert.ok((await outputPath()).endsWith("/beta"));
+  assert.ok((await defaultPath()).endsWith("/beta"));
+  await evaluate(`${row("alpha")}.querySelector('input[data-act=access]').click()`);
+  await waitFor(`!!${row("alpha")}?.querySelector('[data-if=read-only]') && ${ready}`);
+  assert.match(await status(), /「alpha」改成只读了/);
+  assert.equal(await evaluate(`!${row("alpha")}.querySelector('[data-act=set-default]') && !${row("alpha")}.querySelector('input[data-act=access]').checked`), true,
+    "a read-only folder is not offered as the default");
   const before = await api("/api/project-settings/directories", undefined);
   assert.equal(before.status, 200);
-  assert.equal((await api("/api/project-settings/directories", { change: "add_input", input: { workspace_path: gamma, expected_revision: before.body.revision } })).status, 200);
+  assert.equal(before.body.directories.find((item: { workspace_id: string }) => item.workspace_id === ids.alpha).access, "read");
+  assert.equal((await api("/api/project-settings/directories", { change: "add", input: { workspace_path: gamma, expected_revision: before.body.revision } })).status, 200);
   await click(`[data-project-directories] [data-act=remove][data-workspace="${ids.alpha}"]`);
-  await waitFor(`!!${row("inputs", "gamma")} && ${ready}`);
+  await waitFor(`!!${row("gamma")} && ${ready}`);
   assert.match(await status(), /刚在别处改过，已重新读取/);
-  assert.ok(await evaluate(`!!${row("inputs", "alpha")}`), "the stale change was not made");
+  assert.ok(await evaluate(`!!${row("alpha")}`), "the stale change was not made");
   await click(`[data-project-directories] [data-act=remove][data-workspace="${ids.alpha}"]`);
-  await waitFor(`!${row("inputs", "alpha")} && ${ready}`);
-  assert.match(await status(), /「alpha」不再是输入，磁盘上的文件不动/);
+  await waitFor(`!${row("alpha")} && ${ready}`);
+  assert.match(await status(), /「alpha」不再关联到这个项目，磁盘上的文件不动/);
   assert.equal(existsSync(join(homeDirectory, "alpha", "alpha.txt")), true);
 
   t.diagnostic("what a folder stands in for: shown under it, changed and unlinked here (SSC-26)");
@@ -113,47 +131,31 @@ test("SSC-03 SSC-24 SSC-26 SSC-27 inputs and output: add, make output, refuse a 
   const link = `${section}.querySelector('[data-directory-link]')`;
   assert.equal(await evaluate(`${link}?.previousElementSibling?.dataset.directoryRow`), gammaId);
   assert.match(await evaluate<string>(`${link}.textContent`), /对应另一台设备上的文件夹/);
+  // A folder in the Home is refused, and said where it was chosen; the link stays where it was (SSC-27).
+  await picks(join(homeDirectory, "beta"));
   await click(`[data-project-directories] [data-directory-link] [data-act=map]`);
-  const chooser = "document.querySelector('[data-directory-chooser]')";
-  await waitFor(`${chooser}?.matches(':popover-open')`);
-  assert.equal(await evaluate(`${chooser}.querySelector('[aria-checked=true]')?.dataset.target`), gammaId);
-  assert.equal(await evaluate(`${chooser}.contains(document.activeElement)`), true);
-  // A folder in the Home is refused, and said under the choice, which stays open to be changed (SSC-27).
-  await click(`[data-directory-chooser] [data-target="${ids.beta}"]`);
-  assert.match(await evaluate<string>(`${chooser}.querySelector('[data-chooser-say]').textContent`), /改到「beta」里/);
-  await click("[data-directory-chooser] [data-act=chooser-confirm]");
-  await waitFor(`${chooser}?.querySelector('[data-chooser-say]').dataset.tone==='error' && ${ready}`);
-  assert.equal(await evaluate(`${chooser}.matches(':popover-open')`), true);
+  await waitFor(`${section}.querySelector('[data-directories-status]').dataset.tone==='error' && ${ready}`);
   assert.equal(await evaluate(`${link}?.previousElementSibling?.dataset.directoryRow`), gammaId);
-  // Another folder from the system window joins the project as an input, and the references are read there.
-  await evaluate(`(()=>{const original=window.fetch;window.fetch=(input,init)=>String(input).endsWith('/api/workspaces/pick')?Promise.resolve(Response.json({path:${JSON.stringify(delta)}})):original(input,init);})()`);
-  await click("[data-directory-chooser] [data-target=pick]");
-  await waitFor(`${chooser}.querySelector('[data-target=pick]')?.hasAttribute('data-chosen') && !${chooser}.querySelector('[data-act=chooser-confirm]').disabled`);
-  // The picked folder is named on the item that picked it.
-  assert.equal(await evaluate(`${chooser}.querySelector('[data-target=pick] .mw-menu__desc').textContent`), delta);
-  await click("[data-directory-chooser] [data-act=chooser-confirm]");
-  await waitFor(`!${chooser} && !!${row("inputs", "delta")} && ${ready}`);
+  // Another folder from the system window joins the project, and the references are read there.
+  await picks(delta);
+  await click(`[data-project-directories] [data-directory-link] [data-act=map]`);
+  await waitFor(`!!${row("delta")} && ${ready}`);
   assert.match(await status(), /改成在「delta」里读了/);
   assert.equal(await evaluate(`${link}?.previousElementSibling?.querySelector('[data-text=path]').title`), delta);
-  assert.equal(await evaluate("document.activeElement?.dataset.act"), "map");
   await click(`[data-project-directories] [data-directory-link] [data-act=unmap]`);
   await waitFor(`!${link} && ${ready}`);
   assert.match(await status(), /已取消对应/);
-  assert.ok(await evaluate(`!!${row("inputs", "delta")}`), "the folder stays in the project");
+  assert.ok(await evaluate(`!!${row("delta")}`), "the folder stays in the project");
 
-  t.diagnostic("set the output back to the default output directory from its chooser");
-  await click("[data-project-directories] [data-act=change-output]");
-  await waitFor(`${chooser}?.matches(':popover-open')`);
-  assert.equal(await evaluate(`[...${chooser}.querySelectorAll('[data-target]')].some(item=>item.dataset.target==="${ids.beta}")`), false, "the output now is not offered");
-  await click("[data-directory-chooser] [data-target=default]");
-  assert.equal(await evaluate(`${chooser}.querySelector('[data-act=chooser-confirm]').textContent.trim()`), "设为输出");
-  await click("[data-directory-chooser] [data-act=chooser-confirm]");
-  await waitFor(`!${chooser} && (${section}.querySelector('[data-directories-output] [data-text=path]')?.title ?? '').endsWith('/outputs/${projectId}') && ${ready}`);
-  assert.equal(await evaluate(`${section}.querySelector('[data-directories-output] [data-text=name]').textContent`), "默认输出目录");
-  assert.equal(await evaluate(`!!${section}.querySelector('[data-directories-output] [data-if=unmade]')`), !existsSync(join(homeDirectory, "outputs", projectId)));
+  t.diagnostic("set the default working directory back to the default location");
+  await click("[data-project-directories] [data-act=use-default-location]");
+  await waitFor(`(${section}.querySelector('[data-directories-default] [data-text=default]')?.title ?? '').endsWith('/outputs/${projectId}') && ${ready}`);
+  assert.match(await status(), /默认工作目录改成「默认位置」了/);
+  assert.equal(await evaluate(`${section}.querySelector('[data-act=use-default-location]').hidden`), true);
+  assert.ok(await evaluate(`!!${row("beta")} && !${row("beta")}.querySelector('[data-if=default]')`), "beta stays in the project, read-write");
   await reloadPage();
   await waitFor(ready);
-  assert.ok((await outputPath()).endsWith(`/outputs/${projectId}`));
+  assert.ok((await defaultPath()).endsWith(`/outputs/${projectId}`));
 
   t.diagnostic("one line per row in both languages, both themes and three widths");
   const screenshots = resolve(".impeccable/qa/review", "project-directories");
@@ -178,16 +180,6 @@ test("SSC-03 SSC-24 SSC-26 SSC-27 inputs and output: add, make output, refuse a 
       const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
       await writeFile(resolve(screenshots, `directories-${locale}-${width}-${theme}.png`), Buffer.from(shot.data, "base64"));
     }
-    await click(`[data-project-directories] [data-directory-link] [data-act=map]`);
-    // Measured and shot once it has come in.
-    await waitFor(`${chooser}?.matches(':popover-open') && ${chooser}.getAnimations().every(animation => animation.playState !== 'running')`);
-    const box = await evaluate<{ left: number; right: number; top: number; bottom: number }>(`(()=>{const r=${chooser}.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};})()`);
-    assert.ok(box.left >= 0 && box.right <= 390 && box.top >= 0 && box.bottom <= 900, `${locale}: the chooser stays in the window ${JSON.stringify(box)}`);
-    const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
-    await writeFile(resolve(screenshots, `directories-chooser-${locale}-390-dark.png`), Buffer.from(shot.data, "base64"));
-    await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
-    await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
-    await waitFor(`!${chooser} && document.activeElement?.dataset.act === 'map'`);
   }
   await command("Network.setCookie", { name: "molis_work_locale", value: "zh", url: origin }, sessionId);
 });

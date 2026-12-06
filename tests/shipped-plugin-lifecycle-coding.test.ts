@@ -12,7 +12,7 @@ import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { promisify } from "node:util";
 import { walk, type Shipped, type Web } from "./fixtures/shipped-lifecycle.js";
-import { projectOutputOf, readProjectDirectories, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { projectDefaultOf, readProjectDirectories, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 const exec = promisify(execFile);
 let directory = "";
@@ -31,9 +31,9 @@ after(() => rm(directory, { recursive: true, force: true }));
 async function workspaceOf(web: Web, routes: string): Promise<string> {
   const project = decodeURIComponent(routes.split("/")[2] ?? "");
   const canonical = await realpath(directory);
-  const output = projectOutputOf(await readProjectDirectories(web, project));
+  const output = projectDefaultOf(await readProjectDirectories(web, project));
   if (output.canonical_path === canonical) return output.workspace_id;
-  return (await setProjectOutputFolder(web, project, directory)).workspace_id;
+  return (await setProjectDefaultFolder(web, project, directory)).workspace_id;
 }
 const phase = async (web: Web, routes: string) => [(await web.get<{ view: { phase: string } }>(`${routes}/state`)).view.phase];
 

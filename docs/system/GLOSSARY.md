@@ -2,7 +2,7 @@
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
 > 核心收口：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-16` 物理底线与【不干涉原则 / 平台-插件彻底解耦（`S01..S22` Opt-In Manifest）】，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），登录仍为必需（已登录后断网或登录过期只暂停同步、不锁本机数据），权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及旧 `WorkDelegationStore` 有限委托、输入只读/唯一输出项目目录、双实例插件、发布者签名、`consumes` 二次白名单、`upgrade_compatibility` 与 `packages/im-ui` 的词条仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步删改。
+> 本文中涉及旧 `WorkDelegationStore` 有限委托、双实例插件、发布者签名、`consumes` 二次白名单、`upgrade_compatibility` 与 `packages/im-ui` 的词条仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步删改。
 
 状态：现行（2026-10-08，按 main `bf99c8cb` 的代码核对，并按同日全部 27 项用户决定修订；2026-11-15 补 §2.9 记忆四项；2026-11-17 补有限委托、人审、可信决定、受保护入口、批准来源与提交意向，并经用户批准落定 §4 U1～U7 界面统一用词及内部黑话禁用规范）。第 5 节的代码改名尚未全部执行。
 
@@ -67,7 +67,9 @@
 | 等待检查器 | Agent 的一步在等一个条件时，由宿主按 SDK 的节奏去看那个条件的代码，只看不改 | 无 | 检查器（裸写）、condition checker |
 | Character | 个人拥有的 AI 做事方式，保存即更新原件；加进项目就是这个项目的角色，「做事方式」和「能用什么」两节各自跟随原件或只改本项目。任务按稳定 ID 选择角色。每轮启动时读取当前内容，已在运行的一轮沿用启动时的指令和工具。是宿主设置里的一节（设置 › 角色、空间配置 › 角色），不是插件 | 角色（「我的角色」「这个项目的角色」） | 角色（泛称）、Characters 插件、草稿（指已保存的原件时） |
 | 项目（Project） | 唯一的工作边界与身份，`project_id` | 项目 | Board（指项目时） |
-| 项目的目录（输入目录、输出目录） | 项目关联的本机文件夹，各带角色：输入只读、可以有多个；输出唯一，Agent、终端、Git 在这里写和跑。没选过输出时就是默认输出目录 `<Home>/outputs/<project_id>`，第一次用到才建；读写都经 `projects.directories.get@1` 和本人的六个 `projects.directories.*` 动作，带 `expected_revision`（[共同设计](../../specs/shared-sources-and-surfaces/spec.md) §3） | 空间配置 › 文件夹 | 工作区、工作目录（都指项目文件夹时已退役）；「能力」「目录」的别义见本表其他行 |
+| 项目的文件夹（只读 / 可读写） | 项目关联的本机文件夹，各有一个开关：只读或可读写（第 113 批 D-10 目录两层模型）；不限个数，同一个文件夹可同时关联到多个项目。读写都经 `projects.directories.get@1` 和本人的 `projects.directories.*` 动作，带 `expected_revision` | 空间配置 › 文件夹 | 输入目录、输出目录（已退役）；工作区、工作目录（单独指项目文件夹时已退役）；「能力」「目录」的别义见本表其他行 |
+| 默认工作目录 | 项目里任务（一轮）、终端或写入没指定文件夹时去的那个文件夹；每个项目恰好一个，总是可读写、不能移除。起初是项目的默认位置 | 空间配置 › 文件夹的「默认工作目录」 | 输出目录（已退役） |
+| 默认位置 | Home 里为项目准备的文件夹 `<Home>/outputs/<project_id>/`，第一次用到才建；起初就是项目的默认工作目录，可「设回默认位置」 | 空间配置 › 文件夹的「设回默认位置」 | 默认输出目录（已退役） |
 | 目标资料库（Goals 根记录） | Goals 在每个项目库里的根记录，一个项目一条，不是项目本身 | 目标资料库（报错与动作「初始化目标资料库」） | Board（指它时） |
 | 讨论（项目讨论） | 右栏里一个项目的群聊与 Thread，在用并继续迭代的产品功能 | 讨论、项目讨论、群聊与 Thread | IM 实验、实验线（它不是实验） |
 | 当前约定（Goal 的） | 一条 Goal 现在要遵守的约定与要求，是 Goals 记下的、带版本的事实，每次修改是一条事件；Runtime 放宽或替换已有约定要引用本人授权；Goal 按它收尾 | 当前约定 | 把 AI 在对话里自称采纳的约束也叫它 |
@@ -289,12 +291,13 @@
 - 定义：唯一的工作边界。`project_id` 是它唯一的身份：目录条目用它标识项目，宿主据此选择分区数据库（`docs/system/ARCHITECTURE.md` §2、`docs/modules/projects.md`）。每个分区有一个 SQLite 主库，插件按声明使用主库或持有分区独立库。「个人空间」是保留身份的项目分区，不列为项目，不能改名或删除。
 - 内置插件在个人空间与项目的启用方式见 `PRODUCT.md`「Platform and Plugins」。
 
-**项目的目录（输入目录 / 输出目录）**
+**项目的文件夹（只读 / 可读写，默认工作目录，默认位置）**
 
-- 定义：项目关联的本机文件夹，每个带角色 `roles`：**输入**（只读，可多个）与**输出**（唯一，可写；同一个文件夹可以两者都是）。读写经动作：读是 `projects.directories.get@1`（受众含 user、plugin、agent、workflow、mcp），改是本人的 `projects.directories.{add_input,remove_input,set_output,repair,map_source,unmap_source}@1`（权限 `projects:settings`），都带读到的 `expected_revision`，过期以 `actions.conflict` 拒绝。只作输入的目录谁都只能读：Git、终端、Character、Agent 的会话与轮次不在那里写或跑（`projects.directory_input_only`）。
-- 默认输出目录：没选过输出的项目，输出是 Home 的 `outputs/<project_id>/`，目录库里是真实的一行（`canonical_path` 是 `project-output:<project_id>`，不存路径）；文件夹第一次写或运行时才建。
-- 存储：目录库 `projects/catalog.db` 的 `workspaces`、`workspace_project_memberships`（`role_input`、`role_output` 两列）、`workspace_source_links`（另一台设备的目录对应到本机的哪个文件夹）和 `project_instruction_settings`（关读取的开关与本人确认过的输出；2026-11-19 发布前 v1 复位拍平后的目录库第 1 版基线，后续结构演进经 `apps/local-host/src/project-catalog-contract.ts` 的 `CATALOG_UPGRADES`）；项目库的 `material_recent_uses` 是「最近用过」（同属 `apps/local-host/src/project-database-schema.ts` 第 1 版基线）。
-- 旧称：「工作区」「工作目录」在指项目文件夹时退役；「浏览目录 / 首选工作区」是已删除的旧设置，不再有。
+- 定义（第 113 批 D-10 目录两层模型）：操作系统已授权的文件夹默认可读；项目关联的每个本机文件夹带一个开关 `access`：**只读**（`read`）或**可读写**（`read_write`）。本人加的默认可读写，工具带入、本人还没确认的默认只读。不限个数，同一个文件夹可同时关联到多个项目（包括别的项目的默认位置）。读写经动作：读是 `projects.directories.get@1`（受众含 user、plugin、agent、workflow、mcp），改是本人的 `projects.directories.{add,remove,set_access,set_default,repair,map_source,unmap_source,set_instructions}@1`（权限 `projects:settings`），都带读到的 `expected_revision`，过期以 `actions.conflict` 拒绝。只读文件夹谁都只能读：Git 的写、终端、原生 Character、Agent 的会话与轮次、本机进程的 MCP 不在那里写或开进程（`projects.directory_read_only`），读取始终允许。开关存在统一权限服务的空间授权 `dir:write:<workspace_id>`。
+- 默认工作目录：每个项目恰好一个（`ProjectDirectory.default`），任务、终端或写入没指定文件夹时去这里；总是可读写（不能改成只读）、不能移除，要先 `set_default` 换一个；换了以后之前那个仍留在项目里（项目自己的默认位置除外：它离开项目，文件不动，「设回默认位置」随时加回）。
+- 默认位置：项目起初的默认工作目录，是 Home 的 `outputs/<project_id>/`，目录库里是真实的一行（`canonical_path` 是 `project-output:<project_id>`，不存路径）；文件夹第一次写或运行时才建。
+- 存储：目录库 `projects/catalog.db` 的 `workspaces`、`workspace_project_memberships`（`is_default` 一列）、`workspace_source_links`（另一台设备的目录对应到本机的哪个文件夹）和 `project_instruction_settings`（关读取的开关与本人确认过的默认工作目录；2026-11-19 发布前 v1 复位拍平后的目录库第 1 版基线，后续结构演进经 `apps/local-host/src/project-catalog-contract.ts` 的 `CATALOG_UPGRADES`）；项目库的 `material_recent_uses` 是「最近用过」（同属 `apps/local-host/src/project-database-schema.ts` 第 1 版基线）。
+- 旧称：「输入目录」「输出目录」「默认输出目录」「输入与输出」随第 113 批 D-10 退役；「工作区」「工作目录」单独指项目文件夹时退役（「默认工作目录」是现行词）；「浏览目录 / 首选工作区」是已删除的旧设置，不再有。
 
 **目标资料库（Goals 根记录）**
 
@@ -553,7 +556,7 @@ B　说工作者本身的（做事、用自己的权限、请求授权和提问�
 ### 4.1 面向零 AI 基础用户的界面白话准则、五条标尺与三语核心词表（2026-11-17 批准，2026-11-24 校准三语终版）
 
 - **五条校准标尺**：① **温和友好**（用「你」，禁用公文冷词 `此…` / `该…` / `予以` / `尚未` / `暂无` / `如需` / `已被拒绝` / `未能完成操作`；报错与中断交代「已有内容都保留着」）；② **克制不聒噪**（删 `您可以在` / `正在为您` / `本页面用于` / `请先确认` / `确定要…吗`，不说教不叠括号）；③ **用词精准、守住边界**（只读说只读、结果未知说不确定是否完成、停用不说删除、停止不说撤销）；④ **立场中性可靠**；⑤ **克制信息暴露**（主界面绝不裸露原始错误码 `MODEL_HTTP_ERROR` / `SYNC_*`、JSON 字段名 `result_subject` / `subject.read`、路径与开发命令，技术细节只入「诊断编号」与「设置 › 诊断」）。
-- **内部架构词不进日常界面**：`宿主`（改为 `Molis Work`、系统或直接写 `「设置 › …」`）、`Runtime payload`（改为 `安装文件`）、`超出宿主执行边界`（改为 `超出本次允许范围`）、`权威状态 / 投影`（直接说对象名、当前记录、列表或预览）、`幂等运行记录`（改为 `共用运行记录，不重复执行`）、`游标 / 世代 / 父子 Contract`（改为 `同步进度 / 版本 / 层级关联信息`）、`提供方 / 调用方 / 调用者`（改为 `当前已装的功能 / 当前功能 / 使用处`）、`已落盘 / 不会落盘 / 终端通道 / 对象挂载位`（改为 `已保存 / 不会保存 / 终端连接 / 关联内容区`）、指代项目关联文件夹的 `工作区 / 工作目录`（改为 `项目目录 / 输入目录 / 输出目录`）。
+- **内部架构词不进日常界面**：`宿主`（改为 `Molis Work`、系统或直接写 `「设置 › …」`）、`Runtime payload`（改为 `安装文件`）、`超出宿主执行边界`（改为 `超出本次允许范围`）、`权威状态 / 投影`（直接说对象名、当前记录、列表或预览）、`幂等运行记录`（改为 `共用运行记录，不重复执行`）、`游标 / 世代 / 父子 Contract`（改为 `同步进度 / 版本 / 层级关联信息`）、`提供方 / 调用方 / 调用者`（改为 `当前已装的功能 / 当前功能 / 使用处`）、`已落盘 / 不会落盘 / 终端通道 / 对象挂载位`（改为 `已保存 / 不会保存 / 终端连接 / 关联内容区`）、指代项目关联文件夹的 `工作区 / 工作目录 / 输入目录 / 输出目录`（改为 `文件夹 / 关联的文件夹 / 默认工作目录 / 默认位置`）。
 - **AI 与工程概念词在日常界面一律转译成直白人话**：`Runtime / 运行时` → `外部 AI 工具 / 电脑上的 AI 工具 / 默认 AI 工具`；`Agent / 内置 Agent` → `AI / 助理 / 内置 AI`；`子代理 / 原子任务` → `子任务`；`Prompt / Runtime Prompt` → 日常说明写 `AI 指令说明 / 做事要求`、生图写 `画面描述`、专用编辑页写 `指令说明（提示词）`；`上下文 / 放进上下文 / 超出上下文窗口 / 整理上下文` → `参考内容 / AI 已收到 / 超出当前 AI 一次能读完的长度 / 浓缩早期对话记录`；裸 `tokens` → 首次说明写 `AI 字数额度（按字数折算为 tokens）`；`快照` → `当时的内容备份 / 已保存的文件版本 / 重新读取`；业务处的 `回执` → `执行结果 / 操作记录`；创作台 `能力板 / 替身 / 门禁 G1–G6 / 规格板 / 规格校验 / 功能合同 / 沙箱试运行` → `项目可供插件使用的功能 / 试运行模拟 / 自动检查 / 组件库 / 功能清单 / 安全试运行`；中文句子里不夹杂英文业务词（`新建 Goal → 新建目标`、`这条 Item → 这条消息`、`开 Thread → 发起话题`）。
 - **三语符号、大小写与核心术语**：中/日语引用按钮、菜单或对象名称统一用直角引号 `「…」`，英文用弯引号 `“…”` 与自然美式缩略（`isn’t` / `hasn’t` / `couldn’t`，美式拼写 `authorized` / `judgment` / `canceled`，全界面 Sentence case）；层级路径统一用 ` › `；日语正文用克制温和的 `です・ます` 敬体。常用核心三语对照如下（完整写作规范见 [`skills/molis-plugin-dev/text-and-appearance.md`](../../skills/molis-plugin-dev/text-and-appearance.md#怎么写界面文案)）：
 

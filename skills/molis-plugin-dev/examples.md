@@ -69,7 +69,7 @@ Feed、Inbox 已由 Plugin Runtime 装配：页面请求写在各自 Manifest `r
 ## Diff / Git
 
 - Diff：三组可选输入（两份快照 / Run 变更 / Git 变更），`input_groups`，没绑也能激活并说明自己。
-- Git：工作区改动；文件夹通过 `projects.directories.get` 读取（不指定就是输出目录，写只在输出目录里）；`onEvent` 在 Coding 发 file-changed 之后重读，事件 id 来自合同，不 import Coding 包。抄事件订阅时点名 `from_plugin_ids`，不要通配。项目文件夹的浏览、阅读和固定快照不是插件，是平台资料服务（`materials.*` 动作）。
+- Git: working-tree changes. It reads the project's folders with `projects.directories.get` (when none is named, the default working directory) and writes only in read-write folders: a read-only one refuses with `projects.directory_read_only`, and the page offers 「改成可读写」 through `host.workspaces.setReadWrite`. `onEvent` reads again after Coding sends file-changed; the event id comes from the contract, never by importing the Coding package. Name `from_plugin_ids` when you copy an event subscription, no wildcards. Browsing, reading and pinning project files is not a plugin but the platform material service (`materials.*` actions).
 - 两者都不声明搜索来源：文件与改动归工作区和 Git，快照已经是 Artifact，经 Artifacts 可搜。
 
 ## Coding：Runtime 托管的 app

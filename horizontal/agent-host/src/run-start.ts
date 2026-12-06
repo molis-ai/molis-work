@@ -1,5 +1,5 @@
 import { agentErrors } from "./errors.js";
-import { directoryInputOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
+import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assertChildRoleTools, childRoleToolsFit } from "./child-role-tools.js";
 import { isAgentTool } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -169,12 +169,12 @@ function frozenActionClient(source: AgentActionClient, validateCharacter: (() =>
   };
 }
 
-/** One of the Host's own worktrees of the output, as the Host verified it when a round or session asked for one. */
+/** One of the Host's own worktrees of the default directory, as the Host verified it when a round or session asked for one. */
 export interface AgentHostWorktree { worktree_id: string; canonical_path: string }
 
 /**
- * The Host's worktrees, read only when a request names a directory other than the output or hands children their own: reading them
- * runs Git, and most rounds work in the output.
+ * The Host's worktrees, read only when a request names a directory other than a read-write folder or hands children their own: reading
+ * them runs Git, and most rounds work in a folder of the project.
  */
 export async function worktreesFor(authority: AgentStartAuthority, directory: AgentWorkingDirectory | undefined, children = 0): Promise<readonly AgentHostWorktree[]> {
   const needed = children > 0 || directory !== undefined && !authority.authorizedDirectories.includes(directory.canonical_path);
@@ -182,16 +182,19 @@ export async function worktreesFor(authority: AgentStartAuthority, directory: Ag
 }
 
 /**
- * Where a round or a session may work (specs/shared-sources-and-surfaces §3, SSC-15): the project's output, or one of the Host's own
- * worktrees of it. A folder of the project that is only an input is read, never run in; any other directory was never authorized.
+ * Where a round or a session may work (batch 113 D-10, SSC-15): a read-write folder of the project, or one of the Host's own worktrees of
+ * its default directory. A folder the person set read-only is read, never run in; any other directory was never authorized.
  */
 export function placeOf(directory: AgentWorkingDirectory | undefined, authority: AgentStartAuthority, worktrees: readonly AgentHostWorktree[], refusal: string): RunDirectories["execution"] {
   if (directory?.realpath_verified) {
-    if (authority.authorizedDirectories.includes(directory.canonical_path)) return { kind: "output" };
+    if (authority.authorizedDirectories.includes(directory.canonical_path)) {
+      const folder = authority.directories?.folders.find(item => item.canonical_path === directory.canonical_path);
+      return { kind: "folder", workspace_id: folder?.workspace_id ?? authority.directories?.default.workspace_id ?? directory.canonical_path };
+    }
     const tree = worktrees.find(item => item.canonical_path === directory.canonical_path);
     if (tree) return { kind: "worktree", worktree_id: tree.worktree_id };
-    const input = authority.directories?.inputs.find(item => item.canonical_path === directory.canonical_path);
-    if (input) throw directoryInputOnly(input.workspace_id);
+    const readOnly = authority.directories?.folders.find(item => item.access === "read" && item.canonical_path === directory.canonical_path);
+    if (readOnly) throw directoryReadOnly(readOnly.workspace_id);
   }
   throw agentErrors.directory_unauthorized(refusal);
 }
@@ -199,7 +202,9 @@ export function placeOf(directory: AgentWorkingDirectory | undefined, authority:
 /** Where the round works, frozen into its record from the folders the Host read for it; none for a round without a directory. */
 export function runDirectoriesOf(authority: AgentStartAuthority, place: RunDirectories["execution"] | undefined): RunDirectories | undefined {
   const folders = authority.directories;
-  return place && folders ? { directories_revision: folders.revision, output: folders.output.workspace_id, inputs: folders.inputs.map(item => item.workspace_id), execution: place } : undefined;
+  return place && folders ? { directories_revision: folders.revision, default: folders.default.workspace_id,
+    read_write: folders.folders.filter(item => item.access === "read_write").map(item => item.workspace_id),
+    read: folders.folders.filter(item => item.access === "read").map(item => item.workspace_id), execution: place } : undefined;
 }
 
 /** The role is declared, the runtime carries what it needs, and the request's workspace is the one the role declares. */

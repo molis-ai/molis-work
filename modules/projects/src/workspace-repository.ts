@@ -2,13 +2,11 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 
 import type {
-  DirectoryRole,
   ProjectSelection,
   ProjectWorkspaceDirectoryRecord,
   ProjectWorkspaceMembership,
   ProjectWorkspaceRef,
 } from "@molis-ai/molis-work-contracts/modules/projects";
-import { projectCatalogErrors as catalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { PROJECT_OUTPUT_PATH_PREFIX, projectOutputDirectoryPath } from "./project-output.js";
@@ -16,18 +14,19 @@ import { booleanInt, text, type ProjectsSqliteDatabase, type Row } from "./sqlit
 
 /** One row of `workspace_project_memberships` with the folder it names, as this project sees it. */
 export interface ProjectDirectoryRow extends ProjectWorkspaceRef {
-  roles: DirectoryRole[];
+  /** The project's default working directory (one per project). */
+  is_default: boolean;
   membership_id: string;
   /** Whether the person made this directory relation, by the single `isPersonBoundBy` allow-list. */
   is_person: boolean;
-  /** The stored `canonical_path`: an absolute path, or `project-output:<project_id>` for a default output directory. */
+  /** The stored `canonical_path`: an absolute path, or `project-output:<project_id>` for a default location. */
   stored_path: string;
   updated_at: string;
 }
 
 /**
  * Where a path falls, by the rules of specs/shared-sources-and-surfaces §3 「路径到行」: a folder outside `outputs/` is found by its
- * `canonical_path`; `outputs/<project_id>` is that project's default output directory, whose row stores no path; anywhere else in
+ * `canonical_path`; `outputs/<project_id>` is that project's default location, whose row stores no path; anywhere else in
  * `outputs/` has no row.
  */
 export type WorkspacePathPlace =
@@ -36,7 +35,7 @@ export type WorkspacePathPlace =
   | { kind: "inside-outputs" };
 
 /**
- * The path by `realpathSync.native`, through the nearest part of it that exists: a default output directory that is not made yet is still
+ * The path by `realpathSync.native`, through the nearest part of it that exists: a default location that is not made yet is still
  * found under `outputs` when the path names `outputs` in another case or through a link. What does not exist is kept as given.
  */
 function resolveThroughExistingParent(absolute: string): string {
@@ -57,18 +56,16 @@ const PERSON_BOUND_BY = LOCAL_PERSON_ACTOR_ID;
 const isPersonBoundBy = (boundBy: string): boolean => boundBy === PERSON_BOUND_BY;
 export const toolBoundBy = (actorId: string): string => `binding:${actorId}`;
 
-const role = (row: Row): DirectoryRole[] => [...(booleanInt(row.role_input) ? ["input" as const] : []), ...(booleanInt(row.role_output) ? ["output" as const] : [])];
-
 /**
  * The rows that tie a directory to its projects: `workspaces`, `workspace_project_memberships` and `workspace_source_links`. This is the one
- * place that reads `canonical_path`: a default output directory's row stores `project-output:<project_id>` and leaves here as the absolute
+ * place that reads `canonical_path`: a default location's row stores `project-output:<project_id>` and leaves here as the absolute
  * path under this Home's `outputs` (`outputsDirectory`, the Host's realpath of the Home joined with `outputs`), so a Home copied elsewhere
  * reads its own folder and no row ever names another Home.
  */
 export class WorkspaceRepository {
   constructor(private readonly db: ProjectsSqliteDatabase, private readonly outputsDirectory: string) {}
 
-  /** A stored row as callers see it: the default output directory's path is derived here, and counts as verified (its folder may not exist yet). */
+  /** A stored row as callers see it: the default location's path is derived here, and counts as verified (its folder may not exist yet). */
   private ref(row: Row): ProjectWorkspaceRef {
     const stored = text(row.canonical_path);
     const output = this.outputPath(stored);
@@ -76,11 +73,11 @@ export class WorkspaceRepository {
       workspace_id: text(row.workspace_id),
       canonical_path: output ?? stored,
       realpath_verified: output !== null || booleanInt(row.realpath_verified),
-      display_name: output !== null ? "默认输出目录" : text(row.display_name),
+      display_name: output !== null ? "默认位置" : text(row.display_name),
     };
   }
 
-  /** The absolute path a `project-output:<id>` row stands for, or null for a folder the person chose. Only that project's own membership may name it. */
+  /** The absolute path a `project-output:<id>` row stands for, or null for a folder the person chose. Any project may link it (batch 113 D-10). */
   private outputPath(stored: string): string | null {
     if (!stored.startsWith(PROJECT_OUTPUT_PATH_PREFIX)) return null;
     return projectOutputDirectoryPath(this.outputsDirectory, stored.slice(PROJECT_OUTPUT_PATH_PREFIX.length));
@@ -90,15 +87,14 @@ export class WorkspaceRepository {
     return (this.db.prepare(`
       SELECT membership.membership_id, membership.workspace_id, workspace.canonical_path,
         workspace.display_name, workspace.realpath_verified,
-        membership.project_id, membership.role_input, membership.role_output, membership.bound_by,
+        membership.project_id, membership.is_default, membership.bound_by,
         membership.created_at, membership.updated_at
       FROM workspace_project_memberships AS membership
       INNER JOIN workspaces AS workspace ON workspace.workspace_id = membership.workspace_id
       WHERE membership.project_id NOT IN (SELECT project_id FROM project_recycle WHERE recycled=1)
-      ORDER BY workspace.display_name COLLATE NOCASE, membership.role_output DESC,
+      ORDER BY workspace.display_name COLLATE NOCASE, membership.is_default DESC,
         membership.updated_at DESC, membership.project_id
     `).all() as Row[]).map((row) => {
-      this.assertOutputMember(row);
       const ref = this.ref(row);
       return {
         membership_id: text(row.membership_id),
@@ -106,7 +102,7 @@ export class WorkspaceRepository {
         workspace_name: ref.display_name,
         realpath_verified: ref.realpath_verified,
         project_id: text(row.project_id),
-        roles: role(row),
+        default: booleanInt(row.is_default),
         bound_by: text(row.bound_by),
         created_at: text(row.created_at),
         updated_at: text(row.updated_at),
@@ -138,29 +134,18 @@ export class WorkspaceRepository {
     });
   }
 
-  /** This project's folders with their roles; a project in the recycle bin has none, as it has no other membership. */
+  /** This project's folders, the default first; a project in the recycle bin has none, as it has no other membership. */
   projectDirectoryRows(projectId: string): ProjectDirectoryRow[] {
     return (this.db.prepare(`
       SELECT workspace.workspace_id, workspace.canonical_path, workspace.realpath_verified, workspace.display_name,
-        membership.project_id, membership.membership_id, membership.role_input, membership.role_output,
+        membership.project_id, membership.membership_id, membership.is_default,
         membership.bound_by, membership.updated_at
       FROM workspace_project_memberships AS membership
       INNER JOIN workspaces AS workspace ON workspace.workspace_id = membership.workspace_id
       WHERE membership.project_id = ? AND membership.project_id NOT IN (SELECT project_id FROM project_recycle WHERE recycled=1)
-      ORDER BY membership.role_output DESC, workspace.display_name COLLATE NOCASE, workspace.workspace_id
-    `).all(projectId) as Row[]).map((row) => {
-      this.assertOutputMember(row);
-      return { ...this.ref(row), roles: role(row), membership_id: text(row.membership_id),
-        is_person: isPersonBoundBy(text(row.bound_by)), stored_path: text(row.canonical_path), updated_at: text(row.updated_at) };
-    });
-  }
-
-  /** A `project-output:<id>` row belongs to that one project: a membership of any other project means the catalog was edited by hand. */
-  private assertOutputMember(row: Row): void {
-    const stored = text(row.canonical_path);
-    if (stored.startsWith(PROJECT_OUTPUT_PATH_PREFIX) && stored.slice(PROJECT_OUTPUT_PATH_PREFIX.length) !== text(row.project_id)) {
-      throw catalogErrors.project_storage_invalid("目录库里一个项目的默认输出目录关联到了别的项目，不会按它读写文件");
-    }
+      ORDER BY membership.is_default DESC, workspace.display_name COLLATE NOCASE, workspace.workspace_id
+    `).all(projectId) as Row[]).map((row) => ({ ...this.ref(row), is_default: booleanInt(row.is_default), membership_id: text(row.membership_id),
+      is_person: isPersonBoundBy(text(row.bound_by)), stored_path: text(row.canonical_path), updated_at: text(row.updated_at) }));
   }
 
   workspaceProjectSelections(workspaceId: string): ProjectSelection[] {
@@ -206,7 +191,7 @@ export class WorkspaceRepository {
   }
 
   /**
-   * Inserts a folder's row. A path inside this Home's `outputs` is never written here (a default output directory's row stores no path, and
+   * Inserts a folder's row. A path inside this Home's `outputs` is never written here (a default location's row stores no path, and
    * nowhere else in `outputs` has one), so a path read back from a row and passed in again leaves the row as it was.
    */
   upsertWorkspace(workspace: ProjectWorkspaceRef, now: string): void {
@@ -237,9 +222,8 @@ export class WorkspaceRepository {
   }
 
   /**
-   * Links a folder to a project. A new link is an input unless `roles` says otherwise; an existing one keeps its id, roles and times, and only
-   * who made it can change: the person's id replaces any value, nothing replaces the person's, and a tool's value leaves an existing relation
-   * as it is.
+   * Links a folder to a project; a new link is not the default. An existing one keeps its id, default and times, and only who made it can
+   * change: the person's id replaces any value, nothing replaces the person's, and a tool's value leaves an existing relation as it is.
    */
   upsertWorkspaceMembership(input: {
     membership_id: string;
@@ -247,21 +231,17 @@ export class WorkspaceRepository {
     project_id: string;
     bound_by: string;
     now: string;
-    roles?: readonly DirectoryRole[];
   }): void {
-    const roles = input.roles ?? ["input"];
     this.db.prepare(`
       INSERT INTO workspace_project_memberships (
-        membership_id, workspace_id, project_id, role_input, role_output, bound_by, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        membership_id, workspace_id, project_id, is_default, bound_by, created_at, updated_at
+      ) VALUES (?, ?, ?, 0, ?, ?, ?)
       ON CONFLICT(workspace_id, project_id) DO UPDATE SET
         bound_by = CASE WHEN excluded.bound_by = ? THEN excluded.bound_by ELSE bound_by END
     `).run(
       input.membership_id,
       input.workspace_id,
       input.project_id,
-      roles.includes("input") ? 1 : 0,
-      roles.includes("output") ? 1 : 0,
       input.bound_by,
       input.now,
       input.now,
@@ -269,9 +249,12 @@ export class WorkspaceRepository {
     );
   }
 
-  setMembershipRoles(workspaceId: string, projectId: string, roles: readonly DirectoryRole[], now: string): void {
-    this.db.prepare("UPDATE workspace_project_memberships SET role_input = ?, role_output = ?, updated_at = ? WHERE workspace_id = ? AND project_id = ?")
-      .run(roles.includes("input") ? 1 : 0, roles.includes("output") ? 1 : 0, now, workspaceId, projectId);
+  /** Makes this linked folder the project's one default working directory. */
+  setDefaultMembership(workspaceId: string, projectId: string, now: string): void {
+    this.db.prepare("UPDATE workspace_project_memberships SET is_default = 0, updated_at = ? WHERE project_id = ? AND is_default = 1 AND workspace_id <> ?")
+      .run(now, projectId, workspaceId);
+    this.db.prepare("UPDATE workspace_project_memberships SET is_default = 1, updated_at = ? WHERE workspace_id = ? AND project_id = ? AND is_default = 0")
+      .run(now, workspaceId, projectId);
   }
 
   /** Unlinks a folder from a project, with the source links that named it in that project. */
@@ -317,7 +300,7 @@ export class WorkspaceRepository {
     return (this.db.prepare("SELECT project_id FROM workspace_project_memberships WHERE workspace_id = ? ORDER BY project_id").all(workspaceId) as Row[]).map(row => text(row.project_id));
   }
 
-  /** The project's switch for the repository's instruction files and the output the person confirmed; null is the default (read, none confirmed). */
+  /** The project's switch for the repository's instruction files and the default directory the person confirmed; null is the default (read, none confirmed). */
   instructionSetting(projectId: string): { off: boolean; confirmed_workspace_id: string | null } | null {
     const row = this.db.prepare("SELECT off, confirmed_workspace_id FROM project_instruction_settings WHERE project_id = ?").get(projectId) as Row | undefined;
     return row ? { off: Number(row.off) === 1, confirmed_workspace_id: row.confirmed_workspace_id === null ? null : text(row.confirmed_workspace_id) } : null;

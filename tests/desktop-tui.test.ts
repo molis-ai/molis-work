@@ -1209,9 +1209,9 @@ test("a new project's default output directory is made when first prepared for w
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
   try {
     const projectId = (await catalog.createProject({ display_name: "无目录项目", actor_id: "test-user" })).project_id;
-    const linkedId = (await catalog.createProject({ display_name: "输出目录是链接", actor_id: "test-user" })).project_id;
-    const output = catalog.outputDirectory(projectId).canonical_path;
-    const linkedOutput = catalog.outputDirectory(linkedId).canonical_path;
+    const linkedId = (await catalog.createProject({ display_name: "默认位置是链接", actor_id: "test-user" })).project_id;
+    const output = catalog.defaultDirectory(projectId).canonical_path;
+    const linkedOutput = catalog.defaultDirectory(linkedId).canonical_path;
     assert.equal(existsSync(output), false, "the default output directory is not made with the project");
 
     catalog.prepareWorkspaceDirectory(projectId, catalog.defaultOutputDirectoryId(projectId), "write");

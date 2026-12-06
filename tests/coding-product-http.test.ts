@@ -7,7 +7,7 @@ import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { addProjectInputFolder, directoriesWebOf } from "./fixtures/project-directories-http.js";
+import { addProjectFolder, directoriesWebOf } from "./fixtures/project-directories-http.js";
 import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT, CODING_SETTINGS_CLIENT_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 
 test("Coding formal routes preserve drafts and isolate projects across server restart", async () => {
@@ -110,8 +110,8 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.equal((await request(a+'/sessions/'+session,'PATCH',{question_drafts:[],expected_input_revision:1})).status,400);
     assert.equal((await request(a+'/sessions/'+session+'/runs','POST',{task:'read',intent:'discuss',workspace_id:'invented'})).status,400);
     assert.equal((await request(a+'/sessions/'+session)).body.session.runtime_session_id,null);
-    // A new project has no folder of the person's yet: only its default output directory (SSC-17).
-    const state=await request(a+'/state');assert.equal(state.status,200);assert.deepEqual(state.body.workspaces.map((item:{roles:string[]})=>item.roles),[['output']]);
+    // A new project has no folder of the person's yet: only its default location, the default working directory (SSC-17).
+    const state=await request(a+'/state');assert.equal(state.status,200);assert.deepEqual(state.body.workspaces.map((item:{default:boolean})=>item.default),[true]);
     const settingsResponse = await fetch(origin + '/settings/coding-settings?project=' + projects[0]);
     assert.equal(settingsResponse.status, 200);
     const settingsHtml = await settingsResponse.text();
@@ -124,7 +124,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.ok(modelSettingsHtml.includes('/settings/coding-settings'));
     const workspace = path.join(root,'input-folder');await mkdir(workspace,{recursive:true});
     // An input folder, added in the project's settings as the person does, is one Coding offers.
-    const bound=await addProjectInputFolder(directoriesWebOf(request),projects[0],workspace);
+    const bound=await addProjectFolder(directoriesWebOf(request),projects[0],workspace);
     const workspaceId=bound.workspace_id;
     assert.ok((await request(a+'/state')).body.workspaces.some((item:{workspace_id:string})=>item.workspace_id===workspaceId),'Coding offers the added input');
     const mcpInput={expected_version:0,label:'HTTP fixture',transport:'http',endpoint:'http://127.0.0.1:1/mcp',enabled:true,timeout_ms:1000,auth:{kind:'none'}};

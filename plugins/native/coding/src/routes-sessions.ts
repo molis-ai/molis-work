@@ -68,16 +68,16 @@ const readState = async (a: CodingActivation, api: Capabilities, execution: Codi
   const mcp = library && supports(library, "mcp") ? await actions.invoke(agent.listMcp, [library.runtime_id]) : [];
   const folders = await unlessMissing(projectDirectories(api), null);
   const shown = await Promise.all(sessions.map(async record => ({ ...record, execution_state: await executionState(actions, record) })));
-  const outputWorkspace = folders?.directories.find(folder => folder.roles.includes("output")) ?? null;
+  const defaultWorkspace = folders?.directories.find(folder => folder.default) ?? null;
   return { sessions: shown, skills: await codingSkillChoices(a, actions), mcp, models: execution.models.list(),
     // The Runtime a new session runs on; the page reads the role matrix of the open session's Runtime, or this one when none is open.
     project_runtime_id: library?.runtime_id ?? null,
-    // Where the page's new rounds run unless the person picks another folder on the page: the project's output (SSC-17). Which folder
+    // Where the page's new rounds run unless the person picks another folder on the page: the project's default directory (SSC-17). Which folder
     // the page shows is the page's own state, never a setting (specs/shared-sources-and-surfaces §4).
     // A host without workspace settings offers none of these: sessions still list and open, and a round asks for a directory.
-    workspace: outputWorkspace,
+    workspace: defaultWorkspace,
     workspaces: folders?.directories ?? [],
-    // Whether the next round reads the output's instruction files, and if not why (batch12-design §3.7): the rules menu's buttons.
+    // Whether the next round reads the default directory's instruction files, and if not why (batch12-design §3.7): the rules menu's buttons.
     ...(folders ? { instructions: folders.instructions } : {}),
     runtimes: await Promise.all(runtimes.map(async (runtime) => ({ ...runtime,
       roles: await actions.invoke(agent.availableRoles, [runtime.runtime_id]),

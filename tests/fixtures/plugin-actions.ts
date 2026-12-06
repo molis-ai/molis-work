@@ -192,10 +192,10 @@ export function fakeProjectSettings(actions: ReturnType<typeof pluginActions>, a
 }
 const settingsServed = new WeakSet<object>();
 type FolderRow = Pick<ProjectWorkspaceRef, "workspace_id" | "canonical_path"> & Partial<ProjectDirectory>;
-const directory = (folder: FolderRow): ProjectDirectory => ({ realpath_verified: true, display_name: folder.workspace_id, roles: ["input"], state: "ok", ...folder });
-/** A project's folders as `projects.directories.get@1` answers them: the first is the output, the others inputs, unless a row names its roles. */
+const directory = (folder: FolderRow): ProjectDirectory => ({ realpath_verified: true, display_name: folder.workspace_id, access: "read", default: false, state: "ok", ...folder });
+/** A project's folders as `projects.directories.get@1` answers them: the first is the default directory, the others read-only, unless a row says. */
 export function projectDirectories(project_id: string, rows: readonly FolderRow[]): ProjectDirectories {
-  return { project_id, directories: rows.map((row, i) => directory({ roles: [i === 0 ? "output" : "input"], ...row })), source_links: [], instructions: { off: false, trusted: false }, revision: "directories-1" };
+  return { project_id, directories: rows.map((row, i) => directory({ access: i === 0 ? "read_write" : "read", default: i === 0, ...row })), source_links: [], instructions: { off: false, trusted: false }, revision: "directories-1" };
 }
 
 /*

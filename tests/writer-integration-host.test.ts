@@ -155,12 +155,12 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
   assert.equal((await reads.invoke(agent.readRunReviews,[session,handle.ref])).some(row=>row.request.review_id===ready.review_id),false,"S-50: the round's reviews are its own");
   assert.deepEqual((await other_plugin.invoke(gitActions.integrationResults,{})).map(row=>row.review_id),[],"another plugin reads no integration it did not ask for");
   await assert.rejects(other_plugin.invoke(agent.readRunReviews,[session,handle.ref]),{code:"agent.session_unknown"});
-  // It comes back only to the folder the round ran in while that is still the output, and only from the worktree Git made for it.
+  // It comes back only to the folder the round ran in while that is still the default directory, and only from the worktree Git made for it.
   const moved=path.join(f.root,"moved");await mkdir(moved);
-  const person=f.host.actionClient(f.reference),setOutput=async(workspace_path:string)=>{const now=await person.invoke(f.person,projectDirectoryActions.get,{}) as ProjectDirectories;
-   await person.invoke(f.person,projectDirectoryActions.setOutput,{workspace_path,expected_revision:now.revision});};
-  await setOutput(moved);await assert.rejects(reads.invoke(gitActions.integrationRead,source),{code:"actions.conflict"},"the round ran in a folder that is no longer the output");await setOutput(root);
-  assert.equal((await reads.invoke(gitActions.integrationRead,source)).worktree_id,tree.worktree_id,"the output again: it reads");
+  const person=f.host.actionClient(f.reference),setDefault=async(workspace_path:string)=>{const now=await person.invoke(f.person,projectDirectoryActions.get,{}) as ProjectDirectories;
+   await person.invoke(f.person,projectDirectoryActions.setDefault,{workspace_path,expected_revision:now.revision});};
+  await setDefault(moved);await assert.rejects(reads.invoke(gitActions.integrationRead,source),{code:"actions.conflict"},"the round ran in a folder that is no longer the default directory");await setDefault(root);
+  assert.equal((await reads.invoke(gitActions.integrationRead,source)).worktree_id,tree.worktree_id,"the default directory again: it reads");
   f.git("worktree","remove","--force",childRoot);await assert.rejects(reads.invoke(gitActions.integrationRead,source),{code:"git.writer.workspace_unavailable"},"the child's worktree is gone");
   const receipt=composition.agentHost.reviews.receipt(ready.review_id),request=composition.agentHost.reviews.get(ready.review_id),calls=parentCalls+childCalls;
   // The next start of the Home: the review and its outcome are restored, and Git still reports it.
@@ -199,9 +199,9 @@ test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran 
   const output={workspace_id:f.workspaceId,canonical_path:root,realpath_verified:true,display_name:"Parent"};
   const adapter=composition.agentHost.adapter("prologue"),owner={project_id:f.projectId,plugin_id:CODING,install_id,actor_id:LOCAL_PERSON_ACTOR_ID};
   const authority={manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root],worktrees:async()=>[{worktree_id:made.worktree_id,canonical_path:treeRoot}],
-   directories:{revision:"directories-1",output,inputs:[],instructions_trusted:false}};
+   directories:{revision:"directories-1",default:output,folders:[{...output,access:"read_write" as const}],instructions_trusted:false}};
   const session=await adapter.createSession({...owner,directory:{canonical_path:root,realpath_verified:true},title:"worktree"});
-  // CODING-WORKTREE-05: the round runs in the worktree and writes there; the output is untouched.
+  // CODING-WORKTREE-05: the round runs in the worktree and writes there; the folder itself is untouched.
   const inTree=await composition.agentHost.start("prologue",{...owner,session,directory:{canonical_path:treeRoot,realpath_verified:true},role_id:"writer",task:"WRITE_NOTE in note.txt"},authority);
   await settleRound(composition,f.projectId,inTree.ref);
   assert.equal(await readFile(path.join(treeRoot,"note.txt"),"utf8"),"from the worktree\n");assert.equal(await readFile(path.join(root,"note.txt"),"utf8"),"base\n");
@@ -212,7 +212,7 @@ test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran 
   const view=await reads.invoke(gitActions.integrationRead,source);
   assert.deepEqual([view.workspace_id,view.worktree_id,view.source_path],[f.workspaceId,made.worktree_id,treeRoot]);
   assert.equal(view.files[0]!.after_text,"from the worktree\n");assert.equal(view.files[0]!.selectable,true);
-  // CODING-WORKTREE-08: a round that ran in the output has nothing to bring back; a round whose record names a worktree Git does not
+  // CODING-WORKTREE-08: a round that ran in the folder itself has nothing to bring back; a round whose record names a worktree Git does not
   // have for this project (another one, or one gone) is refused, whatever the caller says.
   const inOutput=await composition.agentHost.start("prologue",{...owner,session,directory:{canonical_path:root,realpath_verified:true},role_id:"reader",task:"look around"},authority);
   await settleRound(composition,f.projectId,inOutput.ref);

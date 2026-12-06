@@ -453,12 +453,12 @@ test("SYS-50: a Git refresh waits for the open difference, then refreshes withou
   assert.deepEqual(await page.evaluate("errors"), []);
 });
 
-test("SSC-15 Git offers 「设为输出」 beside a refusal that the folder is only an input, and asks again once the Host made it the output", { timeout: 30_000 }, async t => {
+test("SSC-15 D-10 Git offers 「改成可读写」 beside a refusal that the folder is read-only, and asks again once the Host made it read-write", { timeout: 30_000 }, async t => {
   let prepared = 0;
   const refusal = (code: string, message: string) => Object.assign(new Error(message), { status: 403, code });
   const f = await fixture(t, `<section data-work-surface="git" data-companion="git">${gitMarkup()}</section>`, `
-    window.setOutputCalls=[];
-    const host={${companionHost("git")},workspaces:{setOutput:id=>{setOutputCalls.push(id);return Promise.resolve();}}};
+    window.setReadWriteCalls=[];
+    const host={${companionHost("git")},workspaces:{setReadWrite:id=>{setReadWriteCalls.push(id);return Promise.resolve();}}};
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, async path => {
     if (path.endsWith("/summary")) return { summary: null, workspace: { workspace_id: "ws" } };
@@ -469,7 +469,7 @@ test("SSC-15 Git offers 「设为输出」 beside a refusal that the folder is o
     if (path === "/git/prepare-index") {
       prepared++;
       if (prepared === 1) throw refusal("actions.forbidden", "没有权限");
-      if (prepared === 2) throw refusal("projects.directory_input_only", "这个目录只作输入，设为输出目录后才能写入或在里面运行");
+      if (prepared === 2) throw refusal("projects.directory_read_only", "这个文件夹是只读的，改成可读写后才能写入或在里面运行");
       return {};
     }
     return gitState("ws", ["note.md"]);
@@ -481,16 +481,16 @@ test("SSC-15 Git offers 「设为输出」 beside a refusal that the folder is o
   await page.wait("document.querySelector('.current-diff')?.textContent==='fixed difference' && !document.querySelector('[data-git-index-action]').hidden");
   await page.click("[data-git-index-action]");
   await page.wait("document.querySelector('[data-git-notice]').textContent.includes('没有权限') && !document.querySelector('[data-git-index-action]').disabled");
-  assert.equal(await page.evaluate("!!document.querySelector('[data-git-notice] .git-set-output')"), false, "another refusal offers nothing to do");
+  assert.equal(await page.evaluate("!!document.querySelector('[data-git-notice] .git-set-read-write')"), false, "another refusal offers nothing to do");
   await page.click("[data-git-index-action]");
-  await page.wait("!!document.querySelector('[data-git-notice] .git-set-output')");
-  assert.match(String(await page.evaluate("document.querySelector('[data-git-notice]').textContent")), /只作输入/u, "the refusal is said, and the button stands beside it");
+  await page.wait("!!document.querySelector('[data-git-notice] .git-set-read-write')");
+  assert.match(String(await page.evaluate("document.querySelector('[data-git-notice]').textContent")), /只读/u, "the refusal is said, and the button stands beside it");
   assert.equal(count("POST /git/prepare-index"), 2);
-  await page.click("[data-git-notice] .git-set-output");
+  await page.click("[data-git-notice] .git-set-read-write");
   await until(() => count("POST /git/prepare-index") === 3);
-  assert.deepEqual(await page.evaluate("setOutputCalls"), ["ws"], "the Host is asked to make this folder the output; the page does not do it itself");
-  await page.wait("!document.querySelector('[data-git-notice]').textContent.includes('只作输入') && document.querySelector('[data-git-index-action]').hidden");
-  assert.equal(await page.evaluate("!!document.querySelector('[data-git-notice] .git-set-output')"), false, "the review is prepared: the refusal and its button are gone");
+  assert.deepEqual(await page.evaluate("setReadWriteCalls"), ["ws"], "the Host is asked to make this folder read-write; the page does not do it itself");
+  await page.wait("!document.querySelector('[data-git-notice]').textContent.includes('只读') && document.querySelector('[data-git-index-action]').hidden");
+  assert.equal(await page.evaluate("!!document.querySelector('[data-git-notice] .git-set-read-write')"), false, "the review is prepared: the refusal and its button are gone");
   assert.deepEqual(await page.evaluate("errors"), []);
 });
 

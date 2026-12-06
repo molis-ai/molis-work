@@ -16,7 +16,7 @@ import type { PtySpawnRequest } from "@molis-ai/molis-work-contracts/services/ru
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host.js";
 
 /** What the Host gives Characters in one project besides its own stores: the project's folders and the native terminal. */
-export type CharactersHostOptions = Pick<MolisWorkLocalHostOptions, "characterSpawn" | "workspacesFor" | "workspaceFor" | "prepareDirectory"> & { readonly homeDirectory: string };
+export type CharactersHostOptions = Pick<MolisWorkLocalHostOptions, "characterSpawn" | "workspacesFor" | "workspaceFor" | "directoriesFor" | "prepareDirectory"> & { readonly homeDirectory: string };
 
 /** The owner-bound Character provider for a project, including its Agent catalog and edit grants. */
 export function charactersActionProvider(runtime: MolisWorkProjectRuntime, options: CharactersHostOptions, agent: () => Omit<CharactersAgentCatalog, "pickedRuntime"> | undefined, homeRows: () => readonly PluginInstanceRecord[], permissions: UnifiedPermissionService | undefined): ActionProviderRegistration {
@@ -70,7 +70,9 @@ function characterActionPorts(options: CharactersHostOptions, actorId: string, p
         return snapshot;
       },
       ...characterNativeExecution({ home, actorId, projectId, workspaces, spawn, executable: runtime => discovery.executable(runtime),
-        output: async () => options.workspaceFor ? await options.workspaceFor(projectId) : null,
+        writable: async workspaceId => options.directoriesFor
+          ? (await options.directoriesFor(projectId)).directories.some(item => item.workspace_id === workspaceId && item.access === "read_write")
+          : (options.workspaceFor ? await options.workspaceFor(projectId) : null)?.workspace_id === workspaceId,
         prepare: async workspaceId => { await options.prepareDirectory?.(projectId, workspaceId, "write"); } }),
     },
     open: () => openCharacters(home, actorId),

@@ -262,7 +262,7 @@ test("SSC-21 S-102 deleting a default output directory's files never follows a s
     assert.equal(readFileSync(keep(underLinkedOutputs.project_id), "utf8"), "keep");
 
     // The project's own folder is a link.
-    const linkedFolder = await catalog.createProject({ display_name: "输出目录是链接", actor_id: "tester" });
+    const linkedFolder = await catalog.createProject({ display_name: "默认位置是链接", actor_id: "tester" });
     leaveOutside(linkedFolder.project_id);
     symlinkSync(join(outside, linkedFolder.project_id), join(outputs, linkedFolder.project_id));
     assert.equal(catalog.projectDeletion.outputContents(linkedFolder.project_id), "unknown");

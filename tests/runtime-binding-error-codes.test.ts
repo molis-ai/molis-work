@@ -197,7 +197,7 @@ test("SRB-16 context_unbind leaves the person's directory relation in place and 
     const ownPath = join(directory, "person-workspace"), broughtPath = join(directory, "tool-workspace");
     await mkdir(ownPath, { recursive: true });
     await mkdir(broughtPath, { recursive: true });
-    const own = catalog.addWorkspaceProject({ canonical_path: ownPath, project_id: alpha.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+    const own = catalog.addWorkspaceProject({ canonical_path: ownPath, project_id: alpha.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
     const member: RuntimeWorkContext = { ...session("person-relation"), workspace: { canonical_path: ownPath, realpath_verified: false } };
     const unbind = (context: RuntimeWorkContext, actorId: string) => catalog.unbindRuntimeContext({ context, actor_id: actorId,
       binding_scope: "workspace", project_id: alpha.project_id });
@@ -236,7 +236,7 @@ test("SRB-16 context_unbind leaves the person's directory relation in place and 
     assert.equal(absent.changed, false);
     assert.equal(Object.hasOwn(absent, "kept"), false);
     // (f) control: the person undoes it from the project's settings.
-    catalog.changeDirectories({ project_id: alpha.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, change: { kind: "remove_input", workspace_id: own.workspace_id },
+    catalog.changeDirectories({ project_id: alpha.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, change: { kind: "remove", workspace_id: own.workspace_id },
       expected_revision: catalog.projectDirectories(alpha.project_id).revision });
     assert.equal(record(own.workspace_id), undefined);
   });
@@ -251,7 +251,7 @@ test("RAC-1813 binding from a Runtime with neither a Session id nor a project di
     // (a)(b)(c) nothing to key the choice on: refused, no Session binding and no workspace membership recorded (Alpha's own output stays its only
     // one; the other is the personal space's, made at Home initialization, UPP-01).
     const memberships = catalog.listWorkspaceMemberships();
-    assert.deepEqual(memberships.map((membership) => [membership.project_id, membership.roles]).sort(), [[alpha.project_id, ["output"]], ["personal", ["output"]]].sort());
+    assert.deepEqual(memberships.map((membership) => [membership.project_id, membership.default]).sort(), [[alpha.project_id, true], ["personal", true]].sort());
     assert.throws(() => bind(nowhere), refused("work.context.stable_identity_required"));
     assert.deepEqual(catalog.listRuntimeContextBindings(), []);
     assert.deepEqual(catalog.listWorkspaceMemberships(), memberships);
@@ -273,11 +273,11 @@ test("RAC-1814 create-and-bind from a Runtime with only a project directory make
     const created = await create();
     assert.equal(created.status, "bound");
     const projectId = created.connection!.project_id;
-    // The new project's own default output directory is its member too (SSC-17); the Runtime's directory joins as an input. The personal space's
-    // output was there from Home initialization (UPP-01).
-    assert.deepEqual(catalog.listWorkspaceMemberships().map((membership) => [membership.project_id, membership.roles[0]]).sort(),
-      [["personal", "output"], [projectId, "input"], [projectId, "output"]].sort());
-    assert.deepEqual(catalog.listWorkspaceMemberships().find((membership) => membership.roles.includes("input"))?.workspace_id,
+    // The new project's own default location is its member too (SSC-17); the Runtime's directory joins as another folder. The personal space's
+    // default location was there from Home initialization (UPP-01).
+    assert.deepEqual(catalog.listWorkspaceMemberships().map((membership) => [membership.project_id, membership.default]).sort(),
+      [["personal", true], [projectId, false], [projectId, true]].sort());
+    assert.deepEqual(catalog.listWorkspaceMemberships().find((membership) => !membership.default)?.workspace_id,
       rowAt(catalog, created.context.workspace!.canonical_path));
     assert.deepEqual(catalog.listRuntimeContextBindings(), []);
     // (d)(e) the same key again returns that project and creates nothing.

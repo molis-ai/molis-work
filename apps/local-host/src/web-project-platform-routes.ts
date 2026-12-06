@@ -139,7 +139,7 @@ export const workspaceMembershipRoute: WebRoute<ProjectRuntimeContext> = { id: "
     defaultOutput: read => composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => defaultOutputOf(catalog, options.project!.project_id, read)) }) };
 
 /**
- * The project's default output directory and whether it is made: only looked at when it is one of the project's folders (read, never made).
+ * The project's default location and whether it is made: only looked at when it is one of the project's folders (read, never made).
  * `read` is the `projects.directories.get@1` answer the same request already drew, so this adds no second read of the project's directories.
  */
 function defaultOutputOf(

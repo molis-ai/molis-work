@@ -32,10 +32,10 @@ function catalogHost(home: string) {
   const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   return { host, withCatalog };
 }
-/** Makes `path` the project's output, as the person does in the project's settings (`projects.directories.set_output@1`). */
-async function setOutput(client: ReturnType<MolisWorkLocalHost["actionClient"]>, person: ActionCallContext, path: string): Promise<ProjectDirectories> {
+/** Makes `path` the project's default directory, as the person does in the project's settings (`projects.directories.set_default@1`). */
+async function setDefault(client: ReturnType<MolisWorkLocalHost["actionClient"]>, person: ActionCallContext, path: string): Promise<ProjectDirectories> {
   const { revision } = await client.invoke(person, projectDirectoryActions.get, {}) as ProjectDirectories;
-  return await client.invoke(person, projectDirectoryActions.setOutput, { workspace_path: path, expected_revision: revision }) as ProjectDirectories;
+  return await client.invoke(person, projectDirectoryActions.setDefault, { workspace_path: path, expected_revision: revision }) as ProjectDirectories;
 }
 type Session = { session_id: string; title: string; mode: string | null; runs: AgentRunView[]; runtime_session_id: string | null;
   recovery: { message: string } | null; workspace_id?: string | null; mcp_tools?: unknown[] };
@@ -65,8 +65,8 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
   const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
   const client = host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
   // The project's one folder is its output, a folder of its own named `fixture`.
-  const folders = await setOutput(client, { ...owner, permissions: ["projects:settings"] }, join(home, "fixture"));
-  const workspace = folders.directories.find(row => row.roles.includes("output"))!;
+  const folders = await setDefault(client, { ...owner, permissions: ["projects:settings"] }, join(home, "fixture"));
+  const workspace = folders.directories.find(row => row.default)!;
   assert.equal(workspace.canonical_path, await realpath(join(home, "fixture")));
   const invoke = <Output>(role: WorkExecutorRole, input: unknown) => client.invoke(owner, roles[role], input) as Promise<Output>;
   const own = (session_id: string) => client.invoke(owner, find("coding.read-session"), { session_id }) as Promise<{ session: { title: string }; configuration: unknown }>;
@@ -148,11 +148,11 @@ test("CHO-37 SSC-05 SSC-17 batch 12 item 1: a folder the person can browse does 
   const invoke = <Output>(role: WorkExecutorRole, input: unknown) => client.invoke(owner, roles[role], input) as Promise<Output>;
   try {
     await seedConfiguredModels(home, undefined, undefined, withCatalog);
-    const output = (await setOutput(client, owner, join(home, "output"))).directories.find(row => row.roles.includes("output"))!;
+    const output = (await setDefault(client, owner, join(home, "output"))).directories.find(row => row.default)!;
     const { revision } = await client.invoke(owner, projectDirectoryActions.get, {}) as ProjectDirectories;
-    const folders = await client.invoke(owner, projectDirectoryActions.addInput, { workspace_path: browse, expected_revision: revision }) as ProjectDirectories;
+    const folders = await client.invoke(owner, projectDirectoryActions.add, { workspace_path: browse, expected_revision: revision }) as ProjectDirectories;
     const input = folders.directories.find(row => row.workspace_id !== output.workspace_id)!;
-    assert.deepEqual(input.roles, ["input"], "the other folder is one the person can look at, not the output");
+    assert.equal(input.default, false, "the other folder is one the person can look at, not the default directory");
     // SSC-05: no project setting says where a panel browses, so looking at the other folder cannot reach where rounds run.
     assert.deepEqual((await client.discover(owner)).filter(row => /browsing|workspaces\.list|settings\.workspaces/.test(row.capability_id)).map(row => row.capability_id), [],
       "the old browsing and folder-list settings are gone");

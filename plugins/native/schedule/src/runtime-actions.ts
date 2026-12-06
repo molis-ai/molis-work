@@ -54,12 +54,12 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
     operations: createScheduledOperationManagement({ db, schedule, listedOperations,
       currentInstallation: id => owners.operation(id, refresh) }),
     readiness: async () => {
-      // A round runs in the project's output (SSC-17). A project without directory services is not ready; refused or failed reads remain errors.
+      // A round runs in the project's default directory (SSC-17). A project without directory services is not ready; refused or failed reads remain errors.
       const directories = await services.actions!.invoke(projectDirectoryActions.get, {}).catch(error => {
         if (error instanceof ActionError && error.code === "actions.dependency_missing") return null;
         throw error;
       });
-      const workspace = directories?.directories.find(item => item.roles.includes("output")) ?? null;
+      const workspace = directories?.directories.find(item => item.default) ?? null;
       return { model: services.model?.availability().available === true, workspace: workspace?.realpath_verified === true };
     },
     archived: taskId => grants.archived(taskId),

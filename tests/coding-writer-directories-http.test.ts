@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { directoriesWebOf, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { directoriesWebOf, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 const exec = promisify(execFile);
 
 test("Coding formal worktree preparation requires the original review, grants only the created directory and retains results across restart", async () => {
@@ -30,8 +30,8 @@ test("Coding formal worktree preparation requires the original review, grants on
     await writeFile(path.join(root,"sample.txt"),"original\n");await git("add",".");await git("commit","-m","base");
     await start();const projects:string[]=[];
     for(const display_name of ["Writers A","Writers B"]){const created=await request("/api/settings/projects","POST",{display_name,user_confirmed:true});assert.equal(created.status,201);projects.push(created.body.project.project_id);await request(`/api/settings/projects/${projects.at(-1)}/plugins`,"POST",{plugin_id:"coding", expected_revision: await projectPluginRevisionAt(origin, projects.at(-1)!) });}
-    // A worktree is made from the repository by writing in it, so the repository is the project's output (SSC-15).
-    await setProjectOutputFolder(directoriesWebOf(request),projects[0],root);
+    // A worktree is made from the repository by writing in it, so the repository is the project's default directory (SSC-15).
+    await setProjectDefaultFolder(directoriesWebOf(request),projects[0],root);
     const state=()=>request(`/projects/${projects[0]}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state`);
     const originalState=await state();const workspace=originalState.body.workspaces.find((w:any)=>w.canonical_path===root);assert.ok(workspace,JSON.stringify(originalState));
     const endpoint=(project=projects[0])=>`/projects/${project}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/workspaces/${workspace.workspace_id}/writers`;

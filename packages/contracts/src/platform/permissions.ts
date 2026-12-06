@@ -242,6 +242,11 @@ export interface UnifiedPermissionService {
   /** Copies a predecessor plugin's lasting grants to its successor, only when the person chooses to (`supersedes`). */
   copyGrantsFrom?(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid): Promise<number>;
   setDirectoryAccess(caller: PermissionCaller, partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
+  /**
+   * The person's stored switch for one folder of a partition (`setDirectoryAccess`), or undefined when they never set one: the project
+   * directory owner then gives the folder its default access (batch 113 D-10). Synchronous, from the index; it decides nothing by itself.
+   */
+  directoryAccess(partitionId: string, dirId: string): "read-only" | "read-write" | undefined;
   setProjectTrustTier(caller: PermissionCaller, partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
   patchToggle(
     caller: PermissionCaller,

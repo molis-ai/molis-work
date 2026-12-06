@@ -39,7 +39,7 @@ function renderMissingPlugins(project: ProjectSettingsFoldProject): string {
 }
 
 /**
- * The one question the dialog asks when the project's default output directory still has files (design 05-materials-directories, A3,
+ * The one question the dialog asks when the project's default location still has files (design 05-materials-directories, A3,
  * user 2026-11-08): the two option cards are the confirmation, so the checkbox goes while it shows. Hidden until delete-scope says
  * `has_files`; empty or unreadable folders are not asked about and stay (SSC-23).
  */

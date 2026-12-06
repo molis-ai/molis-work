@@ -121,7 +121,8 @@ export interface ProjectApprovalRulePage extends ProjectApprovalRules {
   readonly next_cursor: { readonly order: number; readonly id: string } | null;
 }
 
-export type ProjectApprovalRuleChange = { readonly expected_revision: string; readonly reason: string } & (
+/** The reason is optional: saving a rule never asks the person to explain it (user 2026-12-06; AGENTS 不强迫填原因说明). */
+export type ProjectApprovalRuleChange = { readonly expected_revision: string; readonly reason?: string } & (
   | { readonly kind: "set"; readonly scope: { readonly kind: "project_default" }; readonly requires_person: boolean }
   | { readonly kind: "withdraw"; readonly id: string }
 );
@@ -129,14 +130,14 @@ export type ProjectApprovalRuleChange = { readonly expected_revision: string; re
 export const PROJECT_APPROVAL_RULE_FILTER_SCHEMA = { type: "object", properties: {
   cursor: { type: "object", properties: { order: { type: "integer", minimum: 1 }, id }, required: ["order", "id"] },
 } } as const;
-const ruleReason = { type: "string", minLength: 1, maxLength: 2000, pattern: "\\S" } as const;
+const ruleReason = { type: "string", maxLength: 2000 } as const;
 export const PROJECT_APPROVAL_RULE_CHANGE_SCHEMA = {
   type: "object", properties: {
     expected_revision: id, reason: ruleReason, kind: { enum: ["set", "withdraw"] }, id,
     requires_person: { type: "boolean" },
     scope: { type: "object", properties: { kind: { const: "project_default" } }, required: ["kind"] },
   },
-  required: ["expected_revision", "reason", "kind"],
+  required: ["expected_revision", "kind"],
   oneOf: [
     { properties: { kind: { const: "set" } }, required: ["scope", "requires_person"], not: { required: ["id"] } },
     { properties: { kind: { const: "withdraw" } }, required: ["id"], not: { anyOf: [{ required: ["scope"] }, { required: ["requires_person"] }] } },

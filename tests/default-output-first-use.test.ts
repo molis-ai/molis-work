@@ -22,9 +22,12 @@ import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/moli
 // passed; a refused start makes nothing. A read makes nothing either: Git answers that there is no repository and makes no worktree,
 // and a file opened by its reference is not found. Every port here is the catalog's own, as the web server wires them.
 
-const INPUT_ONLY = { code: "projects.directory_input_only" };
+const READ_ONLY = { code: "projects.directory_read_only" };
 
-/** A new project in a temporary Home, with an input folder beside its default output directory, which is not made yet. */
+/**
+ * A new project in a temporary Home, with a read-only folder beside its default location, which is not made yet. The folder is linked by an
+ * actor that is not the person, so it reads as read-only (no permission service is bound here to store a switch).
+ */
 async function newProject(t: TestContext) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "default-output-first-use-")));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: join(root, "home") });
@@ -32,7 +35,7 @@ async function newProject(t: TestContext) {
   const project = await catalog.createProject({ display_name: "新项目", actor_id: "user" });
   const projectId = project.project_id, inputPath = join(root, "input");
   await mkdir(inputPath);
-  catalog.changeDirectories({ project_id: projectId, actor_id: "user", change: { kind: "add_input", workspace_path: inputPath },
+  catalog.changeDirectories({ project_id: projectId, actor_id: "user", change: { kind: "add", workspace_path: inputPath },
     expected_revision: catalog.projectDirectories(projectId).revision });
   const output = workspaceRefFor(catalog, projectId)!;
   const input = catalog.listWorkspaceDirectory(projectId).find(item => item.canonical_path === inputPath)!;
@@ -80,7 +83,7 @@ async function openAgentHost(t: TestContext) {
 
 test("SSC-24 an Agent session in a new project's default output directory makes it after its checks, before the Runtime is asked; a refused one makes nothing", { timeout: 60_000 }, async t => {
   const h = await openAgentHost(t);
-  await assert.rejects(h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在输入目录里", directory: h.at(h.input) }]), INPUT_ONLY);
+  await assert.rejects(h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在输入目录里", directory: h.at(h.input) }]), READ_ONLY);
   assert.deepEqual([h.prepared, h.made(), h.sessions], [[], false, []], "a refused session makes nothing and asks nothing");
   await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "第一次", directory: h.at(h.output) }]);
   assert.deepEqual(h.prepared, [`write ${h.output.workspace_id}`]);
@@ -92,7 +95,7 @@ test("SSC-24 an Agent round in the default output directory makes it if it is no
   const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "第一次", directory: h.at(h.output) }]);
   await rm(h.output.canonical_path, { recursive: true });
   h.prepared.length = 0;
-  await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: h.at(h.input) }]), INPUT_ONLY);
+  await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: h.at(h.input) }]), READ_ONLY);
   assert.deepEqual([h.prepared, h.made(), h.starts], [[], false, []], "a refused round makes nothing and asks nothing");
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: h.at(h.output) }]), /runs nothing/u);
   assert.deepEqual(h.prepared, [`write ${h.output.workspace_id}`]);
@@ -107,8 +110,10 @@ test("SSC-24 Git in a default output directory not made yet: staging and committ
   const inputPath = join(f.root, "input");
   await mkdir(inputPath);
   const before = await host.actionClient(f.reference).invoke(f.person, projectDirectoryActions.get, {}) as ProjectDirectories;
-  const changed = await host.actionClient(f.reference).invoke(f.person, projectDirectoryActions.addInput, { workspace_path: inputPath, expected_revision: before.revision }) as ProjectDirectories;
-  const input = changed.directories.find(item => item.canonical_path === inputPath)!;
+  // The person adds a folder and sets it read-only.
+  const added = await host.actionClient(f.reference).invoke(f.person, projectDirectoryActions.add, { workspace_path: inputPath, access: "read", expected_revision: before.revision }) as ProjectDirectories;
+  const input = added.directories.find(item => item.canonical_path === inputPath)!;
+  assert.equal(input.access, "read");
   const made = () => existsSync(f.output.canonical_path);
   assert.equal(made(), false, "the project's default output directory is not made with it");
   f.prepared.length = 0;
@@ -138,20 +143,21 @@ test("SSC-24 Git in a default output directory not made yet: staging and committ
     assert.equal(made(), false, "nothing made the folder");
     assert.deepEqual(f.prepared, [], "Git reads the folder's state from the directory library (not_created) and asks no one to make it");
   });
-  // An input folder is still only an input: refused as one, not as a folder not made.
+  // A read-only folder is still read-only: refused as one, not as a folder not made.
   await assert.rejects(actions.invoke(gitActions.prepareOperation, { workspace_id: input.workspace_id, operation_id: "commit-in-input", revision: "fixture",
-    operation: { action: "commit", message: "不该提交" } }), INPUT_ONLY);
+    operation: { action: "commit", message: "不该提交" } }), READ_ONLY);
 });
 
 test("SSC-24 a native Character starts in a new project's default output directory, which is made for it once the folder is checked", async t => {
   const f = await newProject(t);
   const spawned: PtySpawnRequest[] = [];
-  const ports = characterNativeExecution({ home: f.home, actorId: "user", projectId: f.projectId, workspaces: () => f.ports.workspacesFor(), output: async () => f.ports.workspaceFor(),
+  const ports = characterNativeExecution({ home: f.home, actorId: "user", projectId: f.projectId, workspaces: () => f.ports.workspacesFor(),
+    writable: async workspaceId => f.ports.directoriesFor().directories.some(item => item.workspace_id === workspaceId && item.access === "read_write"),
     prepare: async workspaceId => { f.ports.prepareDirectory(f.projectId, workspaceId, "write"); },
     spawn: request => { spawned.push(request); return { attached: false, started: true, replay: "" }; }, executable: () => "/known/codex" });
   const content: CharacterContent = { character_id: "c", title: "Fixer", instructions: "", host_tools: null,
     import_snapshot: { runtime_id: "codex", config_root: "/config", captured_at: "2026-11-08T00:00:00Z", rules: [], skills: [] } };
-  await assert.rejects(ports.launch(content, { task: "改一下", workspace_id: f.input.workspace_id, request_id: "c1a2b3d4-4333-4222-b555-987654321012" }), INPUT_ONLY);
+  await assert.rejects(ports.launch(content, { task: "改一下", workspace_id: f.input.workspace_id, request_id: "c1a2b3d4-4333-4222-b555-987654321012" }), READ_ONLY);
   assert.deepEqual([f.prepared, f.made(), spawned], [[], false, []], "a refused launch makes nothing");
   const started = await ports.launch(content, { task: "改一下", workspace_id: f.output.workspace_id, request_id: "d1a2b3d4-4333-4222-b555-987654321012" });
   assert.equal(started.run.status, "dispatched");

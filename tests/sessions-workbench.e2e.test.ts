@@ -58,7 +58,7 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
   const initDirs = await (await home.request(`/projects/${alpha.project_id}/api/project-settings/directories`)).json() as { revision: string };
   await home.request(`/projects/${alpha.project_id}/api/project-settings/directories`, {
     method: "POST",
-    body: { change: "add_input", input: { workspace_path: alphaDir, expected_revision: initDirs.revision } },
+    body: { change: "add", input: { workspace_path: alphaDir, expected_revision: initDirs.revision } },
   });
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, (catalog) =>
     catalog.commit(() =>
@@ -560,7 +560,7 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await evaluate("document.querySelector('[data-assistant-context-strip] .is-optional .assistant-strip-act').click()");
   await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('不可信材料 · 仅本轮')");
 
-  // 4. Project Settings `输入与输出`: tool-brought folder displays `工具带入 · 待确认` and promotes on `确认连入`.
+  // 4. Project Settings `文件夹`: tool-brought folder displays `工具带入 · 待确认` and promotes on `确认连入`.
   await evaluate("document.querySelector('.navigator-project-settings').click()");
   await waitFor("Boolean(document.querySelector('[data-directory-panel=\"project-settings\"] [data-settings-section=\"workspaces\"]'))");
   await evaluate("document.querySelector('[data-directory-panel=\"project-settings\"] [data-settings-section=\"workspaces\"]').click()");

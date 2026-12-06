@@ -18,7 +18,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAppContribution, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -309,6 +309,7 @@ class StudioSandbox implements StudioSandboxPort {
   }
 }
 
+/** Each Home's sandbox, by the Home's path as given (resolved) and by its real path, so closing finds it even once the Home is gone. */
 const sandboxes = new Map<string, StudioSandbox>();
 
 /**
@@ -316,19 +317,37 @@ const sandboxes = new Map<string, StudioSandbox>();
  * when the Host closes.
  */
 export function pluginStudioSandboxFor(home: string, options: StudioSandboxOptions = {}): StudioSandboxPort {
-  const key = realpathSync(home);
-  let sandbox = sandboxes.get(key);
+  const given = resolve(home);
+  let sandbox = sandboxes.get(given);
   if (!sandbox) {
-    sandbox = new StudioSandbox(key, options);
-    sandbox.clearLeftovers();
-    sandboxes.set(key, sandbox);
+    const real = realpathSync(home);
+    sandbox = sandboxes.get(real);
+    if (!sandbox) {
+      sandbox = new StudioSandbox(real, options);
+      sandbox.clearLeftovers();
+      sandboxes.set(real, sandbox);
+    }
+    sandboxes.set(given, sandbox);
   }
   return sandbox;
 }
 
+/**
+ * Stops the Home's sandboxes and removes what they left, as the Host closes. A Home whose folder is already gone has nothing of its own
+ * left to remove: closing never fails for that (the temporary partitions outside it are still removed). Any other error is the caller's.
+ */
 export async function closePluginStudioSandbox(home: string): Promise<void> {
-  const key = realpathSync(home), sandbox = sandboxes.get(key);
+  let sandbox = sandboxes.get(resolve(home));
+  if (!sandbox) {
+    let real: string;
+    try { real = realpathSync(home); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    sandbox = sandboxes.get(real);
+  }
   if (!sandbox) return;
-  sandboxes.delete(key);
+  for (const [key, value] of sandboxes) if (value === sandbox) sandboxes.delete(key);
   await sandbox.close();
 }

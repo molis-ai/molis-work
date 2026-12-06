@@ -236,3 +236,15 @@ test("SLIM-17 a build whose start throws is reported with its stack; closing the
   assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY)), []);
   assert.deepEqual(files(data).filter(path => path.includes(draft.build_uuid)), []);
 });
+
+test("SLIM-17 closing the Host after its Home folder was deleted closes cleanly", async () => {
+  // Not resolved on purpose: the Host closes with the path it was given, which may differ from the real one (/var and /private/var).
+  const gone = mkdtempSync(join(tmpdir(), "molis-work-studio-gone-"));
+  mkdirSync(join(gone, "plugin-packages"));
+  pluginStudioSandboxFor(gone, { extensionHost: async () => host, dataRoot: data });
+  rmSync(gone, { recursive: true, force: true });
+  await closePluginStudioSandbox(gone);
+  // A Home that never had a sandbox, and whose folder is gone too.
+  await closePluginStudioSandbox(join(gone, "never-made"));
+  assert.equal(existsSync(gone), false);
+});

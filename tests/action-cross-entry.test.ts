@@ -83,7 +83,7 @@ test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action clien
   const assertChanged = (expected: number) => {
     const calls = invalidate.mock.calls.filter(({ arguments: [owner] }) => owner.plugin_uuid === schedule && owner.partition_id === project.project_id);
     assert.equal(calls.length, expected);
-    for (const { arguments: [, target] } of calls) assert.deepEqual(object(target).topics, ["self"]);
+    for (const { arguments: [, target] } of calls) assert.deepEqual(object(target).topics, ["self", "search"]);
     assert.equal(changed.mock.calls.filter(({ arguments: [id, partition] }) => id === schedule && partition === project.project_id).length, 0);
   };
   const target = new Date(Date.now() + 12 * 60 * 60_000);

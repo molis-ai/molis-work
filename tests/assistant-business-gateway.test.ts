@@ -1961,7 +1961,7 @@ test("PEQ-01: the project layer of a project work is the project's guidance, rea
     await startProjectPlugins(host, project_ref);
     const management = managementGoals(host.actionClient(project_ref, false), "assistant-guided");
     await management.invoke(goalsActions.initialize, { idempotency_key: "init" });
-    await management.invoke(projectGuidanceActions.add, { kind: "constraint", content: "保留源文件。", reason: "项目边界", confirmation_summary: "用户确认", user_confirmed: true, idempotency_key: "add" });
+    await management.invoke(projectGuidanceActions.add, { kind: "constraint", content: "保留源文件。", reason: "项目边界", confirmation_summary: "用户确认", idempotency_key: "add" });
     const settled = watchSettlements(host);
 
     const [layer] = await assistantProjectPrompts(host, work);

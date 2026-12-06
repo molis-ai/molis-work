@@ -605,7 +605,7 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     const settledBeforeMcp = await (await req('/api/sync?view=indicator')).json();
     assert.equal(settledBeforeMcp.progress.pending, 0);
 
-    // 2) Internal forwarded write (MCP_CONTEXT_PATH) to personal space must also trigger notifySyncChange.
+    // 2) Internal forwarded write (the gateway's context.* operations) to personal space must also trigger notifySyncChange.
     mcpServer = new MolisWorkServer('runtime', null, {
       homeDirectory: home,
       webBaseUrl: origin,

@@ -13,8 +13,9 @@ import { randomUUID } from "node:crypto";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 /*
- * A project's guidance is the platform's (specs/plugin-equal-standing/contract-design.md §9, PEQ-01): the same receipts, revisions,
- * prompt text, scope and live policy Goals gave, under `projects.guidance.*` and the `projects:guidance` permission.
+ * A project's guidance is the platform's (specs/plugin-equal-standing/contract-design.md §9, PEQ-01): receipts, revisions, prompt text,
+ * scope and live policy under `projects.guidance.*` and the `projects:guidance` permission. Only the person writes it; the Assistant, an
+ * Agent or a workflow proposes and the person decides; a connected MCP client only reads (user 2026-12-06, C-05).
  */
 test("guidance action consumers preserve original receipts, revisions, prompt text, scope and policy", async () => {
   const home = await mkdtemp(join(tmpdir(), "project-guidance-actions-"));
@@ -24,13 +25,13 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, action) =>
     blocked && action.capability_id.startsWith("projects.guidance.")
       ? { available: false, code: "actions.plugin_disabled", reason: "说明已停用" } : { available: true } });
-  const caller: ActionCallContext = { actor_id: "runtime:guidance", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["projects:guidance-read", "projects:guidance"] };
+  const caller: ActionCallContext = { actor_id: "user", actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: ["projects:guidance-read", "projects:guidance"] };
   const actions = host.actionClient(ref), bound = bindActionClient(actions, () => caller);
   const input = { kind: "constraint" as const, content: "用户数据只保存在本机。", source_refs: ["project://requirements"], reason: "长期数据边界",
-    confirmation_summary: "用户已确认此原文", user_confirmed: true, idempotency_key: "original" };
+    confirmation_summary: "用户已确认此原文", idempotency_key: "original" };
   try {
     const before = await bound.invoke(g.read, {});
-    await assert.rejects(bound.invoke(g.add, { ...input, user_confirmed: false }), { code: "projects.guidance.user_confirmation_required" });
     await assert.rejects(actions.invoke({ ...caller, permissions: [] }, g.add, input), { code: "actions.forbidden" });
     // Reading asks for its own permission, so a connected client reads the guidance only once granted (user 2026-11-18).
     await assert.rejects(actions.invoke({ ...caller, permissions: ["projects:guidance"] }, g.read, {}), { code: "actions.forbidden" });
@@ -55,7 +56,7 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
     assert.equal(presentActionResult(addView, duplicate)?.link, undefined, "without the original project context no management link is guessed");
     await assert.rejects(bound.invoke(g.add, { ...input, content: "不同请求" }));
     const update = { guidance_id: legacy.entry.guidance_id, action: "edit" as const, kind: "constraint" as const, content: "导出前由用户明确确认。",
-      source_refs: ["project://new-requirements"], reason: "准确说明导出边界", confirmation_summary: "用户确认修改", user_confirmed: true, idempotency_key: "edit" };
+      source_refs: ["project://new-requirements"], reason: "准确说明导出边界", confirmation_summary: "用户确认修改", idempotency_key: "edit" };
     const edited = await bound.invoke(g.update, update);
     assert.equal(edited.entry.revision, 2); assert.equal(edited.entry.updated_by, caller.actor_id);
     assert.deepEqual(await bound.invoke(g.update, update), { ...edited, replayed: true });
@@ -67,7 +68,7 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
     // PLIB-15 (S8): the prefix no longer carries a "Project: <name>" line; the board has no name any more and the Host adds no layer to bring it back.
     assert.doesNotMatch(afterEdit.runtime_prompt_prefix, /^Project:/m);
     assert.doesNotMatch(afterEdit.runtime_prompt_prefix, /Guidance/);
-    const change = { guidance_id: legacy.entry.guidance_id, reason: "用户改变项目设置", confirmation_summary: "已确认", user_confirmed: true };
+    const change = { guidance_id: legacy.entry.guidance_id, reason: "用户改变项目设置", confirmation_summary: "已确认" };
     const deactivated = await bound.invoke(g.update, { ...change, action: "deactivate", idempotency_key: "off" });
     const disabled = await bound.invoke(g.read, {});
     assert.equal(disabled.entries.length, 0); assert.equal(disabled.inactive_entries.length, 1);
@@ -88,6 +89,62 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
     const restarted = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
     try { assert.deepEqual(await restarted.actionClient(ref).invoke(caller, g.read, {}), restored); }
     finally { await restarted.close(); }
+  } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("S-project-guidance: the Assistant, an Agent or a workflow only proposes, MCP only reads, and a proposal is written only when the person accepts it", async () => {
+  const home = await mkdtemp(join(tmpdir(), "project-guidance-proposals-"));
+  const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Proposals", actor_id: "user" }));
+  const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const permissions = ["projects:guidance-read", "projects:guidance"];
+  const person: ActionCallContext = { actor_id: "user", actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions };
+  const agent: ActionCallContext = { actor_id: "runtime:guidance", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions };
+  const workflow: ActionCallContext = { ...agent, actor_id: "workflow:guidance", audience: "workflow" };
+  const mcp: ActionCallContext = { ...agent, actor_id: "mcp:client", audience: "mcp" };
+  const actions = host.actionClient(ref);
+  const write = { kind: "constraint" as const, content: "所有导出都由用户发起。", reason: "数据边界", idempotency_key: "direct" };
+  // What a refused write leaves: the same entries, revisions and prompt prefix.
+  const unchanged = async (before: Awaited<ReturnType<typeof read>>) => {
+    const now = await read();
+    assert.deepEqual([now.entries, now.inactive_entries, now.revisions, now.runtime_prompt_prefix], [before.entries, before.inactive_entries, before.revisions, before.runtime_prompt_prefix]);
+  };
+  const read = () => actions.invoke(person, g.read, {});
+  try {
+    const empty = await read();
+    // C-05: nothing but the person writes what every Run starts with as the person's own instruction.
+    for (const caller of [agent, workflow, mcp]) {
+      await assert.rejects(actions.invoke(caller, g.add, write), (error: { code?: string }) => error.code === "actions.forbidden", `${caller.audience} cannot add`);
+      await assert.rejects(actions.invoke(caller, g.decide, { proposal_id: "any", decision: "accept" }), (error: { code?: string }) => error.code === "actions.forbidden",
+        `${caller.audience} cannot accept a proposal`);
+    }
+    await assert.rejects(actions.invoke(mcp, g.propose, { action: "add", kind: "constraint", content: "MCP 写的说明", idempotency_key: "mcp" }),
+      (error: { code?: string }) => error.code === "actions.forbidden", "a connected MCP client cannot even propose");
+    await unchanged(empty);
+    assert.equal((await actions.invoke(mcp, g.read, {})).entries.length, 0, "MCP still reads");
+
+    const proposed = await actions.invoke(agent, g.propose, { action: "add", kind: "constraint", content: write.content, reason: "用户提到导出", idempotency_key: "p1" });
+    assert.equal(proposed.proposal.proposed_by, agent.actor_id);
+    assert.deepEqual(await actions.invoke(agent, g.propose, { action: "add", kind: "constraint", content: write.content, reason: "用户提到导出", idempotency_key: "p1" }),
+      { ...proposed, replayed: true });
+    const waiting = await read();
+    assert.deepEqual(waiting.proposals.map(item => item.proposal_id), [proposed.proposal.proposal_id]);
+    assert.equal(waiting.entries.length, 0, "a proposal is not in force");
+    assert.doesNotMatch(waiting.runtime_prompt_prefix, /所有导出都由用户发起/, "nor in any Run's prefix");
+
+    const accepted = await actions.invoke(person, g.decide, { proposal_id: proposed.proposal.proposal_id, decision: "accept" });
+    assert.equal(accepted.applied, "add"); assert.equal(accepted.entry?.created_by, "user");
+    const written = await read();
+    assert.equal(written.proposals.length, 0);
+    assert.match(written.runtime_prompt_prefix, /所有导出都由用户发起/);
+    await assert.rejects(actions.invoke(person, g.decide, { proposal_id: proposed.proposal.proposal_id, decision: "accept" }), { code: "projects.guidance.proposal_not_found" });
+
+    const off = await actions.invoke(workflow, g.propose, { action: "deactivate", guidance_id: accepted.entry!.guidance_id, idempotency_key: "p2" });
+    assert.deepEqual(await actions.invoke(person, g.decide, { proposal_id: off.proposal.proposal_id, decision: "dismiss" }), { decision: "dismiss", entry: null, applied: null });
+    await unchanged(written);
+    assert.equal((await read()).proposals.length, 0);
+    await assert.rejects(actions.invoke(agent, g.propose, { action: "restore", guidance_id: accepted.entry!.guidance_id, idempotency_key: "p3" }),
+      { code: "projects.guidance.already_active" }, "a proposal that could not apply is refused when proposed");
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -112,7 +169,7 @@ test("Web settings guidance obeys live read/write policy", async () => {
       method, headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(),
         ...(authorized ? { "x-molis-work-control-token": token } : {}) }, body: JSON.stringify(body),
     });
-    const input = { kind: "constraint", content: "所有导出必须由用户发起。", reason: "项目数据边界", user_confirmed: true, idempotency_key: "web-guidance" };
+    const input = { kind: "constraint", content: "所有导出必须由用户发起。", reason: "项目数据边界", idempotency_key: "web-guidance" };
     assert.equal((await request("/api/project-guidance", input, "POST", false)).status, 403);
     const response = await request("/api/project-guidance", input);
     assert.equal(response.status, 200, await response.clone().text());
@@ -136,6 +193,16 @@ test("Web settings guidance obeys live read/write policy", async () => {
     assert.equal(receipt.created, true); assert.equal(receipt.project_guidance, null); assert.match(receipt.project_guidance_error, /说明停用/);
     assert.equal(await host.withProject(ref, runtime => createProjectGuidance({ db: runtime.store.db, journal: new LocalSqliteJournal(runtime.store.db),
       requestHash: () => "" }).read(project.project_id).entries[0]?.content), "保留恢复记录。");
+    // The person accepts the Assistant's proposal from the page; the write is theirs.
+    denied.clear();
+    const agent: ActionCallContext = { actor_id: "runtime:web-guidance", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" },
+      permissions: ["projects:guidance-read", "projects:guidance"] };
+    const proposed = await host.actionClient(ref).invoke(agent, g.propose, { action: "add", kind: "convention", content: "周报周五发出。", idempotency_key: "web-proposal" });
+    assert.equal((await request(`/api/project-guidance/proposals/${proposed.proposal.proposal_id}`, { decision: "accept" }, "POST", false)).status, 403);
+    const decided = await request(`/api/project-guidance/proposals/${proposed.proposal.proposal_id}`, { decision: "accept" });
+    assert.equal(decided.status, 200, await decided.clone().text());
+    const decision = await decided.json() as { applied: string; entry: { created_by: string }; project_guidance: { proposals: unknown[] } };
+    assert.equal(decision.applied, "add"); assert.equal(decision.entry.created_by, "web-user"); assert.deepEqual(decision.project_guidance.proposals, []);
     const badEncoding = await request("/api/project-guidance/%E0%A4%A", update);
     assert.equal(badEncoding.status, 400);
     assert.equal((await badEncoding.json() as { code?: string }).code, "actions.input_invalid");
@@ -173,7 +240,6 @@ test("F-hc2-27: /api/project-guidance localizes project_guidance_error for non-z
         kind: "constraint",
         content: "Keep local data private.",
         reason: "Data boundary",
-        user_confirmed: true,
         idempotency_key: "i18n-refresh-error",
       }),
     });

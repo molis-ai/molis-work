@@ -75,6 +75,9 @@ import type { MolisWorkWebView } from "./workbench-renderer-fixture.js";
 // Batch 113 A (#2634) gave the automation dialog a hidden plugin chooser (`data-automation-destination`, a select labelled with the
 // choose-plugin words): the 16 page records each grow by that element alone, +123 characters in Chinese and +150 in English, the
 // 27-character gap being the label's words; the other records did not move. Recorded again.
+// Batch 113 A lane asset ⑤ (user 2026-12-06: AI only proposes, the person clicks to write) took the editor's preview line out, gave the
+// receipt its undo button and put an (here empty) proposals slot and `"proposals":[]` in the guidance page: the four settings-guidance /
+// settings-guidance-embedded records grow by exactly that, +75 characters in Chinese and +77 in English; the other records did not move. Recorded again.
 // The view is the demo project read once by the real owners (times and ids fixed), so the pages have a Goal tree with children, a decision
 // waiting, an archived and a trashed Goal and a proposal.
 const GOLDEN = new URL("./fixtures/goals-page-golden/", import.meta.url);
@@ -94,7 +97,7 @@ function viewFor(locale: "zh" | "en"): MolisWorkWebView {
   const localized = (goal: MolisWorkWebView["goals"][number]) => ({ ...goal, ...englishWords[goal.goal.goal_id] });
   return { ...view, goals: view.goals.map(localized), archived_goals: view.archived_goals.map(localized), trashed_goals: view.trashed_goals.map(localized) };
 }
-const guidance = { entries: [], inactive_entries: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" };
+const guidance = { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" };
 const SECTIONS = ["general", "guidance", "rules"] as const;
 
 type Draw = (view: MolisWorkWebView) => string;

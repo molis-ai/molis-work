@@ -238,7 +238,7 @@ host.onOpenRecord(handler: (request: OpenRecordRequest, signal: AbortSignal) => 
 // SDK 另给一个可选的定位辅助：在本帧文档里用 CSS.highlights 标出 text 并滚到可见。
 ```
 
-- 外壳规则：目录投影里某视图声明了该 `kind` 的 `record_kinds` → 打开那个视图并发 `open-record`；否则照旧开对象页签。处理函数返回 `false`、抛错或没注册 → 外壳给一句轻提示（已定）。
+- 外壳规则：目录投影里**提供该记录的插件**（命中的 provider `plugin_uuid`）自己的某视图声明了该 `kind` 的 `record_kinds` → 打开那个视图并发 `open-record`；否则照旧开对象页签。只按 kind 字符串、不认插件的匹配不成立：别的插件声明同名 kind 也收不到（#2662 安全评审跟进）。处理函数返回 `false`、抛错或没注册 → 外壳给一句轻提示（已定）。
 - `reopenRecord:false`（Feed）没了：外壳恢复页签时一律发 `reason:"restore"`，插件自己决定理不理。
 - 外壳不再读插件文档的 DOM。
 

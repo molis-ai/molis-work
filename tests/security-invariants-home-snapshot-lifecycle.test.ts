@@ -10,7 +10,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
-import { attachHostPresence, createHomeSnapshot, createMolisWorkLocalHost, HOME_MAINTENANCE_PATH, readHostEndpoint, requestResidentHomeSnapshot, sendWebHealth, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host";
+import { ACTION_GATEWAY_PATH, attachHostPresence, createHomeSnapshot, createMolisWorkLocalHost, readHostEndpoint, requestResidentHomeSnapshot, sendWebHealth, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { smallSnapshotHome, snapshotBusinessFingerprint } from "./fixtures/home-snapshot-small.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
@@ -161,59 +161,59 @@ test("102-2 S-07: live resident Host serves online CLI home snapshot via control
   const origin = `http://127.0.0.1:${endpoint.port}`;
   const homeId = createHash("sha256").update(resolve(f.home)).digest("hex");
 
-  // S-07 refusals on /api/internal/home-maintenance: missing token, foreign Origin, wrong home_id, extra field, in-Home destination.
-  const missingToken = await fetch(origin + HOME_MAINTENANCE_PATH, {
+  // S-07 refusals on the gateway's home.snapshot: missing token, foreign Origin, wrong home_id, extra field, in-Home destination.
+  const missingToken = await fetch(origin + ACTION_GATEWAY_PATH, {
     method: "POST",
-    headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": "k-no-token" },
-    body: JSON.stringify({ action: "snapshot", home_id: homeId, destination: join(f.area, "refused-1") }),
+    headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": "k-no-token", "x-molis-work-operation": "home.snapshot" },
+    body: JSON.stringify({ operation: "home.snapshot", home_id: homeId, destination: join(f.area, "refused-1") }),
   });
   assert.equal(missingToken.status, 403);
-  const foreignOrigin = await fetch(origin + HOME_MAINTENANCE_PATH, {
+  const foreignOrigin = await fetch(origin + ACTION_GATEWAY_PATH, {
     method: "POST",
-    headers: { origin: "https://evil.example", "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-foreign" },
-    body: JSON.stringify({ action: "snapshot", home_id: homeId, destination: join(f.area, "refused-2") }),
+    headers: { origin: "https://evil.example", "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-foreign", "x-molis-work-operation": "home.snapshot" },
+    body: JSON.stringify({ operation: "home.snapshot", home_id: homeId, destination: join(f.area, "refused-2") }),
   });
   assert.equal(foreignOrigin.status, 403);
-  const wrongHome = await fetch(origin + HOME_MAINTENANCE_PATH, {
+  const wrongHome = await fetch(origin + ACTION_GATEWAY_PATH, {
     method: "POST",
-    headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-wrong-home" },
-    body: JSON.stringify({ action: "snapshot", home_id: "0".repeat(64), destination: join(f.area, "refused-3") }),
+    headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-wrong-home", "x-molis-work-operation": "home.snapshot" },
+    body: JSON.stringify({ operation: "home.snapshot", home_id: "0".repeat(64), destination: join(f.area, "refused-3") }),
   });
   assert.equal((await wrongHome.json() as { code?: string }).code, "actions.home_mismatch");
-  const extraField = await fetch(origin + HOME_MAINTENANCE_PATH, {
+  const extraField = await fetch(origin + ACTION_GATEWAY_PATH, {
     method: "POST",
-    headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-extra" },
-    body: JSON.stringify({ action: "snapshot", home_id: homeId, destination: join(f.area, "refused-4"), extra: true }),
+    headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-extra", "x-molis-work-operation": "home.snapshot" },
+    body: JSON.stringify({ operation: "home.snapshot", home_id: homeId, destination: join(f.area, "refused-4"), extra: true }),
   });
   assert.equal(extraField.status, 400);
-  const insideHome = await fetch(origin + HOME_MAINTENANCE_PATH, {
+  const insideHome = await fetch(origin + ACTION_GATEWAY_PATH, {
     method: "POST",
-    headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-inside" },
-    body: JSON.stringify({ action: "snapshot", home_id: homeId, destination: join(f.home, "inside-snapshot") }),
+    headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-inside", "x-molis-work-operation": "home.snapshot" },
+    body: JSON.stringify({ operation: "home.snapshot", home_id: homeId, destination: join(f.home, "inside-snapshot") }),
   });
   assert.equal(insideHome.status, 400);
-  const relativeDest = await fetch(origin + HOME_MAINTENANCE_PATH, {
+  const relativeDest = await fetch(origin + ACTION_GATEWAY_PATH, {
     method: "POST",
-    headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-relative" },
-    body: JSON.stringify({ action: "snapshot", home_id: homeId, destination: "relative-snapshot" }),
+    headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-relative", "x-molis-work-operation": "home.snapshot" },
+    body: JSON.stringify({ operation: "home.snapshot", home_id: homeId, destination: "relative-snapshot" }),
   });
   assert.equal(relativeDest.status, 400);
-  const missingParent = await fetch(origin + HOME_MAINTENANCE_PATH, {
+  const missingParent = await fetch(origin + ACTION_GATEWAY_PATH, {
     method: "POST",
-    headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-missing-parent" },
-    body: JSON.stringify({ action: "snapshot", home_id: homeId, destination: join(f.area, "no-such-parent", "snap") }),
+    headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-missing-parent", "x-molis-work-operation": "home.snapshot" },
+    body: JSON.stringify({ operation: "home.snapshot", home_id: homeId, destination: join(f.area, "no-such-parent", "snap") }),
   });
   assert.equal(missingParent.status, 400);
-  const browserFetchSite = await fetch(origin + HOME_MAINTENANCE_PATH, {
+  const browserFetchSite = await fetch(origin + ACTION_GATEWAY_PATH, {
     method: "POST",
-    headers: { origin, "content-type": "application/json", "sec-fetch-site": "same-origin", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-sec-fetch" },
-    body: JSON.stringify({ action: "snapshot", home_id: homeId, destination: join(f.area, "refused-browser-site") }),
+    headers: { origin, "content-type": "application/json", "sec-fetch-site": "same-origin", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-sec-fetch", "x-molis-work-operation": "home.snapshot" },
+    body: JSON.stringify({ operation: "home.snapshot", home_id: homeId, destination: join(f.area, "refused-browser-site") }),
   });
   assert.equal(browserFetchSite.status, 403);
-  const pageSessionAttempt = await fetch(origin + HOME_MAINTENANCE_PATH, {
+  const pageSessionAttempt = await fetch(origin + ACTION_GATEWAY_PATH, {
     method: "POST",
-    headers: { origin, "content-type": "application/json", "x-molis-work-page-session": "browser-session", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-page-session" },
-    body: JSON.stringify({ action: "snapshot", home_id: homeId, destination: join(f.area, "refused-page-session") }),
+    headers: { origin, "content-type": "application/json", "x-molis-work-page-session": "browser-session", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": "k-page-session", "x-molis-work-operation": "home.snapshot" },
+    body: JSON.stringify({ operation: "home.snapshot", home_id: homeId, destination: join(f.area, "refused-page-session") }),
   });
   assert.equal(pageSessionAttempt.status, 403);
   for (const name of ["refused-1", "refused-2", "refused-3", "refused-4", "refused-browser-site", "refused-page-session"]) assert.equal(fs.existsSync(join(f.area, name)), false);
@@ -285,7 +285,7 @@ test("102-2 S-07: production space-web-server serves root Home snapshots and let
   });
   const cliEnv: NodeJS.ProcessEnv = { ...process.env, MOLIS_WORK_TEST: "1" };
   delete cliEnv.MOLIS_WORK_WEB_URL;
-  // 1. Root installation Home while createSpaceWebServer is running succeeds via /api/internal/home-maintenance (no 401 login error).
+  // 1. Root installation Home while createSpaceWebServer is running succeeds via the gateway's home.snapshot (no 401 login error).
   const rootDest = join(f.area, "space-root-snapshot");
   const rootCli = await runCli(["home", "snapshot", "--home", f.home, "--to", rootDest, "--json"], cliEnv);
   assert.equal(rootCli.status, 0, rootCli.stderr);

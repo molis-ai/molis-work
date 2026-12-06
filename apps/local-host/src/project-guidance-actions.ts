@@ -25,6 +25,10 @@ export function projectGuidanceActionProvider(projectId: string, db: SqliteDatab
     bindActionHandler(a.read, (_input, caller) => { actor(caller); return store.read(projectId); }),
     bindActionHandler(a.add, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.add(projectId, who, input); }),
     bindActionHandler(a.update, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.update(projectId, who, input); }),
+    // The Assistant, an Agent or a workflow only proposes; the person's decide writes (user 2026-12-06, C-05).
+    bindActionHandler(a.propose, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.propose(projectId, who, input); }),
+    bindActionHandler(a.withdraw, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.withdraw(projectId, who, input); }),
+    bindActionHandler(a.decide, async (input, caller) => { const who = actor(caller); await caller.beforeEffect(); return store.decide(projectId, who, input); }),
   ];
   return { provider: { provider_id: PROJECT_GUIDANCE_PROVIDER_ID, title: "项目长期说明", title_text: { owner: "workbench", key: "workbench.provider.project-guidance" }, kind: "system", project_id: projectId },
     definitions: PROJECT_GUIDANCE_DEFINITIONS, handlers };

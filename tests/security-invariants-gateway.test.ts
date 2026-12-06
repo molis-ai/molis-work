@@ -41,7 +41,7 @@ const homeId = (home: string) => createHash("sha256").update(resolvePath(home)).
 test("D0071-01 S-07 a Home control token and a body client_id cannot establish an MCP identity", async t => {
   const { home, origin } = await startResidentHost(t);
   const answer = await fetch(`${origin}/api/internal/action-service`, { method: "POST", headers: {
-    origin, "content-type": "application/json", "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": randomUUID(),
+    origin, "content-type": "application/json", "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "discover",
   }, body: JSON.stringify({ operation: "discover", home_id: homeId(home), client_id: "runtime:codex", project_id: null }) });
   assert.equal(answer.status, 403, "the administrative transport token does not prove which MCP client is calling");
   assert.equal(existsSync(join(home, "logs", "action-calls.jsonl")), false, "no action or input was recorded");
@@ -50,7 +50,7 @@ test("D0071-01 S-07 a Home control token and a body client_id cannot establish a
 test("D0071-02 S-07 client proofs reject body identities, forged claims, foreign Homes, expired proofs and revoked registrations", async t => {
   const { home, origin } = await startResidentHost(t), clientId = "runtime:codex";
   const post = (proof: string, extra: Record<string, unknown> = {}) => fetch(`${origin}/api/internal/action-service`, { method: "POST", headers: {
-    origin, "content-type": "application/json", "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-client-proof": proof,
+    origin, "content-type": "application/json", "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-client-proof": proof, "x-molis-work-operation": "discover",
   }, body: JSON.stringify({ operation: "discover", home_id: homeId(home), project_id: null, ...extra }) });
   const proof = createMcpClientProof(home, clientId, home, null);
   assert.equal((await post(proof)).status, 200, "a registered client discovers its own directory");
@@ -119,7 +119,7 @@ test("S-07 a process that forwards to the resident Host asks a numeric loopback 
 test("S-07 the action gateway takes the number of an operation only on an invocation and only as the UUID the forwarding process made, and does nothing otherwise", { timeout: 60_000 }, async t => {
   const { home, origin } = await startResidentHost(t);
   const post = (body: Record<string, unknown>, clientId = "runtime:codex") => fetch(`${origin}/api/internal/action-service`, { method: "POST", body: JSON.stringify(body), headers: {
-    origin, "content-type": "application/json", "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": randomUUID(),
+    origin, "content-type": "application/json", "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": String(body.operation),
     "x-molis-work-client-proof": createMcpClientProof(home, clientId, home, typeof body.instance_id === "string" ? body.instance_id : null) } });
   const log = () => { try { return readFileSync(join(home, "logs", "action-calls.jsonl"), "utf8"); } catch { return ""; } };
   const envelope = { home_id: homeId(home), project_id: null };
@@ -152,14 +152,14 @@ test("S-07 the action gateway takes the number of an operation only on an invoca
   const rows = log().trim().split("\n").map(line => JSON.parse(line) as { call_id: string; code?: string; refused?: boolean });
   assert.deepEqual(rows.map(row => [row.call_id, row.code, row.refused]), [[id, "actions.missing", true]]);
   const stranger = await fetch(`${origin}/api/internal/action-service`, { method: "POST", body: JSON.stringify({ ...invoke, call_id: randomUUID() }), headers: {
-    origin, "content-type": "application/json", "x-molis-work-call-id": id, "x-molis-work-client-proof": createMcpClientProof(home, "runtime:codex", home, instance), "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": randomUUID() } });
+    origin, "content-type": "application/json", "x-molis-work-call-id": id, "x-molis-work-client-proof": createMcpClientProof(home, "runtime:codex", home, instance), "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "invoke" } });
   assert.notEqual(stranger.headers.get("x-molis-work-call-id"), id, "a number in a request header is not read");
 });
 
 test("S-08 the action gateway refuses a forwarding process that names itself as one of the Host's own Agents, and records nothing", { timeout: 60_000 }, async t => {
   const { home, origin } = await startResidentHost(t);
   const post = (body: Record<string, unknown>, clientId = "runtime:codex") => fetch(`${origin}/api/internal/action-service`, { method: "POST", body: JSON.stringify(body), headers: {
-    origin, "content-type": "application/json", "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": randomUUID(),
+    origin, "content-type": "application/json", "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": String(body.operation),
     "x-molis-work-client-proof": createMcpClientProof(home, clientId, home, typeof body.instance_id === "string" ? body.instance_id : null) } });
   const log = () => { try { return readFileSync(join(home, "logs", "action-calls.jsonl"), "utf8"); } catch { return ""; } };
   const envelope = { home_id: homeId(home), project_id: null };
@@ -180,6 +180,79 @@ test("S-08 the action gateway refuses a forwarding process that names itself as 
     changeMcpClientCredential(home, client_id, "connect");
     assert.equal((await post({ ...envelope, operation: "discover" }, client_id)).status, 200, client_id);
   }
+});
+
+/**
+ * A gateway request whose body is still arriving: `sent` bytes of `body` are written, more are announced, and the request is never
+ * finished. The answer that comes back is the Host's decision before it could have read the whole body.
+ */
+function answerBeforeBodyEnds(t: TestContext, port: number, headers: Record<string, string>, sent: string): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const request = http.request({ host: "127.0.0.1", port, method: "POST", path: "/api/internal/action-service",
+      headers: { ...headers, "content-length": String(Buffer.byteLength(sent) + 1024 * 1024) } }, response => {
+      let body = ""; response.setEncoding("utf8");
+      response.on("data", chunk => { body += chunk; }); response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
+    });
+    request.on("error", reject);
+    t.after(() => request.destroy());
+    request.write(sent);
+  });
+}
+
+test("S-07 the gateway knows the operation from its header before it reads the body: an unknown one, a body over that operation's own size and a body for another operation are refused, and nothing runs", { timeout: 60_000 }, async t => {
+  const { home, origin, port } = await startResidentHost(t);
+  const log = () => { try { return readFileSync(join(home, "logs", "action-calls.jsonl"), "utf8"); } catch { return ""; } };
+  const base = { origin, "content-type": "application/json", "x-molis-work-control-token": TOKEN };
+  const headers = (operation?: string, extra: Record<string, string> = {}) => ({ ...base, "x-molis-work-idempotency-key": randomUUID(),
+    ...(operation === undefined ? {} : { "x-molis-work-operation": operation }), ...extra });
+  const post = (operation: string | undefined, body: unknown) => fetch(`${origin}/api/internal/action-service`, { method: "POST", headers: headers(operation), body: JSON.stringify(body) });
+  const discover = { operation: "discover", home_id: homeId(home), project_id: null };
+
+  // No operation, an unknown one, or one only the installation answers: refused as invalid before the body is read.
+  for (const operation of [undefined, "", "sql", "discover, invoke", "account.connect"]) {
+    const answer = await post(operation, discover);
+    assert.equal(answer.status, 400, String(operation));
+    assert.equal((await answer.json() as { code: string }).code, "actions.input_invalid", String(operation));
+  }
+  const unknownStillSending = await answerBeforeBodyEnds(t, port, headers("sql"), "{");
+  assert.equal(unknownStillSending.status, 400, "an unknown operation is answered while its body is still arriving");
+
+  // A body over its operation's own size is refused as it arrives, not after the whole of it is read: 64 KiB for the runtime context
+  // and the maintenance, whatever larger size another operation (16 MiB for the action directory) has.
+  const overContext = " ".repeat(64 * 1024 + 1);
+  for (const operation of ["context.describe", "context.tool", "context.restore", "context.alias"]) {
+    const answer = await answerBeforeBodyEnds(t, port, headers(operation), overContext);
+    assert.equal(answer.status, 413, operation);
+    assert.match(answer.body, /actions\.input_too_large/, operation);
+  }
+  // The maintenance refuses a page session or a browser fetch before it reads anything (S-07), and a body over its size as it arrives.
+  for (const extra of [{ "x-molis-work-page-session": "browser-session" }, { "sec-fetch-site": "same-origin" }]) {
+    const answer = await answerBeforeBodyEnds(t, port, headers("home.snapshot", extra), "{");
+    assert.equal(answer.status, 403, JSON.stringify(extra));
+  }
+  const overSnapshot = await answerBeforeBodyEnds(t, port, headers("home.snapshot"), overContext);
+  assert.equal(overSnapshot.status, 413);
+  // The same size is within the directory's own: it is not refused as too large there (the client proof is what is missing).
+  const withinDirectory = await post("discover", { ...discover, padding: overContext });
+  assert.notEqual(withinDirectory.status, 413);
+
+  // A body written for another operation is refused whatever the header says, so no operation runs under another's checks or size.
+  const crossings: Array<[string, Record<string, unknown>]> = [
+    ["context.describe", { ...discover }],
+    ["discover", { operation: "home.snapshot", home_id: homeId(home), destination: join(home, "..", "snapshot") }],
+    ["home.snapshot", { ...discover }],
+    ["management.invoke", { ...discover }],
+    ["plugin.install", { ...discover }],
+    ["discover", { home_id: homeId(home), project_id: null }],
+    ["discover", { ...discover, operation: ["discover"] }],
+  ];
+  for (const [operation, body] of crossings) {
+    const answer = await post(operation, body);
+    assert.equal(answer.status, 400, `${operation} ${JSON.stringify(body.operation)}`);
+    assert.equal((await answer.json() as { code: string }).code, "actions.input_invalid", `${operation} ${JSON.stringify(body.operation)}`);
+  }
+  assert.equal(existsSync(join(home, "..", "snapshot")), false, "no snapshot was written");
+  assert.equal(log(), "", "no operation ran, so no row was written");
 });
 
 // D0071-03: no malformed registration becomes an identity, and reads do not repair it.

@@ -299,7 +299,7 @@ test("HB-14 C-02 C-09 a client connected after the snapshot gets nothing after a
   await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, homeId = createHash("sha256").update(f.home).digest("hex");
   const discover = (proof: string) => fetch(`${origin}/api/internal/action-service`, { method: "POST", headers: { origin, "content-type": "application/json",
-    "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-client-proof": proof },
+    "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-client-proof": proof, "x-molis-work-operation": "discover" },
   body: JSON.stringify({ operation: "discover", home_id: homeId, project_id: null }) });
   assert.equal((await discover(createMcpClientProof(f.home, "runtime:codex", f.home, null))).status, 200, "a client the snapshot had still reaches the Home");
   assert.equal((await discover(issued)).status, 403, "the later client's proof is refused");

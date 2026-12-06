@@ -32,6 +32,7 @@ test("W3-02-G1-01 real gateway preserves owner kind and details and marks only t
   const send = (body: Record<string, unknown>) => fetch(origin + "/api/internal/action-service", { method: "POST", headers: {
     origin, "content-type": "application/json", "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID(),
     "x-molis-work-client-proof": createMcpClientProof(home, clientId, home, typeof body.instance_id === "string" ? body.instance_id : null),
+    "x-molis-work-operation": String(body.operation),
   }, body: JSON.stringify({ home_id: homeId, project_id: project.project_id, ...body }) });
   const directory = await send({ operation: "discover" });
   const { instance_id } = await directory.json();

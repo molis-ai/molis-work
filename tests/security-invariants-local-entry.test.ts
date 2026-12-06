@@ -273,7 +273,7 @@ test("S-03 a refused mutation does not use up its key; a replayed one and a seco
 
   // In flight: the first request announces a body and never finishes it, so its handler waits; the same key is refused meanwhile.
   const inFlightKey = randomUUID();
-  const holder = http.request({ host: "127.0.0.1", port: host.port, method: "POST", path: GATEWAY, headers: { host: `127.0.0.1:${host.port}`, ...good(host, { "x-molis-work-idempotency-key": inFlightKey }), "content-length": "100" } });
+  const holder = http.request({ host: "127.0.0.1", port: host.port, method: "POST", path: GATEWAY, headers: { host: `127.0.0.1:${host.port}`, ...good(host, { "x-molis-work-idempotency-key": inFlightKey }), "x-molis-work-operation": "discover", "content-length": "100" } });
   holder.on("error", () => undefined);
   holder.write("{");
   t.after(() => holder.destroy());

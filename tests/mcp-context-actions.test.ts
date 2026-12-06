@@ -39,7 +39,7 @@ test("official MCP connection summaries obey live action grants, preserve bindin
   try {
     await actions.invoke(goalsActions.create, { goal_id: "CONTEXT-SECRET", title: "Authorized goal content", idempotency_key: "create-context" });
     await actions.invoke(projectGuidanceActions.add, { kind: "constraint", content: "Authorized project instruction", reason: "Fixture",
-      confirmation_summary: "Exact instruction confirmed", user_confirmed: true, idempotency_key: "guidance-context" });
+      confirmation_summary: "Exact instruction confirmed", idempotency_key: "guidance-context" });
     await withHostCatalog({ homeDirectory: home }, c => c.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: "user" }));
     const bindingsBefore = await withHostCatalog({ homeDirectory: home }, c => c.listRuntimeContextBindings());
     const cursorBefore = await host.withProject(ref, r => r.store.eventCursor(project.project_id));

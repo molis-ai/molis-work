@@ -1,5 +1,5 @@
 import type {SyncAuthority} from './index.js';
-import {isTransportBackoff,type syncTransportBackoff} from './transport-backoff.js';
+import {isTransportBackoff,BillingReadUnavailable,type syncTransportBackoff} from './transport-backoff.js';
 import {syncQuotaError,syncResponseMessage} from './quota.js';
 import {syncError} from './sync-errors.js';
 
@@ -42,7 +42,7 @@ export function syncTransport(ports:{
     recovery={authority,token,promise};
     return promise;
   };
-  const send=async(route:string,body?:string|Buffer,method=body===undefined?'GET':'POST',type='application/json',check=ports.assert,after?:number,partSignal?:AbortSignal)=>{
+  const send=async(route:string,body?:string|Buffer,method=body===undefined?'GET':'POST',type='application/json',check=ports.assert,after?:number,partSignal?:AbortSignal,allowBillingFallback=false)=>{
     const canSend=()=>{
       check();
       if(ports.cycleAbort?.()?.aborted)throw ports.backoff.currentError();
@@ -92,15 +92,15 @@ export function syncTransport(ports:{
       await untilAborted(ports.backoff.check(response,()=>{
         signal.throwIfAborted();
         check();
-      }),signal);
+      },allowBillingFallback),signal);
     }catch(error){
       if(isTransportBackoff(error))ports.onBackoff?.();
       throw error;
     }
     return {response,signal};
   };
-  const requestJson=async<T>(route:string,body:string|undefined,method:string,check:()=>void,after?:number,isolateRejection=false,signalOverride?:AbortSignal):Promise<T>=>{
-    const {response,signal}=await send(route,body,method,'application/json',check,after,signalOverride);
+  const requestJson=async<T>(route:string,body:string|undefined,method:string,check:()=>void,after?:number,isolateRejection=false,signalOverride?:AbortSignal,allowBillingFallback=false):Promise<T>=>{
+    const {response,signal}=await send(route,body,method,'application/json',check,after,signalOverride,allowBillingFallback);
     const text=await untilAborted(response.text(),signal);
     check();
     if(text.length>4*1024*1024)throw new Error('SYNC_RESPONSE_TOO_LARGE');
@@ -119,7 +119,7 @@ export function syncTransport(ports:{
     }
     return result as T;
   };
-  const binary=async(route:string,body:Buffer|undefined,check:()=>void,partSignal?:AbortSignal)=>{
+  const binary=async(route:string,body:Buffer|undefined,check:()=>void,partSignal?:AbortSignal,target?:Uint8Array)=>{
     const {response,signal}=await send(route,body,body===undefined?'GET':'PUT','application/octet-stream',check,undefined,partSignal);
     if(!response.ok)throw syncError('invalid','同步附件传输失败');
     const limit=4*1024*1024;
@@ -135,8 +135,12 @@ export function syncTransport(ports:{
         if(part.done)break;
         length+=part.value.byteLength;
         if(length>limit)throw syncError('limit','同步附件分块过大');
-        chunks.push(part.value);
+        if(target){
+          if(length>target.byteLength)throw syncError('invalid','同步附件校验失败');
+          target.set(part.value,length-part.value.byteLength);
+        }else chunks.push(part.value);
       }
+      if(target)return target.subarray(0,length);
       return chunks.length===1?chunks[0]!:Buffer.concat(chunks,length);
     } catch(error) {
       void reader.cancel(error).catch(()=>undefined);
@@ -149,5 +153,20 @@ export function syncTransport(ports:{
     requestJson<T>(route,body===undefined?undefined:JSON.stringify(body),method,check,after,false,signal);
   const postChanges=<T>(body:string,isolateRejection:boolean,check:()=>void,after?:number)=>
     requestJson<T>('/v1/changes',body,'POST',check,after,isolateRejection);
-  return {binary,request,postChanges};
+  const optionalBillingRead=async(route:string)=>{
+    try {
+      return await requestJson(route,undefined,'GET',ports.assert,undefined,false,undefined,true);
+    } catch(error) {
+      if(error instanceof BillingReadUnavailable)return null;
+      throw error;
+    }
+  };
+  const round=async(includeQuota:boolean,allowBillingFallback:boolean)=>{
+    if(includeQuota){
+      const value=allowBillingFallback ? await optionalBillingRead('/v1/round') : await request('/v1/round');
+      if(value!==null)return {value,includeQuota:true};
+    }
+    return {value:await request('/v1/round?quota=0'),includeQuota:false};
+  };
+  return {binary,request,postChanges,round,quotaObservation:()=>optionalBillingRead('/v1/quota')};
 }

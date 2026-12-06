@@ -63,12 +63,44 @@ test('ordered atomic batches, replay, rollback, isolation and UTF-8 body bounds'
   assert.deepEqual(await quota(), before);
   await expectError(write([]), 400, 'INVALID_CHANGE_BATCH');
   await expectError(write([...members, first]), 413, 'CHANGE_BATCH_TOO_LARGE');
-  await expectError(write([first], {headers: {'x-molis-sync-after': '0'}}), 400, 'INVALID_CURSOR');
+  await expectError(write([first], {headers: {'x-molis-sync-after': '-1'}}), 400, 'INVALID_CURSOR');
+  await expectError(write([first], {headers: {'x-molis-sync-after': '9007199254740992'}}), 400, 'INVALID_CURSOR');
   const core = JSON.stringify({changes: [item('界')]});
   const exact = core + ' '.repeat(2 * 1024 * 1024 - Buffer.byteLength(core));
   assert.equal((await call('/v1/changes', {}, {raw: exact})).status, 200);
   await expectError(call('/v1/changes', {}, {raw: exact + ' '}), 413, 'ITEM_TOO_LARGE');
   await expectError(call('/v1/changes', {}, {raw: JSON.stringify(first).padEnd(530001)}), 413, 'ITEM_TOO_LARGE');
+});
+
+test('SYNC-PERF-03 a same-namespace batch returns its ordered receipts and the guarded read page from the requested cursor', async t => {
+  const {call} = await fixture(t);
+  const selections = [selection, {...selection, collection_id: 'other'}];
+  const update = await call('/v1/policy', {spaceId: space('alice'), revision: 1, selections}, {method: 'PUT'});
+  assert.equal(update.status, 200);
+  const make = key => ({...item(key), policyRevision: 2});
+  const members = Array.from({length: 20}, (_, i) => make(`batch-${i}`));
+  const other = {...make('mixed'), namespace: JSON.stringify(Object.values(selections[1]))};
+  const headers = {'x-molis-sync-after': '0'};
+  await expectError(call('/v1/changes', {changes: [members[0], other]}, {headers}), 400, 'INVALID_CURSOR');
+  const readPage = (after, user = 'alice') => call('/v1/changes?' + new URLSearchParams({namespace, after}), undefined, {user}).then(response => response.json());
+  assert.deepEqual(await readPage('0'), {events: [], more: false});
+  const request = (after, user) => call('/v1/changes', {changes: members}, {user, headers: {'x-molis-sync-after': String(after)}});
+  const accepted = await request(0);
+  assert.equal(accepted.status, 200);
+  const result = await accepted.json();
+  assert.equal(result.receipts.length, 20);
+  assert.equal(result.followup.after, 0);
+  assert.deepEqual(result.followup.page, await readPage('0'));
+  assert.deepEqual(result.followup.page.events.map(event => event.revision), result.receipts.map(receipt => receipt.revision));
+  assert.deepEqual(result.followup.quota, await (await call('/v1/quota')).json());
+  assert.deepEqual(await readPage('0', 'bob'), {events: [], more: false});
+  const fromFirst = result.receipts[0].revision;
+  const replay = await (await request(fromFirst)).json();
+  assert.deepEqual(replay.receipts, result.receipts);
+  assert.equal(replay.followup.after, fromFirst);
+  assert.deepEqual(replay.followup.page, await readPage(String(fromFirst)));
+  assert.equal((await call('/v1/policy', {spaceId: space('alice'), revision: 2, selections: [selections[1]]}, {method: 'PUT'})).status, 200);
+  assert.deepEqual(await (await request(0)).json(), {receipts: result.receipts});
 });
 
 test('signed reads reuse verified identities until expiry, isolate spaces, and batch D1 around R2', async t => {

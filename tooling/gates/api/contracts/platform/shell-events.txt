@@ -29,6 +29,10 @@ export type ShellEventFrame = {
     readonly origin_page?: string;
 } | {
     readonly seq: number;
+    readonly kind: "sync.status";
+    readonly partition_id: null;
+} | {
+    readonly seq: number;
     readonly kind: "attention";
     readonly partition_id: string | null;
 } | {

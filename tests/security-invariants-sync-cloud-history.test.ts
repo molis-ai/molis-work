@@ -1,3 +1,4 @@
+import { inlineSyncBytes } from './fixtures/inline-sync-blob.js';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 import assert from 'node:assert/strict';
 import test,{type TestContext} from 'node:test';
@@ -24,8 +25,8 @@ async function fixture(t:TestContext){
   if(url.pathname==='/v1/history/keys')return Response.json(keysValue);
   if(url.pathname==='/v1/history')return Response.json(versionsValue);
   if(url.pathname==='/v1/history/version'){await versionHook();return rawResponse===undefined?Response.json(versionValue):new Response(rawResponse);}
-  if(url.pathname==='/v1/blobs/status'){const source=encoded.blobs.find(blob=>blob.digest===url.searchParams.get('digest'))!;assert.ok(source);return Response.json({...source,bytes:undefined,ready:true,parts:[{part:0,checksum:createHash('sha256').update(source.bytes).digest('hex')}]});}
-  if(url.pathname==='/v1/blobs/chunk'){const source=encoded.blobs.find(blob=>blob.digest===url.searchParams.get('digest'))!;assert.ok(source);const bytes=Buffer.from(source.bytes);if(corrupt)bytes[0]^=255;return new Response(bytes);}
+  if(url.pathname==='/v1/blobs/status'){const source=encoded.blobs.find(blob=>blob.digest===url.searchParams.get('digest'))!;assert.ok(source);return Response.json({...source,bytes:undefined,ready:true,parts:[{part:0,checksum:createHash('sha256').update(inlineSyncBytes(source)).digest('hex')}]});}
+  if(url.pathname==='/v1/blobs/chunk'){const source=encoded.blobs.find(blob=>blob.digest===url.searchParams.get('digest'))!;assert.ok(source);const bytes=Buffer.from(inlineSyncBytes(source));if(corrupt)bytes[0]^=255;return new Response(bytes);}
   throw new Error('UNEXPECTED_HISTORY_ROUTE');
  }});
  t.after(()=>{client.close();rmSync(home,{recursive:true,force:true});});await client.save({spaceId:space.spaceId,revision:0,selections:[selection]});calls.length=0;

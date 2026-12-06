@@ -1,4 +1,4 @@
-use super::{identity, maintenance, schema};
+use super::{identity, maintenance, round, schema};
 use crate::error::{ApiResult, require};
 use crate::http::Trace;
 use crate::{admission, write_mode};
@@ -9,6 +9,7 @@ pub(super) struct Access {
     pub space: String,
     pub limit: i64,
     pub cleanup: bool,
+    pub include_round_quota: bool,
 }
 
 pub(super) async fn authorize(
@@ -50,25 +51,32 @@ pub(super) async fn authorize(
         maintenance::admit_maintenance(&db, &format!("maintenance:{space}")).await?;
     }
     // Fetch once per admission, including a whole batch. No cached entitlement survives a downgrade.
-    let limit = match (req.method(), url.path()) {
-        (Method::Get, "/v1/quota" | "/v1/round")
-        | (
-            Method::Post,
-            "/v1/changes"
-            | "/v1/history/archive"
-            | "/v1/history/restore"
-            | "/v1/trash/restore"
-            | "/v1/blobs/reserve",
-        ) => {
-            trace.enter("billing");
-            super::billing::limit(env, credentials.bearer(), &subject).await?
-        }
-        _ => 0,
+    let include_round_quota =
+        req.method() == Method::Get && url.path() == "/v1/round" && round::wants_quota(url)?;
+    let needs_limit = include_round_quota
+        || matches!(
+            (req.method(), url.path()),
+            (Method::Get, "/v1/quota")
+                | (
+                    Method::Post,
+                    "/v1/changes"
+                        | "/v1/history/archive"
+                        | "/v1/history/restore"
+                        | "/v1/trash/restore"
+                        | "/v1/blobs/reserve",
+                )
+        );
+    let limit = if needs_limit {
+        trace.enter("billing");
+        super::billing::limit(env, credentials.bearer(), &subject).await?
+    } else {
+        0
     };
     Ok(Access {
         limit,
         db,
         space,
         cleanup: writable && permanent_cleanup,
+        include_round_quota,
     })
 }

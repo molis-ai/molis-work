@@ -1,3 +1,4 @@
+import { inlineSyncBytes } from './fixtures/inline-sync-blob.js';
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -201,12 +202,12 @@ test("F-pm3-18: createPagesSyncContent projects only image.attrs.src, ignores da
   const snapshot = structuredClone(value);
   const encoded = codec.encode("asset", value);
   assert.deepEqual(value, snapshot, "encode must not mutate caller input in place");
-  const pngBlobs = encoded.blobs.filter(blob => Buffer.from(blob.bytes).equals(png));
+  const pngBlobs = encoded.blobs.filter(blob => Buffer.from(inlineSyncBytes(blob)).equals(png));
   assert.equal(pngBlobs.length, 1, "only the real image node's src is projected to a blob");
   const restored = await codec.decode("asset", encoded.value, async ref => {
     const found = encoded.blobs.find(blob => blob.digest === ref.digest && blob.size === ref.size);
     assert.ok(found);
-    return found.bytes;
+    return inlineSyncBytes(found);
   });
   assert.deepEqual(restored, snapshot);
 

@@ -1,11 +1,11 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {closeSync,constants,fstatSync,lstatSync,mkdirSync,openSync,readFileSync,readdirSync,realpathSync,renameSync,rmdirSync,unlinkSync,writeFileSync} from 'node:fs';
+import {closeSync,constants,fstatSync,lstatSync,mkdirSync,openSync,readFileSync,readSync,readdirSync,realpathSync,renameSync,rmdirSync,unlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {syncError} from './sync-errors.js';
 
 const MAX_PART_SIZE=4*1024*1024+4096;
 const HEX=/^[a-f0-9]{64}$/u;
-const PART=/^(?:[0-9]|1[0-9]|2[0-3])$/u;
+const partName=(name:string)=>/^(?:0|[1-9][0-9]*)$/u.test(name)&&Number.isSafeInteger(Number(name));
 const TEMP=/^\.[a-f0-9-]{36}$/u;
 const missing=(error:unknown)=>typeof error==='object'&&error!==null&&'code' in error&&error.code==='ENOENT';
 
@@ -35,27 +35,43 @@ export function blobFiles(home:string,namespace:string,authorize:()=>void){
   };
   const parts=(digest:string):number[]=>{
     const directory=root(digest);
-    return directory?readdirSync(directory).filter(name=>PART.test(name)).map(Number).sort((a,b)=>a-b):[];
+    return directory?readdirSync(directory).filter(name=>partName(name)).map(Number).sort((a,b)=>a-b):[];
   };
-  const read=(digest:string,part:number)=>{
+  const read=(digest:string,part:number,target?:Uint8Array)=>{
     const directory=root(digest);
-    if(!directory||!PART.test(String(part)))return null;
+    if(!directory||!partName(String(part)))return null;
     let fd:number;
     try{fd=openSync(join(directory,String(part)),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);}
     catch(error){if(missing(error))return null;throw error;}
     try{
       const stat=fstatSync(fd);
       if(!stat.isFile()||stat.size<=64||stat.size>64+MAX_PART_SIZE)return null;
-      const stored=readFileSync(fd);
-      const checksum=stored.subarray(0,64).toString('ascii'),bytes=stored.subarray(64);
+      if(!target){
+        const stored=readFileSync(fd);
+        const checksum=stored.subarray(0,64).toString('ascii'),bytes=stored.subarray(64);
+        authorize();
+        return HEX.test(checksum)?{checksum,bytes}:null;
+      }
+      const size=stat.size-64;
+      if(size>target.byteLength)return null;
+      const header=Buffer.allocUnsafe(64);
+      if(readSync(fd,header,0,64,0)!==64)return null;
+      const checksum=header.toString('ascii');
+      if(!HEX.test(checksum))return null;
+      let offset=0;
+      while(offset<size){
+        const bytesRead=readSync(fd,target,offset,size-offset,64+offset);
+        if(!bytesRead)return null;
+        offset+=bytesRead;
+      }
       authorize();
-      return HEX.test(checksum)?{checksum,bytes}:null;
+      return {checksum,bytes:target.subarray(0,size)};
     }finally{closeSync(fd);}
   };
   const release=(digest:string,includeTemporary=false)=>{
     const directory=root(digest);
     if(!directory)return;
-    const names=readdirSync(directory).filter(name=>PART.test(name)||(includeTemporary&&TEMP.test(name)));
+    const names=readdirSync(directory).filter(name=>partName(name)||(includeTemporary&&TEMP.test(name)));
     for(const name of names){
       authorize();
       try{unlinkSync(join(directory,name));}catch(error){if(!missing(error))throw error;}
@@ -74,7 +90,7 @@ export function blobFiles(home:string,namespace:string,authorize:()=>void){
       return directory?readdirSync(directory).filter(name=>HEX.test(name)).sort():[];
     },
     write(digest:string,part:number,checksum:string,bytes:Uint8Array){
-      if(!PART.test(String(part))||!HEX.test(checksum)||bytes.length===0||bytes.length>MAX_PART_SIZE)throw syncError('invalid','同步暂存格式无效');
+      if(!partName(String(part))||!HEX.test(checksum)||bytes.length===0||bytes.length>MAX_PART_SIZE)throw syncError('invalid','同步暂存格式无效');
       const directory=root(digest,true)!;
       const temp=join(directory,'.'+randomUUID());
       const fd=openSync(temp,constants.O_CREAT|constants.O_EXCL|constants.O_WRONLY|constants.O_NOFOLLOW,0o600);

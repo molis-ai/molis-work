@@ -16,6 +16,8 @@ export type ShellEventFrame =
       /** This page performs its own read and is excluded from delivery. */
       readonly origin_page?: string;
     }
+  /** An account surface may re-read local sync state. No identity, records or quota travel on the bus. */
+  | { readonly seq: number; readonly kind: "sync.status"; readonly partition_id: null }
   | { readonly seq: number; readonly kind: "attention"; readonly partition_id: string | null }
   /** Update the directory in place when a plugin is enabled or disabled in this partition. */
   | { readonly seq: number; readonly kind: "directory"; readonly partition_id: string | null }

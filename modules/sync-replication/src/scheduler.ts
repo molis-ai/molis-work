@@ -8,6 +8,7 @@ export function syncScheduler(run: () => void, inflight: () => boolean, retryDel
   let enabled = false;
   let emptyRounds = 0;
   let wakeAt = 0;
+  let lastWake = -Infinity;
   const clear = () => {
     if (timer) clearTimeout(timer);
     timer = null;
@@ -31,7 +32,16 @@ export function syncScheduler(run: () => void, inflight: () => boolean, retryDel
       if (retryDelay() > 0) schedule();
       else run();
     },
+    wake() {
+      if (!enabled || revoked() || inflight() || retryDelay() > 0 || Date.now() - lastWake < 5000) return false;
+      lastWake = Date.now();
+      emptyRounds = 0;
+      clear();
+      run();
+      return true;
+    },
     stop() {
+      lastWake = -Infinity;
       enabled = false;
       wakeAt = 0;
       clear();

@@ -17,8 +17,8 @@ export function blobCache(home:string,namespace:string,authorize:()=>void,protec
       const saved=db(c=>c.prepare('SELECT part FROM sync_blob_parts WHERE namespace=? AND digest=? ORDER BY part').all(namespace,ref.digest).map(row=>Number(row.part)));
       return [...new Set([...saved,...(files?.parts(ref.digest)??[])])].sort((a,b)=>a-b);
     },
-    read(ref:SyncBlobReference,part:number){
-      const file=files?.read(ref.digest,part);
+    read(ref:SyncBlobReference,part:number,target?:Uint8Array){
+      const file=files?.read(ref.digest,part,target);
       if(file)return file;
       const row=db(c=>c.prepare('SELECT checksum,bytes FROM sync_blob_parts WHERE namespace=? AND digest=? AND part=?').get(namespace,ref.digest,part));
       if(!row)return null;

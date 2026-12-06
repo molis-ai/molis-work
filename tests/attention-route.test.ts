@@ -545,10 +545,13 @@ test("X1-02 Last-Event-ID replays retained frames and a missed window produces o
   const initial = await route.open(); t.after(initial.close);
   assert.deepEqual(await initial.frame(), { kind: "attention", partition_id: null, seq: 0 });
   bus.attention("one"); const cursor = (await initial.frame()).seq; initial.close();
-  bus.attention("two"); bus.directory("three");
+  bus.attention("two"); bus.directory("three"); bus.syncStatus();
   const resumed = await route.open(bus.epoch + ":" + cursor); t.after(resumed.close);
   assert.deepEqual(await resumed.frame(), { kind: "attention", partition_id: "two", seq: cursor + 1 });
   assert.deepEqual(await resumed.frame(), { kind: "directory", partition_id: "three", seq: cursor + 2 });
+  assert.deepEqual(await resumed.frame(), {kind:"sync.status",partition_id:null,seq:cursor+3});
+  bus.syncStatus();
+  assert.deepEqual(await resumed.frame(), {kind:"sync.status",partition_id:null,seq:cursor+4});
   resumed.close();
   for (let i = 0; i < 300; i++) bus.attention("project");
   const gap = await route.open(bus.epoch + ":" + cursor); t.after(gap.close);

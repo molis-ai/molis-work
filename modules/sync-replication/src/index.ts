@@ -51,7 +51,7 @@ import { syncDevicePreference } from './device.js';
 import { syncError } from './sync-errors.js';
 import { validateSyncEndpoint } from './endpoint.js';
 import { parseSyncQuota, syncResponseMessage, isSyncQuotaError } from './quota.js';
-import {blobTransfer,blobReference,isBlobBudgetExhausted,type BlobChannel} from './blob-transfer.js';
+import {blobTransfer,blobReference,isBlobBudgetExhausted,runBlobBatches,type BlobChannel} from './blob-transfer.js';
 import {readSyncFailures,syncItemFailures,itemFailureKey,isPermanentItemFailure,isTemporaryOwnerFailure} from './item-failures.js';
 import {assertSyncDependencies,unavailableSyncSelections} from './selection-dependencies.js';
 import {syncRegistrations,assertSyncRegistration} from './registrations.js';
@@ -66,11 +66,8 @@ import {RejectedChangeBatch,syncTransport} from './transport.js';
 export { resolveSyncEndpoint } from './endpoint.js';
 
 type ChangePage = {events:SyncEvent[];more:boolean};
-type WriteReceipt = {
-  accepted:boolean;
-  revision:number;
-  followup?:{after:number;page:ChangePage;quota:SyncQuotaStatus};
-};
+type WriteFollowup = {after:number;page:ChangePage;quota:SyncQuotaStatus};
+type WriteReceipt = {accepted:boolean;revision:number};
 
 const batchPrefix = '{"changes":[';
 const batchSuffix = ']}';
@@ -118,7 +115,7 @@ export class PersonalSync {
     },
   });
   private request=this.transport.request;
-  private scheduler=syncScheduler(()=>void this.run(),()=>!!this.running,()=>this.backoff.delay(),()=>this.options.authority.signal.aborted);
+  private scheduler=syncScheduler(()=>void this.run('automatic'),()=>!!this.running,()=>this.backoff.delay(),()=>this.options.authority.signal.aborted);
   private writes=0;
   private pendingWrites=0;
   private device:ReturnType<typeof syncDevicePreference>;
@@ -130,7 +127,7 @@ export class PersonalSync {
     this.device=syncDevicePreference(options.home,options.spaceId);
     this.device.read();
     this.registry=syncRegistrations(options.registrations,options.discover,()=>this.assert());
-    this.history=cloudHistory({home:options.home,run:()=>this.run(),scope:namespace=>{
+    this.history=cloudHistory({home:options.home,run:()=>this.run(),inspect:work=>this.exclusive(work),scope:namespace=>{
       const registration=this.selected(namespace),policyRevision=this.policy().revision,signal=this.controller.signal;
       const check=()=>{if(signal.aborted||this.policy().revision!==policyRevision)throw syncError('scope','同步状态已变化，原件已保留');assertSyncRegistration(registration,()=>this.assert());this.selected(namespace);};
       return {registration,policyRevision,channel:this.createBlobChannel(check)};
@@ -149,23 +146,34 @@ export class PersonalSync {
     }
   }
   private createBlobChannel(check:()=>void,onProgress?:BlobChannel['onProgress']):BlobChannel{
+    const signal=AbortSignal.any([this.options.authority.signal,this.controller.signal]);
     return {
       assert:check,
+      waitForContinuation:()=>waitForSyncContinuation(signal,()=>this.backoff.delay()),
       ...(onProgress?{onProgress}:{}),
       json:<T>(route:string,body?:unknown,signal?:AbortSignal)=>this.request<T>(route,body,body===undefined?'GET':'POST',check,undefined,signal),
-      binary:(route,body,signal)=>this.transport.binary(route,body===undefined?undefined:Buffer.from(body.buffer,body.byteOffset,body.byteLength),check,signal),
+      binary:(route,body,signal,target)=>this.transport.binary(route,body===undefined?undefined:Buffer.from(body.buffer,body.byteOffset,body.byteLength),check,signal,target),
     };
   }
   private db<T>(run:(db:import('node:sqlite').DatabaseSync)=>T):T {
     return withSyncDatabase(this.options.home,run);
   }
-  private trackTransfer(kind:'cycle'|'conflict') {
+  protected transferChanged() {}
+  protected get syncViewRevision(){
+    const {complete:_,...counts}=this.lastProgress??{complete:false};
+    return JSON.stringify([this.error,this.policy().revision,counts,this.quota,this.lastSuccess!==null]);
+  }
+  wake(_reason:'focus'|'online'|'resume') {
+    this.assert();
+    return !this.changingDevice && !this.isRunning && this.device.read().automatic===true && this.scheduler.wake();
+  }
+  private trackTransfer(kind:'cycle'|'conflict',dedupeAttachments=kind==='cycle') {
     const progress={kind,done:0,total:0};
     this.transfers.add(progress);
     const attachments=new Map<string,Set<number>>();
     let freshParts=0;
     const onProgress:NonNullable<BlobChannel['onProgress']>=delta=>{
-      if(kind==='cycle'&&delta.attachment){
+      if(dedupeAttachments&&delta.attachment){
         let seen=attachments.get(delta.attachment);
         if(!seen){
           seen=new Set();
@@ -177,8 +185,9 @@ export class PersonalSync {
         if(delta.fresh)freshParts++;
       }else progress.total+=delta.total;
       progress.done=Math.min(progress.total,progress.done+delta.done);
+      this.transferChanged();
     };
-    return {onProgress,freshParts:()=>freshParts,finish:()=>this.transfers.delete(progress)};
+    return {onProgress,freshParts:()=>freshParts,finish:()=>{this.transfers.delete(progress);if(kind==='conflict')this.transferChanged();}};
   }
   private get transferBytes(){
     const total={done:0,total:0};
@@ -256,7 +265,7 @@ export class PersonalSync {
     }finally{this.changingDevice=false;}
     if(automatic)this.start();
   }
-  run():Promise<void>{
+  run(mode:'manual'|'automatic'='manual'):Promise<void>{
     if(this.running)return this.running;
     this.scheduler.running();
     if(this.continuationStalled){
@@ -271,7 +280,7 @@ export class PersonalSync {
       try{
         for(;;){
           const result=await this.exclusive(()=>withSyncCycleDatabase(this.options.home,signal,async()=>{
-            try{return await this.cycle(transfer,confirmedUploads);}
+            try{return await this.cycle(transfer,confirmedUploads,mode==='manual');}
             finally{
               // Keep status discovery off the resident indicator's polling path.
               if(!signal.aborted)try{this.status();}catch{this.lastProgress=null;}
@@ -280,6 +289,7 @@ export class PersonalSync {
           signal.throwIfAborted();
           if(!result.error)this.backoff.succeeded();
           active ||= result.active;
+          if(result.active||result.progressed)this.transferChanged();
           stalled=result.progressed?0:stalled+1;
           this.error=result.error;
           if(!result.hasMoreWork){
@@ -291,6 +301,7 @@ export class PersonalSync {
             throw syncError('unavailable','Sync continuation stalled');
           }
           this.continuing=true;
+          this.transferChanged();
           await waitForSyncContinuation(signal,()=>this.backoff.delay());
         }
         this.scheduler.completed(active||!!this.error);
@@ -308,15 +319,24 @@ export class PersonalSync {
     });
     return this.running;
   }
-  private async cycle(transfer:ReturnType<PersonalSync['trackTransfer']>,confirmedUploads:Set<string>){
+  private async cycle(transfer:ReturnType<PersonalSync['trackTransfer']>,confirmedUploads:Set<string>,refreshQuota:boolean){
     await this.registry.refresh();
-    const startedWrites=this.writes,summary=parseSyncRound(await this.request('/v1/round'),this.options.spaceId);
-    const policy=this.cache(summary.policy),quota=this.quota=summary.quota;
+    const registrations=this.registry.current();
+    const locallySelected=new Set(this.policy().selections.map(syncNamespace));
+    const hasPendingUploads=registrations.some(registration=>{
+      if(!locallySelected.has(syncNamespace(registration.selection)))return false;
+      try{return registration.withReplica(replica=>replica.counts().pending)>0;}
+      catch{return true; /* An unreadable queue cannot confirm that the round is idle. */}
+    });
+    const startedWrites=this.writes;
+    const round=await this.transport.round(refreshQuota||this.quota===null||hasPendingUploads,!hasPendingUploads);
+    const summary=parseSyncRound(round.value,this.options.spaceId,round.includeQuota);
+    const policy=this.cache(summary.policy),quota=summary.quota;
+    if(quota)this.quota=quota;
     let quotaAtWrite=startedWrites;
-    let quotaFull=quota.usedBytes>=quota.limitBytes;
+    let quotaFull=quota!==null&&quota.usedBytes>=quota.limitBytes;
     let pulled=false,received=this.localChangePending;
     this.localChangePending=false;
-    const registrations=this.registry.current();
     const errors=unavailableSyncSelections(registrations,policy);
     const budget={remaining:32};
     const startingParts=transfer.freshParts();
@@ -371,7 +391,9 @@ export class PersonalSync {
           if(retry)blobs.release(namespace,wire.attachments??[]);
           return;
         }
-        const event=await decodeContent(registration,wire,reference=>blobs.download(namespace,reference,registration.protection,wire.operationId));check();await registration.prepare(event,{retry});await registration.refresh();check();
+        const {event,install}=await decodeContent(registration,wire,blobs.reader(namespace,registration.protection,wire.operationId));
+        check();await registration.prepare(event,{retry});await registration.refresh();check();
+        await install(check);check();
         await withSyncMutation(registration,{kind:'receive',event,retry},check,r=>r.receive(event,{retry}));check();failures.acknowledge(namespace,event);blobs.forget(namespace,event.operationId);blobs.release(namespace,wire.attachments??[]);received=true;
       };
       await replayDeferred(namespace,failures,async wire=>{
@@ -380,7 +402,7 @@ export class PersonalSync {
       },check,received);
       const preparation=await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(registration.title+': '+(failed.error instanceof Error?failed.error.message:'内容导出暂不可用'));}
       let drained=false;
-      let prefetched:WriteReceipt['followup'];
+      let prefetched:WriteFollowup|undefined;
       let pulls=40,pushes=40,first=true,more=false;
       let singleWrites=false,uploadsPaused=false;
       const handleUploadError=(key:string,error:unknown)=>{
@@ -429,6 +451,11 @@ export class PersonalSync {
           continue;
         }
         await registration.refresh();check();await withSyncMutation(registration,{kind:'retry-waiting'},check,r=>r.retryWaiting?.());
+        if(quota===null){
+          if(more&&pulls>0)continue;
+          drained=!more;
+          break;
+        }
         const batch:PreparedChange[]=[];
         const exclude=new Set([...failures.keys(namespace),...transientKeys]);
         let bytes=batchPrefix.length+batchSuffix.length;
@@ -489,15 +516,18 @@ export class PersonalSync {
         const firstChange=batch[0]!;
         const grouped=batch.length>1 || Buffer.byteLength(firstChange.body)>530_000;
         const body=grouped ? batchPrefix+batch.map(item=>item.body).join(',')+batchSuffix : firstChange.body;
-        const returnAfter=!grouped && pulls>0 && (exhausted||pushes===0||uploadPaused) ? previous : undefined;
+        const returnAfter=pulls>0 && (grouped||exhausted||pushes===0||uploadPaused) ? previous : undefined;
         const beforeWrite=this.writes,overlaps=this.pendingWrites>0;
-        let receipts:WriteReceipt[];
+        let receipts:WriteReceipt[],followup:WriteFollowup|undefined;
         try {
           if(grouped){
-            const response=await this.transport.postChanges<{receipts:WriteReceipt[]}>(body,batch.length>1,check);
+            const response=await this.transport.postChanges<{receipts:WriteReceipt[];followup?:WriteFollowup}>(body,batch.length>1,check,returnAfter);
             receipts=response.receipts;
+            followup=response.followup;
           }else{
-            receipts=[await this.transport.postChanges<WriteReceipt>(body,false,check,returnAfter)];
+            const response=await this.transport.postChanges<WriteReceipt&{followup?:WriteFollowup}>(body,false,check,returnAfter);
+            receipts=[response];
+            followup=response.followup;
           }
         } catch(error) {
           for(const item of batch)blobs.forget(namespace,item.operationId);
@@ -523,7 +553,6 @@ export class PersonalSync {
           blobs.forget(namespace,item.operationId);
           if(item.attached)attachmentReceipts.set(revision,{key:item.key,operationId:item.operationId});
         }
-        const followup=receipts[0]?.followup;
         if(returnAfter!==undefined && followup?.after===returnAfter){
           prefetched=followup;
           if(!overlaps && this.writes===beforeWrite+1){
@@ -612,14 +641,17 @@ export class PersonalSync {
       if(direction==='download'){
         const wire=failures.event(namespace,key);if(!wire)throw syncError('invalid','待重试资产不存在');
         const attachments=(wire as SyncEvent&{attachments?:SyncBlobReference[]}).attachments??[];
-        const {onProgress,finish}=this.trackTransfer('conflict');
-        const transfer=blobTransfer(this.options.home,this.createBlobChannel(check,onProgress));
+        const {onProgress,finish}=this.trackTransfer('conflict',true);
+        const channel=this.createBlobChannel(check,onProgress);
         try{
-          const event=await decodeContent(registration,wire,ref=>transfer.download(namespace,ref,registration.protection));check();await registration.prepare(event,{retry:true});await registration.refresh();check();await withSyncMutation(registration,{kind:'receive',event,retry:true},check,r=>r.receive(event,{retry:true}));check();
-        }finally{
-          try{transfer.release(namespace,attachments);}catch{/* best-effort release after failure/abort */}
-          finish();
-        }
+          const {event,install}=await runBlobBatches(this.options.home,channel,transfer=>
+            decodeContent(registration,wire,transfer.reader(namespace,registration.protection,wire.operationId)));
+          check();await registration.prepare(event,{retry:true});await registration.refresh();check();
+          await install(check);check();
+          await withSyncMutation(registration,{kind:'receive',event,retry:true},check,r=>r.receive(event,{retry:true}));check();
+          try{blobTransfer(this.options.home,channel).release(namespace,attachments);}
+          catch{check();/* A cache cleanup failure does not undo committed owner data. */}
+        }finally{finish();}
       }
       failures.clear(namespace,key,direction);
     });
@@ -679,7 +711,14 @@ export class PersonalSync {
     }
     this.assert();return page;
   }
-  quotaBreakdown=()=>this.request('/v1/quota/breakdown');
+  async quotaBreakdown(){
+    const [breakdown,observed]=await Promise.all([
+      this.request<{usedBytes:number;currentBytes:number;trashBytes:number;historyBytes:number;reservedAttachmentBytes:number}>('/v1/quota/breakdown'),
+      this.transport.quotaObservation(),
+    ]);
+    this.assert();
+    return {...breakdown,quota:observed===null?null:parseSyncQuota(observed)};
+  }
   async restoreTrash(namespace:string,key:string,revision:number,operationId:string){
     await this.exclusive(async()=>{
       const registration=this.selected(namespace);

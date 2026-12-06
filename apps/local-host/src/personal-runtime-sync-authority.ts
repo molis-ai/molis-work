@@ -1,4 +1,5 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { guardSyncBlobReader } from '@molis-ai/molis-work-plugin-sdk';
 import type { AggregateReplicaContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 import { syncNamespace, type SyncRegistration, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
@@ -95,7 +96,13 @@ export function personalRuntimeSyncAuthority(options: {
           checkKey(key,value);
           return encoded;
         })} : {}),
-        decode: (key, value, read) => run(async () => {checkKey(key);const result=await content.decode(key,value,async reference=>{checkKey(key);const bytes=await read(reference);checkKey(key);return bytes;});checkKey(key,result);return result;}),
+        decode: (key, value, read) => run(async authorize => {
+          const check=()=>{authorize();checkKey(key);};
+          check();
+          const result=await content.decode(key,value,guardSyncBlobReader(read,check));
+          checkKey(key,result);
+          return result;
+        }),
         ...(content.prepare ? {prepare: (key: string, value: unknown) => run(async () => {checkKey(key,value);await content.prepare!(key,value);checkKey(key,value);})} : {}),
       } as NonNullable<SyncRegistration['content']>} : {}),
     };

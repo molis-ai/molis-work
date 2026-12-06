@@ -577,14 +577,12 @@ mod tests {
     #[test]
     fn b01_the_answer_is_read_in_blocks_however_it_arrives_and_nothing_past_it_is_taken() {
         let valid = response("fresh", KEY, BODY);
-        assert!(matches!(
-            verify_response(
-                &mut Drip(Cursor::new(valid.clone().into_bytes())),
-                KEY,
-                "fresh"
-            ),
-            Some(_)
-        ));
+        assert!(verify_response(
+            &mut Drip(Cursor::new(valid.clone().into_bytes())),
+            KEY,
+            "fresh"
+        )
+        .is_some());
         let mut extra = valid.clone();
         extra.push_str("HTTP/1.1 200 OK\r\n");
         assert!(

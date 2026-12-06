@@ -137,7 +137,7 @@ export function stopInWords(reason: string, workBudget?: number): string {
 
 /** A returned Memory tool can mean a pending candidate or no change; only its whole receipt says which, so a cut one is not read. */
 function memoryActivityResult(item: AgentToolActivity): Partial<Pick<AssistantActivity, "verb" | "target" | "state" | "detail">> {
-  if (item.state !== "completed" || !["remember", "suggest-memory", "forget-memory"].includes(item.name)) return {};
+  if (item.state !== "completed" || !["remember", "suggest-memory", "forget-memory", "erase-from-memory"].includes(item.name)) return {};
   if (!item.output || item.output_truncated) return { state: "unknown" };
   let result: unknown;
   try { result = JSON.parse(item.output); } catch { return { state: "unknown" }; }
@@ -145,6 +145,11 @@ function memoryActivityResult(item: AgentToolActivity): Partial<Pick<AssistantAc
   if (item.name === "forget-memory") {
     if ("forgotten" in result && result.forgotten === true) return {};
     if ("forgotten" in result && result.forgotten === false) return { state: "failed", detail: "这条记忆当前不可用或已不存在，没有停用。" };
+    return { state: "unknown" };
+  }
+  if (item.name === "erase-from-memory") {
+    if ("erased" in result && result.erased === true) return {};
+    if ("erased" in result && result.erased === false) return { state: "failed", detail: "这条记忆当前不可用或已不存在，没有抹掉。" };
     return { state: "unknown" };
   }
   const candidate = "candidate_id" in result && typeof result.candidate_id === "string" && result.candidate_id.length > 0;
@@ -166,7 +171,7 @@ const ACTIVITY_WORDS: Readonly<Record<string, string>> = { "find-capabilities": 
   // Sub-tasks handed to works of their own.
   "delegate-work": "delegate", "check-delegated-work": "delegate-check", "follow-up-delegated-work": "delegate-follow-up", "stop-delegated-work": "delegate-stop", "report-delivery": "deliver",
   // The person's memory.
-  "remember": "memory-keep", "list-memories": "memory-list", "forget-memory": "memory-forget", "suggest-memory": "memory-suggest",
+  "remember": "memory-keep", "list-memories": "memory-list", "forget-memory": "memory-forget", "erase-from-memory": "memory-erase", "suggest-memory": "memory-suggest",
 };
 /**
  * The side panel's browser tools: runtime tools the surface offers, not in a role's `host_tools`, so not in the Agent tool set.

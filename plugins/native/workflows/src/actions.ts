@@ -207,12 +207,20 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     const step = latest.steps[index]!, next = change(step);
     return next === step ? latest : store.saveInstance(latest, { ...latest, updated_at: new Date().toISOString(), steps: latest.steps.map((item, at) => at === index ? next : item) });
   });
-  const undoStep = async (input: InferActionInput<typeof undoStepInput>, caller: ActionExecutionContext, reach: Reach): Promise<{ instance: WorkflowInstance }> => {
-    const current = ports.read(store => { store.assertExecutableInstance(input.id); return store.instance(input.id); });
-    const retry = input.retry === true;
-    const checked = undoable(current.steps[input.step], retry), { reference, input: undoInput } = checked;
-    if (!await reach.find(reference)) throw workflowsErrors.unavailable("这一步的撤销现在用不了", undefined, { key: "workflows.error.undo-unavailable" });
-    await reach.check(reference, undoInput);
+  /** This caller's own right to the step's undo, checked before it starts one or shares one already running. */
+  const mayUndo = async (input: InferActionInput<typeof undoStepInput>, caller: ActionExecutionContext, reach: Reach): Promise<NonNullable<WorkflowStep["undo"]>> => {
+    caller.signal?.throwIfAborted();
+    caller.assert_authority_current?.();
+    const undo = ports.read(store => { store.assertExecutableInstance(input.id); return store.instance(input.id); }).steps[input.step]?.undo;
+    if (!undo) throw workflowsErrors.invalid("这一步没有可以撤销的结果", undefined, { key: "workflows.error.undo-none" });
+    if (!await reach.find(undo.reference)) throw workflowsErrors.unavailable("这一步的撤销现在用不了", undefined, { key: "workflows.error.undo-unavailable" });
+    await reach.check(undo.reference, undo.input);
+    caller.signal?.throwIfAborted();
+    return undo;
+  };
+  /** Sends the undo `mayUndo` just checked for this caller, if the stored step still offers that same one. */
+  const undoStep = async (input: InferActionInput<typeof undoStepInput>, caller: ActionExecutionContext, reach: Reach, checked: NonNullable<WorkflowStep["undo"]>): Promise<{ instance: WorkflowInstance }> => {
+    const retry = input.retry === true, { reference, input: undoInput } = checked;
     await caller.beforeEffect();
     // Marked on the run before the owner is called, so the undo is sent once: a call stopped after sending leaves the mark, and the page
     // asks the person to look at the owner before sending it again. The write checks the stored step again first: it must still be
@@ -231,9 +239,10 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       // refusals before sending (`find`, `check`) came before the mark.
       const said = undoErrorText(error);
       try {
-        await caller.beforeEffect(); await markUndo(caller, input.id, input.step, step => ours(step) ? { ...step, undo_error: said } : step);
+        await caller.beforeEffect();
+        const marked = await markUndo(caller, input.id, input.step, step => ours(step) ? { ...step, undo_error: said } : step);
         // The failed call announces nothing itself; other pages learn of the mark here, under the same authority as the write.
-        announce(ports, caller, current.workflow_id);
+        announce(ports, caller, marked.workflow_id);
       } catch { /* stopped or no longer allowed meanwhile: the mark stays without what it said */ }
       throw error;
     }
@@ -308,12 +317,14 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     }),
     // Whoever calls this (the run page, the assistant, MCP) undoes through the owner's own undo command with the caller's own reach: it is
     // found and checked again now, and the owner decides whether it still applies. A second call while one runs (another tab, the assistant
-    // at the same time) gets that one's outcome and sends nothing.
-    bind(workflowsActions.undoStep, (input, _content, caller, reach) => {
+    // at the same time) gets that one's outcome and sends nothing — only once this caller itself may still send that undo: not stopped,
+    // not revoked, and its own reach passes the owner's undo command. A caller that may not is refused here and writes nothing.
+    bind(workflowsActions.undoStep, async (input, _content, caller, reach) => {
       const claim = `${input.id}:${input.step}`;
+      const checked = await mayUndo(input, caller, reach);
       const running = undoing.get(claim);
       if (running) return running;
-      const undo = undoStep(input, caller, reach);
+      const undo = undoStep(input, caller, reach, checked);
       undoing.set(claim, undo);
       return undo.finally(() => undoing.delete(claim));
     }),

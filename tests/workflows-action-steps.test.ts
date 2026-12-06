@@ -283,6 +283,29 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.equal(other.instance.steps[1]!.undone_at, one.instance.steps[1]!.undone_at);
     assert.equal(one.instance.steps[1]!.undo_sent_at, undefined);
 
+    // Batch 113 quick fix (C-09, C-11): sharing a running undo is no way around the joiner's own reach or stop. While one undo runs, a
+    // caller without the owner's undo permission and a caller already stopped are refused, not handed the running one's outcome, and
+    // neither writes anything: the owner is still called once and the step changes only by the first call.
+    const guarded = (await actions.invoke(w.continue, { id: (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance.instance_id })).instance;
+    const guardedTicket = (guarded.steps[1]!.result as { ticket_id: number }).ticket_id;
+    const guardEntered = Promise.withResolvers<void>(), guardRelease = Promise.withResolvers<void>();
+    pauseDiscard = async () => { guardEntered.resolve(); await guardRelease.promise; };
+    const owner = actions.invoke(w.undoStep, { id: guarded.instance_id, step: 1 });
+    await guardEntered.promise;
+    // Both start while the owner's undo is out (the second call of the case above shared its outcome at this point). The stopped caller
+    // is stopped right after its call is sent, so the Host's own entry lets it through to the handler.
+    const client = host.actionClient(reference);
+    const unpermitted = { ...caller, permissions: caller.permissions.filter(permission => permission !== "tickets:write") };
+    const refusedUnpermitted = assert.rejects(client.invoke(unpermitted, w.undoStep, { id: guarded.instance_id, step: 1 }), { code: "workflows.unavailable" });
+    const cancelled = new AbortController();
+    const refusedCancelled = assert.rejects(client.invoke({ ...caller, signal: cancelled.signal }, w.undoStep, { id: guarded.instance_id, step: 1 }));
+    cancelled.abort();
+    pauseDiscard = undefined; guardRelease.resolve();
+    const [allowed] = await Promise.all([owner, refusedUnpermitted, refusedCancelled]);
+    assert.ok(allowed.instance.steps[1]!.undone_at);
+    assert.deepEqual((await actions.invoke(w.instance, { id: guarded.instance_id })).instance.steps[1], allowed.instance.steps[1], "the refused callers wrote nothing");
+    assert.equal(discarded.filter(id => id === guardedTicket).length, 1, "the owner's undo is called once, by the caller allowed to");
+
     // The owner took the undo back but the call stopped before the run was marked: the run keeps "sent", an ordinary undo sends nothing
     // again, and only the person's explicit "undo again" (`retry`) does.
     const stopped = (await actions.invoke(w.continue, { id: (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance.instance_id })).instance;
@@ -322,7 +345,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.ok(advanced.steps[1]!.undone_at, "and the undo stays");
     assert.ok((advanced.steps[2]!.result as { ticket_id?: number }).ticket_id);
     assert.equal(advanced.steps[2]!.undo?.reference.capability_id, "fixture.tickets.discard");
-    const fromUndoCases = 4;
+    const fromUndoCases = 5;
 
     // The plugin goes away: the step keeps its reference, says why, and does not run.
     const third = (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance;

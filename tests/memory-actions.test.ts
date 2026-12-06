@@ -114,11 +114,11 @@ test("memory is one system.memory provider in the shared directory: the person m
   const views = await client.discover(person);
   const memoryViews = views.filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID);
   assert.deepEqual(memoryViews.map(view => view.capability_id).sort(), ["memory.batch.change", "memory.candidates.accept", "memory.candidates.discard", "memory.candidates.list", "memory.change", "memory.changes.list",
-    "memory.changes.undo", "memory.export", "memory.history", "memory.import", "memory.list", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.prefs.read", "memory.prefs.write",
+    "memory.changes.undo", "memory.erase", "memory.export", "memory.history", "memory.import", "memory.list", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.prefs.read", "memory.prefs.write",
     "memory.recall", "memory.remove", "memory.scope.clear", "memory.session.clear", "memory.signals.report", "memory.upkeep.run", "memory.write"]);
   const agentViews = (await client.discover(currentAgent)).filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID).map(view => view.capability_id).sort();
-  assert.deepEqual(agentViews, ["memory.list", "memory.preferences.read", "memory.recall", "memory.write"],
-    "agents can read and submit memories through the write gate");
+  assert.deepEqual(agentViews, ["memory.erase", "memory.list", "memory.preferences.read", "memory.recall", "memory.write"],
+    "agents can read and submit memories through the write gate; memory.erase is listed, and the edit check decides who may erase");
 
   const asPerson = bindActionClient(client, () => person), asAgent = bindActionClient(client, () => currentAgent);
   // An agent must bring a quote of the person's words, but the Host holds none of the person's messages for it to be checked against: what an agent writes is a suggestion, never "you said".
@@ -173,6 +173,64 @@ test("memory is one system.memory provider in the shared directory: the person m
   assert.equal(removed.memory, null);
   assert.equal("operation_id" in removed.change, false); assert.equal("applied_version" in removed.change, false);
   assert.equal((await asPerson.invoke(memoryActions.list, {})).items.length, 0);
+
+  // Decision 61 and the person's answer of 2026-12-05 「助理直接抹」: memory.erase in the directory. The person erases (their own act); an agent run
+  // (the Coding one above, or a plugin's own), another person, a call from another space, a plugin's delegated call, a workflow and an MCP client,
+  // the platform's own `agent:` clients included, are refused, each with its code, and nothing changes. A cancelled call writes nothing. It cannot
+  // be undone (C-08 effect). The Assistant erases through its own memory tools, below.
+  assert.equal(memoryActions.erase.action.effect, "destructive");
+  assert.deepEqual([memoryActions.erase.action.audiences, memoryActions.erase.action.plugin], [["user", "agent"], false]);
+  const lock = (await asPerson.invoke(memoryActions.write, { scope: "personal", text: "家里门锁密码 4417-2209" })).memory!;
+  const erasing = { memory_id: lock.memory_id, passage: "4417-2209" };
+  const beforeErase = inspectMemoryForgetting(home).decisions;
+  const unchanged = async (label: string) => {
+    assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items.map(item => [item.memory_id, item.text]), [[lock.memory_id, "家里门锁密码 4417-2209"]], label);
+    assert.deepEqual(inspectMemoryForgetting(home).decisions, beforeErase, label);
+  };
+  const pluginUuid = "36c0caec-8f06-4e7a-b6a8-e3842d06334e";
+  const refusals: Array<[string, ActionCallContext, string]> = [
+    ["an agent run", currentAgent, "memory.forbidden"],
+    ["a plugin's own agent run", { ...currentAgent, actor_id: "agent:prologue", principal: { kind: "plugin", plugin_uuid: pluginUuid } }, "memory.forbidden"],
+    ["another person", { ...person, actor_id: "another-person" }, "memory.forbidden"],
+    ["a call from another space", { ...currentAgent, project_id: "another-project" }, "actions.scope_mismatch"],
+    ["a plugin's delegated call", { ...person, delegated_by: pluginUuid }, "memory.forbidden"],
+    ["a workflow", { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "cleanup" } }, "actions.forbidden"],
+    ["an outside MCP client", { ...person, actor_kind: "runtime", audience: "mcp", principal: { kind: "mcp_client", client_id: "codex" } }, "actions.forbidden"],
+    ["the platform's own agent: MCP client", { ...person, actor_id: "agent:codex", actor_kind: "runtime", audience: "mcp", principal: { kind: "mcp_client", client_id: "agent:codex" } }, "actions.forbidden"],
+  ];
+  for (const [label, caller, code] of refusals) {
+    await assert.rejects(client.invoke(caller, memoryActions.erase, erasing), (error: { code?: string }) => { assert.equal(error.code, code, label); return true; });
+    await unchanged(label);
+  }
+  const cancelled = new AbortController();
+  const stopped = client.invoke({ ...person, signal: cancelled.signal }, memoryActions.erase, erasing);
+  cancelled.abort(new ActionError("actions.cancelled", "the person stopped it"));
+  await assert.rejects(stopped, (error: { code?: string }) => { assert.equal(error.code, "actions.cancelled"); return true; });
+  await unchanged("a cancelled erase");
+  const erased = await asPerson.invoke(memoryActions.erase, erasing);
+  assert.equal(erased.change.by, "person");
+  assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items.map(item => [item.memory_id, item.text]), [[erased.memory!.memory_id, "家里门锁密码 ••••"]]);
+  assert.deepEqual((await asPerson.invoke(memoryActions.history, { memory_id: erased.memory!.memory_id })).revisions.map(item => [item.change, item.by]), [["created", "person"]]);
+
+  // The Assistant's own path (its erase-from-memory tool, assistant-memory-tools.ts): the Host's controlled memory service for the Assistant's own
+  // call context, whose every edit is asked of the same one check (`memoryEditCheck`) as the directory's above, and the same erase.
+  const assistantContext: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "runtime", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+  const viaTool = (editor: ActionCallContext) => memoryHostFor(host)!.withExecution({ beforeEffect: async () => {}, assert_current: () => {} }, () => {}, editor);
+  const toolCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant" as const, current_scene: "assistant", work: { work_id: "work-erase", title: "抹掉密码" } };
+  const safe = (await asPerson.invoke(memoryActions.write, { scope: "personal", text: "保险箱密码 8812-0365" })).memory!;
+  const before = inspectMemoryForgetting(home).decisions;
+  for (const [label, editor] of [["another person's call", { ...assistantContext, actor_id: "another-person" }],
+    ["a plugin's call", { ...assistantContext, principal: { kind: "plugin", plugin_uuid: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" } }]] as const) {
+    await assert.rejects(viaTool(editor).change({ ...toolCaller, operation_id: crypto.randomUUID() }, { memory_id: safe.memory_id, action: "erase", passage: "8812-0365" }),
+      (error: { code?: string }) => { assert.equal(error.code, "memory.forbidden", label); return true; });
+    assert.ok((await asPerson.invoke(memoryActions.list, {})).items.some(item => item.memory_id === safe.memory_id && item.text === "保险箱密码 8812-0365"), label);
+    assert.deepEqual(inspectMemoryForgetting(home).decisions, before, label);
+  }
+  const byTool = await viaTool(assistantContext).change({ ...toolCaller, operation_id: crypto.randomUUID() }, { memory_id: safe.memory_id, action: "erase", passage: "8812-0365" });
+  assert.deepEqual([byTool.memory!.text, byTool.change.by], ["保险箱密码 ••••", "assistant"]);
+  assert.deepEqual((await asPerson.invoke(memoryActions.history, { memory_id: byTool.memory!.memory_id })).revisions.map(item => [item.change, item.by]), [["created", "assistant"]],
+    "the copy's first version is the Assistant's, as its change is");
+  assert.ok((await asPerson.invoke(memoryActions.list, {})).items.every(item => !item.text.includes("8812-0365")));
   // The Assistant keeps and reads memories only through its own tools, under its own switches: its gateway never offers these.
   const assistant = assistantAuthority(host, { work_id: "work-1", session_id: null, project_ref: null } as never, () => new Set());
   const gateway = await (await assistant.actions!("prologue")).discover();

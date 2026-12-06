@@ -11,6 +11,7 @@ const KEY_DESCRIPTOR: Record<string, { key: string; code: string }> = {
   BracketLeft: { key: "[", code: "BracketLeft" },
   BracketRight: { key: "]", code: "BracketRight" },
   Period: { key: ".", code: "Period" },
+  Comma: { key: ",", code: "Comma" },
   Enter: { key: "Enter", code: "Enter" },
   ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft" },
   ArrowRight: { key: "ArrowRight", code: "ArrowRight" },
@@ -21,7 +22,8 @@ export function shortcutKeyboardEventInit(chord: string, mac = isMacPlatform()):
   const parts = chord.split("+");
   const token = parts.at(-1)!;
   const hasMod = parts.includes("Mod");
-  const descriptor = KEY_DESCRIPTOR[token] ?? { key: token, code: token.length === 1 ? "Key" + token : token };
+  const descriptor = KEY_DESCRIPTOR[token] ?? (/^Digit\d$/.test(token) ? { key: token.slice(5), code: token }
+    : { key: token, code: token.length === 1 ? "Key" + token : token });
   return {
     key: descriptor.key,
     code: descriptor.code,
@@ -71,12 +73,16 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
   // so standalone side-view frames do not intercept and silently drop them.
   const WORKSPACE_SHORTCUTS = ["Mod+BracketLeft", "Mod+BracketRight", "Alt+ArrowLeft", "Alt+ArrowRight", "Mod+Shift+T", "Mod+Shift+Enter"];
   const ownsWorkspace = Boolean(document.querySelector("[data-tab-workspace], .workspace-history"));
-  // ⌥[ goes back to the work item before (the mainline switcher's) and ⌥L puts the focus on the work bar's card (BLIND-23). Like the
-  // workspace chords, each is offered only by the document that draws what hears it, and is answered there.
+  // BLIND-23: ⌥[ goes back to the work item before (the mainline switcher's), ⌥L puts the focus on the work bar's card, ⌘W closes the
+  // current tab, ⌘1…⌘9 show a tab of the strip and ⌘, opens settings. Like the workspace chords, each is offered only by the document
+  // that draws what hears it (an embedded pane page draws no strip, work bar or settings entry), and is answered there.
+  const embedded = document.body.hasAttribute("data-pane-embedded");
   const local = [
     ...(ownsWorkspace ? WORKSPACE_SHORTCUTS : []),
+    ...(ownsWorkspace && !embedded ? ["Mod+W", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => "Mod+Digit" + n)] : []),
     ...(document.querySelector("[data-corner-mainline]") ? ["Alt+BracketLeft"] : []),
-    ...(document.querySelector("[data-work-bar]") && !document.body.hasAttribute("data-pane-embedded") ? ["Alt+L"] : []),
+    ...(document.querySelector("[data-work-bar]") && !embedded ? ["Alt+L"] : []),
+    ...(document.querySelector('[data-directory-open="settings"]') && !embedded ? ["Mod+Comma"] : []),
   ];
   shortcuts.push(...local);
   // The channel keeps focus after the visibility message, including a previously hidden side view.
@@ -197,7 +203,9 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
     const inEditable = inTerminal
       || Boolean(target instanceof HTMLElement && target.isContentEditable)
       || Boolean(target?.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"],[contenteditable="plaintext-only"]'));
-    if (inTerminal && ["Mod+K", "Mod+F", "Mod+BracketLeft", "Mod+BracketRight", "Mod+Shift+T", "Mod+Shift+Enter", "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+BracketLeft", "Alt+L"].includes(chord)) return;
+    if (inTerminal && ["Mod+K", "Mod+F", "Mod+BracketLeft", "Mod+BracketRight", "Mod+Shift+T", "Mod+Shift+Enter", "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+BracketLeft", "Alt+L", "Mod+W", "Mod+Comma"].includes(chord)) return;
+    // A terminal keeps Ctrl+W (it deletes a word there) and the digit chords too, as it does in the shell.
+    if (inTerminal && /^Mod\+Digit[1-9]$/.test(chord)) return;
     // ⌥[ types a character in a field, which keeps it as the shell's own fields do; ⌥L is the shell's everywhere but a terminal.
     if (inEditable && ["Mod+Shift+T", "Mod+Shift+Enter", "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+BracketLeft"].includes(chord)) return;
     if (!mac && (chord === "Mod+BracketLeft" || chord === "Mod+BracketRight")) return;

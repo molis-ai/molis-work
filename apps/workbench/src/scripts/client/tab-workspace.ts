@@ -557,6 +557,24 @@ ${TAB_WORKSPACE_DRAG_PART}
     event.preventDefault();
     stepHistory(delta);
   });
+  /* ⌘W / Ctrl+W closes the focused pane's current tab, as its × does; ⌘1…⌘8 / Ctrl+1…8 show the strip's Nth tab and ⌘9 / Ctrl+9
+     its last, as in a browser (user 12-06, BLIND-23). Not under a cover, in the right side, in a terminal, or while a dialog such
+     as the ⌘K palette (which picks its Nth result with these) is open. A key left unused goes on to the browser or the app. */
+  document.addEventListener("keydown", (event) => {
+    if (embedded || event.defaultPrevented || event.repeat || event.isComposing || event.shiftKey || event.altKey) return;
+    if (!(MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
+    const close = event.key.toLowerCase() === "w", n = /^Digit[1-9]$/.test(event.code) ? Number(event.code.slice(5)) : 0;
+    if (!close && !n) return;
+    if (state.exclusive || column === "side" || document.querySelector("dialog[open]") || event.target?.closest?.(".xterm")) return;
+    const strip = titlebarStrip && !titlebarStrip.hidden ? titlebarStrip : panesEl.querySelector('[data-tab-pane="' + state.focusedPaneId + '"] [data-tab-strip]');
+    const paneId = strip && strip === titlebarStrip ? titlebarStrip.dataset.chromePane : state.focusedPaneId;
+    const tabs = strip ? [...strip.querySelectorAll("[data-tab-id]")].filter((node) => node.getClientRects().length) : [];
+    const tab = close ? tabs.find((node) => node.hasAttribute("aria-current")) : tabs[n === 9 ? tabs.length - 1 : n - 1];
+    if (!paneId || !tab) return;
+    event.preventDefault();
+    if (close) closeTabBack(paneId, tab.dataset.tabId); else activate(paneId, tab.dataset.tabId);
+    focusActiveTab();
+  });
   window.addEventListener("mousedown", (event) => { if (sideButton(event)) event.preventDefault(); });
   window.addEventListener("mouseup", (event) => {
     if (!sideButton(event)) return;

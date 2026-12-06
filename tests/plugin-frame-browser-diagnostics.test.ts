@@ -205,6 +205,7 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
     },
     parent: undefined as unknown,
     document: {
+      body: { hasAttribute: () => false },
       querySelectorAll: () => [],
       querySelector: (sel: string) => {
         if (sel === "dialog[open],:popover-open") return openOverlay ? {} : null;
@@ -297,9 +298,10 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
   assert.deepEqual(JSON.parse(JSON.stringify(ctxPosted)), [{ type: "context-key" }]);
 });
 
-// BLIND-23: a plugin frame hands ⌥[ (the work item before) and ⌥L (the work bar's card) to the document that hears them, and
-// only for a key the person pressed; a key a script made in the frame reaches no shell action.
-test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L to the shell and refuse synthetic key events", () => {
+// BLIND-23: a plugin frame hands ⌥[ (the work item before), ⌥L (the work bar's card), ⌘W (close the tab), ⌘1…⌘9 (show a tab) and
+// ⌘, (settings) to the document that hears them, and only for a key the person pressed; a key a script made in the frame reaches no
+// shell action.
+test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L / ⌘W / ⌘1…9 / ⌘, to the shell and refuse synthetic key events", () => {
   const bundled = buildSync({
     entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/navigation.ts", import.meta.url))],
     bundle: true, format: "iife", globalName: "frameNavMod", platform: "browser", write: false,
@@ -310,7 +312,7 @@ test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L to the shell and refu
   }
   class FakeHTMLElement extends FakeElement { get isContentEditable() { return false; } }
   class FakeKeyboardEvent { constructor(readonly type: string, readonly init: KeyboardEventInit) {} }
-  /** One document: the workbench page (it draws the mainline switcher and the work bar) or a side view's (it draws neither). */
+  /** One document: the workbench page (it draws the tab strip, mainline switcher, work bar and settings entry) or a side view's (none). */
   const documentOf = (workbench: boolean) => {
     const listeners = new Map<string, Array<(e: unknown) => void>>();
     const heard: KeyboardEventInit[] = [];
@@ -321,7 +323,7 @@ test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L to the shell and refu
       document: {
         body: { hasAttribute: () => false },
         querySelectorAll: () => [],
-        querySelector: (sel: string) => workbench && (sel.includes("[data-tab-workspace]") || sel === "[data-corner-mainline]" || sel === "[data-work-bar]") ? {} : null,
+        querySelector: (sel: string) => workbench && (sel.includes("[data-tab-workspace]") || sel === "[data-corner-mainline]" || sel === "[data-work-bar]" || sel === '[data-directory-open="settings"]') ? {} : null,
         dispatchEvent: (event: FakeKeyboardEvent) => { heard.push(event.init); return true; },
         hasFocus: () => false,
       },
@@ -355,35 +357,55 @@ test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L to the shell and refu
   assert.equal(workbench.api.normalizeChildShortcut({ key: "“", code: "BracketLeft", metaKey: false, ctrlKey: false, shiftKey: false, altKey: true }, true), "Alt+BracketLeft");
   assert.equal(workbench.api.normalizeChildShortcut({ key: "¬", code: "KeyL", metaKey: false, ctrlKey: false, shiftKey: false, altKey: true }, true), "Alt+L");
   assert.equal(workbench.api.normalizeChildShortcut({ key: "[", code: "BracketLeft", metaKey: false, ctrlKey: false, shiftKey: false, altKey: true }, false), "Alt+BracketLeft");
-  assert.ok(workbench.page.shortcuts.includes("Alt+BracketLeft") && workbench.page.shortcuts.includes("Alt+L"));
+  // ⌘1…⌘9 and ⌘, are read from the key's place too, so a layout that types something else there still has them.
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "&", code: "Digit1", metaKey: false, ctrlKey: true, shiftKey: false, altKey: false }, false), "Mod+Digit1");
+  assert.equal(workbench.api.normalizeChildShortcut({ key: ",", code: "Comma", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false }, true), "Mod+Comma");
+  assert.equal(workbench.api.normalizeChildShortcut({ key: "w", code: "KeyW", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false }, true), "Mod+W");
+  for (const chord of ["Alt+BracketLeft", "Alt+L", "Mod+W", "Mod+Digit1", "Mod+Digit9", "Mod+Comma"]) assert.ok(workbench.page.shortcuts.includes(chord), chord);
 
   // Refused: key events a script made in the frame are not handed up and reach no shell handler, whatever the chord.
   for (const init of [
     { key: "“", code: "BracketLeft", altKey: true },
     { key: "¬", code: "KeyL", altKey: true },
+    { key: "w", code: "KeyW", metaKey: true, altKey: false },
+    { key: "3", code: "Digit3", metaKey: true, altKey: false },
+    { key: ",", code: "Comma", metaKey: true, altKey: false },
     { key: "[", code: "BracketLeft", metaKey: true, altKey: false },
     { key: "Escape", code: "Escape", altKey: false },
   ]) assert.equal(workbench.press({ ...init, isTrusted: false }), false, `a synthetic ${init.code} is left to the frame`);
   assert.deepEqual(workbench.sent, [], "no synthetic key crosses the port");
   assert.deepEqual(workbench.heard, [], "no synthetic key reaches the shell's handlers");
 
-  // A pressed ⌥[ and ⌥L are dispatched in the workbench page as the keys its mainline switcher and work bar listen for.
+  // Pressed, they are dispatched in the workbench page as the keys its mainline switcher, work bar, tab strip and settings entry
+  // listen for (⌘W by the letter, ⌘1…⌘9 by the key's place, ⌘, by the comma).
   assert.equal(workbench.press({ key: "“", code: "BracketLeft", altKey: true }), true);
   assert.equal(workbench.press({ key: "¬", code: "KeyL", altKey: true }), true);
-  assert.deepEqual(JSON.parse(JSON.stringify(workbench.sent)), [{ type: "shortcut", keys: "Alt+BracketLeft" }, { type: "shortcut", keys: "Alt+L" }]);
-  assert.deepEqual(workbench.heard.map(init => [init.code, init.altKey, init.metaKey, init.ctrlKey]), [["BracketLeft", true, false, false], ["KeyL", true, false, false]]);
+  assert.equal(workbench.press({ key: "w", code: "KeyW", metaKey: true, altKey: false }), true);
+  assert.equal(workbench.press({ key: "3", code: "Digit3", metaKey: true, altKey: false }), true);
+  assert.equal(workbench.press({ key: ",", code: "Comma", metaKey: true, altKey: false }), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(workbench.sent)).map((message: { keys: string }) => message.keys), ["Alt+BracketLeft", "Alt+L", "Mod+W", "Mod+Digit3", "Mod+Comma"]);
+  assert.deepEqual(workbench.heard.map(init => [init.key, init.code, init.altKey, init.metaKey, init.ctrlKey]), [
+    ["[", "BracketLeft", true, false, false], ["L", "KeyL", true, false, false], ["W", "KeyW", false, true, false],
+    ["3", "Digit3", false, true, false], [",", "Comma", false, true, false],
+  ]);
 
   // A field keeps ⌥[ (it types a character there, as in the shell's own fields) and hands up ⌥L; a terminal keeps both.
   assert.equal(workbench.press({ key: "“", code: "BracketLeft", altKey: true, target: new FakeElement("field") }), false);
   assert.equal(workbench.press({ key: "¬", code: "KeyL", altKey: true, target: new FakeElement("field") }), true);
   assert.equal(workbench.press({ key: "“", code: "BracketLeft", altKey: true, target: new FakeElement("terminal") }), false);
   assert.equal(workbench.press({ key: "¬", code: "KeyL", altKey: true, target: new FakeElement("terminal") }), false);
-  assert.equal(workbench.heard.length, 3);
+  // A terminal keeps ⌘W (Ctrl+W deletes a word there), the digit chords and ⌘,; a field hands them up, as the shell's own fields do.
+  for (const init of [{ key: "w", code: "KeyW" }, { key: "1", code: "Digit1" }, { key: ",", code: "Comma" }]) {
+    assert.equal(workbench.press({ ...init, metaKey: true, altKey: false, target: new FakeElement("terminal") }), false, `a terminal keeps ${init.code}`);
+  }
+  assert.equal(workbench.press({ key: "w", code: "KeyW", metaKey: true, altKey: false, target: new FakeElement("field") }), true);
+  assert.equal(workbench.heard.length, 7);
 
-  // A side view's page draws neither: it does not take the chords, so they stay with the plugin.
+  // A side view's page draws none of them: it does not take the chords, so they stay with the plugin.
   const sideView = documentOf(false);
-  assert.ok(!sideView.page.shortcuts.includes("Alt+BracketLeft") && !sideView.page.shortcuts.includes("Alt+L"));
+  for (const chord of ["Alt+BracketLeft", "Alt+L", "Mod+W", "Mod+Digit1", "Mod+Comma"]) assert.ok(!sideView.page.shortcuts.includes(chord), chord);
   assert.equal(sideView.press({ key: "¬", code: "KeyL", altKey: true }), false);
+  assert.equal(sideView.press({ key: "w", code: "KeyW", metaKey: true, altKey: false }), false);
   assert.deepEqual(sideView.sent, []);
 });
 

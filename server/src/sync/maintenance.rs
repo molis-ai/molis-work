@@ -209,7 +209,7 @@ async fn collect_generation(
 pub(crate) async fn sweep(env: &Env, scope: Option<&str>) -> ApiResult<Value> {
     crate::write_mode::require_write(env)?;
     let db = env.d1("DB")?;
-    super::schema::validate(&db).await?;
+    super::schema::check(&db).await?;
     db.prepare("DELETE FROM sync_rate_windows WHERE window<unixepoch()/60-1440")
         .run()
         .await?;

@@ -4,7 +4,7 @@
 
 `SyncReplicaAdapter.hasProjectChanges(projectId)` 是 owner 对指定项目未结算内容的只读判断，覆盖待提交变化、冻结上传及保留冲突（包括等待依赖）；删除后的键仍须可判定归属，其他项目不能误计。缺少此端口或归属不可知必须报告不支持/不可用，不能返回 false 冒充已同步；它不确认上传，也不授权回收。SQLite owner 通过可信 `belongsToProject(key,projectId)` 投影现有日志键的业务归属，共同 Storage 不猜键、不跨 owner 查表，查询不受上传启用筛选影响。当前 Aggregate、Pages、Images、Workflows 及已有项目分区已兑现；分区映射由可信组合根显式提供，不从输入猜测，失效分区拒绝观察。Todo 已按当前/删除后归属及未确认保留内容判断；Home 文档以 owner 明确的当前/保留内容归属判断；未启用原分区可被动读取，未知归属继续拒绝。常驻项目生命周期已通过实际组合的本地隔离用例，真实云端另行验收。
 
-当前有公共契约、内置 owner 增量适配、Runtime 发现接线、SQLite 持久队列、空间配置页，以及 Rust Worker/D1/R2 隔离实测链路。默认关闭；可信 Host 可配置规范 HTTPS 来源，或显式启用固定 localhost 联调。Worker 的结构化记录与 R2 预留共用 100 MB 原子配额，但尚未部署公网。不要把 Manifest 声明当成上线承诺。
+当前有公共契约、内置 owner 增量适配、Runtime 发现接线、SQLite 持久队列、空间配置页，以及 Rust Worker/D1/R2 隔离实测链路。默认关闭；可信 Host 可配置规范 HTTPS 来源，或显式启用固定 localhost 联调。Worker 的结构化记录与 R2 预留共用一份原子配额（容量由服务端 `SYNC_QUOTA_BYTES` 配置），但尚未部署公网。不要把 Manifest 声明当成上线承诺。
 
 ## 作者提供什么
 

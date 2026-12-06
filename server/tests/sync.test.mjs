@@ -103,14 +103,15 @@ test('signed reads reuse verified identities until expiry, isolate spaces, and b
   }
   await success('/v1/quota'); // warm schema and Alice's proof
   assert.deepEqual([verifies, issues], [1, 1]);
+  // Writes reuse the isolate's cached baseline check: no per-write schema read.
   await success(path + 'reserve', {namespace, digest, size: bytes.length});
-  assert.deepEqual(ops(), ['first', 'batch']);
+  assert.deepEqual(ops(), ['batch']);
   await success(path + 'chunk' + query, bytes, {method: 'PUT'});
-  assert.deepEqual(ops(), ['first', 'batch', 'put', 'batch']);
+  assert.deepEqual(ops(), ['batch', 'put', 'batch']);
   await success(path + 'chunk' + query, bytes, {method: 'PUT'});
-  assert.deepEqual(ops(), ['first', 'batch']);
+  assert.deepEqual(ops(), ['batch']);
   await success(path + 'complete', {namespace, digest});
-  assert.deepEqual(ops(), ['first', 'batch', 'head', 'batch']);
+  assert.deepEqual(ops(), ['batch', 'head', 'batch']);
   await success(path + 'status' + query);
   assert.deepEqual(ops(), ['batch']);
   const res = await success(path + 'chunk' + query);
@@ -134,6 +135,8 @@ test('trigger-maintained references, shared quota categories and account-scoped 
   const {call, sql} = await fixture(t);
   const digest = hash('occupied'), ref = {digest, size: 8};
   for (const user of ['alice', 'bob']) {
+    // Direct seeding bypasses the Worker, which otherwise publishes the configured capacity.
+    sql.prepare('INSERT INTO sync_quota VALUES (?,100000000)').run(space(user));
     sql.prepare("INSERT INTO sync_blobs(space,digest,size,ready) VALUES (?,?,8,1)").run(space(user), digest);
     const write = async m => {
       const res = await call('/v1/changes', m, {user});

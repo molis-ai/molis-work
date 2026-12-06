@@ -38,7 +38,7 @@
 | --- | --- | --- | --- |
 | `PCSYNC-OPT-01` | Auth 外网降载 | 通过 | 20 次连续轮询仅 1 次签发 + 1 次 JWKS、`/users/me` 0 次；伪造/过期/错误签发方/哈希不匹配/重定向均拒绝；写操作实时核验 Auth（[cloud.test.mjs](../../apps/sync-worker/cloud.test.mjs)）。 |
 | `PCSYNC-OPT-02` | 空闲轮询零 D1 限流写入 | 通过 | 26 集合连续轮询 10 次 `sync_rate_windows` 为空表；超限返回 `429` + `Retry-After: 60`（[cloud.test.mjs](../../apps/sync-worker/cloud.test.mjs)）。 |
-| `PCSYNC-OPT-03` | Schema 校验缓存 | 通过 | 20 次读命中实例缓存；移除触发器后读命中缓存、写立即拒绝并失效缓存；旧库或缺结构拒绝（[cloud.test.mjs](../../apps/sync-worker/cloud.test.mjs)）。 |
+| `PCSYNC-OPT-03` | Schema 校验缓存 | 已调整（第 113 批 `BLIND-11`） | 写请求不再逐次比对触发器原文，读写共用实例缓存的基线版本检查，任何路由遇到存储或结构故障即失效缓存；旧库或缺结构仍拒绝（[cloud.test.mjs](../../apps/sync-worker/cloud.test.mjs) `PCSYNC-01`、[history.test.mjs](../../apps/sync-worker/history.test.mjs)）。 |
 | `PCSYNC-OPT-04` | 大附件完成完整性与流式校验（S-126） | 通过 | 单分块 R2 `HEAD` + 直接核验；多分块先校验 `partsDigest` 再逐块（<= 4 MiB 驻留）流式核验整对象 SHA-256，伪造整对象 `digest` 即使 `partsDigest` 匹配亦拒返 `409` 且 `ready` 保持 `0`；2×50 MB 100 MB 满额通过（[attachments.test.mjs](../../apps/sync-worker/attachments.test.mjs)）。 |
 | `PCSYNC-OPT-05` | 动态分页 | 通过 | 50 条 2 KiB 首批返 20 条；400 KiB 多字节记录按约 2 MiB 截页且无游标遗漏（[cloud.test.mjs](../../apps/sync-worker/cloud.test.mjs)）。 |
 | `PCSYNC-OPT-06` | 本机秒级触发与空闲退避 | 通过 | 1.5s 防抖合并、空闲阶梯退避至 120s、`Retry-After` 统一节流；Web/MCP/动作非 `/api/sync` 写入口均触发 `notifyLocalChange`；指示器监听 `online` 与 `visibilitychange`（[sync-device.test.ts](../../tests/sync-device.test.ts)、[space-web-server.ts](../../apps/local-host/src/space-web-server.ts)、[sync-indicator.ts](../../apps/workbench/src/sync-indicator.ts)）。 |

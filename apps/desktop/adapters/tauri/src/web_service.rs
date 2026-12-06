@@ -639,6 +639,9 @@ pub(crate) fn start_molis_work_web(
     service_state: &WebServiceState,
 ) -> Result<(), String> {
     let home = molis_work_home();
+    // The login shell's values (proxy, CA, PATH: BLIND-02) take a login shell to read; read them beside the checks below rather
+    // than after them. They are only used when a service is spawned.
+    let environment = thread::spawn(service_environment);
     let mut bin = web_launcher(&home);
     adopt_endpoint_port(&home);
     let healthy_before = web_healthy();
@@ -711,7 +714,8 @@ pub(crate) fn start_molis_work_web(
     let mut command = Command::new(&bin);
     command.args(["--home", home.to_str().unwrap_or_default()]);
     // C-06: the service gets only the allowed names, not everything the App was started with.
-    set_service_environment(&mut command, service_environment()).env("MOLIS_WORK_HOME", &home);
+    set_service_environment(&mut command, environment.join().unwrap_or_default())
+        .env("MOLIS_WORK_HOME", &home);
     let child = command
         .stdin(Stdio::null())
         .stdout(stdout)

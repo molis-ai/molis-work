@@ -98,7 +98,7 @@ test("Pages retries saved input, rejects concurrent generation and preserves lat
     assert.equal(replay.document.title, "用户改过的标题");
     const other = openPagesStore(home, "project-b");
     try {
-      assert.equal(other.generations().length, 0, "another partition's library has none of its generations");
+      assert.equal(other.generations().items.length, 0, "another partition's library has none of its generations");
       assert.throws(() => other.get(saved.document.id), /找不到/);
     } finally { other.close(); }
     await assert.rejects(generate(store, { ...record, request_hash: "changed" }, async () => "text"), /已改变/);

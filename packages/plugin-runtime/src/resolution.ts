@@ -45,6 +45,11 @@ export interface PluginResolution {
    * the Plugins that require them.
    */
   order: string[];
+  /**
+   * The Plugins each Plugin of `order` waits for when it starts: its required providers that are themselves in `order`.
+   * Plugins that do not wait on each other start concurrently.
+   */
+  dependencies: Record<string, string[]>;
   /** Blocked by an unsatisfied required Capability or by a cycle. */
   blocked: string[];
   diagnostics: PluginResolutionDiagnostic[];
@@ -215,8 +220,11 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
     }
   }
 
+  const activated = order.filter((pluginId) => !blocked.has(pluginId));
   return {
-    order: order.filter((pluginId) => !blocked.has(pluginId)),
+    order: activated,
+    dependencies: Object.fromEntries(activated.map((pluginId) => [pluginId,
+      [...dependencies.get(pluginId) ?? []].filter((dependency) => dependency !== pluginId && !blocked.has(dependency)).sort()])),
     blocked: [...blocked].sort(),
     diagnostics,
   };

@@ -47,13 +47,25 @@ export function pageOpenRecords(port: MessagePort, scope: FrameScope, root: HTML
   };
 }
 
-/** The page's side: one `host.onOpenRecord` handler, answered back through the port. */
-export function childOpenRecords(port: MessagePort, scope: FrameScope) {
+/**
+ * The page's side: one `host.onOpenRecord` handler, answered back through the port. A page without a handler is asked the way the shell
+ * selects its record (`select`: the page's own selection handler or its declared row), and answers whether that showed it.
+ */
+export function childOpenRecords(port: MessagePort, scope: FrameScope, select: (detail: { itemId: string; quiet: boolean }) => Promise<boolean>) {
   const records = createOpenRecordHandler(scope.signal);
+  let registered: (() => void) | undefined;
   return {
-    onOpenRecord: records.onOpenRecord,
+    onOpenRecord(handler: Parameters<typeof records.onOpenRecord>[0]): () => void {
+      const off = records.onOpenRecord(handler);
+      const mine = () => { off(); if (registered === mine) registered = undefined; };
+      registered = mine;
+      return mine;
+    },
     receive(message: Extract<FrameDown, { type: "open-record" }>) {
-      void records.receive(message.request).then(shown => port.postMessage({ type: "open-record-result", id: message.id, shown } satisfies FrameUp));
+      const { request } = message;
+      const shown = registered ? records.receive(request)
+        : typeof request.id === "string" && request.id ? select({ itemId: request.id, quiet: request.reason === "restore" }) : Promise.resolve(false);
+      void shown.then(answer => port.postMessage({ type: "open-record-result", id: message.id, shown: answer } satisfies FrameUp));
     },
   };
 }

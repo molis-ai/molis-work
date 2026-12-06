@@ -211,12 +211,21 @@ export class PluginSupervisor implements PluginHostLifecycle {
       });
     }
 
+    // Each Plugin starts once the Plugins it requires have finished starting (running or failed); Plugins that do not wait on each other
+    // start concurrently. `order` lists providers first, so every dependency's start is already scheduled when its dependent is reached.
+    const starts = new Map<string, Promise<PluginSupervisorState>>();
     for (const pluginId of resolution.order) {
-      this.#begin(pluginId);
-      const activation = this.#activate(pluginId, control?.assertCurrent);
-      this.#finish(pluginId, activation);
-      await activation;
+      const dependencies = (resolution.dependencies[pluginId] ?? []).flatMap((dependency) => starts.get(dependency) ?? []);
+      starts.set(pluginId, Promise.allSettled(dependencies).then(() => {
+        this.#begin(pluginId);
+        const activation = this.#activate(pluginId, control?.assertCurrent);
+        this.#finish(pluginId, activation);
+        return activation;
+      }));
     }
+    // A stale caller (`assertCurrent`) refuses every start that has not committed; the start reports it once all have settled.
+    const refused = (await Promise.allSettled(starts.values())).find((result) => result.status === "rejected");
+    if (refused) throw refused.reason;
 
     return this.#report(resolution.diagnostics);
   }

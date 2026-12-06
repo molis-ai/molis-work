@@ -26,7 +26,7 @@ test('PCSYNC-03/25 each declared collection resolves its own explicit factory, i
  ]}},sync:{documents,attachments,undeclared:factory('must not advertise')}};
  const bindings=builtinSyncBindings([custom]);assert.deepEqual(calls,[],'discovery does not read, upload or grant consent');
  assert.deepEqual(bindings.map(row=>row.collection.id),['attachments','documents']);assert.equal(bindings[0]!.binding,attachments);assert.equal(bindings[1]!.binding,documents);
- assert.deepEqual(bindings[0]!.dependencies.map(s=>s.collection_id),['documents']);assert.equal(bindings[0]!.dependencies[0]!.plugin_id,custom.manifest.plugin_uuid);assert.deepEqual(bindings[1]!.dependencies,[]);
+ assert.deepEqual(bindings[0]!.dependencies.map(s=>s.collection_id),['documents']);assert.equal(bindings[0]!.dependencies[0]!.plugin_uuid,custom.manifest.plugin_uuid);assert.deepEqual(bindings[1]!.dependencies,[]);
  for(const {binding} of bindings){assert.equal(binding.scope,'home');if(binding.scope==='home')binding.open('unused','owner').close();}
  assert.deepEqual(calls,['attachments','documents']);
  const reordered={...custom,manifest:{...custom.manifest,sync:{...custom.manifest.sync!,collections:[...custom.manifest.sync!.collections].reverse()}}};
@@ -53,14 +53,14 @@ test('AC-M1-03 all 18 persistent built-ins resolve through static bindings or an
  const {spaceId} = source.sync.policy();
  const runtime = await discoverRuntimeSyncCollections(source.home, spaceId, source.host, source.withCatalog, () => {});
  const key = (plugin: string, collection: string) => JSON.stringify([plugin, collection]);
- const registered = new Set(builtinSyncBindings().map(({selection}) => key(selection.plugin_id, selection.collection_id)));
+ const registered = new Set(builtinSyncBindings().map(({selection}) => key(selection.plugin_uuid, selection.collection_id)));
  for (const row of runtime) {
-  assert.equal(row.available?.(), true, `running owner for ${row.selection.plugin_id}.${row.selection.collection_id}`);
-  registered.add(key(row.selection.plugin_id, row.selection.collection_id));
+  assert.equal(row.available?.(), true, `running owner for ${row.selection.plugin_uuid}.${row.selection.collection_id}`);
+  registered.add(key(row.selection.plugin_uuid, row.selection.collection_id));
  }
 
  await source.sync.refreshCatalog();
- const coordinator = new Set(source.sync.status().collections.map(({selection}) => key(selection.plugin_id, selection.collection_id)));
+ const coordinator = new Set(source.sync.status().collections.map(({selection}) => key(selection.plugin_uuid, selection.collection_id)));
  for (const entry of catalog) {
   const collections = entry.manifest.sync?.collections;
   assert.ok(collections?.length, `${entry.project_plugin_id} has a portable collection`);

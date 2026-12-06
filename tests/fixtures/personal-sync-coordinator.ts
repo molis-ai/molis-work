@@ -13,7 +13,7 @@ import { pagesManifest } from '@molis-ai/molis-work-plugin-pages';
 import { openPagesStore } from './plugin-sync-stores.js';
 import { syncRoundResponse } from './sync-round.js';
 const collection=pagesManifest.sync!.collections.find(row=>row.id==='documents')!;
-export const pagesSyncSelection={plugin_id:pagesManifest.plugin_uuid,collection_id:collection.id,schema_version:collection.schema_version};
+export const pagesSyncSelection={plugin_uuid:pagesManifest.plugin_uuid,collection_id:collection.id};
 const selection=pagesSyncSelection;
 export function personalSyncFixture(t:TestContext){
   const root=mkdtempSync(join(tmpdir(),'personal-sync-'));

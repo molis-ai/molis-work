@@ -42,7 +42,9 @@ test("sync declarations are optional, validated, immutable and dependency-aware"
     { ...declaration, collections: [declaration.collections[0]] },
     { ...declaration, collections: [declaration.collections[1], declaration.collections[1]] },
     { ...declaration, collections: [{ ...declaration.collections[0], requires: ["documents"] }] },
-    { ...declaration, collections: [{ ...declaration.collections[1], schema_version: 0 }] }]) {
+    { ...declaration, collections: [{ ...declaration.collections[1], schema_version: 0 }] },
+    // BLIND-11: only the Host declares which collection cascades its purges; a plugin manifest cannot.
+    { ...declaration, collections: [{ ...declaration.collections[1], cascade_children: true }] }]) {
     assert.throws(() => parsePluginManifest({ ...legacy, sync }), /同步/);
   }
 });
@@ -81,13 +83,18 @@ test("44B approval outcomes name declared section tables and columns, one subjec
   db.close();
 });
 
-test("policy wire format belongs to a space and retains exact unavailable selections for repair", () => {
-  const selection = { plugin_id: "760f271d-1119-4e07-ad4c-bf38070f77d8", collection_id: "drafts", schema_version: 7 };
+test("BLIND-11 policy wire format belongs to a space, ignores unknown fields and retains exact unavailable selections for repair", () => {
+  const selection = { plugin_uuid: "760f271d-1119-4e07-ad4c-bf38070f77d8", collection_id: "drafts"};
   const policy = { spaceId: "space_a", revision: 2, selections: [selection] };
   assert.deepEqual(parseSpaceSyncPolicy(policy, "space_a"), policy);
   assert.throws(() => parseSpaceSyncPolicy(policy, "space_b"), hasCode("sync.scope"));
-  assert.throws(() => parseSpaceSyncPolicy({ ...policy, userId: "alice" }, "space_a"), hasCode("sync.invalid"));
+  // BLIND-11 (Postel): known fields are read and any other field is ignored, so it never names a different collection.
+  assert.deepEqual(parseSpaceSyncPolicy({ ...policy, userId: "alice", selections: [{ ...selection, schema_version: 8, future: {} }] }, "space_a"), policy);
   assert.throws(() => parseSpaceSyncPolicy({ ...policy, selections: [selection, { ...selection, schema_version: 8 }] }, "space_a"), hasCode("sync.invalid"));
+  // Zero compatibility: a selection without plugin_uuid is invalid, never read from an older field.
+  assert.throws(() => parseSpaceSyncPolicy({ ...policy, selections: [{ plugin_id: selection.plugin_uuid, collection_id: "drafts", schema_version: 1 }] }, "space_a"), hasCode("sync.invalid"));
+  assert.deepEqual(parseSpaceSyncPolicy({ ...policy, selections: [{ ...selection, cascade_children: true }] }, "space_a").selections, [{ ...selection, cascade_children: true }]);
+  assert.throws(() => parseSpaceSyncPolicy({ ...policy, selections: [{ ...selection, cascade_children: "yes" }] }, "space_a"), hasCode("sync.invalid"));
   assert.throws(() => parseSpaceSyncPolicy({ ...policy, revision: -1 }, "space_a"), hasCode("sync.invalid"));
 });
 

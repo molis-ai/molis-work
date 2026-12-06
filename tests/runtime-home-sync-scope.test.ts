@@ -16,7 +16,7 @@ test('the Pages collection has stable scope across two project instances, stoppi
  await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},async catalog=>{for(const project of projects){await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},()=>{});catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'pages',actor_id:'alice'});}});
  const source=await runtimePersonalSync(f.homes[0],f.space),target=await runtimePersonalSync(f.homes[1],f.space);f.closeWith(()=>source.close());f.closeWith(()=>target.close());
  const pages=projects.map(project=>f.withStore(0,store=>store.create({title:project.display_name}),project.project_id));
- const discover=async()=>{const rows=await discoverRuntimeSyncCollections(f.homes[0],f.space.spaceId,source.host,source.withCatalog,()=>{});const pageRows=rows.filter(row=>row.selection.plugin_id===pagesSyncSelection.plugin_id);assert.equal(pageRows.length,1,'all active project instances expose one Home collection');return pageRows[0]!;};
+ const discover=async()=>{const rows=await discoverRuntimeSyncCollections(f.homes[0],f.space.spaceId,source.host,source.withCatalog,()=>{});const pageRows=rows.filter(row=>row.selection.plugin_uuid===pagesSyncSelection.plugin_uuid);assert.equal(pageRows.length,1,'all active project instances expose one Home collection');return pageRows[0]!;};
  // The personal space is opened with every partition (UPP-01); stopped here so the two project instances are the only ones holding this collection.
  await source.host.closeProject(partitionDatabasePath(f.homes[0],'personal'));
  const original=await discover();assert.equal(original.available!(),true);
@@ -53,7 +53,7 @@ test('the Pages collection has stable scope across two project instances, stoppi
 
  const bind=async(runtime:typeof source,home:string)=>{
   const authority=personalRuntimeSyncAuthority({home,spaceId:f.space.spaceId,authorize(){},withCatalog:runtime.withCatalog,readCatalog:runtime.readCatalog,policy:()=>({revision:1,selections:[pagesSyncSelection]}),hasArtifact:()=>false,hasReference:()=>false});
-  const registration=(await discoverRuntimeSyncCollections(home,f.space.spaceId,runtime.host,runtime.withCatalog,()=>{})).find(row=>row.selection.plugin_id===pagesSyncSelection.plugin_id)!;
+  const registration=(await discoverRuntimeSyncCollections(home,f.space.spaceId,runtime.host,runtime.withCatalog,()=>{})).find(row=>row.selection.plugin_uuid===pagesSyncSelection.plugin_uuid)!;
   return authority.bind(registration);
  };
  const upload=await bind(source,f.homes[0]),download=await bind(target,f.homes[1]);

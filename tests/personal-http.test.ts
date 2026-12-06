@@ -136,7 +136,7 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
   const previous=names.map(name=>process.env[name]);process.env.MOLIS_WORK_ACCOUNT_CONFIG='';process.env.MOLIS_WORK_SYNC_LOCAL='1';
   let spaceId='',historyKey='';const original=fetch;
   const historyCollection=pagesManifest.sync!.collections.find(row=>row.id==='documents')!;
-  const historySelection={plugin_id:pagesManifest.plugin_uuid,collection_id:historyCollection.id,schema_version:historyCollection.schema_version};let syncSelections:typeof historySelection[]=[];const historyWrites:unknown[]=[];
+  const historySelection={plugin_uuid:pagesManifest.plugin_uuid,collection_id:historyCollection.id};let syncSelections:typeof historySelection[]=[];const historyWrites:unknown[]=[];
   t.mock.method(globalThis,'fetch',(async(input,init)=>{
     if(new URL(String(input)).origin!=='http://127.0.0.1:8788')return original(input,init);
     syncRequests++;const url=new URL(String(input));
@@ -182,8 +182,8 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
   try{
     await login();const initial=await(await request('/api/sync')).json();
     assert.deepEqual(initial.device,{automatic:null});assert.equal(syncRequests,0);
-    const projectsCol=initial.collections.find((c:{selection:{plugin_id:string;collection_id:string}})=>c.selection.plugin_id==='io.molis.work.module.projects.v1');
-    const artifactsCol=initial.collections.find((c:{selection:{plugin_id:string;collection_id:string}})=>c.selection.plugin_id==='system.artifacts');
+    const projectsCol=initial.collections.find((c:{selection:{plugin_uuid:string;collection_id:string}})=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1');
+    const artifactsCol=initial.collections.find((c:{selection:{plugin_uuid:string;collection_id:string}})=>c.selection.plugin_uuid==='system.artifacts');
     assert.equal(projectsCol?.group,'platform','Host marks project catalog collection as platform');
     assert.equal(artifactsCol?.group,'platform','Host marks platform artifacts collection as platform');
     const stale=await fetch(origin+'/api/sync/run',{method:'POST',headers:{Cookie:cookie,Origin:origin,'content-type':'application/json','x-molis-work-control-token':token,'x-molis-work-idempotency-key':'stale-sync-space','x-molis-sync-space':'another-account-space'},body:'{}'});
@@ -202,7 +202,7 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
     assert.equal(syncRequests,1,'history reads cannot bypass selection or create a remote request');
     syncSelections=[historySelection];await request('/api/sync/run','POST');
     const selectedStatus=await(await request('/api/sync')).json();assert.equal(selectedStatus.error,null,JSON.stringify(selectedStatus));
-    const ns=JSON.stringify([historySelection.plugin_id,historySelection.collection_id,historySelection.schema_version]),query='?'+new URLSearchParams({namespace:ns,key:historyKey,revision:'2'});
+    const ns=JSON.stringify([historySelection.plugin_uuid,historySelection.collection_id]),query='?'+new URLSearchParams({namespace:ns,key:historyKey,revision:'2'});
     const listed=await(await request('/api/sync/history/keys?'+new URLSearchParams({namespace:ns}))).json();assert.equal(listed.items[0].key,historyKey);
     assert.equal((await(await request('/api/sync/history'+query)).json()).items[0].revision,2);
     const inspected=await(await request('/api/sync/history/version'+query)).json();assert.equal(inspected.value,null);assert.equal(inspected.currentRevision,1);
@@ -588,7 +588,7 @@ test('PCSYNC-OPT-06 internal forwarded writes and /api/sync/copy/execute immedia
     spaceId = scopes.current.spaceId;
     token = readFileSync(join(home, 'spaces', spaceId, 'config/web-control-token'), 'utf8').trim();
     const initial = await (await req('/api/sync')).json();
-    const projectSelection = initial.collections.find((c: { selection: { plugin_id: string } }) => c.selection.plugin_id === 'io.molis.work.module.projects.v1')!.selection;
+    const projectSelection = initial.collections.find((c: { selection: { plugin_uuid: string } }) => c.selection.plugin_uuid === 'io.molis.work.module.projects.v1')!.selection;
     await req('/api/sync/device', 'PUT', { automatic: false });
     await req('/api/sync/policy', 'PUT', { spaceId, revision: 0, selections: [projectSelection] });
     await req('/api/sync/run', 'POST');

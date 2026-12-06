@@ -5953,7 +5953,7 @@ export interface PluginSyncDeclaration {
 }
 
 export interface PluginSyncIdentity {
-    readonly plugin_id: string;
+    readonly plugin_uuid: string;
 }
 
 export type PluginSyncOwnerContext = import('./plugin-sync-registration.js').AggregateReplicaContext & {

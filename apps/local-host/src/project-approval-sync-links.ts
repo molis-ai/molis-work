@@ -33,7 +33,7 @@ export function freezePluginApprovalOutcome(db: SqliteDatabase, manifest: Plugin
 export function verifyPluginApprovalLinks(db: ReplicaDatabase, project: string, owner: PluginSyncIdentity, collection: PluginSyncCollection,
   facts: Readonly<Record<string, ProjectReplicaRows>>, previous?: Readonly<Record<string, ProjectReplicaRows>>): void {
   if (!hasApprovalOutcomes(collection)) throw incompatible();
-  const originalOwner = { kind: "plugin", plugin_id: owner.plugin_id } as const;
+  const originalOwner = { kind: "plugin", plugin_id: owner.plugin_uuid } as const;
   const outcomes = approvalOutcomesFromFacts(collection, facts);
   if (previous) assertApprovalOutcomeHistory(collection, approvalOutcomesFromFacts(collection, previous), outcomes, facts);
   for (const [id, outcome] of outcomes) {

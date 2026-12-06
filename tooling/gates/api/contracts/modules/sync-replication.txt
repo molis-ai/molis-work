@@ -5,10 +5,7 @@
 export interface SpaceSyncPolicy {
     readonly spaceId: string;
     readonly revision: number;
-    readonly selections: readonly (PluginSyncIdentity & {
-        readonly collection_id: string;
-        readonly schema_version: number;
-    })[];
+    readonly selections: readonly SyncSelectionIdentity[];
 }
 
 export interface SpaceSyncProgress {
@@ -20,8 +17,6 @@ export interface SpaceSyncProgress {
     readonly unavailable: number;
     readonly complete: boolean;
 }
-
-export type SyncCollectionAvailability = "available" | "adapter_missing" | "schema_unsupported" | "publisher_changed";
 
 export interface SyncDevicePreference {
     readonly automatic: boolean | null;
@@ -40,6 +35,11 @@ export interface SyncRoundSummary {
         readonly namespace: string;
         readonly revision: number;
     }[];
+}
+
+export interface SyncSelectionIdentity extends PluginSyncIdentity {
+    readonly collection_id: string;
+    readonly cascade_children?: true;
 }
 
 export declare const modulesSyncReplicationContract: {

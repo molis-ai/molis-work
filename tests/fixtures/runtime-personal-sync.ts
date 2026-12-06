@@ -55,7 +55,7 @@ export async function syncOwnerPair(t: TestContext, plugins: readonly string[], 
     };
     const bind = async (pluginId: string, collectionId?: string) => {
       const rows = await discoverRuntimeSyncCollections(home, f.space.spaceId, runtime.host, runtime.withCatalog, () => {});
-      const registration = rows.find(row => row.selection.plugin_id === pluginId && (!collectionId || row.selection.collection_id === collectionId));
+      const registration = rows.find(row => row.selection.plugin_uuid === pluginId && (!collectionId || row.selection.collection_id === collectionId));
       assert.ok(registration, `active sync owner: ${pluginId} ${collectionId ?? ''}`);
       return personalRuntimeSyncAuthority({home, spaceId: f.space.spaceId, authorize() {}, withCatalog: runtime.withCatalog,
         readCatalog: runtime.readCatalog, policy: () => ({ revision: 1, selections: [registration.selection] }), hasArtifact: () => false, hasReference: () => false}).bind(registration);

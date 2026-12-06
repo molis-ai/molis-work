@@ -5,11 +5,10 @@ import { assertPluginSyncDeclarations, type PluginProjectDatabaseRecord } from '
 import { listProjectRoots } from '@molis-ai/molis-work-module-projects';
 import { describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers, replicaSchemaSql, compileSyncTrackingSql, compileAggregateTrackingSql, syncTrackingSeedSql, aggregateTrackingSeedSql, readDatabaseSpace, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
 
-/** Stable across activations, isolated by verified publisher, plugin, collection and format. */
+/** Stable across activations, isolated by plugin UUID and collection: the same identity as the cloud namespace. */
 export function pluginSyncNamespace(manifest: PluginManifest, collectionId: string): string {
-  const collection = manifest.sync?.collections.find(row => row.id === collectionId);
-  if (!collection) throw new Error('SYNC_COLLECTION_NOT_DECLARED');
-  return 'sync_' + createHash('sha256').update(JSON.stringify([manifest.plugin_uuid, collectionId, collection.schema_version])).digest('hex').slice(0, 28);
+  if (!manifest.sync?.collections.some(row => row.id === collectionId)) throw new Error('SYNC_COLLECTION_NOT_DECLARED');
+  return 'sync_' + createHash('sha256').update(JSON.stringify([manifest.plugin_uuid, collectionId])).digest('hex').slice(0, 28);
 }
 
 /** A collection is admitted against exactly one declared physical library; two-library plugins must name it. */

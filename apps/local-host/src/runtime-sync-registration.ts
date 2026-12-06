@@ -14,14 +14,14 @@ export interface RuntimeSyncOwner { projectId: string | null; binding: RuntimeSy
 export function runtimeSyncRegistration(home: string, spaceId: string, owners: readonly RuntimeSyncOwner[], authorize: () => void): SyncRegistration & { settingsRevision(): string | null } {
   const first = owners[0]; if (!first) throw new ActionError('actions.input_invalid', '同步集合缺少运行实例');
   const identity = first.binding;
-  const selection = { plugin_id: identity.plugin_id, collection_id: identity.collection.id, schema_version: identity.collection.schema_version };
-  const installId = selection.plugin_id;
+  const selection = { plugin_uuid: identity.plugin_uuid, collection_id: identity.collection.id };
+  const installId = selection.plugin_uuid;
   const byScope = new Map<string, RuntimeSyncOwner>();
   for (const owner of owners) {
     const key = JSON.stringify(owner.projectId), binding = owner.binding;
-    if (byScope.has(key) || binding.plugin_id !== selection.plugin_id
+    if (byScope.has(key) || binding.plugin_uuid !== selection.plugin_uuid
       || binding.collection.id !== selection.collection_id
-      || binding.collection.schema_version !== selection.schema_version || dependencies(binding) !== dependencies(identity)) throw new ActionError('actions.input_invalid', '同步运行实例的集合身份不一致');
+      || binding.collection.schema_version !== identity.collection.schema_version || dependencies(binding) !== dependencies(identity)) throw new ActionError('actions.input_invalid', '同步运行实例的集合身份不一致');
     byScope.set(key, owner);
   }
   const owner = (partition: string) => {
@@ -50,7 +50,7 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
       if(!scope||!scope.binding.available()||!scope.binding.hasReference)return false;
       const found=scope.binding.hasReference(projectId,assetId,version);authorize();return found;
     }} : {}),
-    dependencies: [...identity.dependencies.map(collection => ({ ...selection, collection_id: collection.id, schema_version: collection.schema_version })),
+    dependencies: [...identity.dependencies.map(collection => ({ ...selection, collection_id: collection.id })),
       ...(hasApprovalOutcomes(identity.collection) ? [projectApprovalSyncSelection] : [])],
     available: () => owners.some(row => row.binding.available()), refresh: async () => authorize(),
     withReplica(run) { authorize(); if(!owners.some(row=>row.binding.available()))throw new ActionError('actions.plugin_unavailable','同步插件实例已停止'); const replica = pagedPartitionedReplica({ home, namespace: syncNamespace(selection), authorize,
@@ -62,7 +62,7 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
         return operation(scopeRuntimeReplica(current.binding.replica, { spaceId, projectId: current.projectId }, () => {
           if (current.projectId !== null) partitionChanged(home, current.projectId, installId);
           const pages = pluginPagesFor(home);
-          const live = pages.refreshOwner(selection.plugin_id, current.projectId);
+          const live = pages.refreshOwner(selection.plugin_uuid, current.projectId);
           if (live && current.binding.available()) pages.events.invalidate(live.owner, { topics: ["self"] });
         }));
       },

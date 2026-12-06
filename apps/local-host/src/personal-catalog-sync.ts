@@ -1,18 +1,18 @@
 import {catalogSyncLifecycle,type CatalogSyncLifecycle} from './catalog-sync-lifecycle.js';
-import {modulesProjectsContract} from '@molis-ai/molis-work-contracts/modules/projects';
 import {validatePortableProject,validateProjectSyncKey} from '@molis-ai/molis-work-module-projects';
 import {ensureStorageSpace,createLocalPayloadProtection,createLazyFileSecretStore,sqliteErrorName} from '@molis-ai/molis-work-storage';
 import {createSyncJsonContent} from '@molis-ai/molis-work-plugin-sdk';
 import {syncNamespace,hasProtectedSyncPayloads,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 import {withProjectCatalogReplica,projectCatalogHasProtectedData} from './project-catalog-replication.js';
 import {PERSONAL_SPACE_PROJECT_ID} from './personal-space.js';
+import {projectCatalogSyncSelection} from './platform-sync-catalog.js';
 import type {LocalWebCatalogRunner} from './web-project-settings.js';
 
 /** Project facts are owned by Projects, not by Goals or a synthetic plugin. No discovery or network side effects. */
 export function createPersonalCatalogRegistration(home:string,spaceId:string,userId:string,authorize:()=>void,withCatalog:LocalWebCatalogRunner,lifecycle?:CatalogSyncLifecycle):SyncRegistration {
   authorize();const space=ensureStorageSpace(home);
   if(space.kind!=='personal'||space.spaceId!==spaceId||space.ownerUserId!==userId)throw new Error('项目资料不属于当前个人空间');
-  const selection={plugin_id:modulesProjectsContract.contractId,collection_id:'projects',schema_version:1};
+  const selection=projectCatalogSyncSelection;
   const namespace=syncNamespace(selection),options={spaceId,authorize,excludedProjectIds:[PERSONAL_SPACE_PROJECT_ID]};let available=true;
   const protection=createLocalPayloadProtection({secrets:createLazyFileSecretStore(home),keyRef:'system:sync:project-catalog:payload:v1',scope:JSON.stringify([spaceId,namespace]),authorize,
     hasProtectedData:()=>projectCatalogHasProtectedData(home)||hasProtectedSyncPayloads(home,namespace)});

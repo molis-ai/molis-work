@@ -101,14 +101,14 @@ export function passivePartitionSync(
     return observe?.(allowed) ?? null;
   };
   const visible = () => use(binding => binding.replica.conflicts());
-  const identity = { plugin_id: manifest.plugin_uuid, collection_id: collection.id, schema_version: collection.schema_version };
+  const identity = { plugin_uuid: manifest.plugin_uuid, collection_id: collection.id };
   const window = createSyncConflictIndex(() => {
     const permission = pluginSyncAuthority(home, identity).permissionRevision?.();
     const token = statusRevision();
     return permission == null || token === null ? null : JSON.stringify([permission, token]);
   });
   return {
-    plugin_id: manifest.plugin_uuid,
+    plugin_uuid: manifest.plugin_uuid,
     collection,
     dependencies: manifest.sync!.collections.filter((row) => collection.requires.includes(row.id)),
     available,

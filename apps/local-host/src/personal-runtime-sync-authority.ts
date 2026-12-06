@@ -27,7 +27,7 @@ export function personalRuntimeSyncAuthority(options: {
         if(!options.readCatalog)throw new ActionError('actions.forbidden','同步项目权限目录尚未就绪');
         return options.readCatalog(catalog=>{
           const current=projectSyncMap(catalog).get(projectId);
-          if(!current||projectPluginJudge(catalog,projectId)(registration.selection.plugin_id)===false)
+          if(!current||projectPluginJudge(catalog,projectId)(registration.selection.plugin_uuid)===false)
             throw new ActionError('actions.forbidden','当前项目未授权此同步插件');
           return current;
         });

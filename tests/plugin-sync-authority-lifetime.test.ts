@@ -10,7 +10,7 @@ import { projectPluginSyncFixture } from './fixtures/project-plugin-sync.js';
 import { runtimePersonalSync } from './fixtures/runtime-personal-sync.js';
 
 const home='/tmp/sync-authority-lifetime';
-const identity={plugin_id:'6af539f5-69ea-4d94-bdf4-599498ac1785',collection_id:'items',schema_version:1};
+const identity={plugin_uuid:'6af539f5-69ea-4d94-bdf4-599498ac1785',collection_id:'items'};
 function fixture(){
   const context={spaceId:'personal:test',authorize(){},project(){return {title:'Project'};},canUploadProject:()=>true,hasArtifact:()=>false};
   const authority={home,context,assertCollection(value:typeof identity){assert.deepEqual(value,identity);}};

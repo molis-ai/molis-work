@@ -43,7 +43,7 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
           authorize, record: id => platform.runtime.get(id),
         }, {activeOnly:true});
         authorize(); if (!binding) return;
-        const key = syncNamespace({ plugin_id: binding.plugin_id, collection_id: binding.collection.id, schema_version: binding.collection.schema_version });
+        const key = syncNamespace({ plugin_uuid: binding.plugin_uuid, collection_id: binding.collection.id });
         // A project activation may hold a Home library. Its journal belongs to that one library,
         // not to whichever project happened to start its current authorized instance first.
         // A partition's own library (`databases.partition`) is that partition's, as a project library is.
@@ -85,7 +85,7 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
           const binding = passivePartitionSync(home, spaceId, current.project_id, owner, collection, authorize,
             () => host.partitionSyncMember(current.project_id, pluginId));
           if (!binding) continue;
-          const key = syncNamespace({ ...binding, collection_id: collection.id, schema_version: collection.schema_version });
+          const key = syncNamespace({ plugin_uuid: binding.plugin_uuid, collection_id: collection.id });
           const rows = grouped.get(key) ?? [];
           if (rows.some(row => row.projectId === current.project_id)) continue;
           rows.push({ projectId: current.project_id, binding });

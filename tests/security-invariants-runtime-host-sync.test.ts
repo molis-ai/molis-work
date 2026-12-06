@@ -27,7 +27,7 @@ async function hosts(t: import('node:test').TestContext) {
     await host.withProject(reference, () => {}, { activatePlugins: true });
     return { project_id: project.project_id, reference };
   }));
-  const discover = async (i: number) => (await discoverRuntimeSyncCollections(homes[i]!, space.spaceId, owners[i]!, catalogRuns[i]!, authorize)).find(row => row.selection.plugin_id === samples[i]!.definition.manifest.plugin_uuid)!;
+  const discover = async (i: number) => (await discoverRuntimeSyncCollections(homes[i]!, space.spaceId, owners[i]!, catalogRuns[i]!, authorize)).find(row => row.selection.plugin_uuid === samples[i]!.definition.manifest.plugin_uuid)!;
   return { space, homes, owners, samples, personal, discover, revoke() { active = false; } };
 }
 
@@ -101,7 +101,7 @@ test('S-136 PCSYNC-01/25 project instances keep identical local keys separate th
     await catalog.createProject({ display_name: 'First', actor_id: 'alice' }), await catalog.createProject({ display_name: 'Second', actor_id: 'alice' }),
   ]);
   for(const project of projects) await host.withProject(molisWorkHostProjectReference({databasePath:project.database_path,projectId:project.project_id}),()=>{}, {activatePlugins:true});
-  const registration = (await discoverRuntimeSyncCollections(home, space.spaceId, host, withCatalog, () => {})).find(row => row.selection.plugin_id === definition.manifest.plugin_uuid)!;
+  const registration = (await discoverRuntimeSyncCollections(home, space.spaceId, host, withCatalog, () => {})).find(row => row.selection.plugin_uuid === definition.manifest.plugin_uuid)!;
   assert.ok(registration); assert.equal(samples.size, 2);
   projects.forEach((project, i) => samples.get(project.project_id)!.edit('same-key', { text: `project ${i}`, attachment: null }));
   const first = registration.withReplica(replica => replica.next())!, [firstProject] = JSON.parse(first.key);
@@ -138,7 +138,7 @@ test('an independently packed SDK sample installs in clean developer folders and
  await first.invoke(caller,change,{id:'note',expected:null,value});assert.deepEqual(await first.invoke(caller,read,{id:'note'}),{value});assert.deepEqual(await second.invoke(caller,read,{id:'note'}),{value:null},'one imported definition must not leak its last started document into another Home');
  await assert.rejects(()=>first.invoke(caller,change,{id:'note',expected:null,value:{text:'stale',attachment:null}}),{code:'sample_notes.conflict'});
  await assert.rejects(()=>first.invoke({...caller,actor_id:'foreign'},read,{id:'note'}),{code:'actions.owner_mismatch'});
- const binding=(await discoverRuntimeSyncCollections(homes[0]!,space.spaceId,hosts[0]!,catalogRuns[0]!,()=>{})).find(row=>row.selection.plugin_id===definition.manifest.plugin_uuid)!;
+ const binding=(await discoverRuntimeSyncCollections(homes[0]!,space.spaceId,hosts[0]!,catalogRuns[0]!,()=>{})).find(row=>row.selection.plugin_uuid===definition.manifest.plugin_uuid)!;
  const {platform,install:installed}=await partitionInstallation(hosts[0]!,personal[0]!,definition.manifest.plugin_uuid);await platform.runtime.stop(installed.install_id);
  assert.equal(binding.available!(),false);assert.throws(()=>binding.withReplica(replica=>replica.next()),{code:'actions.plugin_unavailable'});
 });

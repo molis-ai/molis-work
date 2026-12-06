@@ -14,6 +14,8 @@ JSON owner 可使用公共 `createSyncDocument`：把业务数据与技术日志
 
 Manifest 可选 `sync: { protocol_version: 1, collections: [{ id, title, schema_version, requires }] }`。集合是用户能理解的业务资产，不是数据库表。`requires` 引用本插件内其他集合，不能缺失、重复或成环。文件夹如果只是正文的结构依赖，和文档放在同一个集合，不制造可取消的半份资产。
 
+云端同步命名空间只由 `[plugin_uuid, collection_id]` 构成：`schema_version` 是插件自己解释负载用的格式号，不进命名空间、不进同步选择；要换不兼容的格式，按决定 70 发一个新 UUID 的插件。同步配置按已知字段读取，其他字段忽略。集合上不能声明 `cascade_children`（写了 Manifest 校验直接拒绝）：「删项目时连同项目下的内容一起清」只由宿主给项目目录声明。
+
 SDK 导出 `PluginSyncSnapshotAdapter`、`PluginSyncSnapshot`、`parsePluginSyncDeclaration`、`expandPluginSyncSelection`。依赖展开不会授予权限，不会自动选中新版本加入的可选集合。
 
 接收端宽容读取（D-03，SLIM-08）：收到的对象用 SDK `readFields(value, fields, invalid)` 取字段，SQL 行用 `readRow(value, columns, invalid, badCell?)`。点名的字段缺失或为 `undefined` 就拒绝，`null` 算有；不认识的字段忽略。两者都返回只含点名字段的新对象，比较、保存和冲突副本都只用返回值，读得懂的副本里多出的字段不会落库；读不懂的副本按原样留作冲突。`invalid` 由 owner 自己给，错误码仍归 owner；类型与业务检查照旧在返回值上做。老版本会忽略新版本多出的字段。
@@ -48,7 +50,7 @@ SQLite 的比较指纹通过 contracts 的 `SyncConflictState` 端口由可信�
 
 外部 AI 会话由 `horizontal/sessions` 管理。读取范围、项目 AI 许可、索引与归属记录保存在本机；有权的调用方从工具的原始记录按需读取正文。正文不写入会话库或全文索引，外部 AI 会话也不在个人空间同步目录中。 [外部 AI 会话手册](../../docs/horizontal/sessions.md)
 
-快照用完整的 `spaceId + projectId + plugin_id + collection_id + schema_version` 定位，`source_revision` 只在源设备上有效。`apply(snapshot, expectedRevision)` 的前提须来自目标设备的 `read`，不能传源版本代替。插件自己解释 payload，不导出 SQL、Home 路径、密钥或运行中任务。
+快照用完整的 `spaceId + projectId + plugin_uuid + collection_id + schema_version` 定位，`source_revision` 只在源设备上有效。`apply(snapshot, expectedRevision)` 的前提须来自目标设备的 `read`，不能传源版本代替。插件自己解释 payload，不导出 SQL、Home 路径、密钥或运行中任务。
 
 **同步的表与列只增不改**：要同步的表与列只新增，不改名、不删除；新增的列要么可为空，要么带 `DEFAULT`。版本不同的设备会把自己不认识的列原样留着、回传时带回；对方副本里没有的列沿用本机的值，新行取列默认值——`NOT NULL` 又没有默认值的列会让这一行成为冲突，交给用户处理。要改一列的含义，就加一列新的、停写旧的。非改不可的不兼容变化，发成一个新插件。
 

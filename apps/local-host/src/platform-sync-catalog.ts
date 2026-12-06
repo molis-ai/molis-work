@@ -11,39 +11,44 @@ export interface PlatformSyncCollection {
   readonly store: "library" | "process" | "characters" | "approvals" | "guidance" | "acceptance"
     | 'appearance' | 'surfaces' | 'prompt-overrides' | 'blueprints' | 'judgment-rules' | 'person-settings' | 'attention';
 }
-export const projectApprovalSyncSelection = { plugin_id: "system.project-approvals", collection_id: "approvals",
-  schema_version: 1 } satisfies SyncSelection;
+/**
+ * The project catalog. The Host declares `cascade_children` here, and only here: when the server permanently purges a
+ * project's key it also purges every other collection's key filed under it. Plugin manifests cannot declare this.
+ */
+export const projectCatalogSyncSelection = { plugin_uuid: modulesProjectsContract.contractId, collection_id: "projects",
+  cascade_children: true } as const satisfies SyncSelection;
+export const projectApprovalSyncSelection = { plugin_uuid: "system.project-approvals", collection_id: "approvals" } satisfies SyncSelection;
 /** The person's waiting list ("等你") and its history: the platform's own project collection, whichever plugin shows it (44B). */
-export const attentionSyncSelection = { plugin_id: "system.attention", collection_id: "attention", schema_version: 1 } satisfies SyncSelection;
+export const attentionSyncSelection = { plugin_uuid: "system.attention", collection_id: "attention" } satisfies SyncSelection;
 function personalConfiguration(owner: 'appearance' | 'surfaces' | 'prompt-overrides' | 'blueprints' | 'judgment-rules' | 'person-settings',
-  id: string, title: string, version: number): PlatformSyncCollection {
-  return { owner, store: owner, title, selection: { plugin_id: 'system.' + owner, collection_id: id, schema_version: version } };
+  id: string, title: string): PlatformSyncCollection {
+  return { owner, store: owner, title, selection: { plugin_uuid: 'system.' + owner, collection_id: id } };
 }
 export const PLATFORM_SYNC_COLLECTIONS: readonly PlatformSyncCollection[] = [
-  { owner: "artifacts", store: "library", title: "成果及固定版本", selection: { plugin_id: "system.artifacts", collection_id: "versions", schema_version: 1 } },
-  { owner: "artifacts", store: "process", title: "过程材料与固定版本", selection: { plugin_id: "system.artifacts", collection_id: "process_items", schema_version: 1 } },
-  { owner: "characters", store: "characters", title: "角色", selection: { plugin_id: CHARACTER_PLUGIN_ID, collection_id: "records", schema_version: 1 } },
+  { owner: "artifacts", store: "library", title: "成果及固定版本", selection: { plugin_uuid: "system.artifacts", collection_id: "versions" } },
+  { owner: "artifacts", store: "process", title: "过程材料与固定版本", selection: { plugin_uuid: "system.artifacts", collection_id: "process_items" } },
+  { owner: "characters", store: "characters", title: "角色", selection: { plugin_uuid: CHARACTER_PLUGIN_ID, collection_id: "records" } },
   { owner: "project-approvals", store: "approvals", title: "项目审批记录与规则", selection: projectApprovalSyncSelection },
   // A project's guidance (contract-design §9): Goals carried it in `project_goals` until batch 44.
-  { owner: "project-guidance", store: "guidance", title: "项目长期说明", selection: { plugin_id: "system.project-guidance", collection_id: "guidance", schema_version: 1 } },
+  { owner: "project-guidance", store: "guidance", title: "项目长期说明", selection: { plugin_uuid: "system.project-guidance", collection_id: "guidance" } },
   // The platform's requirements and acceptance (contract-design §10.5): Goals carried a Goal's requirements in `project_goals` until batch 44.
   // It needs the approvals collection too: a decision made through the trusted-decision entry counts only once its record is here.
-  { owner: "acceptance", store: "acceptance", title: "要求与认可", selection: { plugin_id: "system.acceptance", collection_id: "acceptance", schema_version: 1 } },
-  personalConfiguration('appearance', 'appearance', '外观偏好', 1),
-  personalConfiguration('surfaces', 'surfaces', '呈现组合与布局', 1),
-  personalConfiguration('prompt-overrides', 'prompt_overrides', '我的提示词改写', 1),
-  personalConfiguration('blueprints', 'blueprints', '个人蓝图草稿', 1),
-  personalConfiguration('judgment-rules', 'judgment_rules', '个人判断规则', 1),
-  personalConfiguration('person-settings', 'person_settings', '插件里随本人走的偏好', 1),
+  { owner: "acceptance", store: "acceptance", title: "要求与认可", selection: { plugin_uuid: "system.acceptance", collection_id: "acceptance" } },
+  personalConfiguration('appearance', 'appearance', '外观偏好'),
+  personalConfiguration('surfaces', 'surfaces', '呈现组合与布局'),
+  personalConfiguration('prompt-overrides', 'prompt_overrides', '我的提示词改写'),
+  personalConfiguration('blueprints', 'blueprints', '个人蓝图草稿'),
+  personalConfiguration('judgment-rules', 'judgment_rules', '个人判断规则'),
+  personalConfiguration('person-settings', 'person_settings', '插件里随本人走的偏好'),
   { owner: 'attention', store: 'attention', title: '注意事项与处理历史', selection: attentionSyncSelection },
 ];
 
 /** Authoritative grouping of sync collections: platform-owned stores and project catalog vs plugin collections. */
 export function isPlatformSyncSelection(selection: SyncSelection): boolean {
-  if (selection.plugin_id === modulesProjectsContract.contractId && selection.collection_id === "projects") {
+  if (selection.plugin_uuid === projectCatalogSyncSelection.plugin_uuid && selection.collection_id === projectCatalogSyncSelection.collection_id) {
     return true;
   }
   return PLATFORM_SYNC_COLLECTIONS.some(
-    entry => entry.selection.plugin_id === selection.plugin_id && entry.selection.collection_id === selection.collection_id,
+    entry => entry.selection.plugin_uuid === selection.plugin_uuid && entry.selection.collection_id === selection.collection_id,
   );
 }

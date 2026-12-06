@@ -57,8 +57,8 @@ function syncOwner<C>(input: SyncFixtureInput, home: string, open: (check: (perm
     canUploadProject: (id: string)=>id===input.projectId, project: (id: string)=>{if(id!==input.projectId)throw new Error('TEST_PROJECT_SCOPE');return {title:'Test'};},
     hasArtifact:()=>false, hasReference:()=>false};
   const run = <T>(operation:()=>T):T => withPluginSyncAuthority({home, context:scope, assertCollection(identity) {
-    check(); const declaration=input.manifest.sync!.collections.find(row=>row.id===input.collectionId)!;
-    if(identity.plugin_id!==input.manifest.plugin_uuid || identity.collection_id!==input.collectionId || identity.schema_version!==declaration.schema_version)throw new Error('TEST_COLLECTION_SCOPE');
+    check();
+    if(identity.plugin_uuid!==input.manifest.plugin_uuid || identity.collection_id!==input.collectionId)throw new Error('TEST_COLLECTION_SCOPE');
   }}, operation);
   const guarded=<T extends object>(value:T):T=>new Proxy(value,{get(target,key){const method=Reflect.get(target,key);return typeof method==='function'?(...args:unknown[])=>run(()=>Reflect.apply(method,target,args)):method;}});
   return {home,client:opened.library.client,replica:guarded(binding.replica),content:binding.content?guarded(binding.content):undefined,run,

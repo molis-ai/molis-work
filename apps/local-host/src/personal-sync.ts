@@ -30,7 +30,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   const hasPluginReference=(projectId:string,reference:{owner:string;collectionId?:string;assetId:string;version?:number})=>{
     check();
     const manifestId=(builtinPluginByProjectKey(reference.owner)??hostSurfaceByProjectKey(reference.owner))?.manifest.plugin_uuid??reference.owner;
-    const owner=discovered.find(row=>row.selection.plugin_id===manifestId
+    const owner=discovered.find(row=>row.selection.plugin_uuid===manifestId
       &&(reference.collectionId===undefined||row.selection.collection_id===reference.collectionId)
       &&typeof row.hasReference==='function');
     const result=owner?.hasReference?.(projectId,reference.assetId,reference.version)??false;check();return result;

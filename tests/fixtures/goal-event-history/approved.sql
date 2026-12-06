@@ -203,8 +203,8 @@ CREATE TABLE context_edges (
 CREATE TABLE plugin_overview_rows (
   install_id TEXT NOT NULL CHECK (length(install_id) BETWEEN 1 AND 200),
   kind TEXT NOT NULL CHECK (kind IN ('task', 'event', 'notification', 'brief', 'background_task', 'scheduled_run')),
-  row_id TEXT NOT NULL CHECK (length(row_id) BETWEEN 1 AND 200),
-  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 500),
+  row_id TEXT NOT NULL CHECK (length(row_id) > 0),
+  title TEXT NOT NULL CHECK (length(title) > 0),
   status TEXT CHECK (status IS NULL OR status IN ('open', 'done', 'cancelled')),
   due_at TEXT,
   remind_at TEXT,

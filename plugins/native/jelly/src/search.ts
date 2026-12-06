@@ -36,7 +36,7 @@ export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore
     bindActionHandler(jellySearchActions.item, input => withStore(store => {
       const item = store.get("item", input.subject_id) ?? store.get("series", input.subject_id);
       if (!item) throw missing("日程");
-      return subjectContext({ subject: { kind: JELLY_ITEM_SUBJECT_KIND, id: item.id }, revision: String(item.revision), title: item.title, content: itemText(item), open: open(item.id) });
+      return subjectContext({ subject: { kind: JELLY_ITEM_SUBJECT_KIND, id: item.id }, revision: String(item.revision), title: item.title, content: itemText(item), open: open(item.id) }, input);
     })),
     bindActionHandler(jellySearchActions.note, input => withStore(store => {
       const note = store.get("note", input.subject_id);

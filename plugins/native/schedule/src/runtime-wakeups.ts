@@ -59,7 +59,8 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
   if (!job || job.capability_id !== input.capability_id || job.object_ref !== input.object_ref || job.authorization !== "current" || !services.scheduler!.isExecuting(job.job_id)) {
     throw new ActionError("actions.forbidden", "唤醒没有当前执行的提醒");
   }
-  const control: ScheduleWakeupControl = { signal: caller.signal!, beforeEffect: () => { caller.signal!.throwIfAborted(); caller.assert_authority_current?.(); } };
+  const signal = caller.execution_signal ?? caller.signal!;
+  const control: ScheduleWakeupControl = { signal, beforeEffect: () => { signal.throwIfAborted(); caller.assert_authority_current?.(); } };
   const write = (operation: () => void) => runtime.write(caller.beforeEffect, operation);
   // Far past its time (Molis Work was not running, or the computer slept): written down for the person, not run now (§2.1).
   const missed = await noteMissedWakeup(runtime.db, input, now(), write);

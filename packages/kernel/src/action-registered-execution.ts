@@ -52,9 +52,10 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       if (recent.length >= policy.max_calls_per_minute) throw new ActionError("actions.rate_limited", "这项能力一分钟内调用次数太多，请稍后再试");
       recent.push(now); callWindows.set(key, recent);
     }
-    const signal = context.signal ? AbortSignal.any([context.signal, providerSignal]) : providerSignal;
-    const lifetime = policy?.timeout_ms === undefined ? undefined : createExecutionLifetime({ signal,
+    const lifetime = policy?.timeout_ms === undefined ? undefined : createExecutionLifetime({ signal: context.signal,
       timeout: { milliseconds: policy.timeout_ms, reason: new ActionError("actions.timeout", "这项能力执行超时，已停止本机等待；请检查结果后决定是否重试") } });
+    const callerSignal = lifetime?.signal ?? context.signal;
+    const executionSignal = callerSignal ? AbortSignal.any([callerSignal, providerSignal]) : providerSignal;
     const registration = registry.registrationToken(registeredDefinition);
     let executing = true;
     const assertCurrent = () => outsideDirectoryPass(() => {
@@ -72,7 +73,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       const execution: ActionExecutionContext = { ...actionExecutionContext(context, reference,
         definition.action.permissions, assertCurrent, checkDecision?.beforeEffect ? async (caller, target) => {
           await checkDecision.beforeEffect!(); await effects.beforeEffect?.(caller, target);
-        } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent), signal: lifetime?.signal ?? signal };
+        } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent), ...(lifetime ? { signal: lifetime.signal } : {}), execution_signal: executionSignal };
       checkDecision?.attach(execution);
       const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(definition, validateOutput, value), () => outsideDirectoryPass(() => {
         assertCurrent();

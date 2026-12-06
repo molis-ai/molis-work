@@ -18,7 +18,7 @@ For document link imports, use the workbench paste field (`host.pickMaterialText
 
 ---
 
-Bind page requests to the lifetime of the view. A placement picker reads titles for the visible candidate page and requests the next page when the person asks. On a paged overview, render the first page and offer the next one while `next_cursor` is present. A filtered page can be empty while more results are available. Home preview owners choose their subjects, opening sentences and start actions. Render their complete text and keep the source references associated with each sentence.
+Bind page requests to the lifetime of the view. In the file reader, request a byte budget for a single window. Keep the signed cursor and fingerprint with that view so a selection refers to the text the person actually saw. A placement picker reads titles for the visible candidate page and requests the next page when the person asks. On a paged overview, render the first page and offer the next one while `next_cursor` is present. A filtered page can be empty while more results are available. Home preview owners choose their subjects, opening sentences and start actions. Render their complete text and keep the source references associated with each sentence.
 
 ## 按任务读哪章（渐进披露，不要一次硬背 150 KB）
 

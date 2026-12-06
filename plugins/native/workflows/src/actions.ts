@@ -246,7 +246,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.stationItems, async (input, content, caller) => {
       const info = (await content.stations()).find(station => station.plugin === input.plugin);
       if (!info?.supported) throw workflowsErrors.invalid("这个插件暂不能串进流程");
-      return { items: await content.listStartItems(input.plugin, caller.signal!), can_start_blank: info.can_start_blank };
+      return { items: await content.listStartItems(input.plugin, caller.execution_signal ?? caller.signal!), can_start_blank: info.can_start_blank };
     }),
     bind(workflowsActions.start, async (input, content, caller, reach) => {
       const stored = ports.read(store => store.get(input.id));

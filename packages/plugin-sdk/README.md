@@ -416,7 +416,7 @@ FI-C-02：轮询集成的 `health(control)` 与 `sync(input, control)` 必须透
 
 ## Paging helpers
 
-Use `pageByKey` to publish an in-memory collection with a unique stable key and the owner’s default page size. Use `readPages(read, signal)` to consume one page at a time or `collectPages(read, signal)` when all items are needed. Both follow empty intermediate pages, propagate read failures, and stop on a repeated cursor or cancellation. A placement picker resolves titles only for its requested page.
+Use `pageByKey` to publish an in-memory collection with a unique stable key and the owner’s default page size. Use `readPages(read, signal)` to consume one page at a time or `collectPages(read, signal)` when all items are needed. Both follow empty intermediate pages, propagate read failures, and stop on a repeated cursor or cancellation. Inside a registered handler, use `execution_signal` to observe caller cancellation or provider disposal. Completing a traversal leaves the provider registered. Subject readers pass the original range to `subjectContext` and use the same revision for every range of a given text. A placement picker resolves titles only for its requested page.
 
 For a workflow content station, bind its list handler to the public page contract. The exported `workflowStartPage(items, request, defaultSize)` orders in-memory items by date and ID and resumes after a deleted cursor row.
 

@@ -430,4 +430,4 @@ Trace a result beyond its former limit through the action schema, owner storage,
 
 Check the full producer-selected action result and a retry of the same long notification. Verify local links, exact receiver identity and cancellation when checking large payloads.
 
-For pagination and resource-use changes, trace how a cancelled caller stops the next read, where a batch releases the event loop, and which transport, storage or model budget bounds buffering. Check that all permitted pages remain reachable.
+For pagination and resource-use changes, trace how a cancelled caller stops the next read, where a batch releases the event loop, and which transport, storage or model budget bounds buffering. Check that all permitted pages remain reachable. Invoke the same provider again after the last page and distinguish caller cancellation from provider disposal. For subject readers, verify optional extensions, complete default text and Unicode ranges against the shipped sample and an owner implementation.

@@ -419,6 +419,10 @@
             "offset": {
               "type": "integer",
               "minimum": 0
+            },
+            "page_size": {
+              "type": "integer",
+              "minimum": 1
             }
           },
           "required": [
@@ -450,19 +454,16 @@
               "minLength": 1
             },
             "title": {
-              "type": "string",
-              "maxLength": 1000
+              "type": "string"
             },
             "content": {
-              "type": "string",
-              "maxLength": 32000
+              "type": "string"
             },
             "truncated": {
               "type": "boolean"
             },
             "attached_to": {
               "type": "array",
-              "maxItems": 100,
               "items": {
                 "type": "object",
                 "properties": {

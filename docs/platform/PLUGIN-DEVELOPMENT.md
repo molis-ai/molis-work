@@ -724,3 +724,5 @@ Keep the caller and its authority on every continuation. When a complete collect
 A material reference can carry the owner’s complete identifier, revision and anchor. Use `materials.recent` with `PageRequest` for history and follow `next_cursor`. A call to `materials.origins` or `materials.pinned` accepts the set of references the caller selects. Document imports may include more than 100 documents. Archive expansion guards still apply.
 
 Skill body reads and explicit round selections accept every unique exact reference in the request. Each reference keeps its installation scope and manual or automatic provenance. Context tool publications carry all valid groups, actions and labels.
+
+Subject context readers accept `{ subject_id, offset?, page_size? }` and return the full current text when the caller omits the range. Pass the request to `subjectContext` to slice Unicode code points while retaining the same object revision. The declared schema includes all input fields and guarantees the common output fields. Owners can add fields and choose their own business limits.

@@ -28,12 +28,14 @@ test("FSS-36 RAC-1720 only fixed owner-bound display references replace the old 
   const withName = (name_text: unknown, locales = true) => manifestOf(LEDGER, "账本", [view(LEDGER, "nav", "navigator", "记账")], { name_text }, locales);
   assert.equal(parsePluginManifest(withName({ key: "ledger.directory.name" })).name, "账本");
   assert.equal(parsePluginManifest(withName({ literal: "😀".repeat(80) }, false)).name, "账本");
+  const longName = { literal: "😀".repeat(81) };
+  assert.deepEqual(parsePluginManifest(withName(longName, false)).name_text, longName);
   for (const [word, locales] of [
     [{ key: "other.directory.name" }, true], [{ key: "ledger.directory.name" }, false],
     [{ key: "ledger.directory.name", args: [{ name: "count", kind: "number", number: 1 }] }, true],
     [{ key: "ledger.directory.name", fallback: "Some different source" }, true],
     [{ literal: " " }, false], [{ literal: " Ledger" }, false], [{ literal: "Line\nbreak" }, false],
-    [{ literal: "😀".repeat(81) }, false], ["Not a reference", true],
+    ["Not a reference", true],
   ] as const) assert.throws(() => parsePluginManifest(withName(word, locales)), /name_text/u);
   assert.doesNotThrow(() => parsePluginManifest(withName({ key: "common.control.open" }, false)));
   assert.throws(() => parsePluginManifest(manifestOf(LEDGER, "账本", [], { name_en: "Ledger" })), /name_en/u);

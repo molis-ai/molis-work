@@ -274,13 +274,13 @@ test('FSS-36 unknown plugin results keep their original words beside English con
   await click(`[data-wf-open-instance="${instance.instance_id}"]`);
   await waitFor("document.querySelector('[data-wf-result-summary] h3')?.textContent === '长结果已保存'");
   assert.equal(await evaluate("document.querySelector('.wf-result-details summary').textContent"), 'Technical details');
-  assert.equal(await evaluate("document.querySelector('.wf-result-text').textContent"), note.slice(0, 4000));
+  assert.equal(await evaluate("document.querySelector('.wf-result-text').textContent"), note);
   assert.equal(await evaluate("document.querySelector('.wf-result-text script') !== null"), false);
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId);
   await waitFor("window.innerWidth === 390");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true);
   assert.equal(await evaluate("document.querySelector('.wf-result-details').open"), false);
-  assert.match(await evaluate("document.querySelector('.wf-stage__result').innerText"), /Showing an excerpt\./);
+  assert.doesNotMatch(await evaluate("document.querySelector('.wf-stage__result').innerText"), /Showing an excerpt\./);
   const long = await command('Page.captureScreenshot', { format: 'png' }, sessionId) as { data: string };
   await writeFile('/tmp/action-workflow-result-review/long-narrow.png', Buffer.from(long.data, 'base64'));
 });

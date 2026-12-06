@@ -8,7 +8,7 @@ import {
   bindSearchEntriesHandler,
   defineSearchEntriesAction,
   defineSubjectContextAction,
-  subjectContext,
+  subjectContext, bindActionHandler,
   type ActionCallContext,
   type SearchEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -32,13 +32,13 @@ function owner(rows: Map<string, Doc>, kind: string, reader: typeof goalReader, 
     handlers: [
       bindSearchEntriesHandler(entries, () => [...rows.values()].map((row): SearchEntry => ({ subject: { kind, id: row.id }, revision: String(row.version), title: row.title,
         summary: "", updated_at: null, content: "context", open: { surface: `${kind}s`, id: row.id } }))),
-      { ...reader, handle: (_caller: ActionCallContext, input: unknown) => {
-        const row = rows.get((input as { subject_id: string }).subject_id);
+      bindActionHandler(reader, input => {
+        const row = rows.get(input.subject_id);
         if (!row) throw new ActionError("actions.subject_unavailable", "已删除");
         if (row.refuse) throw new ActionError(`${kind}s.locked`, "已锁定");
         return subjectContext({ subject: { kind, id: row.id }, revision: String(row.version), title: row.title, content: row.body, truncated: row.truncated },
-          paged ? input as { offset?: number } : undefined);
-      } },
+          paged || !row.truncated ? input : undefined);
+      }),
     ],
   };
 }

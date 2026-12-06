@@ -1,4 +1,4 @@
-import { pageByKey, defineErrorCodes, definePlugin, defineAction, definePollingIntegrationPlugin, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
+import { subjectContext, pageByKey, defineErrorCodes, definePlugin, defineAction, definePollingIntegrationPlugin, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
@@ -145,7 +145,7 @@ function sampleNotes(storage, projectDatabase, pluginId) {
   return {
     "notes.read": (_context, input) => {
       const state = read(), note = find(state, input.subject_id);
-      return { subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: "", truncated: false, open: { surface: pluginId, id: note.id } };
+      return subjectContext({ subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: "", open: { surface: pluginId, id: note.id } }, input);
     },
     "notes.create": async context => {
       const note = await write(context, state => {

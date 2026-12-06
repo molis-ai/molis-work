@@ -37,7 +37,8 @@ test("RAC-750 a pack accepts the owner’s stable keys and rejects unsafe text a
   refused({ "goals.tree.title": "Goals" }, "ui.locale_key_owner");
   refused({ "common.save": "Save" }, "ui.locale_owner", "com.acme.common");
   refused({ [TITLE]: "" }, "ui.locale_text");
-  refused({ [TITLE]: "x".repeat(2001) }, "ui.locale_text");
+  const longText = "x".repeat(2001);
+  assert.equal(checked("en", { [TITLE]: longText }).messages[TITLE], longText);
   refused({ [TITLE]: "<script>bad</script>" }, "ui.locale_markup");
   refused({ [COUNT]: "{count} {count|item|items}" }, "ui.locale_old_plural");
   refused([], "ui.file_wrong_type");

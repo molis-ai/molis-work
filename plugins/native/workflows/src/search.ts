@@ -1,4 +1,4 @@
-import { ActionError, bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindSearchEntriesHandler, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WORKFLOWS_PROJECT_PLUGIN_ID, type Workflow } from "./model.js";
 import type { WorkflowsStores } from "./store.js";
 import { workflowsErrors } from "./error.js";
@@ -29,8 +29,8 @@ export function createWorkflowsSearchHandlers(projectId: string, read: Workflows
         subject: { kind: "workflow", id: workflow.workflow_id }, revision: String(workflow.revision), title: workflow.title, summary: "",
         updated_at: workflow.updated_at, content: "context" as const, open: { surface: WORKFLOWS_PROJECT_PLUGIN_ID, id: workflow.workflow_id } }));
     }),
-    { ...workflowsSearchActions.subject, handle: async (caller, input) => {
-      const id = (input as { subject_id: string }).subject_id;
+    bindActionHandler(workflowsSearchActions.subject, async (input, caller) => {
+      const id = input.subject_id;
       let workflow: Workflow;
       try {
         scoped(caller);
@@ -40,7 +40,7 @@ export function createWorkflowsSearchHandlers(projectId: string, read: Workflows
         throw error;
       }
       return subjectContext({ subject: { kind: "workflow", id: workflow.workflow_id }, revision: String(workflow.revision), title: workflow.title,
-        content: workflowSearchContent(workflow), open: { surface: WORKFLOWS_PROJECT_PLUGIN_ID, id: workflow.workflow_id } });
-    } },
+        content: workflowSearchContent(workflow), open: { surface: WORKFLOWS_PROJECT_PLUGIN_ID, id: workflow.workflow_id } }, input);
+    }),
   ];
 }

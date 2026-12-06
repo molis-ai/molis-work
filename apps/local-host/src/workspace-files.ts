@@ -99,6 +99,7 @@ export async function readWorkspaceFile(
     try {
       const before = await file.stat();
       if (!before.isFile()) return { outcome: "unsupported" };
+      if (query.max_bytes !== undefined && before.size > query.max_bytes) return { outcome: "too-large", bytes: before.size, limit: query.max_bytes };
       const byteLimit = Math.floor(bufferConstants.MAX_STRING_LENGTH / 4) * 3;
       if (query.kind === "bytes" && before.size > byteLimit) return { outcome: "too-large", bytes: before.size, limit: byteLimit };
       const chunk = Buffer.alloc(Math.min(WORKSPACE_WINDOW_BYTES, before.size));

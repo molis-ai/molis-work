@@ -82,7 +82,7 @@ export interface PptActionPorts extends PptStores {
   /** The full result, so the synchronous `validateResult()` can run inside the write transaction. */
   complete?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
   /** Pages documents through Pages' public content actions, with the caller's own authority; absent when Pages is not reachable. */
-  listPages?(caller: ActionCallContext): Promise<Array<{ id: string; title: string; updated_at: string | null }>>;
+  listPages?(caller: ActionExecutionContext): Promise<Array<{ id: string; title: string; updated_at: string | null }>>;
   readPage?(pageId: string, caller: ActionCallContext): Promise<{ title: string; body: string }>;
   promote?(id: string): ReturnType<typeof promotePpt>;
 }
@@ -159,7 +159,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     bind(pptActions.outlinePages, async (_input, caller) => {
       if (!ports.listPages) return { documents: [], unavailable_reason: t.text("ppt.actions.pages-unavailable") };
       try { return { documents: await ports.listPages(caller), unavailable_reason: null }; }
-      catch (error) { caller.signal?.throwIfAborted(); return { documents: [], unavailable_reason: error instanceof Error ? error.message : t.text("ppt.actions.pages-unreadable") }; }
+      catch (error) { (caller.execution_signal ?? caller.signal)?.throwIfAborted(); return { documents: [], unavailable_reason: error instanceof Error ? error.message : t.text("ppt.actions.pages-unreadable") }; }
     }),
     bind(pptActions.outline, async (input, caller) => {
       const asked = input.read_version ?? ports.read(store => store.get(input.id)).version;

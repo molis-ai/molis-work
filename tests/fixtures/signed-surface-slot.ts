@@ -1,6 +1,6 @@
 import { defineSubjectContextAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { newPublisher, signedPackage } from "./code-package.js";
+import { newPublisher, signedPackage, withSubjectReader } from "./code-package.js";
 
 type ReaderFixture = { title: string; content: string; invalidOpenId: string };
 
@@ -30,11 +30,12 @@ export default {
       { capability_id: ${JSON.stringify(SLOT_ACTIONS.list)}, version: 1, handle: () => references() },
       { capability_id: ${JSON.stringify(SLOT_ACTIONS.save)}, version: 1, handle: (_caller, input) => { storage.set("references", JSON.stringify([{ kind, id: input.id }])); return true; } },
     ];
-    if (reader) actions.push({ capability_id: ${JSON.stringify(SLOT_ACTIONS.context)}, version: 1, handle: (_caller, { subject_id }) => {
+    if (reader) actions.push({ capability_id: ${JSON.stringify(SLOT_ACTIONS.context)}, version: 1, handle: (_caller, input) => {
+      const { subject_id } = input;
       const subject = references().find(entry => entry.id === subject_id);
       if (!subject) throw Error("The owner no longer holds this object");
-      return { subject, title: reader.title, content: reader.content, revision: "1", truncated: false,
-        open: { surface: subject_id === reader.invalidOpenId ? "foreign-stage" : "workbench", id: subject_id } };
+      return fixtureSubjects.subjectContext({ subject, title: reader.title, content: reader.content, revision: "1",
+        open: { surface: subject_id === reader.invalidOpenId ? "foreign-stage" : "workbench", id: subject_id } }, input);
     } });
     return { kind: "app", views: [{ descriptor, render: () => "" }], actions };
   },
@@ -62,7 +63,7 @@ export default host => {
     actions.push({ ...context, action: { ...context.action, execution: { cost: "none" } } });
   }
   return signedPackage(publisher, (files, manifest) => {
-    files[PLUGIN_PACKAGE_FILES.entry] = entry;
+    files[PLUGIN_PACKAGE_FILES.entry] = reader ? withSubjectReader(entry) : entry;
     files[PLUGIN_PACKAGE_FILES.client] = client;
     return { ...manifest, actions: actions as PluginManifest["actions"],
       ui: { contributions: [contributionId], views: [{ view_id: "app", slot: "stage", title: "Original references", contribution_id: contributionId }] } } as PluginManifest;

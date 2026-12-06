@@ -44,7 +44,7 @@ export function createPptPlugin(): PluginDefinition {
           if (!stations.length) throw new ActionError("actions.forbidden", "没有可读取的文档内容站权限");
           const documents: Array<{ id: string; title: string; updated_at: string | null }> = [];
           for (const station of stations) {
-            const pages = readPages(request => directory.invoke<Page<WorkflowStartItem>>(refOf(station.list), request), caller.signal!);
+            const pages = readPages(request => directory.invoke<Page<WorkflowStartItem>>(refOf(station.list), request), caller.execution_signal ?? caller.signal!);
             for await (const page of pages) {
               for (const item of page.items) documents.push({ id: item.item_id, title: item.title, updated_at: item.at });
             }

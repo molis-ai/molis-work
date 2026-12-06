@@ -139,14 +139,14 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     ...createGoalsDeliverableActionHandlers({ ...deliverables, projectId, goalExists, boundObjects: goalId => boundGoalObjects(collection.inputs.list(), goalId) }),
     ...createGoalsInputActionHandlers(projectId, collection.inputs, goalId => Boolean(readGoal(goalId) && events.readDirectoryItem(projectId, goalId)),
       { read: deliverables.read, write: deliverables.write, ...materials }),
-    { ...goalsActions.subject, handle: (_caller, input) => {
-      const id = (input as { subject_id: string }).subject_id;
+    bindActionHandler(goalsActions.subject, input => {
+      const id = input.subject_id;
       const goal = readGoal(id);
       if (!goal || !events.readDirectoryItem(projectId, id)) throw new ActionError("actions.subject_unavailable", "当前目标已不存在或已归档");
       const state = events.readState(projectId, id);
       return subjectContext({ subject: { kind: "goal", id }, revision: `${goal.updated_at}:${state.goal_event_cursor}`, title: goal.title,
-        content: goalSubjectText(goal, state), open: { surface: "goals", id } });
-    } },
+        content: goalSubjectText(goal, state), open: { surface: "goals", id } }, input);
+    }),
     // An id that is no current Goal (gone, archived, never one) is left out; the 成果库 shows it by id. One such id never fails the rest.
     { ...goalsActions.linkSubjects, handle: (_caller, input) => ({ objects: (input as ArtifactLinkSubjectsInput).ids.flatMap(id => {
       const goal = currentGoal(id);

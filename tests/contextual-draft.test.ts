@@ -311,8 +311,11 @@ test("W1-07: POST /api/contextual/draft refuses a stale, unavailable or malforme
     assert.deepEqual([(await call("/api/contextual/draft", { request_id: "r3", key: "intake.stale", focus })).body.code, (await call("/api/contextual/draft", { request_id: "r3", key, focus: hand({ granularity: "page" }) })).body.code],
       ["contextual.stale", "contextual.stale"]);
     assert.equal((await call("/api/contextual/draft", { request_id: "r3", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "gone", said: "x" })).body.code, "contextual.stale");
-    assert.deepEqual([(await call("/api/contextual/draft", { key, focus })).status, (await call("/api/contextual/draft", { request_id: "r", key, focus, said: "x".repeat(601) })).status,
-      (await call("/api/contextual/draft", { request_id: "r", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo" })).status], [400, 400, 400]);
+    const said = "x".repeat(600) + "尾";
+    const longSentence = await call("/api/contextual/draft", { request_id: "long", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo", said });
+    assert.deepEqual([longSentence.status, longSentence.body.kept], [200, said]);
+    assert.deepEqual([(await call("/api/contextual/draft", { key, focus })).status,
+      (await call("/api/contextual/draft", { request_id: "r", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo" })).status], [400, 400]);
     assert.equal((await call("/api/contextual/draft", { request_id: "r", key, focus: hand({ targets: [{ kind: "block", text: "   " }] }) })).body.code, "contextual.empty");
 
     const at = landing(), attachKey = keyOf(views, "insert", focus, at);

@@ -2,9 +2,9 @@ import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync,
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { pluginErrors, type PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
-import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, assertSqliteLibraryReady, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 
 type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 
@@ -437,7 +437,7 @@ function resolveExisting(candidate: string): string {
  * read-only reader, bound to the Home's storage space. The path is the scope's, checked again after the directory exists, so a link swapped in under
  * the partition root cannot lead the library elsewhere.
  */
-export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: string, declaration: PluginDatabaseDeclaration): { writer: LibraryConnection; reader: LibraryConnection; close(): void } {
+export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: string, declaration: PartitionPluginDatabaseDeclaration): { writer: LibraryConnection; reader: LibraryConnection; close(): void } {
   const file = scope.libraryPath();
   // Checked before the directory is made (a link swapped in must not have it made elsewhere) and again after.
   scope.assertOwnPath(path.dirname(file));
@@ -446,9 +446,17 @@ export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: st
   const writer = openHomeSqliteFile(file);
   let reader: LibraryConnection | undefined;
   try {
-    writer.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
     applySqliteBaseline(writer, file, declaration);
     bindDatabaseSpace(writer, ensureStorageSpace(home));
+    if (declaration.pinned_rows) {
+      // A fixed version and its owner row share a rollback-journal commit with the project database.
+      writer.exec("PRAGMA synchronous=EXTRA");
+      if (writer.prepare("PRAGMA journal_mode=DELETE").get()?.journal_mode !== "delete") throw new ActionError("actions.service_unavailable", "插件库的回滚日志模式暂不可用");
+      assertSqliteLibraryReady(file);
+    } else {
+      writer.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
+    }
+    writer.exec("PRAGMA busy_timeout=1000");
     try {
       chmodSync(file, 0o600);
     } catch { /* Mode is best-effort on this volume. */ }

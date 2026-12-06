@@ -212,6 +212,9 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   assert.equal(context.title, "上线延期");
   assert.match(context.content, /依赖的接口未就绪/);
   assert.deepEqual(context.open, { surface: "risk", id: risk.risk_id });
+  const page = await call<{ content: string; offset: number; length: number; truncated: boolean }>(riskSearchActions.subject, { subject_id: risk.risk_id, offset: 1, page_size: 3 }, reader);
+  const characters = Array.from(context.content);
+  assert.deepEqual([page.offset, page.length, page.content, page.truncated], [1, characters.length, characters.slice(1, 4).join(""), characters.length > 4]);
   const entries = await call<{ entries: Array<{ subject: { id: string } }> }>(riskSearchActions.entries, { cursor: null, limit: 50 }, reader);
   assert.deepEqual(entries.entries.map(entry => entry.subject.id), [risk.risk_id]);
   const [values, overview] = riskPresentationActions;
@@ -219,8 +222,9 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   assert.equal(shown.items[0]!.state, "ok");
   assert.deepEqual(shown.items[0]!.values?.severity, { key: "risk.presentation.severity-high" });
   assert.equal(shown.items[1]!.state, "deleted");
-  const home = await call<{ subjects: unknown[] }>(overview!, {}, reader);
-  assert.deepEqual(home.subjects, [{ kind: "risk", id: risk.risk_id }]);
+  const home = await call<{ items: unknown[]; next_cursor: string | null }>(overview!, {}, reader);
+  assert.deepEqual(home, { summary: { key: "risk.presentation.summary", args: [{ name: "count", kind: "number", number: 1 }] },
+    start: [], items: [{ kind: "risk", id: risk.risk_id }], next_cursor: null });
   assert.equal(await code(call(riskActions.create, { title: "x", statement: "s", impact: "low", likelihood: "low" }, reader)), "actions.forbidden", "reading does not let one write");
   // RISK-09 the link pickers search as the person (actions:delegate): every source they can read, not only the ones Risk consumes.
   type Found = { candidates: Array<{ kind: string; id: string; label: string }> };

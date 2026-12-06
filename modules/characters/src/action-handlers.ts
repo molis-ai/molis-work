@@ -48,7 +48,7 @@ function recordHandlers(drafts: CharactersService) {
       const draft = drafts.get(input.subject_id);
       if (!draft || draft.state === "tombstoned") throw new ActionError("characters.not_found", "角色已删除");
       return subjectContext({ subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || "未命名角色",
-        content: draft.instructions, open: { surface: "characters", id: draft.character_id } });
+        content: draft.instructions, open: { surface: "characters", id: draft.character_id } }, input);
     },
   };
 }

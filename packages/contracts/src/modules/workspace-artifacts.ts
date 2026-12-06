@@ -13,6 +13,8 @@ export interface WorkspaceFileQuery {
    * (sandbox) plugin, which calls as the plugin audience without that identity, are all refused.
    */
   kind: "directory" | "text" | "bytes";
+  /** Optional byte budget for this caller's single file read. */
+  max_bytes?: number;
 }
 export type WorkspaceFileResult =
   | { outcome: "directory"; entries: readonly { name: string; path: readonly string[]; kind: "file" | "directory" | "other" }[]; truncated: boolean }
@@ -583,6 +585,7 @@ export const workspaceReadActions = {
   file: { capability_id: "projects.workspace.files.read", version: 1, operation: "query",
     action: /* @__PURE__ */ workspaceRead("读取项目目录文件", "按路径列出当前项目已关联工作目录中的条目，或读取一个文本文件；只读，路径相对于工作目录。kind 为 bytes（整份文件，供图片、PDF 预览）时，只有宿主运行的、在 Manifest 的 capabilities.consumes 里列出本动作并持有 workspace:read 的插件能用；其他调用方（用户、内置 Agent、工作流、MCP 客户端、生成的沙箱插件）用 bytes 会被拒绝（actions.forbidden），请读目录或文本",
       { workspace_id: { type: "string", minLength: 1, title: "工作目录" }, path: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 256, title: "路径" },
+        max_bytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
         kind: { enum: ["directory", "text", "bytes"], title: "读取目录、文本，或整份文件（bytes，仅限宿主运行的插件）" } }, ["workspace_id", "path", "kind"]),
   } as ActionDefinition<WorkspaceFileQuery, WorkspaceFileResult>,
 } as const;

@@ -549,6 +549,7 @@ export interface ActionErrorText {
 }
 
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
+    readonly execution_signal?: AbortSignal;
     readonly provideSubjectState?: (current: () => import("platform/action-subjects").ActionSubjectCurrentState) => void;
     readonly beforeEffect: () => Promise<void>;
     readonly current_action?: ExactActionReference;

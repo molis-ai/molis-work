@@ -384,7 +384,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
         try { value = JSON.parse(input.cursor); } catch { /* invalid cursor */ }
         if (!Array.isArray(value) || value.length !== 5 || value[0] !== input.query || !Number.isFinite(value[1])
           || !Number.isFinite(value[2]) || typeof value[3] !== "string" || !Number.isSafeInteger(value[4])) {
-          throw new ActionError("actions.input_invalid", "搜索游标无效");
+          throw new ActionError("actions.input_invalid", "翻页位置已失效，请从第一页重新搜索");
         }
         after = [value[1], value[2], value[3], value[4]];
       }

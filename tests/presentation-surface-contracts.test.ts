@@ -606,3 +606,37 @@ test("SLIM-20-L1s cancel stops a sequence of distinct page cursors and discards 
   const late = new AbortController();
   await assert.rejects(collectPages(async () => { late.abort(reason); return { items: ["late"], next_cursor: null }; }, late.signal), error => error === reason);
 });
+
+test("SLIM-20-L1-ci a completed page read leaves its provider usable and caller and provider cancellation retain their own reasons", async () => {
+  const service = new ActionService();
+  const action = definePresentationValuesAction("notes.values", 1, ["note"], "Notes", []);
+  const start = Promise.withResolvers<void>(), release = Promise.withResolvers<{ items: never[]; next_cursor: null }>();
+  let block = false, callerSignal: AbortSignal | undefined;
+  const dispose = service.registerProvider({ provider: { provider_id: "notes", title: "Notes", kind: "system", project_id: "p" }, definitions: [action],
+    handlers: [{ ...action, handle: async caller => {
+      callerSignal = caller.signal;
+      assert.ok(caller.execution_signal);
+      const items = await collectPages(async () => {
+        if (block) { start.resolve(); return release.promise; }
+        return { items: [], next_cursor: null };
+      }, caller.execution_signal);
+      return { items };
+    } }] });
+  const ask = (signal?: AbortSignal) => service.invoke({ ...context("user"), signal }, reference(action), { subjects: [{ kind: "note", id: "n" }], fields: ["title"] });
+  const person = new AbortController(), reason = new Error("closed");
+  try {
+    assert.deepEqual(await ask(), { items: [] });
+    assert.equal(callerSignal, undefined);
+    assert.deepEqual(await ask(person.signal), { items: [] });
+    assert.equal(callerSignal, person.signal);
+    person.abort(reason);
+    await assert.rejects(ask(person.signal), error => error === reason);
+    assert.deepEqual(await ask(), { items: [] });
+    block = true;
+    const activeCaller = new AbortController(), reading = ask(activeCaller.signal);
+    await start.promise;
+    dispose();
+    await assert.rejects(reading, { code: "actions.provider_changed" });
+    assert.equal(activeCaller.signal.aborted, false);
+  } finally { release.resolve({ items: [], next_cursor: null }); dispose(); }
+});

@@ -180,10 +180,10 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       return value.apply(input.id, input.decisions, ports.access(caller));
     })),
     bind(todoOrganizeActions.close, (input, caller) => writing(caller, value => ({ batch: value.close(input.id, ports.access(caller)) }))),
-    { ...todoOrganizeActions.subject, handle: (caller, input) => reading(value => {
-      const found = value.get((input as { subject_id: string }).subject_id, ports.access(caller));
+    bind(todoOrganizeActions.subject, (input, caller) => reading(value => {
+      const found = value.get(input.subject_id, ports.access(caller));
       return subjectContext({ subject: { kind: TODO_BATCH_SUBJECT_KIND, id: found.batch_id }, revision: String(found.revision), title: found.title, content: batchText(found),
-        open: { surface: TODO_PROJECT_PLUGIN_ID, id: "batch:" + found.batch_id } });
-    }) },
+        open: { surface: TODO_PROJECT_PLUGIN_ID, id: "batch:" + found.batch_id } }, input);
+    })),
   ];
 }

@@ -1,6 +1,6 @@
 import { pageByKey, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, isItemPartAction, parseItemPartReference, requireSynchronous, resolveActionSubject, type ActionCallContext, type ActionClient, type ActionExecutionContext,
+import { ActionError, isItemPartAction, parseItemPartReference, requireSynchronous, resolveActionSubject, subjectContext, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type WorkItemCreateResult, type WorkItemNextResult,
   type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedPresentationObject } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -165,7 +165,7 @@ export async function readItemSubject(caller: ActionExecutionContext, client: Ac
   const { item } = current;
   const source = item.source && await readable(caller, client, item.source);
   const revision = source ? JSON.stringify([current.revision, source.revision]) : current.revision;
-  return { subject: asTarget(item.item_id), revision, title: source?.title ?? item.name!, content: "", truncated: false };
+  return subjectContext({ subject: asTarget(item.item_id), revision, title: source?.title ?? item.name!, content: "" }, request);
 }
 
 /** `mainline.items.contents@1`: what was put in, and the source's own relation asked once as the caller. */

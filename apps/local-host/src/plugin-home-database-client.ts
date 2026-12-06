@@ -3,12 +3,10 @@ import { nativeSqliteOwnerBoundary, snapshotFileStat, sqliteBaselineTriggers, ty
 import { pluginSyncLibraryManifest, pluginSyncBusinessRecord, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
 import { pluginSyncForVerifiedLibrary } from './plugin-sync-verified-library.js';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-storage';
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDatabaseDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
 import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginDatabaseClient } from "./plugin-database-client.js";
-import { assertSqliteLibraryReady } from "@molis-ai/molis-work-storage";
 import { pinnedArtifactRoot, type ProjectArtifactRoot } from "./plugin-artifact-root.js";
 import type { ArtifactHomeLibrary } from "./plugin-artifact-row-library.js";
 import { artifactRowReplication } from "./plugin-artifact-row-sql.js";
@@ -57,10 +55,6 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   const open = () => openPartitionPluginLibrary(scope, realHome, declaration);
   const lease = borrow?.(path, open);
   const connections = lease ? { ...lease.db, close: lease.release } : open();
-  try {
-    if (root) pinnedJournal(connections.writer, path);
-    else connections.writer.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 1000;");
-  } catch (error) { connections.close(); throw error; }
   // A write of a plugin with an overview table, whatever made it (a command, a due handler, its own background work), joins the overview
   // index: the library is marked before the write commits and read again right after, read-only and waking nothing, so a reminder time it
   // just wrote arms the timer. Its writes through the project's journal (`events`, `idempotency_records`) touch no overview row and do not.
@@ -75,14 +69,6 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   } : undefined;
   return libraryServices({ home: realHome, declaration, business, writer: connections.writer, reader: connections.reader, root, path,
     partitionId: scope.partition_id, manifest, authorize, instance, close: connections.close, ...(changed ? { changed } : {}) });
-}
-
-/** A library whose rows record pins joins the partition's main database in one commit: SQLite does that only in rollback-journal mode. */
-function pinnedJournal(writer: ReturnType<typeof openReadOnlyHomeSqlite>, path: string): void {
-  writer.exec("PRAGMA synchronous=EXTRA");
-  if (writer.prepare("PRAGMA journal_mode=DELETE").get()?.journal_mode !== "delete") throw new ActionError("actions.service_unavailable", "插件库的回滚日志模式暂不可用");
-  writer.exec("PRAGMA busy_timeout=1000");
-  assertSqliteLibraryReady(path);
 }
 
 function libraryServices(options: {

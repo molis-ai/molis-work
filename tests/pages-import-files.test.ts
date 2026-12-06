@@ -167,14 +167,14 @@ test("W5-01-PAGES-03 the Pages import reader on the project Runtime", async (t) 
 
     // SLIM-20-L1o: plain documents do not consume an archive expansion budget.
     const largePlain = Buffer.from(" ".repeat(10 * 1024 * 1024) + "文末");
-    const imported = await preparePagesImport([upload("长文.txt", largePlain), upload("续篇.txt", "第二份")]);
-    assert.deepEqual(imported.documents.map(document => document.name), ["长文.txt", "续篇.txt"]);
-    assert.ok(JSON.stringify(imported.documents[0]!.body).includes("文末"));
+    await assert.rejects(preparePagesImport([upload("长文.txt", largePlain)]), /单篇文档正文不能超过 1 MB/);
   });
 
-  await t.test("document, archive entry, and expanded aggregate limits apply across the batch", async () => {
-    const documents = Object.fromEntries(Array.from({ length: 101 }, (_, index) => [`${index}.md`, "body"]));
-    await assert.rejects(preparePagesImport([upload("太多文档.zip", zip(documents))]), /100 篇/);
+  await t.test("all documents import while archive entry and expansion limits protect the batch", async () => {
+    const documents = Object.fromEntries(Array.from({ length: 101 }, (_, index) => [`${index}.md`, `body-${index}`]));
+    const imported = await preparePagesImport([upload("文档.zip", zip(documents))]);
+    assert.deepEqual(imported.documents.map(document => document.name).sort(), Object.keys(documents).map(name => "文档.zip / " + name).sort());
+    assert.ok(JSON.stringify(imported.documents.find(document => document.name === "文档.zip / 100.md")?.body).includes("body-100"));
     const entries = Object.fromEntries(Array.from({ length: 1001 }, (_, index) => [`${index}.png`, ""]));
     await assert.rejects(preparePagesImport([upload("太多文件.zip", zip(entries))]), /1000/);
 

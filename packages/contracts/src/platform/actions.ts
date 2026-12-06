@@ -273,6 +273,8 @@ export interface RetainedActionAuthority {
 }
 
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
+  /** Cooperative work stops on caller cancellation, provider disposal or the declared timeout. Never a caller credential. */
+  readonly execution_signal?: AbortSignal;
   /** Kernel-issued, once while this handler is active; only a synchronous owner reader. */
   readonly provideSubjectState?: (current: () => import("./action-subjects.js").ActionSubjectCurrentState) => void;
   readonly beforeEffect: () => Promise<void>;

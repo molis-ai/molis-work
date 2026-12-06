@@ -28,7 +28,7 @@ export function renderConnectorRequest(request: ConnectorSetupView | null, cards
   const message = request.commit_held ? "workbench.settings-connector-request.latest-request-being-checked-before-connection-saved-continue" : retry ? "workbench.settings-connector-request.client-not-connected-check-sign-in-retry" : prepared ? "workbench.settings-connector-request.complete-step-here-credentials-kept-out-assistant-conversation" : pending ? plan.local_setup ? "workbench.settings-connector-request.checking-local-program-closing-page-does-not" : "workbench.settings-connector-request.waiting-authorization-closing-page-does-not-cancel-connection"
     : request.status === "connected" ? "workbench.settings-connector-request.connection-saved-check-use-its-capabilities-verify-what" : "workbench.settings-connector-request.connection-request-did-not-complete-return-conversation-check";
   return `<section class="settings-document" data-connectors-settings data-setup-id="${e(request.id)}" data-open-connector="${e(card.connector_id)}" data-setup-connection="${e(plan.connection_id ?? "")}">
-    <div data-connectors-list hidden></div><p data-connectors-error hidden></p>
+    <div data-connectors-list hidden></div>
     <section class="settings-connector-detail" data-connector-detail="${e(card.connector_id)}">
       <header class="settings-heading"><h2 tabindex="-1">${e(plan.display_name)}</h2><p>${e(plan.local_setup ? uiText.text("workbench.settings-connector-request.local-mcp") : card.title)}</p></header>
       <p data-connector-feedback>${e(uiText.text(message))}</p><div class="settings-body">

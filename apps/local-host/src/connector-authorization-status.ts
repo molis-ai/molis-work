@@ -8,6 +8,7 @@ import { bindConnectorAuthorizationProtocol, clearConnectorAuthorizationPresenta
 import { invalidateConnectorRequests } from "./connector-lifecycle.js";
 import type { LocalMcpSetup } from "./connector-local-mcp-plan.js";
 import type { LocalMcpLaunch } from "./connector-local-mcp.js";
+import { platformChanged } from "./platform-changes.js";
 
 const setupErrors = defineErrorCodes("connector.setup", { foreign_request: "forbidden" });
 
@@ -26,6 +27,11 @@ export interface ConnectorSetupPlan {
 interface ConnectorSetupInitiator { actor_id: string; project_id: string | null; runtime_session_id?: string }
 const TTL = 10 * 60_000;
 const hash = (state: string) => createHash("sha256").update(state).digest("hex");
+/**
+ * A request's state changed: a page waiting on it (the 连接卡, the connections page) hears one `platform` frame on the Home's page bus
+ * and reads that request again; nothing in the frame says which one.
+ */
+const told = (home: string, changed: number | bigint) => { if (Number(changed) > 0) platformChanged(home, "connections"); };
 /** Public status and cancellation authority, separate from the one-use OAuth state and credentials. */
 export function beginConnectorAuthorization(home: string, state: string, connectionId: string, serviceId: string, now = Date.now(), preparedId?: string) {
   expireConnectorAuthorizations(home, now);
@@ -55,6 +61,7 @@ export function expireConnectorAuthorizations(home: string, now = Date.now()): v
   if (!existsSync(homeSqlitePath(home, "connectors"))) return;
   const rows = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='expired' WHERE status IN ('prepared','pending') AND expires_at<? RETURNING id").all(now)) as Array<{ id: string }>;
   for (const row of rows) { invalidateConnectorRequests(home, row.id); clearConnectorAuthorizationPresentation(home, row.id); }
+  told(home, rows.length);
 }
 /**
  * A CLI request that was mid-check when the Host stopped has no client left to finish it, and it keeps its original lifetime: at Host
@@ -64,6 +71,7 @@ export function failInterruptedCliAuthorizations(home: string): void {
   if (!existsSync(homeSqlitePath(home, "connectors"))) return;
   const rows = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='failed' WHERE status='pending' AND json_extract(setup_json,'$.method')='cli' RETURNING id").all()) as Array<{ id: string }>;
   for (const row of rows) { invalidateConnectorRequests(home, row.id); clearConnectorAuthorizationPresentation(home, row.id); }
+  told(home, rows.length);
 }
 export function finishConnectorAuthorization(home: string, state: string, status: "connected" | "cancelled" | "failed" | "expired", connectionId?: string) {
   const rows = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status=?, connection_id=COALESCE(?,connection_id) WHERE state_hash=? AND status='pending' AND expires_at>=? RETURNING id").all(status, connectionId ?? null, hash(state), Date.now())) as Array<{ id: string }>;
@@ -71,6 +79,7 @@ export function finishConnectorAuthorization(home: string, state: string, status
     if (status !== "connected") invalidateConnectorRequests(home, row.id);
     clearConnectorAuthorizationPresentation(home, row.id);
   }
+  told(home, rows.length);
 }
 /** Checked again at each staged credential write and immediately before activation. */
 export function connectorAuthorizationPending(home: string, state: string, now = Date.now()): boolean {
@@ -81,21 +90,24 @@ export function assertConnectorAuthorizationPending(home: string, state: string)
 }
 /** A cancellation is accepted only while the owner has not committed. Never undo an established connection. */
 export function cancelConnectorAuthorization(home: string, id: string, expectedStatus?: "prepared") {
-  withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='cancelled' WHERE id=? AND (? IS NULL OR status=?) AND (status IN ('prepared','pending') OR status='failed' AND json_extract(setup_json,'$.method')='cli') AND expires_at>=?")
+  const { changes } = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='cancelled' WHERE id=? AND (? IS NULL OR status=?) AND (status IN ('prepared','pending') OR status='failed' AND json_extract(setup_json,'$.method')='cli') AND expires_at>=?")
     .run(id, expectedStatus ?? null, expectedStatus ?? null, Date.now()));
   if (connectorAuthorizationStatus(home, id)?.status === "cancelled") { invalidateConnectorRequests(home, id); clearConnectorAuthorizationPresentation(home, id); }
+  told(home, changes);
   return connectorAuthorizationStatus(home, id);
 }
 /** Disconnect/remove withdraw every outstanding attempt for this exact connection, including consumed callbacks. */
 export function cancelConnectorAuthorizationsForConnection(home: string, connectionId: string): void {
   const rows = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='cancelled' WHERE connection_id=? AND (status IN ('prepared','pending') OR status='failed' AND json_extract(setup_json,'$.method')='cli') RETURNING id").all(connectionId)) as Array<{ id: string }>;
   for (const row of rows) { invalidateConnectorRequests(home, row.id); clearConnectorAuthorizationPresentation(home, row.id); }
+  told(home, rows.length);
 }
 /** Stopping one work withdraws only the unfinished requests it owns, never another session's independent request. */
 export function cancelConnectorAuthorizationsForSession(home: string, sessionId: string, actorId: string): void {
   const rows = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='cancelled' WHERE json_extract(initiator_json,'$.runtime_session_id')=? AND json_extract(initiator_json,'$.actor_id')=? AND (status IN ('prepared','pending') OR status='failed' AND json_extract(setup_json,'$.method')='cli') RETURNING id")
     .all(sessionId, actorId)) as Array<{ id: string }>;
   for (const row of rows) { invalidateConnectorRequests(home, row.id); clearConnectorAuthorizationPresentation(home, row.id); }
+  told(home, rows.length);
 }
 export function pendingConnectorAuthorizationsForSession(home: string, sessionId: string, actorId: string) {
   return readConnectorsStore(home, [], db => db.prepare("SELECT id FROM connector_authorization_results WHERE json_extract(initiator_json,'$.runtime_session_id')=? AND json_extract(initiator_json,'$.actor_id')=? AND status IN ('prepared','pending') AND expires_at>=?")
@@ -182,14 +194,16 @@ export function connectorAuthorizationForState(home: string, state: string) {
 
 /** A new human message parks commits, without deciding whether the connection is still wanted. */
 export function holdConnectorAuthorizationsForSession(home: string, sessionId: string, actorId: string, revision: string): void {
-  withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET initiator_json=json_set(initiator_json,'$.intent_revision',?,'$.commit_held',json('true')) WHERE json_extract(initiator_json,'$.runtime_session_id')=? AND json_extract(initiator_json,'$.actor_id')=? AND status IN ('prepared','pending')")
+  const { changes } = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET initiator_json=json_set(initiator_json,'$.intent_revision',?,'$.commit_held',json('true')) WHERE json_extract(initiator_json,'$.runtime_session_id')=? AND json_extract(initiator_json,'$.actor_id')=? AND status IN ('prepared','pending')")
     .run(revision, sessionId, actorId));
+  told(home, changes);
 }
 
 export function releaseConnectorAuthorizationIntent(home: string, id: string, revision: string): void {
   const changed = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET initiator_json=json_set(initiator_json,'$.commit_held',json('false')) WHERE id=? AND json_extract(initiator_json,'$.intent_revision')=? AND status IN ('prepared','pending') AND expires_at>=?")
     .run(id, revision, Date.now()));
   if (!changed.changes) throw connectorErrors["connector.connection.invalid"]("接入要求已变化或请求已结束，请读取最新状态");
+  told(home, changed.changes);
 }
 
 /** The client stays on the person's machine, so a failed CLI check (usually a missing sign-in) reopens the same request for a retry,
@@ -197,5 +211,6 @@ export function releaseConnectorAuthorizationIntent(home: string, id: string, re
 export function reopenFailedCliAuthorization(home: string, id: string): void {
   const changed = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='prepared' WHERE id=? AND status='failed' AND json_extract(setup_json,'$.method')='cli' AND expires_at>=?").run(id, Date.now()));
   if (!changed.changes) throw connectorErrors["connector.connection.invalid"]("接入请求已过期或已变化，请重新发起");
+  told(home, changed.changes);
 }
 const failedCli = (setup: string | null) => setup !== null && (JSON.parse(setup) as { method?: string }).method === "cli";

@@ -12,7 +12,7 @@
 
 ### 动作、权限与失败结果
 
-> **113 ⑩（2026-12-04）改为一点生效：** 删去修订号、回执、`request_id`、撤销动作与 `appearance-sync.ts`；外观存于 `home.db` 的 `appearance_selection` 一行。顶层文档订阅 `GET /api/ui/appearance/events`（只发不带内容的 `ready`/`changed`），框架内文档经同源 `BroadcastChannel` 的「已过期」信号各自重读；下文 B 段关于修订号、回执核对、交接与恢复 Dialog 的段落为历史记录，以本节和 `spec.md` 决定表为准。
+> **113 ⑩（2026-12-04）改为一点生效：** 删去修订号、回执、`request_id`、撤销动作与 `appearance-sync.ts`；外观存于 `home.db` 的 `appearance_selection` 一行。顶层文档订阅 `GET /api/ui/appearance/events`（只发不带内容的 `ready`/`changed`；113 B-09 起并入外壳唯一事件流 `/api/events` 的 `platform` 帧，主题 `appearance`，外观自己的流已删），框架内文档经同源 `BroadcastChannel` 的「已过期」信号各自重读；下文 B 段关于修订号、回执核对、交接与恢复 Dialog 的段落为历史记录，以本节和 `spec.md` 决定表为准。
 
 以下两项是设置和应急恢复所需的缺口，公开输入输出放在现有 `platform/ui`。Local Host 在 [`project-host.ts`](../../apps/local-host/src/project-host.ts) 的平台 provider 集合登记一次，provider 拟为 `system.appearance`，范围 Home、受众 `user`。沿 [`local-owner-permissions.ts`](../../apps/local-host/src/local-owner-permissions.ts) 的按 provider 授权，Web 薄适配器绑定准确动作并收窄为读取或写入权限；原生恢复入口走同一绑定。actor、Home、会话和目标作用域来自已验证的入口，动作参数只描述要选的定义和操作。浏览器的操作请求标识与现有一次性传输键分开，传输拒绝重复请求后仍能只读核对原操作。名称经合同合审确定，动作首次按 1 登记。
 

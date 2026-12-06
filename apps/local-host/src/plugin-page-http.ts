@@ -17,6 +17,8 @@ import { stageOpeningView } from "@molis-ai/molis-work-contracts/platform/plugin
 import { handlePageLocales } from "./web-ui-locales.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { BUILDER_PLUGIN_ID } from "@molis-ai/molis-work-plugin-studio";
+import { ensurePluginStudioPageActivation } from "./plugin-studio-surface-page.js";
 
 /** The person this authenticated page request belongs to, as the Host's own local entry builds them, for the life of the page. */
 const pagePerson = (context: WebRequestContext, project: LocalHostProjectReference | undefined, signal: AbortSignal): Promise<ActionCallContext> =>
@@ -154,6 +156,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       || body.producer !== undefined && (typeof body.producer !== "string" || body.mount === undefined))
       throw new ActionError("actions.input_invalid", "请选择插件");
     // A platform surface is in every project, so its page has no shown-list key.
+    if (body.plugin_id === BUILDER_PLUGIN_ID) ensurePluginStudioPageActivation(serverOptions.homeDirectory, localHost);
     const surface = hostSurfaceByManifestId(body.plugin_id);
     const selected = await stagePageSelection(context, project, body);
     if (body.plugin_id === localHost.shelf?.manifest.plugin_uuid) await localHost.shelf.ready();

@@ -116,6 +116,7 @@ import { ShelfPart } from "./shelf-part.js";
 import { pluginPagesFor, retainHostPluginPages } from "./plugin-page-authority.js";
 import { shellSubjectReader } from "./attention-http.js";
 import { onAttentionChangeOf } from "./attention-changes.js";
+import { onPlatformChange } from "./platform-changes.js";
 import { settledPluginRefresh } from "./plugin-refresh.js";
 import { homePluginActions, withPreparedActions } from "./plugin-actions-client.js";
 import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
@@ -339,7 +340,8 @@ export class MolisWorkLocalHost {
       const { pages, release } = retainHostPluginPages(home);
       const unbind = pages.events.bindSubjectReader(shellSubjectReader(this));
       const attention = onAttentionChangeOf(project => pages.events.attention(project));
-      this.stopShellEvents = () => { attention(); unbind(); release(); };
+      const platformChanges = onPlatformChange(home, topic => pages.events.platform(topic));
+      this.stopShellEvents = () => { attention(); platformChanges(); unbind(); release(); };
     }
     if (home) this.assistantStore = assistantStoreFor(home);
     if (home) this.shelf = new ShelfPart({ home, actorId: LOCAL_PERSON_ACTOR_ID, ownerClosing: () => !!this.closing.started,
@@ -966,7 +968,7 @@ export function createMolisWorkLocalHost(options: MolisWorkLocalHostOptions = {}
 }
 
 /** A query that calls others as its caller (where actions are used, the AI kit): the caller's own client, in the caller's own scope. */
-function callerOwnClient(host: MolisWorkLocalHost, caller: ActionCallContext): ActionClient {
+function callerOwnClient(host: MolisWorkLocalHost, caller: ActionCallContext): HostActionClient {
   const project = caller.project_id ? host.projects().find(row => row.project_id === caller.project_id) : undefined;
   if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "缺少当前项目运行环境");
   return project ? host.actionClient(project) : host.homeActionClient();

@@ -233,13 +233,12 @@ test("07-2a N53 request counts: loading the chooser and a project page, switchin
   // CI timing; the ceilings are call budgets, so a duplicate read or a whole page read again lands above them.
   const MEASURED = { chooser: 15, todo: 39, project: 31, tab: 10, side: 10 };
   const CALL_SLACK = 3;
-  // Batch 16 adds one selected language script per document, words per authorized frame, and one appearance subscription.
+  // Batch 16 adds one selected language script per document and words per authorized frame. The appearance rides the shell's one event stream.
   const LANGUAGE_SCRIPT = /^\/assets\/locale\/workbench\.(zh|en)\.[a-f0-9]{24}\.js$/u;
   for (const name of PHASES) {
     const reads = requestsIn(name);
     const words = reads.filter(one => one.method === "GET" && LANGUAGE_SCRIPT.test(one.path));
     const frameWords = reads.filter(one => one.method === "GET" && one.path === "/api/ui/locales");
-    const appearance = reads.filter(one => one.method === "GET" && one.path === "/api/ui/appearance/events");
     const registrations = reads.filter(one => one.method === "POST" && one.path === "/api/host/plugin-pages");
     // The chooser uses only the shell. Each project document registers the inline Goals board once, so it hears Goals' change notices;
     // the first Todo visit also mounts Todo's own document, and the tab switch and the opened side each mount one plugin document.
@@ -247,8 +246,8 @@ test("07-2a N53 request counts: loading the chooser and a project page, switchin
     assert.equal(registrations.length, expectedRegistrations, `${name}: register each opened plugin document exactly once`);
     assert.equal(words.length, new Set(words.map(one => one.frame)).size, `${name}: at most one language script per document`);
     assert.ok(frameWords.length <= registrations.length, `${name}: no repeated frame word reads`);
-    assert.ok(appearance.length <= 1, `${name}: one appearance subscription`);
-    const other = reads.length - words.length - frameWords.length - appearance.length;
+    assert.equal(reads.filter(one => one.path === "/api/ui/appearance/events").length, 0, `${name}: no stream of the appearance's own`);
+    const other = reads.length - words.length - frameWords.length;
     assert.ok(other <= MEASURED[name] + CALL_SLACK, `${name}: ${other} existing requests, over the measured ${MEASURED[name]} + ${CALL_SLACK} allowance: ${JSON.stringify(tally(name))}`);
   }
   assert.ok(seen.some(one => one.path === "/assets/molis-work-workbench.css"), "a document asked for the shared stylesheet");

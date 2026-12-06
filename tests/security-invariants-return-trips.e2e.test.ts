@@ -94,7 +94,7 @@ test("S-return-trip-delivery another window's trip is not handed over, and a sav
   await browser.waitFor("document.querySelector('[data-model-base-url]')?.value === 'https://api.deepseek.com'");
   await browser.evaluate(`(() => { for (const [selector, value] of [["[data-model-base-url]", ${JSON.stringify(standIn.baseUrl)}], ["[data-model-api-key]", "stand-in-wrong-key-0123456789"]]) {
     const field = document.querySelector(selector); field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); } })()`);
-  await browser.click("[data-model-save]");
+  await browser.click("[data-model-save-check]");
   await browser.waitFor("document.querySelector('[data-model-status]')?.hasAttribute('data-failed')", 20_000);
   assert.equal(await browser.evaluate("document.body.dataset.desktopSurface"), "settings", "the settings stay open");
   assert.equal(await browser.evaluate("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState"), "waiting");
@@ -112,7 +112,7 @@ test("S-return-trip-delivery ⑯ a sign-in landing page starts as a new window: 
   await opened();
   const before = await browser.evaluate<string>("sessionStorage.getItem('molis-work:return-window')");
   // The same tab lands on the authorization's answer within the reload mark: still a new window, as a copied tab would be.
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${SURFACE}&settingsPath=${encodeURIComponent("/settings/connectors?connected=github")}` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${SURFACE}&settingsPath=${encodeURIComponent("/settings/connectors?setup=a-1")}` }, browser.sessionId));
   await browser.waitFor("document.body.dataset.desktopSurface === 'settings'", 15_000);
   assert.notEqual(await browser.evaluate("sessionStorage.getItem('molis-work:return-window')"), before, "a new window number");
   assert.equal(await stored(), undefined, "the trips it was handed are removed");

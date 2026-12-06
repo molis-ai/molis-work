@@ -6,6 +6,7 @@ import { PersonalSync, syncNamespace } from '@molis-ai/molis-work-module-sync-re
 import type { SyncCatalogReader } from './personal-runtime-sync-authority.js';
 import { projectSyncMap } from './project-sync-catalog.js';
 import { withSyncOwnerConnections } from './sync-owner-connections.js';
+import { platformChanged } from './platform-changes.js';
 
 type Status = ReturnType<PersonalSync['status']>;
 
@@ -18,15 +19,39 @@ export class LocalPersonalSync extends PersonalSync {
   private activeCycles = 0;
   private readonly owners = new AbortController();
 
+  private told?: ReturnType<typeof setTimeout>;
+  private tellAgain = false;
+
   constructor(options: ConstructorParameters<typeof PersonalSync>[0], private readonly settings: {
     check(): void; readCatalog?: SyncCatalogReader; home: string; projectJournals: ReadonlySet<string>;
     ownerRevision?(namespace: string): string | null; protectionRevision?(namespace: string): string | null;
     available(): string; generation?(): number;
-  }) { super(options); }
+  }) {
+    let self: LocalPersonalSync | undefined;
+    super({ ...options, onTransfer: () => self?.statusChanged() });
+    self = this;
+  }
 
-  private invalidate() { this.epoch++; this.cached = undefined; }
+  /**
+   * The status a page shows may have changed: said on the Home's page bus (`platform` frame, topic `sync`) at once, then at most once a
+   * second while changes keep coming (a transfer reports every chunk), with the last one always said.
+   */
+  private statusChanged() {
+    if (this.told) { this.tellAgain = true; return; }
+    platformChanged(this.settings.home, 'sync');
+    const quiet = () => {
+      if (!this.tellAgain) { this.told = undefined; return; }
+      this.tellAgain = false;
+      platformChanged(this.settings.home, 'sync');
+      this.told = setTimeout(quiet, 1000);
+      this.told.unref?.();
+    };
+    this.told = setTimeout(quiet, 1000);
+    this.told.unref?.();
+  }
+  private invalidate() { this.epoch++; this.cached = undefined; this.statusChanged(); }
   override notifyLocalChange() { this.invalidate(); super.notifyLocalChange(); }
-  override close() { this.owners.abort(); this.invalidate(); super.close(); }
+  override close() { this.owners.abort(); this.invalidate(); clearTimeout(this.told); super.close(); }
   override async run() {
     this.activeCycles++; this.invalidate();
     try { await withSyncOwnerConnections(this.settings.home, this.owners.signal, () => super.run()); }
@@ -115,5 +140,5 @@ export class LocalPersonalSync extends PersonalSync {
     }
   }
 
-  invalidateSettings() { this.cached = undefined; }
+  invalidateSettings() { this.cached = undefined; this.statusChanged(); }
 }

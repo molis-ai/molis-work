@@ -206,7 +206,7 @@ export function returnRelay(data: unknown, pane: string, surface: string): { hre
 export function returnLanding(search: string, origin: string): boolean {
   const boot = new URLSearchParams(search);
   if (!boot.has("settingsPath")) return false;
-  try { const asked = new URL(boot.get("settingsPath") || "/", origin).searchParams; return ["connected", "connection_error", "setup"].some(key => asked.has(key)); }
+  try { const asked = new URL(boot.get("settingsPath") || "/", origin).searchParams; return asked.has("setup"); }
   catch { return false; }
 }
 

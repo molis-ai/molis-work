@@ -85,7 +85,7 @@ test('real browser creates a Feed → Shelf action workflow, maps fields, and wr
   // B2 #2520: the run list carries each station without its payload or action result; reading the one run gives the action result whole.
   const runs = openWorkflowsStore(b.homeDirectory, b.projectId!);
   try {
-    const [summary] = runs.instances(runs.list()[0]!.workflow_id);
+    const [summary] = runs.instancesPage(runs.list()[0]!.workflow_id, {}).items;
     assert.ok(summary!.steps.length >= 2);
     assert.equal(summary!.steps.some(step => 'payload' in step || 'result' in step), false);
     assert.ok(runs.instance(summary!.instance_id).steps.some(step => JSON.stringify(step.result ?? null).includes(saved[0]!.item_id)));

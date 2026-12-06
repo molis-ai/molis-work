@@ -1,4 +1,5 @@
 import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { codingSubtaskFollow } from "./subtask-follow.js";
 import type { PluginKeptJob, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { delegationViewOf } from "./delegation-view.js";
@@ -36,6 +37,8 @@ export interface CodingActivation {
   readonly state: { read: Promise<unknown> | null; next: Promise<unknown> | null };
   readonly route: ReturnType<typeof codingRouteEntry>;
   readonly waits: ReturnType<typeof codingWakeLoop<CodingExecution>>;
+  /** The followers of subagents a person set going again (subtask-follow.ts). */
+  readonly subtasks: ReturnType<typeof codingSubtaskFollow>;
 }
 
 /** `failure` turns a route's error into its answer (routes.ts). */
@@ -50,10 +53,11 @@ export function startCodingActivation(context: PluginStartContext, execution: Co
     record: (from, id) => from.sessions.get(projectId, id),
     startRound: (record, body, api, from, beforeWrite) => startRound(activation, record, body, api, from, beforeWrite) });
   const activation: CodingActivation = { context, execution, projectId, busy, summaries: summaryCache(), writeChecks: writeCheckCache(), fileIndexes: new Map(), environmentChecks: new Map(), following: new Map(),
-    state: { read: null, next: null }, route: codingRouteEntry(context, execution, actions, failure), waits };
-  // The loops' job is kept while the activation starts, the one place outside a command it may be kept from: a later
-  // `coding.state` read only wakes it. Idle, it asks the Agent runtime nothing.
+    state: { read: null, next: null }, route: codingRouteEntry(context, execution, actions, failure), waits, subtasks: codingSubtaskFollow(context) };
+  // The loops' job and the subagents' followers are kept while the activation starts, the one place outside a command they may be
+  // kept from: a later `coding.state` read or subagent route only wakes them. Idle, they ask the Agent runtime nothing.
   waits.keep();
+  activation.subtasks.keep();
   // Recovery after a restart: only a project with sessions tied to an Agent run starts the Agent runtime here. Starting the
   // plugin (or discovering its actions) must not initialize the runtime's storage when there is nothing to wake. Coding does not
   // wait for the runtime to be ready first: the Agent capability handlers initialize it themselves (agent-host-composition.ts),

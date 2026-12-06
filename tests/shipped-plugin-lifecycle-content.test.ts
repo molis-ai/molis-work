@@ -18,7 +18,7 @@ const CONTENT: Record<string, Shipped> = {
     titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/forms`)).items) },
   workflows: { key: "workflows", plugin_id: "738c293f-f4f6-4752-9526-2580d65c2ae4", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/workflows`, { title }),
-    titles: async (web, routes) => titlesOf((await web.get<{ workflows: Array<{ title: string }> }>(`${routes}/workflows`)).workflows) },
+    titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/workflows`)).items) },
   // In every new project by its plugin list; a daily task is what the person writes here.
   schedule: { key: "schedule", plugin_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", scope: "project", stops_when_removed: true,
     write: (web, routes, title) => web.post(`${routes}/tasks`, { title, instructions: "每天看一遍", time: "09:00" }),

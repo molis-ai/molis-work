@@ -75,7 +75,7 @@ test("AC-05: until a new session's first read lands, its composer stays closed a
 
 test("AC-05: when a session's first read fails, the next read gives the box its draft and opens it", { timeout: 90_000 }, async t => {
   const opened = await openCoding(t); if (!opened) return;
-  const { click, evaluate, waitFor, box, closed, start, owner } = opened;
+  const { click, evaluate, waitFor, box, closed, start, comeBack, owner } = opened;
   const first = await start();
 
   await evaluate(`hold.except=${JSON.stringify(first)};hold.what='read';hold.fail=true;hold.next='read'`);
@@ -84,7 +84,9 @@ test("AC-05: when a session's first read fails, the next read gives the box its 
   await waitFor("hold.seen >= 1");
   await waitFor(`document.querySelector('${coding} [data-coding-status]')?.textContent.includes('第一次读取失败')`);
   assert.equal((await closed()).task, true, "the failed read put no draft in: the box stays closed");
-  // The session view reads again on its own (held here, so the box is seen closed before it); that read puts the draft in.
+  // The session view reads again when the person comes back to it (held here, so the box is seen closed before it); that read puts
+  // the draft in.
+  await comeBack();
   await waitFor("hold.seen === 2 && typeof hold.release === 'function'", 15_000);
   assert.equal((await closed()).task, true);
   await evaluate("hold.release()");
@@ -172,7 +174,7 @@ test("AC-05: a choice open in a dialog when「新会话」is pressed is closed u
 
 test("AC-05: review notes handed back to a session whose first read failed are refused and kept; the box takes them once it holds that session's own draft, never the words of the session shown before", { timeout: 120_000 }, async t => {
   const opened = await openCoding(t); if (!opened) return;
-  const { evaluate, waitFor, box, current, closed, start, saved, openItem, owner } = opened;
+  const { evaluate, waitFor, box, current, closed, start, saved, openItem, comeBack, owner } = opened;
   const SECOND_WORDS = "乙会话里写好的任务", TASK = "按审查意见修改 note.txt 第 1 行";
   const second = await start(SECOND_WORDS);
   await waitFor(confirmed(second, SECOND_WORDS));
@@ -204,7 +206,8 @@ test("AC-05: review notes handed back to a session whose first read failed are r
   assert.deepEqual((await saved(second)).slice(earlier), [], "nothing was saved into the second session");
   assert.equal(await local(), null, "this window keeps no unconfirmed copy of its draft, and none of the first session's words");
 
-  // The next read is held, then lands: the box holds the second session's own draft.
+  // The next read (the person comes back to the window) is held, then lands: the box holds the second session's own draft.
+  await comeBack();
   await waitFor("hold.seen === 2 && typeof hold.release === 'function'", 15_000);
   await evaluate("hold.release()");
   await owner.waitFor(CODING_OPEN);

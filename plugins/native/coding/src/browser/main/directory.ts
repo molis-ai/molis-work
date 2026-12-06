@@ -6,6 +6,10 @@ import { el, errorMessage } from "../dom.js";
 import { renderGoalFace } from "./goals.js";
 import type { Page } from "./page.js";
 import type { SessionRecord } from "./shapes.js";
+import type { Page as ListPage } from "@molis-ai/molis-work-contracts/platform/refresh";
+
+/** How many archived sessions one read brings; the person pages on from there. */
+const ARCHIVED_PAGE = 50;
 
 const NEEDS_YOU = Object.keys(CODING_SESSION_ASKS);
 const BUSY = ["running", "paused", "waiting-answer", "waiting-approval", "queued"];
@@ -219,17 +223,23 @@ export function renderDirectory(page: Page) {
 }
 
 
-/** Read one owner page; leaving this directory invalidates its late answer without retaining a command. */
-export async function loadArchivedDirectory(page: Page, more = false): Promise<void> {
-  if (!more) page.s.archivedDirectory = { rows: [], next_cursor: null, loading: false };
+/**
+ * Reads the owner's archived sessions: the first page, the next one (`more`), or `again` the rows already shown, in one read so a
+ * refresh keeps what the person paged in. Leaving this directory drops a late answer.
+ */
+export async function loadArchivedDirectory(page: Page, mode: "first" | "more" | "again" = "first"): Promise<void> {
+  const shown = page.s.archivedDirectory?.rows ?? [];
+  if (mode === "again" && !page.s.archivedDirectory) return;
+  // Read again, the rows shown stay until the answer replaces them.
+  if (mode !== "more") page.s.archivedDirectory = { rows: mode === "again" ? shown : [], next_cursor: null, loading: false };
   const state = page.s.archivedDirectory;
-  if (!state || state.loading || more && !state.next_cursor) return;
+  if (!state || state.loading || mode === "more" && !state.next_cursor) return;
   state.loading = true; directoryStatus(page, "");
   try {
-    const result = await api<{ sessions: SessionRecord[]; next_cursor: string | null }>(page,
-      "/sessions?archived=true&limit=50" + (more ? "&cursor=" + encodeURIComponent(state.next_cursor!) : ""));
+    const result = await api<ListPage<SessionRecord>>(page, "/sessions?archived=true&page_size=" + Math.max(ARCHIVED_PAGE, mode === "again" ? shown.length : 0)
+      + (mode === "more" ? "&cursor=" + encodeURIComponent(state.next_cursor!) : ""));
     if (page.s.archivedDirectory !== state) return;
-    state.rows = [...state.rows, ...result.sessions]; state.next_cursor = result.next_cursor;
+    state.rows = mode === "more" ? [...state.rows, ...result.items] : [...result.items]; state.next_cursor = result.next_cursor;
   } catch (error) { directoryStatus(page, errorMessage(error)); throw error; }
   finally { state.loading = false; renderDirectory(page); }
 }

@@ -77,8 +77,8 @@ test("QEA-78 history refresh and save receipts preserve the chosen result and se
   await ctx.show();
   await frame.evaluate("releaseHistory()");
   await frame.waitFor("document.querySelector('[data-git-result-status]').textContent.includes('已保存')");
-  const readResults = () => browser.web.get<{ results: Array<{ result: { review: { review_id: string } }; saved?: { reference: { artifact_id: string; version: number } } }> }>(`/projects/${browser.projectId}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/results?workspace_id=${ctx.workspace.workspace_id}`);
-  const stored = (await readResults()).results.find(row => row.result.review.review_id === ids[1]);
+  const readResults = () => browser.web.get<{ items: Array<{ result: { review: { review_id: string } }; saved?: { reference: { artifact_id: string; version: number } } }> }>(`/projects/${browser.projectId}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/results?workspace_id=${ctx.workspace.workspace_id}`);
+  const stored = (await readResults()).items.find(row => row.result.review.review_id === ids[1]);
   assert.ok(stored?.saved?.reference.artifact_id, "the original save produced an actual fixed artifact");
   await choose(ids[0]!);
   await frame.evaluate("historyMode = 'fail'; historyHeld = false");
@@ -86,11 +86,11 @@ test("QEA-78 history refresh and save receipts preserve the chosen result and se
   await choose(ids[1]!); await frame.evaluate("releaseHistory()");
   await frame.waitFor("document.querySelector('[data-git-result-save]').disabled");
   assert.doesNotMatch(await frame.evaluate<string>("document.querySelector('[data-git-result-status]').textContent"), /qea-old-save-failure/u);
-  assert.deepEqual((await readResults()).results.find(row => row.result.review.review_id === ids[1])?.saved?.reference, stored.saved.reference);
+  assert.deepEqual((await readResults()).items.find(row => row.result.review.review_id === ids[1])?.saved?.reference, stored.saved.reference);
   await choose(ids[0]!); await frame.waitFor("!document.querySelector('[data-git-result-save]').disabled");
   await frame.click("[data-git-result-save]");
   await frame.waitFor("document.querySelector('[data-git-result-status]').textContent.includes('已保存')");
-  assert.equal((await readResults()).results.filter(row => row.saved).length, 2);
+  assert.equal((await readResults()).items.filter(row => row.saved).length, 2);
 });
 
 for (const surface of ["git", "coding"] as const) test(`QEA-78 QEA-170 ${surface} returning to the directory does not revive an older commit review response`, { timeout: 120_000 }, async t => {

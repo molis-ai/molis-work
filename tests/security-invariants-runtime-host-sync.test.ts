@@ -1,3 +1,4 @@
+import { inlineSyncBytes } from './fixtures/inline-sync-blob.js';
 import type {PluginDefinition} from '@molis-ai/molis-work-contracts/platform/plugin';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -43,7 +44,7 @@ test('S-136 PCSYNC-01/15/25 actual Host discovers independent SDK data and names
   assert.throws(()=>a.withReplica(replica=>replica.hasProjectChanges!('unrelated-project')),{code:'actions.plugin_unavailable'},'the personal space\'s notes invent no other project\'s owner');
   assert.deepEqual(mutation.value, { sync_runtime: 1, spaceId: f.space.spaceId, projectId: PERSONAL_SPACE_PROJECT_ID, value: { text: 'portable original', attachment: bytes.toString('base64') } });
   const encoded = a.content!.encode(mutation.key, mutation.value);
-  const value = await b.content!.decode(mutation.key, encoded.value, async ref => encoded.blobs.find(blob => blob.digest === ref.digest)!.bytes);
+  const value = await b.content!.decode(mutation.key, encoded.value, async ref => inlineSyncBytes(encoded.blobs.find(blob => blob.digest === ref.digest)));
   await b.prepare({ ...mutation, value, revision: 1 });
   b.withReplica(replica => replica.receive({ ...mutation, value, revision: 1 }));
   assert.deepEqual(f.samples[1]!.read().notes['same-key'], f.samples[0]!.read().notes['same-key']);
@@ -80,7 +81,7 @@ test('S-136 S-127 PCSYNC-15 Host conflict and recovery values retain the same sc
   const inspected=b.withReplica(r=>r.inspectConflict!(next.key));assert.ok(inspected);
   const local={sync_runtime:1,spaceId:f.space.spaceId,projectId:PERSONAL_SPACE_PROJECT_ID,value:f.samples[1]!.read().notes.note};
   assert.deepEqual(inspected.local,local);assert.deepEqual(inspected.remote,next.value);
-  const encoded=b.content!.encode(next.key,inspected.local),decoded=await b.content!.decode(next.key,encoded.value,async ref=>encoded.blobs.find(blob=>blob.digest===ref.digest)!.bytes);assert.deepEqual(decoded,local);
+  const encoded=b.content!.encode(next.key,inspected.local),decoded=await b.content!.decode(next.key,encoded.value,async ref=>inlineSyncBytes(encoded.blobs.find(blob=>blob.digest===ref.digest)));assert.deepEqual(decoded,local);
   b.withReplica(r=>r.resolve(next.key,'remote',inspected.revision,inspected.state));
   const retained=b.withReplica(r=>{const record=r.recoveries!()[0]!;return r.inspectRecovery!(record.id);});assert.ok(retained);
   assert.deepEqual(retained.local,local);assert.deepEqual(retained.remote,next.value);

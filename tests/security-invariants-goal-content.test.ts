@@ -1,3 +1,4 @@
+import { inlineSyncBytes } from './fixtures/inline-sync-blob.js';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -21,7 +22,7 @@ function fixture(t: TestContext) {
   const key = JSON.stringify(['project', 'project_goals', 'project']);
   const value = { format: 1, spaceId: space.spaceId, project: { id: 'project', title: '目标' }, facts: { goals: { text: '中文🙂'.repeat(300000) } }, journal: { events: [] } };
   const encoded = codec.encode(key, value);
-  const read = async (ref: SyncBlobReference) => { const blob = encoded.blobs.find(b => b.digest === ref.digest && b.size === ref.size); assert.ok(blob); return blob.bytes; };
+  const read = async (ref: SyncBlobReference) => { const blob = encoded.blobs.find(b => b.digest === ref.digest && b.size === ref.size); assert.ok(blob); return inlineSyncBytes(blob); };
   return { codec, key, value, encoded, read, revoke: () => { active = false; } };
 }
 

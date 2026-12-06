@@ -1,3 +1,4 @@
+import { inlineSyncBytes } from './inline-sync-blob.js';
 import { syncRoundResponse } from './sync-round.js';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -19,14 +20,14 @@ export function fixedSyncDownload(policy:SpaceSyncPolicy,event:SyncEvent&{attach
    assert.equal(method,'POST');const payload=JSON.parse(String(init?.body));
    assert.equal(payload.namespace,JSON.stringify([policy.selections[0]!.plugin_id,policy.selections[0]!.publisher_id,policy.selections[0]!.publisher_signature,policy.selections[0]!.collection_id,policy.selections[0]!.schema_version]));
    assert.equal(payload.policyRevision,policy.revision);assert.equal(payload.mutation.key,event.key);assert.equal(payload.mutation.base,event.revision);assert.match(payload.mutation.operationId,/^conflict-[a-f0-9]{64}$/);
-   for(const reference of payload.attachments){const source=byDigest.get(reference.digest)??uploads.find(b=>b.digest===reference.digest);assert.ok(source);assert.equal(reference.size,source.size);assert.equal(hash(source.bytes),source.digest);}
+   for(const reference of payload.attachments){const source=byDigest.get(reference.digest)??uploads.find(b=>b.digest===reference.digest);assert.ok(source);assert.equal(reference.size,source.size);assert.equal(hash(inlineSyncBytes(source)),source.digest);}
    return Response.json({accepted:true,revision:event.revision+1});
   }
   const digest=url.searchParams.get('digest')??(typeof init?.body==='string'?String(JSON.parse(init.body).digest):'');
-  const blob=byDigest.get(digest)??uploads.find(b=>b.digest===digest);assert.ok(blob,'only declared, frozen fixture bytes can be requested');assert.equal(hash(blob.bytes),digest);
-  if(url.pathname==='/v1/blobs/chunk'){assert.equal(method,'GET');const part=Number(url.searchParams.get('part'));return new Response(Buffer.from(blob.bytes.subarray(part*4194304,(part+1)*4194304)));}
+  const blob=byDigest.get(digest)??uploads.find(b=>b.digest===digest);assert.ok(blob,'only declared, frozen fixture bytes can be requested');assert.equal(hash(inlineSyncBytes(blob)),digest);
+  if(url.pathname==='/v1/blobs/chunk'){assert.equal(method,'GET');const part=Number(url.searchParams.get('part'));return new Response(Buffer.from(inlineSyncBytes(blob).subarray(part*4194304,(part+1)*4194304)));}
   assert.ok(['/v1/blobs/status','/v1/blobs/reserve'].includes(url.pathname));
-  const parts=[];for(let offset=0,part=0;offset<blob.size;offset+=4194304,part++)parts.push({part,checksum:hash(blob.bytes.subarray(offset,offset+4194304))});
+  const parts=[];for(let offset=0,part=0;offset<blob.size;offset+=4194304,part++)parts.push({part,checksum:hash(inlineSyncBytes(blob).subarray(offset,offset+4194304))});
   return Response.json({digest:blob.digest,size:blob.size,ready:true,parts});
  };
 }

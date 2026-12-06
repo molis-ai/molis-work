@@ -36,7 +36,7 @@ function setup(t:TestContext,values:string[], reject?:(items:SyncMutation[])=>Re
       if(path==='/v1/quota'){quotaReads++;return Response.json({usedBytes:events.length,limitBytes:100000000});}
       if(init?.method!=='POST'){changesReads++;return Response.json(page(Number(url.searchParams.get('after'))));}
       const body=String(init.body), wire=JSON.parse(body);
-      const members=(wire.changes??[wire]).map((row:{mutation:SyncMutation})=>row.mutation);
+      const members:SyncMutation[]=(wire.changes??[wire]).map((row:{mutation:SyncMutation})=>row.mutation);
       const after=headers.get('x-molis-sync-after');
       posts.push({count:members.length,bytes:Buffer.byteLength(body),after});
       const refused=reject?.(members);

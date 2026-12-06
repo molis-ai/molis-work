@@ -239,9 +239,6 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.31.0
         version: 1.31.0(zod@4.4.3)
-      '@molis-ai/molis-work-im-ui':
-        specifier: workspace:*
-        version: link:packages/im-ui
       '@molis-ai/molis-work-module-local-collab':
         specifier: workspace:*
         version: link:modules/local-collab
@@ -330,9 +327,6 @@ importers:
       '@molis-ai/molis-work-design-system':
         specifier: workspace:*
         version: link:../../packages/design-system
-      '@molis-ai/molis-work-im-ui':
-        specifier: workspace:*
-        version: link:../../packages/im-ui
       '@molis-ai/molis-work-integration-catalog':
         specifier: workspace:*
         version: link:../../plugins/official-integrations/catalog
@@ -557,9 +551,6 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@molis-ai/molis-work-im-ui':
-        specifier: workspace:*
-        version: link:../../packages/im-ui
       '@molis-ai/molis-work-module-local-collab':
         specifier: workspace:*
         version: link:../../modules/local-collab
@@ -572,9 +563,6 @@ importers:
       '@molis-ai/molis-work-design-system':
         specifier: workspace:*
         version: link:../../packages/design-system
-      '@molis-ai/molis-work-im-ui':
-        specifier: workspace:*
-        version: link:../../packages/im-ui
       '@molis-ai/molis-work-module-artifacts':
         specifier: workspace:*
         version: link:../../modules/artifacts
@@ -1053,22 +1041,6 @@ importers:
       lucide:
         specifier: ^1.31.0
         version: 1.31.0
-
-  packages/im-ui:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@molis-ai/molis-work-design-system':
-        specifier: workspace:*
-        version: link:../design-system
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../plugin-sdk
-    devDependencies:
-      esbuild:
-        specifier: ^0.28.2
-        version: 0.28.2
 
   packages/kernel:
     dependencies:

@@ -39,7 +39,6 @@
     "@molis-ai/molis-work-app-workbench": "workspace:*",
     "@molis-ai/molis-work-contracts": "workspace:*",
     "@molis-ai/molis-work-design-system": "workspace:*",
-    "@molis-ai/molis-work-im-ui": "workspace:*",
     "@molis-ai/molis-work-integration-catalog": "workspace:*",
     "@molis-ai/molis-work-kernel": "workspace:*",
     "@molis-ai/molis-work-module-acceptance": "workspace:*",

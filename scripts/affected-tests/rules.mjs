@@ -115,7 +115,7 @@ export const FULL_REGRESSION = {
 // ---- what a UI change is ---------------------------------------------------------------------------------------------------
 export const UI = {
   /** Packages whose sources are all UI. */
-  packages: ["apps/workbench", "packages/design-system", "packages/ui-host", "packages/im-ui"],
+  packages: ["apps/workbench", "packages/design-system", "packages/ui-host"],
   /**
    * A file of any package that is a page, a browser program or a stylesheet, by name or place: `client.ts`, `client-views.ts`,
    * `shell-page-renderer.ts`, `styles.ts`, `ui.ts`, anything in a `client/` or `views/` folder, and css, html and svg files.

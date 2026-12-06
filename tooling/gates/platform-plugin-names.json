@@ -481,22 +481,6 @@
       "count": 1,
       "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
     },
-    "packages/im-ui/src/browser/controller-dialogs.ts": {
-      "count": 2,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "packages/im-ui/src/browser/controller-shell.ts": {
-      "count": 1,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "packages/im-ui/src/browser/controller-startup.ts": {
-      "count": 2,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "packages/im-ui/src/browser/controller-topics.ts": {
-      "count": 4,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
     "packages/plugin-sdk/src/browser.ts": {
       "count": 7,
       "remove_by": "C 线（合同台）；113-8 收官前清零"

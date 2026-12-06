@@ -47,7 +47,7 @@ export function pluginTextOwner(manifest: TextOwnerManifest): TextOwner {
 export const draftTextOwner = (manifest: { readonly plugin_uuid?: unknown; readonly ui?: unknown }): TextOwner | null =>
   typeof manifest.plugin_uuid === "string" && isOwnerName(manifest.plugin_uuid) ? pluginTextOwner(manifest as TextOwnerManifest) : null;
 
-/** One of the platform's own owners of words (`workbench`, `im-ui`, `system.shelf`): its keys start with the last segment of its name. */
+/** One of the platform's own owners of words (`workbench`, `system.shelf`): its keys start with the last segment of its name. */
 export function platformTextOwner(name: string): TextOwner {
   if (!isOwnerName(name)) throw new TypeError("platformTextOwner needs the owner's name");
   return made(name, name.slice(name.lastIndexOf(".") + 1));

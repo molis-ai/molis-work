@@ -4,7 +4,6 @@ import { resolve, join, dirname, relative, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
 import { openServerDatabase, Identity, ServerEvents, ContinuityService, startServer, memberClientId, createImDomain, type ActionFactory } from "@molis-ai/molis-work-module-local-collab";
-import { renderImPage, IM_STYLES, IM_CLIENT_SCRIPT } from "@molis-ai/molis-work-im-ui";
 import { documentGenerationRoleOf, workItemPromotionRoleOf, workProgressContinuityRoleOf, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const { values, positionals } = parseArgs({ options: { port: { type: "string", default: "4189" } }, allowPositionals: true });
@@ -120,7 +119,7 @@ let running: Awaited<ReturnType<typeof startServer>> | undefined;
 let closing: Promise<void> | undefined;
 const close = () => closing ??= (async () => { await running?.close(); storage.close(); await host.close(); })();
 try {
-  running = await startServer({ identity, continuity, events, im: createImDomain({ db: storage.db, identity, events }), imAssets: { html: renderImPage({ embedded: false }), css: IM_STYLES, script: IM_CLIENT_SCRIPT }, port });
+  running = await startServer({ identity, continuity, events, im: createImDomain({ db: storage.db, identity, events }), port });
 } catch (error) { await close(); throw error; }
 process.stdout.write(`Molis Work QA: ${running.origin}/continuity\nPairing code in ${join(directory, "connect.json")}\n`);
 const stop = () => { void close().then(() => process.exit(0), error => { process.stderr.write(String(error) + "\n"); process.exit(1); }); };

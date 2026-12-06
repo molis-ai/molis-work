@@ -71,7 +71,7 @@ export function hostTextProblems(): readonly TextProblem[] {
 
 /**
  * The key prefixes of the platform's own words, each with its owner (batch 113 X-1a): the shared words (`common`) and the locale rows of the
- * resource registry (`workbench`, `im-ui`) are the platform's (`null`), each Host surface's (Shelf, the plugin studio) is that surface's
+ * resource registry (`workbench`) are the platform's (`null`), each Host surface's (Shelf, the plugin studio) is that surface's
  * `plugin_uuid`. `t()` finds the platform's words by these prefixes, so an install keying its words with one it does not own is refused
  * before any plugin is activated (`assertOwnedNames`).
  */

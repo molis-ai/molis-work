@@ -5,7 +5,6 @@ import test from "node:test";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { createLocalHostWorkbenchRenderer } from "@molis-ai/molis-work-app-local-host";
 import { HIDDEN_SCROLLBAR_STYLES } from "@molis-ai/molis-work-design-system";
-import { IM_STYLES } from "@molis-ai/molis-work-im-ui";
 
 // The product draws no scrollbar anywhere (user, 2026-10-21): one design-system rule hides them on every page and
 // every region keeps scrolling. Under forced colours the system's bars come back, since the edge fade is off there.
@@ -35,7 +34,6 @@ test("every product document carries the rule", () => {
     "workbench.css": renderer.renderMolisWorkWorkbenchStylesheet(),
     "arrival.css": renderer.renderMolisWorkArrivalStylesheet(),
     "settings.css": renderer.renderMolisWorkSettingsStylesheet(),
-    "IM": IM_STYLES,
   };
   for (const [name, css] of Object.entries(documents)) assert.ok(css.includes(HIDDEN_SCROLLBAR_STYLES), `${name} hides scrollbars`);
 });

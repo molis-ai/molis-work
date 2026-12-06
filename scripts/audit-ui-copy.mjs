@@ -37,7 +37,7 @@ const ZH_RULES = [
   {
     id: "zh.im-thread-term",
     label: "讨论界面中文文案不要保留英文 Thread（应改用「话题」或「讨论串」）",
-    filePattern: /^packages\/im-ui\//u,
+    keyPattern: /^workbench\.discussion\./u,
     pattern: /\bThreads?\b/iu,
   },
   {
@@ -263,6 +263,7 @@ export function auditLocaleText({ file, locale, key, text, categoryFilter = null
   for (const rule of rules) {
     if (rule.tierAOnly && isTierB) continue;
     if (rule.filePattern && !rule.filePattern.test(file)) continue;
+    if (rule.keyPattern && !rule.keyPattern.test(key)) continue;
     if (categoryFilter && rule.id !== categoryFilter) continue;
     if (rule.pattern.test(text)) findings.push({ file, key, rule: rule.id, label: rule.label, text });
   }

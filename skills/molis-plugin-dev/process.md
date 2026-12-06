@@ -36,7 +36,7 @@
 
 ## 什么算"验过了"
 
-- **物理测试隔离与 T0/T1 纪律（决定 85）**：仓库内插件单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件，禁跨插件存在性、总数、硬编码文案或私有 DOM 断言）；编码循环跑 **T0**（单包构建 + `node --test` 单文件，2–10 s，免全局机器槽），PR 定稿前跑 1 次 **T1**（`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`），日常插件 PR 不跑 `full-suite`（详见 [authoring.md](authoring.md#测试) 与 [并行开发指引](../../docs/system/PARALLEL-DEVELOPMENT.md)）。
+- **物理测试隔离、童子军迁移与 T0/T1 纪律（决定 85）**：仓库内插件单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件，禁跨插件存在性、总数、硬编码文案或私有 DOM 断言）；改到存量插件时顺手将其重型整机单测迁至 `createIsolatedPluginHarness` 并清重复；防滑坡红线——仅允许删改白盒脆性测试（硬编码文案、精确总数、私有 DOM 或无故拉起整机），严禁删改 `C-01..C-12` 拒绝或公开合同断言，且必须在 PR 说明列出清单与理由；编码循环跑 **T0**（单包构建 + `node --test` 单文件，2–10 s，免全局机器槽），PR 定稿前跑 1 次 **T1**（`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`），日常插件 PR 不跑 `full-suite`（详见 [authoring.md](authoring.md#测试) 与 [并行开发指引](../../docs/system/PARALLEL-DEVELOPMENT.md)）。
 - **效率自检三节点（`pnpm dev:efficiency`）**：会话中段（约每 30 分钟 / 25 次工具调用或连续 2 次测试/CI 失败后）跑 `--hours 4`，命中 `TEST_SPAM`/`BUILD_SPAM`/`CI_POLL_LOOP`/`GIT_CHURN`/`COORD_SPAM`/`NON_DEV_RATIO_HIGH > 40%` 立即停下纠偏；T1 交接跑 1 次 `--hours 24` 并记录红灯与纠偏；每周或阶段关口（`57`/`76`/`90`）跑 `--hours 168`，保持非开发空转 `< 30%`。
 - 单元测试通过 ≠ 可以发布。改了可见界面，要在浏览器里把主路径真的点一遍。
 - 用了平台能力的功能，要在真实安装后用一次真实能力（试用和验收阶段用的是替身；联网在安装前只真的读取）。

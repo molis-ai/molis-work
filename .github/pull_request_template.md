@@ -29,6 +29,7 @@ CI 的 `checks` 作业跑密钥扫描（推送前先跑 `pnpm secrets:check`）�
 - [ ] 本机补验（macOS 专有、定向浏览器或失败复现）：经机器槽（`scripts/machine-slot.mjs`；1–3 个显式非浏览器单测文件走 T0 免槽快路径）运行 `node scripts/run-tests.mjs --jobs 1 <文件…>`；列出文件与结果，不涉及写明：
 - [ ] 路线书批次（第 8.4 节）：每个验收编号对应哪个用例或哪次走查，逐项列出，缺一项不合；护栏、脚本、CI 的改动单列「护栏改动」；不是批次 PR 写「不涉及」：
 - [ ] 失败逐项说明：与基线（`git worktree add --detach <base>`，同一批文件）对比，哪些是本 PR 引入的、哪些基线就有
+- [ ] 脆性测试修改/删除清单与理由（防滑坡红线：仅限硬编码文案、精确总数、私有 DOM 或无故拉起整机的白盒脆测；严禁删改 `C-01..C-12` 拒绝或公开合同断言；无则写「无」）：
 - [ ] 界面改动：浅色 / 深色，1440 / 1024 / 390 宽度的截图或走查记录
 
 ## 公开合同与 API 影响
@@ -57,7 +58,7 @@ CI 的 `checks` 作业跑密钥扫描（推送前先跑 `pnpm secrets:check`）�
 
 <!-- 决定 85：单轮聚焦评审（只卡 C-01..C-12 安全底线、枢纽文件/冻结合同边界、功能闭环与零死代码）；日常 PR 不强挂 full-suite，合并与验证以最终 head 为准。 -->
 
-- [ ] 单轮聚焦评审的三项硬阻断项（`C-01..C-12` 安全底线、枢纽文件/冻结合同边界、功能闭环与零死代码）已全部落实，或被评审明确豁免；评论里贴出对应提交/验证
+- [ ] 单轮聚焦评审的三项硬阻断项（`C-01..C-12` 安全底线、枢纽文件/冻结合同边界、功能闭环与零死代码，含核查脆性测试删改理由防回归滑坡）已全部落实，或被评审明确豁免；评论里贴出对应提交/验证
 - [ ] 共享核心（`packages/contracts`、`packages/kernel`、`plugin-sdk`、`plugin-runtime`、`horizontal/agent-host`、`modules`）在最终 head 上已完成 T1 精准受影响测试与护栏；仅核心引擎换包（`packages/storage`、`packages/kernel`、`@prologue/sdk`）或阶段关口（`57`/`76`/`90`）跑完 `full-suite` 并贴运行链接（无取消分片，红的文件只限「main 的夜间全量红了」issue 与 `tests/quarantine.json` 已有项）；日常 PR 写明「不涉及全量」
 - [ ] 路线书泳道/批次：清理、需求映射与依赖图更新（适用时）已在本 PR 里做完（[批次执行手册](../specs/post-anticorruption-roadmap/reference/batch-runbook.md)）
 - [ ] 在最终 head 上跑过 `pnpm health:check`、`pnpm boundary:check` 与 `pnpm secrets:check`（页面资源按需）

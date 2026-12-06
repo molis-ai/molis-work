@@ -340,7 +340,7 @@ async function startAuthority(
   const places = await runPlaces(options, runtime.project_id);
   const reference = { project_id: runtime.project_id, storage_key: runtime.store.path };
   const projectRecord = caller ? pluginInstallRecords(runtime.store.db).get(caller.install_id) : undefined;
-  const record = caller ? projectRecord ?? localHost.homePlugins?.installation(caller.install_id) ?? null : null;
+  const record = caller ? projectRecord ?? localHost.shelf?.installation(caller.install_id) ?? null : null;
   // Whose attachments a round's pictures are: this installation's, in this project, or in the Home for a Home-level one (as its materials client keeps them).
   const attachmentOwner = caller ? { plugin_id: pluginId, install_id: caller.install_id, project_id: projectRecord ? runtime.project_id : null } : null;
   const named = currentNamedSkills(caller);

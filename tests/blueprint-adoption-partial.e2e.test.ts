@@ -136,11 +136,10 @@ test("ONB-28/SPC-07/16: undo restores confirmed siblings after an uncertain writ
   // The owner finished the write whose answer was lost: the wheel is off at a new revision.
   const saved = await wheel();
   assert.ok(saved.state === "ok" && saved.value === false && saved.revision !== original.revision);
-  const platform = await env.host.homePlugins!.ready();
-  const old = env.host.homePlugins!.installation(shelfManifest.plugin_uuid);
+  await env.host.shelf!.ready();
+  const old = env.host.shelf!.installation(shelfManifest.plugin_uuid);
   assert.ok(old?.installation_generation);
-  platform.supervisor.revoke(shelfManifest.plugin_uuid);
-  await platform.runtime.stop(old.install_id);
+  await env.host.shelf!.close();
   const stopped = await a.invoke(actions.preview, { source: draft.source, target: { kind: "current_project" }, part_ids: ["model"] });
   assert.ok(stopped.parts[0]?.decision === "skip" && stopped.parts[0].reason === "owner_disabled");
   const blocked = await a.invoke(actions.apply, { preview_id: oldPreview.preview_id, part_ids: ["stale"], request_id: "stale-preview" });
@@ -163,29 +162,38 @@ test("ONB-28/SPC-07/16: undo restores confirmed siblings after an uncertain writ
   const preferences = async () => JSON.parse(await readFile(catalog, "utf8")).preferences as { layers: Record<string, { revision: number }>; receipts: Record<string, unknown> };
   const kept = await preferences();
   assert.equal(Object.keys(kept.receipts).length, 1);
-  const enabled = await platform.supervisor.enable(shelfManifest.plugin_uuid);
-  assert.equal(enabled.status, "running");
-  assert.equal(env.host.homePlugins!.installation(shelfManifest.plugin_uuid)?.installation_generation, old.installation_generation);
-  assert.deepEqual(await wheel(), saved);
-  const reenabledStatus = await a.invoke(actions.read, { adoption_id: initial.adoption_id });
+  // Shelf returns when the Host restarts on the same Home (Shelf is a fixed platform part with no runtime enable/disable, S-34).
+  await env.close();
+  await env.host.close();
+  const restarted = await openTestHome(t, { homeDirectory: env.home });
+  await restarted.host.shelf!.ready();
+  assert.equal(restarted.host.shelf!.installation(shelfManifest.plugin_uuid)?.installation_generation, old.installation_generation);
+  const restartedCallerA = await restarted.host.localPersonContext(one.reference);
+  const restartedA = bindActionClient(restarted.host.actionClient(one.reference), () => restartedCallerA);
+  const restartedHomeCaller = await restarted.host.localPersonContext();
+  const restartedLocal = restarted.host.homeActionClient();
+  const restartedWheel = async () => (await restartedLocal.invoke<{ keys: string[] }, SettingsValues>(restartedHomeCaller, prefs.read, { keys: [key] })).values[0]!;
+  assert.deepEqual(await restartedWheel(), saved);
+  const reenabledStatus = await restartedA.invoke(actions.read, { adoption_id: initial.adoption_id });
   assert.deepEqual(reenabledStatus.apply_steps[1], unknown);
   assert.deepEqual(reenabledStatus.latest_undo?.steps[1], unknown);
   if (page && browser) {
-    await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.reload")]);
+    await page.command("Network.setCookie", { name: "molis_work_locale", value: "zh", url: restarted.origin });
+    await Promise.all([browser.event("Page.domContentEventFired"), page.command("Page.navigate", { url: restarted.origin + resultPath })]);
     await page.wait(`${awaiting} && !(${unavailableHint})`);
   }
   // A person who turns the wheel back on in Shelf meanwhile keeps that choice: undo does not write over a revision it did not leave.
-  if (outcome === "manually changed") await local.invoke(homeCaller, prefs.write, { key, layer: "personal", expected_revision: saved.revision,
+  if (outcome === "manually changed") await restartedLocal.invoke(restartedHomeCaller, prefs.write, { key, layer: "personal", expected_revision: saved.revision,
     request_id: "choose-wheel-again", change: { set: true } });
-  const continued = await a.invoke(actions.revert, undoRequest);
+  const continued = await restartedA.invoke(actions.revert, undoRequest);
   if (outcome === "manually changed") assert.deepEqual(continued.undo.steps[1], { part_id: "model", state: "skipped", reason: "revision_changed" });
   else assert.equal(continued.undo.steps[1]?.state, "restored");
-  const after = await wheel();
+  const after = await restartedWheel();
   assert.ok(after.state === "ok" && after.value === true, "on again: put back by undo, or by the person");
   assert.equal(Object.keys((await preferences()).receipts).length, 2);
-  const repeated = await a.invoke(actions.remove, { ...undoRequest, request_id: "remove-finished" });
+  const repeated = await restartedA.invoke(actions.remove, { ...undoRequest, request_id: "remove-finished" });
   assert.deepEqual(repeated.undo.steps, continued.undo.steps);
-  assert.deepEqual(await wheel(), after);
+  assert.deepEqual(await restartedWheel(), after);
 });
 
 test("ONB-33: catalog availability agrees with owner-only Assistant and Shelf reads", async t => {

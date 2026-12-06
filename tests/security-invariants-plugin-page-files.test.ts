@@ -10,7 +10,7 @@ test("SYS-15-F2 S-47 native handoff resolves only existing declared owner files 
   // The probe runs in each partition (batch 109-3): its page is opened in a project, as every plugin page is.
   const p = await f.project("File handoff"), q = await f.project("Other file handoff"), prefix = `/projects/${p.project_id}`;
   await grantPartitionFixture(f.host, p, probe.id, probe.permissions);
-  await f.host.homePlugins!.ready(); // Shelf, the owner of the files below, runs on the Home host (a platform surface)
+  await f.host.shelf!.ready(); // Shelf, the owner of the files below, runs as a fixed platform part
   const open = async (pluginId: string, route = "") => {
     const result = await f.request(route + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: pluginId } });
     assert.equal(result.status, 200, await result.clone().text());
@@ -39,8 +39,7 @@ test("SYS-15-F2 S-47 native handoff resolves only existing declared owner files 
   assert.equal((await resolve([item.relative_path], "")).status, 403);
   assert.equal((await resolve([item.relative_path], `/projects/${q.project_id}`)).status, 403);
   assert.equal((await resolve([item.relative_path], prefix, await open(probe.id, prefix))).status, 403);
-  const platform = await f.host.homePlugins!.ready(), installation = f.host.homePlugins!.installation("system.shelf")!;
-  await platform.runtime.stop(installation.install_id);
+  await f.host.shelf!.close();
   assert.equal((await check()).status, 403, "a revoked activation cannot search or select a local file");
   assert.equal((await resolve([item.relative_path])).status, 403);
 });

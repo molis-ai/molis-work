@@ -9,7 +9,6 @@ import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugins.js";
 import { embeddedStageTextOwners, runtimeStageOwner } from "./project-plugin-stages.js";
-import { homeStageHalves } from "./home-plugin-http.js";
 import { pageConnectionSlot } from "./plugin-connection-slots-http.js";
 import { pageConnectionNeed } from "./plugin-connection-need-http.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
@@ -34,15 +33,13 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
     throw new ActionError("actions.input_invalid", "舞台挂载无效");
   const { contribution_id, surface, target_slot_id } = mount as Record<string, unknown>;
   const { localHost } = context;
-  const home = await homeStageHalves(localHost.homePlugins);
   const state = project ? await localHost.withProject(project, runtime => runningProjectPluginState(runtime.store, project.project_id)) : null;
   const pluginId = typeof body.plugin_id === "string" ? body.plugin_id : undefined;
   const platform = state && pluginId !== undefined ? projectPluginPlatform(state, pluginId) : null;
-  const entry = pluginId === undefined ? undefined : builtinPluginByManifestId(pluginId)
-    ?? home?.entries.find(item => item.manifest.plugin_uuid === pluginId);
+  const entry = pluginId === undefined ? undefined : builtinPluginByManifestId(pluginId);
   const manifest = pluginId === undefined ? undefined : platform?.supervisor.manifest(pluginId);
   const stage = entry ?? (manifest ? { project_plugin_id: manifest.plugin_uuid, manifest } : undefined);
-  const owner = stage && runtimeStageOwner(state ?? { platform: null }, stage, home).owner;
+  const owner = stage && runtimeStageOwner(state ?? { platform: null }, stage).owner;
   if (!owner || owner.view.descriptor.contribution_id !== contribution_id
     || !owner.view.descriptor.surfaces?.some(item => item.surface_id === surface && item.target_slot_id === target_slot_id))
     throw new ActionError("actions.forbidden", "原舞台实例不可用");
@@ -141,12 +138,9 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       const keys = availability ? ["mode", "reference"] : ["reference", "input"];
       if (!isRecord(body) || Object.keys(body).some(key => !keys.includes(key)) || availability && !body.reference)
         throw new ActionError("actions.input_invalid", "动作请求无效");
-      const projectInstallation = page.installedRoute()?.projectId != null;
       const beforeBackgroundEffect = async () => {
         const surface = hostSurfaceByManifestId(page.plugin_id);
-        // The installed page already holds the project's installation. Only a Home page can depend on a Home registration under the same id.
-        const homeKey = surface || projectInstallation ? undefined : localHost.homePlugins?.registered().find(item => item.manifest.plugin_uuid === page.plugin_id)?.key;
-        const key = page.project_key ?? (surface ? undefined : builtinPluginByManifestId(page.plugin_id)?.project_plugin_id ?? homeKey);
+        const key = page.project_key ?? (surface ? undefined : builtinPluginByManifestId(page.plugin_id)?.project_plugin_id);
         if (shown && key && !(await shown()).includes(key)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
       };
       const beforeEffect = async () => { page.assertCurrent(); await beforeBackgroundEffect(); await page.beforeEffect(); };
@@ -165,9 +159,8 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
     if (body.plugin_id === BUILDER_PLUGIN_ID) ensurePluginStudioPageActivation(serverOptions.homeDirectory, localHost);
     const surface = hostSurfaceByManifestId(body.plugin_id);
     const selected = await stagePageSelection(context, project, body);
-    await localHost.homePlugins?.ready();
-    const homeKey = surface ? undefined : localHost.homePlugins?.registered().find(item => item.manifest.plugin_uuid === body.plugin_id)?.key;
-    const key = selected?.project_key ?? (surface ? undefined : builtinPluginByManifestId(body.plugin_id)?.project_plugin_id ?? homeKey);
+    if (body.plugin_id === localHost.shelf?.manifest.plugin_uuid) await localHost.shelf.ready();
+    const key = selected?.project_key ?? (surface ? undefined : builtinPluginByManifestId(body.plugin_id)?.project_plugin_id);
     const assertScope = async (readShown = shown) => {
       if (readShown && key && !(await readShown()).includes(key)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
     };

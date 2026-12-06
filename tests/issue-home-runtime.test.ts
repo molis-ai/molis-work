@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { crc32 } from "node:zlib";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken, captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, openHomePluginStore, readHomePluginInstallations, resolveWebControlToken, captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { issuesActions, ISSUES_PLUGIN_ID, type Issue } from "@molis-ai/molis-work-plugin-issues";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -37,11 +37,10 @@ function attachedPng() {
   return {name:"screen.png",data_url:"data:image/png;base64,"+Buffer.concat([png.subarray(0,-12),chunk,png.subarray(-12)]).toString("base64")};
 }
 
-// Batch 109-3: no Home runtime runs an ordinary plugin, and a Host takes no Home fixture any more; the Home plugin runtime runs the
-// platform's own parts (Shelf), which have no lifecycle routes (S-34), so no Home plugin answers `/retry` over HTTP. What stays the
-// Home's: its plugin runtime opens the one install table, and a failure to open it is kept, never repaired by an ordinary request, and
-// recovered only by an explicit retry, which concurrent callers share. The ordinary request here is the Home plugin list, which waits for it.
-test("ISSUE-01 failed Home initialization preserves its database and only explicit concurrent retries recover it", async () => {
+// Batch 113-4 ① removed HomePluginHost: Shelf is mounted as a fixed platform part (`ShelfPart`), and `plugin-runtime.db` is the Home's
+// install table opened lazily when plugin settings or partitions read it. A broken database is refused intact and never overwritten;
+// once the operator moves the broken file aside, the next request opens a clean install table without restarting the Host.
+test("ISSUE-01 broken plugin-runtime.db is refused intact and recovers once replaced", async () => {
   const home = await mkdtemp(join(tmpdir(), "issue-start-retry-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const directory = join(home, "plugin-runtime"), path = join(directory, "plugin-runtime.db");
@@ -56,56 +55,44 @@ test("ISSUE-01 failed Home initialization preserves its database and only explic
   const ordinary = () => fetch(`${origin}/api/settings/plugin-permissions/list`, { method: "POST",
     headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token }, body: "{}" });
   try {
-    // An ordinary request answers the failure; it neither starts nor retries anything, and the rejected database is left as it was.
-    const refused = await ordinary();
-    assert.equal(refused.status, 400, await refused.clone().text()); await refused.text();
+    // Reading the broken plugin-runtime.db refuses intact and leaves the rejected file bytes unchanged.
+    assert.throws(() => openHomePluginStore(home), { code: "storage.schema_version_mismatch" });
+    assert.throws(() => readHomePluginInstallations(home), { code: "storage.schema_version_mismatch" });
     assert.deepEqual(await readFile(path), original);
-    const failedRetry = host.homePlugins!.retry();
-    assert.equal(host.homePlugins!.retry(), failedRetry, "concurrent retries share a failed attempt too");
-    await assert.rejects(failedRetry, { code: "storage.schema_version_mismatch" });
     // Repair only the isolated fixture; the rejected original remains intact beside it.
     await rename(path, join(directory, "rejected.db"));
-    await assert.rejects(host.homePlugins!.ready(), { code: "storage.schema_version_mismatch" });
-    const again = await ordinary();
-    assert.equal(again.status, 400, "ordinary requests do not silently restart"); await again.text();
-    const retries = [host.homePlugins!.retry(), host.homePlugins!.retry(), host.homePlugins!.retry(), host.homePlugins!.retry()];
-    assert.equal(new Set(retries).size, 1, "concurrent explicit retries share one attempt");
-    await Promise.all(retries);
+    openHomePluginStore(home).db.close();
     const recovered = await ordinary();
     assert.equal(recovered.status, 200, await recovered.clone().text()); await recovered.text();
-    // One retry installs each Home plugin once.
-    const installed = host.homePlugins!.installations().map(record => record.plugin_id);
-    assert.ok(!installed.includes(ISSUES_PLUGIN_ID), "Issues is no Home plugin");
-    assert.equal(new Set(installed).size, installed.length, "no Home plugin is installed twice");
+    assert.deepEqual(readHomePluginInstallations(home).map(record => record.manifest.plugin_uuid), [], "no Home plugin is installed in the clean table");
     await host.homeActionClient().discover(homeUser);
     assert.deepEqual(await readFile(join(directory, "rejected.db")), original);
     await host.close();
-    await assert.rejects(host.homePlugins!.retry(), { code: "actions.plugin_unavailable" });
+    await assert.rejects(host.shelf!.ready(), { code: "actions.plugin_unavailable" });
   } finally {
     server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await host.close(); await rm(home, { recursive: true, force: true });
   }
 });
 
-test("ISSUE-01 ISSUE-05 owned web server close persists Home plugin shutdown before its callback", async () => {
-  // An owned server makes its own Host, which carries no fixture: since batch 109-1 the build ships no Home plugin, so what its close must
-  // have finished before the callback is the Home plugin runtime itself, written and released, which a restarted Host then opens.
+test("ISSUE-01 ISSUE-05 owned web server close finishes Shelf shutdown before its callback", async () => {
   const home = await mkdtemp(join(tmpdir(), "issue-owned-close-"));
   const server = createDesktopWebCore({ ptyClientFilePath: () => "" })({ homeDirectory: home });
   try {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
-    // The Home plugin settings list waits for the Home plugin runtime, which opens its records.
     const origin = `http://127.0.0.1:${address.port}`, token = resolveWebControlToken({ homeDirectory: home });
     const response = await fetch(`${origin}/api/settings/plugin-permissions/list`, { method: "POST",
       headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token }, body: "{}" });
     assert.equal(response.status, 200, await response.clone().text()); await response.text();
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    const db = openReadOnlyHomeSqlite(home, "plugin-runtime");
-    try { assert.deepEqual(new SqlitePluginRuntimeRepository(db).list().map(row => row.state).filter(state => state === "running"), [], "nothing is left running"); }
-    finally { db.close(); }
+    if (existsSync(join(home, "plugin-runtime", "plugin-runtime.db"))) {
+      const db = openReadOnlyHomeSqlite(home, "plugin-runtime");
+      try { assert.deepEqual(new SqlitePluginRuntimeRepository(db).list().map(row => row.state).filter(state => state === "running"), [], "nothing is left running"); }
+      finally { db.close(); }
+    }
     const restarted = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-    try { await restarted.homePlugins!.ready(); await restarted.homeActionClient().discover(homeUser); }
+    try { await restarted.shelf!.ready(); await restarted.homeActionClient().discover(homeUser); }
     finally { await restarted.close(); }
   } finally {
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

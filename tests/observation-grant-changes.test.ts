@@ -28,7 +28,7 @@ test("OCL-01 OCL-03: each MCP client switch or single action the person turns on
   const f = homeWithRecords(t);
   // The settings route's own writes (batch 113 P3a): the switch of an outside client in a space, and one action of it, on the Host's
   // permission service; the Host here is only what those two writes read.
-  const permissions = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  const permissions = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
   t.after(() => permissions.close());
   const view: ActionView = { capability_id: "notes.list", version: 1, operation: "query", provider: { provider_id: "notes", title: "Notes", kind: "plugin" },
     availability: { available: true }, action: { title: "List", description: "List notes", kind: "query", effect: "read", scope: "project", audiences: ["mcp"],

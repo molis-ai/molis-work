@@ -81,7 +81,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
   authorizations: ({ ctx: { url } }) => url.searchParams.get("view") === "project-rules" ? { show_project_approval_rules: true } : {},
   characters: charactersSettings,
   connectors: async ({ ctx: { localHost, serverOptions: { homeDirectory }, url }, contextProject }) => ({
-    plugin_directory: mergePluginDirectories(await projectDirectory(localHost, contextProject), await pagePluginDirectory(localHost.homePlugins)),
+    plugin_directory: mergePluginDirectories(await projectDirectory(localHost, contextProject), pagePluginDirectory()),
     ...await connectorSettingsView(localHost, homeDirectory, url, contextProject
       ? molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id }) : undefined),
     ...(homeDirectory ? { functions_settings: {
@@ -168,16 +168,6 @@ async function discoverDynamicSettingsPlugins(
       localePacks,
     });
   };
-  if (localHost.homePlugins) {
-    try {
-      await localHost.homePlugins.ready();
-      for (const record of localHost.homePlugins.installations(false, true)) {
-        if (record.state !== "running") continue;
-        const localePacks = registeredInstallationText(record);
-        register(localHost.homePlugins.manifest(record.plugin_id), "home", record, () => localHost.homePlugins?.installation(record.install_id) ?? null, localePacks);
-      }
-    } catch { /* Home plugin host unavailable or preview-only */ }
-  }
   if (contextProject) {
     const projectRef = molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id });
     try {

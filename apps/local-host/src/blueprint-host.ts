@@ -55,7 +55,7 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
     const state = reference && await host.projectActionInstallations(reference);
     const installation = (candidate: SettingBinding) => {
       const id = candidate.install_id;
-      return id ? candidate.project_scoped ? state?.get(id) : host.homePlugins?.installation(id) : undefined;
+      return id ? candidate.project_scoped ? state?.get(id) : host.shelf?.installation(id) : undefined;
     };
     const assertOwner = (candidate: SettingBinding) => {
       validateCaller(caller);
@@ -80,8 +80,8 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
         if (declaration) owner = binding(id, Boolean(provider.project_id), declaration);
       } else if (provider.kind === "plugin" && provider.plugin_install_id && provider.plugin_id) {
         const projectScoped = !!provider.project_id;
-        const install = projectScoped ? state?.get(provider.plugin_install_id) : host.homePlugins?.installation(provider.plugin_install_id);
-        const manifest = projectScoped ? state?.manifest(provider.plugin_install_id) : host.homePlugins?.manifest(provider.plugin_id);
+        const install = projectScoped ? state?.get(provider.plugin_install_id) : host.shelf?.installation(provider.plugin_install_id);
+        const manifest = projectScoped ? state?.manifest(provider.plugin_install_id) : host.shelf?.manifestOf(provider.plugin_id);
         declaration = manifest?.settings_entries;
         const declaredRead = declaration?.read;
         const readScope = declaredRead && manifest?.actions?.find(action => action.capability_id === declaredRead.capability_id && action.version === declaredRead.version)?.action.scope;
@@ -103,7 +103,7 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
       const inactive = (records: ReturnType<NonNullable<typeof state>["list"]>, projectScoped: boolean) => {
         for (const install of records) {
           if (install.state === "uninstalled" || install.state === "running") continue;
-          const manifest = projectScoped ? state?.manifest(install.install_id) : host.homePlugins?.manifest(install.plugin_id);
+          const manifest = projectScoped ? state?.manifest(install.install_id) : host.shelf?.manifestOf(install.plugin_id);
           const declaration = manifest?.settings_entries;
           if (!declaration) continue;
           const { capability_id, version } = declaration.read;
@@ -114,7 +114,9 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
           add(binding(provider, projectScoped, declaration, install), declaration, install.plugin_id, reason, reason);
         }
       };
-      inactive(host.homePlugins?.installations() ?? [], false);
+      if (host.shelf && !host.shelf.records().length) {
+        inactive([{ ...host.shelf.record, state: "disabled" }], false);
+      }
       if (state) inactive(state.list(), true);
     }
     const defaults = preview?.kind === "new_project" ? await runtimes() : null;

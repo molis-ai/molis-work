@@ -13,7 +13,7 @@ import { announceProjectOpened } from "./workspace-settings-events.js";
 import { sendLocalWebJson } from "./web-http.js";
 
 /**
- * The project's plugin HTTP entry, the project-level counterpart of `home-plugin-http.ts`. Called only after the common local
+ * The project's plugin HTTP entry, the project-level counterpart of `shelf-part-http.ts`. Called only after the common local
  * transport Host/Origin/token checks. It serves every project plugin the same way and names none of them: the upgrade candidates,
  * the delivery-recovery paths and `/api/plugins/<plugin>/…`, whose shared operations live in `plugin-route-operations.ts`.
  */

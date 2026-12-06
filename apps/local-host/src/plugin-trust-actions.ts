@@ -46,7 +46,7 @@ function skillPackagePorts(home: string, source: ProjectPluginHost, install: Plu
     retainedOf: pluginId => packages.releasesOf(pluginId),
     preview: (input, who, caller) => install.preview({ bundle: { payload: completeContentPackagePayload(input, { publisher_id: LOCAL_PUBLISHER_ID }) } }, who, caller),
     installed: async (pluginId, scope, projectId) => {
-      const rows = scope === "home" ? await installedHomePlugins(source.homePlugins()) : await installedPluginsInProject(source, projectId);
+      const rows = scope === "home" ? installedHomePlugins(home) : await installedPluginsInProject(source, projectId);
       const row = rows.find(({ record }) => record.plugin_id === pluginId && record.state !== "uninstalled" && record.execution === "sandbox");
       return row && packages.load(pluginId, row.record.package_digest).packaged;
     },
@@ -121,7 +121,7 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     },
     repair: (input, caller) => repairInstalledPackage(source, input, caller),
     control: (projectId, input) => controlPackageInProject(source, projectId, input),
-    homeInstalled: keptFor => installedHomePlugins(source.homePlugins(), keptFor),
+    homeInstalled: async keptFor => installedHomePlugins(home, keptFor),
     personalSpaceInstalled: () => personalSpacePlugins(source),
     bundledDirectory: source.options.bundledPluginsDirectory ?? bundledPackagesDirectory(),
     });

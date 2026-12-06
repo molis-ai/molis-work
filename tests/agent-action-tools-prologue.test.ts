@@ -23,7 +23,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
  * answer, asked at each check (batch 113 P3a). The person's allow or refusal of an action is written on it as their settings write it.
  */
 function withPermissions(t: { after(fn: () => unknown): void }, local: LocalHost) {
-  const permissions = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  const permissions = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
   t.after(() => permissions.close());
   return { permissions, inspectActions: local.inspectActions.bind(local), inspectPreparedActionMetadata: local.inspectPreparedActionMetadata.bind(local),
     inspectPreparedOneActionMetadata: local.inspectPreparedOneActionMetadata.bind(local), actionClient: local.actionClient.bind(local),

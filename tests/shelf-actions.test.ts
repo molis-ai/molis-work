@@ -99,7 +99,8 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const owner: ActionCallContext = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SHELF_ACTION_PERMISSIONS, "artifact:read", "artifacts:read", "artifacts:write", "storage:private", "actions:invoke"] };
     const scoped = (await host.actionClient(project).discover(owner)).filter(row => row.provider.plugin_id === "system.shelf" && row.action.scope === "project");
     assert.ok(scoped.every(row => row.provider.plugin_install_id), "a real Runtime installation");
-    const homeInstall = (await host.homePlugins!.ready()).runtime.list().find(row => row.plugin_id === "system.shelf")!;
+    await host.shelf!.ready();
+    const homeInstall = host.shelf!.record;
     assert.deepEqual(scoped.filter(row => row.provider.plugin_install_id === homeInstall.install_id && !row.provider.project_id).map(row => row.capability_id).sort(),
       [...SHELF_PROJECT_ACTIONS, ...SHELF_RUNTIME_ACTIONS].map(row => row.capability_id).sort());
     assert.deepEqual(scoped.filter(row => row.provider.project_id), [], "no project half: there is one Shelf");
@@ -129,8 +130,8 @@ test("the demo puts Shelf's sample back through shelf.sample.seed; a Shelf that 
     assert.deepEqual(await names(), []);
     await seedDemoHomeSamples(bound);
     assert.deepEqual(await names(), ["试用示例.pdf"], "the demo puts a removed sample back through Shelf's action");
-    const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(SHELF_PLUGIN_ID)!;
-    await platform.runtime.stop(install.install_id);
+    await host.shelf!.ready();
+    await host.shelf!.close();
     await seedDemoHomeSamples(bound);
     await assert.rejects(seedDemoHomeSamples({ invoke: async () => { throw new ActionError("actions.execution_failed", "示例写坏了"); } }),
       { code: "actions.execution_failed" }, "a failure other than Shelf being off or not granted reaches the demo");

@@ -257,7 +257,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
           const display = await projectHomeDisplay(sample, signal, displayValues(sample, client, caller, transport));
           sample.assertCurrent();
           const words = homeDirectory ? grantSurfaceHomeText(sample, display, { home: homeDirectory, project_id: reference.project_id, actor_id: caller.actor_id,
-            record: installation => installation.scope === "home" ? owner.homePlugins?.installation(installation.install_id)
+            record: installation => installation.scope === "home" ? owner.shelf?.installation(installation.install_id)
               : pluginInstallRecords(runtime.store.db).get(installation.install_id) }) : undefined;
           // A whole read carries the person's layout; a slice changes one plugin's rows and keeps the layout the page already has.
           const layout = intent.slice ? undefined : await layoutCall<Record<string, never>>(homeLayoutActions.read, {}).catch(error => { words?.release(); throw error; });

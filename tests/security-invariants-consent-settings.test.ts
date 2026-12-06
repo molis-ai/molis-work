@@ -22,7 +22,7 @@ const settings = (f: Host, action: "list" | "revoke", body: unknown) => f.reques
 
 test("RAC-385-SETTINGS S-77 the real Host settings entry lists, revokes and preserves the first revocation timestamp", async t => {
   const f = await serveHomeRuntime(t);
-  await f.host.homePlugins!.ready();
+  await f.host.shelf!.ready();
   const row = agreed(f.home), ledger = new HomeConsentLedger(f.home), original = ledger.consents(SHELF);
   assert.deepEqual(original, [row]);
   const listed = await settings(f, "list", { plugin_id: SHELF });
@@ -110,7 +110,7 @@ test("RAC-390-LIVE S-77 a running Host reconciles a revoked default on the next 
     ui: { contributions: [] }, ports: { outputs: [], inputs: [{ port: "text", artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION, optional: true, default_source: source }] },
   }, async start() { return { kind: "app", views: [] }; } };
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [reader] } });
-  await f.host.homePlugins!.ready();
+  await f.host.shelf!.ready();
   const ledger = new HomeConsentLedger(f.home);
   const row = ledger.record({ plugin_id: id, manifest_digest: "reader-digest", granted_by: "user", at: "2026-10-25T00:00:00.000Z",
     grants: [{ kind: "default_wiring", subject: consentSubject.defaultWiring("text", source) }] })[0]!;

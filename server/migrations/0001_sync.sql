@@ -14,7 +14,9 @@ CREATE TABLE sync_policy (
   space TEXT PRIMARY KEY,
   revision INTEGER NOT NULL,
   json TEXT NOT NULL,
-  namespaces TEXT NOT NULL
+  namespaces TEXT NOT NULL,
+  -- Namespaces the Host declared with cascade_children: purging one of their keys purges keys filed under it.
+  cascades TEXT NOT NULL DEFAULT '[]'
 );
 -- size<=100663296 is the physical per-object floor (blob_store::MAX_BYTES: 24 parts of 4 MiB), not the account quota.
 CREATE TABLE sync_blobs (

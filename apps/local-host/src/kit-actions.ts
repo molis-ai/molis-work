@@ -38,7 +38,7 @@ function localizedProviderTitle(plugins: ProjectPluginHost | undefined, caller: 
   const readerForOwner = actionProviderReaders(owner => {
     const release = installed?.releaseFor(owner);
     return release ? release.packaged.localePacks ?? null : undefined;
-  }, plugins?.homePlugins());
+  }, plugins?.shelf());
   return view => resolveActionProviderTitle(view.provider, { locale: caller.locale, readerForOwner });
 }
 

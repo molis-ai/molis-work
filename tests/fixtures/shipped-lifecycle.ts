@@ -95,8 +95,7 @@ export function declared(pluginId: string): string[] {
 /** Where the plugin is, for one Host: its routes in the project, the person's directory, and its installation. */
 export function viewOf(served: Served, project: TestProject, plugin: Pick<Shipped, "key" | "plugin_id" | "scope">) {
   const routes = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${plugin.plugin_id}`;
-  const platform = async () => plugin.scope === "home" ? await served.host.homePlugins!.ready()
-    : await served.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id));
+  const platform = async () => await served.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id));
   /** The platform the plugin runs on in the project: its own instance there when it is partitioned, else the one above. */
   const own = async () => partitioned(plugin.plugin_id)
     ? await served.host.withProject(project.reference, (runtime: { store: Parameters<typeof runningPluginPlatform>[0] }) => runningPluginPlatform(runtime.store, project.project_id, plugin.plugin_id)) : await platform();

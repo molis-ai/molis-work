@@ -40,7 +40,7 @@ export async function bindRuntimeSyncCollection(lifecycle: PluginHostLifecycle, 
       || !currentManifest || pluginManifestDigest(currentManifest) !== digest) throw new ActionError('actions.forbidden', '同步安装、授权或数据格式已变化');
   };
   check();
-  return Object.freeze({ plugin_id: manifest.plugin_uuid, collection: frozenCollection(collection), dependencies: Object.freeze(manifest.sync!.collections.filter(row => collection.requires.includes(row.id)).map(frozenCollection)),
+  return Object.freeze({ plugin_uuid: manifest.plugin_uuid, collection: frozenCollection(collection), dependencies: Object.freeze(manifest.sync!.collections.filter(row => collection.requires.includes(row.id)).map(frozenCollection)),
     available() { try { check(); return true; } catch { return false; /* Directory state, never a replacement authorization. */ } }, ...guardBinding(binding, check, () => {
       check();
       const record = authority.record(instance.install_id);

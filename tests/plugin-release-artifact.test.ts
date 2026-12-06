@@ -13,7 +13,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
 import { registration as coding } from "@molis-ai/molis-work-plugin-coding/registration";
-import { shelfSurface as shelf } from "@molis-ai/molis-work-module-shelf/surface";
+import { createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import {
   NativePluginExecutor,
   PluginRuntime,
@@ -103,7 +103,8 @@ test("Native plugin factory archives are bundled and rehydrated as exact definit
 });
 
 test("FSS-74 native factory archives restore the same released prompts and methods in both languages", async t => {
-  for (const entry of [shelf.runtime, coding.project_runtime]) {
+  const shelfPart = { package_name: "@molis-ai/molis-work-module-shelf/surface", factory_export: "createShelfPart", create: createShelfPart };
+  for (const entry of [shelfPart, coding.project_runtime]) {
     assert.ok(entry);
     await t.test(entry.factory_export, async () => {
       const current = entry.create();

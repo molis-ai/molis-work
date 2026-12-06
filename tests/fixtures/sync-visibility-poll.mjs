@@ -81,7 +81,7 @@ try {
     assert.equal(code, 200, JSON.stringify(data));
     return data;
   };
-  const info = async () => (await get('/api/sync')).collections.find(row => row.selection.plugin_id === manifest.plugin_uuid);
+  const info = async () => (await get('/api/sync')).collections.find(row => row.selection.plugin_uuid === manifest.plugin_uuid);
   const page = cursor => get('/api/sync/conflicts', { namespace, after: cursor.key, snapshot: cursor.snapshot, waiting: String(cursor.waiting) });
   const first = await info(), cursor = replica.cursor();
   const warmOpens = [], latencies = [];

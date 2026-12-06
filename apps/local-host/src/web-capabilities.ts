@@ -36,7 +36,7 @@ export async function projectActionLocaleReaders(
 export function resolveActionLibraryWords(
   actions: readonly ActionView[],
   options: {
-    readonly host?: Pick<MolisWorkLocalHost, "homePlugins">;
+    readonly host?: Pick<MolisWorkLocalHost, "shelf">;
     readonly projectReaders?: ReadonlyMap<string, PluginTextReader | null>;
     readonly locale?: string | null;
     readonly libraryKeyTitles?: boolean;
@@ -52,7 +52,7 @@ export function resolveActionLibraryWords(
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
   const useLibraryKeyTitles = options.libraryKeyTitles !== false;
-  const readerForOwner = actionProviderReaders(owner => options.projectReaders?.get(owner), options.host?.homePlugins);
+  const readerForOwner = actionProviderReaders(owner => options.projectReaders?.get(owner), options.host?.shelf);
   for (const view of actions) {
     const { kind, provider_id, plugin_id } = view.provider;
     const identity = JSON.stringify([kind, provider_id, plugin_id]);

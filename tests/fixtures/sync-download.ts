@@ -17,7 +17,7 @@ export function fixedSyncDownload(policy:SpaceSyncPolicy,event:SyncEvent&{attach
   if(url.pathname==='/v1/changes')return method==='GET'?Response.json({events:Number(url.searchParams.get('after')??0)<event.revision?[event]:[],more:false}):Response.json({accepted:true,revision:event.revision+1});
   if(url.pathname==='/v1/history/archive'){
    assert.equal(method,'POST');const payload=JSON.parse(String(init?.body));
-   assert.equal(payload.namespace,JSON.stringify([policy.selections[0]!.plugin_id,policy.selections[0]!.collection_id,policy.selections[0]!.schema_version]));
+   assert.equal(payload.namespace,JSON.stringify([policy.selections[0]!.plugin_uuid,policy.selections[0]!.collection_id]));
    assert.equal(payload.policyRevision,policy.revision);assert.equal(payload.mutation.key,event.key);assert.equal(payload.mutation.base,event.revision);assert.match(payload.mutation.operationId,/^conflict-[a-f0-9]{64}$/);
    for(const reference of payload.attachments){const source=byDigest.get(reference.digest)??uploads.find(b=>b.digest===reference.digest);assert.ok(source);assert.equal(reference.size,source.size);assert.equal(hash(source.bytes),source.digest);}
    return Response.json({accepted:true,revision:event.revision+1});

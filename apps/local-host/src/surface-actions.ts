@@ -13,7 +13,6 @@ import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/u
 import { homeLayoutActions, surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { attentionSurfaceEntries } from "./attention-reader.js";
 import { createHomeLayouts, createSurfaceCorrections, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
-import type { HomePluginHost } from "./home-plugins.js";
 import { hostLog } from "./host-log.js";
 import type { PlacementHost } from "./placement-actions.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
@@ -29,7 +28,6 @@ interface SurfaceHostPorts {
   homeDirectory?: string;
   readCatalog: SurfaceHomeCatalogReader;
   client: ActionClient & { discoverRetained(caller: ActionExecutionContext): Promise<RetainedActionDirectory> };
-  home(): HomePluginHost | undefined;
   placement(): PlacementHost | undefined;
   now(): Date;
 }
@@ -56,10 +54,7 @@ async function surfacePlugins(ports: SurfaceHostPorts, current: () => void): Pro
     const slots = contribution?.kind === "app" ? contribution.views?.flatMap(view => view.descriptor.slots) ?? [] : [];
     return surfacePlugin(record, "project", manifest, slots);
   });
-  const home = ports.home();
-  const homeEntries = home?.installations(true, true).filter(record => record.state !== "uninstalled")
-    .map(record => surfacePlugin(record, "home", home.manifest(record.plugin_id), record.surface_slots ?? [])) ?? [];
-  return [...projectEntries, ...homeEntries];
+  return projectEntries;
 }
 
 /** What the project's surface provider registers, reserved from the Host's start (`platformActions()`). */
@@ -173,7 +168,7 @@ function homePorts(host: SurfaceHostPorts, homeDirectory: string, sample: Return
     retainCatalog: plugins => retainCatalog(catalog, plugins, sample),
   };
   return { ports, catalog() {
-    catalog = sample?.catalog ?? surfaceHomeDirectory({ ...host, homeDirectory, home: host.home() });
+    catalog = sample?.catalog ?? surfaceHomeDirectory({ ...host, homeDirectory });
     return catalog.plugins;
   } };
 }

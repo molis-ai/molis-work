@@ -39,9 +39,9 @@ test('PCSYNC-01/11/15/25 independent public-SDK owner is discovered by actual Ho
   const clients = await Promise.all(homes.map((home, i) => createPersonalSync(home, space, lease, readers[i], check,
     authorize => discoverRuntimeSyncCollections(home, space.spaceId, hosts[i], readers[i], authorize),undefined,catalogs[i].read)));
   t.after(() => clients.forEach(client => client.close()));
-  assert.equal(clients[0].status().collections.some(row => row.selection.plugin_id === samples[0].definition.manifest.plugin_uuid), false, 'construction does not activate or approve an independent collection');
+  assert.equal(clients[0].status().collections.some(row => row.selection.plugin_uuid === samples[0].definition.manifest.plugin_uuid), false, 'construction does not activate or approve an independent collection');
   await clients[0].run(); await clients[1].run();
-  const selection = clients[0].status().collections.find(row => row.selection.plugin_id === samples[0].definition.manifest.plugin_uuid).selection;
+  const selection = clients[0].status().collections.find(row => row.selection.plugin_uuid === samples[0].definition.manifest.plugin_uuid).selection;
   assert.deepEqual(clients[0].policy().selections, []);
   const bytes = Buffer.alloc(700_001, 173); bytes[0] = 0; bytes[1] = 255;
   samples[0].edit('portable', { text: '完整笔记'.repeat(30_000), attachment: bytes.toString('base64') });
@@ -67,11 +67,11 @@ test('PCSYNC-01/11/15/25 independent public-SDK owner is discovered by actual Ho
   const wire=JSON.parse(archived.results[0].value);assert.equal(wire.sync_runtime,1);assert.equal(wire.spaceId,space.spaceId);assert.equal(wire.projectId,PERSONAL_SPACE_PROJECT_ID);
   assert.ok(!archived.results[0].value.includes(bytes.toString('base64')),'R2 projection does not expand raw attachment bytes in D1');
   const downloaded=await(await cloud.call('/v1/changes?namespace='+encodeURIComponent(namespace)+'&after='+current.revision,'alice')).json();assert.ok(!downloaded.events.some(event=>event.revision===archived.results[0].revision),'cloud backup is not a new normal head');
-  const platform = await hosts[1].withProject(references[1], runtime => runningPluginPlatform(runtime.store, PERSONAL_SPACE_PROJECT_ID, selection.plugin_id));
-  platform.supervisor.revoke(selection.plugin_id); await clients[1].run();
+  const platform = await hosts[1].withProject(references[1], runtime => runningPluginPlatform(runtime.store, PERSONAL_SPACE_PROJECT_ID, selection.plugin_uuid));
+  platform.supervisor.revoke(selection.plugin_uuid); await clients[1].run();
   assert.deepEqual(clients[1].status().unavailable, [selection]);
   samples[0].edit('portable', null); await clients[0].run(); assert.equal(clients[0].status().error, null); assert.equal(clients[0].status().collections.find(row => syncNamespace(row.selection) === namespace).pending, 0);
-  await platform.supervisor.enable(selection.plugin_id); await clients[1].run();
+  await platform.supervisor.enable(selection.plugin_uuid); await clients[1].run();
   assert.equal(clients[1].status().error, null); assert.deepEqual(clients[1].status().collections.find(row => syncNamespace(row.selection) === namespace).conflicts, []);
   assert.equal(samples[1].read().notes.portable, undefined, 'explicitly re-enabled installation receives a tombstone without auto-running work');
   assert.equal((await cloud.call('/v1/changes?namespace=' + encodeURIComponent(namespace) + '&after=0', 'bob')).status, 403);

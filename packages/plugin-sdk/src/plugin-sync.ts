@@ -4,15 +4,33 @@ import type { PluginSyncDeclaration, PluginSyncCollection } from "@molis-ai/moli
 import type { SyncApprovalOutcomeDeclaration, SyncSectionsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { syncError } from "./sync-errors.js";
 
+/** The declaration's fields. Anything else is ignored at install and named by `manifestAdvisories`. */
+export const SYNC_DECLARATION_FIELDS = { protocol_version: true, collections: true } satisfies Record<keyof PluginSyncDeclaration, true>;
+export const SYNC_COLLECTION_FIELDS = { id: true, title: true, schema_version: true, database: true, requires: true, tracking: true,
+  sections: true, aggregates: true, approval_outcomes: true } satisfies Record<keyof PluginSyncCollection, true>;
+
+/** The author's declaration with unknown keys removed at the top level and in each collection; known values are kept as written. */
+export function knownPluginSyncFields(value: PluginSyncDeclaration): PluginSyncDeclaration {
+  return { ...pick(value, SYNC_DECLARATION_FIELDS), collections: value.collections.map(row => pick(row, SYNC_COLLECTION_FIELDS)) };
+}
+function pick<T extends object>(row: T, fields: Record<keyof T, true>): T {
+  const kept: Partial<T> = {};
+  for (const key of Object.keys(fields) as (keyof T)[]) if (Object.hasOwn(row, key)) kept[key] = row[key];
+  return kept as T;
+}
+
+/**
+ * Reads the declaration's known fields and ignores any other key at the top level or in a collection (decision 70: no
+ * strict-key lock, no install refusal on non-safety grounds). Malformed known fields still refuse, since they decide
+ * whether sync is correct. Unknown keys are not copied into the result; `manifestAdvisories` names them for the author.
+ */
 export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaration {
   const object = syncRecord(value);
-  exactKeys(object, ["protocol_version", "collections"]);
   if (object.protocol_version !== 1 || !Array.isArray(object.collections)
     || !object.collections.length || object.collections.length > 100) fail("同步声明须包含 1–100 个集合");
   const ids = new Set<string>();
   const collections = object.collections.map((item): PluginSyncCollection => {
     const row = syncRecord(item);
-    exactKeys(row, ["id", "title", "schema_version", "requires", "tracking", "aggregates", "sections", "database", "approval_outcomes"]);
     if (typeof row.id !== "string" || !/^[a-z][a-z0-9._-]{0,79}$/.test(row.id)
       || ids.has(row.id) || typeof row.title !== "string" || !row.title.trim() || row.title.length > 100
       || !Number.isSafeInteger(row.schema_version) || Number(row.schema_version) < 1

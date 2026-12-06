@@ -3,10 +3,8 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { directoryWordResolver, drawRegisteredText } from "./ui-text-provider.js";
 import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { hostLog } from "./host-log.js";
-import type { HomePluginHost } from "./home-plugins.js";
 import { BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByManifestId } from "./plugin-registry.js";
-import { HOSTED_SURFACES } from "./host-surface-list.js";
+import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 
 /** What the directory reads of a Runtime's supervisor: which plugins it holds enabled, how each one is doing, and its Manifest. */
 export interface DirectorySource {
@@ -48,7 +46,7 @@ function buildRegistration(manifest: DirectoryWordSource): PluginRegistration | 
 }
 
 function hostedPart(manifest: { readonly plugin_uuid: string }): boolean {
-  return HOSTED_SURFACES.some(surface => surface.manifest.plugin_uuid === manifest.plugin_uuid);
+  return HOST_SURFACE_REGISTRATIONS.some(surface => surface.manifest.plugin_uuid === manifest.plugin_uuid);
 }
 
 function builtinMarks(builtin: PluginRegistration): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {
@@ -67,23 +65,9 @@ export function builtinMarketDirectory(): PluginDirectoryEntry[] {
     chosen: true, ...builtinMarks(entry), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
 }
 
-/**
- * The Home Runtime's plugins: the platform's own surfaces (plugin studio, shelf); a Home that did not start has none. A built-in keeps
- * the marks its registration gives; anything else the Home runs is marked `home`.
- */
-export async function homePluginDirectory(host?: HomePluginHost): Promise<PluginDirectoryEntry[]> {
-  if (!host) return [];
-  try {
-    // Every package and fixture runs in a partition (batch 109-3): the Home lists only the surfaces its own platform runs.
-    return runningPluginDirectory((await host.ready()).supervisor)
-      .map(entry => entry.chosen ? entry : { ...entry, home: true as const });
-  }
-  catch (error) { hostLog.warn("plugins", "home_directory_unavailable", error); return []; }
-}
-
-/** The directory a Home's pages read (the project list's as well as each project's): its own Runtimes' plugins, then the market's. */
-export async function pagePluginDirectory(host: HomePluginHost | undefined): Promise<PluginDirectoryEntry[]> {
-  return mergePluginDirectories(await homePluginDirectory(host), builtinMarketDirectory());
+/** The directory a Home's pages read (the project list's as well as each project's): the shipped market directory. */
+export function pagePluginDirectory(): PluginDirectoryEntry[] {
+  return builtinMarketDirectory();
 }
 
 /** Several Runtimes' entries as one directory: a plugin that runs in more than one is listed once, by its first. */

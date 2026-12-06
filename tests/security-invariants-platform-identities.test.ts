@@ -127,7 +127,7 @@ test("S-platform-identities a Home plugin cannot take a Home platform identity r
   host.configurePersonalPlanning(directory, withMolisWorkProjectCatalog);
   try {
     const atStart = new Set(host.status().capabilities.map(row => `${row.capability_id}@${row.version}`));
-    await host.homePlugins?.ready();
+    await host.shelf?.ready();
     const system = ensureSystemAgentService(host, directory);
     await system.ready;
     assistantServiceFor({ localHost: host, homeDirectory: directory, agentHost: system.agentHost, agentReady: () => system.ready,

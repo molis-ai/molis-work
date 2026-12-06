@@ -1,7 +1,7 @@
 import { directoryWordProblems } from "./ui/directory-words.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isReservedCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { parsePluginSyncDeclaration } from "./plugin-sync.js";
+import { knownPluginSyncFields, parsePluginSyncDeclaration } from "./plugin-sync.js";
 import { SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
@@ -158,7 +158,9 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   assertDeclarations(parsed, ui);
   const directory = directoryWordProblems(parsed);
   if (directory.length) throw pluginErrors.declaration_invalid(directory.join("；"));
-  const effective = readManifestRefreshFields(manifest) as PluginManifest;
+  const read = readManifestRefreshFields(manifest) as PluginManifest;
+  // Unknown sync keys were ignored by validation and are not carried into the effective manifest either.
+  const effective = read.sync ? { ...read, sync: knownPluginSyncFields(read.sync) } : read;
   if (Object.keys(effective.publisher).length === 1) return effective;
   return { ...effective, publisher: { publisher_id: effective.publisher.publisher_id } };
 }

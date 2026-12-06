@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {openGoalBrowser} from './fixtures/goal-browser.js';
 
+type ConsentSelection = {collection_id:string};
+type ConsentWrite = [path:string, body:{automatic?:boolean;selections?:ConsentSelection[]}];
+type ConsentStatus = {policy:{selections:ConsentSelection[]}};
+
 test('PCSYNC-02 new-device consent is accessible, retains errors and saves only an explicit choice',{timeout:90000},async t=>{
   const b=await openGoalBrowser(t,true);if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`{
@@ -90,11 +94,11 @@ test('SYNC-UX-01 consent saves dependency-closed recommendations before enabling
       await b.click('[data-sync-consent] .mw-btn--primary');
     }
     await b.waitFor("!document.querySelector('[data-sync-consent]')");
-    const writes=await b.evaluate<[string,{automatic?:boolean;selections?:{collection_id:string}[]}][]>('window.syncWrites');
+    const writes: ConsentWrite[] = await b.evaluate<ConsentWrite[]>('window.syncWrites');
     assert.deepEqual(writes.map(([path])=>path),mode==='new'||mode==='raced'?['/api/sync/policy','/api/sync/device']:['/api/sync/device'],mode);
     if(mode==='new')assert.deepEqual(writes[0]![1].selections?.map(row=>row.collection_id),['first','second','third']);
     assert.equal(writes.at(-1)?.[1].automatic,true);
-    const status=await b.evaluate<{policy:{selections:{collection_id:string}[]}}>("molisWorkRequest('/api/sync')");
+    const status: ConsentStatus = await b.evaluate<ConsentStatus>("molisWorkRequest('/api/sync')");
     assert.deepEqual(status.policy.selections.map(row=>row.collection_id),mode==='new'?['first','second','third']:mode==='unchecked'?[]:['first']);
   }
 });

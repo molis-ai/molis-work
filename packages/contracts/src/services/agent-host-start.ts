@@ -477,6 +477,12 @@ export interface AgentMemoryTools {
   list(control: AgentMemoryToolControl): Promise<Array<{ memory_id: string; scope: "personal" | "project" | "character"; text: string }>>;
   /** Switches one off (not a delete: the person can switch it on again or delete it in settings), as the Assistant's change. */
   forget?(memoryId: string, control: AgentMemoryToolControl): Promise<{ forgotten: boolean; note?: string }>;
+  /**
+   * Takes one passage (a password, a key) out of one memory for good, on the person's asking: their asking is the consent (user decision 61).
+   * The memory keeps everything else under a new id with the passage as ••••; the old one, its versions and its ledger copies are purged. The
+   * one permission check of every memory edit decides it for the Assistant's own call. Absent where `forget` is.
+   */
+  erase?(input: { memory_id: string; passage: string }, control: AgentMemoryToolControl): Promise<{ erased: boolean; memory_id?: string; text?: string; note?: string }>;
   /** Suggest keeping something the person did not ask for: a candidate only, until they accept it. Absent: this round may not suggest. */
   propose?(input: { text: string; scope: "personal" | "project"; why: string; applies: string }, control: AgentMemoryToolControl): Promise<{ candidate_id: string; note: string }>;
 }

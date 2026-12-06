@@ -483,11 +483,16 @@ test("decision 61: erasing a passage keeps the memory without it, and leaves the
   const kept = (await memory.write(person(), { scope: "personal", text: `路由器后台账号 admin，密码 ${passage}` })).memory!;
   const edited = (await memory.change(person(), { memory_id: kept.memory_id, action: "update", text: `路由器后台账号 admin，密码 ${passage}，地址 192.168.1.1` })).memory!;
   await memory.recall(assistant(), { query: "路由器" });
-  // A passage the memory does not hold erases nothing. The Assistant has no erase of its own: it offers the person the memory.erase card,
-  // which runs as the person's own act; called directly, it and any other agent are refused.
+  // A passage the memory does not hold erases nothing (nothing was written, so its own code). The Assistant erases only through the directory's
+  // memory.erase, where the permission service lets it on the person's asking (tests/memory-actions.test.ts); this service called directly,
+  // without that edit check, refuses it and any other agent.
   await assert.rejects(memory.change(person(), { memory_id: kept.memory_id, action: "erase", passage: "不在里面" }), { code: "memory.invalid" });
   await assert.rejects(memory.change(assistant(), { memory_id: kept.memory_id, action: "erase", passage }), { code: "memory.forbidden" });
   await assert.rejects(memory.change({ ...assistant(), consumer: "agent" }, { memory_id: kept.memory_id, action: "erase", passage }), { code: "memory.forbidden" });
+  // Another project's memory is not this one's to find, let alone erase.
+  const elsewhere = (await memory.write(person("project-a"), { scope: "project", text: `项目甲的部署口令 ${passage}` })).memory!;
+  await assert.rejects(memory.change(person("project-b"), { memory_id: elsewhere.memory_id, action: "erase", passage }), { code: "memory.not_found" });
+  await memory.change(person("project-a"), { memory_id: elsewhere.memory_id, action: "remove" });
   assert.equal((await memory.list(person())).items[0]!.text, edited.text, "a refused erase changes nothing");
   const erased = await memory.change(person(), { memory_id: kept.memory_id, action: "erase", passage, expected_version: edited.version });
   assert.equal(erased.memory!.text, "路由器后台账号 admin，密码 ••••，地址 192.168.1.1");
@@ -509,7 +514,7 @@ test("decision 61: erasing a passage keeps the memory without it, and leaves the
   await nowhere("after a restart");
 
   // Stopped between writing the cleaned copy and purging the original: the call says the erase is not done and the original, passage and
-  // all, is still there; the same operation again finishes it.
+  // all, is still there. Asked again, under another operation, it takes the copy already there rather than writing a second one.
   const other = ["NAS", "admin", "9f3k2"].join("-");
   const nas = (await memory.write(person(), { scope: "personal", text: `NAS 管理员密码 ${other}` })).memory!;
   const stop = new AbortController(), operation_id = crypto.randomUUID();
@@ -523,9 +528,23 @@ test("decision 61: erasing a passage keeps the memory without it, and leaves the
       return true;
     });
   assert.ok((await memory.list(person())).items.some(item => item.memory_id === nas.memory_id && item.text.includes(other)), "the original is still there, as the call said");
-  const finished = await memory.change({ ...person(), operation_id }, { memory_id: nas.memory_id, action: "erase", passage: other });
-  assert.equal(finished.memory!.text, "NAS 管理员密码 ••••");
+  const copies = () => memory.list(person()).then(page => page.items.filter(item => item.text === "NAS 管理员密码 ••••").map(item => item.memory_id));
+  const [copy] = await copies();
+  const finished = await memory.change({ ...person(), operation_id: crypto.randomUUID() }, { memory_id: nas.memory_id, action: "erase", passage: other });
+  assert.equal(finished.memory!.memory_id, copy, "the copy already there is the copy");
+  assert.deepEqual(await copies(), [copy], "never a second •••• copy");
   assert.ok((await memory.list(person())).items.every(item => !item.text.includes(other)), "finished: the passage is nowhere");
+
+  // Stopped once the original is gone: the erase is done, said and recorded as done.
+  const late = new AbortController(), wifi = ["wifi", "7Hq2", "x9"].join("-");
+  const home = (await memory.write(person(), { scope: "personal", text: `家里 Wi-Fi ${wifi}` })).memory!;
+  // The purge ends with the ledger's own cleanup of the original: the stop comes right after it.
+  const ledger = env.ledger();
+  const afterPurge = new MemoryService({ backend: env.raw(), timeZone: "Asia/Shanghai", ledger: new Proxy(ledger, { get: (target, key) => key === "forget"
+    ? (...args: Parameters<typeof ledger.forget>) => { target.forget(...args); late.abort(); } : Reflect.get(target, key, target) }) });
+  const done = await afterPurge.change({ ...person(), operation_id: crypto.randomUUID(), signal: late.signal }, { memory_id: home.memory_id, action: "erase", passage: wifi });
+  assert.equal(done.memory!.text, "家里 Wi-Fi ••••");
+  assert.ok((await memory.changes(person())).some(change => change.change_id === done.change.change_id), "its change is recorded");
 });
 
 test("moving between personal and project keeps the text and drops project provenance; candidates follow the first version's rules", { timeout: 60_000 }, async t => {

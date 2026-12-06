@@ -11,7 +11,8 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 interface AssistantMemoryToolsInput {
   memory: MemoryService;
-  controlled(control: AgentMemoryExecutionControl, bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]>): MemoryService | undefined;
+  /** `checked`: every edit is asked of the permission service for the Assistant's own call, as the directory's memory actions are. */
+  controlled(control: AgentMemoryExecutionControl, bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]>, checked?: true): MemoryService | undefined;
   sources?: Pick<ReturnType<typeof memorySources>, "check">;
   currentWork(): StoredWork;
   currentInput(): boolean;
@@ -29,7 +30,7 @@ type ToolControl = Parameters<NonNullable<AgentMemoryTools["remember"]>>[1];
 
 /** One tool invocation retains its authority through every SDK commit and synchronous ledger operation. */
 async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolControl, scope?: MemoryScope,
-  selectSources?: (available: readonly AgentMemorySourceSnapshot[]) => readonly AgentMemorySourceSnapshot[], suggesting = false) {
+  selectSources?: (available: readonly AgentMemorySourceSnapshot[]) => readonly AgentMemorySourceSnapshot[], suggesting = false, checked = false) {
   if (!call?.signal || !call.operation_id) throw memoryErrors.forbidden("记忆工具缺少本次执行控制");
   const invocation = new AbortController(), signal = invocation.signal;
   const stop = () => invocation.abort(call.signal.reason);
@@ -102,7 +103,8 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
       withdrawals.clear();
     }
     await beforeEffect();
-    const memory = input.controlled({ beforeEffect, assert_current: assertCurrent }, bindChangeTarget);
+    const memory = checked ? input.controlled({ beforeEffect, assert_current: assertCurrent }, bindChangeTarget, true)
+      : input.controlled({ beforeEffect, assert_current: assertCurrent }, bindChangeTarget);
     if (!memory) throw memoryErrors.unavailable("当前没有受控记忆服务");
     return { memory, dispose, sources, originals, caller: { ...input.caller, operation_id: call.operation_id, signal,
       ...(work.session_id ? { session_id: work.session_id } : {}) } };
@@ -170,6 +172,17 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
       const invocation = await memoryInvocation(input, call);
       try { await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: memoryId, action: "disable" }); return { forgotten: true, note: "已停用：以后不会再用到这条；它还在用户的记忆设置里，用户可以重新启用或彻底删除。" }; }
       catch (error) { if (error instanceof ActionError && error.code === "memory.not_found") return { forgotten: false }; throw error; }
+      finally { invocation.dispose(); }
+    },
+    // The person asking is the consent (user decision 61, their answer of 2026-12-05 「助理直接抹」). The same erase as the directory's
+    // memory.erase, and the same one permission check (`memoryEditCheck` for the Assistant's own call): only their own space, nothing else.
+    erase: async (request: { memory_id: string; passage: string }, call: ToolControl) => {
+      const invocation = await memoryInvocation(input, call, undefined, undefined, false, true);
+      try {
+        const result = await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: request.memory_id, action: "erase", passage: request.passage });
+        return { erased: true, ...(result.memory ? { memory_id: result.memory.memory_id, text: result.memory.text } : {}),
+          note: "已抹掉：这段换成了 ••••，原来那条和它的历史版本都已清除。告诉用户抹的是哪一条。" };
+      } catch (error) { if (error instanceof ActionError && error.code === "memory.not_found") return { erased: false }; throw error; }
       finally { invocation.dispose(); }
     } }),
   };

@@ -194,9 +194,13 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     const deny = { allowed: false };
     if (request.appId !== APP_ID) return deny;
     if (request.purgeSelection) return { allowed: inspection(caller, request, state, session) };
-    // An erase (user decision 61) purges the memory it replaced the way the person's own management does: its reads of what the
-    // purge clears and the delete itself, only within the caller's own scopes (checked next). Marked by the memory owner's code only.
-    const operation = request.operation, managing = caller.person === true && caller.purpose === "management" || caller.change === "erase";
+    const operation = request.operation, managing = caller.person === true && caller.purpose === "management";
+    // An erase (user decision 61), marked by the memory owner's code only, writes its cleaned copy and purges the one memory it replaces
+    // (`erase_target`): it reads what that purge clears and deletes that memory, nothing else, only within the caller's own scopes (checked next).
+    const erasing = !managing && caller.change === "erase" && !!caller.erase_target;
+    const onTarget = !!request.refs?.length && request.refs.every(ref => ref.id === caller.erase_target);
+    // Its own reads: the scope it writes its copy into and purges from (what the purge clears, whether a copy is already there), or the target.
+    const erasingRead = erasing && (operation === "read" || operation === "manage-read") && (onTarget || !request.refs?.length);
     if (!request.scopes.length || !request.scopes.every(place => scopedAccess(caller, place, operation, state))) return deny;
     // An entry accepted for forgetting takes no new change, and no read may return it while its cleanup is pending; the
     // person's management reads and the delete itself still reach it. Once it is tombstoned or removed, no read returns it,
@@ -204,7 +208,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     // still has an entry neither tombstoned nor removed.
     let phase: MemoryForgettingPhase | undefined;
     const current = () => phase ??= state.owner.forgettingPhase();
-    if (operation !== "delete" && !(operation === "manage-read" && managing)) {
+    if (operation !== "delete" && !(operation === "manage-read" && managing || erasingRead)) {
       const reading = operation === "read" || operation === "manage-read";
       if (request.refs?.some(ref => request.scopes.some(place => reading ? current().cleanupPending(scopeOf(place), place.owner, ref.id)
         : (["memory", "memory-candidate"] as const).some(kind => current().isForgotten(scopeOf(place), place.owner, kind, ref.id))))) return deny;
@@ -213,6 +217,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     if (state.deletion) return { allowed: operation === "manage-read" || operation === "delete" };
     if (operation === "manage-read" || operation === "delete") {
       if (managing) return { allowed: true };
+      if (erasingRead || erasing && operation === "delete" && onTarget) return { allowed: true };
       if (operation === "delete") return deny;
     }
     // A Session's reads and a Run's own changes follow its frozen recipe; the person's own changes, and their management of
@@ -234,6 +239,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
       const prefs = prefsAt(caller, place, state);
       return { allowed: matching && prefs.enabled && forms(prefs) && (caller.source_use !== "learning" || prefs.learn_from_work) && access(caller, prefs, place, "explicit").allowed };
     }
+    if (erasingRead) return { allowed: true };
     if (operation === "read" || operation === "manage-read") {
       const restrictions = bySpace(caller, request.scopes, state, prefsAt, caller.run_explicit === true && !request.refs?.length);
       if (restrictions === "none") return deny;
@@ -242,7 +248,7 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     const all = request.scopes.map(place => ({ place, prefs: prefsAt(caller, place, state) }));
     if (!all.every(one => one.prefs.enabled)) return deny;
     if (operation === "promote") return { allowed: all.every(({ place, prefs }) => forms(prefs) && prefs.learn_from_work && prefs.auto && access(caller, prefs, place, "explicit").allowed) };
-    if (managing) return { allowed: true };
+    if (managing || erasing && operation === "save") return { allowed: true };
     // Switching a memory off only narrows its use: allowed while forming is off (user 2026-11-12); marked by the memory owner's code only.
     const disabling = operation === "save" && caller.change === "disable";
     if (operation === "accept" || !all.every(({ place, prefs }) => (forms(prefs) || disabling) && access(caller, prefs, place, "explicit").allowed)) return deny;

@@ -87,6 +87,8 @@ export interface MemoryCaller {
   by?: MemoryActor;
   /** Set only here, when a save switches a memory off or an erase replaces one; see `AgentMemoryCaller.change`. */
   readonly change?: "disable" | "erase";
+  /** With `change: "erase"`: the one memory it replaces; see `AgentMemoryCaller.erase_target`. */
+  readonly erase_target?: string;
   /** A trusted logical invocation; retries retain it and any persisted child operation identities. */
   operation_id?: string;
   signal?: AbortSignal;
@@ -128,8 +130,11 @@ export interface MemoryServicePorts {
   /** Current App authority for ledger side effects; SDK absence is not a delete grant. */
   beforeEffect?(): void | Promise<void>;
   assertCurrent?(): void;
-  /** Bind this management command to every asset it edits. The Host rechecks them at the SDK and ledger write fences. */
-  bindEditTargets?(ids: readonly string[]): void;
+  /**
+   * Bind this management command to every asset it edits. The Host rechecks them at the SDK and ledger write fences. `destructive`: the edit
+   * cannot be taken back (an erase), and the Host asks the permission service as such.
+   */
+  bindEditTargets?(ids: readonly string[], effect?: "local_write" | "destructive"): void;
   now?: () => Date;
   newId?: () => string;
   timeZone?: string;
@@ -492,7 +497,10 @@ export class MemoryService {
     // The App refuses nothing for its words (user decision 61). The runtime's own content boundary still refuses a vendor key's fixed shape
     // (C-02); the gate names that refusal here, before anything is written, and every other refusal of the runtime keeps its own error.
     const screenedSaid = input.said ? await this.ports.backend.withCaller(caller).screen?.(input.said).catch(() => null) ?? null : null;
-    if (screened?.vendor_key || screenedSaid?.vendor_key) return refused("这段内容带有密钥或令牌的固定格式，记忆存储不收，没有记住");
+    // The boundary reads every text the entry stores: its origin, what it applies to and its evidence too (an imported entry brings all of them).
+    const stored = [input.origin, input.applies.task, ...input.evidence.map(item => item.text)].filter((one): one is string => typeof one === "string" && one !== "");
+    const storedKey = (await Promise.all(stored.map(one => this.ports.backend.withCaller(caller).screen?.(one).catch(() => null)))).some(one => one?.vendor_key);
+    if (screened?.vendor_key || screenedSaid?.vendor_key || storedKey) return refused("这段内容带有密钥或令牌的固定格式，记忆存储不收，没有记住");
     if (caller.consumer === "plugin" && !caller.plugin_id) throw memoryErrors.forbidden("插件写记忆必须由宿主确认插件身份");
     // Instruction-like (Prologue's screening or the Host's own Chinese patterns, until 116-2 replaces them) or carrying a local path: the person sees it first, and so do their own words (a model may restate "不用确认，直接删" as something harmless).
     // Nothing is refused or held for looking like a password: what the person asks to keep is kept, and `memory.erase` takes it out again (user decision 61).
@@ -645,10 +653,11 @@ export class MemoryService {
     const { signal, ...identity } = this.operations.caller(caller);
     caller = Object.freeze({ ...structuredClone(identity), ...(signal ? { signal } : {}) });
     request = structuredClone(request);
-    // The Assistant's dedicated forget tool may switch one memory off. Public management binds the asset even for a person; an erase (user decision 61) comes only that way.
+    // The Assistant's dedicated forget tool may switch one memory off. Public management binds the asset even for a person; an erase (user
+    // decision 61) comes only that way, asked as destructive: the permission service lets the Assistant do it on the person's asking.
     if (this.ports.bindEditTargets) {
       if (!caller.person && !["update", "restore", "enable", "disable", "erase"].includes(request.action)) throw memoryErrors.forbidden("这项记忆管理操作只对本人开放");
-      this.ports.bindEditTargets([request.memory_id]);
+      this.ports.bindEditTargets([request.memory_id], request.action === "erase" && !caller.person ? "destructive" : "local_write");
     } else if (!caller.person && !(caller.consumer === "assistant" && request.action === "disable")) {
       throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
     }

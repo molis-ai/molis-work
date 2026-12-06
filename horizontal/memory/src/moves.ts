@@ -57,12 +57,16 @@ export class MemoryMoves {
     destinationOf: (source: Located | MemoryPurgeTarget) => { scope: MemoryScope; owner: string; project: string | null; moved: boolean },
     rewrite: (text: string) => string = text => text): Promise<MemoryChangeResult> {
     const { operations, scopes, preferences, ledger } = this.ports;
-    // The erase's own save and purge say what they are, so the memory policy lets them through for this caller (`AgentMemoryCaller.change`).
-    if (kind === "erase") caller = { ...caller, change: "erase" };
+    // Found under the caller's own read rules: what it may not read, it does not erase (for it, there is no such memory).
     const located = await scopes.find(caller, request.memory_id).catch(error => {
-      if ((error as { code?: string }).code !== "memory.not_found") throw error;
+      const code = (error as { code?: string }).code;
+      if (kind === "erase" && code === "MEMORY_SCOPE_DENIED") throw memoryErrors.not_found("没有找到这条记忆（可能已删除，或你没有读它的权限）");
+      if (code !== "memory.not_found") throw error;
       return undefined;
     });
+    // The erase's own save, reads and purge say what they are, so the memory policy lets them through for that one memory (`AgentMemoryCaller.change`).
+    // They are management of that memory, not task work, whoever asked for them.
+    if (kind === "erase") caller = { ...caller, change: "erase", erase_target: request.memory_id, purpose: "management" };
     let source: MemoryPurgeTarget;
     if (located) assertManagedMemorySession(caller, located.entry.meta);
     if (located) {
@@ -70,6 +74,9 @@ export class MemoryMoves {
       if (request.expected_version !== undefined && request.expected_version !== located.entry.version && !previous)
         throw memoryErrors.conflict("记忆已变化，请重新查看后再决定");
       source = located;
+    } else if (kind === "erase" && !operations.find(caller, `change:${request.memory_id}`)) {
+      // Not one this caller can see, and no earlier try of this erase to finish: nothing to erase, nothing written.
+      throw memoryErrors.not_found("没有找到这条记忆（可能已删除，或你没有读它的权限）");
     } else source = operations.purgeRecovery(caller, request.memory_id, `change:${request.memory_id}`, kind,
       scopes.scopesFor(caller, undefined, true), request.expected_version);
     const target = destinationOf(located ?? source), to = target.scope;
@@ -86,15 +93,18 @@ export class MemoryMoves {
     if (move.kind !== "append" || move.scope !== to || move.owner !== target.owner || move.phase === "closed")
       throw memoryErrors.conflict("原操作的新记忆已关闭或与本次不一致");
     let destination: Located | undefined;
-    // From here an erase has (or may have) written its cleaned copy while the original, passage and all, is still there until the purge
-    // below finishes: a stop or failure in between is said as exactly that, never as an ordinary error the person could read as "not done".
+    // Once an erase has its cleaned copy, the original, passage and all, is still there until the purge below finishes: a stop or failure in
+    // between is said as exactly that. Before the copy exists nothing was written, and an error keeps its own code.
     const unfinished = (error: unknown): never => {
-      if (kind !== "erase") throw error;
-      throw memoryErrors.unavailable("抹掉没有做完：原来那条记忆（还带着这段内容）还在，抹掉后的新一条可能已经存好。请用同一个操作再试一次把它做完，或到记忆设置里删掉原来那条",
-        { operation_id: caller.operation_id, erase: "incomplete", original_memory_id: request.memory_id,
-          ...(destination ? { memory_id: destination.entry.memory_id } : {}), cause: (error as { code?: unknown } | null)?.code ?? null });
+      if (kind !== "erase" || !destination) throw error;
+      // The original was already taken out of use (its forgetting accepted) and only the storage cleanup is left: said as that, not as "still there".
+      if ((error as { details?: { forgetting?: unknown } } | null)?.details?.forgetting === "accepted")
+        throw memoryErrors.unavailable("抹掉还差最后一步：原来那条已经不会再被用到，抹掉后的新一条已经存好，但原来那条在存储里的清理还没做完。请再让助理抹一次，或到记忆设置里把它清掉",
+          { operation_id: caller.operation_id, erase: "cleanup-pending", original_memory_id: request.memory_id, memory_id: destination.entry.memory_id });
+      throw memoryErrors.unavailable("抹掉没有做完：原来那条记忆（还带着这段内容）还在，抹掉后的新一条已经存好。请再让助理抹一次把它做完，或到记忆设置里删掉原来那条",
+        { operation_id: caller.operation_id, erase: "incomplete", original_memory_id: request.memory_id, memory_id: destination.entry.memory_id,
+          cause: (error as { code?: unknown } | null)?.code ?? null });
     };
-    try {
     if (move.result?.memory_id) {
       const found = (await scopes.located(caller, to, target.owner)).find(item => item.entry.memory_id === move.result!.memory_id);
       if (!found || found.entry.version !== move.result.version) throw memoryErrors.conflict("移动目标已有变化，不能把后来版本当成原移动结果");
@@ -103,20 +113,28 @@ export class MemoryMoves {
       if (!located) throw memoryErrors.conflict("原移动缺少目标创建回执，源记忆已不可用；请核对现有目标，本操作不能自动继续");
       preferences.assertEnabled(caller.actor_id, { ...source, project: located.project ?? caller.project_id });
       preferences.assertEnabled(caller.actor_id, target);
-      destination = await this.create(caller, located, target, stamp.at, move.operation_id, kind, rewrite);
-      caller.signal?.throwIfAborted();
+      // A cleaned copy an earlier erase of this memory already left (stopped before the original went, under this operation or another) is the
+      // copy: it is taken, never written a second time. The same operation's write is an idempotent replay in any case.
+      const cleaned = kind === "erase" ? (await scopes.located(caller, to, target.owner)).find(item => item.entry.memory_id !== located.entry.memory_id
+        && item.entry.text === rewrite(located.entry.text) && item.entry.origin === rewrite(located.entry.origin)) : undefined;
+      destination = cleaned ?? await this.create(caller, located, target, stamp.at, move.operation_id, kind, rewrite);
       const created = destination;
-      ledger.transaction(() => {
-        operations.committed(caller, move, { memory_id: created.entry.memory_id, version: created.entry.version });
-        ledger.addRevision(created.entry.memory_id, { version: created.entry.version,
-          change: "created", by: "person", at: stamp.at });
-      });
+      try {
+        caller.signal?.throwIfAborted();
+        ledger.transaction(() => {
+          operations.committed(caller, move, { memory_id: created.entry.memory_id, version: created.entry.version });
+          // A reused copy whose first try got as far as this keeps that try's record.
+          if (!ledger.revisions(created.entry.memory_id).some(one => one.version === created.entry.version))
+            ledger.addRevision(created.entry.memory_id, { version: created.entry.version, change: "created", by: "person", at: stamp.at });
+        });
+      } catch (error) { unfinished(error); }
     }
-    await this.ports.purge(caller, source, stamp.expected_version!, target.moved ? to as "personal" | "project" : undefined);
-    } catch (error) { unfinished(error); }
-    caller.signal?.throwIfAborted();
-    const change = this.ports.record(caller, destination!, kind);
-    return { memory: scopes.item(destination!), change: changeView(change) };
+    try { await this.ports.purge(caller, source, stamp.expected_version!, target.moved ? to as "personal" | "project" : undefined); }
+    catch (error) { unfinished(error); }
+    // The original is gone: an erase is done, and its change is recorded even if the call was stopped meanwhile.
+    if (kind === "move") caller.signal?.throwIfAborted();
+    const change = this.ports.record(caller, destination, kind);
+    return { memory: scopes.item(destination), change: changeView(change) };
   }
 
   private async create(caller: MemoryCaller, original: Located, target: { scope: MemoryScope; owner: string; project: string | null }, at: string, operation_id: string,

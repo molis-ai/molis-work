@@ -4,6 +4,7 @@ import type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, A
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantCandidate, assistantMemoryTools } from "./assistant-memory-tools.js";
+import { assistantActionContext } from "./assistant-authority.js";
 import type { MemoryChange, MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-memory";
 import { memoryInputSnapshots } from "../memory/memory-source-identity.js";
@@ -79,7 +80,8 @@ export class AssistantMemoryBridge {
     if (!memory) return undefined;
     const projectId = work.project_ref?.project_id ?? null, recipe = this.chosenMemory.get(work.work_id);
     if (!recipe) return undefined;
-    return assistantMemoryTools({ memory, controlled: (control, bindChangeTarget) => this.ports.memory?.(control, bindChangeTarget), sources: this.ports.memorySources, currentWork: () => this.store.get(this.actorId, work.work_id), currentInput: this.link.continuations.currentInput(work.work_id), actorId: this.actorId, work, projectId, caller: { ...this.memoryCaller(work, projectId),
+    return assistantMemoryTools({ memory, controlled: (control, bindChangeTarget, checked) => checked
+      ? this.ports.memory?.(control, bindChangeTarget, assistantActionContext(work)) : this.ports.memory?.(control, bindChangeTarget), sources: this.ports.memorySources, currentWork: () => this.store.get(this.actorId, work.work_id), currentInput: this.link.continuations.currentInput(work.work_id), actorId: this.actorId, work, projectId, caller: { ...this.memoryCaller(work, projectId),
       current_scene: recipe.current_scene, class_restrictions: structuredClone(recipe.class_restrictions) },
       onSourceWithdrawal: listener => { this.memorySourceWithdrawals.add(listener); return () => { this.memorySourceWithdrawals.delete(listener); }; },
       spoken: async () => {

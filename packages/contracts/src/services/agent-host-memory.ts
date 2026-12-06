@@ -203,6 +203,8 @@ export interface AgentMemoryCaller {
    * copy without a passage the person wanted gone (user decision 61), after the owner's own checks on who may erase it.
    */
   readonly change?: "disable" | "erase";
+  /** With `change: "erase"`: the one memory that erase replaces. The marker deletes nothing else. */
+  readonly erase_target?: string;
   actor_id: string;
   character_id?: string;
   project_id: string | null;

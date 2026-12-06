@@ -892,7 +892,7 @@ export declare const memoryActions: {
     }, MemoryChangeResult>;
     erase: ActionDefinition<{
         memory_id: string;
-        expected_version: number;
+        expected_version?: number;
         passage: string;
     }, MemoryChangeResult>;
     history: ActionDefinition<{

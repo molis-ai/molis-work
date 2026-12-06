@@ -74,13 +74,17 @@ pub(crate) enum Answer {
     Upgrading,
 }
 
-/// The token file as it was when last read: its path, inode, size and modification time (B-01).
+/// The token file as it was when last read: its path, device and inode, size, and modification and
+/// change times (B-01). The Host writes the token in place (same inode, same size), so a new token is
+/// told apart by its times; the change time moves on any write too, whatever the modification time says.
 #[derive(Clone, PartialEq, Eq)]
 struct TokenFile {
     path: std::path::PathBuf,
+    device: u64,
     inode: u64,
     length: u64,
-    modified: Option<std::time::SystemTime>,
+    modified: (i64, i64),
+    changed: (i64, i64),
 }
 
 /// The last token read and the file it came from; read again whenever the file is not that file.
@@ -97,9 +101,11 @@ fn control_token_at(path: &std::path::Path) -> Result<String, String> {
     let meta = std::fs::metadata(path).map_err(|_| refused_message())?;
     let file = TokenFile {
         path: path.to_path_buf(),
+        device: meta.dev(),
         inode: meta.ino(),
         length: meta.len(),
-        modified: meta.modified().ok(),
+        modified: (meta.mtime(), meta.mtime_nsec()),
+        changed: (meta.ctime(), meta.ctime_nsec()),
     };
     let mut slot = CONTROL_TOKEN.lock().map_err(|_| refused_message())?;
     if let Some((cached, token)) = slot.as_ref() {
@@ -632,12 +638,16 @@ mod tests {
         std::fs::write(&path, format!("{first}\n")).unwrap();
         assert_eq!(control_token_at(&path).unwrap(), first);
         assert_eq!(control_token_at(&path).unwrap(), first);
-        // The Host writes a new token the way it writes files: a new file moved over the old one.
+        // The Host writes a new token in place (`resolveWebControlToken`): same file, same size.
         let second = "b".repeat(43);
-        let staged = dir.join("staged");
-        std::fs::write(&staged, &second).unwrap();
-        std::fs::rename(&staged, &path).unwrap();
+        std::fs::write(&path, format!("{second}\n")).unwrap();
         assert_eq!(control_token_at(&path).unwrap(), second);
+        // A new file moved over the old one is seen too.
+        let third = "c".repeat(43);
+        let staged = dir.join("staged");
+        std::fs::write(&staged, &third).unwrap();
+        std::fs::rename(&staged, &path).unwrap();
+        assert_eq!(control_token_at(&path).unwrap(), third);
         std::fs::write(&path, "short").unwrap();
         assert!(
             control_token_at(&path).is_err(),

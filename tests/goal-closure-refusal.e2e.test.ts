@@ -3,6 +3,7 @@ import test from "node:test";
 import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
+import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 
 // BL-135: a refused closure writes 「收尾未生效」 and the response's unmet reasons onto the
 // form, then reloadDocument replaces that form. The reasons must still sit on the new form.
@@ -23,6 +24,8 @@ test("BL-135 refused closure keeps unmet reasons beside the form after the docum
     idempotency_key: "bl135-intent",
   });
   const goalId = created.goal.goal_id;
+  // BP goals manual completion: a person completing from a trusted entry is blocked only when a rule requires separate human approval (or an earlier refusal).
+  insertHistoricalPolicy(store.db, { policy_binding_id: "bl135-approval-policy", project_id: DEMO_PROJECT_ID, goal_id: goalId, policy: { human_approval: true }, created_by: "web-user", reason: "BL-135 refused closure gate" });
   const closureForm = '[data-event-form="closure"]';
   const read = () => app.goalEvents.readState(DEMO_PROJECT_ID, goalId);
 

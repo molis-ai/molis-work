@@ -7,7 +7,7 @@ import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-co
 import { riskErrors } from "./error.js";
 import { RISK_KIND } from "./identity.js";
 import { type RiskEvent, type RiskLink, type RiskRecord, type RiskRow } from "./model.js";
-import { archiveRiskReviews, createRiskReviewHandlers } from "./review.js";
+import { createRiskReviewHandlers, deleteRiskReviews } from "./review.js";
 import { RISK_PAGE_SIZE, type RiskStore } from "./store.js";
 
 export const RISK_READ = ["risk:read"], RISK_WRITE = ["risk:read", "risk:write"];
@@ -64,7 +64,7 @@ export const riskActions = {
     "改风险的字段，只改给出的，以最后一次保存为准；已关闭的风险以 risk.closed 拒绝，重新打开后再改。",
     "local_write", object({ risk_id: id, ...editable }, ["risk_id"]), changed, { result: "record" }),
   setStatus: define<{ risk: RiskRecord; review_left?: { task_id: string | null } }>()("status.set", 1, "改风险状态",
-    "把风险改成打开、缓解中、已接受或已关闭，可附一句说明记进进展；关闭后这条风险的复查任务一并归档，没归档成的在 review_left 里返回（task_id 为 null 表示读不到它的复查）。",
+    "把风险改成打开、缓解中、已接受或已关闭，可附一句说明记进进展；关闭后这条风险的复查任务一并删除，没删成的在 review_left 里返回（task_id 为 null 表示读不到它的复查）。",
     "local_write", object({ risk_id: id, status, note: text }, ["risk_id", "status"]),
     object({ risk, review_left: object({ task_id: nullableSchema(id) }) }, ["risk"]), { concurrent: true, result: "record" }),
   addLink: define<{ risk_id: string; links: RiskLink[] }>()("links.add", 1, "给风险关联内容",
@@ -120,7 +120,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
       const before = read(store => store.get(risk_id)).status;
       const risk = await write(caller, (store, tx) => store.setStatus(tx, risk_id, next, note ?? null, caller.actor_id, ports.now()));
       // Once the close has committed: its reviews go too, so nothing wakes about a closed risk.
-      const left = risk.status === "closed" && before !== "closed" ? await archiveRiskReviews(ports, risk_id) : undefined;
+      const left = risk.status === "closed" && before !== "closed" ? await deleteRiskReviews(ports, risk_id) : undefined;
       return { risk, ...(left ? { review_left: left } : {}) };
     }),
     bindActionHandler(riskActions.addLink, async ({ risk_id, subject: linked }, caller) => {

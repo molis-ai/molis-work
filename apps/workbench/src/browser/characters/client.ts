@@ -37,7 +37,7 @@ class RolesPage {
   private readonly imports: ImportClient;
   private catalog: CharacterRoleCatalog | null = null;
   private readonly adoptionRequests = new Map<string, string>();
-  private ui: PageUi = { add: false, menu: null, stopAsk: null, diff: null, flash: null };
+  private ui: PageUi = { add: false, menu: null, diff: null, flash: null };
   private busy = false;
   private importing: CharacterRecord | null = null;
 
@@ -68,7 +68,21 @@ class RolesPage {
   private request = <T>(method: Method, path: string, body?: unknown): Promise<T> =>
     pageRequest()<T>(this.api + path, { method, body, fallback: uiText.text("workbench.characters.request-failed") });
 
-  private note(text: string): void { this.q("notice").textContent = text; }
+  private note(text: string, undo?: () => Promise<void>): void {
+    const box = this.q("notice");
+    box.replaceChildren();
+    if (!text) return;
+    box.append(document.createTextNode(text));
+    if (undo) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mw-btn mw-btn--ghost mw-btn--sm";
+      btn.dataset.rolesUndo = "";
+      btn.textContent = say("common.control.undo");
+      btn.addEventListener("click", () => { void this.act(undo); });
+      box.append(document.createTextNode(" "), btn);
+    }
+  }
 
   private async load(): Promise<void> {
     this.catalog = await this.request<CharacterRoleCatalog>("GET", "/roles");
@@ -166,9 +180,7 @@ class RolesPage {
       }, '[data-roles-act="add"]');
       return;
       case "more": ui.menu = ui.menu === arg ? null : arg; this.render(ui.menu ? `#roles-menu-${CSS.escape(arg)} [role=menuitem]` : undefined); return;
-      case "stop-ask": ui.menu = null; ui.stopAsk = arg; this.render(`#roles-stop-${CSS.escape(arg)}`); return;
-      case "stop-cancel": ui.stopAsk = null; this.render(`[data-roles-act="more"][data-roles-arg="${CSS.escape(arg)}"]`); return;
-      case "stop-do": ui.stopAsk = null; void this.act(() => kind === "member" ? this.memberState(id, "disabled") : this.originalState(id, "disabled"), `#roles-row-${kind}-${CSS.escape(id)}`); return;
+      case "stop-do": ui.menu = null; void this.act(() => kind === "member" ? this.memberState(id, "disabled") : this.originalState(id, "disabled"), `#roles-row-${kind}-${CSS.escape(id)}`); return;
       case "member-on": void this.act(() => this.memberState(arg, "active"), `[data-roles-act="more"][data-roles-arg="member:${CSS.escape(arg)}"]`); return;
       case "original-on": void this.act(() => this.originalState(arg, "active"), `[data-roles-act="more"][data-roles-arg="original:${CSS.escape(arg)}"]`); return;
       case "member-remove": ui.menu = null; void this.act(() => this.memberState(id, "removed")); return;
@@ -182,35 +194,57 @@ class RolesPage {
     }
   }
 
-  private async setDefault(layer: "personal" | "project", value: string): Promise<void> {
+  private async setDefault(layer: "personal" | "project", value: string, allowUndo = true): Promise<void> {
+    const prevValue = layer === "personal"
+      ? (this.catalog?.defaults.personal?.character_id ?? "")
+      : this.catalog?.defaults.project === null || this.catalog?.defaults.project === undefined
+        ? "inherit"
+        : this.catalog.defaults.project.kind === "assistant" ? "assistant" : "project:" + this.catalog.defaults.project.member_id;
     const selection = layer === "personal" ? (value ? { kind: "personal", character_id: value } : null)
       : value === "inherit" ? null : value === "assistant" ? { kind: "assistant" } : { kind: "project", member_id: value.slice("project:".length) };
     await this.request("POST", "/roles/defaults", { layer, selection });
     await this.load();
-    this.note(say(layer === "personal" ? "workbench.roles.my-default-changed" : value === "inherit" ? "workbench.roles.project-inherits" : "workbench.roles.project-default-changed"));
+    this.note(
+      say(layer === "personal" ? "workbench.roles.my-default-changed" : value === "inherit" ? "workbench.roles.project-inherits" : "workbench.roles.project-default-changed"),
+      allowUndo && prevValue !== value ? () => this.setDefault(layer, prevValue, false) : undefined,
+    );
   }
 
-  private async memberState(id: string, state: "active" | "disabled" | "removed"): Promise<void> {
+  private async memberState(id: string, state: "active" | "disabled" | "removed", allowUndo = true): Promise<void> {
     const member = this.member(id);
     if (!member) return;
+    const prevState = member.role.state;
+    const origCharId = member.role.current.original.character_id;
     await this.request("POST", "/members/" + encodeURIComponent(id) + "/state", { state });
     await this.load();
-    this.note(say(state === "active" ? "workbench.roles.turned-on" : state === "removed" ? "workbench.roles.removed" : "workbench.roles.turned-off-done", { name: member.title }));
+    const undo = !allowUndo ? undefined
+      : state === "removed" ? () => this.addMember(origCharId, false)
+      : prevState === "active" || prevState === "disabled" ? () => this.memberState(id, prevState, false)
+      : undefined;
+    this.note(say(state === "active" ? "workbench.roles.turned-on" : state === "removed" ? "workbench.roles.removed" : "workbench.roles.turned-off-done", { name: member.title }), undo);
   }
 
-  private async originalState(id: string, state: "active" | "disabled"): Promise<void> {
+  private async originalState(id: string, state: "active" | "disabled", allowUndo = true): Promise<void> {
     const original = this.original(id);
     if (!original) return;
+    const prevState = original.state;
     await this.request("POST", "/originals/" + encodeURIComponent(id) + "/state", { state });
     await this.load();
-    this.note(say(state === "active" ? "workbench.roles.turned-on" : "workbench.roles.turned-off-done", { name: original.title }));
+    this.note(
+      say(state === "active" ? "workbench.roles.turned-on" : "workbench.roles.turned-off-done", { name: original.title }),
+      allowUndo && (prevState === "active" || prevState === "disabled") ? () => this.originalState(id, prevState, false) : undefined,
+    );
   }
 
-  private async addMember(characterId: string): Promise<void> {
+  private async addMember(characterId: string, allowUndo = true): Promise<void> {
     const result = await this.request<{ role: { current: { member_id: string } } }>("POST", "/members", { character_id: characterId });
-    this.ui.add = false; this.flash("member:" + result.role.current.member_id);
+    const memberId = result.role.current.member_id;
+    this.ui.add = false; this.flash("member:" + memberId);
     await this.load();
-    this.note(say("workbench.roles.joined", { name: this.original(characterId)?.title ?? "" }));
+    this.note(
+      say("workbench.roles.joined", { name: this.original(characterId)?.title ?? "" }),
+      allowUndo ? () => this.memberState(memberId, "removed", false) : undefined,
+    );
   }
 
   /** Return the selected project sections to the current original. */

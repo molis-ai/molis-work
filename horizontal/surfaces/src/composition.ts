@@ -6,6 +6,7 @@ import { assertSurfaceDescription } from "@molis-ai/molis-work-plugin-sdk/presen
 import type { SurfaceCorrectionsSnapshot } from "./corrections.js";
 import { surfaceErrors } from "./errors.js";
 import { composeHome } from "./home.js";
+import { homeLayoutRowOverridesAsCorrections } from "./layout.js";
 import { composeObjects, groupState, readAttention, retainDisplayedOperations, type ObjectSource } from "./objects.js";
 import { checkCurrent, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "./ports.js";
 import { deliveredSubjects, positionFor, type Position } from "./position.js";
@@ -89,7 +90,14 @@ export class SurfaceCompositionService {
         }
         current();
       };
-      const corrections = home && ports.caller.home_page ? { revision: "0", corrections: [] } : ports.corrections.read(request.slot);
+      const corrections: SurfaceCorrectionsSnapshot = home && ports.caller.home_page
+        ? { revision: "0", corrections: [] }
+        : home && ports.homeLayout
+          ? (() => {
+              const items = homeLayoutRowOverridesAsCorrections(ports.homeLayout());
+              return { revision: items.length ? revisionFor(items) : "0", corrections: items };
+            })()
+          : ports.corrections.read(request.slot);
       const read = { request, ports, position, plugins, views, delivered, corrections, deadline, current, retain };
       const result = home ? await composeHome(read, home) : await composeGroup(read);
       current();

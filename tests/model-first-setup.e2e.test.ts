@@ -67,7 +67,7 @@ test("no model → settings → template → a failing check saves nothing → a
   // 4. The stand-in plays the provider: point the template at it and offer a key it rejects.
   await setValue("[data-model-base-url]", standIn.baseUrl);
   await setValue("[data-model-api-key]", wrongKey);
-  await click("[data-model-save]");
+  await click("[data-model-save-check]");
   await waitFor("document.querySelector('[data-model-status]')?.hasAttribute('data-failed')", 15_000);
   const failure = await evaluate<{ text: string; live: string | null; visible: boolean; key: string; base: string; open: string | undefined }>(`(() => {
     const line = document.querySelector('[data-model-status]'), box = line.getBoundingClientRect();
@@ -93,7 +93,7 @@ test("no model → settings → template → a failing check saves nothing → a
 
   // 5. The right key: the check passes, the provider is saved, and the settings give way to the page that asked.
   await setValue("[data-model-api-key]", goodKey);
-  await click("[data-model-save]");
+  await click("[data-model-save-check]");
   await waitFor("!document.querySelector('[data-cover-chip]')", 15_000);
   const back = await evaluate<{ surface: string; input: string; work: string; toast: string; leaked: boolean }>(`({ surface: document.body.dataset.desktopSurface,
     input: document.querySelector('[data-assistant-composer] .mw-composer__input').value, work: document.querySelector('[data-assistant-work-title]')?.textContent || '',

@@ -127,7 +127,8 @@ test("APR-19 project rules share original history, live permissions and atomic p
     const next = { kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: "Require a person", expected_revision: first.revision };
     const stable = await snapshot();
     const asPlugin = await projectPluginCaller(host, ref, configurer, caller.permissions, { user_action: caller.user_action });
-    await assert.rejects(page.change({ ...next, reason: "" }), { code: "actions.input_invalid" });
+    // Invalid scope is refused with no write (empty reason is allowed per User 12-06 / Decision 70).
+    await assert.rejects(page.change({ ...next, scope: { kind: "unknown" } }), { code: "actions.input_invalid" });
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
       const claimed = audience === "plugin" ? asPlugin : { ...caller, audience };
       for (const [definition, payload] of [[goalsActions.relationAdd, { from_goal_id: "child", to_goal_id: "parent", type: "extends", reason: "Denied", idempotency_key: "denied" }],
@@ -139,7 +140,7 @@ test("APR-19 project rules share original history, live permissions and atomic p
     await assert.rejects(client.invoke(caller, projectApprovalRuleActions.change, next), { code: "actions.forbidden" });
     const view = (await host.inspectActions(caller, ref)).find(row => row.capability_id === projectApprovalRuleActions.change.capability_id)!;
     await assert.rejects(served.grant("external-client", project.project_id, [view]), { status: 404, code: "actions.missing" });
-    assert.deepEqual((await readMcpActionAccess(served.web, { clientId: "external-client", projectId: project.project_id })).grants, []);
+    assert.deepEqual((await readMcpActionAccess(served.web, { clientId: "external-client", projectId: project.project_id })).entries.filter(entry => entry.status === "enabled"), []);
     await host.withProject(ref, r => r.store.db.exec(`CREATE TRIGGER reject_policy BEFORE INSERT ON project_approval_rules BEGIN SELECT RAISE(ABORT, 'injected policy failure'); END`));
     await assert.rejects(page.change(next));
     assert.deepEqual(await page.read(), first);

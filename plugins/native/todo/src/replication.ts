@@ -1,4 +1,3 @@
-import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { syncError } from './sync-errors.js';
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { TODO_STATUSES } from "./contract.js";
@@ -104,7 +103,7 @@ function validate(value: unknown, id: string, spaceId: string): { item: Row; cha
   if (wire.format !== 1 || wire.spaceId !== spaceId) invalid("同步空间不匹配", "scope");
   const item = object(wire.item) as Row;
   exact(item, itemColumns);
-  if (item.id !== id || typeof item.title !== "string" || !item.title.trim() || exceedsCharacters(item.title, 200) ||
+  if (item.id !== id || typeof item.title !== "string" || !item.title.trim() ||
     typeof item.notes !== "string" || !TODO_STATUSES.includes(item.status as typeof TODO_STATUSES[number]) ||
     ![0, 1].includes(item.important as number) || !Number.isSafeInteger(item.revision) ||
     Number(item.revision) < 1 || !stamp(item.created_at) || !stamp(item.updated_at) ||
@@ -112,7 +111,7 @@ function validate(value: unknown, id: string, spaceId: string): { item: Row; cha
     !optionalTime(item.due_time) || !optionalInstant(item.remind_at) ||
     !optionalInstant(item.reminder_acknowledged_at) || !optionalInstant(item.archived_at) ||
     !optionalInstant(item.completed_at) ||
-    (item.other_title !== null && (typeof item.other_title !== "string" || exceedsCharacters(item.other_title, 200)))) invalid();
+    (item.other_title !== null && typeof item.other_title !== "string")) invalid();
   if (item.due_time && !item.due_date) invalid();
   const waiting = item.waiting_json === null ? null : parse(item.waiting_json);
   if (waiting !== null && (!waiting || typeof waiting !== "object" || Array.isArray(waiting))) invalid();

@@ -75,7 +75,7 @@ function row(home: TestHome, callId: unknown, capabilityId: string) {
 
 test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action client creates agree on owner facts and findable operation ids", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Cross entry", ["schedule"]);
-  await home.grant(clientId, project.project_id, [subject.create, subject.archive, subject.list]);
+  await home.grant(clientId, project.project_id, [subject.create, subject.delete, subject.list]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   const search: MolisWorkLocalHost["search"] = home.host.search;
   assert.ok(search);
@@ -112,8 +112,8 @@ test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action clien
     const record = row(home, result.callId, subject.create.capability_id);
     assert.deepEqual([record.ok, record.operation, record.actor_id, record.audience, record.project_id, record.path],
       [true, "command", result.actor, result.audience, project.project_id, undefined]);
-    assert.deepEqual([result.task.title, result.task.instructions, result.task.clock_label, result.task.enabled, result.task.archived],
-      [input.title, input.instructions, time, true, false]);
+    assert.deepEqual([result.task.title, result.task.instructions, result.task.clock_label, result.task.enabled],
+      [input.title, input.instructions, time, true]);
     assert.ok(typeof result.task.next_due_at === "string");
     assert.ok(Math.abs(Date.parse(result.task.next_due_at) - target.getTime()) < 60_000, JSON.stringify(result.task));
   }
@@ -126,7 +126,7 @@ test("113 P3 C-05 C-11 S-15 no entry takes a handed-on mark from the caller: a p
   // 统筹 12-05 security review (not the user's words): `delegated_by` is set only by the Host where a plugin's action directory or scene hands a
   // call on; the permission service asks that plugin too. Neither a page request (a header) nor an MCP call (its params and `_meta`) can name one.
   const home = await openTestHome(t), project = await home.createProject("Forged delegation", ["schedule"]);
-  await home.grant(clientId, project.project_id, [subject.create, subject.archive, subject.list]);
+  await home.grant(clientId, project.project_id, [subject.create, subject.delete, subject.list]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   const forged = "133dbe5c-6e23-4645-85f1-2a500d1ac090";
   const target = new Date(Date.now() + 12 * 60 * 60_000), time = `${String(target.getHours()).padStart(2, "0")}:${String(target.getMinutes()).padStart(2, "0")}`;
@@ -192,27 +192,27 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
 
 test("W3-09-1-01 T2: an owner refusal keeps its code and each page/MCP/SDK action diagnostic row without changing tasks; page and MCP show it in the owner's own words", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Cross entry refusals", ["schedule"]);
-  await home.grant(clientId, project.project_id, [subject.create, subject.archive, subject.list]);
+  await home.grant(clientId, project.project_id, [subject.create, subject.setEnabled, subject.list]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   const path = subject.path(project.project_id), before = await home.web.get(path);
   // A keyed refusal reaches the page and MCP in the owner's own words for the Home's language (one translation for both); the SDK keeps the thrown error.
   const ownWords = JSON.parse(await readFile(join(import.meta.dirname, "../plugins/native/schedule/locales/zh.json"), "utf8")).messages["schedule.error.task-missing"];
   assert.equal(typeof ownWords, "string");
-  const refusedPage = await page(home, path + "/tasks/missing/archive", {});
+  const refusedPage = await page(home, path + "/tasks/missing/enabled", { enabled: false });
   assert.equal(refusedPage.status, 404); assert.equal(refusedPage.body.code, subject.missing.code); assert.equal(refusedPage.body.error, ownWords);
   assert.equal(refusedPage.callId, refusedPage.body.call_id);
-  const refusedMcp = await mcpCall(mcp, subject.archive.capability_id, { task_id: "missing" });
+  const refusedMcp = await mcpCall(mcp, subject.setEnabled.capability_id, { task_id: "missing", enabled: false });
   assert.equal(refusedMcp.result.isError, true); assert.equal(refusedMcp.body.code, subject.missing.code); assert.equal(refusedMcp.body.error, ownWords);
   const typedId = newCallId();
   const sdk = await scheduleSdk(t, home, project);
-  await withCallId(typedId, () => assert.rejects(sdk.invoke(subject.archive, { task_id: "missing" }), subject.missing));
+  await withCallId(typedId, () => assert.rejects(sdk.invoke(subject.setEnabled, { task_id: "missing", enabled: false }), subject.missing));
   for (const id of [refusedPage.callId, refusedMcp.body.call_id, typedId]) {
-    const record = row(home, id, subject.archive.capability_id);
+    const record = row(home, id, subject.setEnabled.capability_id);
     assert.deepEqual([record.ok, record.code, record.refused, record.operation], [false, subject.missing.code, undefined, "command"]);
   }
-  const again = await page(home, path + "/tasks/missing/archive", {});
+  const again = await page(home, path + "/tasks/missing/enabled", { enabled: false });
   assert.equal(again.status, 404); assert.notEqual(again.callId, refusedPage.callId);
-  row(home, again.callId, subject.archive.capability_id); row(home, refusedPage.callId, subject.archive.capability_id);
+  row(home, again.callId, subject.setEnabled.capability_id); row(home, refusedPage.callId, subject.setEnabled.capability_id);
   assert.deepEqual(await home.web.get(path), before, "all refused paths leave the owner's persisted tasks unchanged");
 });
 
@@ -295,9 +295,9 @@ test("W3-09-2-01: a stopped Runtime removes the MCP tool even with a saved grant
   assert.equal(fromMcp.body.call_id, undefined, "an unregistered tool never starts a platform invocation");
   assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.create.capability_id).length, 0);
   const ungranted = await mcp.handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/call", params: {
-    name: `molis_work_v1_action_${subject.archive.capability_id}__v1`, arguments: { task_id: "missing" } } });
+    name: `molis_work_v1_action_${subject.delete.capability_id}__v1`, arguments: { task_id: "missing" } } });
   assert.match(JSON.stringify(ungranted), /mcp\.tool_unknown/u);
-  assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.archive.capability_id).length, 0);
+  assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.delete.capability_id).length, 0);
   await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
   assert.deepEqual(await home.web.get(path), before, "the denied calls preserve actual owner facts after reenabling");
   await home.revoke(clientId, project.project_id, [subject.create]);

@@ -61,5 +61,5 @@ export async function nameIssue(model: PluginModelClient | undefined, input: Iss
   const data = { description: input.description, page: input.page?.title ?? null, title_language: titleLanguage(input.description), screenshots: { count: input.images?.length ?? 0, attached: images.length > 0 } };
   const result = await model.complete(instructed(ISSUES_NAME, fencedMaterials(data, "ISSUE_" + crypto.randomUUID().replaceAll("-", ""))),
     { output: "json", ...(images.length ? { images } : {}), ...(signal ? { signal } : {}), timeout_ms: TIMEOUT_MS, max_output_tokens: OUTPUT_TOKENS });
-  return { naming: issueNaming(result.value), validate: () => result.validateResult() };
+  return { naming: issueNaming(result.json_invalid ? result.text : result.value), validate: () => result.validateResult() };
 }

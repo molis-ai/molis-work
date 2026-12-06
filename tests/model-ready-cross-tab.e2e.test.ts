@@ -50,7 +50,7 @@ async function connectModel(tab: Awaited<ReturnType<typeof openTab>>, baseUrl: s
   await tab.setValue("[data-model-base-url]", baseUrl);
   await tab.setValue("[data-model-api-key]", standInKey);
   await tab.evaluate("document.querySelector('[data-model-save]').click()");
-  await tab.waitFor("/连接检查通过/.test(document.querySelector('[data-model-status]')?.textContent || '')");
+  await tab.waitFor("/已保存|连接检查通过/.test(document.querySelector('[data-model-status]')?.textContent || '')");
 }
 
 /** A journey the Host holds, built through the Host's own routes from the onboarding page (it has the control headers). */

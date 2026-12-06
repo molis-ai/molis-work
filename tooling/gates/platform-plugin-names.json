@@ -225,14 +225,6 @@
       "count": 1,
       "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
     },
-    "apps/workbench/src/settings-authorizations.ts": {
-      "count": 1,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
-    "apps/workbench/src/settings-memory-classes.ts": {
-      "count": 4,
-      "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"
-    },
     "apps/workbench/src/settings-memory-editors.ts": {
       "count": 3,
       "remove_by": "U 线（工作台与桌面）；113-8 收官前清零"

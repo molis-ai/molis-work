@@ -11,7 +11,7 @@ import type { ScheduleHost } from "./types.js";
 const OPEN_KEY = "mw-schedule-open";
 
 /**
- * The Schedule page: create, edit, pause or archive a conversation task, and review an alarm another plugin registered. The page
+ * The Schedule page: create, edit, pause or delete a conversation task, and review an alarm another plugin registered. The page
  * is drawn by the server; this opens its rows and reads it again after a change.
  */
 export function scheduleClient(host: ScheduleHost): void {
@@ -53,7 +53,7 @@ export function scheduleClient(host: ScheduleHost): void {
   });
   workbench.addEventListener("click", event => void onWorkbenchClick(page, event));
   // Another page opens one task by its id (a risk's review sends the person here): its detail opens; a task this
-  // page does not hold (archived, or another project's) is told to the workbench, which neither names it nor carries it.
+  // page does not hold (deleted, or another project's) is told to the workbench, which neither names it nor carries it.
   workbench.addEventListener("molis-work:select-item", event => {
     const itemId = (event as CustomEvent<{ itemId?: unknown } | undefined>).detail?.itemId;
     if (typeof itemId !== "string" || !itemId) return;

@@ -1,10 +1,9 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  ActionError, assertRunsWindow, bindActionHandler, defineRunDecisionAction, defineRunsOverviewAction, runHasExpired, runsExpiryBounds, withinRunsWindow,
+  ActionError, assertRunsWindow, bindActionHandler, defineRunDecisionAction, defineRunsOverviewAction, withinRunsWindow,
   type ActionExecutionContext, type ActionHandlerBinding, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { sourceDeletedAt } from "./contract/sources.js";
 import type { FeedApplication } from "./application.js";
 
 /**
@@ -31,10 +30,9 @@ export function feedRunsOverview(feed: FeedApplication, projectId: string, windo
       ? [{ run_id: missedPullRunId(source.source_id, source.schedule.next_pull_at), title: source.name || source.source_id,
         due_at: source.schedule.next_pull_at, project_id: projectId, open: { surface: FEED_SURFACE, id: source.source_id }, needs: ["network" as const] }] : [])
     .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at));
-  const bounds = runsExpiryBounds(window);
-  const missed = feed.sources.missed.list(bounds.listed_after).map(entry => ({ run_id: entry.run_id, title: entry.title, due_at: entry.due_at,
-    project_id: projectId, open: { surface: FEED_SURFACE, id: entry.source_id }, needs: ["network" as const], missed_at: entry.missed_at }));
-  const expired = feed.sources.missed.expired(bounds);
+  // User 12-06 §5.3 ("错过的定时任务不补"): missed pulls are skipped immediately on schedule advance, never queued for catch-up.
+  const missed: RunsOverview["missed"] = [];
+  const expired = 0;
   // The host page shows this label; the plugin's own words follow the action caller's language, with the old Chinese as a fallback for
   // direct calls that install no text context.
   let title = "Feed 来源";
@@ -43,26 +41,10 @@ export function feedRunsOverview(feed: FeedApplication, projectId: string, windo
 }
 
 /**
- * One decision, synchronous so the Runtime's transaction holds it whole. A source that is gone, paused or no longer on a schedule is
- * `gone`, and so is a pull whose seven days ran out before the click: it was already skipped on its own, and stays counted as that.
+ * User 12-06 §5.3 ("错过的定时任务不补"): missed pulls are never queued for catch-up, so any decision request reports `gone`.
  */
-export function decideMissedPull(feed: FeedApplication, projectId: string, input: RunDecision, now: Date): RunDecided {
-  const missed = feed.sources.missed.get(input.run_id);
-  if (!missed || missed.decision || runHasExpired(missed.due_at, now.getTime())) return { state: "gone" };
-  const at = now.toISOString();
-  let source: ReturnType<FeedApplication["sources"]["get"]> | null = null;
-  try { source = feed.sources.get(projectId, missed.source_id); }
-  catch (error) { if (!(error instanceof ActionError) || error.code !== "feed.source_not_found") throw error; }
-  const schedule = source?.schedule;
-  if (!source || sourceDeletedAt(source) || !source.enabled || source.status === "paused" || source.status === "disconnected"
-    || schedule?.mode !== "interval" || !schedule.enabled) {
-    feed.sources.missed.decide(input.run_id, "skip", at);
-    return { state: "gone" };
-  }
-  if (input.decision === "skip") { feed.sources.missed.decide(input.run_id, "skip", at); return { state: "skipped" }; }
-  feed.sources.upsert({ ...source, schedule: { ...schedule, next_pull_at: missed.due_at }, updated_at: at });
-  feed.sources.missed.decide(input.run_id, "run_now", at);
-  return { state: "started" };
+export function decideMissedPull(_feed: FeedApplication, _projectId: string, _input: RunDecision, _now: Date): RunDecided {
+  return { state: "gone" };
 }
 
 export function createFeedRunsHandlers(projectId: string, ports: { feed(): FeedApplication; now?(): Date }): ActionHandlerBinding[] {
@@ -91,10 +73,8 @@ export function writeFeedRunRows(rows: PluginOverviewRows, feed: FeedApplication
     return source.enabled && source.status !== "paused" && source.status !== "disconnected" && due && Date.parse(due) > now
       ? [{ row_id: missedPullRunId(source.source_id, due), title: title(source.name, source.source_id), due_at: due, updated_at: at, ...open(source.source_id) }] : [];
   });
-  const missed = feed.sources.missed.list("").map(entry => ({ row_id: entry.run_id, title: title(entry.title, entry.source_id),
-    due_at: entry.due_at, updated_at: entry.missed_at, missed_at: entry.missed_at, ...open(entry.source_id) }));
   const distance = (due: string) => Math.abs(Date.parse(due) - now);
-  const nearest = [...upcoming, ...missed].sort((a, b) => distance(a.due_at) - distance(b.due_at) || a.row_id.localeCompare(b.row_id));
+  const nearest = [...upcoming].sort((a, b) => distance(a.due_at) - distance(b.due_at) || a.row_id.localeCompare(b.row_id));
   for (const entry of nearest) {
     rows.upsert("scheduled_run", { ...entry, needs: ["network"] });
   }

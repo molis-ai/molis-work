@@ -59,7 +59,8 @@ test("ASC-60 a draft asks for one key and says where to get it; what its templat
   assert.doesNotMatch(filled, /class="mw-collapsible model-advanced"[^>]*open/, "高级 starts folded");
   assert.match(filled, /data-connection-progress data-state="running"/, "the first key shows its steps");
   assert.match(filled, /第 1 步，共 3 步：填密钥/);
-  assert.match(filled, /data-model-save=""[^>]*>[\s\S]*?保存并检查[\s\S]*?mw-btn__key/, "one primary action that checks before it saves, with its key");
+  assert.match(filled, /data-model-save=""[^>]*>[\s\S]*?保存[\s\S]*?mw-btn__key/, "one primary direct-save action with its key");
+  assert.match(filled, /data-model-save-check=""[^>]*>[\s\S]*?保存并检查/, "explicit secondary check-and-save button remains offered");
 
   const compatible = draft("beta");
   assert.match(before(compatible), /data-model-base-url/, "a template that cannot know the address asks for it on the default path");

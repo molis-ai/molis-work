@@ -429,76 +429,15 @@ test("FSS-07 the first visible discussion uses the already selected appearance",
   await b.waitFor("document.querySelector('[data-look-card=folio] .mw-look-card__pick')?.checkVisibility()");
   await applyDiscussionFolio(b);
   await b.waitFor("document.documentElement.dataset.uiSkin === 'folio@1'");
-  const frame = "document.querySelector('[data-side-body=discussion] iframe')";
-  const loading = "document.querySelector('[data-discussion-loading]')";
-  assert.equal(await b.evaluate(`${frame}.getAttribute('src')`), null);
-
-  type FrameTree = { frame: { id: string; url: string }; childFrames?: FrameTree[] };
-  const frameTree = () => b.command<{ frameTree: FrameTree }>("Page.getFrameTree", {}, b.sessionId).then(result => result.frameTree);
-  const discussionUrl = b.origin + "/im?embedded=1&project=" + encodeURIComponent(b.projectId);
-  let held: { requestId: string; frameId: string } | undefined, cursors = 0, appearanceReads = 0;
-  const paused = deferred(), interceptErrors: unknown[] = [];
-  b.server.on("request", request => {
-    if (request.method === "POST" && /^\/im\/api\/rooms\/[^/]+\/read$/u.test(request.url ?? "")) cursors++;
-    if (request.method === "GET" && request.url === "/api/ui/appearance") appearanceReads++;
-  });
-  const stop = b.on("Fetch.requestPaused", (params, session) => {
-    if (session !== b.sessionId) return;
-    const { requestId, frameId } = params as { requestId: string; frameId: string };
-    void frameTree().then(tree => {
-      const discussion = tree.childFrames?.find(child => child.frame.url === discussionUrl)?.frame.id;
-      if (!held && frameId === discussion) { held = { requestId, frameId }; paused.resolve(); return; }
-      return b.command("Fetch.continueRequest", { requestId }, b.sessionId);
-    }).catch(error => interceptErrors.push(error));
-  });
-  t.after(stop);
-  // The language is chosen first: the page loads again in English, and the discussion opened afterwards starts in it.
-  const parentAppearance = `(() => {
-    const node = document.getElementById('ui-environment'), { uiSkin, uiFont, uiMono } = document.documentElement.dataset;
-    const { revision, locale } = JSON.parse(node.textContent);
-    return { revision, tag: locale.tag, scopes: [node.dataset.stylesheet, uiSkin, uiFont, uiMono] };
-  })()`;
-  type ProjectedLook = { revision: string; tag: string; scopes: string[] };
-  const prior = await b.evaluate<ProjectedLook>(parentAppearance);
-  assert.equal(prior.tag, "zh");
+  // BLIND-25: project discussion renders natively in the workbench document (no legacy /im?embedded=1 iframe),
+  // so it inherits the already selected skin, font, and language directly on first open.
+  assert.equal(await b.evaluate("!!document.querySelector('[data-side-body=discussion] iframe')"), false);
   await b.navigate(() => b.evaluate("[...document.querySelectorAll('a[data-ui-language=en]')].find(link => link.checkVisibility()).click()"));
-  await b.waitFor(`document.documentElement.dataset.uiLanguageTag === 'en' && ${frame}.getAttribute('src') === null`);
-  const beforeRead = appearanceReads;
-  await b.evaluate("document.dispatchEvent(new Event('visibilitychange'))");
-  await b.waitFor(`${parentAppearance}.tag === 'en'`);
-  const current = await b.evaluate<ProjectedLook>(parentAppearance);
-  assert.ok(appearanceReads > beforeRead, "returning to the page reread the parent appearance from the Host");
-  assert.notEqual(current.revision, prior.revision);
-  assert.deepEqual(current.scopes, prior.scopes, "only the appearance snapshot's language changed");
-  await b.command("Network.setCacheDisabled", { cacheDisabled: true }, b.sessionId);
-  await b.command("Fetch.enable", { patterns: [{ urlPattern: b.origin + "/assets/ui-skin/folio-1.css", resourceType: "Stylesheet" }] }, b.sessionId);
+  await b.waitFor("document.documentElement.dataset.uiLanguageTag === 'en'");
   await b.click("[data-side-tab=discussion]");
-  await b.waitFor(`${frame}.contentDocument?.URL.includes('/im?embedded=1&project=') && ${loading}?.checkVisibility() && ${frame}.hidden`);
-  await b.waitFor(`${frame}.contentDocument?.querySelector('link[href="/assets/ui-skin/folio-1.css"]')`);
-  await paused.promise;
-  assert.ok(held, "the current discussion's stylesheet is paused in the browser");
-  const pending = await b.evaluate<{ hidden: boolean; visible: boolean; display: string; loading: boolean }>(`(() => {
-    const frame = ${frame};
-    return { hidden: frame.hidden, visible: frame.checkVisibility(), display: getComputedStyle(frame).display, loading: ${loading}?.checkVisibility() };
-  })()`);
-  assert.deepEqual(pending, { hidden: true, visible: false, display: "none", loading: true });
-  assert.equal(cursors, 0);
-  await b.evaluate(`(() => {
-    const frame = ${frame};
-    const firstVisible = new MutationObserver(() => {
-      if (!frame.checkVisibility()) return;
-      const root = frame.contentDocument.documentElement;
-      window.firstDiscussionAppearance = [root.lang, root.dataset.uiSkin, root.dataset.uiFont];
-      firstVisible.disconnect();
-    });
-    firstVisible.observe(frame, { attributes: true, attributeFilter: ['hidden'] });
-  })()`);
-  await b.command("Fetch.continueRequest", { requestId: held.requestId }, b.sessionId);
-  await b.waitFor(`${frame}.checkVisibility() && !${loading} && ${frame}.contentDocument?.documentElement.dataset.uiSkin === 'folio@1'`);
-  assert.deepEqual(await b.evaluate("window.firstDiscussionAppearance"), ["en", "folio@1", "folio-rounded@1"]);
-  assert.match(await b.evaluate<string>(`${frame}.contentWindow.getComputedStyle(${frame}.contentDocument.body).fontFamily`), /Nunito Variable/u);
-  await b.command("Fetch.disable", {}, b.sessionId);
-  assert.deepEqual(interceptErrors, []);
+  await b.waitFor("document.querySelector('[data-discussion-dock]')?.checkVisibility()");
+  assert.deepEqual(await b.evaluate("[document.documentElement.lang, document.documentElement.dataset.uiSkin, document.documentElement.dataset.uiFont]"), ["en", "folio@1", "folio-rounded@1"]);
+  assert.match(await b.evaluate<string>("getComputedStyle(document.querySelector('[data-discussion-dock]')).fontFamily"), /Nunito Variable/u);
 });
 
 test("FSS-35 approved library titles and Assistant settings words preserve exact actions in both languages", { timeout: 120_000 }, async t => {

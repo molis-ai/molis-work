@@ -114,15 +114,15 @@ test("记忆: one toolbar with the search and two filters, the rest behind 更�
   const filters = [...bar.matchAll(/data-memory-filter="(\w+)"/g)].map(match => ({ name: match[1], inMore: (match.index ?? 0) > more }));
   assert.deepEqual(filters.filter(filter => !filter.inMore).map(filter => filter.name), ["query", "scene", "state"]);
   assert.deepEqual(filters.filter(filter => filter.inMore).map(filter => filter.name).sort(), ["expired", "kind", "lifecycle", "source"]);
-  assert.doesNotMatch(html, /class="settings-section|<section[^>]*data-memory-classes/, "按分类控制记忆 is one row of 谁可以用, not a form of its own");
+  assert.doesNotMatch(html, /class="settings-section|data-memory-classes/, "7-dropdown memory class matrix removed (D-16 / §5.3)");
   assert.doesNotMatch(html, /<section[^>]*data-memory-pairs-section/, "可能重复或冲突 is one row with its button, not a card that sits empty");
 });
 
 test("对外接入: who, where and what are rows of one card; each capability is one row that opens in place (POLISH-30, POLISH-32)", () => {
-  const entry = (capability_id: string, status: "ungranted" | "enabled" | "stale" | "unavailable", reason?: string) => ({ capability_id, version: 1, provider_id: "5cc985da-43fb-4fff-9399-eaba1bfbb05e", title: `<${capability_id}>`,
+  const entry = (capability_id: string, status: "ungranted" | "enabled" | "disabled" | "unavailable", reason?: string) => ({ capability_id, version: 1, provider_id: "5cc985da-43fb-4fff-9399-eaba1bfbb05e", title: `<${capability_id}>`,
     provider_title: "Acme Notes", description: "整理笔记", kind: "operation", effect: "local_write", permissions: ["notes:write"], status, ...(reason ? { reason } : {}), can_enable: status !== "enabled" && status !== "unavailable", can_revoke: status === "enabled" });
   const access = (client_id: string | null, entries: ReturnType<typeof entry>[] = []) => documentOf(page({ ...settings("runtimes"),
-    mcp_access: { client_id, project_id: null, clients: [{ id: "runtime:codex", title: "Codex" }], entries, query: "", filter: "" } }));
+    mcp_access: { client_id, project_id: null, clients: [{ id: "runtime:codex", title: "Codex" }], entries, client_switch: null, query: "", filter: "" } }));
   const empty = access(null);
   assert.equal((empty.match(/class="mw-settings-section__rows"/g) ?? []).length, 1, "before a client is chosen the page is one card");
   assert.equal((empty.match(/data-slot="setting-row"/g) ?? []).length, 4, "client, its identity (hidden), scope, and the row that says what to do next");
@@ -131,7 +131,7 @@ test("对外接入: who, where and what are rows of one card; each capability is
   assert.match(empty, /data-mw-help-trigger\b[^>]*data-help-topic="settings-runtimes"/, "VUX-55: quiet Scheme A help trigger sits in the page header");
   assert.equal((empty.replace(/<button\b[^>]*data-mw-help-trigger[^>]*>[\s\S]*?<\/button>/g, "").match(/<button/g) ?? []).length, 1, "one content action to press: 查看能力");
 
-  const chosen = access("runtime:codex", [entry("notes.tidy", "ungranted"), entry("notes.read", "enabled"), entry("notes.sync", "stale"), entry("notes.gone", "unavailable", "服务未连接")]);
+  const chosen = access("runtime:codex", [entry("notes.tidy", "ungranted"), entry("notes.read", "enabled"), entry("notes.sync", "disabled"), entry("notes.gone", "unavailable", "服务未连接")]);
   assert.equal((chosen.match(/class="mw-settings-section__rows"/g) ?? []).length, 2, "the scope card, then the capabilities card");
   assert.match(chosen, /data-mcp-scope-pending[^>]*hidden/, "the scope notice is part of the third row and stays hidden until the scope changes");
   assert.equal((chosen.match(/data-grant-row=/g) ?? []).length, 4);
@@ -139,7 +139,7 @@ test("对外接入: who, where and what are rows of one card; each capability is
   assert.doesNotMatch(chosen, /<summary[^>]*>(?:(?!<\/summary>)[\s\S])*<button/, "授权 and 撤销 sit beside the row's summary, not inside it");
   assert.match(chosen, /<strong>&lt;notes\.tidy&gt;<\/strong>/, "a declared title is text");
   assert.match(chosen, /data-tone="success" data-status="enabled" data-mw-state="ready"/, "the platform state is on the row's state, where its ring is drawn");
-  assert.match(chosen, /data-tone="warning" data-status="stale" data-mw-state="reauth"/);
+  assert.match(chosen, /data-tone="neutral" data-status="disabled" data-mw-state="disabled"/);
   assert.match(chosen, /暂不可用 · 服务未连接/, "why a capability cannot be used is said on its row");
   assert.doesNotMatch(chosen, /<button[^>]*\sdisabled/, "POLISH-32: a capability that cannot be granted has no button rather than a grey one");
   const gone = chosen.slice(chosen.indexOf("notes.gone"));

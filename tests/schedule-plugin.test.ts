@@ -172,6 +172,8 @@ test("Workbench registers the Schedule UI Contribution through the generic UI Ho
   assert.match(conversation, /每天汇总/);
   assert.match(conversation, /data-schedule-kind="task"/);
   assert.match(conversation, /把未读收成三条/);
+  assert.match(conversation, /data-schedule-task-delete="sct_test"[^>]*data-stage-danger/);
+  assert.doesNotMatch(conversation, /data-schedule-task-archive/);
   assert.doesNotMatch(conversation, /其他插件的提醒/);
   assert.doesNotMatch(conversation, /data-schedule-more/, "the last page offers no more");
   // A page with more after it ends with 显示更多 carrying the cursor; the fold counts every alarm, also those on later pages.
@@ -202,8 +204,7 @@ test("Schedule HTTP 能列出任务并暂停", async () => {
       recoverReminder: unused,
       createTask: unused,
       updateTask: unused,
-      archiveTask: unused,
-      restoreTask: unused,
+      deleteTask: unused,
       setTaskEnabled: unused,
       openTask: unused,
     }),
@@ -225,16 +226,18 @@ test("Schedule HTTP 能列出任务并暂停", async () => {
   assert.equal(paused?.status, 200);
   assert.equal((paused?.body as { job: ScheduleJobRecord }).job.enabled, false);
   assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.update"));
-  assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.archive"));
+  assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.delete"));
+  assert.ok(!SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.archive" || route.route_id === "schedule.task.restore"));
 });
 
 test("读一条定时任务：先说每天几点跑、是否已停用，再是说明与每次回报", async () => {
   const unused = () => { throw new Error("unused"); };
   const task: ScheduleConversationTaskView = { task_id: "sct-1", title: "每天早上汇总 Inbox 未读", instructions: "把未读按来源归类", hour: 9, minute: 0,
-    notify_important: true, enabled: false, archived: false, unread: false, job_id: null, last_run_at: null, last_error: null,
+    repeat: "daily", run_at: null, subject: null,
+    notify_important: true, enabled: false, unread: false, job_id: null, last_run_at: null, last_error: null,
     created_at: "2026-09-29T00:00:00.000Z", updated_at: "2026-09-29T00:00:00.000Z", turns: [], clock_label: "09:00", next_due_at: null };
   const handlers = createScheduleActionHandlers("schedule-project", { listJobs: () => [], setEnabled: unused, listTasks: () => [task], pageTasks: unused, getTask: unused, recoverReminder: unused,
-    createTask: unused, updateTask: unused, archiveTask: unused, restoreTask: unused, setTaskEnabled: unused, openTask: unused });
+    createTask: unused, updateTask: unused, deleteTask: unused, setTaskEnabled: unused, openTask: unused });
   const read = handlers.find(row => row.capability_id === "schedule.subject.read");
   assert.ok(read);
   const context = await read.handle({ actor_id: "test", project_id: "schedule-project", audience: "agent", principal: { kind: "assistant" }, permissions: [], beforeEffect: async () => {} },
@@ -307,7 +310,7 @@ test("PWA-148 the reminders query returns this project's reminders only, never a
   const unused = () => { throw new Error("unused"); };
   const ports: ScheduleActionPorts = { listJobs: () => [job("j-reminder", { reminder }), job("j-wakeup")] as never, listTasks: () => [], pageTasks: () => [],
     listOperations: () => [{ id: "op1", input: { token: "operation-input-secret" } }] as never, setEnabled: unused, recoverReminder: unused,
-    getTask: unused, createTask: unused, updateTask: unused, archiveTask: unused, restoreTask: unused, setTaskEnabled: unused, openTask: unused };
+    getTask: unused, createTask: unused, updateTask: unused, deleteTask: unused, setTaskEnabled: unused, openTask: unused };
   const handler = createScheduleActionHandlers("p1", ports).find(item => item.capability_id === scheduleActions.reminders.capability_id)!;
   const call = (project_id: string) => handler.handle({ actor_id: "agent", project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["schedule:read"] } as never, {});
   const output = await call("p1");
@@ -382,7 +385,7 @@ async function startedSchedule() {
     told: () => told, stopping: () => { stopping = true; }, revokeOnRegister: () => { revokeOnRegister = true; },
     action: (capability: string) => started.actions!.find(item => item.capability_id === capability)!,
     live() {
-      db.raw.prepare("INSERT INTO schedule_conversation_tasks (task_id,title,instructions,hour,minute,notify_important,enabled,archived,unread,job_id,last_run_at,last_error,created_at,updated_at) VALUES ('sct_live','live','read',9,0,1,1,0,0,NULL,NULL,NULL,'2026-11-01','2026-11-01')").run();
+      db.raw.prepare("INSERT INTO schedule_conversation_tasks (task_id,title,instructions,hour,minute,notify_important,enabled,unread,job_id,last_run_at,last_error,created_at,updated_at) VALUES ('sct_live','live','read',9,0,1,1,0,NULL,NULL,NULL,'2026-11-01','2026-11-01')").run();
     },
     start() {
       running = work!({ job: "schedule-reconcile", signal: controller.signal, beforeEffect: async () => check(), assert_authority_current: check }).then(() => null, error => error);
@@ -418,11 +421,11 @@ test("MR21-10 BL-schedule-view-refresh-followups Schedule's commands keep their 
     const person = { actor_id: "person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as never;
     await f.action(scheduleActions.openTask.capability_id).handle(person, { task_id: "sct_live" });
     let revoked = false;
-    const archive = () => f.action(scheduleActions.archiveTask.capability_id).handle({ actor_id: "person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {},
+    const remove = () => f.action(scheduleActions.deleteTask.capability_id).handle({ actor_id: "person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {},
       assert_authority_current: () => { if (revoked) throw new Error("authority withdrawn"); } } as never, { task_id: "sct_live" });
-    assert.deepEqual(await archive(), { archived: true }, "a plugin being stopped does not turn a command that succeeded into a failure");
+    assert.deepEqual(await remove(), { deleted: true }, "a plugin being stopped does not turn a command that succeeded into a failure");
     revoked = true;
-    await archive().catch(() => undefined);
+    await remove().catch(() => undefined);
     assert.equal(f.told(), 0, "no command of Schedule's tells a page itself, whatever its caller holds");
   } finally { await f.close(); }
 });

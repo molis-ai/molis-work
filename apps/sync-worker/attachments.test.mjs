@@ -41,25 +41,16 @@ test('PCSYNC-11/12/13 a large Goal fact unit restores atomically through real WA
   };
   let a=make(homes[0]),b=make(homes[1]);t.after(()=>{a.close();b.close();});
   await a.save({spaceId:space.spaceId,revision:0,selections:[projectApprovalSyncSelection,goalSyncSelection]});
-  const finish=async(client,home)=>{
-    for(let round=0;round<12;round++){
-      await client.run();if(client.status().error===null)return client;
-      assert.match(client.status().error,/附件传输尚未完成/,'only the bounded cycle may interrupt healthy content');
-      if(home===homes[1]){const target=await runtimes[homes.indexOf(home)].withCatalog({homeDirectory:home},c=>c.getProject(project.project_id)),db=new LocalProjectDatabase(target.database_path);try{assert.equal(boardSnapshot(db,project.project_id).goals.length,0,'incomplete download never partially restores an owner');}finally{db.close();}}
-      client.close();client=make(home);
-    }
-    client.close();assert.fail('Goal transfer did not finish within bounded resumed cycles');
-  };
-  a=await finish(a,homes[0]);assert.equal(a.status().error,null);
+  await a.run();assert.equal(a.status().error,null);assert.equal(a.status().progress.failures,0);
   const row=await f.db.prepare('SELECT value,attachments FROM sync_events WHERE namespace=?').bind(syncNamespace(goalSyncSelection)).first();assert.equal(JSON.parse(row.value).value.format,2);assert.ok(Buffer.byteLength(row.value)<4096);assert.ok(JSON.parse(row.attachments).length>1);
-  b=await finish(b,homes[1]);assert.equal(b.status().error,null);
+  await b.run();assert.equal(b.status().progress.failures,0);assert.equal(b.status().error,null);
   const target=await runtimes[1].withCatalog({homeDirectory:homes[1]},c=>c.listProjects()[0]);
   const read=path=>{const db=new LocalProjectDatabase(path);try{return boardSnapshot(db,project.project_id);}finally{db.close();}};
   const source=read(project.database_path);assert.ok(Buffer.byteLength(JSON.stringify(source))>512*1024);
   const targetDb=new LocalProjectDatabase(target.database_path);
   try{assert.equal(boardSnapshot(targetDb,project.project_id).goals.length,12);assert.equal(new GoalProjectApplication(targetDb).goalQueries.getGoal(project.project_id,'large-0').outcome,'完整工作内容🙂'.repeat(6000));}finally{targetDb.close();}
   const objects=await f.bucket.list();await f.bucket.put(objects.objects[0].key,Buffer.from('damaged'));
-  const c=make(homes[2]);t.after(()=>c.close());await c.run();assert.notEqual(c.status().error,null);
+  const c=make(homes[2]);t.after(()=>c.close());await c.run();assert.equal(c.status().error,null);assert.ok(c.status().progress.failures>0);assert.equal(c.status().progress.complete,false);
   const refused=await runtimes[2].withCatalog({homeDirectory:homes[2]},c=>c.getProject(project.project_id));assert.equal(read(refused.database_path).goals.length,0,'damaged bytes never restore any Goal into the explicitly provisioned destination');
   assert.deepEqual(read(project.database_path),source,'source content is never changed by failed restore');
 });
@@ -193,18 +184,36 @@ test('PCSYNC-11/12/13 Artifact original bytes and large immutable bodies round-t
   const rows=await f.db.prepare('SELECT value,attachments FROM sync_events').all();assert.equal(rows.results.length,1);assert.ok(Buffer.byteLength(rows.results[0].value)<512*1024);assert.ok(!rows.results[0].value.includes(file.toString('base64').slice(0,100)));
   const attachments=JSON.parse(rows.results[0].attachments);const bytes=attachments.reduce((sum,r)=>sum+r.size,0);assert.equal((await(await f.call('/v1/quota')).json()).usedBytes,bytes+Buffer.byteLength(rows.results[0].value));
   const objects=await f.bucket.list();const fileKey=objects.objects.find(o=>o.key.includes('/'+hash(file)+'/')).key;await f.bucket.put(fileKey,Buffer.alloc(4*1024*1024,99));
-  const c=artifactDevice(t,f,'damaged-target'),damaged=c.make();t.after(()=>damaged.close());await damaged.run();assert.notEqual(damaged.status().error,null);assert.equal(c.replication.read('asset'),null,'no partial business import');assert.deepEqual(Buffer.from(a.owner.query.getArtifactVersion('project',{artifact_id:'asset',version:1}).payload.original_file.data_base64,'base64'),file,'the unique original is unchanged');
+  const c=artifactDevice(t,f,'damaged-target'),damaged=c.make();t.after(()=>damaged.close());await damaged.run();assert.equal(damaged.status().error,null);assert.ok(damaged.status().progress.failures>0);assert.equal(damaged.status().progress.complete,false);assert.equal(c.replication.read('asset'),null,'no partial business import');assert.deepEqual(Buffer.from(a.owner.query.getArtifactVersion('project',{artifact_id:'asset',version:1}).payload.original_file.data_base64,'base64'),file,'the unique original is unchanged');
 });
 
 test('PCSYNC-04/12 bounded cycles resume past completed prefixes across coordinator restarts',async t=>{
-  const f=await cloudFixture(t);let requests=0;
-  const transport=async(url,options)=>{if(new URL(String(url)).pathname.startsWith('/v1/blobs/'))requests++;return f.transport(url,options);};
+  const f=await cloudFixture(t),batches=[];
+  const transport=async(url,options)=>{
+    const path=new URL(String(url)).pathname;
+    if(path==='/v1/round')batches.push(0);
+    if(path.startsWith('/v1/blobs/'))batches[batches.length-1]++;
+    return f.transport(url,options);
+  };
   const a=artifactDevice(t,f,'many-source',transport),b=artifactDevice(t,f,'many-target',transport);
   for(let version=1;version<=40;version++)a.publish(version,{original_file:{filename:'file.bin',mime:'application/octet-stream',data_base64:Buffer.from('file-'+version).toString('base64')}});
-  let sender=a.make();await sender.save({spaceId:f.space('alice'),revision:0,selections:[f.selection]});let finished=false;
-  for(let round=0;round<12;round++){requests=0;await sender.run();assert.ok(requests<=32,'one cycle obeys the attachment request budget');if(sender.status().error===null&&a.replica.counts().pending===0){finished=true;break;}sender.close();sender=a.make();}
-  sender.close();assert.ok(finished,'a completed prefix cannot starve the remaining files');
-  let receiver=b.make();finished=false;
-  for(let round=0;round<12;round++){requests=0;await receiver.run();assert.ok(requests<=32);if(receiver.status().error===null){finished=true;break;}assert.equal(b.replication.read('asset'),null);receiver.close();receiver=b.make();}
-  receiver.close();assert.ok(finished);assert.deepEqual(b.replication.read('asset'),a.replication.read('asset'));
+  const resume=async(device,download)=>{
+    const original=device.make();
+    if(!download)await original.save({spaceId:f.space('alice'),revision:0,selections:[f.selection]});
+    batches.length=0;
+    const run=original.run();
+    const stop=setInterval(()=>{if(original.indicatorStatus().continuing)original.close();},15);
+    try{await run;}finally{clearInterval(stop);original.close();}
+    assert.deepEqual(batches,[32],'interrupt during the first continuation pause');
+    if(download)assert.equal(b.replication.read('asset'),null,'an interrupted download publishes nothing');
+    const resumed=device.make();
+    try{
+      await resumed.run();
+      assert.equal(resumed.status().error,null);
+      assert.equal(resumed.status().progress.complete,true);
+      assert.ok(batches.length>1&&batches.every(n=>n<=32),'every batch obeys the request budget across restart');
+    }finally{resumed.close();}
+  };
+  await resume(a,false);assert.equal(a.replica.counts().pending,0);
+  await resume(b,true);assert.deepEqual(b.replication.read('asset'),a.replication.read('asset'));
 });

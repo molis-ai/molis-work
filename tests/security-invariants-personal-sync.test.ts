@@ -124,6 +124,7 @@ test('PCSYNC-OPT-07 incoming backlog cannot consume the upload budget',async t=>
   const selection={plugin_id:'b3aeb17c-7ece-4619-958f-9323bd6d1dec',publisher_id:'example',publisher_signature:'fixed',collection_id:'notes',schema_version:1};
   const policy={spaceId:space.spaceId,revision:1,selections:[selection]};
   const events=Array.from({length:1000},(_,i)=>({key:'remote-'+i,operationId:'remote-'+i,base:0,value:i,revision:i+1}));
+  const starts:number[]=[];
   let cursor=0,uploaded=0,firstUploadAt=0;
   const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',
     authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic'},
@@ -133,7 +134,7 @@ test('PCSYNC-OPT-07 incoming backlog cannot consume the upload budget',async t=>
         counts:()=>({pending:20-uploaded,conflicts:0}),conflicts:()=>[],resolve(){}})}],
     fetch:async(input,init)=>{
       const url=new URL(String(input));
-      if(url.pathname==='/v1/round')return syncRoundResponse(policy,events.length);
+      if(url.pathname==='/v1/round'){starts.push(cursor);return syncRoundResponse(policy,events.length);}
       if(url.pathname==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:0});
       if(init?.method==='POST'){
         const mutation=JSON.parse(String(init.body)).mutation;
@@ -147,8 +148,7 @@ test('PCSYNC-OPT-07 incoming backlog cannot consume the upload budget',async t=>
   await client.run();
   assert.equal(uploaded,20);
   assert.equal(firstUploadAt,20,'an independent write is made while older downloads are still pending');
-  assert.equal(cursor,800,'the independent download budget still holds');
-  await client.run();
+  assert.deepEqual(starts,[0,800],'the independent download budget holds before automatic continuation');
   assert.equal(cursor,1020);
   assert.equal(client.status().progress.complete,true);
 });

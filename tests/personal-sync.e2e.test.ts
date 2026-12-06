@@ -391,7 +391,7 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and local project st
       if(path==='/api/sync/copy/execute'){window.copyExecCalls.push(JSON.parse(init.body));return Response.json({copied:true});}
       return Response.json({
         available:true,device:{automatic:true},policy:{spaceId:'opt18-space',revision:1,selections:[platformSel,pluginSel]},
-        running:true,transfer:{done:2500000,total:10000000},error:null,lastSuccess:null,
+        running:true,continuing:true,transfer:{done:2500000,total:10000000},error:null,lastSuccess:null,
         progress:{selected:2,pending:1,conflicts:0,waiting:0,failures:0,unavailable:0,complete:false},
         collections:[{selection:platformSel,title:'项目目录',group:'platform',pending:0,decisionCount:0,waitingCount:0,conflicts:[],failures:[]},{selection:pluginSel,title:'文档与文件夹',group:'plugin',pending:1,decisionCount:0,waitingCount:0,conflicts:[],failures:[]}],
         unavailable:[],
@@ -399,7 +399,7 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and local project st
     };
   })();`},b.sessionId);
   await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/settings/sync'},b.sessionId));
-  await b.waitFor("document.querySelector('[data-sync-status]')?.textContent.includes('2.5/10.0 MB')");
+  await b.waitFor("document.querySelector('[data-sync-status]')?.textContent.includes('正在分批继续同步… · 2.5/10 MB')");
   const fieldsText=await b.evaluate<string>("document.querySelector('[data-sync-fields]').textContent");
   assert.ok(fieldsText.includes('平台与项目'),fieldsText);
   assert.ok(fieldsText.includes('插件内容'),fieldsText);

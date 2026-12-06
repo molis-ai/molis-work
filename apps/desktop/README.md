@@ -54,6 +54,10 @@ node scripts/run-tests.mjs tests/desktop-tui.test.ts
 
 这些测试使用隔离数据或注入端口；Provider/桌面相关测试的通过不等于真实账户连接、安装或发布验收。
 
+## Native login entry
+
+The desktop bridge reads login methods with exactly `GET /api/personal/login?entry=1`. This read does not start a login or send the control token. A retry of the matching POST can carry only the previous attempt’s 32-byte base64url nonce in addition to the native headers. The host verifies ownership. Never forward arbitrary WebView headers or credentials through this bridge.
+
 ## 开发要求
 
 生产 MCP 在需要宿主时按需启动当前 Home 已安装的 `bin/molis-work-web`，只传固定 Home 与配置端口，不注册登录服务。Web 初次就绪有界，Home 健康认证通过才转发；MCP 退出后宿主继续常驻，App 按现有规则复用外部宿主，不接管其 Child 或 owner。MCP 取消/EOF 只结束该请求的等待与 HTTP，Web 启动失败经私有 fd 3 返回安全错误码。安全约束（只探测受信回环地址与固定端口、命令只取 Home 下已安装入口、环境白名单、fd 3 的收尾）是 S-78（[SECURITY-INVARIANTS](../../docs/system/SECURITY-INVARIANTS.md)）。

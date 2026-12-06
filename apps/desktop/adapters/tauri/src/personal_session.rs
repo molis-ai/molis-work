@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::Url;
 
+const LOGIN_ENTRY: &str = "/api/personal/login?entry=1";
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const MAX_HEAD_BYTES: usize = 8192;
 const MAX_BODY_BYTES: usize = 65536;
@@ -35,7 +36,7 @@ fn account_url(path: &str, method: &str) -> Result<Url, String> {
         )
     })?;
     let allowed = match method {
-        "GET" => url.path() == "/api/personal/status",
+        "GET" => url.path() == "/api/personal/status" || path == LOGIN_ENTRY,
         "POST" => matches!(
             url.path(),
             "/api/personal/login"
@@ -94,6 +95,7 @@ struct PersonalHttpRequest<'a> {
     origin: &'a str,
     method: &'a str,
     target: &'a str,
+    login_nonce: Option<&'a str>,
     native: &'a str,
     control: &'a str,
     timeout: Duration,
@@ -155,8 +157,22 @@ fn parse_http_status(line: &str) -> Option<u16> {
 }
 
 fn build_http_request(req: &PersonalHttpRequest<'_>) -> Result<String, String> {
+    let login_header = match req.login_nonce {
+        None => String::new(),
+        Some(nonce)
+            if req.method == "POST"
+                && req.target == LOGIN_ENTRY
+                && nonce.len() == 43
+                && nonce
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) =>
+        {
+            format!("x-molis-account-login: {nonce}\r\n")
+        }
+        Some(_) => return Err(invalid_format_message()),
+    };
     if req.method == "GET" {
-        // GET /api/personal/status authenticates the peer via same-connection HMAC challenge using
+        // Each native read authenticates the peer via same-connection HMAC challenge using
         // the control key without putting x-molis-work-control-token on the wire.
         return Ok(format!(
             "GET {} HTTP/1.1\r\n\
@@ -193,7 +209,7 @@ fn build_http_request(req: &PersonalHttpRequest<'_>) -> Result<String, String> {
          Content-Length: {}\r\n\
          x-molis-work-native-session: {}\r\n\
          x-molis-work-control-token: {}\r\n\
-         x-molis-work-idempotency-key: {key}\r\n\
+         {login_header}x-molis-work-idempotency-key: {key}\r\n\
          \r\n\
          {payload}",
         req.target,
@@ -335,6 +351,7 @@ fn send_authenticated_request(req: &PersonalHttpRequest<'_>) -> Result<AccountRe
 pub(crate) async fn personal_account_request(
     path: String,
     method: String,
+    login_nonce: Option<String>,
 ) -> Result<AccountResponse, String> {
     let url = account_url(&path, &method)?;
     let target = format_request_target(&url);
@@ -349,6 +366,7 @@ pub(crate) async fn personal_account_request(
             origin: &origin,
             method: &method,
             target: &target,
+            login_nonce: login_nonce.as_deref(),
             native: &native,
             control: &control,
             timeout: REQUEST_TIMEOUT,
@@ -428,14 +446,48 @@ mod tests {
         ] {
             assert!(account_url(path, "POST").is_err());
         }
+        assert_eq!(
+            format_request_target(&account_url(LOGIN_ENTRY, "GET").unwrap()),
+            LOGIN_ENTRY
+        );
         assert!(account_url("/api/personal/login", "GET").is_err());
+        assert!(account_url("/api/personal/login?entry=0", "GET").is_err());
+        assert!(account_url("/api/personal/login?entry=1&extra=1", "GET").is_err());
         assert!(account_url("/api/personal/status", "DELETE").is_err());
+    }
+
+    #[test]
+    fn login_retry_only_forwards_the_owning_attempt_to_the_entry_post() {
+        let nonce = "a".repeat(43);
+        let mut req = PersonalHttpRequest {
+            address: crate::host_port::address(),
+            host: "127.0.0.1:4173",
+            origin: "http://127.0.0.1:4173",
+            method: "POST",
+            target: LOGIN_ENTRY,
+            login_nonce: Some(&nonce),
+            native: TEST_NATIVE,
+            control: TEST_CONTROL,
+            timeout: REQUEST_TIMEOUT,
+        };
+        let wire = build_http_request(&req).unwrap();
+        assert!(wire.contains(&format!("\r\nx-molis-account-login: {nonce}\r\n")));
+        req.method = "GET";
+        assert!(build_http_request(&req).is_err());
+        req.method = "POST";
+        req.target = "/api/personal/logout";
+        assert!(build_http_request(&req).is_err());
+        req.target = LOGIN_ENTRY;
+        let malformed = format!("{}\r\nX:1", "a".repeat(38));
+        req.login_nonce = Some(&malformed);
+        assert!(build_http_request(&req).is_err());
     }
 
     #[test]
     fn sys14_personal_request_refuses_unverified_peer_without_sending_any_secret() {
         for (method, target) in [
             ("GET", "/api/personal/status"),
+            ("GET", LOGIN_ENTRY),
             ("POST", "/api/personal/login"),
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -473,6 +525,7 @@ mod tests {
                 origin: &origin,
                 method,
                 target,
+                login_nonce: None,
                 native: TEST_NATIVE,
                 control: TEST_CONTROL,
                 timeout: Duration::from_secs(5),
@@ -486,6 +539,7 @@ mod tests {
     fn sys14_personal_request_reuses_authenticated_socket_and_omits_control_token_on_get() {
         for (method, target, expect_control) in [
             ("GET", "/api/personal/status?attempt=1", false),
+            ("GET", LOGIN_ENTRY, false),
             ("POST", "/api/personal/login", true),
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -539,6 +593,7 @@ mod tests {
                 origin: &origin,
                 method,
                 target,
+                login_nonce: None,
                 native: TEST_NATIVE,
                 control: TEST_CONTROL,
                 timeout: Duration::from_secs(5),

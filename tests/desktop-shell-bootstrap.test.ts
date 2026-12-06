@@ -70,6 +70,14 @@ test('native account UI calls the fixed host bridge without forwarding browser h
   assert.equal(JSON.stringify(page.accountCalls),JSON.stringify([{path:'/api/personal/status?desktop=1',method:'GET'}]));
   await page.accountFetch!('/api/personal/login',{method:'POST',body:'must-not-forward'});
   assert.equal(JSON.stringify(page.accountCalls[1]),JSON.stringify({path:'/api/personal/login',method:'POST'}));
+  const path='/api/personal/login?entry=1', loginNonce='a'.repeat(43);
+  const headers={'X-Molis-Account-Login':loginNonce,authorization:'must-not-forward'};
+  await page.accountFetch!(path,{headers});
+  await page.accountFetch!(path,{method:'POST',headers,body:'must-not-forward'});
+  await page.accountFetch!('/api/personal/logout',{method:'POST',headers});
+  assert.deepEqual(JSON.parse(JSON.stringify(page.accountCalls.slice(2))),[
+    {path,method:'GET'},{path,method:'POST',loginNonce},{path:'/api/personal/logout',method:'POST'},
+  ]);
 });
 
 test("native external links invoke the scoped host command with the complete URL", async () => {

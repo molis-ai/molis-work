@@ -1,8 +1,7 @@
 import type { SkillAuthoredFields, SkillCaseFields } from "@molis-ai/molis-work-contracts/services/skills";
 import { check, setState } from "./authoring.js";
-import { act } from "./common.js";
 import { failureOf, fieldOf, fieldsOf, messageOf, putCase, removeCase, revise, runTrial, saveSkill, sentFields, type Fields, type Workshop } from "./editor.js";
-import { written, type FieldName, type WritingContext } from "./writing-context.js";
+import type { FieldName, WritingContext } from "./writing-context.js";
 import { improve } from "./workshop.js";
 
 // What the person does in the open form: ask the assistant to change it, keep known answers and try them, look at a comparison, and
@@ -102,12 +101,12 @@ export function editorTurns(c: WritingContext) {
       await c.reload();
       const current = view.workshop === w, name = w.fields.name.trim();
       if (current) view.workshop = undefined;
-      const entry = current ? c.showOwn(w.scope, result.skill_id) : undefined;
+      if (current) c.showOwn(w.scope, result.skill_id);
       if (current) draw("detail");
       if (casesFailed) say(improve("saved-cases-failed", { n: name, m: casesFailed }), "danger");
       else if (w.kind === "own") say(improve("saved-own", { n: name }));
       else if (turned.failure) say(improve("saved-copy-original-still-on", { n: name, m: turned.failure }), "danger");
-      else if (entry) say(improve(turned.off ? "saved-copy" : "saved-new", { n: name }), "success", { label: written("turn-auto"), attrs: act("au-auto", entry.key) });
+      else say(improve(turned.off ? "saved-copy" : "saved-new", { n: name }), "success");
       return;
     } catch (cause) {
       const field = fieldOf(cause) as FieldName;

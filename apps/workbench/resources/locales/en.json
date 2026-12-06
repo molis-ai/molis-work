@@ -10113,12 +10113,12 @@
     "workbench.skill-improve.unchanged": "No changes yet",
     "workbench.skill-improve.title-own": "Edit “{n}”",
     "workbench.skill-improve.title-copy": "Your copy of “{n}”",
-    "workbench.skill-improve.live-new": "It appears in the list once saved, and stays off until you turn it on",
+    "workbench.skill-improve.live-new": "It starts working once saved, and you can turn it off any time",
     "workbench.skill-improve.live-own": "Saving takes effect right away: the next use reads the new version",
     "workbench.skill-improve.live-copy": "Saving makes it your own copy; the original “{n}” is not changed",
     "workbench.skill-improve.saved-own": "“{n}” is saved; the next use reads the new version",
-    "workbench.skill-improve.saved-new": "“{n}” is saved and is off for now",
-    "workbench.skill-improve.saved-copy": "Saved as your own “{n}”; the original is turned off",
+    "workbench.skill-improve.saved-new": "“{n}” is saved and already in use",
+    "workbench.skill-improve.saved-copy": "Saved as your own “{n}” and already in use; the original is turned off",
     "workbench.skill-improve.saved-copy-original-still-on": "Saved “{n}”, but the original could not be turned off ({m}).",
     "workbench.skill-improve.saved-cases-failed": "“{n}” is saved, but the known answers could not be kept with it ({m}). You can add them to the skill again."
   }

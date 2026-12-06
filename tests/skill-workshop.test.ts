@@ -102,11 +102,11 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
   const model = modelDouble(prompt => isJudge(prompt) ? judge(prompt) : "周报：A 完成；B 延期到周五；C 新开。按负责人分组。");
   const h = await harness(model);
   try {
-    // A new Skill is saved as written and is off until the person switches it on; no draft stands between.
+    // A new Skill is saved as written and is in use at once (user decision 12-05, 「保存就打开」); no draft stands between.
     const first = await h.save({ scope: "project", fields: fields("周报整理") });
     assert.deepEqual([first.plugin_id, first.skill_version], [SKILL_AUTHORED_PLUGIN_UUIDS.project, 1]);
     const [skill] = await h.mine();
-    assert.deepEqual([skill?.name, skill?.state, skill?.ref.version], ["周报整理", "off", 1]);
+    assert.deepEqual([skill?.name, skill?.state, skill?.ref.version], ["周报整理", "auto", 1]);
 
     // Known answers are kept with the saved Skill; a Skill that is not one of the person's own has none.
     const kept = await h.call<SkillCase>(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN });

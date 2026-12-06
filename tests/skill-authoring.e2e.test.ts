@@ -97,14 +97,11 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.fill("#au-name", "每周周报");
   assert.equal(await page.evaluate("!!document.querySelector('[data-au-error]')"), false);
 
-  // 保存：回到详情，关着，提示里一步设成自动。
+  // 保存：回到详情，已经在用（用户 12-05 决定「保存就打开」）。
   await page.click(save);
-  await page.wait(noticeHas("已保存，现在是关着的"), { describe: state });
+  await page.wait(noticeHas("已保存，已经开始用了"), { describe: state });
   let [skill] = await mine();
-  assert.deepEqual([skill?.name, skill?.state, skill?.ref.version], ["每周周报", "off", 1]);
-  await page.click(`[data-kit-notice] [data-kit-act="au-auto"]`);
-  await page.wait(noticeHas("改成自动"), { describe: state });
-  assert.equal((await mine())[0]?.state, "auto");
+  assert.deepEqual([skill?.name, skill?.state, skill?.ref.version], ["每周周报", "auto", 1]);
 
   // 修改：在表单里改，保存前 AI 照旧用现在的；已知答案跟着已保存的技能，加了就记下。
   await page.click(act("skill-edit"));

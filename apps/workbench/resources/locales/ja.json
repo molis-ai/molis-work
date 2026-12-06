@@ -9193,12 +9193,12 @@
     "workbench.skill-improve.unchanged": "まだ変更はありません",
     "workbench.skill-improve.title-own": "「{n}」を編集",
     "workbench.skill-improve.title-copy": "「{n}」の自分用コピー",
-    "workbench.skill-improve.live-new": "保存すると一覧に表示されます。オンにするまではオフのままです",
+    "workbench.skill-improve.live-new": "保存するとすぐに使われます。使わないときはいつでもオフにできます",
     "workbench.skill-improve.live-own": "保存するとすぐに反映され、次に使うときから新しい内容になります",
     "workbench.skill-improve.live-copy": "保存すると自分用のコピーになり、元の「{n}」は変わりません",
     "workbench.skill-improve.saved-own": "「{n}」を保存しました。次に使うときから新しい内容になります",
-    "workbench.skill-improve.saved-new": "「{n}」を保存しました。現在はオフです",
-    "workbench.skill-improve.saved-copy": "自分用の「{n}」として保存し、元のスキルをオフにしました",
+    "workbench.skill-improve.saved-new": "「{n}」を保存しました。すでに使われています",
+    "workbench.skill-improve.saved-copy": "自分用の「{n}」として保存し、すでに使われています。元のスキルはオフにしました",
     "workbench.skill-improve.saved-copy-original-still-on": "「{n}」を保存しましたが、元のスキルをオフにできませんでした（{m}）。",
     "workbench.skill-improve.saved-cases-failed": "「{n}」を保存しましたが、お手本を一緒に記録できませんでした（{m}）。スキルにもう一度追加できます。"
   }

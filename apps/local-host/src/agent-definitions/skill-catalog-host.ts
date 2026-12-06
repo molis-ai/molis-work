@@ -7,7 +7,7 @@ import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 import { skillDisplayWords } from "./skill-display-words.js";
 import { nativeSkill } from "../skill-portability.js";
 import { localPublisherKeyId } from "../installed-plugin-publisher.js";
-import { SKILLS_PROVIDER_ID, skillErrors, type SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PROVIDER_ID, skillErrors, type SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostTextForCommit, type HostCompleteText } from "../host-complete-text.js";
 import { resolveModelPrompt } from "./instructions.js";
 import { SkillWorkshop } from "./skill-workshop.js";
@@ -105,7 +105,10 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         if (available.available && declaration.native_only_reason) available = { available: false, reason: "native_only", detail: declaration.native_only_reason };
         if (available.available && nativeSkill(body ?? "", (declaration.resources ?? []).map(resource => ({ path: resource.path, binary: !/^(text\/|application\/(json|xml)|image\/svg)/.test(resource.media_type) })))) available = { available: false, reason: "native_only" };
         const display = skillDisplayWords(declaration, reader, locale);
-        result.push({ declaration, display, body: method ? agentBodyIn(method, caller.locale) : "", availability: available, ...categoryFacts(declaration.connector_categories),
+        // The person's own Skills are in use as soon as they are saved (user decision 12-05, 「保存就打开」): on until the person turns one off.
+        const own = record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[scope] && sandboxed && record.publisher_signature === localKey;
+        result.push({ declaration, display, body: method ? agentBodyIn(method, caller.locale) : "", availability: available, ...(own ? { default_state: "auto" as const } : {}),
+          ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: record.plugin_id, plugin_version: record.version, publisher_signature: record.publisher_signature },
             skill_id: declaration.skill_id, version: declaration.version, install_id: record.install_id, installation_generation: record.installation_generation },
           pack: { plugin_id: record.plugin_id, title, version: record.version, publisher_label: manifest.publisher.publisher_id,

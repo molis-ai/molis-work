@@ -399,7 +399,7 @@ export interface SkillTrial {
   verdict: SkillTrialVerdict;
 }
 
-/** Saving the form: a new Skill without `skill_id` (it starts off), else the Skill's content now; the later save wins. */
+/** Saving the form: a new Skill without `skill_id` (in use at once, user decision 12-05), else the Skill's content now; the later save wins. */
 export interface SkillAuthoredSaveRequest {
   scope: SkillScope;
   skill_id?: string;
@@ -578,7 +578,7 @@ export const skillAuthoringActions = {
     input_schema: inputSchemaFor<SkillAuthoredReadRequest>()(object({ ref: skillRef })),
     output_schema: object({ ...authoredFields, skill_id: skillIdText, version: skillVersion, scope, mine: { type: "boolean" } }, [...authoredRequired, "skill_id", "version", "scope", "mine"]) } } as ActionDefinition<SkillAuthoredReadRequest, SkillAuthoredSource>,
   save: { capability_id: "skills.authored.save", version: 1, operation: "command", action: { ...person,
-    title: "保存自己写的技能", description: "本人在设置里保存自己的一个技能，保存即生效：不带 skill_id 是新建，新建的技能先关着，由本人打开；带 skill_id 就把这个技能改成这次的内容，下一次用到它时用新的，进行中的那一轮不变。做成这个范围里「我的技能」包的下一个版本，用这个 Home 的发布身份签名并安装；先后保存时以后保存的为准。带 lineage 时记下它从哪个技能复制来、换掉了哪些占位符，来源出新版时会提示。",
+    title: "保存自己写的技能", description: "本人在设置里保存自己的一个技能，保存即生效：不带 skill_id 是新建，新建的技能保存后就在用，本人随时可以关掉；带 skill_id 就把这个技能改成这次的内容，下一次用到它时用新的，进行中的那一轮不变。做成这个范围里「我的技能」包的下一个版本，用这个 Home 的发布身份签名并安装；先后保存时以后保存的为准。带 lineage 时记下它从哪个技能复制来、换掉了哪些占位符，来源出新版时会提示。",
     input_schema: inputSchemaFor<SkillAuthoredSaveRequest>()(object({ scope, skill_id: skillIdText, fields: object({ ...authoredFields }, [...authoredRequired]),
       lineage: object({ source: sourceRef, replacements }) }, ["scope", "fields"])),
     output_schema: object({ plugin_id: text, version: text, publisher_key_id: text, skill_id: skillIdText, skill_version: skillVersion }) } } as ActionDefinition<SkillAuthoredSaveRequest, SkillAuthoredSaveResult>,

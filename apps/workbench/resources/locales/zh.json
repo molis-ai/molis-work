@@ -9348,12 +9348,12 @@
     "workbench.skill-improve.unchanged": "还没有改动",
     "workbench.skill-improve.title-own": "修改「{n}」",
     "workbench.skill-improve.title-copy": "改一份「{n}」",
-    "workbench.skill-improve.live-new": "保存后才会出现在列表里，先关着，由你打开",
+    "workbench.skill-improve.live-new": "保存后就开始用，不想用随时可以关掉",
     "workbench.skill-improve.live-own": "保存后马上生效：下一次用到它时就用新的",
     "workbench.skill-improve.live-copy": "保存后成为你自己的一份，原来的「{n}」不受影响",
     "workbench.skill-improve.saved-own": "「{n}」已保存，下一次用到时就用新的",
-    "workbench.skill-improve.saved-new": "「{n}」已保存，现在是关着的",
-    "workbench.skill-improve.saved-copy": "已保存为你自己的「{n}」，原来的已关掉",
+    "workbench.skill-improve.saved-new": "「{n}」已保存，已经开始用了",
+    "workbench.skill-improve.saved-copy": "已保存为你自己的「{n}」，已经开始用了，原来的已关掉",
     "workbench.skill-improve.saved-copy-original-still-on": "已保存「{n}」，原来的没能关掉（{m}）。",
     "workbench.skill-improve.saved-cases-failed": "「{n}」已保存，已知答案没能一起记下（{m}）。可以在技能里再加一次。"
   }

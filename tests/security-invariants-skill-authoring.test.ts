@@ -64,7 +64,7 @@ async function harness(completeText: ((prompt: unknown) => Promise<string>) | nu
     async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await host.close(); await rm(base, { recursive: true, force: true }); } };
 }
 
-test("SKL-41-2-AU-01 a Skill the person writes is saved off, from this machine, readable back as written; a change is its next version and keeps the others; a taken name and an empty field are refused", { timeout: 90_000 }, async () => {
+test("SKL-41-2-AU-01 a Skill the person writes is in use once saved (user decision 12-05), from this machine, readable back as written; a change is its next version and keeps the others; a taken name and an empty field are refused", { timeout: 90_000 }, async () => {
   const h = await harness();
   try {
     const first = await h.save({ ...fields("周报整理", { when_not_to_use: "只是闲聊时不用。", argument_hint: "哪一周" }), scope: "project" });
@@ -72,7 +72,7 @@ test("SKL-41-2-AU-01 a Skill the person writes is saved off, from this machine, 
     assert.match(first.skill_id, /^skill-[0-9a-f]{8}$/, "a name with no Latin letters gets a made id");
     const [entry] = await h.mine();
     assert.ok(entry);
-    assert.deepEqual([entry.name, entry.state, entry.applies_to, entry.pack.trust === "host", entry.ref.version], ["周报整理", "off", "assistant", false, 1]);
+    assert.deepEqual([entry.name, entry.state, entry.applies_to, entry.pack.trust === "host", entry.ref.version], ["周报整理", "auto", "assistant", false, 1]);
     const read = await h.source(entry);
     assert.deepEqual({ name: read.name, description: read.description, when_not_to_use: read.when_not_to_use, argument_hint: read.argument_hint, applies_to: read.applies_to, body: read.body, mine: read.mine, version: read.version, scope: read.scope },
       { ...fields("周报整理"), when_not_to_use: "只是闲聊时不用。", argument_hint: "哪一周", mine: true, version: 1, scope: "project" });
@@ -80,13 +80,13 @@ test("SKL-41-2-AU-01 a Skill the person writes is saved off, from this machine, 
     const second = await h.save({ ...fields("Meeting notes"), scope: "project" });
     assert.deepEqual([second.skill_id, second.version], ["meeting-notes", "2.0.0"]);
 
-    // The person switches the first on; a change to it keeps that choice and is version 2.
-    const on = await h.client.invoke(h.person, ref(skillCatalogActions.setState), { scope: "project", install_id: entry.ref.install_id, skill_id: first.skill_id, state: "auto", expected_revision: entry.settings_revision }) as SkillCatalogEntry;
-    assert.equal(on.state, "auto");
+    // The person switches the first off; a change to it keeps that choice and is version 2.
+    const off = await h.client.invoke(h.person, ref(skillCatalogActions.setState), { scope: "project", install_id: entry.ref.install_id, skill_id: first.skill_id, state: "off", expected_revision: entry.settings_revision }) as SkillCatalogEntry;
+    assert.equal(off.state, "off");
     const changed = await h.save({ ...fields("周报整理", { body: "改过的做法。" }), scope: "project", skill_id: first.skill_id });
     assert.deepEqual([changed.skill_version, changed.version], [2, "3.0.0"]);
     const after = await h.mine();
-    assert.deepEqual(after.map(skill => [skill.ref.skill_id, skill.ref.version, skill.state]).sort(), [["meeting-notes", 1, "off"], [first.skill_id, 2, "auto"]].sort());
+    assert.deepEqual(after.map(skill => [skill.ref.skill_id, skill.ref.version, skill.state]).sort(), [["meeting-notes", 1, "auto"], [first.skill_id, 2, "off"]].sort());
     assert.equal((await h.source(after.find(skill => skill.ref.skill_id === first.skill_id)!)).body, "改过的做法。");
     assert.equal((await h.installed()).length, 1, "one package holds the scope's own Skills");
 
@@ -143,10 +143,10 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
     assert.deepEqual([await h.mine(), await h.installed()], [[], []]);
     await assert.rejects(h.post("remove", { scope: "project", skill_id: b.skill_id, expected_version: 1 }), refused("skills.authored_unknown"));
 
-    // After the package was taken off the person writes again: a new package, the Skill off.
+    // After the package was taken off the person writes again: a new package, the Skill in use at once (user decision 12-05).
     const again = await h.save({ ...fields("alpha"), scope: "project" });
     assert.ok(![a.skill_id, rebuilt.skill_id].includes(again.skill_id));
-    assert.deepEqual((await h.mine()).map(skill => [skill.name, skill.state]), [["alpha", "off"]]);
+    assert.deepEqual((await h.mine()).map(skill => [skill.name, skill.state]), [["alpha", "auto"]]);
   } finally { await h.close(); }
 });
 

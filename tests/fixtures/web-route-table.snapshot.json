@@ -271,7 +271,7 @@
   "GET <project>/settings (page)": {
     "status": 200,
     "type": "text/html",
-    "title": "项目设置 · 路由表 · Molis Work"
+    "title": "空间配置 · 路由表 · Molis Work"
   },
   "GET <project>/settings/connectors (page)": {
     "status": 302,
@@ -321,7 +321,7 @@
     "status": 400,
     "type": "application/json",
     "code": "actions.input_invalid",
-    "error": "填写的内容还不完整或格式不对，检查后再试一次。"
+    "error": "请填写「workspace_id」。"
   },
   "GET <project>/side/todo/no-such-view (page)": {
     "status": 404,
@@ -386,7 +386,7 @@
   "GET <project>/settings/general (page)": {
     "status": 200,
     "type": "text/html",
-    "title": "项目设置 · 路由表 · Molis Work"
+    "title": "空间配置 · 路由表 · Molis Work"
   },
   "GET <project>/health": {
     "status": 200,
@@ -465,13 +465,13 @@
     "status": 400,
     "type": "application/json",
     "code": "actions.input_invalid",
-    "error": "填写的内容还不完整或格式不对，检查后再试一次。"
+    "error": "请填写「query」。"
   },
   "POST <project>/api/placement/describe": {
     "status": 400,
     "type": "application/json",
     "code": "actions.input_invalid",
-    "error": "填写的内容还不完整或格式不对，检查后再试一次。"
+    "error": "请填写「object」。"
   },
   "GET <project>/api/contextual/surfaces": {
     "status": 200,
@@ -563,7 +563,7 @@
     "status": 400,
     "type": "application/json",
     "code": "actions.input_invalid",
-    "error": "填写的内容还不完整或格式不对，检查后再试一次。"
+    "error": "请填写「files」。"
   },
   "GET <project>/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/no-such": {
     "status": 404,

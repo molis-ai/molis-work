@@ -33,6 +33,7 @@ import { hostTextGeneration, type HostTextGeneration } from "./host-complete-tex
 import { readKeptJson } from "@molis-ai/molis-work-service-agent-host";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
+import { outsideWebSessionRequest } from "./web-sessions.js";
 import { matchingActions, selectedActionClient, type HostActionClient } from "./local-host-types.js";
 
 export interface KnowledgeHostPorts {
@@ -245,7 +246,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     if (closed || !projectId || timers.has(projectId)) return;
     const timer = setTimeout(() => {
       timers.delete(projectId);
-      const work = outsidePluginAction(() => runBackgroundWorkIn(ports.homeDirectory, () => settle(projectId))).finally(() => settling.delete(work));
+      const work = outsidePluginAction(() => outsideWebSessionRequest(() => runBackgroundWorkIn(ports.homeDirectory, () => settle(projectId)))).finally(() => settling.delete(work));
       settling.add(work);
       void work.catch(error => ports.onError?.(error, "knowledge.catch_up"));
     }, KICK_DELAY_MS);

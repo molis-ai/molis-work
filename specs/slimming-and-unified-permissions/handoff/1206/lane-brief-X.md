@@ -13,6 +13,7 @@
 - 对应的测试文件（插件运行时、安装、升级、生命周期、技能、存储、plugin-cli）。
 
 ## 交付（按顺序）
+0. 用户 12-06：已删功能的 S- 用例「删掉并写明依据」，每条在 PR 正文单列。
 1. 并入 wip；清掉测试里的 version 字段与 `producer_plugin_version` 等已删列；收尾本线测试类型错误。
 2. S-skill-authoring 两条：拒绝还在就改指现存用例、不在就补测试；SLIM-17 `scopeOf`；Goals「molis-work.db 结构与基线不符」；摸底全量 X 的红。
 3. 复核 `plugin-upgrades` SKC-10 被放宽的断言（恢复或给出依据）；`S-package-install-sheet.md` 跟上 B47-K1/K2 删除；已删功能的 S- 用例按用户裁定处理（交接第五节第 4 项）。

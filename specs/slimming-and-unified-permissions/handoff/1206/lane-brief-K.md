@@ -12,6 +12,7 @@
 - 枢纽文件改动交给 X 泳道。
 
 ## 交付（按顺序）
+0. 用户 12-06：错过的定时任务「不补」——删平台 7 天补跑窗口 RUN_MISSED_KEPT_MS 及相关逻辑测试（独占 `horizontal/scheduler/`）；AI 记忆上限「现在换包放开」——在上游 molis-prologue 放开 16 条/1000 字/200 字上限，合进上游 main 后按具名提交换 `vendor/prologue-sdk/`（带 sha256 与 provenance；换包前把上游提交号报用户确认），T2 全量覆盖。B-09、B-10、B-12、依赖不挡下游按推荐项落地。
 1. 先查 coding-git-handoff、coding-inputs、code-incremental 日志里的 `index_update_failed actions.forbidden`（疑似权限回归，查清归属，涉及权限服务的交 P）。
 2. 摸底全量 K 的红（cli-protocol、web-route-table、context-ledger 换 Feed 现行分页、knowledge-round-fact、coding-product-http）；第二轮新红（automation 推荐与采纳、assistant-methods、cognia-runtime、cross-device-launcher、prompt-registration、schedule-one-off-tasks 等）；plugin-trust-view 缺导出、plugin-lifecycle 的 listGrants 调用方身份。
 3. 并 `k/113-wip-1206`：补跑没跑的安全测试，S-web-sessions、S-return-trip 记录改动单列。

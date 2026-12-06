@@ -12,6 +12,7 @@
 - 动到 `packages/contracts` 时把改动交给 X 泳道或栈在 X 分支上，不自己改枢纽。
 
 ## 交付（按顺序）
+0. 用户 12-06 按推荐项同意交接第五节 5～8：自带 Agent 按空间默认读与一般修改；免权限系统动作不按工具单独关；关一项只拒这一项；打开开关不先查可用性（删 RAC-1331）。
 1. 摸底全量 P 的 6 个红；第二轮新红 plugin-permission-switch.e2e、security-invariants-local-mcp。
 2. BLIND-14 剩余（首次调用自动连项目；`workspace_default` 先出设计再改）；overview_grants → 个人空间「空间配置」跨空间开关＋D-13。
 3. 并 `c/113-remove-actor-kind`（workAccess 只认宿主入口），read_only_effects，BLIND-28。

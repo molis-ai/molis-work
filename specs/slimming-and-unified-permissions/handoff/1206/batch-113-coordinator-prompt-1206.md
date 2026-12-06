@@ -6,7 +6,7 @@
 1. 仓库根 AGENTS.md。
 2. 协作方式以决定 85（#2708）为准：docs/system/PARALLEL-DEVELOPMENT.md，specs/post-anticorruption-roadmap/reference/batch-runbook.md 全文。
 3. 总规范 specs/slimming-and-unified-permissions/spec.md：§1.1、§1.2、§1.3（C-01..C-12）、第二章、§5.9；113 批次页 specs/post-anticorruption-roadmap/reference/batches/113.md。
-4. 交接：git fetch origin docs/batch-113-coordinator-handoff，读该分支 specs/slimming-and-unified-permissions/handoff/coordinator-handoff-1206.md：〇节、第五节（13 件待用户定）、第十节（复查补记）、第十一节（决定 85 协作方式落到 113 收尾）。四条泳道单在同目录 1206/lane-brief-{X,P,B2,K}.md；其余资料在 1206/。
+4. 交接：git fetch origin docs/batch-113-coordinator-handoff，读该分支 specs/slimming-and-unified-permissions/handoff/coordinator-handoff-1206.md：〇节、第五节（13 件用户已定）、第十节（复查补记）、第十一节（决定 85 协作方式落到 113 收尾）。四条泳道单在同目录 1206/lane-brief-{X,P,B2,K}.md；其余资料在 1206/。
 5. 把本批初衷和用户规矩存进你的记忆（如果你的机器上没有）。
 
 【本批初衷（写泳道单、审 PR、合入前都对照）】
@@ -33,11 +33,11 @@
 - 公共分支头 bd73e8f791，整仓 build 过，已并入 main（含决定 85）。CI 打包已带上 dist-board（用户同意）。
 - 半成品：x/113-wip-1206（版本字段测试清理，没编译过）、k/113-wip-1206（B-09/B-12，安全测试没跑）；没合入的插件刷新与分页 b/113-pl-{ai,content,git}-1205（没编译过）。分别写进了 X、K、B2 的泳道单。
 - 第二轮全量 run 47672993009 红，主因是删插件版本字段后测试夹具和测试 SQL 还在写 version、读已删的列；按交接先由 X 清完再跑一轮全量，不要在这轮结果上逐个修。
-- 交接第五节 13 件待用户定的事还没问。
+- 交接第五节 13 件事用户已在 12-06 晚答完（含三条新方向：Schedule 不提供归档只能删除；AI 记忆上限现在换包放开；错过的定时任务不补），已写进对应泳道单。
 
 【接下来】
 1. 核对远端现状（公共分支头、#2703、wip 与 pl 分支）。
-2. 第五节 13 件事一次弹窗问用户；不依赖答复的泳道先开。
+2. 第五节已定，按泳道单执行；新出现要用户定的事再攒齐一次弹窗问。
 3. 按 4 份泳道单各开一个写手会话；X 泳道的枢纽与版本清理那一步先交付，P/B2/K 需要时栈在它上面。
 4. 各泳道 PR：T1 → 聚焦评审 → 合进 batch/113-final → 关会话、清工作树。
 5. 波 5：黄金 E2E 补到 45；C-07/C-10 拒绝测试；113-2 留下的 6 项；零特例零死代码终检；SLIM-01..20 对账。

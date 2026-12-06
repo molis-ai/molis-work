@@ -8,11 +8,12 @@ import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-stor
 import {openMolisWorkProjectCatalog,withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {bindPersonalSpaceAuthority,executeLocalProjectsCopy,handleProjectRecycleHttp,listCopyableLocalProjects,molisWorkHostProjectReference,MolisWorkLocalHost,openProjectVersionStores,previewLocalProjectsCopy,projectCopyContent,ProjectDeletionService,LocalProjectDatabase,type LocalProjectsCopyContext} from '@molis-ai/molis-work-app-local-host';
 import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/artifacts';
+import {bindActionClient} from '@molis-ai/molis-work-contracts/platform/actions';
 import {ArtifactsModule,artifactOriginalPath,storeArtifactOriginal} from '@molis-ai/molis-work-module-artifacts';
 import {openLingguangStore,openPagesStore,openTodoSyncStore} from './fixtures/plugin-sync-stores.js';
 import {prepareSyncTestHome} from './fixtures/runtime-personal-sync.js';
 import {partitionLibraryFile} from './fixtures/plugin-home-stores.js';
-import {PAGES_PLUGIN_ID} from '@molis-ai/molis-work-plugin-pages';
+import {pagesActions,PAGES_PLUGIN_ID,PAGES_SUBJECT_KIND} from '@molis-ai/molis-work-plugin-pages';
 import {LINGGUANG_PLUGIN_ID} from '@molis-ai/molis-work-plugin-lingguang';
 
 test('PCSYNC-OPT-15 foundation: copies project structure offline, rejects account changes, and replays without touching source files', async t => {
@@ -214,7 +215,7 @@ test('PCSYNC-OPT-15 S-122: atomic hidden staging never exposes partial copies, r
 });
 
 
-test('SYNC-GAP-01 actual passive copy keeps document, Todo, notes, and a stored Artifact original with independent IDs',async t=>{
+test('SYNC-GAP-01 passive copy keeps the published document history, Todo, notes, and an Artifact original with independent IDs',async t=>{
   const root=mkdtempSync(join(tmpdir(),'molis-portable-project-copy-'));
   const sourceHome=join(root,'local'),targetHome=join(root,'personal');
   const personal=personalStorageSpace('https://auth.example.test','work','alice');
@@ -250,6 +251,15 @@ test('SYNC-GAP-01 actual passive copy keeps document, Todo, notes, and a stored 
   const todo=todos.create({title:'Portable todo',notes:'Complete local notes'},access).item;
   const note=notes.create({title:'Portable spark',body:'Thought preserved'});
   pages.close();todos.close();notes.close();
+  const sourceRef=molisWorkHostProjectReference({projectId,databasePath:project.database_path});
+  const sourceCaller=await source.localPersonContext(sourceRef);
+  const sourceActions=bindActionClient(source.actionClient(sourceRef),()=>sourceCaller);
+  const sourcePin=(await sourceActions.invoke(pagesActions.promote,{id:page.id})).artifact;
+  assert.equal(sourcePin.version,1);
+  const sourceVersion=await source.withProject(sourceRef,({artifacts})=>artifacts.query.getArtifactVersion(projectId,sourcePin));
+  assert.ok(sourceVersion?.payload&&typeof sourceVersion.payload==='object'&&!Array.isArray(sourceVersion.payload));
+  await sourceActions.invoke(pagesActions.update,{id:page.id,markdown:'Retain the unpublished draft too'});
+  await source.closeProject(sourceRef);
   const another=openPagesStore(sourceHome,excluded.project_id);another.create({title:'Exclude this content'});another.close();
   const originalFile=join(root,'approved-original.bin'),bytes=Buffer.alloc(5*1024*1024+17,91);
   writeFileSync(originalFile,bytes);
@@ -281,12 +291,17 @@ test('SYNC-GAP-01 actual passive copy keeps document, Todo, notes, and a stored 
   assert.notEqual(copiedId,projectId);
   assert.deepEqual(readFileSync(pageFile),originalDatabase);
   const copiedPages=openPagesStore(targetHome,copiedId),copiedTodos=openTodoSyncStore(targetHome,copiedId),copiedNotes=openLingguangStore(targetHome,copiedId);
+  let copiedPageId:string,copiedArtifactId:string;
   try{
     const document=copiedPages.list()[0]!,copiedFolder=copiedPages.listFolders()[0]!;
+    copiedPageId=document.id;copiedArtifactId=document.artifact_id;
     assert.notEqual(document.id,page.id);
     assert.notEqual(copiedFolder.id,folder.id);
     assert.equal(document.folder_id,copiedFolder.id);
-    assert.match(JSON.stringify(copiedPages.get(document.id).body),/Keep this full body/);
+    assert.match(JSON.stringify(copiedPages.get(document.id).body),/Retain the unpublished draft too/);
+    assert.equal(document.artifact_version,1);
+    assert.ok(copiedArtifactId);
+    assert.notEqual(copiedArtifactId,sourcePin.artifact_id);
     assert.equal(copiedPages.list().length,1);
     assert.equal(copiedTodos.list(access)[0]?.notes,'Complete local notes');
     assert.notEqual(copiedTodos.list(access)[0]?.id,todo.id);
@@ -296,12 +311,34 @@ test('SYNC-GAP-01 actual passive copy keeps document, Todo, notes, and a stored 
   const record=await targetWithCatalog({homeDirectory:targetHome},catalog=>catalog.getProject(copiedId));
   const targetStore=new LocalProjectDatabase(record.database_path);
   try{
-    const artifacts=openProjectVersionStores(targetStore).artifacts.query.listArtifacts(copiedId);
-    assert.equal(artifacts.length,1);
-    assert.notEqual(artifacts[0]!.artifact_id,'original-artifact');
-    assert.match(JSON.stringify(artifacts[0]!.payload),new RegExp(original.sha256));
+    const artifacts=openProjectVersionStores(targetStore).artifacts.query;
+    const items=artifacts.listArtifacts(copiedId),imported=items.find(item=>item.artifact_type_id===IMPORTED_DOCUMENT_TYPE);
+    assert.equal(items.length,2);
+    assert.ok(imported);
+    assert.notEqual(imported.artifact_id,'original-artifact');
+    assert.match(JSON.stringify(imported.payload),new RegExp(original.sha256));
     assert.deepEqual(readFileSync(artifactOriginalPath(targetHome,copiedId,original.sha256)),bytes);
+    const fixed=artifacts.getArtifactVersion(copiedId,{artifact_id:copiedArtifactId,version:1});
+    assert.ok(fixed&&fixed.origin.kind==='pinned');
+    assert.deepEqual(fixed.origin.subject,{kind:PAGES_SUBJECT_KIND,id:copiedPageId});
+    assert.deepEqual(fixed.payload,{...sourceVersion.payload,page_id:copiedPageId});
+    assert.equal(fixed.metadata.page_id,copiedPageId);
+    assert.notEqual(fixed.content_digest,sourceVersion.content_digest);
   }finally{targetStore.close();}
+  const targetRef=molisWorkHostProjectReference({projectId:copiedId,databasePath:record.database_path});
+  const targetCaller=await target.localPersonContext(targetRef);
+  const targetActions=bindActionClient(target.actionClient(targetRef),()=>targetCaller);
+  await targetActions.invoke(pagesActions.update,{id:copiedPageId,markdown:'Second published body'});
+  const second=await targetActions.invoke(pagesActions.promote,{id:copiedPageId});
+  assert.deepEqual(second.artifact,{artifact_id:copiedArtifactId,version:2});
+  assert.equal(second.document.artifact_id,copiedArtifactId);
+  const diff=await targetActions.invoke(pagesActions.artifactDiff,{id:copiedPageId,before_version:1,after_version:2});
+  assert.deepEqual(diff.paragraphs.map(row=>[row.before_text,row.after_text]),[['Keep this full body','Second published body']]);
+  await target.withProject(targetRef,({artifacts})=>{
+    const versions=artifacts.query.listArtifactVersions(copiedId,copiedArtifactId);
+    assert.deepEqual(versions.map(item=>item.version).sort(),[1,2]);
+    assert.equal(versions.find(item=>item.version===2)?.supersedes_version,1);
+  });
   const replay=await executeLocalProjectsCopy({...ctx,extraSources:async()=>{throw new Error('must not reread completed source');}},request);
   assert.deepEqual(replay,outcome);
 });

@@ -80,6 +80,8 @@ node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts
 
 ## 开发要求
 
+Opening the signed-out form must not reserve a login or put a nonce in the URL. Start on submit, code request or provider selection. Never replay credentials or a challenge after an error.
+
 Skill 草稿的未存输入归当前编辑对象：保存失败保持编辑区，离开前检查同一对象的保存结果；回放/案例读取不把另一入口的修订号配上本地旧字段，迟到采用回执不关闭后开的草稿。回归 `tests/skill-draft-recovery.e2e.test.ts`（QEA-101/102）走隔离 Home 的真实保存、并发修订和实际采用回执。
 
 资料导入的选择队列归工作台：进行中“停止后续”等待当前文件真实回执，再停止启动其余文件；成功项不重发，未开始和失败项保留。标题栏/Escape 只收起，空闲页脚取消才清空选择；在线单项进行中写“收起”。两种执行入口用同一批次生命周期控制，资料版本及内容复用仍由 artifacts owner 维护（QEA-23～25）。

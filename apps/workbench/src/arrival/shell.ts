@@ -159,8 +159,8 @@ export function renderPersonalAccountEntry(controlToken: string, desktop: boolea
                 return;
               }
             }
-            const result=await molisWorkRequest('/api/personal/login',{control:true,body:{}});
-            const url=new URL(result.loginUrl,location.origin);
+            // Displaying a form must not start a login or lock another window out.
+            const url=new URL('/',location.origin);
             url.searchParams.set('accountEntry','1');
             if(document.body.dataset.nativeDesktop==='true')url.searchParams.set('desktop','1');
             location.replace(url.href);

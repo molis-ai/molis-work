@@ -7,9 +7,26 @@ const uiText = globalThis.t;
 interface AuthReply { verificationId: string; handle: string; nextStep: string; challengeHandle: string; retryAfterSeconds: number; account?: AccountView; remoteRevocation?: string; status?: string; browserStartUrl?: string }
 ;(() => {
   const readText = uiText.text;
-  const loginNonce=new URL(location.href).searchParams.get('accountLogin');
-  const directEntry=!!loginNonce&&new URL(location.href).searchParams.get('accountEntry')==='1';
-  const request = <T = AuthReply>(path: string, body?: unknown, headers?: Record<string, string>, method?: "PATCH") => globalThis.molisWorkRequest('/api/account' + path, { control: true, ...(method ? { method } : {}), ...(body === undefined ? {} : { body }), ...((headers||loginNonce)?{headers:{...headers,...(loginNonce?{'X-Molis-Account-Login':loginNonce}:{})}}:{}) }).then(reply => (reply as { data: T }).data);
+  const page = new URL(location.href);
+  let loginNonce = page.searchParams.get('accountLogin');
+  const directEntry = document.body.hasAttribute('data-account-entry') && page.searchParams.get('accountEntry') === '1';
+  const idleEntry = directEntry && !loginNonce;
+  const entryPath = '/api/personal/login?entry=1';
+  const request = async <T = AuthReply>(path: string, body?: unknown, headers?: Record<string, string>, method?: "PATCH"): Promise<T> => {
+    // Only a new user action can start a fresh attempt. Never replay a password, challenge or callback.
+    if (idleEntry && body !== undefined && ['/auth/login/password', '/auth/verification-codes', '/auth/transactions'].includes(path)) {
+      const entry = await globalThis.molisWorkRequest<{loginUrl: string}>(entryPath, {
+        control: true, body: {}, ...(loginNonce ? {headers: {'X-Molis-Account-Login': loginNonce}} : {}),
+      });
+      loginNonce = new URL(entry.loginUrl, location.origin).searchParams.get('accountLogin');
+      if (!loginNonce) throw new Error(readText('common.error.account-page-expired'));
+    }
+    const reply = await globalThis.molisWorkRequest<{data:T}>('/api/account' + path, {
+      control: true, ...(method ? { method } : {}), ...(body === undefined ? {} : { body }),
+      ...((headers || loginNonce) ? {headers:{...headers,...(loginNonce ? {'X-Molis-Account-Login':loginNonce} : {})}} : {}),
+    });
+    return reply.data;
+  };
   let opened: HTMLDialogElement | null = null;
   const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = "") => { const el = document.createElement(tag); if(text) el.textContent = text; if(cls) el.className = cls; return el; };
   document.addEventListener('click', event => {
@@ -159,7 +176,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       // Opened from the account menu, which has closed: the focus goes back to the avatar that opened that menu.
       (back.checkVisibility() ? back : [...document.querySelectorAll<HTMLElement>('[data-account-link]')].find(link => link.checkVisibility()) ?? back).focus();
     });
-    draw();void perform(async()=>{const account=await request<AccountView>('/session');if(!dialog.open)return;if(account.state==='AUTHENTICATED'||account.state==='OFFLINE_CACHED'){showAccount(account);if(!loginNonce&&account.state==='AUTHENTICATED'&&document.visibilityState==='visible')await request('/activity',{eventId:crypto.randomUUID(),kind:'OPEN'});}else {methods=(await request<LoginCapabilities>('/auth/capabilities')).methods;if(!dialog.open)return;buttons.forEach(([b,m])=>b.hidden=!(methods as readonly string[]).includes(({login:'ACCOUNT_PASSWORD',signup:'EMAIL_CODE',phone:'PHONE_OTP'} as Record<string,string>)[m]!));social.querySelectorAll<HTMLElement>('[data-method]').forEach(b=>b.hidden=!(methods as readonly string[]).includes(b.dataset.method!));draw();if(account.state==='EXPIRED')message.textContent=readText('workbench.account.session-expired-please-sign-again');}});
+    draw();void perform(async()=>{const account:AccountView=idleEntry?{state:'ANONYMOUS'}:await request<AccountView>('/session');if(!dialog.open)return;if(account.state==='AUTHENTICATED'||account.state==='OFFLINE_CACHED'){showAccount(account);if(!loginNonce&&account.state==='AUTHENTICATED'&&document.visibilityState==='visible')await request('/activity',{eventId:crypto.randomUUID(),kind:'OPEN'});}else {methods=(await (idleEntry?globalThis.molisWorkRequest<LoginCapabilities>(entryPath,{control:true}):request<LoginCapabilities>('/auth/capabilities'))).methods;if(!dialog.open)return;buttons.forEach(([b,m])=>b.hidden=!(methods as readonly string[]).includes(({login:'ACCOUNT_PASSWORD',signup:'EMAIL_CODE',phone:'PHONE_OTP'} as Record<string,string>)[m]!));social.querySelectorAll<HTMLElement>('[data-method]').forEach(b=>b.hidden=!(methods as readonly string[]).includes(b.dataset.method!));draw();if(account.state==='EXPIRED')message.textContent=readText('workbench.account.session-expired-please-sign-again');}});
   });
-  if(loginNonce)document.querySelector<HTMLElement>('[data-unified-account-link]')?.click();
+  if(loginNonce||idleEntry)document.querySelector<HTMLElement>('[data-unified-account-link]')?.click();
 })();

@@ -139,6 +139,8 @@ Surface 的浏览器和电脑驱动按原 `HostSurfaceContext` 保留观察与�
 
 ## 开发要求
 
+An idle sign-in form only reads login capabilities. Start a candidate on an explicit login action, bind it to the initiating browser or desktop and reject expired challenges and superseded callbacks.
+
 - Shell refresh uses the authenticated `GET /api/events` bus and its replay cursor. Derive the UUID, partition and echo identifier from the installation or page grant. Resolve named objects through the publishing installation’s local read action. Send the verified IDs together. If any object cannot be verified, send one whole-topic notice for that installation and partition with `subjects` omitted. Recheck the session, account, partition and activation for each delivery and replay. Late slice notices belong to the requesting web session and partition. The page grant names the mounted view. A direct page invocation owns its echo identifier only for that invocation. A stopped or revoked activation cannot complete a refresh or publish a late slice. See [Shell refresh delivery](#shell-refresh-delivery) for replay limits.
 
 Skill 回放结果在 Agent definitions 原事务同时复核草稿修订和本次模型使用的案例任务/材料/答案；等待中变化拒绝写结果。每条案例保留最近结果，采用按每条案例最新有效回放判断，不因其他案例重复回放要求重跑。回归 `tests/skill-drafts.test.ts`（QEA-103）包含真实公开动作交错、拒绝后的实际未写入与恢复采用。

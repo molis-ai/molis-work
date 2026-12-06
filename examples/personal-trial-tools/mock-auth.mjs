@@ -21,6 +21,14 @@ export function createTrialAuthPeer({configuration,user=()=> 'local-personal-tri
    if(url.searchParams.get('clientId')!==config.clientId)return json('INVALID_CLIENT',400);
    return json({methods:['ACCOUNT_PASSWORD']});
   }
+  if(path==='/api/v1/auth/login/password'){
+   if(method!=='POST'||body.clientId!==config.clientId||body.redirectUri!==config.redirectAllowlist[0])return json('INVALID_CLIENT',400);
+   if(digest(headers.get('x-auth-initiator-proof')??'')!==body.initiatorChallenge)return json('FORBIDDEN',403);
+   if(!body.password||!body.identifier)return json('INVALID_CREDENTIALS',401);
+   const code=random();
+   codes.set(code,{clientId:body.clientId,redirectUri:body.redirectUri,codeChallenge:body.codeChallenge,userId:user()});
+   return json({kind:'LOGIN_CODE',code,state:body.state,expiresAt:new Date(Date.now()+60000).toISOString()});
+  }
   if(path==='/api/v1/auth/transactions'||path==='/api/v1/users/me/reauthentications'){
    if(body.clientId!==config.clientId||body.redirectUri!==config.redirectAllowlist[0])return json('INVALID_CLIENT',400);
    if(path.includes('/users/me/')&&!active)return json('SESSION_EXPIRED',401);

@@ -466,9 +466,11 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         // Protocol markers only route the request; the selected Home verifies the pending attempt.
         const unifiedCallback=callback&&(url.searchParams.has('transactionId')||url.searchParams.has('result'));
         const installationProtocol=account.protocol.owns(request,url)||(url.pathname.startsWith('/api/account/')&&request.headers['x-molis-account-login']!==undefined);
-        const installationEntry=request.method==='GET'&&!!accountEntry&&account.protocol.entry(url);
+        const idleEntry=selected.space.kind==='local'&&url.pathname==='/'&&url.searchParams.get('accountEntry')==='1'&&!url.searchParams.has('accountLogin');
+        const installationEntry=request.method==='GET'&&!!accountEntry&&(idleEntry||account.protocol.entry(url));
+        const entryRequest=url.pathname==='/api/personal/login'&&url.searchParams.get('entry')==='1';
         const protocolToken=installationProtocol&&request.headers['x-molis-work-page-session']!==undefined?rootToken:token;
-        (installationEntry||installationProtocol?loginSessions:sessions).bind(request,installationEntry?rootToken:protocolToken,response);
+        (installationEntry||installationProtocol||entryRequest?loginSessions:sessions).bind(request,installationEntry||entryRequest?rootToken:protocolToken,response);
         const accountPath=installationProtocol||url.pathname.startsWith('/api/personal/')||['/account','/welcome'].includes(url.pathname)||(callback&&!unifiedCallback);
         const address=server.address();
         const origin=`http://127.0.0.1:${address&&typeof address==='object'?address.port:4173}`;
@@ -507,7 +509,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           return;
         }
         if(accountPath){
-          if(!authorizeLocalWebRequest(request,response,url,native(request)||controlTokenMatches(rootToken,request.headers['x-molis-work-control-token'])?rootToken:protocolToken,mutations))return;
+          if(!authorizeLocalWebRequest(request,response,url,entryRequest||native(request)||controlTokenMatches(rootToken,request.headers['x-molis-work-control-token'])?rootToken:protocolToken,mutations))return;
           if(!await (installationProtocol?account.protocol.handle(request,response,url):account(request,response,url,origin,webPageToken(request),'')))sendLocalWebJson(response,404,{error:readErrorWord('common.error.endpoint-not-found')});
           if (url.pathname === '/api/personal/logout' && response.statusCode === 200) revokeWebSession(request);
           sweep();await resume(request);return;

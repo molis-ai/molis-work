@@ -294,3 +294,36 @@ test('C-01 S-account-refresh a wrong, missing or doubled control token is refuse
   assert.equal((await read()).status,200,'no token is left to the Home');
  }finally{await f.close();}
 });
+
+test('WAS-10 idle forms have no login owner, and a late form cannot borrow another tab’s pending login',async t=>{
+ const f=await accountRefreshFixture(t,accountProbeCore);
+ let now=Date.now();t.mock.method(Date,'now',()=>now);
+ try{
+  const page=await fetch(f.origin+'/?accountEntry=1');
+  const proof=/<meta name="molis-work-page-session" content="([^"]+)"/.exec(await page.text())?.[1];assert.ok(proof);
+  const cookies=page.headers.getSetCookie().map(value=>value.split(';')[0]);
+  const post=async(path:string,nonce?:string)=>{
+    const response=await fetch(f.origin+path,{method:'POST',body:'{}',headers:{
+      Origin:f.origin,Cookie:cookies.join('; '),'content-type':'application/json',
+      'x-molis-work-page-session':proof,'x-molis-work-idempotency-key':randomUUID(),
+      ...(nonce?{'x-molis-account-login':nonce}:{})}});
+    for(const item of response.headers.getSetCookie())if(item.startsWith('molis-work-session='))cookies.push(item.split(';')[0]!);
+    return response;
+  };
+  const start='/api/personal/login?entry=1';
+  now+=22*60_000;
+  const first=await post(start);assert.equal(first.status,200);
+  const nonce=new URL((await first.json()).loginUrl).searchParams.get('accountLogin')!;
+  assert.equal((await post(start)).status,409);
+  assert.equal((await post(start,'forged')).status,409);
+  const retry=await post(start,nonce);assert.equal(retry.status,200);
+  const current=new URL((await retry.json()).loginUrl).searchParams.get('accountLogin')!;
+  assert.notEqual(current,nonce);
+  assert.equal((await post('/api/account/auth/login/password',nonce)).status,403);
+  now+=11*60_000;
+  const expired=await post('/api/account/auth/login/code',current);
+  assert.equal(expired.status,403);assert.equal((await expired.json()).code,'TRANSACTION_EXPIRED');
+  const fresh=await post(start,current);assert.equal(fresh.status,200);
+  assert.notEqual(new URL((await fresh.json()).loginUrl).searchParams.get('accountLogin'),current);
+ }finally{await f.close();}
+});

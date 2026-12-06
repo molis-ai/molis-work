@@ -26,10 +26,15 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
   const origin='http://127.0.0.1:'+address.port;
   process.env.MOLIS_WORK_ACCOUNT_CONFIG=auth.configure(origin);
   let cookie='',browser: ChromeHarness | undefined,opened=0,entries=0,cookieCleared=false;
+  let entryStarts=0;
+  const loginResponses:string[]=[];
   const streams=new Map<string,ServerResponse>(),pageIds=new Set<string>();
   server.prependListener('request',(request,response)=>{
     const url=new URL(request.url??'/',origin);
     if(url.pathname==='/')entries++;
+    if(url.pathname==='/api/personal/login'||url.pathname==='/api/account/auth/login/password')
+      response.once('finish',()=>loginResponses.push(request.method+' '+url.pathname+' '+response.statusCode));
+    if(url.pathname==='/api/personal/login'&&request.method==='POST'&&url.searchParams.get('entry')==='1')entryStarts++;
     if(url.pathname==='/api/personal/logout')response.once('finish',()=>{cookieCleared=String(response.getHeader('set-cookie')).includes('molis-work-session=;')&&String(response.getHeader('set-cookie')).includes('Max-Age=0');});
     if(url.pathname!=='/api/personal/events')return;
     const id=url.searchParams.get('page')!;opened++;pageIds.add(id);streams.set(id,response);
@@ -211,7 +216,9 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
 
     assert.ok(retained.caches.includes('unrelated-test-cache'));
     assert.equal(cookieCleared,true,'revocation must not abort the response that clears the authenticated browser cookie');
-    // Cancel this anonymous attempt as its owner before simulating an unrelated stale cookie.
+    assert.equal(entryStarts,0,'neither signed-out tab reserves a login by displaying the form');
+    assert.equal(await page.evaluate("new URL(location.href).searchParams.has('accountLogin')"),false);
+    // Explicit attempts can still be cancelled before simulating an unrelated stale cookie.
     const pendingCookies=await page.command<{cookies:{name:string;value:string}[]}>('Network.getCookies',{urls:[origin]});
     cookie=pendingCookies.cookies.filter(c=>c.name==='molis-work-session').map(c=>c.name+'='+c.value).join('; ');
     const pending=await (await request('/api/personal/login',{method:'POST',body:'{}'})).json();
@@ -226,6 +233,31 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");
     await new Promise(resolve=>setTimeout(resolve,1000));
     assert.equal(entries,before+2,'a stale-cookie entry opens the login form once and remains stable');
+    assert.equal(entryStarts,0,'reopening a form never takes the login slot');
+    await page.wait("Boolean(document.querySelector('.account-dialog button[type=submit]:enabled'))");
+    stage='login after 22 minutes idle';
+    let returned=false;
+    const stopReturn=browser.on('Page.frameNavigated',(params,session)=>{
+      const frame=params.frame as {parentId?:string;url:string};
+      if(session===page.sessionId&&!frame.parentId&&new URL(frame.url).origin===origin&&!new URL(frame.url).searchParams.has('accountEntry'))returned=true;
+    });
+    const clock=Date.now;
+    try {
+      Date.now=()=>clock()+22*60_000;
+      await page.evaluate(`(() => {
+        const form=document.querySelector('.account-dialog form');
+        form.elements.address.value='alice@example.test';
+        form.elements.password.value='synthetic-disposable-password';
+        form.requestSubmit();
+      })()`);
+      await until(()=>loginResponses.some(result=>result.startsWith('POST /api/account/auth/login/password ')));
+      assert.equal(loginResponses.at(-1),'POST /api/account/auth/login/password 200',loginResponses.join(', '));
+      await until(()=>returned);
+      await page.wait("Boolean(document.querySelector('#mw-account-menu'))");
+      assert.equal(entryStarts,1,'the first submit begins exactly one fresh login after 22 idle minutes');
+      assert.equal(await page.evaluate("document.querySelector('.account-message')?.textContent || ''"),'',loginResponses.join(', '));
+      assert.equal(await page.evaluate("Boolean(document.querySelector('#mw-account-menu'))"),true);
+    } finally { Date.now=clock;stopReturn(); }
     unlisten();
   } catch(error) {
     throw new Error('Account reconnect stage: '+stage,{cause:error});

@@ -18,6 +18,8 @@ Work 在数字回环入口接收已登记的 `/account/callback`。开发 Auth �
 
 ## 持久会话与撤销
 
+The signed-out entry displays capabilities without reserving an installation login. Each new sign-in action obtains its own attempt. The ten-minute window covers that attempt only. Code verification and provider callbacks stay bound to the original attempt.
+
 安装级 `PersonalAuth` 持有当前 `AccountSessionManager`，选中的 Home 仅借用该实例并检查原账号租约；浏览器与桌面使用同一中央登录，HTTP 不接受外部提交 Token。新登录在独立内存候选中通过 `beginLogin` / `completeLogin` 验证，成功接手后才撤销原登录并交接 Home；失败或取消保留原账号。普通浏览器只允许附着当前同一用户，不能借登录切换安装账号。独立创建的单 Home Host 仍可自己拥有会话。对象身份与 epoch 绑定原尝试，退出、取消、换出或关闭后的迟到结果不得安装。
 
 会话格式由 `horizontal/account` 管理，Host 用现有 SecretStore 加密、原子替换整个记录。安装记录按受信环境配置隔离，Home 借用时固定当前身份及租约；独立 Home 自有记录另绑定 canonical Home。中央身份不改写本地 actor 或插件内容。没有账号记录时不创建 vault 或触发 Keychain。正常关闭保存会话，重新启动后向 Auth 核验；存储失败不伪装成功。

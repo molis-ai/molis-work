@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { accountErrors } from '@molis-ai/molis-work-service-account';
 import type { AccountCallControl } from '@molis-ai/molis-work-contracts/services/account';
 import { handleAccountHttp, type AccountHostBinding } from './account-host.js';
-import { requestHost } from './web-http.js';
+import { requestHost, sendLocalWebJson } from './web-http.js';
+import { readErrorWord } from './ui-error-words.js';
 import type { PersonalAuth } from './personal-auth.js';
 
 interface InstallationLogin {
@@ -31,6 +32,12 @@ export function createPersonalAccountProtocol(current:()=>InstallationLogin|null
     return url.pathname.startsWith('/api/account/')&&request.headers['x-molis-account-login']===login.nonce;
   };
   return {owns,entry(url:URL){const login=current();return !!login&&!login.complete&&login.expires>Date.now()&&url.pathname==='/'&&url.searchParams.get('accountLogin')===login.nonce;},async handle(request:IncomingMessage,response:ServerResponse,url:URL):Promise<boolean>{
+    const pending=current();
+    if(pending&&!pending.complete&&pending.expires<=Date.now()&&pending.accepts(request)&&
+      request.headers['x-molis-account-login']===pending.nonce){
+      sendLocalWebJson(response,403,{code:'TRANSACTION_EXPIRED',error:readErrorWord('common.error.account-page-expired')});
+      return true;
+    }
     if(!owns(request,url))throw accountErrors.forbidden('Installation login is not current');
     const login=current()!;
     if(login.complete&&request.method!=='GET')throw accountErrors.forbidden('Installation login is already complete');

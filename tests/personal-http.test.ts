@@ -396,7 +396,7 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
   const address=server.address();assert.ok(address&&typeof address==='object');const origin=`http://127.0.0.1:${address.port}`;
   try{
     const account=await fetch(`${origin}/account`,{redirect:'manual'});assert.equal(account.status,303);
-    const html=await(await fetch(origin)).text();assert.match(html,/data-account-entry/);assert.match(html,/api\/personal\/login/);assert.doesNotMatch(html,/data-account-link/);
+    const html=await(await fetch(origin)).text();assert.match(html,/data-account-entry/);assert.match(html,/url\.searchParams\.set\('accountEntry','1'\)/);assert.doesNotMatch(html,/api\/personal\/login/);assert.doesNotMatch(html,/data-account-link/);
     assert.doesNotMatch(html,/refresh_token|access_token/);
     const expectedStatus={configured:false,identity:null,accountChanged:false,ready:false,switching:false};
     const status=await fetch(`${origin}/api/personal/status`);
@@ -440,7 +440,7 @@ test('ASR-02 first launch shows the login entry and refuses an anonymous busines
     const first=await fetch(origin+'/?desktop=1',{redirect:'manual'});
     assert.notEqual(first.headers.get('location'),'/welcome?desktop=1');
     const welcome=await fetch(origin+'/welcome',{redirect:'manual'});assert.equal(welcome.status,303);assert.equal(welcome.headers.get('location'),'/');
-    const html=await(await fetch(origin+'/')).text();assert.match(html,/data-account-entry/);assert.match(html,/api\/personal\/login/);assert.doesNotMatch(html,/data-account-link/);assert.doesNotMatch(html,/欢迎使用 molis-work/);
+    const html=await(await fetch(origin+'/')).text();assert.match(html,/data-account-entry/);assert.match(html,/url\.searchParams\.set\('accountEntry','1'\)/);assert.doesNotMatch(html,/api\/personal\/login/);assert.doesNotMatch(html,/data-account-link/);assert.doesNotMatch(html,/欢迎使用 molis-work/);
     const bad=await fetch(origin+'/api/personal/local',{method:'POST',headers:{Origin:'https://attacker.example'},body:'{}'});
     assert.equal(bad.status,403);
     const choice=await fetch(origin+'/api/personal/local?desktop=1',{method:'POST',headers:{Origin:origin,'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'test-local-choice-001'},body:'{}'});

@@ -239,6 +239,13 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
     }
     let config;try{config=personalCloudConfig();}catch{ /* Session cleanup is best effort; no authenticated response is returned. */ }
     const configured=!!config;
+    // A public capabilities read creates neither a login candidate nor a browser account session.
+    if(request.method==='GET'&&url.pathname==='/api/personal/login'&&url.searchParams.get('entry')==='1'){
+      const owner=getAuth();
+      if(!owner){sendLocalWebJson(response,503,{error:readErrorWord(setupErrorKey||'common.error.account-not-ready')});return true;}
+      const methods=await owner.authentication.capabilities({assertCurrent:()=>owner.assertCurrent()});
+      sendLocalWebJson(response,200,methods);return true;
+    }
     const setSessionCookie=()=>response.setHeader('Set-Cookie',webSessions.cookie(session,origin.startsWith('https:')));
     if(!desktop && !session && config && request.method==='POST' && ['/api/personal/login','/api/personal/switch'].includes(url.pathname)){
       session=await openAnonymousSession(getAuth,webSessions,()=>pendingNavigation,response,origin,()=>request.headers[WEB_PAGE_SESSION_HEADER]===undefined||webPageToken(request)===request.headers[WEB_PAGE_SESSION_HEADER]);
@@ -275,6 +282,16 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
         sendLocalWebJson(response,200,{redirectTo:'/'});return true;
       }
       if(request.method==='POST' && ['/api/personal/login','/api/personal/switch'].includes(url.pathname)) {
+        // A second form must not inherit an active attempt, even with a shared browser cookie.
+        const fromForm=url.pathname==='/api/personal/login'&&url.searchParams.get('entry')==='1';
+        if(fromForm&&pendingNavigation&&!pendingNavigation.complete&&pendingNavigation.expires>Date.now()){
+          if(!loginNonce||request.headers['x-molis-account-login']!==loginNonce||navigation!==pendingNavigation||
+            pendingNative!==desktop||(!desktop&&session!==pendingBrowser)){
+            sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-busy')});return true;
+          }
+          // Only the owner can replace its previous failed attempt. Start a full window for the new action.
+          service.cancelLogin();
+        }
         // Reopening an anonymous entry resumes only its own installation attempt; it never replaces a different browser's login.
         if(url.pathname==='/api/personal/login'&&service.loginPending()&&navigation===pendingNavigation&&navigation&&!navigation.complete&&navigation.expires>Date.now()&&loginNonce&&pendingNative===desktop&&(desktop?!service.identity():session===pendingBrowser&&!session?.authenticated)){
           const resume=new URL('/',origin);resume.searchParams.set('accountLogin',loginNonce);
@@ -288,7 +305,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
         const attempt={id:randomUUID(),returnTo:home,complete:false,expires:Date.now()+600000};
         pendingNavigation=attempt;navigation=attempt;if(session)session.navigation=attempt;else desktopNavigation=attempt;
         // A candidate has no Home authority until verification and the installation handoff both succeed.
-        pendingNative=desktop;pendingAttachOnly=renew||!desktop&&!session?.authenticated&&!!service.identity();
+        loginNonce=null;pendingNative=desktop;pendingAttachOnly=renew||!desktop&&!session?.authenticated&&!!service.identity();
         pendingBrowser=session;
         const loginUrl=await service.begin(`${origin}/account/callback`,desktop,url.pathname==='/api/personal/switch');
         loginNonce=service.callbackState();

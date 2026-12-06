@@ -84,14 +84,6 @@ export interface PluginRequirementDeclaration {
   reason: string;
 }
 
-/** Exact installed versions this release can safely continue from or migrate from. */
-export interface PluginUpgradeCompatibilityDeclaration {
-  /** The new implementation can use the old installation and its existing grants without migration. */
-  compatible_from_versions?: string[];
-  /** Manual upgrade is supported only with a plugin-provided private-data validation hook. */
-  migratable_from_versions?: string[];
-}
-
 export type PluginRouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /**
@@ -185,7 +177,6 @@ export interface PluginManifest {
   sync?: import("./plugin-sync.js").PluginSyncDeclaration;
   /** The plugin's one identity (batch 113 W1-c): a UUID minted when it was made; a built-in plugin holds a fixed one. */
   plugin_uuid: PluginUuid;
-  version: string;
   name: string;
   /** The displayed Manifest name. Each view's own title is independent. Without usable words, show `name`. */
   name_text?: TextRef;
@@ -261,8 +252,6 @@ export interface PluginManifest {
    * gives them to a round only by id and version. `agent.skills` is the Plugin's own Agent's; this is for others.
    */
   methods?: import("./plugin-agent.js").PluginMethodDeclaration[];
-  /** Exact old installation versions this release can upgrade from. */
-  upgrade_compatibility?: PluginUpgradeCompatibilityDeclaration;
   /** The plugin's own tables, by scope (PG-020, specs/archive/plugin-project-database). */
   databases?: import("./plugin-database.js").PluginManifestDatabases;
   /**

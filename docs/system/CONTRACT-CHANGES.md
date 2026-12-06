@@ -1,5 +1,7 @@
 # 合同变更流程
 
+2026-12-06 113-5-④ plugin-version-removal：删除插件版本体系（决定 70：不设插件版本号，升级视作安装新插件）。插件按插件 UUID（`plugin_uuid`）加内容摘要认（有包看整包摘要，没有包看 Manifest 摘要）；同一 UUID 内容不同是本人确认的替换，不分升级、降级。删除：Manifest `version`（SemVer）与 `upgrade_compatibility`（`compatible_from_versions`、`migratable_from_versions`），SDK 的 `comparePluginVersions` 与 SemVer 辅助函数，SDK 的 Manifest 读取不再读 `version`；`PluginInstanceRecord.version`、`last_package_change`、`PluginStartContext.version`、`ContentPackageInput.version` 与 `compatible_from`；插件钩子 `validateUpgrade`、`PluginUpgradeContext` 与执行器的 `validateUpgrade`；插件库升级步骤：Manifest `databases.*.upgrades`、`PluginDatabaseUpgradeStep`、`packages/plugin-runtime/src/plugin-upgrade-steps.ts`（`upgradePluginProjectTables`、`upgradePluginHomeLibrary`、`assertPluginUpgradeSteps`、`pluginProjectTablesVersion` 等）、local-host 的 `upgradePluginTables` / `upgradePluginLibrary`、Home 升级过程里登记的插件库与插件表（`platform-upgrade-stores.ts`）、`plugin-database-version.ts`（`commitDatabaseUpgrade`、`PluginDatabaseVersionSwitch`、`holdsFailedDatabaseUpgrade`、`pauseAfterUpgrade`）；错误码 `plugin.upgrade_validation_missing`、`plugin.upgrade_activation_failed`、`plugin.kept_data_incompatible`、`plugin.project_database.upgrade_out_of_scope`、`plugin.project_database.upgrade_nondeterministic`、`plugin.project_database.upgrade_failed`。动作输出：`plugins.install.preview@1` 不再返回 `kept_data_incompatible` 与 `preview.version`；确认安装不再收 `discard_kept_data`（Host 安装动作与 Runtime `install` 输入都删），也不再返回 `version`；界面不再在任何地方显示插件版本。`PluginSupervisor.upgradeCandidates()` 只返回 `{ plugin_id, install_id }`（删 `installed_version`、`target_version`、`mode`、`can_upgrade`）：候选就是「同一 UUID、内容不同」，由本人确认替换。保留：`databases.<scope>.version` 仍是库的基线编号，开库时核对，不符只停这一个插件；插件库只有一份幂等基线（`CREATE TABLE IF NOT EXISTS`，C-12）。保留的数据改为属于插件 UUID：重装同一 UUID（不论内容）接手卸载时保留的数据，不同 UUID 是另一个插件；想从头开始，卸载时选删除数据。对插件作者和调用方：从 Manifest 与定义里去掉 `version`、`upgrade_compatibility`、`databases.*.upgrades` 和 `validateUpgrade`；只有声明的插件（内容包）写 `version` 或 `upgrade_compatibility` 键会被点名拒绝；已装包要改库声明就作为新插件（新 UUID）发布，同一 UUID 的替换若库声明不同以 `plugin.upgrade_validation_failed` 拒绝。让新插件接手旧 UUID 数据的办法以后再做。开发前阶段，不留兼容读取、不写迁移；旧开发 Home 按现行基线重建。
+
 2026-12-05 插件安装按 UUID 唯一登记。调用方提交 `{ payload: { manifest, files } }`，作者显示名为 `publisher.publisher_id`。CLI 只需打包；发布者密钥、签包命令、本机签包动作、验签导出及相应错误码均已删除。安装预览返回 `already_installed`、当前项目是否已有同一内容的 `already_installed_here` 和 `replacing_version`。内容相同且已在本分区安装时可直接结束；内容改变时由本人确认该次预览。随应用提供的包通过 UUID 和 `package_digest` 引用。安装记录、默认连线、分区库、导出及同步使用同一个插件 UUID，同步集合的命名空间为 `[plugin_id, collection_id, schema_version]`。OAuth 连接以声明插件 UUID 和端点指纹绑定；同步句柄按当前已确认包摘要失效。修复使用安装记录中的整包摘要。旧开发 Home 按现行基线重建。
 
 2026-12-05 中央账号同步 Auth v1（合同包 2.0.0）。移除旧配置字段 `policyProfile`、计费 DTO 和对应账号动作。安装与 Home 不再读取旧登录记录，使用者需重新登录。Work 的租户和审计动作保留，订阅与席位转至账号中心。
@@ -26,7 +28,7 @@
 | `packages/contracts` 的公开子路径 | `packages/contracts/package.json` 的 `exports` | 没有版本号；形状变化写进 PR「公开合同与 API 影响」一栏（第 3 节第 6 条）。新子路径不只导出一个没人用的 `ContractDescriptor` 占位。公开 API 快照（原 `tooling/gates/api/`、`pnpm api:update`）与占位子路径检查已随 `113-2` 退役，评审时看 |
 | `packages/plugin-sdk` 的出口 | `packages/plugin-sdk/src` | 同上 |
 | 动作（能力）的身份、输入输出 schema | `packages/contracts/src/platform/actions.ts`；各插件 Manifest 的动作声明；规则见 `specs/action-architecture/spec.md` §3 | 每个能力定义的 `version`；被固定的引用写成 `capability_id@version` 加提供方。变化写进 PR「公开合同与 API 影响」一栏（第 3 节第 6 条） |
-| 插件 Manifest 的格式与升级声明 | 类型在 `packages/contracts/src/platform/plugin-manifest.ts`（经 `platform/plugin` 子路径导出），校验与版本比较在 `packages/plugin-sdk/src/manifest.ts`（成果类型的声明检查在同包的 `artifact-declarations.ts`）；用法见 `docs/platform/PLUGIN-DEVELOPMENT.md`「插件版本升级」 | Manifest `version`（SemVer）；`upgrade_compatibility.compatible_from_versions` / `migratable_from_versions`。内置插件的 `version` 跟产品版本，只在发布 PR 里改（`docs/releases/POLICY.md`）；开发前阶段（阶段一）所有内置能力 `version` 与合同版本字段均保持 v1 原地修改，1.0 阶段二起再按合同升版本 |
+| 插件 Manifest 的格式 | 类型在 `packages/contracts/src/platform/plugin-manifest.ts`（经 `platform/plugin` 子路径导出），校验在 `packages/plugin-sdk/src/manifest.ts`（成果类型的声明检查在同包的 `artifact-declarations.ts`）；替换与升级见 `docs/platform/PLUGIN-DEVELOPMENT.md`「Replacing an installed plugin」 | 插件没有版本号（决定 70，`113-5`）：插件按 UUID 加内容摘要认，升级插件就是装一个新插件（新 UUID）；Manifest 里动作、提示词等各自的 `version` 与合同版本字段开发前阶段保持 v1 原地修改，1.0 阶段二起再按合同升版本 |
 | MCP 工具名与参数 | `apps/mcp`；`docs/mcp.md` | 工具名即身份；手册随它改 |
 | 对外合同 id | 现在没有（Casebook 的 `molis-work.casebook.*` 已于 2026-10-10 删除；以后出现新的对外合同 id，就在这里登记） | 合同 id 里的版本 |
 | Home 里存的数据 | 项目库、目录库等，清单与版本方案见 `docs/system/HOME-DATA.md` | 库的结构版本（`PRAGMA user_version` 或自带的 meta 表），经 `packages/storage/src/sqlite-baseline.ts` 的 `applySqliteBaseline` 建库，版本不符就拒绝 |
@@ -61,7 +63,7 @@
 
 | 机制 | 目的与允许边界 | owner 与生命周期 |
 | --- | --- | --- |
-| 第三方插件升级声明（`upgrade_compatibility`）与发行物留存 | 面向第三方签名包与未来 1.0 发布的现行产品能力；开发前阶段内置库一律固定 v1、不写升级段 | Manifest 合同与 plugin SDK（见 [插件开发手册](../platform/PLUGIN-DEVELOPMENT.md)） |
+| 插件发行物留存 | 同一 UUID 内容不同由本人确认替换，确认前按存档发行物继续运行；插件没有版本号与升级声明，插件库只有一份幂等基线、没有升级段（决定 70，`113-5`） | Plugin Runtime 与 plugin SDK（见 [插件开发手册](../platform/PLUGIN-DEVELOPMENT.md)） |
 | 休眠中的通用升级引擎（Plan A） | `packages/storage` / `apps/local-host` / `packages/plugin-runtime` 中通用的升级编排与校验框架代码保留休眠供未来 1.0 启用；开发前阶段零具体迁移段、零开发金样、零旧 Home 补丁 | `packages/storage`、`apps/local-host`、`packages/plugin-runtime`；1.0 正式发布后按需激活 |
 | pdfjs 的 `legacy/build` 路径 | 第三方包给 Node 的构建入口名，不是本产品的旧格式读取分支 | 引用 pdfjs 的现行功能及该依赖；随上游构建入口调整 |
 | 产品文案中的「回填」说明 | 面向用户的现行产品文案，不是数据迁移代码 | 各功能 owner；随文案修改 |
@@ -80,7 +82,7 @@
 起点之后，对第 1 节任何一项做破坏性变更（删字段、改字段含义、收窄取值、改名），按下面做。只加可选字段、放宽输入的变更不算破坏性，照常做。
 
 1. **写变更说明**：`specs/<task>/spec.md` 或 PR 描述写清变了什么、为什么不能只加可选字段、影响谁。
-2. **升版本，新旧并存**：新形状用新版本。能力注册新的 `version`，同一个 id 的旧版本继续可调用到窗口关闭；Home 的库加一段 `from → to` 的升级；插件 Manifest 按 SemVer 升主版本，并在 `upgrade_compatibility` 里写清哪些来源版本可以直接用、哪些可以迁移。
+2. **升版本，新旧并存**：新形状用新版本。能力注册新的 `version`，同一个 id 的旧版本继续可调用到窗口关闭；Home 的库加一段 `from → to` 的升级；插件没有版本号（决定 70）：插件要变到旧数据读不了的形状，就作为新插件（新 UUID）发布。
 3. **读取兼容，写入严格**：读取时接受旧版本并映射成新形状；写入只产生新版本。结果合同回显已存历史时，接受历史取值，写入侧不接受。
 4. **消费者清单**：窗口开始时列全：仓库内的调用方（用 `git grep` 找能力 id、工具名、导出名）、外部消费者（使用 MCP 工具的 Runtime 与 Skill）、已安装的插件（用户 Home 里的发行物，创作台生成的插件）。每一项写：谁负责迁、迁移 PR、状态。
 5. **删除条件**：每个窗口写一个可检查的条件，例如「清单里的消费者全部迁完，并且已经过一个发布版本，用户 Home 的库都已升到新版本」。条件满足后，一个 PR 删除兼容代码、兼容测试和登记行。**提议（待 1.0 启用前由用户确认）：** 兼容代码旁放带窗口编号的标记，登记表（第 6 节）有对应一行，评审据此放行（第 5 节）。

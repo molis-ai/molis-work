@@ -74,7 +74,7 @@ Feed、Inbox 已由 Plugin Runtime 装配：页面请求写在各自 Manifest `r
 
 ## Coding：Runtime 托管的 app
 
-`kind: "app"`。3 个 Artifact 输出口（changeset、report、diagram；`113-4` 起成果与过程项统一合表加 `visibility`），没有输入口（`ports.inputs` 为空；一轮要的材料来自项目资料，不靠口接线）；还有事件、`agent` 角色。`start()` 必须兑现 views。Goal 目录、约定、状态、进展与回执经统一动作目录调用（不 import Goals 的合同，实际提供方由动作目录按 `plugin_uuid` 解析）；**按决定 70（`113-3`/`113-5`）**：同分区已启用插件互调默认放行（`via: "scope_default"`），全面取消 `consumes` 二次白名单、取消基于内置身份的特权拒绝，也取消插件 `version` 与 `upgrade_compatibility`（所有插件走完全一致的唯一 `plugin_uuid`、单 `ExtensionHost` 与懒加载 `srcdoc` 渲染）。对外调用只走动作的 `audiences` 与统一权限层，不另声明。搜索来源 `coding.search.entries` 经 Opt-In Manifest 与游标分页兑现。
+`kind: "app"`。3 个 Artifact 输出口（changeset、report、diagram；`113-4` 起成果与过程项统一合表加 `visibility`），没有输入口（`ports.inputs` 为空；一轮要的材料来自项目资料，不靠口接线）；还有事件、`agent` 角色。`start()` 必须兑现 views。Goal 目录、约定、状态、进展与回执经统一动作目录调用（不 import Goals 的合同，实际提供方由动作目录按 `plugin_uuid` 解析）；**按决定 70（`113-3`/`113-5`）**：同分区已启用插件互调默认放行（`via: "scope_default"`），全面取消 `consumes` 二次白名单、取消基于内置身份的特权拒绝，也取消插件版本号（插件按 UUID 加内容摘要认；所有插件走完全一致的唯一 `plugin_uuid`、单 `ExtensionHost` 与懒加载 `srcdoc` 渲染）。对外调用只走动作的 `audiences` 与统一权限层，不另声明。搜索来源 `coding.search.entries` 经 Opt-In Manifest 与游标分页兑现。
 
 ## GitHub / Gmail 等接入
 

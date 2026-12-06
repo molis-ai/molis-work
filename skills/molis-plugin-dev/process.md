@@ -11,7 +11,7 @@
 | 5 | 绘制与接通 | 界面按说明书放组件；功能写成代码并接上能力 | 每件事单独过关后才接通；不能用的部分明确标"待接通" |
 | 6 | 检查 | 合同未被改、类型、打包、越权、测试与例子、隔离运行 | 全部关卡通过；失败原因原文可见 |
 | 7 | 验收 | 像真人一样按验收步骤点一遍 | 主路径、空态、出错、窄屏都走过；全部通过才可以发布 |
-| 8 | 发布与接替 | 按唯一 UUID 发布（不设插件版本号、零运行期签名）；安装行为即授权且卸载重装保留权限 | 普通插件零版本/迁移包袱；升级视作新插件，仅声明接替旧 UUID 时用轻量迁移工具自迁移 |
+| 8 | 发布与接替 | 按唯一 UUID 发布（不设插件版本号、零运行期签名）；安装行为即授权且卸载重装保留权限 | No version or migration burden: upgrading means installing a new plugin with a new UUID; a way to take over an old UUID's data comes later |
 
 对象有持久状态时，先确认能力和主人，再照[状态与转换](state-machine.md)定义合法转换和 Manifest 声明。
 
@@ -24,7 +24,7 @@
 | 5 | 作者写 Manifest、UI、客户端、Host 接线 | UI Agent 放组件；代码 Agent 按 [generated-code.md](generated-code.md) 写每件事的代码与测试 |
 | 6 | 测试 + 类型检查 + `molis-work plugin validate` | 宿主关卡 G1–G6（合同冻结、类型、打包、越权、测试与例子、沙箱运行） |
 | 7 | 浏览器走一遍主路径 | 宿主用无头浏览器按验收步骤走一遍（G7） |
-| 8 | 唯一 UUID 发布（可选 `supersedes` 自迁移） | `113-5` 起创作台转特化 Coding Agent + Advanced Settings + Isolated Test Sandbox，一键随时安装（无版本号/签名升级仪式） |
+| 8 | Publish by unique UUID (no plugin version; taking over an old UUID's data comes later) | `113-5` 起创作台转特化 Coding Agent + Advanced Settings + Isolated Test Sandbox，一键随时安装（无版本号/签名升级仪式） |
 
 ## 按模型能力伸缩
 

@@ -1,28 +1,8 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDeployment, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
+import type { PluginDatabaseDeclaration, PluginDeployment, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 import { pluginManifestDigest } from "./identity.js";
-
-/**
- * Why a confirmed install at another version may not reuse the private data an uninstall kept, or undefined when it
- * may (and for every other install). An uninstalled row is no installation to protect, so the other version installs
- * fresh when the same declarations that allow an upgrade allow it: the target says it reads the uninstalled version's
- * data, the Host ships it as a newer version, or it is generated code (which rolls back without rolling its data back).
- * A migration needs an async check an install cannot run. Otherwise the person has to say the kept data is dropped
- * (`discard`); without that the install is refused with both ways forward.
- */
-export function keptDataRefusal(previous: PluginInstanceRecord | null, manifest: PluginManifest, owner: boolean, discard: boolean): string | undefined {
-  if (!previous || previous.state !== "uninstalled" || previous.version === manifest.version || !previous.retain_private_data || discard) return undefined;
-  if (owner && comparePluginVersions(manifest.version, previous.version) > 0) return undefined;
-  if ((manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(previous.version)) return undefined;
-  if (previous.execution === "sandbox" && !manifest.databases && comparePluginVersions(manifest.version, previous.version) < 0) return undefined;
-  if (comparePluginVersions(manifest.version, previous.version) < 0) {
-    return `卸载时保留了 ${previous.version} 的数据，更旧的 ${manifest.version} 没有声明能读取它：可以放弃这些数据后全新安装，或者重新安装 ${previous.version}`;
-  }
-  return `卸载时保留了 ${previous.version} 的数据，${manifest.version} 没有声明能读取它：可以放弃这些数据后全新安装，或者先重新安装 ${previous.version}，再升级到 ${manifest.version}`;
-}
 
 /**
  * What an install holds (install means grant, user decision 2026-11-28): the one consent a person gives when adding a plugin is
@@ -34,11 +14,12 @@ export function installationGrants(manifest: PluginManifest, owner: boolean, req
   return normalizeGrants(manifest, requested ?? declaredPermissions(manifest));
 }
 
-/** Every reinstall first revokes its earlier installation's authorization; private cleanup follows the existing retention choice. */
-export function prepareInstallationData(executor: PluginExecutor, installId: string, previous: PluginInstanceRecord | null, manifest: PluginManifest, owner: boolean, discard: boolean,
+/**
+ * Every reinstall first revokes its earlier installation's authorization; private cleanup follows the existing retention choice. The data an
+ * uninstall kept belongs to the plugin's UUID (decision 70): whatever content of the same UUID is installed again takes it over.
+ */
+export function prepareInstallationData(executor: PluginExecutor, installId: string, previous: PluginInstanceRecord | null,
   cleanupOf: (record: PluginInstanceRecord) => PluginInstallationCleanup): void {
-  const refusal = keptDataRefusal(previous, manifest, owner, discard);
-  if (refusal) throw pluginErrors.kept_data_incompatible(refusal);
   if (!previous) { prepareNewInstall(executor, installId); return; }
   if (previous.state !== "uninstalled") return;
   try {
@@ -141,8 +122,8 @@ export function pendingOwnerFiles(record: PluginInstanceRecord): boolean {
   return record.state === "uninstalled" && !record.retain_private_data && record.holds_owner_files === true;
 }
 
-/** The installation an uninstall names (BL-915): it must still be the row's, generation, version and digest alike. */
-export interface UninstallExpectation { readonly installation_generation: string; readonly version: string; readonly manifest_digest: string }
+/** The installation an uninstall names (BL-915): it must still be the row's, generation and digest alike. */
+export interface UninstallExpectation { readonly installation_generation: string; readonly manifest_digest: string }
 
 /**
  * `expected`: the installation the person's request named, checked under the lock (BL-915). `cleanup`: the Host's own clean-up, run under the same
@@ -161,7 +142,7 @@ export interface UninstallOptions {
  */
 export function uninstallRefusal(current: PluginInstanceRecord, options: { retain_private_data?: boolean; expected?: UninstallExpectation }): ActionError | undefined {
   const { expected } = options;
-  if (expected && (expected.installation_generation !== current.installation_generation || expected.version !== current.version || expected.manifest_digest !== current.manifest_digest)) {
+  if (expected && (expected.installation_generation !== current.installation_generation || expected.manifest_digest !== current.manifest_digest)) {
     return pluginErrors.install_replaced("要卸载的已不是这次安装：它已经被重装或升级，请刷新后再试");
   }
   if (current.state === "uninstalled" && current.last_error_code === UNINSTALL_PENDING && options.retain_private_data !== undefined && options.retain_private_data !== current.retain_private_data) {
@@ -233,11 +214,12 @@ export function holdsInstalledEdition(current: PluginInstanceRecord | null, expe
     && current.manifest_digest === expected.manifest_digest;
 }
 
-export function versionChangeRecord(stopped: PluginInstanceRecord, target: PluginManifest, options: {
+/** The record a confirmed replacement saves: the same installation, now running `target`. */
+export function replacementRecord(stopped: PluginInstanceRecord, target: PluginManifest, options: {
   deployment: PluginDeployment; entrypoint: string; grants: string[]; disabled: boolean; at: string;
 }): PluginInstanceRecord {
   return {
-    ...stopped, version: target.version, publisher_id: target.publisher.publisher_id, manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
+    ...stopped, publisher_id: target.publisher.publisher_id, manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
     state: options.disabled ? "disabled" : "installed", recovery_count: 0, last_error_code: null, updated_at: options.at, uninstalled_at: null,
   };
 }
@@ -259,8 +241,8 @@ export function normalizeGrants(manifest: PluginManifest, requested: string[]): 
 
 /**
  * The record a plugin of the Host's build is to be moved onto, or null. A plugin of the Host's build runs the Host's build
- * whatever its install record holds (2026-10-04 for a higher version, 2026-10-08 for a lower one and for the same version with
- * another Manifest digest; docs/releases/POLICY.md section 7), and always holds every permission that build declares, so a record
+ * whatever its install record holds (decision 70: content, never a version; docs/releases/POLICY.md section 7), and always holds every
+ * permission that build declares, so a record
  * of this very build that holds anything else is moved too.
  * Null when the plugin is not of the Host's build, has no installation (an uninstalled row is installed afresh, under the kept-data rule),
  * or its record already is the build with exactly its declared permissions.
@@ -275,11 +257,11 @@ export function recordToFollow(current: PluginInstanceRecord | null, manifest: P
 /**
  * The record moved onto the build's Manifest. It stays the same installation: install_id, installation generation, state,
  * install time and the retained-data choice are untouched, so private data stays attached; the deployment cannot change.
- * It holds every permission the new Manifest declares (`hostBuildGrants`), whether the build is newer, older or the same version.
+ * It holds every permission the new Manifest declares (`hostBuildGrants`), whatever the build's content.
  */
 export function followHostBuild(current: PluginInstanceRecord, deployment: PluginDeployment, manifest: PluginManifest, digest: string, entrypoint: string, at: string): PluginInstanceRecord {
   if (current.deployment !== deployment) throw pluginErrors.state_invalid("已有安装不能通过启动改变部署环境");
-  return { ...current, version: manifest.version, publisher_id: manifest.publisher.publisher_id, manifest_digest: digest, selected_entrypoint: entrypoint,
+  return { ...current, publisher_id: manifest.publisher.publisher_id, manifest_digest: digest, selected_entrypoint: entrypoint,
     grants: hostBuildGrants(manifest), updated_at: at };
 }
 
@@ -290,4 +272,24 @@ export function followHostBuild(current: PluginInstanceRecord, deployment: Plugi
  */
 export function directlyUsable(manifest: PluginManifest, owner: boolean, installed: PluginInstanceRecord): boolean {
   return owner || installed.manifest_digest === pluginManifestDigest(manifest);
+}
+
+const sameDatabase = (old: PluginDatabaseDeclaration, next: PluginDatabaseDeclaration) => old.version === next.version && old.schema === next.schema;
+
+/**
+ * A confirmed replacement of an installed (sandboxed) package keeps the libraries the installation has: there are no upgrade steps (decision 70),
+ * so content whose tables differ is another plugin, with its own UUID. Shipped libraries are checked when the Host opens them.
+ */
+export function assertInstalledDatabasesUnchanged(current: PluginInstanceRecord, target: PluginManifest, previous: PluginManifest | undefined): void {
+  if (current.execution !== "sandbox") return;
+  if (!target.databases && !previous?.databases) return;
+  if (!previous || pluginManifestDigest(previous) !== current.manifest_digest) {
+    throw pluginErrors.upgrade_validation_failed("缺少当前安装的已验证清单，不能核对插件库");
+  }
+  for (const scope of ["project", "home", "partition"] as const) {
+    const old = previous.databases?.[scope], next = target.databases?.[scope];
+    if (old && !(next && sameDatabase(old, next))) {
+      throw pluginErrors.upgrade_validation_failed("新内容改变了已安装插件库的结构：插件库没有升级步骤，请把它作为新插件（新的 UUID）安装");
+    }
+  }
 }

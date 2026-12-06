@@ -52,7 +52,7 @@
 - 不要自己记录“助理做过什么”，也不要把对象正文复制到别处保存：关系由助理写进 Context Ledger，内容总是向所有者重读。
 - 不要把浏览当成任务：页面声明不写记录，不申请授权，不进记忆。
 - 不要让一个修改动作改多种对象却不声明结果对象。
-- 给插件加了新路由或动作，Manifest 内容就变了。内置插件（宿主构建拥有的代码）随宿主构建跟随；第三方或用户安装的插件的新内容是同一 UUID 的替换，本人确认后才运行，在那之前已安装的项目仍按原内容运行、新路由不存在（决定 70：按 UUID 加内容摘要认，没有版本号顺序，`compatible_from_versions` 不再放行新内容）。
+- Adding a route or action changes the Manifest content. Built-in plugins (code the Host build owns) follow the Host build; for a third-party or user-installed plugin the new content is a replacement under the same UUID, which runs only after the person confirms it. Until then, installed projects keep running the old content and the new route does not exist (decision 70: identity is the UUID plus the content digest; there is no version order).
 
 ## 样例与验证
 

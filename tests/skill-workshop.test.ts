@@ -59,18 +59,19 @@ async function harness(model: ReturnType<typeof modelDouble> | null) {
       .then(handled => { if (!handled) { response.statusCode = 404; response.end(); } }, error => { response.statusCode = 500; response.end(String(error)); });
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  /** Saving, as the page does: the person's own route. */
-  const save = async (input: SkillAuthoredSaveRequest): Promise<SkillAuthoredSaveResult> => {
+  /** The person's own settings routes, as the page calls them. */
+  const post = async <Result>(route: string, input: object): Promise<Result> => {
     const text = await new Promise<string>((resolve, reject) => {
-      const sent = httpRequest(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/plugin-trust/skills/authored/save`, { method: "POST", headers: { "content-type": "application/json" } }, response => {
+      const sent = httpRequest(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/plugin-trust/${route}`, { method: "POST", headers: { "content-type": "application/json" } }, response => {
         const chunks: Buffer[] = []; response.on("data", chunk => chunks.push(chunk)); response.on("end", () => resolve(Buffer.concat(chunks).toString("utf8"))); response.on("error", reject);
       });
       sent.on("error", reject); sent.end(JSON.stringify(input));
     });
-    const body = JSON.parse(text) as SkillAuthoredSaveResult | { error: string; code: string; details?: unknown };
+    const body = JSON.parse(text) as Result | { error: string; code: string; details?: unknown };
     if (body && typeof body === "object" && "code" in body) throw new ActionError(body.code, body.error, { details: body.details as never });
-    return body as SkillAuthoredSaveResult;
+    return body as Result;
   };
+  const save = (input: SkillAuthoredSaveRequest) => post<SkillAuthoredSaveResult>("skills/authored/save", input);
   const call = <Result>(context: ActionCallContext, action: { capability_id: string; version: number }, input: object) => client.invoke(context, ref(action), input) as Promise<Result>;
   const catalog = async () => (await call<{ skills: SkillCatalogEntry[] }>(person, skillCatalogActions.list, {})).skills;
   const mine = async () => (await catalog()).filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
@@ -79,7 +80,7 @@ async function harness(model: ReturnType<typeof modelDouble> | null) {
     const preview = await call<{ preview_id: string }>(person, pluginInstallActions.preview, { bundle });
     await call(person, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
   };
-  return { home, host, client, person, call, save, catalog, mine, cases, install,
+  return { home, host, client, person, call, post, save, catalog, mine, cases, install,
     async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await host.close(); await rm(base, { recursive: true, force: true }); } };
 }
 
@@ -263,6 +264,22 @@ test("BL-166 SKP-11 a copy of a general Skill remembers its source and the place
     homeAgentDefinitions(h.home).skillCases.forgetSkill(DEMO_PROJECT_ID, saved.skill_id);
     assert.equal(homeAgentDefinitions(h.home).skillCases.lineageOf(DEMO_PROJECT_ID, saved.skill_id), undefined);
     assert.deepEqual(await h.cases(saved.skill_id), []);
+  } finally { await h.close(); }
+});
+
+test("QEA-107 a known answer is written only while its Skill is still there: the owner is rechecked inside the write, so a removed Skill gets no orphan answer", mac, async () => {
+  const h = await harness(null);
+  try {
+    const first = await h.save({ scope: "project", fields: fields("周报整理") });
+    const store = homeAgentDefinitions(h.home).skillCases, owner = `skill:${DEMO_PROJECT_ID}/${first.skill_id}`;
+    // A removal through the settings door waits for a write already under way (the action service runs them one at a time); the store
+    // still checks the owner in the same transaction as the write, so a Skill gone by then leaves nothing behind.
+    assert.throws(() => store.putCase(owner, KNOWN, undefined, () => { throw new ActionError("skills.authored_unknown", "gone"); }), refused("skills.authored_unknown"));
+    assert.deepEqual(store.cases(owner), [], "nothing is written when the owner is gone");
+    const [skill] = (await h.mine()).filter(item => item.ref.skill_id === first.skill_id);
+    await h.post("skills/authored/remove", { scope: "project", skill_id: first.skill_id, expected_version: skill!.ref.version });
+    await assert.rejects(h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN }), refused("skills.authored_unknown"));
+    assert.deepEqual(store.cases(owner), [], "no answer is left for the removed Skill");
   } finally { await h.close(); }
 });
 

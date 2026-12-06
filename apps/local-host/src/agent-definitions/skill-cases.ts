@@ -60,9 +60,13 @@ export class SkillCaseStore {
     return (this.db.prepare("SELECT * FROM skill_cases WHERE owner_ref = ? ORDER BY created_at, case_id").all(owner) as Row[]).map(caseOf);
   }
 
-  /** Adds a known answer, or changes one of the owner's own; `missing` when `case_id` is not the owner's. The count is checked where it is written. */
-  putCase(owner: string, fields: SkillCaseFields, caseId?: string): SkillCase | "missing" {
+  /**
+   * Adds a known answer, or changes one of the owner's own; `missing` when `case_id` is not the owner's. The count is checked where it is
+   * written, and so is the owner: `assertOwner` runs inside the write, so a Skill removed while the caller waited gets no answer.
+   */
+  putCase(owner: string, fields: SkillCaseFields, caseId: string | undefined, assertOwner: () => void): SkillCase | "missing" {
     return this.transaction(() => {
+      assertOwner();
       if (caseId) {
         const changed = this.db.prepare("UPDATE skill_cases SET title = ?, task = ?, material = ?, expected = ? WHERE case_id = ? AND owner_ref = ?")
           .run(fields.title, fields.task, fields.material ?? null, fields.expected, caseId, owner);

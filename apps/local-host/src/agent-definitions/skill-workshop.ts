@@ -104,27 +104,30 @@ export class SkillWorkshop {
   }
 
   /** The known answers' owner: one of the person's own Skills that is saved in this scope, else `authored_unknown`. */
-  private async ownCases(caller: ActionCallContext, scope: SkillScope, skillId: string): Promise<string> {
+  private async ownCases(caller: ActionCallContext, scope: SkillScope, skillId: string): Promise<{ owner: string; skill: CatalogSkill }> {
     const scopeRef = this.scopeRef(caller, scope);
-    const found = await this.ports.withSkills(caller, skills => Boolean(this.own(skills, scope, skillId)));
-    if (!found) throw skillErrors.authored_unknown("这个范围里没有你写的这个技能");
-    return skillCases(scopeRef, skillId);
+    const skill = await this.ports.withSkills(caller, skills => this.own(skills, scope, skillId));
+    if (!skill) throw skillErrors.authored_unknown("这个范围里没有你写的这个技能");
+    return { owner: skillCases(scopeRef, skillId), skill };
   }
 
   async listCases(caller: ActionCallContext, input: SkillCaseListRequest): Promise<{ cases: SkillCase[] }> {
-    return { cases: this.store.cases(await this.ownCases(caller, input.scope, input.skill_id)) };
+    return { cases: this.store.cases((await this.ownCases(caller, input.scope, input.skill_id)).owner) };
   }
 
   async putCase(caller: ActionExecutionContext, input: SkillCasePutRequest): Promise<SkillCase> {
-    const owner = await this.ownCases(caller, input.scope, input.skill_id), fields = checkedCase(input);
+    const { owner, skill } = await this.ownCases(caller, input.scope, input.skill_id), fields = checkedCase(input);
     await caller.beforeEffect();
-    const result = this.store.putCase(owner, fields, input.case_id);
+    // The Skill read before the wait must still be the installed one when the answer is written (a removal in between is refused).
+    const result = this.store.putCase(owner, fields, input.case_id, () => {
+      try { skill.assertCurrent(); } catch { throw skillErrors.authored_unknown("这个技能已经不在了，已知答案没有记下"); }
+    });
     if (result === "missing") throw skillErrors.case_invalid("这个技能没有这个已知答案", { field: "case_id" });
     return result;
   }
 
   async removeCase(caller: ActionExecutionContext, input: SkillCaseRemoveRequest): Promise<{ case_id: string }> {
-    const owner = await this.ownCases(caller, input.scope, input.skill_id);
+    const { owner } = await this.ownCases(caller, input.scope, input.skill_id);
     await caller.beforeEffect();
     if (!this.store.removeCase(owner, input.case_id)) throw skillErrors.case_invalid("这个技能没有这个已知答案", { field: "case_id" });
     return { case_id: input.case_id };

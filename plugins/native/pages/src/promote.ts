@@ -7,6 +7,11 @@ import { fromPageRow, normalizeGoalId } from "./store.js";
 import { pagesManifest } from "./manifest.js";
 import { pagesErrors } from "./error.js";
 
+/** An existing pin can have a new Artifact identity after the document is copied. */
+export function pagesArtifactLine(document:Pick<PagesRecord,'id'|'artifact_id'>):string {
+  return document.artifact_id || 'pages-' + document.id;
+}
+
 export async function promotePagesDocument(database: PluginDatabase, artifacts: PluginArtifactClient, partition: string, id: string, goalId?: string):
   Promise<{ document: PagesRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }> {
   if (!database.transactionProjectRow || !artifacts.join) throw pagesErrors.unavailable("当前环境不能发出成果");
@@ -15,7 +20,7 @@ export async function promotePagesDocument(database: PluginDatabase, artifacts: 
     const source = row.read();
     if (!source) throw pagesErrors.not_found("找不到这篇文档");
     const current = fromPageRow(source, partition);
-    const artifactId = "pages-" + id;
+    const artifactId = pagesArtifactLine(current);
     return join(row, writer => {
       const head = ownLine(() => writer.head(artifactId));
       const written = Math.max(current.artifact_version, head?.version ?? 0);

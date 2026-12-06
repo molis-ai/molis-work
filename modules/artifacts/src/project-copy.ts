@@ -1,5 +1,5 @@
 import { IMPORTED_DOCUMENT_TYPE } from '@molis-ai/molis-work-contracts/modules/artifacts';
-import type { ProjectCopyAsset, ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
+import type { ProjectCopyArtifactVersion, ProjectCopyArtifactVersionOwner, ProjectCopyAsset, ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
 import { isDeepStrictEqual } from 'node:util';
 import { fixedVersionInvalid } from './fixed-version-replication-shape.js';
 import { ARTIFACT_TABLES, type ArtifactsSqliteDatabase } from './repository.js';
@@ -7,6 +7,7 @@ import { createArtifactReplication, validateArtifactReplication, type PortableAr
 import { artifactOriginalSource, deliverSyncedArtifactOriginal } from './artifact-original-store.js';
 import type { ArtifactsServiceOptions } from './service.js';
 import { storedOriginal } from './sync-content.js';
+import { artifactContentDigest, artifactContentSize, canonicalArtifactJson, normalizeArtifactMetadata, normalizeArtifactPayload } from './content.js';
 
 export const artifactProjectCopyOwnerId='system.artifacts';
 const kind=artifactProjectCopyOwnerId+':artifact';
@@ -19,6 +20,7 @@ interface ArtifactProjectCopyInput {
   withDatabase<T>(projectId:string,run:(db:ArtifactsSqliteDatabase,options:ArtifactsServiceOptions)=>T):T;
   authorize():void;
   authorizeSource(projectId:string):void;
+  producerVersions?(version:ProjectCopyArtifactVersion,sourceProjectId:string):ProjectCopyArtifactVersionOwner|undefined;
 }
 
 function originals(bundle:PortableArtifact){
@@ -65,15 +67,27 @@ export function createArtifactProjectCopyOwner(scope:ArtifactProjectCopyInput):P
       });
     },
     read(reference){check();if(reference.kind!==kind||reference.projectId===null)return null;scope.authorizeSource(reference.projectId);return read(reference.projectId,reference.id);},
-    references:()=>[],
+    references(asset){
+      const {bundle,sourceProjectId}=parse(asset);
+      const result=bundle.versions.flatMap(version=>scope.producerVersions?.(version,sourceProjectId)?.references(version,sourceProjectId)??[]);
+      check();return result;
+    },
     attachments(asset){return originals(parse(asset).bundle);},
     fork(asset,identity){
       const {bundle}=parse(asset);
       if(scope.direction!=='source'||identity.sourceSpaceId!==scope.spaceId||identity.sourceProjectId!==bundle.projectId||!identity.targetProjectId)fixedVersionInvalid('成果复制空间不匹配');
       const projectId=identity.targetProjectId,id=identity.id(kind,bundle.identity.artifact_id);
-      return {key:key(projectId,id),value:{sourceProjectId:bundle.projectId,bundle:{...bundle,spaceId:identity.targetSpaceId,projectId,
-        identity:{...bundle.identity,artifact_id:id},versions:bundle.versions.map(version=>({...version,artifact_id:id})),
-      }}};
+      const versions=bundle.versions.map(version=>{
+        const projection=scope.producerVersions?.(version,bundle.projectId)?.fork(version,identity);
+        check();
+        if(!projection)return {...version,artifact_id:id};
+        const payload=normalizeArtifactPayload(projection.payload),serialized=canonicalArtifactJson(payload);
+        return {...version,artifact_id:id,payload,origin:projection.origin,metadata:normalizeArtifactMetadata(projection.metadata),
+          content_digest:artifactContentDigest(serialized),size_bytes:artifactContentSize(serialized)};
+      });
+      const relocated={...bundle,spaceId:identity.targetSpaceId,projectId,identity:{...bundle.identity,artifact_id:id},versions};
+      validateArtifactReplication(relocated,{spaceId:identity.targetSpaceId,projectId,authorize:check});
+      return {key:key(projectId,id),value:{sourceProjectId:bundle.projectId,bundle:relocated}};
     },
     async prepare(asset){
       if(scope.direction!=='target')fixedVersionInvalid('成果复制只能写入已暂存的项目');

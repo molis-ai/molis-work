@@ -1,8 +1,10 @@
 import { objectLink } from '@molis-ai/molis-work-plugin-sdk';
 import type { PluginSyncCollectionCopy } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
-import type { ProjectCopyReference } from '@molis-ai/molis-work-contracts/services/placement';
-import { PAGES_PLUGIN_ID, pagesBodyContent, type PagesBody } from './contract.js';
-import { parsePayload } from './sync.js';
+import type { ProjectCopyArtifactVersion, ProjectCopyArtifactVersionOwner, ProjectCopyIdentity, ProjectCopyReference } from '@molis-ai/molis-work-contracts/services/placement';
+import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, PAGES_PLUGIN_ID, pagesBodyContent, type PagesBody } from './contract.js';
+import { parsePayload, parsePortablePagesBody } from './sync.js';
+import { pagesManifest } from './manifest.js';
+import { PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from './presentation.js';
 import { syncError } from './sync-errors.js';
 
 const folder=PAGES_PLUGIN_ID+':folder',document=PAGES_PLUGIN_ID+':document';
@@ -19,7 +21,7 @@ function parse(asset:Parameters<PluginSyncCollectionCopy['validate']>[0]){
   return {kind:'document' as const,project,record:parsePayload({folders:parent?[parent]:[],documents:[payload.record]},project).documents[0]!};
 }
 
-function rewriteBody(body:PagesBody,projectId:string,link:(reference:ProjectCopyReference|null,surface:string)=>string|null):PagesBody{
+function rewriteBody(body:PagesBody,projectId:string,link:(reference:ProjectCopyReference|null,url:URL)=>string|null):PagesBody{
   const walk=(node:unknown):unknown=>{
     if(Array.isArray(node))return node.map(walk);
     if(!node||typeof node!=='object')return node;
@@ -27,18 +29,64 @@ function rewriteBody(body:PagesBody,projectId:string,link:(reference:ProjectCopy
       if(name!=='href'||typeof value!=='string'||!value.startsWith(`/projects/${encodeURIComponent(projectId)}/?`))return [name,walk(value)];
       const url=new URL(value,'https://molis.invalid'),id=url.searchParams.get('openItem');
       const surface=url.searchParams.get('openPlugin')??url.searchParams.get('openObject')??'';
-      const kind=surface==='pages'||surface==='document'?document:surface==='goals'||surface==='goal'?goal
+      const kind=surface==='pages'||surface==='document'||surface===PAGES_SUBJECT_KIND?document
+        :surface===PAGES_FOLDER_KIND?folder:surface==='goals'||surface==='goal'?goal
         :surface==='artifacts'||surface==='artifact'?artifact:surface+':object';
-      return [name,link(id?{kind,projectId,id}:null,surface)??value];
+      return [name,link(id?{kind,projectId,id}:null,url)??value];
     }));
   };
   return walk(body) as PagesBody;
 }
 
+function rebaseBody(body:PagesBody,sourceProjectId:string,targetProjectId:string,identity:ProjectCopyIdentity):PagesBody {
+  const path=objectLink(targetProjectId,{surface:'pages'}).split('?')[0]!;
+  return rewriteBody(body,sourceProjectId,(reference,url)=>{
+    if(reference)url.searchParams.set('openItem',identity.id(reference.kind,reference.id));
+    return path+url.search+url.hash;
+  });
+}
+
+function publishedPage(version:ProjectCopyArtifactVersion,projectId:string){
+  if(version.artifact_type_id!==PAGES_ARTIFACT_TYPE_ID)return null;
+  const {origin,payload}=version;
+  if(version.producer_plugin_id!==PAGES_PLUGIN_ID||version.producer_binding_signature!==pagesManifest.publisher.signature
+    ||version.schema_version!==PAGES_ARTIFACT_SCHEMA_VERSION||version.content_kind!=='inline'
+    ||origin.kind!=='pinned'||origin.subject.kind!==PAGES_SUBJECT_KIND
+    ||!payload||typeof payload!=='object'||Array.isArray(payload)
+    ||payload.page_id!==origin.subject.id||typeof payload.title!=='string'||typeof payload.goal_id!=='string'
+    ||version.metadata.page_id!==undefined&&version.metadata.page_id!==payload.page_id
+    ||version.metadata.goal_id!==undefined&&version.metadata.goal_id!==payload.goal_id)return invalid();
+  return {origin,payload,id:origin.subject.id,goalId:payload.goal_id,body:parsePortablePagesBody(payload.body,projectId)};
+}
+
+const publishedVersions:ProjectCopyArtifactVersionOwner={
+  references(version,projectId){
+    const fixed=publishedPage(version,projectId);
+    if(!fixed)return [];
+    const refs:ProjectCopyReference[]=[{kind:document,projectId,id:fixed.id}];
+    if(fixed.goalId)refs.push({kind:goal,projectId,id:fixed.goalId});
+    rewriteBody(fixed.body,projectId,reference=>{if(reference)refs.push(reference);return null;});
+    return refs;
+  },
+  fork(version,identity){
+    const source=identity.sourceProjectId,target=identity.targetProjectId;
+    if(!source||!target)return invalid();
+    const fixed=publishedPage(version,source);
+    if(!fixed)return null;
+    const pageId=identity.id(document,fixed.id),goalId=fixed.goalId?identity.id(goal,fixed.goalId):'';
+    return {
+      origin:{...fixed.origin,subject:{...fixed.origin.subject,id:pageId}},
+      payload:{...fixed.payload,page_id:pageId,goal_id:goalId,body:JSON.parse(JSON.stringify(rebaseBody(fixed.body,source,target,identity)))},
+      metadata:{...version.metadata,page_id:pageId,goal_id:goalId},
+    };
+  },
+};
+
 /** A document carries its original text, explicit relationships, and portable embedded images. */
 export const pagesCopy:PluginSyncCollectionCopy={
   kind:document,
   kinds:[folder,document],
+  artifactVersions:publishedVersions,
   keys(db,projectId){return [
     ...db.prepare('SELECT id FROM folders ORDER BY id').all().map(row=>key(projectId,'folder',String(row.id))),
     ...db.prepare('SELECT id FROM pages ORDER BY id').all().map(row=>key(projectId,'document',String(row.id))),
@@ -61,7 +109,7 @@ export const pagesCopy:PluginSyncCollectionCopy={
     const id=identity.id(kind==='folder'?folder:document,record.id);
     const copied='body' in record?{...record,id,folder_id:record.folder_id?identity.id(folder,record.folder_id):'',
       goal_id:record.goal_id?identity.id(goal,record.goal_id):'',artifact_id:record.artifact_id?identity.id(artifact,record.artifact_id):'',
-      body:rewriteBody(record.body,project,(reference,surface)=>objectLink(target,{surface,...(reference?{id:identity.id(reference.kind,reference.id)}:{})})),
+      body:rebaseBody(record.body,project,target,identity),
     }:{...record,id};
     return {key:key(target,kind,id),value:{project:{id:target,title:identity.targetTitle},record:copied}};
   },

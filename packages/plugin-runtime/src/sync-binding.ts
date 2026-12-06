@@ -88,7 +88,11 @@ function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () 
   const content = binding.content;
   const copy = binding.copy ? (direction: 'source' | 'target') => {
     const owner = invoke(() => binding.copy!(direction));
-    return { ...(owner.attachments ? { attachments: (asset: import('@molis-ai/molis-work-contracts/services/placement').ProjectCopyAsset) => invoke(() => owner.attachments!(asset)) } : {}), ...(owner.prepare ? {async prepare(asset: import('@molis-ai/molis-work-contracts/services/placement').ProjectCopyAsset) { check(); await owner.prepare!(asset); check(); }} : {}), kinds: Object.freeze([...owner.kinds]), read: reference => invoke(() => owner.read(reference)),
+    const versions = owner.artifactVersions;
+    return { ...(versions ? { artifactVersions: {
+      references: (version, projectId) => invoke(() => versions.references(version, projectId)),
+      fork: (version, identity) => invoke(() => versions.fork(version, identity)),
+    } } : {}), ...(owner.attachments ? { attachments: (asset: import('@molis-ai/molis-work-contracts/services/placement').ProjectCopyAsset) => invoke(() => owner.attachments!(asset)) } : {}), ...(owner.prepare ? {async prepare(asset: import('@molis-ai/molis-work-contracts/services/placement').ProjectCopyAsset) { check(); await owner.prepare!(asset); check(); }} : {}), kinds: Object.freeze([...owner.kinds]), read: reference => invoke(() => owner.read(reference)),
       snapshot: projectId => invoke(() => owner.snapshot(projectId)), references: asset => invoke(() => owner.references(asset)),
       fork: (asset, identity) => invoke(() => owner.fork(asset, identity)), apply: asset => invoke(() => owner.apply(asset)),
     } satisfies import('@molis-ai/molis-work-contracts/services/placement').ProjectCopyOwner;

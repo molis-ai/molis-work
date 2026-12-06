@@ -174,6 +174,8 @@ export type { PortableSections, SyncSectionTable, SyncSectionDeclaration, SyncSe
 
 export interface PluginSyncCollectionCopy {
   readonly kind: string;
+  /** Portable origin and payload for immutable Artifact versions this collection produced. */
+  readonly artifactVersions?: import('../services/placement.js').ProjectCopyArtifactVersionOwner;
   /** Additional reference kinds handled by this same collection owner. */
   readonly kinds?: readonly string[];
   keys(database: PluginSyncBusinessReader, projectId: string): readonly string[];

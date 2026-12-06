@@ -1,5 +1,6 @@
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { ContractDescriptor } from "../platform/package.js";
+import type { ArtifactVersionRecord } from "../modules/artifacts.js";
 import type { ActionDefinition, ActionSubject } from "../platform/actions.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
 
@@ -200,12 +201,22 @@ export interface ProjectCopyIdentity {
  id(kind:string,sourceId:string,sourceProjectId?:string|null):string;
  project(sourceProjectId:string|null):string|null;
 }
+/** A fixed Artifact as its original producer can read it. */
+export type ProjectCopyArtifactVersion = Omit<ArtifactVersionRecord,'project_id'>;
+export interface ProjectCopyArtifactVersionOwner {
+ /** Declare any additional objects used by this exact immutable version. */
+ references(version:ProjectCopyArtifactVersion,sourceProjectId:string):readonly ProjectCopyReference[];
+ /** Only the producer can interpret these fields. Null keeps an unrelated version in its existing encoding. */
+ fork(version:ProjectCopyArtifactVersion,identity:ProjectCopyIdentity):Pick<ArtifactVersionRecord,'origin'|'payload'|'metadata'>|null;
+}
+
 /** Existing owner data API, separate from personal-sync admission. Forking cannot execute or import. */
 export interface ProjectCopyOwner {
  /** Materialize immutable assets before the synchronous, create-once target transaction. */
  prepare?(asset:ProjectCopyAsset):Promise<void>;
  /** Kinds use the bound owner ID plus a colon; a Runtime cannot claim another publisher’s owner namespace. */
  readonly kinds:readonly string[];
+ readonly artifactVersions?:ProjectCopyArtifactVersionOwner;
  /** Verified originals carried outside the saved JSON body, identified by content hash. */
  attachments?(asset:ProjectCopyAsset):readonly {digest:string;size:number}[];
  read(reference:ProjectCopyReference):ProjectCopyAsset|null;

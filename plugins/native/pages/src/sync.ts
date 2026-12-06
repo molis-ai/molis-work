@@ -31,14 +31,18 @@ export function parsePayload(input: unknown, projectId?: string): Payload {
     if (typeof row.starred !== "boolean" || !Number.isSafeInteger(row.artifact_version)
       || Number(row.artifact_version) < 0 || (artifact_id ? Number(row.artifact_version) < 1 : row.artifact_version !== 0)) invalid("文档元数据不合法");
     if (!row.body) invalid("快照缺少文档正文");
-    portable(row.body, 0, projectId);
-    let body: PagesBody;
-    try { body = parsePagesBody(row.body); } catch { invalid("文档正文不合法"); }
+    const body = parsePortablePagesBody(row.body, projectId);
     return { ...base(row, 80), body, folder_id, starred: row.starred, goal_id: text(row.goal_id, 80, true), artifact_id, artifact_version: Number(row.artifact_version) };
   });
   unique(documents);
   const sort = (a: Folder, b: Folder) => compareCodeUnits(a.id, b.id);
   return { folders: folders.sort(sort), documents: documents.sort(sort) };
+}
+
+/** Published snapshots use the same portable body checks as draft records. */
+export function parsePortablePagesBody(body:unknown,projectId?:string):PagesBody {
+  portable(body,0,projectId);
+  try{return parsePagesBody(body);}catch{return invalid('文档正文不合法');}
 }
 
 function isSameProjectObjectLink(value: string, projectId?: string): boolean {

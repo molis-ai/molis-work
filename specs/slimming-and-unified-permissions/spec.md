@@ -571,9 +571,19 @@ export interface UnifiedPermissionService {
    - 手动刷新、定时、切回可见、焦点、订阅事件经同一入口。声明动作时由 ActionService 传入 `{ topics, subjects?, trigger }`，其中 `trigger` 为 `manual | interval | visible | focus | event`。动作返回 `{ changed, revision?, refreshed_at, invalidated_topics? }`。返回 `changed: false` 或提供的修订号命中缓存时跳过通知。其余情况通知相关面，省略输出主题则沿用输入主题。失效送达使用 `trigger: "invalidated"`，只重读，不再调用刷新动作。
    - `services.ui.invalidate(target?)` 和帧内 `host.invalidate(target?)` 的范围取自可信调用上下文。目标可含 `topics`、`subjects`、`revision` 和诊断用的 `reason`。无参等于 `{ topics: ["self"] }`。其余主题为 `view:<id>` 或 `home | overview | search | mainline | badges`。没有接收面时静默完成。插件未声明视图时，构建期给提醒。停用后调用仍拒绝（`C-09`）。
    - `operation: "command"` 成功后按 `action.invalidates` 通知，缺省为 `["self"]`，显式 `[]` 表示不刷新，取代 `view_changed: false`。发起页自己重读，外壳跳过回声。帧用 `host.onRefresh` 接收 `{ trigger, target?, signal }`，同一面串行处理，隐藏时合并待办，撤权或卸载时中止。非 iframe 面在根元素接收不冒泡的 `molis-work:view-refresh`。
+   - X1-05 / W1-02：页面宿主从 `@molis-ai/molis-work-plugin-sdk/refresh` 导入 `createRefreshHandlers` 实现 `host.onRefresh`。SDK 的 `/browser` 构建产物保持零依赖，`srcdoc` 页面可单独加载 `browser.js`。
    - 外壳按 `navigator.locks` 选主，经 BroadcastChannel 分发一条 SSE。失效帧带 `seq, partition_id, plugin_uuid, topics` 及可选的 `subjects, revision, origin_page`。聚合面按插件、分区和修订号缓存切片，搜索按 `search` 失效与修订号重列。首页首屏等待 3 秒、最多 4 路并发读取，主线每来源先等 5 秒，迟到的切片经 SSE 补送。首屏调度与已打开窗格的 4 个隐藏帧保活属于资源参数。框区数量按 Q6 放开，仅挂载可见框区。断线无法补发时的 `reset` 仅给可见且已注册回调的面送 `trigger: "invalidated"`、不带 target。聚合面只标脏带修订号的切片，下次打开核对。启用或停用插件的 `directory` 帧让目录原地更新。原有 attention 推送与 S21 OAuth 完成按本批范围接入。
-   - 后续接线逐项拆除 `/view-revision` 的 1500ms/2000ms 轮询、总览和侧栏的轮询、三套 OAuth 轮询、`system.shelf` 中继、借用 `select-item` 的失效广播和非必需的整页重载。平台自设的周期任务收口至 `PeriodicTasks` 或事件驱动的 `AbortSignal`。插件自己的定时器只做开发期提示。
-   - 合同定义见 [刷新、失效与游标分页](../../packages/contracts/src/platform/refresh.ts) 和[宿主到外壳的帧](../../packages/contracts/src/platform/shell-events.ts)。C1 发布声明，X1 接入宿主，插件适配后由 C2 与 X2 清理旧链。
+   - X1-02 / X1-09：宿主按帧通过发布安装的本地只读动作核实对象。独立的帧可先完成并取得投递序号。实时与重放均在写出前同步检查会话、账号、来源、分区和当前安装。迟到补推只给原会话和读取分区。续传游标含宿主启动标识和序号，启动标识不符或历史缺口立即发 reset。
+   - X1-10：分区日志提交后，外壳经同一条 SSE 收到 attention 并重读当前地址。首读期间切换显示面、主从窗口交接或收到 reset 时，当前页面的工作栏能追到主人数据。真实验收沿用 P1-1 的 Feed 办完计数和交付操作。
+   - X1-11：每帧的 topics、revision、subjects 合计至多 16 KiB 序列化 UTF-8 元数据。对象列表为空或元数据超限时，通知原安装在原分区内的整个主题，省去对象与超限修订。对象已删除、缺少读取器或读取失败时，同样发一条不带 subjects 的整主题通知。部分可读时先发仅含已核实对象的通知，再发一条整主题通知，两条有各自的续传序号。每次实时投递与重放均须通过 X1-02 / X1-09 的授权检查。
+   - X1-12：移除旧视图修订号查询、轮询和重复通知。项目、Home、页内及嵌入插件、桌面设备设置通过同一外壳流接收对应变化。文档读取前后继续校验本页授权。自动验证进入各自 owner 测试；监听端口和真实浏览器验收由统筹执行。
+   - X1-13：列表读取失败保留选中项、草稿与刷新订阅，下一条匹配帧重读。折叠的标签页积累变化，恢复可见时只读一次。首次进入使用当前 Host 的启动标识和渲染游标；重启产生新标识，reset 只让可见且已订阅的页面重读。
+   - X1-14：Host 关闭时注销其刷新监听、对象读取器和项目删除 owner。仅当插件写动作声明 search 时重读被修改的检索源。命令默认通知主题，具体对象须由插件指定并经宿主读取授权核实。
+   - N53 的选择页和项目页各首读一次 attention。选择页打开所选项目时会收到插件启动的目录通知，插件成员实际增减时才通知 attention。项目页在恢复标签并选定当前插件后首读，切换到其他插件时读取新地址，在同一插件内切标签沿用当前读取。选择页继续响应主人变化和项目切换，项目工作栏继续响应提供方目录变化。两者在断线丢帧后按宿主 reset 重读，读取期间的真实变更仍能追到。验收沿用 `page-reads-quiet.e2e.test.ts` 的原请求计数和 X1-10 的迟到回执断言。
+   - RAC-2515 FULL16：外部刷新即使读回相同的 Feed 列表，也要核对已打开条目的详情。并发读取采用当前选择及最新结果，保留阅读位置。隐藏标签恢复后仍以本标签发起条目导航。验收沿用 `plugin-tab-groups.e2e.test.ts` 的真实读交接和标签身份断言。
+   - W3-09-1-01：页面、MCP、插件 SDK 和经人批准的助理调用遵循同一 Schedule 写动作声明。每次成功创建保留主人的事实和唯一可查的操作 ID，拒绝不发布更新。每次新建只发布一个主题严格为 `["self", "search"]` 的失效目标。检索从该帧更新一次，旧的宿主直调仅用于成果库等系统来源。页面、MCP、SDK 在 `action-cross-entry.test.ts` 断言零次旧钩子；`assistant-cross-entry.test.ts` 在索引服务入口计数，批准新建后为一，随后拒绝仍为一。
+   - BRC-04：Pages 与 Form 在同一窗口写入，只构造一次检索上下文与目录，各重读一次列表与正文，Goals 不重读。助理收到 attention 时只在项目可能有其他来源汇报后台任务时读取主线任务表；来源的实际权限仍由原表读取时复核。现有提供方未准备好时保留首次读取。用 `system-search-refresh-budget.test.ts` 的原计数和有后台任务提供方的项目分别验证。
+   - 合同定义见[刷新、失效与游标分页](../../packages/contracts/src/platform/refresh.ts)和[宿主到外壳的帧](../../packages/contracts/src/platform/shell-events.ts)。其余总览、侧栏、OAuth 等独立功能按各自批次接线。
 
 #### 5.7.2 业务限额主权归插件（`L1..L4`）与 14 项安全底线（`L5`）
 

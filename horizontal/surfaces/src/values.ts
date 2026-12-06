@@ -9,11 +9,11 @@ const DEADLINE_MS = 3_000;
 const PARALLEL_READS = 4;
 type ReadResult<T> = { value: T } | { error: unknown };
 
-export function startDeadline(parent: AbortSignal | undefined) {
+export function startDeadline(parent: AbortSignal | undefined, mode: "bounded" | "home" | "slice" = "bounded") {
   const expires = new AbortController();
   const signal = parent ? AbortSignal.any([parent, expires.signal]) : expires.signal;
   const at = performance.now() + DEADLINE_MS;
-  const timer = setTimeout(() => expires.abort(), DEADLINE_MS);
+  const timer = mode === "slice" ? undefined : setTimeout(() => expires.abort(), DEADLINE_MS);
   let stopped: () => void = () => undefined;
   const untilStopped = signal.aborted ? Promise.resolve(undefined) : new Promise<undefined>(resolve => {
     stopped = () => resolve(undefined);
@@ -21,27 +21,30 @@ export function startDeadline(parent: AbortSignal | undefined) {
   });
   let closedSlots = 0;
   const active = () => {
-    if (performance.now() >= at) expires.abort();
+    if (mode !== "slice" && performance.now() >= at) expires.abort();
     return !signal.aborted;
   };
   const wait = <T>(pending: Promise<T>) => Promise.race([untilStopped, pending]);
+  const workSignal = mode === "bounded" ? signal : parent ?? new AbortController().signal;
   return {
-    signal,
+    signal: workSignal,
+    get progressive() { return mode !== "bounded"; },
     get active() { return active(); },
     wait,
     async read<Job, Output>(jobs: readonly Job[], current: () => void, invoke: (job: Job, signal: AbortSignal) => Promise<Output>,
       receive: (job: Job, result: ReadResult<Output>) => void) {
+      if (!active()) return;
       let cursor = 0;
       const worker = async () => {
-        while (active() && cursor < jobs.length) {
+        while (!workSignal.aborted && cursor < jobs.length) {
           current();
-          if (!active()) return;
+          if (mode === "bounded" && !active()) return;
           const job = jobs[cursor++]!;
           let result: ReadResult<Output>;
-          try { result = { value: await invoke(job, signal) }; } catch (error) { result = { error }; }
+          try { result = { value: await invoke(job, workSignal) }; } catch (error) { result = { error }; }
           current();
-          if (!active()) return;
-          receive(job, result);
+          if (active()) receive(job, result);
+          else if (mode === "bounded") return;
           const kind = "error" in result ? actionErrorKind(result.error) : undefined;
           // A gateway timeout can settle before the provider stops, including in the overview phase.
           if (kind === "timeout" || kind === "cancelled") { closedSlots++; return; }

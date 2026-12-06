@@ -44,7 +44,7 @@ async function* load(root: HTMLElement, signal?: AbortSignal): AsyncGenerator<Fr
     mount: { contribution_id: root.dataset.pluginContribution, surface: root.dataset.pluginSurface, target_slot_id: root.dataset.pluginSlot },
   } });
   try {
-    let html = await readOwnPageDocument(root, route, root.dataset.pluginOwner!, grant.page_id, undefined, signal);
+    let html = await readOwnPageDocument(root, route, grant.page_id, undefined, signal);
     const inputOf = (name: string) => new DOMParser().parseFromString(html, "text/html").querySelector("[" + name + "]")?.getAttribute(name);
     let input = inputOf("data-frame-assets-input");
     const seen = new Set<string>();
@@ -52,7 +52,7 @@ async function* load(root: HTMLElement, signal?: AbortSignal): AsyncGenerator<Fr
       if (input) {
         if (seen.has(input)) throw new Error("View unavailable");
         seen.add(input);
-        html = await readInputPageDocument(root, route, root.dataset.pluginOwner!, grant.page_id, JSON.parse(input), undefined, signal);
+        html = await readInputPageDocument(root, route, grant.page_id, JSON.parse(input), undefined, signal);
       }
       if (root.dataset.pluginProducer !== producer) throw new Error("View unavailable");
       yield* project(html, root);

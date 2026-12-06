@@ -1,4 +1,3 @@
-import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import { SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./schedule-direct-actions.js";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import assert from "node:assert/strict";
@@ -109,9 +108,7 @@ test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通
   // T403 moved the two shell refresh helpers and mutation callers into the registered owners.
   assert.doesNotMatch(script, /refreshFeedStage|refreshInboxStage/);
   assert.doesNotThrow(() => new Function(script));
-  assert.match(script, /workbench-view-invalidate/);
-  assert.match(CLIENT_SCRIPT, /const invalidateView =/);
-  assert.match(CLIENT_SCRIPT, /molis-work:select-item[\s\S]{0,100}invalidate: true/);
+  assert.match(feed + inbox, /host\.onRefresh/);
   const feedRefresh = sliceFn(feed, "page.refresh =", "\n  page.select =");
   assert.match(feedRefresh, /const refresh = async \(\) => \{[\s\S]*?await host\.view\.readDocument\(/);
   assert.match(feedRefresh, /if \(sequence !== refreshSequence\) \{ await activeRefresh; check\(\); return; \}/);
@@ -119,9 +116,9 @@ test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通
   assert.match(feed, /await host\.view\.readDocument\(/);
   assert.match(inbox, /const refresh = async/);
   assert.match(inbox, /await host\.view\.readDocument\(/);
-  assert.match(feedSource("sources.ts"), /host\.invalidateView\(\); await page\.refresh\(\)/);
-  assert.match(feedSource("rule-authoring.ts"), /host\.invalidateView\(\); await page\.refresh\(\)/);
-  assert.match(inbox, /host\.invalidateView\(\); await refresh\(\)/);
+  assert.match(feedSource("sources.ts"), /host\.invalidate\?\.\(\); await page\.refresh\(\)/);
+  assert.match(feedSource("rule-authoring.ts"), /host\.invalidate\?\.\(\); await page\.refresh\(\)/);
+  assert.match(inbox, /host\.invalidate\?\.\(\); await refresh\(\)/);
   assert.doesNotMatch(CLIENT_EVENTS_PRIMARY_SCRIPT, /location\.reload\(/);
   assert.doesNotMatch(CLIENT_EVENTS_SECONDARY_SCRIPT, /location\.reload\(/);
   // A failed stage refresh keeps the page and says so; it never falls back to a full reload.
@@ -158,8 +155,7 @@ test("Inbox fragment and Schedule isolated view refresh retain their presentatio
   assert.match(stage, /await host\.view\.readDocument\(signal \? \{ signal \} : undefined\)/);
   assert.match(stage, /export function refreshStage/);
   assert.match(request, /signal \? \{ signal \} : undefined/);
-  assert.match(client, /read<\{ revision\?: string \}>\(host, "\/view-revision", signal\)/);
-  assert.match(client, /observedRevision && currentRevision && observedRevision === currentRevision/);
+  assert.match(client, /host\.onRefresh/);
   assert.match(client, /page\.changing > 0 \|\| page\.recoveryDialog\.open \|\| page\.operationDialog\.open/);
   assert.match(actions + form, /await refreshStage\(|refreshStage\(page/);
   assert.doesNotMatch(stage + actions + form, /location\.reload\(/);

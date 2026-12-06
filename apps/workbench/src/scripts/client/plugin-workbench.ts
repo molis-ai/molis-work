@@ -401,7 +401,6 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     if (matchMedia("(max-width: 600px)").matches) setMobileView(url.pathname === artifactBase ? "tree" : "document");
   });
   shell?.addEventListener('molis-work:select-item', event => {
-    if (event.detail?.invalidate && event.detail.itemId === undefined) return;
     // A version's own path (/artifacts/ID/versions/N, as search, the side panel and toasts give it) opens in this project.
     const raw = event.detail.itemId || artifactBase, path = !inArtifactStage(raw) && raw.startsWith('/artifacts') ? route(raw) : raw;
     if (!inArtifactStage(path)) return;

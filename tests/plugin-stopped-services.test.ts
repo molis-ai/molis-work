@@ -1,4 +1,5 @@
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
+import { HomeConsentLedger, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,9 +63,10 @@ function projectRig(t: TestContext, probe: ReturnType<typeof stopProbe>) {
   const directory = mkdtempSync(join(tmpdir(), "molis-stopped-services-")), file = join(directory, "board.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), invalidated: string[] = [];
+  t.after(pluginPagesFor(directory).events.listen(frame => { if (frame.kind === "invalidate" && frame.topics.includes("self")) invalidated.push(frame.plugin_uuid); }));
   const executor = new PluginHostExecutor({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: "user",
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
-    processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(), invalidateView: id => invalidated.push(id),
+    processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(), home: { directory, completeText: () => null, consents: new HomeConsentLedger(directory), assertStorageOwner: () => { throw new Error("probe does not open a Home database"); } },
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions: pluginActions(store, DEMO_PROJECT_ID) });
   const installs: string[] = [];
@@ -235,6 +237,7 @@ test("BL411-05 S-18 after a restart or a reinstall the old activation's handles 
   const current = await fromTimer(() => ({ invalidated: restarted.services!.ui.invalidate(), invoked: restarted.services!.actions!.invoke(probe.touch, {}) }));
   assert.equal(current.invalidated, undefined);
   assert.equal(await current.invoked, "touched");
+  await new Promise<void>(resolve => setImmediate(resolve));
   assert.deepEqual([invalidated.length - moved, probe.ran], [1, [2]], "the running activation's pages and handler");
 
   await runtime.uninstall(installId);

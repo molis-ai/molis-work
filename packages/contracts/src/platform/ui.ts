@@ -540,8 +540,6 @@ export interface UiClientScope extends UiRequestScope {
   dispose(): void;
   frame(callback: () => void): number;
   whenVisible(start: (signal: AbortSignal) => (() => void) | void): () => void;
-  /** While visible, reads a reply with a string revision and refreshes on entry or change. False retries the refresh on the next check. Returns a stop function. */
-  watchRevision(read: (signal: AbortSignal) => Promise<unknown>, refresh: (signal: AbortSignal) => Promise<boolean | void>): () => void;
 }
 
 /** The shared question card operations consumed by plugin pages. */
@@ -565,7 +563,6 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   onRefresh?(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
   /** Invalidate this plugin's own views or aggregate slices, skipping the originating page. */
   invalidate?(target?: InvalidateTarget): void;
-  invalidateView(): void;
   connectionSlot(request: UiConnectionSlotRequest<Element>): Promise<UiConnectionSlotChoice | null>;
   /**
    * The platform's connection card at `place`, an empty element the page leaves where the account is missing. The shell draws it

@@ -1,12 +1,15 @@
+import { runRefreshAction } from "./refresh-action.js";
+import { refreshCapability } from "./plugin-refresh.js";
+import { ShellEvents, type RefreshOwner } from "./shell-events.js";
+import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { capturePageTransport, webPageToken } from "./web-sessions.js";
 import { matchPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
-import { resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionReference, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginImageGenerationDeclaration, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { stageOpeningView, type PluginImageGenerationDeclaration, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { pluginActivationOpen, pluginRouteMatcher, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -25,6 +28,7 @@ interface PageSelection {
   readonly installation_generation: string;
   readonly project_id: string | null;
   readonly project_key?: string;
+  readonly view_id?: string;
   /** The exact signed release a stage or position was drawn from; a page of it opens only while that release still runs. */
   readonly release?: PageRelease;
   readonly objectPresentation?: { surfaces: readonly string[]; permissions: readonly string[] };
@@ -43,7 +47,7 @@ export function installedPageSelection(record: PluginInstanceRecord, project_id:
     contribution_id: descriptor.contribution_id, surface: mount.surface_id, target_slot_id: mount.target_slot_id,
     producer: owner.producer, slots: descriptor.slots, installation: owner.installation,
   } : undefined;
-  return { install_id: release.install_id, installation_generation: release.installation_generation, project_id, release, surfaceSlotSource, assertCurrent() {
+  return { install_id: release.install_id, installation_generation: release.installation_generation, project_id, release, view_id: stageOpeningView(owner.entry.manifest)?.view_id, surfaceSlotSource, assertCurrent() {
     const now = current();
     if (now?.state !== "running" || !sameInstalledRelease(release, now)) throw refused();
     owner.assertCurrent();
@@ -51,6 +55,7 @@ export function installedPageSelection(record: PluginInstanceRecord, project_id:
 }
 
 interface Activation {
+  readonly provider_id?: string;
   readonly manifest: PluginManifest;
   readonly install_id: string;
   /** The Runtime's own activation of the running plugin. */
@@ -86,6 +91,8 @@ export type ReadShownProjectPlugins = () => Promise<readonly string[]>;
 type AssertPageScope = (shown?: ReadShownProjectPlugins) => Promise<void>;
 
 interface Page {
+  readonly origin_page: string;
+  readonly refreshOwner: RefreshOwner & { lifetime: AbortController; generation: string };
   readonly activation: Activation;
   readonly embedded: readonly Activation[];
   readonly project_id: string | null;
@@ -100,7 +107,8 @@ interface Page {
 const refused = () => new ActionError("actions.forbidden", "插件页面权限已失效或未声明此入口");
 const cancelled = () => new ActionError("actions.cancelled", "插件页面已关闭，这次请求已结束");
 const homes = new Map<string, PluginPageAuthority>();
-const requests = new WeakMap<IncomingMessage, { page: Page; check(): void; pageCurrent(): void; signal: AbortSignal; surfaceSlot: boolean }>();
+const hostBindings = new WeakMap<PluginPageAuthority, number>();
+const requests = new WeakMap<IncomingMessage, { page: Page; check(): void; pageCurrent(): void; signal: AbortSignal; surfaceSlot: boolean; checkSource(source: unknown): void }>();
 
 /** The list can only come from the same stage selection as the original, actual nested render. */
 function capturedEmbedded(activations: ReadonlySet<Activation>, page: Activation, selection?: PageSelection): Activation[] {
@@ -130,18 +138,38 @@ function pageTextSources(id: string, page: Page): PageTextSource[] {
 
 /** Authority stays in the trusted outer document. The embedded document receives only a MessagePort. */
 export function pluginPagesFor(home: string): PluginPageAuthority {
-  const key = resolve(home);
+  const key = realpathSync(home);
   let authority = homes.get(key);
   if (!authority) {
-    const storageScope = createHash("sha256").update(JSON.stringify([realpathSync(key), readStorageSpace(key)?.spaceId ?? null])).digest("hex");
+    const storageScope = createHash("sha256").update(JSON.stringify([key, readStorageSpace(key)?.spaceId ?? null])).digest("hex");
     homes.set(key, authority = new PluginPageAuthority(storageScope));
-    projectDeletedHooksFor(key).register({ id: "plugin-pages", label: null, survivesRebuild: true,
-      clear: project => authority!.clearProject(project) });
   }
   return authority;
 }
 
+/** Deletion hooks and the Home's live page registry have the same lifetime as their Host. */
+export function retainHostPluginPages(home: string) {
+  const key = realpathSync(home), pages = pluginPagesFor(key);
+  hostBindings.set(pages, (hostBindings.get(pages) ?? 0) + 1);
+  const detach = [...new Set([home, key])].map(path => projectDeletedHooksFor(path).register({
+    id: "plugin-pages", label: null, survivesRebuild: true, clear: project => pages.clearProject(project),
+  }));
+  return { pages, release() {
+    if (!detach.length) return;
+    for (const stop of detach.splice(0)) stop();
+    const remaining = (hostBindings.get(pages) ?? 1) - 1;
+    if (remaining) hostBindings.set(pages, remaining);
+    else {
+      hostBindings.delete(pages);
+      homes.delete(key);
+      pages.events.close();
+    }
+  } };
+}
+
 export class PluginPageAuthority {
+  readonly events = new ShellEvents();
+  private readonly owners = new Map<Activation, RefreshOwner & { lifetime: AbortController; generation: string }>();
   private readonly activations = new Set<Activation>();
   private readonly pages = new Map<string, Page>();
   private readonly texts = new Map<string, TextGrant>();
@@ -149,16 +177,47 @@ export class PluginPageAuthority {
   readonly homePages = new HomePageSessionRegistry();
   constructor(private readonly storageScope: string = randomUUID()) {}
 
+  private bindOwner(activation: Activation) {
+    const lifetime = new AbortController();
+    const owner = { plugin_uuid: activation.manifest.plugin_uuid, partition_id: activation.project_id,
+      provider_id: activation.provider_id ?? activation.manifest.plugin_uuid, lifetime, generation: randomUUID(),
+      current: () => {
+        if (lifetime.signal.aborted) return false;
+        try { assertTextSource(activation, this.activations); return true; } catch { return false; }
+      } };
+    this.owners.set(activation, owner);
+  }
+
+  refreshOwner(plugin: string, partition: string | null) {
+    for (const [activation, owner] of this.owners) {
+      if (owner.partition_id === partition && owner.plugin_uuid === plugin && owner.current()) return { owner, manifest: activation.manifest };
+    }
+    return undefined;
+  }
+
+  revokeRefresh(plugin: string, partition: string | null): void {
+    for (const [activation, owner] of this.owners) {
+      if (owner.plugin_uuid !== plugin || owner.partition_id !== partition) continue;
+      owner.lifetime.abort(refused());
+      this.bindOwner(activation);
+      this.events.directory(owner.partition_id);
+    }
+  }
+
   connect(activation: Activation): () => void {
+    this.bindOwner(activation);
     this.activations.add(activation);
     return () => {
+      this.owners.get(activation)?.lifetime.abort(refused());
+      this.owners.delete(activation);
       this.activations.delete(activation);
+      this.events.directory(activation.project_id);
       for (const [id, page] of this.pages) if (page.activation === activation) this.close(id);
       for (const [id, grant] of this.texts) if (grant.activation === activation) this.closeText(id);
     };
   }
 
-  open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, selected?: PageSelection): { page_id: string; storage_scope: string } {
+  open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, selected?: PageSelection, requestedViewId?: string): { page_id: string; storage_scope: string; refresh: PageRefreshScope } {
     const candidates = [...this.activations].filter(item => item.manifest.plugin_uuid === pluginId && item.actor_id === actorId);
     const activation = selected ? candidates.find(item => item.install_id === selected.install_id && item.project_id === selected.project_id
       && item.instance?.installation_generation === selected.installation_generation
@@ -168,13 +227,22 @@ export class PluginPageAuthority {
     if (!activation || activation.manifest.plugin_uuid !== pluginId || activation.actor_id !== actorId) throw refused();
     selected?.assertCurrent();
     activation.assertCurrent();
+    const manifest = activation.manifest, views = manifest.ui.views ?? [];
+    const boundView = selected && "view_id" in selected;
+    const viewId = boundView ? selected.view_id : requestedViewId;
+    const view = viewId !== undefined ? views.find(item => item.view_id === viewId)
+      : boundView ? undefined : stageOpeningView(manifest) ?? (views.length === 1 ? views[0] : undefined);
+    if (requestedViewId !== undefined && view?.view_id !== requestedViewId) throw refused();
+    const action = view?.refresh?.action && manifest.actions?.find(item => item.capability_id === view.refresh!.action);
     const embedded = capturedEmbedded(this.activations, activation, selected);
-    const id = randomUUID();
+    const id = randomUUID(), origin_page = randomUUID();
     const match = pluginRouteMatcher(activation.manifest);
     const owner = this.slots.capture(() => this.close(id));
     if (!owner) throw new ActionError("actions.unavailable", "打开的插件页面过多，请关闭不用的页面");
-    this.pages.set(id, { activation, embedded, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
-    return { page_id: id, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
+    const refreshOwner = this.owners.get(activation)!;
+    this.pages.set(id, { origin_page, refreshOwner, activation, embedded, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
+    return { page_id: id, refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id, embedded: embedded.map(item => item.manifest.plugin_uuid),
+      ...(view ? { view: { view_id: view.view_id, refresh: view.refresh, ...(action ? { action: { capability_id: action.capability_id, version: action.version } } : {}) } } : {}) }, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
   }
 
   /** Ends the page and its requests, for `reason`: a withdrawal unless the caller says the person left it (`left`). */
@@ -343,8 +411,8 @@ export class PluginPageAuthority {
     const ownPrefix = `/api/plugins/${page.activation.manifest.plugin_uuid}/`;
     const operation = pathname.startsWith(ownPrefix) ? pathname.slice(ownPrefix.length) : null;
     if (operation !== null && PLUGIN_MANAGEMENT_OPERATIONS.has(operation)) throw refused();
-    const embeddedRevision = page.activation.manifest.ui.embedded_plugins?.some(id => pathname === `/api/plugins/${id}/view-revision`);
-    const revision = (operation === "view-revision" || embeddedRevision) && request.method === "GET";
+    const invalidate = operation === "invalidate" && request.method === "POST";
+    if (pathname === "/api/events" || (pathname.endsWith("/invalidate") && pathname.startsWith("/api/plugins/") && !invalidate)) throw refused();
     // A toolbar callback never uses a route (the gate below lets it only its own owner choices), so its path is not matched. For any other
     // request, bad percent-encoding is answered by `matchPluginRoute`: 400 for this plugin's declared shape, otherwise no route and the gate refuses it.
     const route = contextual === undefined ? matchPluginRoute(page.match, page.activation.manifest.plugin_uuid, request.method ?? "GET", pathname) : null;
@@ -374,7 +442,7 @@ export class PluginPageAuthority {
     const reviewChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined && Boolean(page.project_id)
       && (request.method === "GET" && ["/api/agent/reviews", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname)
         || request.method === "POST" && ["/api/agent/reviews/decide", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname));
-    if (contextual !== undefined ? !contextChoice && !workspaceChoice && !reviewChoice && !slotChoice && !taskGrantsChoice && !installChoice && !surfaceSlot : !route && !directory && !revision && !action && !files && !checkOnly && !objectRead) throw refused();
+    if (contextual !== undefined ? !contextChoice && !workspaceChoice && !reviewChoice && !slotChoice && !taskGrantsChoice && !installChoice && !surfaceSlot : !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead) throw refused();
     const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : route?.permission ?? undefined;
     const controller = new AbortController();
     const pageCurrent = () => {
@@ -384,7 +452,16 @@ export class PluginPageAuthority {
     };
     const check = () => { controller.signal.throwIfAborted(); pageCurrent(); };
     await page.assertScope?.(); check(); page.requests.add(controller);
-    requests.set(request, { page, check, pageCurrent, signal: controller.signal, surfaceSlot });
+    const checkSource = (source: unknown) => {
+      check();
+      if (!page.refreshOwner.current()) throw refused();
+      if (source === undefined || source === page.activation.manifest.plugin_uuid) return;
+      const embedded = page.embedded.find(item => item.manifest.plugin_uuid === source);
+      if (!embedded || embedded.project_id !== page.activation.project_id) throw refused();
+      page.selection?.embedded?.find(item => item.plugin_id === source)?.assertCurrent();
+      assertTextSource(embedded, this.activations);
+    };
+    requests.set(request, { page, check, pageCurrent, checkSource, signal: controller.signal, surfaceSlot });
     const release = () => {
       controller.abort(this.left(page));
       page.requests.delete(controller);
@@ -399,7 +476,9 @@ export function pluginPageRequest(request: IncomingMessage) {
   const authority = requests.get(request);
   if (!authority) return undefined;
   authority.check();
-  return { plugin_id: authority.page.activation.manifest.plugin_uuid, project_key: authority.page.selection?.project_key, project_id: authority.page.project_id,
+  return { origin_page: authority.page.origin_page, partition_id: authority.page.activation.project_id, plugin_id: authority.page.activation.manifest.plugin_uuid, project_key: authority.page.selection?.project_key, project_id: authority.page.project_id,
+    refreshOwner: authority.page.refreshOwner,
+    checkRefresh: authority.checkSource,
     signal: authority.signal, assertCurrent: authority.check,
     async beforeEffect() { await authority.page.assertScope?.(); authority.check(); },
     /** The signed activation routing uses, even when a Home page is drawn inside a project. */
@@ -461,7 +540,10 @@ export function pluginPageRequest(request: IncomingMessage) {
     invoke(request: PageActionRequest) {
       authority.check();
       if (!authority.page.activation.invoke) throw refused();
-      return authority.page.activation.invoke(request);
+      const bound = { ...request, origin_page: authority.page.origin_page };
+      if (!request.mode && refreshCapability(authority.page.activation.manifest, request.reference.capability_id))
+        return runRefreshAction(authority.page.refreshOwner.lifetime.signal, bound, authority.page.activation.invoke);
+      return authority.page.activation.invoke(bound);
     },
     async resolveFiles(paths: readonly string[]) {
       await authority.page.assertScope?.(); authority.check();

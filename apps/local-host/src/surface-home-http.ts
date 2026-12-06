@@ -1,3 +1,4 @@
+import { webSurfaceSession } from "./web-sessions.js";
 import { randomUUID } from "node:crypto";
 import { ActionError, actionResultSubject, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -27,7 +28,7 @@ import { positionOfferIntent, takePositionOffer, withPositionOfferWindow, type O
 import { isPlacementKind } from "./surface-placement.js";
 
 type Target = NonNullable<SurfacePluginCard["open" | "enable"]> | NonNullable<SurfacePluginCard["start"]>[number];
-type Intent = { kind: "read"; home_order?: string[] } | { kind: "click"; owner: string; target: Record<string, unknown> }
+type Intent = { kind: "read"; home_order?: string[]; slice?: string; slice_partition?: string | null; verify?: { plugin: string; partition: string | null }[] } | { kind: "click"; owner: string; target: Record<string, unknown> }
   | { kind: "correct"; home_order?: string[]; correction: NonNullable<ReturnType<typeof positionCorrection>> };
 
 const invalid = () => new ActionError("actions.input_invalid", "首页请求无效");
@@ -45,12 +46,17 @@ function homeIntent(body: Record<string, unknown>, click: boolean): Intent {
     if (Object.keys(body).length !== 2 || typeof body.owner_plugin_id !== "string" || !body.owner_plugin_id.length || body.owner_plugin_id.length > 200 || !isRecord(body.target)) throw invalid();
     return { kind: "click", owner: body.owner_plugin_id, target: body.target };
   }
-  if (Object.keys(body).some(key => key !== "home_order" && key !== "correct")) throw invalid();
+  if (Object.keys(body).some(key => key !== "home_order" && key !== "correct" && key !== "slice" && key !== "slice_partition" && key !== "verify")) throw invalid();
+  if (body.verify !== undefined && (!Array.isArray(body.verify) || !body.verify.every(value => isRecord(value) && typeof value.plugin === "string" && (value.partition === null || typeof value.partition === "string")))) throw invalid();
+  const partition = body.slice_partition;
+  if (partition !== undefined && partition !== null && typeof partition !== "string") throw invalid();
+  if ((body.slice === undefined) !== (partition === undefined)
+    || body.slice !== undefined && (typeof body.slice !== "string" || body.correct !== undefined)) throw invalid();
   const order = body.home_order;
   if (order !== undefined && (!Array.isArray(order) || order.length > SURFACE_HOME_ORDER_LIMIT || new Set(order).size !== order.length
     || !order.every((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 200))) throw invalid();
   const correction = positionCorrection(body.correct);
-  return correction ? { kind: "correct", correction, home_order: order } : { kind: "read", home_order: order };
+  return correction ? { kind: "correct", correction, home_order: order } : { kind: "read", home_order: order, slice: body.slice, slice_partition: partition, verify: body.verify };
 }
 
 function originalTarget(card: SurfacePluginCard | undefined, target: Record<string, unknown>): Target {
@@ -206,9 +212,23 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
   return (reference: LocalHostProjectReference, intent: Intent, prefix: string, signal: AbortSignal, deliver: (value: unknown) => void, window?: OfferWindow) => {
     return project(reference, signal, undefined, async context => {
       const { runtime, transport, caller, client } = context;
-      const deadline = intent.kind !== "click" || intent.target.kind === "peek" ? startSurfaceRead(signal) : undefined;
+      const deadline = intent.kind !== "click" || intent.target.kind === "peek" ? startSurfaceRead(signal, intent.kind === "read" && webSurfaceSession() ? intent.slice ? "slice" : "home" : "bounded") : undefined;
       try {
         const home_order = intent.kind === "click" ? undefined : intent.home_order;
+        if (intent.kind === "read" && intent.verify?.length && homeDirectory) {
+          const pages = pluginPagesFor(homeDirectory), session = webSurfaceSession();
+          if (session) for (const { plugin } of context.catalog.entries) {
+            const partition = plugin.scope === "home" ? null : reference.project_id;
+            if (!intent.verify.some(item => item.plugin === plugin.plugin_id && item.partition === partition)) continue;
+            const live = pages.refreshOwner(plugin.plugin_id, partition);
+            if (live) pages.events.slices.recheck(live.owner, "home", session);
+          }
+        }
+        if (intent.kind === "read" && intent.slice) {
+          const entries = context.catalog.entries.filter(entry => entry.plugin.plugin_id === intent.slice
+            && (entry.plugin.scope === "home" ? null : reference.project_id) === intent.slice_partition);
+          context = { ...context, catalog: { ...context.catalog, entries, plugins: entries.map(entry => entry.plugin) } };
+        }
         const sample = await composeSurface(context, { slot: { kind: "home" }, ...(home_order ? { home_order } : {}) }, deadline);
         requireSynchronous(transport.assert_authority_current?.());
         const deliverCurrent = (result: unknown) => { requireSynchronous(transport.assert_authority_current?.()); deliver(result); };

@@ -86,8 +86,8 @@ ${ASSISTANT_BROWSER_HANDBACK_PART}
   const getWork = () => works.find((work) => work.work_id === curId) || (view && view.work.work_id === curId ? view.work : null);
 ${ASSISTANT_PERMISSIONS_PART}
   const isLive = (state) => state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";
-  let presentation, stepRow;
-  const setPanel = (open) => { if (!open) { closeSubtask(); presentation?.set(false); } if (panel) panel.hidden = !open; };
+  let presentation, stepRow, seeOpenWork;
+  const setPanel = (open) => { if (!open) { closeSubtask(); presentation?.set(false); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) seeOpenWork?.(); } };
   /* ─── Where the next Send goes: the composer's receiver tag, its controls and the placeholder ─── */
   const paintAim = (sync = true) => {
     const work = getWork();
@@ -121,7 +121,7 @@ ${ASSISTANT_LAYOUT_PART}
     thread.querySelectorAll(":scope > [data-review]").forEach(removeReview);
     render(); paintLayout();
     if (panel) { panel.removeAttribute("data-arrive"); void panel.offsetWidth; panel.setAttribute("data-arrive", ""); }
-    if (id) { await reload(); poll(); }
+    if (id) { seeOpenWork?.(); await reload(); poll(); }
   };
 
   const { bindMore, growCode, paint: paintCode } = (${createAssistantCodeGrow.toString()})(globalThis.t.text);

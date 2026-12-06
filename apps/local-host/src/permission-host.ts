@@ -6,6 +6,7 @@ import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime"
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { heldPermissions } from "./plugin-callers.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -116,7 +117,11 @@ export function createHostPermissions(home: string, enabled: HostEnabledPlugins)
     },
   });
   const stopAborts = service.onRevoked(event => {
-    if (event.subjectKey.startsWith("plugin:")) abortPluginActivationCalls(event.subjectKey.slice("plugin:".length), pluginErrors.grant_denied("插件的授权已撤销"), event);
+    if (event.subjectKey.startsWith("plugin:")) {
+      const plugin = event.subjectKey.slice("plugin:".length);
+      pluginPagesFor(home).revokeRefresh(plugin, event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
+      abortPluginActivationCalls(plugin, pluginErrors.grant_denied("插件的授权已撤销"), event);
+    }
   });
   const close = () => {
     stopAborts();

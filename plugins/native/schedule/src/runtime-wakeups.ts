@@ -1,3 +1,4 @@
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentClient, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ScheduleWakeupControl, ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
@@ -29,11 +30,11 @@ function notificationTitle(title: string): string {
  * Tells Schedule's open pages that what they show may have changed (PG-061): they read again, without marking a task read. A call
  * cancelled or stripped of its authority meanwhile tells nothing; after the activation stops the platform drops the hint.
  */
-export function tellOpenPages(ui: Pick<PluginHostServices["ui"], "invalidate">, caller: Pick<ActionExecutionContext, "signal" | "assert_authority_current">): void {
+export function tellOpenPages(ui: Pick<PluginHostServices["ui"], "invalidate">, caller: Pick<ActionExecutionContext, "signal" | "assert_authority_current">, target?: InvalidateTarget): void {
   if (caller.signal?.aborted) return;
   try { caller.assert_authority_current?.(); } catch { return; }
   // Telling pages is a courtesy after the work is done: a plugin being stopped cannot be told, and that never replaces the result.
-  try { ui.invalidate(); } catch { /* the pages read again on their own */ }
+  try { ui.invalidate(target); } catch { /* the pages read again on their own */ }
 }
 
 /**

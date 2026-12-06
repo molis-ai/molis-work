@@ -10,7 +10,7 @@ import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services
 import { PLUGIN_STUDIO_ROLE_ID, studioRoundPrompts, type StudioAgentPort } from "./agent.js";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
 import { studioErrors } from "./errors.js";
-import type { StudioSandboxCall, StudioSandboxPort, StudioSandboxReport } from "./sandbox.js";
+import type { StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, StudioSandboxReport } from "./sandbox.js";
 import { effectiveStudioSettings, renderStudioStandardsPrompt, StudioSettingsStore, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
 
 // The Studio's capabilities, registered once in the action catalog (113 K2-a, the action chain): the Studio page, the Assistant, MCP and
@@ -132,6 +132,13 @@ export const pluginStudioActions = {
     { type: "object", properties: { build_uuid: { type: "string", minLength: 1 }, capability_id: { type: "string", minLength: 1 }, version: { type: "integer", minimum: 1 }, input: {} },
       required: ["build_uuid", "capability_id"] },
     { type: "object", properties: { ok: { type: "boolean" }, output: {}, error: problem, invalidated: { type: "array" } }, required: ["ok", "invalidated"] }),
+  sandboxPreview: define<StudioSandboxPreview>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.preview", "local_write", "在沙箱里预览插件界面",
+    "确保这份草稿最近一次构建在隔离沙箱里运行，返回专供沙箱的 srcdoc 实时预览地址与签名脚本地址；预览里的动作只进沙箱，不碰正式数据。",
+    buildUuid, { type: "object", properties: {
+      ok: { type: "boolean" }, problems: { type: "array", items: problem }, build_uuid: { type: "string" }, plugin_uuid: { type: "string" },
+      instance_id: { type: "string" }, has_client: { type: "boolean" }, preview_url: { type: "string" }, client_url: { type: "string" },
+      actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
+    }, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views"] }),
   sandboxReset: define<{ ok: true }>()("plugin_builder.sandbox.reset", "local_write", "清空沙箱",
     "停下这份草稿的隔离沙箱并清空它的库与文件；下次启动从空的开始。", buildUuid,
     { type: "object", properties: { ok: { const: true } }, required: ["ok"] }),
@@ -157,6 +164,7 @@ export const STUDIO_ROUND_TOOLS: readonly ExactActionReference[] = [
   { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build", version: 1 },
   { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.test", version: 1 },
   { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.invoke", version: 1 },
+  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.preview", version: 1 },
   { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.reset", version: 1 },
 ];
 
@@ -267,6 +275,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       caller.signal?.throwIfAborted();
       return sandbox().invoke(sandboxed(input.build_uuid, caller.locale ?? null),
         { capability_id: input.capability_id, ...(input.version === undefined ? {} : { version: input.version }), input: input.input ?? {} }, caller.signal);
+    }),
+    defineAction(pluginStudioActions.sandboxPreview, async (caller, input) => {
+      caller.signal?.throwIfAborted();
+      return sandbox().preview(sandboxed(input.build_uuid, caller.locale ?? null), caller.signal);
     }),
     defineAction(pluginStudioActions.sandboxReset, async (caller, input) => {
       caller.signal?.throwIfAborted();

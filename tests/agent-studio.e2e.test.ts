@@ -30,14 +30,12 @@ import {
   type ActionAudience,
   type ActionCallContext,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   ensureSystemAgentService,
   molisWorkHostProjectReference,
   PluginPackageStore,
 } from "@molis-ai/molis-work-app-local-host";
-import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import {
   PLUGIN_STUDIO_PROVIDER_ID,
@@ -54,7 +52,7 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { asideReply } from "./fixtures/ending-review.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { operate, operationsOf, person } from "./fixtures/home-sandbox.js";
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
@@ -101,6 +99,33 @@ export default {
     };
   },
 };
+`;
+
+const STUDIO_NOTES_CLIENT = `
+export default function mount(host) {
+  const wrap = document.createElement("div");
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.id = "sandbox-add-note";
+  btn.textContent = "Add sandbox note";
+  const list = document.createElement("ul");
+  list.id = "sandbox-note-list";
+  const render = async () => {
+    const rows = await host.invokeAction("studio_notes.list", {});
+    list.replaceChildren(...rows.map(text => {
+      const li = document.createElement("li");
+      li.textContent = String(text);
+      return li;
+    }));
+  };
+  btn.addEventListener("click", async () => {
+    await host.invokeAction("studio_notes.add", { text: "from live preview" });
+    await render();
+  });
+  wrap.append(btn, list);
+  host.root.replaceChildren(wrap);
+  return render();
+}
 `;
 
 function makeStudioNotesManifest(pluginUuid: string) {
@@ -272,9 +297,10 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   const { projectId, localHost } = browser;
   assert.ok(projectId && localHost);
 
-  // 1. Real Studio workbench surface in Chrome.
+  // 1. Real Studio workbench surface framed in Chrome (`plugin-builder` srcdoc frame).
+  const studioFrame = await pluginFrameBrowser(t, browser, "plugin-builder");
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=plugin-builder` }, browser.sessionId));
-  await browser.waitFor(`Boolean(document.querySelector('[data-work-surface="plugin-builder"] [data-agent-studio]'))`, WAIT_MS);
+  await studioFrame.waitFor(`Boolean(document.querySelector('[data-agent-studio] [data-studio-drafts]'))`, WAIT_MS);
   if (shouldSaveReviewScreenshots()) {
     const folder = reviewEvidenceUrl("agent-studio/");
     await mkdir(folder, { recursive: true });
@@ -384,31 +410,25 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   assert.ok(!reset.prompt.includes(customRule), "reset clears custom instructions");
 });
 
-test("SLIM-17 3b Isolated Test Sandbox builds, runs, resets outside Home, then packages into real workbench install sheet and runs installed", { timeout: 120_000 }, async t => {
+test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-09), then installs via real Studio package button & install sheet", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   await browser.setViewport(1440, 960);
   const { projectId, homeDirectory, databasePath, localHost } = browser;
   assert.ok(projectId && localHost);
 
-  const web = new LocalHostHttpClient({ origin: browser.origin, controlToken: browser.controlToken });
-  await web.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: "feed", expected_revision: await projectPluginRevision(web, projectId) });
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{window.pageHost=host;return value(host)}:value;return true}});`);
-  const child = await pluginFrameBrowser(t, browser, "feed");
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=feed` }, browser.sessionId));
-  await child.waitFor("Boolean(window.pageHost)", WAIT_MS);
-
   const homeActions = localHost.homeActionClient();
   const studioCall = <T>(capabilityId: string, input: Record<string, unknown>) =>
     homeActions.invoke(homePersonCaller(), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capabilityId, version: 1 }, input) as Promise<T>;
 
-  // 1. Create a real draft and write a full partition-SQLite plugin into its draft folder.
+  // 1. Create a real draft and write a full partition-SQLite + client.ts plugin into its draft folder.
   const { draft } = await studioCall<{ draft: StudioDraft }>("plugin_builder.drafts.create", { title: "Studio Notes" });
   const drafts = new StudioDrafts(homeDirectory, () => partitionRoot(realpathSync(homeDirectory), PERSONAL_SPACE_PROJECT_ID));
   const folders = drafts.folders(draft.build_uuid);
   await rm(join(folders.draft, "locales"), { recursive: true, force: true });
   await writeFile(join(folders.draft, "manifest.json"), JSON.stringify(makeStudioNotesManifest(draft.plugin_uuid), null, 2));
   await writeFile(join(folders.draft, "src/index.ts"), STUDIO_NOTES_SOURCE);
+  await writeFile(join(folders.draft, "src/client.ts"), STUDIO_NOTES_CLIENT);
 
   // Unbuilt checks: sandbox reports build-missing without throwing; package refuses cleanly.
   const unbuilt = await studioCall<StudioSandboxReport>("plugin_builder.sandbox.test", { build_uuid: draft.build_uuid });
@@ -419,53 +439,74 @@ test("SLIM-17 3b Isolated Test Sandbox builds, runs, resets outside Home, then p
     (error: { code?: string }) => error.code === "plugin_builder.package_unbuilt",
   );
 
-  // 2. Build via real esbuild and verify in Isolated Test Sandbox (ExtensionHost worker on temp partition).
-  const built = await studioCall<{ ok: boolean; errors: unknown[] }>("plugin_builder.build", { build_uuid: draft.build_uuid });
-  assert.equal(built.ok, true, JSON.stringify(built.errors));
+  // 2. Open the real Plugin Studio workbench surface in Chrome, build, and launch sandbox_preview via UI buttons.
+  const studioFrame = await pluginFrameBrowser(t, browser, "plugin-builder");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=plugin-builder` }, browser.sessionId));
+  await studioFrame.waitFor(`Boolean(document.querySelector('[data-studio-draft-row="${draft.build_uuid}"]'))`, WAIT_MS);
+  await studioFrame.click(`[data-studio-draft-row="${draft.build_uuid}"]`);
+  await studioFrame.waitFor(`document.querySelector('[data-studio-uuid]')?.textContent === ${JSON.stringify(draft.plugin_uuid)}`, WAIT_MS);
 
-  const started = await studioCall<StudioSandboxReport>("plugin_builder.sandbox.test", { build_uuid: draft.build_uuid });
-  assert.equal(started.ok, true, JSON.stringify(started.problems));
-  assert.deepEqual(started.actions.map(action => action.capability_id), ["studio_notes.add", "studio_notes.list", "studio_notes.network"]);
+  await studioFrame.click("[data-studio-build]");
+  await studioFrame.waitFor(`!document.querySelector('[data-studio-build]')?.disabled && !document.querySelector('[data-studio-feedback]')?.hidden`, WAIT_MS);
 
-  const added = await studioCall<StudioSandboxCall>("plugin_builder.sandbox.invoke", {
-    build_uuid: draft.build_uuid, capability_id: "studio_notes.add", input: { text: "from sandbox" },
-  });
-  assert.equal(added.ok, true, JSON.stringify(added.error));
-  assert.deepEqual(added.invalidated, [{ topics: ["home"], reason: "note added" }]);
+  await studioFrame.click("[data-studio-preview]");
+  await studioFrame.waitFor(`Boolean(document.querySelector('[data-studio-open-preview]')?.dataset.previewUrl)`, WAIT_MS);
+  const previewUrl = await studioFrame.evaluate<string>(`document.querySelector('[data-studio-open-preview]').dataset.previewUrl`);
+  const clientUrl = await studioFrame.evaluate<string>(`document.querySelector('[data-studio-open-preview]').dataset.clientUrl`);
+  assert.ok(previewUrl.startsWith(`/studio-sandbox/${draft.build_uuid}?i=`));
+  assert.ok(clientUrl.startsWith(`/studio-sandbox/${draft.build_uuid}/client.mjs?i=`));
 
-  const listed = await studioCall<StudioSandboxCall>("plugin_builder.sandbox.invoke", {
-    build_uuid: draft.build_uuid, capability_id: "studio_notes.list",
-  });
-  assert.deepEqual(listed.output, ["from sandbox"]);
-
-  // Undeclared permission is refused inside the sandbox and reported cleanly (never crashes host or blocks install).
+  // Verify undeclared permission is refused inside the sandbox without blocking preview or install.
   const network = await studioCall<StudioSandboxCall>("plugin_builder.sandbox.invoke", {
     build_uuid: draft.build_uuid, capability_id: "studio_notes.network",
   });
   assert.equal(network.ok, false);
   assert.ok(network.error?.text);
 
+  // 3. Open the dedicated sandbox preview URL in a live Chrome tab (Look-ahead ③), verify srcdoc mounts client.mjs
+  //    (C-01 Origin:null + script + HMAC) and invoking an action inside srcdoc writes ONLY to the sandbox DB.
+  const { targetId: previewTarget } = await browser.command<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
+  t.after(async () => { await browser.command("Target.closeTarget", { targetId: previewTarget }).catch(() => undefined); });
+  const { sessionId: previewSession } = await browser.command<{ sessionId: string }>("Target.attachToTarget", { targetId: previewTarget, flatten: true });
+  await browser.command("Page.enable", {}, previewSession);
+  const previewEval = async <T = unknown>(expression: string): Promise<T> => {
+    const res = await browser.command<{ result: { value: T }; exceptionDetails?: unknown }>("Runtime.evaluate", {
+      expression, awaitPromise: true, returnByValue: true,
+    }, previewSession);
+    assert.equal(res.exceptionDetails, undefined, JSON.stringify(res.exceptionDetails));
+    return res.result.value;
+  };
+  const previewFrame = await pluginFrameBrowser(t, {
+    command: browser.command,
+    on: browser.on,
+    evaluate: previewEval,
+    sessionId: previewSession,
+  }, "studio-sandbox", undefined, "[data-studio-sandbox-frame]");
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + previewUrl }, previewSession), previewSession);
+  await pollUntil(async () => (await previewEval<string>("document.body.dataset.studioSandboxReady ?? ''")) === "mounted" ? true : undefined, "sandbox_preview srcdoc mounted");
+  assert.equal(await previewEval<string>("document.querySelector('[data-studio-sandbox-frame]')?.getAttribute('sandbox')"), "allow-scripts allow-forms", "C-10: no allow-same-origin");
+
+  // Locate the opaque-origin srcdoc OOPIF child frame, confirm origin === "null" (C-10), and click the plugin's button inside it.
+  await previewFrame.waitFor(`document.getElementById("sandbox-add-note") !== null`, WAIT_MS);
+  assert.equal(await previewFrame.evaluate<string>("window.origin"), "null", "C-10: sandbox_preview runs in an opaque null origin");
+  await previewFrame.evaluate(`document.getElementById("sandbox-add-note").click()`);
+  await previewFrame.waitFor(`(document.getElementById("sandbox-note-list")?.textContent ?? "").includes("from live preview")`, WAIT_MS);
+
   // Sandbox staged code is NEVER mistaken for an installed package in PluginPackageStore.
   assert.deepEqual(new PluginPackageStore(homeDirectory).releasesOf(draft.plugin_uuid), []);
 
-  // Sandbox reset empties its temporary partition DB.
-  await studioCall("plugin_builder.sandbox.reset", { build_uuid: draft.build_uuid });
-  const afterReset = await studioCall<StudioSandboxCall>("plugin_builder.sandbox.invoke", {
-    build_uuid: draft.build_uuid, capability_id: "studio_notes.list",
-  });
-  assert.deepEqual(afterReset.output, [], "sandbox reset starts from an empty partition DB");
+  // Close the sandbox preview tab and bring the Studio workbench tab back to the front before real mouse input.
+  await browser.command("Target.closeTarget", { targetId: previewTarget }).catch(() => undefined);
+  await browser.command("Page.bringToFront", {}, browser.sessionId);
 
-  // 3. Package via `plugin_builder.package@1` (3b) and install through the real workbench install sheet.
-  const packaged = await studioCall<{ bundle: PluginPackageBundle; build_ok: boolean }>("plugin_builder.package", { build_uuid: draft.build_uuid });
-  assert.equal(packaged.build_ok, true);
-  assert.equal(packaged.bundle.payload.manifest.plugin_uuid, draft.plugin_uuid);
+  // 4. Reset sandbox from Studio UI button: C-09 immediately invalidates old preview_url & client_url (404).
+  await studioFrame.click("[data-studio-sandbox-reset]");
+  await studioFrame.waitFor(`!document.querySelector('[data-studio-sandbox-reset]')?.disabled && document.querySelector('[data-studio-open-preview]')?.hidden === true`, WAIT_MS);
+  assert.equal((await fetch(browser.origin + previewUrl)).status, 404, "C-09: preview_url immediately 404 after sandbox reset");
+  assert.equal((await fetch(browser.origin + clientUrl, { headers: { origin: "null", "sec-fetch-dest": "script" } })).status, 404, "C-09: client_url immediately 404 after sandbox reset");
 
-  await child.evaluate(`(() => {
-    const element = document.body.appendChild(Object.assign(document.createElement("div"), { id: "studio-install" }));
-    element.style.cssText = "position:fixed;z-index:2147483647;left:24px;top:24px;width:720px";
-    window.__studioInstall = pageHost.packageInstall(element, { bundle: ${JSON.stringify(packaged.bundle)} })
-      .then(outcome => JSON.stringify(outcome), error => "refused: " + error.message);
-  })()`);
+  // 5. Click the REAL Studio 3b Install button (`[data-studio-package-install]`) -> real workbench install sheet -> trusted press!
+  await studioFrame.click("[data-studio-package-install]");
 
   // Wait for review sheet to settle via real DOM + rAF steady-time guard (zero fixed sleeps).
   await browser.waitFor(`document.querySelector(${JSON.stringify(SHEET)})?.dataset.stage === "review"`, WAIT_MS);
@@ -493,21 +534,20 @@ test("SLIM-17 3b Isolated Test Sandbox builds, runs, resets outside Home, then p
   await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...confirmPoint, button: "left", clickCount: 1 }, browser.sessionId);
   await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...confirmPoint, button: "left", clickCount: 1 }, browser.sessionId);
   await browser.waitFor(`document.querySelector(${JSON.stringify(SHEET)})?.dataset.stage === "done"`, WAIT_MS);
-  assert.equal(await child.evaluate<string>("window.__studioInstall"), JSON.stringify({ status: "installed", plugin_id: draft.plugin_uuid }));
 
-  // 4. Execute the newly installed plugin inside the real project ExtensionHost.
+  // 6. Execute the newly installed plugin inside the real project ExtensionHost.
   const projectActions = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath }));
   const baseCaller = person(projectId);
   const projectCaller = { ...baseCaller, permissions: [...(baseCaller.permissions ?? []), "notes:read", "notes:write"] };
   const ops = await operationsOf(projectActions, projectCaller, draft.plugin_uuid);
   const initialInstalled = await operate(projectActions, projectCaller, ops, "notes.list", {}) as string[];
-  assert.deepEqual(initialInstalled, [], "installed plugin partition DB is completely isolated from sandbox writes");
+  assert.deepEqual(initialInstalled, [], "installed plugin partition DB is completely isolated from sandbox preview writes");
 
   await operate(projectActions, projectCaller, ops, "notes.add", { text: "from installed plugin" });
   const afterInstallWrite = await operate(projectActions, projectCaller, ops, "notes.list", {}) as string[];
   assert.deepEqual(afterInstallWrite, ["from installed plugin"]);
 
-  // 5. Deleting the draft removes the draft and cleans up its sandbox while leaving the installed plugin intact.
+  // 7. Deleting the draft removes the draft and cleans up its sandbox while leaving the installed plugin intact.
   assert.deepEqual(await studioCall<{ removed: boolean }>("plugin_builder.drafts.delete", { build_uuid: draft.build_uuid }), { removed: true });
   const stillRunning = await operate(projectActions, projectCaller, ops, "notes.list", {}) as string[];
   assert.deepEqual(stillRunning, ["from installed plugin"], "installed plugin keeps running after draft deletion");

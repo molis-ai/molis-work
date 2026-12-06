@@ -15,14 +15,15 @@
  *
  * Its reports are feedback; nothing here can refuse a trial install or an install.
  */
-import { createHash, randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAppContribution, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import type { StudioSandboxCall, StudioSandboxPort, StudioSandboxProblem, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import type { StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, StudioSandboxProblem, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { readSnapshotFile } from "@molis-ai/molis-work-storage";
 import { createPluginUiClient, UiHost } from "@molis-ai/molis-work-ui-host";
 import type { ExtensionHost } from "./extension-host/extension-host.js";
 import { homeExtensionHost } from "./extension-host/home-extension-host.js";
@@ -43,8 +44,53 @@ export interface StudioSandboxOptions {
   dataRoot?: string;
 }
 
+/** Per-Host process secret for sandbox preview URLs and `client.mjs` module keys (C-01); never written down. */
+const STUDIO_SANDBOX_PREVIEW_SECRET = randomBytes(32);
+
+export function studioSandboxPreviewKey(buildUuid: string, instanceId: string): string {
+  return createHmac("sha256", STUDIO_SANDBOX_PREVIEW_SECRET).update(`studio-preview\0${buildUuid}\0${instanceId}`).digest("hex");
+}
+
+export function studioSandboxClientKey(buildUuid: string, instanceId: string, sha256: string): string {
+  return createHmac("sha256", STUDIO_SANDBOX_PREVIEW_SECRET).update(`studio-client.mjs\0${buildUuid}\0${instanceId}\0${sha256}`).digest("hex");
+}
+
+function sameSecretHex(expected: string, given: string | null): boolean {
+  if (!given) return false;
+  const a = Buffer.from(expected), b = Buffer.from(given);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export interface StudioSandboxPreviewMeta {
+  readonly build_uuid: string;
+  readonly plugin_uuid: string;
+  readonly instance_id: string;
+  readonly title: string;
+  readonly has_client: boolean;
+  readonly client_url?: string;
+  readonly actions: readonly { readonly capability_id: string; readonly version: number }[];
+  readonly views: readonly string[];
+}
+
+export interface StudioSandboxPreviewHandle {
+  readPreviewClient(buildUuid: string, instanceId: string | null, version: string | null, key: string | null): Buffer | null;
+  readPreviewMeta(buildUuid: string, instanceId: string | null, key: string | null): StudioSandboxPreviewMeta | null;
+  invokePreview(
+    buildUuid: string,
+    instanceId: string | null,
+    key: string | null,
+    locale: string | null,
+    call: { readonly capability_id: string; readonly version?: number; readonly input: unknown },
+    signal?: AbortSignal,
+  ): Promise<StudioSandboxCall | null>;
+}
+
 interface Running {
   /** This start's own staged code and temporary partition: a reset removes these and nothing a later start made. */
+  readonly instanceId: string;
+  readonly buildDigest: string;
+  readonly clientSha256?: string;
+  readonly title: string;
   readonly code: string;
   readonly data: string;
   readonly definition: PluginDefinition;
@@ -177,6 +223,111 @@ class StudioSandbox implements StudioSandboxPort {
     }), signal);
   }
 
+  preview(draft: Parameters<StudioSandboxPort["preview"]>[0], signal?: AbortSignal): Promise<StudioSandboxPreview> {
+    this.folders(draft.build_uuid);
+    return raced(this.#queued(draft.build_uuid, async () => {
+      signal?.throwIfAborted();
+      let current = this.#running.get(draft.build_uuid);
+      const nextDigest = existsSync(draft.build) ? stagedBuildDigest(draft.build) : null;
+      if (!current?.contribution || !current.active || nextDigest === null || current.buildDigest !== nextDigest) {
+        const report = await this.#start(draft);
+        if (!report.ok) {
+          return {
+            ok: false,
+            problems: report.problems,
+            build_uuid: draft.build_uuid,
+            plugin_uuid: draft.plugin_uuid,
+            has_client: false,
+            actions: [],
+            views: [],
+          };
+        }
+        current = this.#running.get(draft.build_uuid);
+      }
+      signal?.throwIfAborted();
+      if (!current?.contribution || !current.active) {
+        return {
+          ok: false,
+          problems: [{ code: "reset", text: "The sandbox was reset before preview was ready." }],
+          build_uuid: draft.build_uuid,
+          plugin_uuid: draft.plugin_uuid,
+          has_client: false,
+          actions: [],
+          views: [],
+        };
+      }
+      const actions = (current.contribution.actions ?? []).map(({ capability_id, version }) => ({ capability_id, version }));
+      const views = (current.contribution.views ?? []).map(view => view.descriptor.contribution_id);
+      const preview_url = `/studio-sandbox/${encodeURIComponent(draft.build_uuid)}?i=${encodeURIComponent(current.instanceId)}&k=${studioSandboxPreviewKey(draft.build_uuid, current.instanceId)}`;
+      const client_url = current.clientSha256
+        ? `/studio-sandbox/${encodeURIComponent(draft.build_uuid)}/client.mjs?i=${encodeURIComponent(current.instanceId)}&v=${current.clientSha256}&k=${studioSandboxClientKey(draft.build_uuid, current.instanceId, current.clientSha256)}`
+        : undefined;
+      return {
+        ok: true,
+        problems: [],
+        build_uuid: draft.build_uuid,
+        plugin_uuid: draft.plugin_uuid,
+        instance_id: current.instanceId,
+        has_client: Boolean(current.clientSha256),
+        preview_url,
+        ...(client_url ? { client_url } : {}),
+        actions,
+        views,
+      };
+    }), signal);
+  }
+
+  readPreviewClient(buildUuid: string, instanceId: string | null, version: string | null, key: string | null): Buffer | null {
+    if (!BUILD_UUID.test(buildUuid) || !instanceId || !version || !key) return null;
+    const running = this.#running.get(buildUuid);
+    if (!running || !running.active || running.instanceId !== instanceId || running.clientSha256 !== version) return null;
+    if (!sameSecretHex(studioSandboxClientKey(buildUuid, instanceId, version), key)) return null;
+    try {
+      const bytes = readSnapshotFile(join(running.code, PLUGIN_PACKAGE_FILES.client), 64 * 1024 * 1024);
+      return createHash("sha256").update(bytes).digest("hex") === version ? bytes : null;
+    } catch {
+      return null;
+    }
+  }
+
+  readPreviewMeta(buildUuid: string, instanceId: string | null, key: string | null): StudioSandboxPreviewMeta | null {
+    if (!BUILD_UUID.test(buildUuid) || !instanceId || !key) return null;
+    const running = this.#running.get(buildUuid);
+    if (!running || !running.active || !running.contribution || running.instanceId !== instanceId) return null;
+    if (!sameSecretHex(studioSandboxPreviewKey(buildUuid, instanceId), key)) return null;
+    const client_url = running.clientSha256
+      ? `/studio-sandbox/${encodeURIComponent(buildUuid)}/client.mjs?i=${encodeURIComponent(running.instanceId)}&v=${running.clientSha256}&k=${studioSandboxClientKey(buildUuid, running.instanceId, running.clientSha256)}`
+      : undefined;
+    return {
+      build_uuid: buildUuid,
+      plugin_uuid: running.context.plugin_id,
+      instance_id: running.instanceId,
+      title: running.title,
+      has_client: Boolean(running.clientSha256),
+      ...(client_url ? { client_url } : {}),
+      actions: (running.contribution.actions ?? []).map(({ capability_id, version }) => ({ capability_id, version })),
+      views: (running.contribution.views ?? []).map(view => view.descriptor.contribution_id),
+    };
+  }
+
+  invokePreview(
+    buildUuid: string,
+    instanceId: string | null,
+    key: string | null,
+    locale: string | null,
+    call: { readonly capability_id: string; readonly version?: number; readonly input: unknown },
+    signal?: AbortSignal,
+  ): Promise<StudioSandboxCall | null> {
+    if (!BUILD_UUID.test(buildUuid) || !instanceId || !key) return Promise.resolve(null);
+    if (!sameSecretHex(studioSandboxPreviewKey(buildUuid, instanceId), key)) return Promise.resolve(null);
+    return raced(this.#queued(buildUuid, async () => {
+      signal?.throwIfAborted();
+      const running = this.#running.get(buildUuid);
+      if (!running || !running.active || !running.contribution || running.instanceId !== instanceId) return null;
+      return this.#invoke(running, locale, call, signal);
+    }), signal);
+  }
+
   /**
    * Stops the draft's sandbox now, without waiting behind its queue: a start or a call that never returns is cut off (its worker ends once
    * the stop hook's wait is over, and what was waiting on it fails), then the staged code and data of the instance it stopped are removed:
@@ -241,17 +392,22 @@ class StudioSandbox implements StudioSandboxPort {
     mkdirSync(base.code, { recursive: true, mode: 0o700 });
     mkdirSync(base.data, { recursive: true, mode: 0o700 });
     const code = mkdtempSync(join(base.code, "s-")), data = realpathSync(mkdtempSync(join(base.data, "s-")));
+    const buildDigest = stagedBuildDigest(draft.build);
     let definition: PluginDefinition;
+    let clientSha256: string | undefined;
     try {
       stageStudioBuild(draft.build, code);
+      const clientPath = join(code, PLUGIN_PACKAGE_FILES.client);
+      if (existsSync(clientPath)) clientSha256 = createHash("sha256").update(readFileSync(clientPath)).digest("hex");
       const release: InstalledRelease = { pluginId: manifest.plugin_uuid, digest: stagedBuildDigest(code), directory: code, publishedAt: new Date().toISOString(), packaged: {
-        manifest, code: { entrySha256: createHash("sha256").update(readFileSync(join(code, PLUGIN_PACKAGE_FILES.entry))).digest("hex") } } };
+        manifest, code: { entrySha256: createHash("sha256").update(readFileSync(join(code, PLUGIN_PACKAGE_FILES.entry))).digest("hex"), ...(clientSha256 ? { clientSha256 } : {}) } } };
       definition = codePackageDefinition(release, { host: this.options.extensionHost ?? (() => homeExtensionHost(this.#home)) });
     } catch (error) {
       this.#discard({ code, data });
       return failed(problemOf("stage-failed", error));
     }
     const install_id = `${STUDIO_SANDBOX_PARTITION}:${draft.build_uuid}`, installation_generation = randomUUID();
+    const instanceId = randomUUID();
     // The Manifest's own permissions, in memory for this sandbox only: never the person's grants, never written anywhere.
     const grants = [...new Set(manifest.permissions.map(item => item.permission))];
     const releases: Array<() => void> = [];
@@ -261,7 +417,7 @@ class StudioSandbox implements StudioSandboxPort {
         if (!running?.active) throw stopped();
         if (!grants.includes(permission)) throw pluginErrors.grant_denied(`沙箱里的插件没有申报 ${permission}`);
       } };
-    running = { code, data, definition, context, contribution: undefined, invalidated: [], active: true,
+    running = { instanceId, buildDigest, ...(clientSha256 ? { clientSha256 } : {}), title: manifest.name || draft.plugin_uuid, code, data, definition, context, contribution: undefined, invalidated: [], active: true,
       release: () => { running!.active = false; for (const item of releases.splice(0)) { try { item(); } catch { /* released with the sandbox */ } } } };
     const current = running;
     // Known to reset from here on, so a start that never returns can be stopped.
@@ -344,6 +500,14 @@ export function pluginStudioSandboxFor(home: string, options: StudioSandboxOptio
     sandboxes.set(given, sandbox);
   }
   return sandbox;
+}
+
+/** Returns the active sandbox preview handle for a Home (if a sandbox has been created), without mutating or creating one. */
+export function studioSandboxPreviewHandle(home: string): StudioSandboxPreviewHandle | undefined {
+  const direct = sandboxes.get(resolve(home));
+  if (direct) return direct;
+  try { return sandboxes.get(realpathSync(home)); }
+  catch { return undefined; }
 }
 
 /**

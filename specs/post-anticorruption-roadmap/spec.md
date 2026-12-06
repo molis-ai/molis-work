@@ -42,6 +42,8 @@
 
 2026-12-04 按后续批次计划审阅拍板（[决定 82](reference/decisions.md#decision-82)，[依赖图 12-04](reference/dependencies.md#deps-2026-12-04-roadmap-review)）：不新增批次，依赖图无环；① 创作台 [114](reference/batches/114.md) 维持「全部前置合入后开工、中间不停」；② M1 首发带自动更新，原 `SRV-8-A` 提前进发行批作 [`REL-4-D`](reference/batches/rel-4.md#rel-4-item-4)；③ 发行批加 [`REL-4-C`](reference/batches/rel-4.md#rel-4-item-3)（平台自有库的轻量结构变更步骤与协议版本标记，不恢复重型升级引擎）；④ 去掉五处用不上的等待（`125-3` 不等 `125-2`、`121-2` 不等 `123-2`、`119-5` 不等 `124-2`、`123-4` 不等 `123-3`、`76` 不等 `115-4`/`115-7`/`115-8`/`115-9`）；同时校正一批过时与相互矛盾的写法，未定归属的顺序隐患登记在依赖图「遗留」表。
 
+2026-12-05 按后 113 批次保守拆小与「先建旧路再重修」全量防返工复查拍板（[决定 84](reference/decisions.md#decision-84)，[依赖图 12-05](reference/dependencies.md#deps-2026-12-05-rework-slicing)）：**零触碰第 `113` 批**、不新增批次、不松任何跨批门禁（维持 `114` 决定 82 ①、`62-0`/`65-0` 各自一次换包、`56-3`/`57`/`76`/`127-5` 全部门禁与完整范围），全图严格无环；① 对后 113 巨型单 PR 允许在既定交付项内拆成 2～4 个职责清晰的串行小 PR 推进，并将 [`76`](reference/batches/76.md) 与 [`126-3`](reference/batches/126.md#batch-126-item-3) 统一为「缺陷按主人拆独立修复 PR 先合、验收 PR 只交洁净报告」；② 落地 12 条局部依赖边校正（`110 → 127-1 → 91B-0`、`127-3 → 91-2`、`91-0c → 127-5`、`127-4 → 104-2`、`62-1A → 63-1`、`125-3 → 125-4 → 117-4`、`125-3 → 122-2 → 121-2 → 117-2`、`127-3 & 62-4A → 119-3`、`115-6 → 117-7`、`123-3 → 123-5`、`119-5 → 124-5`、`62-4B → 116-4`、`120-2 → REL-2`、`113-6 → REL-3-A`、`73-B → REL-4-B`、`REL-4-C → SRV-1-3`）与 29 项防返工归位（一次性结清 12-04 遗留表除 `113` 内部外的全部 16 项）。
+
 | 批次 | 批次内内容 |
 | --- | --- |
 | [01](reference/batches/01.md) | [基线、旧成果与在途需求核对](reference/batches/01.md#batch-01-item-1) |
@@ -195,7 +197,7 @@
 |  | [`62-4A` · Goal × TaskBoard 通用底座、3+1 插话、共享 `/plan→cells`、即时反馈、中性 `step_pause_mode`、Opt-In 对话板/清理接入、唯一共享 `/` `prompt-commands` 与退役 `ending-review`（PR 4A，与 `62-2/3`、`62-4B` 并行；[决定 76](reference/decisions.md#decision-76)、[决定 78](reference/decisions.md#decision-78)）](reference/batches/62.md#batch-62-item-4a) |
 |  | [`62-4B` · 中性 Agent 会话底座、结构化 `AgentReviewRow`（供 `121-2` 消费）、`agent-host` 二级结构化函数口（同服 `judgment-rules` 与默认模型划选 Context Bus）、类型化 `reason_code` 与单点 `project-guidance` 注入（PR 4B，与 `62-2/3`、`62-4A` 并行；[决定 78](reference/decisions.md#decision-78)）](reference/batches/62.md#batch-62-item-4b) |
 |  | [`62-1B` · 服务矩阵缺口收口（Feed 默认搜索、操作卡三语字段等）与核心服务真实闭环验收](reference/batches/62.md#batch-62-item-3) （**→ [`124-2`](reference/batches/124.md#batch-124-item-2)**，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
-| [63](reference/batches/63.md) | [`63-1` · Piece 0 观测埋点补齐与批量证据读取合同（串行 2 PR，PR 1：结清 `BL-evaluation-read-cost` 与 `BL-b42-followups ①`，等 `111`／`91-2`／`104-1`）](reference/batches/63.md#batch-63-item-1) |
+| [63](reference/batches/63.md) | [`63-1` · Piece 0 观测埋点补齐与批量证据读取合同（串行 2 PR，PR 1：结清 `BL-evaluation-read-cost` 与 `BL-b42-followups ①`，等 `111`／`91-2`／`104-1`／`62-1A`）](reference/batches/63.md#batch-63-item-1) |
 |  | [`63-2` · 全平台评测引擎、校准裁判、Clean v1 实验账本、「设置 › 评测」图形化后台与跨批样本库（PR 2，复用 Isolated Test Sandbox 冒烟评测，等 `63-1`／`62-1A`）](reference/batches/63.md#batch-63-item-2) |
 | [63A](reference/batches/63a.md) | [`63A-0` · 拆分 106KB `MemoryService` 巨类纯结构重构（有序 3 PR，PR 1：清 `BL-memory-p1-residuals`，等 `111`）](reference/batches/63a.md#batch-63a-item-0) （**→ [`116-2`](reference/batches/116.md#batch-116-item-2)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`63A-1` · 记忆形成质量与情景记忆（P2-01，PR 2：修 `sameText` 反转误合并、批量语义比对与形成预算，`MEM-45～63`）](reference/batches/63a.md#batch-63a-item-1) （**→ [`116-3`](reference/batches/116.md#batch-116-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
@@ -228,7 +230,7 @@
 | [74](reference/batches/74.md) | [个人同步完整交付 → SRV-5](reference/batches/74.md#batch-74-item-1) |
 | [75](reference/batches/75.md) | [`75-A` · 本机使用统计与调用用量、KV-Cache 省钱及诚实费用面板（本批唯一 PR：按需懒加载只读聚合，等 `62-0`／`63-1`／`104-1`）](reference/batches/75.md#batch-75-item-1) |
 |  | [`75-B` · macOS 服务菜单、快捷指令与 App Intents 安全送入 Work（PR 2：只收素材禁自动跑命令，未启用插件保底进 `system.shelf` 零丢件）](reference/batches/75.md#batch-75-item-3) （**→ [`119-6`](reference/batches/119.md#batch-119-item-6)**，[决定 73](reference/decisions.md#decision-73)） |
-| [76](reference/batches/76.md) | [`76-1` · 阶段 3 全平台与主动效果收官验收（单 PR 闭环：隔离 Clean v1 跨周时间线实测、`设置 › 评测` 与 `75-A` 双向对账、同 PR 修净缺陷且调优必附 `validation` 零回归证据；真人日常观察并行至 `114-8`／`90` 签结）](reference/batches/76.md#batch-76-item-1) |
+| [76](reference/batches/76.md) | [`76-1` · 阶段 3 全平台与主动效果收官验收（隔离 Clean v1 跨周时间线实测、`设置 › 评测` 与 `75-A` 双向对账、缺陷按主人拆独立修复 PR 先合并且必附 `validation` 零回归证据、最后出洁净验收报告 PR；真人日常观察并行至 `114-8`／`90` 签结，[决定 84](reference/decisions.md#decision-84)）](reference/batches/76.md#batch-76-item-1) |
 | [77](reference/batches/77.md) | [手动场景组装 → 并入 114](reference/batches/77.md)（2026-11-29，[决定 71](reference/decisions.md#decision-71)） |
 | [78](reference/batches/78.md) | [个人助理场景组装入口 → 并入 114](reference/batches/78.md)（2026-11-29，[决定 71](reference/decisions.md#decision-71)） |
 | [79](reference/batches/79.md) | [团队身份与访问 → SRV-6](reference/batches/79.md#batch-79-item-1) |
@@ -379,7 +381,7 @@
 | [121](reference/batches/121.md) | [`121-1` · 体检与定样（含动态下一步推荐按钮双方案高保真对照）](reference/batches/121.md#batch-121-item-1)（2026-11-30 新增智能呈现专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
 |  | [`121-2` · 智能呈现第二片：各类卡片统一挂载、声明式 `ActionCardDeclaration`、独占 5→1 审批／3→1 恢复卡、对话交互控件与 `acceptance` 收口](reference/batches/121.md#batch-121-item-2)（原 `53-2`＋`53-1` 交互控件；[决定 78](reference/decisions.md#decision-78)） |
 |  | [`121-3` · 智能组合第三片：跨插件动态拼面与分区首页按需「智能整理」](reference/batches/121.md#batch-121-item-3)（原 `64-2`） |
-|  | [`121-4` · 全站呈现声明与三语帮助补缺、旧项清账](reference/batches/121.md#batch-121-item-4)（原 `83-B`） |
+|  | [`121-4` · 全站呈现声明补缺与旧项清账（原三语帮助与 `FSS-40` 总审计移交 `126-3`，[决定 84](reference/decisions.md#decision-84)）](reference/batches/121.md#batch-121-item-4)（原 `83-B`） |
 |  | [`121-5` · 整项验收](reference/batches/121.md#batch-121-item-5) |
 | [122](reference/batches/122.md) | [`122-1` · 体检与定样](reference/batches/122.md#batch-122-item-1)（2026-11-30 新增主线专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
 |  | [`122-2` · 主线第二片：整理主线与事项变对象](reference/batches/122.md#batch-122-item-2)（原 `53-3`） |
@@ -401,16 +403,16 @@
 | [125](reference/batches/125.md) | [`125-1` · 体检与定样](reference/batches/125.md#batch-125-item-1)（2026-11-30 新增日程待办与提醒专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)；Schedule 纯触发器化＋人用日程归 Jelly＋通用通知渠道 Manifest） |
 |  | [`125-2` · 等待分组与时长、待办整理样本](reference/batches/125.md#batch-125-item-2)（原 `55-2`、`55-3`） |
 |  | [`125-3` · 全平台通用通知渠道 Manifest（`notifications.channels`）、到期核实与用户自选档位](reference/batches/125.md#batch-125-item-3)（原 `56-1`） |
-|  | [`125-4` · 月／季／年重复（`Schedule` 收口纯定时触发器，人用日程统一归 `Jelly`）](reference/batches/125.md#batch-125-item-4)（原 `55-1`） |
+|  | [`125-4` · 全量 5 种日历重复（日／周／月／季／年）、`Schedule` 收口纯定时触发器、`Jelly` 人用日程与全仓调度器收敛](reference/batches/125.md#batch-125-item-4)（原 `55-1`＋`52-1` 日历重复规则，[决定 84](reference/decisions.md#decision-84)） |
 |  | [`125-5` · 整项验收](reference/batches/125.md#batch-125-item-5) |
 | [126](reference/batches/126.md) | [`126-1` · 体检与定样](reference/batches/126.md#batch-126-item-1)（2026-11-30 新增外观与语言专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
 |  | [`126-2` · 结构化配色自定义、可读性温和提示、中日文字距与助理做皮肤（精简掉本地字体导入）](reference/batches/126.md#batch-126-item-2)（原 `71-1`） |
 |  | [`126-3` · 全站三语与外观总验收（全局三语＋黄金 E2E 与缺键清零）](reference/batches/126.md#batch-126-item-3)（原 `71-2`、`56-2`） |
-| [127](reference/batches/127.md) | [`127-1` · 合同与新包：提示词去版本、三类、单正文与 `reply_language`，正式定名 `horizontal/prompts` 登记与双通道解析，插件声明只剩一种写法](reference/batches/127.md#batch-127-item-1)（2026-11-30 新增，等 `113` 全部合入，与 `110`、`111` 并行；5 项各一个 PR，[决定 74](reference/decisions.md#decision-74)、[决定 76](reference/decisions.md#decision-76)、[需求](../prompt-governance/spec.md)） |
+| [127](reference/batches/127.md) | [`127-1` · 合同与新包：提示词去版本、三类、单正文与 `reply_language`，正式定名 `horizontal/prompts` 登记与双通道解析，插件声明只剩一种写法](reference/batches/127.md#batch-127-item-1)（2026-11-30 新增，等 `113` 与 `110` 合入后开工，与 `111` 并行；5 项支持批内串行小 PR，[决定 74](reference/decisions.md#decision-74)、[决定 76](reference/decisions.md#decision-76)、[决定 84](reference/decisions.md#decision-84)、[需求](../prompt-governance/spec.md)） |
 |  | [`127-2` · 英文化、补登记与去重](reference/batches/127.md#batch-127-item-2) |
 |  | [`127-3` · 角色、技能与场景能力收口（对齐 115–126 新结构，搬迁前留一次本机默认模型轻量对照）](reference/batches/127.md#batch-127-item-3) |
 |  | [`127-4` · 界面文案侧：平台不点名插件、不走词典的出口收回、二元语言分支清零、未引用词条升 CI 报错](reference/batches/127.md#batch-127-item-4) |
-|  | [`127-5` · 开发文档英文化与对账（排在 `111-3` 后；只收口已落地 `113`/`111` 规范英文终稿与决定 79 反填表软指引，6 份 Opt-In 合同文档由 `91B-0`/`62-4A`/`119-5`/`121-2`/`124-6`/`125-3` 各自同 PR 追加）](reference/batches/127.md#batch-127-item-5) |
+|  | [`127-5` · 开发文档英文化与对账（排在 `111-3` 与 `91-0c` 后；只收口已落地 `113`/`111`/`91-0c` 规范英文终稿与决定 79 反填表软指引，6 份 Opt-In 合同文档由 `91B-0`/`62-4A`/`119-5`/`121-2`/`124-6`/`125-3` 各自同 PR 追加）](reference/batches/127.md#batch-127-item-5) |
 | [128](reference/batches/128.md) | [`128-1` · 平台合同、`molisCraft.transfer` 动效内核与 `/__ui/catalog` 交互定样（定样关口）](reference/batches/128.md#batch-128-item-1)（2026-12-03 新增，等 `91B-1` 合入，与 `91B-2/3`、`62`、`104`、`105` 并行；3 项各一个 PR，[决定 80](reference/decisions.md#decision-80)、[需求](../spatial-transfer/spec.md)） |
 |  | [`128-2` · 外壳 `spatial-transfer` 锚点引擎、`srcdoc` 安全快照桥接与全平台既有枢纽自动接管（覆盖 A～E、G 类含 `openBehind` 后台开标签）](reference/batches/128.md#batch-128-item-2) |
 |  | [`128-3` · AI 跨插件协作与端口联动 SSE `transfer_hint`（克制触发＋叠堆节流）、文档/Skill 同步与全量验收](reference/batches/128.md#batch-128-item-3) |
@@ -440,7 +442,7 @@
 |  | [`SRV-6-C` · 在途撤权、自动清退本机共享项目副本（保本人未发离线增量进 `system.shelf`）与两名真实成员完整项目验收（PR 3）](reference/batches/srv-6.md#srv-6-item-3) |
 | [SRV-7](reference/batches/srv-7.md) | [`SRV-7-A` · 共享项目获准来源采集、本机按预算有界提炼（云端零模型密钥）、矛盾并列保留分歧与撤权阻断（串行 2 PR，PR 1）](reference/batches/srv-7.md#srv-7-item-1) |
 |  | [`SRV-7-B` · 成员可随时收回团队记忆发布（对齐决定 70 `D-45`）、懒加载三语管理页（安静零通知打扰）、三类交接 Zone 4 消费与接入「`设置 › 评测`」验收（PR 2）](reference/batches/srv-7.md#srv-7-item-2) |
-| [SRV-8](reference/batches/srv-8.md) | [`SRV-8-A` · `arm64` 自动更新、后台秒级库级副本彩排与不打断运行中 AI 任务的延后重启／回退（独立并行 3 PR，PR 1）](reference/batches/srv-8.md#srv-8-item-1) （**→ [`REL-4-D`](reference/batches/rel-4.md#rel-4-item-4)**，[决定 82](reference/decisions.md#decision-82)） |
+| [SRV-8](reference/batches/srv-8.md) | [`SRV-8-A` · `arm64` 自动更新、后台秒级库级副本彩排与不打断运行中 AI 任务的延后重启／回退（本批现留 `SRV-8-B` ∥ `SRV-8-C` 2 个独立并行 PR）](reference/batches/srv-8.md#srv-8-item-1) （**→ [`REL-4-D`](reference/batches/rel-4.md#rel-4-item-4)**，[决定 82](reference/decisions.md#decision-82)） |
 |  | [`SRV-8-B` · 本机端到端加密增量定时在线热备（对齐决定 70 `D-57` SQLite 热备不停写）与非空先拍快照恢复（PR 2：含记忆遗忘墓碑，排除密钥／路径／索引与大日志库）](reference/batches/srv-8.md#srv-8-item-2) |
 |  | [`SRV-8-C` · 默认关闭、开启前透明预览脱敏样例的可选崩溃上报（PR 3：接 `REL-3-A`／`70-1` 脱敏底座）](reference/batches/srv-8.md#srv-8-item-3) |
 

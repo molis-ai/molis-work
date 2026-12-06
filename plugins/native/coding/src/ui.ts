@@ -207,7 +207,7 @@ function renderEmpty(p: CodingUiPrimitives): string {
 }
 
 /**
- * 「本轮设置」 (screen-polish §6.7): the model's rows, then 「规则 N」 (batch12-design §3.7), whose way out when the output is the default location is the project's 输入与输出 settings.
+ * 「本轮设置」 (screen-polish §6.7): the model's rows, then 「规则 N」 (batch12-design §3.7), whose way out when the default directory is the default location is the project's 文件夹 settings.
  * The model's rows are the SDK's settings section (composer-model.ts fills its rows). The outer `coding-rules__body` is one item
  * of the form body's grid that keeps its own height: the rows clip what overflows them, so as a grid item of a body that is short
  * of room they would be squeezed to nothing instead of the body scrolling.

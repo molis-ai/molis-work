@@ -11,8 +11,8 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 
 /**
  * C1 的验收：Coding 够得到工作区目录这份事实，而且够不到它不该够到的东西。
- * 见 specs/coding-plugin/implementation.md 的 C1。目录这份事实现在是 `projects.directories.get@1`（输入目录与唯一的输出目录，
- * specs/shared-sources-and-surfaces §3），由 Home 的目录库回答。
+ * 见 specs/coding-plugin/implementation.md 的 C1。目录这份事实现在是 `projects.directories.get@1`（项目关联的文件夹，各自只读或可读写，
+ * 其中一个是默认工作目录；第 113 批 D-10），由 Home 的目录库回答。
  */
 
 /** Two projects in one Home; `catalog` says whether the Host is given the Home catalog that keeps their folders. */
@@ -37,10 +37,10 @@ test("工作区能力只回答本运行时那个项目，答案里没有可写�
     const folder = join(item.home, "goalboard");
     await mkdir(folder);
     const before = await item.read(item.a);
-    await item.client(item.a).invoke(item.person(item.a), projectDirectoryActions.addInput, { workspace_path: folder, expected_revision: before.revision });
+    await item.client(item.a).invoke(item.person(item.a), projectDirectoryActions.add, { workspace_path: folder, expected_revision: before.revision });
     const own = await item.read(item.a);
     assert.equal(own.project_id, item.a.project_id);
-    const added = own.directories.find(row => row.roles.includes("input"));
+    const added = own.directories.find(row => !row.default);
     assert.equal(added?.canonical_path, await realpath(folder));
     assert.equal(added?.realpath_verified, true);
     // 能力不收 project id 参数，所以插件没法问别的项目：B 读不到 A 的文件夹，输入里写的 project id 在处理前就被丢掉（读到的仍是 A 自己的），冒充 B 的调用在 A 这里被拒
@@ -49,19 +49,19 @@ test("工作区能力只回答本运行时那个项目，答案里没有可写�
       await item.client(item.a).invoke(item.person(item.a), projectDirectoryActions.get, {}));
     await assert.rejects(item.client(item.a).invoke(item.person(item.b), projectDirectoryActions.get, {}),
       (error: { code?: string }) => ["actions.scope_mismatch", "actions.owner_mismatch"].includes(error.code ?? ""));
-    // 只有已核过的路径和角色，没有句柄、没有写入面
-    for (const row of own.directories) assert.deepEqual(Object.keys(row).sort(), ["canonical_path", "display_name", "realpath_verified", "roles", "state", "workspace_id"]);
+    // 只有已核过的路径、只读或可读写、是不是默认工作目录，没有句柄、没有写入面
+    for (const row of own.directories) assert.deepEqual(Object.keys(row).sort(), ["access", "canonical_path", "default", "display_name", "realpath_verified", "state", "workspace_id"]);
   } finally {
     await item.close();
   }
 });
 
-test("项目没有选文件夹时如实回答：只有它自己的默认输出目录，没有输入目录，不编一个路径", async () => {
+test("项目没有选文件夹时如实回答：只有它自己的默认位置，没有别的文件夹，不编一个路径", async () => {
   const item = await fixture();
   try {
     const { directories } = await item.read(item.a);
-    assert.deepEqual(directories.map(row => row.roles), [["output"]], "exactly one output, the project's default location, and no input");
-    assert.notEqual(directories[0]!.canonical_path, (await item.read(item.b)).directories[0]!.canonical_path, "each project's default output is its own");
+    assert.deepEqual(directories.map(row => [row.default, row.access]), [[true, "read_write"]], "exactly one folder, the project's default location, read-write");
+    assert.notEqual(directories[0]!.canonical_path, (await item.read(item.b)).directories[0]!.canonical_path, "each project's default location is its own");
   } finally {
     await item.close();
   }

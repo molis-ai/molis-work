@@ -11,7 +11,7 @@ import { issueView, ISSUE_FRAME, personalIssues, type IssueBrowser } from "./fix
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openPagesStore, openPptStore } from "./fixtures/plugin-home-stores.js";
-import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 const appearance = "/api/ui/appearance";
 const stylesheet = "/assets/ui-skin/folio-1.css";
@@ -96,7 +96,7 @@ async function seedOutputFile(b: IssueBrowser, projectId: string) {
   const directory = join(b.homeDirectory, "appearance-window-files"), filename = "appearance-windows.txt", original = "保留 Files 原文 A & B\n";
   await mkdir(directory);
   await writeFile(join(directory, filename), original);
-  const { workspace_id } = await setProjectOutputFolder(b.web, projectId, directory);
+  const { workspace_id } = await setProjectDefaultFolder(b.web, projectId, directory);
   return { original, objectId: `${workspace_id}:${filename}` };
 }
 

@@ -34,8 +34,8 @@ async function materialsHome(t: TestContext, plugins: readonly string[] = ["diff
   await writeFile(join(folder, "notes.md"), "第一行\nsecond line 🙂\n");
   const settings = `/projects/${project.project_id}/api/project-settings/directories`;
   const { revision } = await f.web.get<ProjectDirectories>(settings);
-  const changed = await f.web.post<ProjectDirectories>(settings, { change: "set_output", input: { workspace_path: folder, expected_revision: revision } });
-  const output = changed.directories.find(row => row.roles.includes("output"))!;
+  const changed = await f.web.post<ProjectDirectories>(settings, { change: "set_default", input: { workspace_path: folder, expected_revision: revision } });
+  const output = changed.directories.find(row => row.default)!;
   // Opening the project page starts its plugins, so ports and Diff's inputs are live.
   assert.equal((await fetch(`${f.origin}/projects/${project.project_id}/`, { headers: { origin: f.origin, "x-molis-work-control-token": f.controlToken } })).status, 200);
   const owner = await f.host.withProject(project.reference, opened => opened);
@@ -272,8 +272,8 @@ test("BSH-08 the side panel's folder source is the platform's: every project fol
   await writeFile(join(input, "chart.png"), png);
   const settings = `/projects/${m.project.project_id}/api/project-settings/directories`;
   const { revision } = await m.f.web.get<ProjectDirectories>(settings);
-  const added = await m.f.web.post<ProjectDirectories>(settings, { change: "add_input", input: { workspace_path: input, expected_revision: revision } });
-  const inputFolder = added.directories.find(row => !row.roles.includes("output"))!;
+  const added = await m.f.web.post<ProjectDirectories>(settings, { change: "add", input: { workspace_path: input, expected_revision: revision } });
+  const inputFolder = added.directories.find(row => !row.default)!;
 
   const page = await m.call<FileEntriesPage>(materialsFileSource.entries, { cursor: null, limit: 500 });
   const listed = page.entries.map(entry => [...entry.folder, entry.title].join("/")).sort();

@@ -292,7 +292,7 @@ const plain = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 
 /**
- * The folder, resolved: its root is the project's linked workspace named by the call, or its output directory (from the catalog, read now), or the plugin's owner
+ * The folder, resolved: its root is the project's linked workspace named by the call, or its default working directory (from the catalog, read now), or the plugin's owner
  * files; the real path must stay inside the root's real path and be a directory. Authority is checked again after every wait. A link
  * swapped into the path between this check and the spawn is not caught (S-103 does not cover it); the spawn uses the resolved `target`.
  */
@@ -306,15 +306,15 @@ async function terminalDirectory(home: string, directory: PluginTerminalDirector
     if (!projectId) throw new ActionError("actions.forbidden", "工作目录只在项目里的调用中可用");
     check();
     const named = directory.workspace_id;
-    // No folder named is the output (SSC-17); a folder that is only an input is read, never run in (user 2026-11-08). A default output
-    // directory not made yet is made here, after its checks, before the terminal opens in it (SSC-24).
+    // No folder named is the default directory (SSC-17); a folder the person set read-only is read, never run in (S-directory-read-only).
+    // A default location not made yet is made here, after its checks, before the terminal opens in it (SSC-24).
     const linked = await withTerminalCatalog(home, check, projects => {
       const directories = projects.projectDirectories(projectId).directories;
-      const folder = named === undefined ? directories.find(item => item.roles.includes("output")) : directories.find(item => item.workspace_id === named);
+      const folder = named === undefined ? directories.find(item => item.default) : directories.find(item => item.workspace_id === named);
       return folder ? projects.prepareWorkspaceDirectory(projectId, folder.workspace_id, "write").path : undefined;
     });
     check();
-    if (!linked) throw named === undefined ? new ActionError("actions.unavailable", "这个项目还没有输出目录")
+    if (!linked) throw named === undefined ? new ActionError("actions.unavailable", "这个项目还没有默认工作目录")
       : new ActionError("actions.forbidden", "不是本项目已关联的工作目录");
     rootPath = linked;
   }

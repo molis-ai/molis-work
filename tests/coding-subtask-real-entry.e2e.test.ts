@@ -40,9 +40,9 @@ for (const entry of ["board", "card", "results"] as const) test(`Coding's ${entr
   await b.click("[data-directory-panel=project-settings] [data-settings-section=workspaces]");
   await b.waitFor("document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
   await b.evaluate(`(()=>{const field=document.querySelector('[data-directories-add] [name=path]');field.value=${JSON.stringify(workspace)};field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-  await b.click("[data-directories-add] [type=submit]"); await b.waitFor("document.querySelector('[data-directories-inputs]').textContent.includes('coding-subtask-entry')");
-  await b.click("[data-directories-inputs] [data-directory-row]:has([title$='/coding-subtask-entry']) [data-act=set-output]");
-  await b.waitFor("document.querySelector('[data-directories-output] [data-text=path]')?.title.endsWith('/coding-subtask-entry')");
+  await b.click("[data-directories-add] [type=submit]"); await b.waitFor("document.querySelector('[data-directories-list]').textContent.includes('coding-subtask-entry')");
+  await b.click("[data-directories-list] [data-directory-row]:has([title$='/coding-subtask-entry']) [data-act=set-default]");
+  await b.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/coding-subtask-entry')");
   await b.click('[data-plugin-strip] [data-plugin-id="coding"]');
   await b.waitFor("document.querySelector('[data-work-surface=coding]')?.dataset.uiClientState==='ready'");
   await main.click("[data-coding-new]");

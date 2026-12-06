@@ -463,7 +463,7 @@ it("SRB-16 context_unbind reports a directory relation the person made as kept a
       .map(record => [path.basename(record.canonical_path), record.person_project_ids]);
     try {
       const project = await catalog.createProject({ display_name: "目录来源", actor_id: "user" });
-      catalog.addWorkspaceProject({ canonical_path: own, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+      catalog.addWorkspaceProject({ canonical_path: own, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
       const inOwn = runtimeIn(own, "own-entry"), inBrought = runtimeIn(brought, "brought-entry");
       const arguments_ = { binding_scope: "workspace", project_id: project.project_id, user_confirmed: true };
       assert.equal((await call(inOwn, "molis_work_v1_context_bind", { project_id: project.project_id, user_confirmed: true })).result.isError, false);

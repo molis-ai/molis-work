@@ -558,7 +558,7 @@ test("CHO-13: Coding /state inspects git, missing deps, scripts/ports, and .env.
   await writeFile(join(envDir, ".env"), `DATABASE_URL=postgres://local\n${["STRIPE", "SECRET", "KEY"].join("_")}=${rawEnvToken}\n`, "utf8");
   const readOtherDirs = await call<{ revision: string }>(other.project_id, "/api/project-settings/directories");
   const setOtherDir = await call(other.project_id, "/api/project-settings/directories", {
-    change: "set_output", input: { workspace_path: envDir, expected_revision: readOtherDirs.body.revision },
+    change: "set_default", input: { workspace_path: envDir, expected_revision: readOtherDirs.body.revision },
   });
   assert.equal(setOtherDir.status, 200);
 

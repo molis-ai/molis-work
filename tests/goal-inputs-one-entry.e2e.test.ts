@@ -7,7 +7,7 @@ import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
-import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 // A Goal's inputs have one entry (artifact-positioning 五.1, 「合成一种入口」): 「加输入…」 lists what the project holds, and
 // the person chooses whether the Goal follows the original or fixes this version.
@@ -121,7 +121,7 @@ test("BSH-08 SSC-28 a Goal follows a project-folder file with what was read, and
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "跟进.txt"), "第一版\n");
   await writeFile(join(directory, "定稿.txt"), "定下来的话\n");
-  await setProjectOutputFolder(web, projectId!, directory);
+  await setProjectDefaultFolder(web, projectId!, directory);
   const shown = (selector: string) => `Boolean(document.querySelector(${JSON.stringify(selector)})?.getClientRects().length)`;
   const open = async () => {
     await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=goals&openItem=V1&openView=work` }, sessionId));

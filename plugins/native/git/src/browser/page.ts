@@ -138,20 +138,20 @@ export function reveal(page: GitPage, source: HTMLElement | null): void {
 }
 
 /**
- * A refusal said in `target`. Git writes only in the project's output, so one that the folder is only an input gets 「设为输出」 beside it:
- * the Host asks the person (the page cannot make a folder the output itself), and once it is the output `again` reads the folder anew.
+ * A refusal said in `target`. Git writes only in a read-write folder, so one that the folder is read-only gets 「改成可读写」 beside it:
+ * the Host asks the person (the page cannot change a folder's access itself), and once it is read-write `again` reads the folder anew.
  */
 export function sayRefusal(page: GitPage, target: HTMLElement, error: unknown, workspaceId: string, again: () => void): void {
   const said = document.createElement("span");
   said.textContent = (messageOf(error));
   target.replaceChildren(said);
   const workspaces = page.host.workspaces;
-  if ((error as { code?: unknown } | null)?.code !== "projects.directory_input_only" || !workspaces || !workspaceId) return;
+  if ((error as { code?: unknown } | null)?.code !== "projects.directory_read_only" || !workspaces || !workspaceId) return;
   const button = document.createElement("button");
-  button.type = "button"; button.className = "mw-btn mw-btn--secondary mw-btn--sm git-set-output"; button.textContent = uiText.text("git.output.set");
+  button.type = "button"; button.className = "mw-btn mw-btn--secondary mw-btn--sm git-set-read-write"; button.textContent = uiText.text("git.directory.set-read-write");
   page.lifetime.listen(button, "click", () => {
     button.disabled = true;
-    void workspaces.setOutput(workspaceId).then(() => { if (page.lifetime.alive) again(); },
+    void workspaces.setReadWrite(workspaceId).then(() => { if (page.lifetime.alive) again(); },
       (failure: unknown) => { if (!page.lifetime.alive) return; button.disabled = false; said.textContent = (messageOf(failure)); });
   });
   target.append(" ", button);

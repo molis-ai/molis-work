@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { readProjectDirectories, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { readProjectDirectories, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 // Files open inside the workbench (specs/artifact-positioning S5): a Shelf file in the side panel's file tab, a project
 // reference in the workbench's overlay. Neither opens a new browser page.
@@ -61,7 +61,7 @@ test("RAC-84 PG-060 side-panel open selects the exact project-folder file on col
     await writeFile(join(directory, ...target.path), target.text);
   }
   // The folder is the project's output, set in its settings as the person does: the side panel lists the output's files (SSC-17).
-  const workspaceId = (await setProjectOutputFolder(web, projectId, directory)).workspace_id;
+  const workspaceId = (await setProjectDefaultFolder(web, projectId, directory)).workspace_id;
   assert.equal((await readProjectDirectories(web, projectId)).directories.length, 1, "the output is the project's one folder");
   const position = () => web.get<{ position: { workspace_id: string; path: string[] } | null }>(`${prefix}/api/materials/position`);
   assert.equal((await position()).position, null);

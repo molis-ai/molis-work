@@ -24,7 +24,7 @@ export interface MaterialOriginPorts {
   /** The action whose call this read serves, which the nested calls are made under. */
   origin: ActionReference & { provider_id: string };
   projectId: string;
-  /** The project's folders now, from their owner, and the id its own default output directory has whether or not it is the output now. */
+  /** The project's folders now, from their owner, and the id its own default location has whether or not it is the default now. */
   folders(): Promise<ProjectFolders>;
   /** A file's presence, size and (with `hash`) fingerprint, under the folder checks; only after the caller may read the folder. */
   check(query: { workspace_id: string; path: readonly string[] }, workspaces: readonly ProjectDirectory[], hash: boolean): Promise<WorkspaceFileCheck>;
@@ -107,7 +107,7 @@ async function fileOrigin(reading: OriginReading, subject: ActionSubject, pin: M
     return { ...base, state: "unmapped", ...(note ? { note } : {}) };
   }
   const folder = directories.directories.find(item => item.workspace_id === resolved.workspace_id)!;
-  const directory = { workspace_id: folder.workspace_id, display_name: folder.display_name, roles: [...folder.roles] };
+  const directory = { workspace_id: folder.workspace_id, display_name: folder.display_name, access: folder.access };
   if (folder.state !== "ok") return { ...base, directory, state: "missing" };
   if (pin && pin.mode !== "current") return { ...base, directory, state: reading.ports.versionKept(pin) ? "ok" : "missing" };
   const usable = directories.directories.filter(item => item.state === "ok" && item.realpath_verified);

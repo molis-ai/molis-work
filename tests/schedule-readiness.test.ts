@@ -131,11 +131,11 @@ test("the new-task form carries two hidden hints, one per missing thing, and not
   assert.doesNotMatch(form, /type="submit"[^>]*disabled/);
 });
 
-test("each hint says where to fix it with a plain link: the model settings, and the project's inputs and output settings", () => {
+test("each hint says where to fix it with a plain link: the model settings, and the project's folder settings", () => {
   const html = renderReadinessForm();
   const hint = (kind: string) => new RegExp(`<div[^>]*data-schedule-hint="${kind}"[^>]*>([\\s\\S]*?)</div>`).exec(html)?.[1] ?? "";
   assert.match(hint("model"), /<a href="\/settings\/models"[^>]*>打开模型设置<\/a>/, "the model settings are global, so the link carries no project prefix");
-  assert.match(hint("workspace"), /<a href="\/projects\/p1\/settings\/workspaces"[^>]*>打开输入与输出设置<\/a>/, "the project's folders are bound in this project's settings, on the inputs and output page");
+  assert.match(hint("workspace"), /<a href="\/projects\/p1\/settings\/workspaces"[^>]*>打开文件夹设置<\/a>/, "the project's folders are bound in this project's settings, on the folders page");
   assert.doesNotMatch(hint("model"), /“模型设置”/, "the sentence no longer names a place the person cannot click");
   // .mw-alert is a grid: a link that is a direct child of the alert would drop to its own row and stretch to the full width,
   // so its hit area and focus ring would cover the line. The sentence and its link share one span, and the link keeps its own text's width.

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { directoryInputOnly, projectDirectoryActions, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
+import { directoryReadOnly, projectDirectoryActions, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginReviewRecord, PluginReviewsClient } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
@@ -47,15 +47,15 @@ export function gitPlatform(context: PluginStartContext) {
     return services.reviews;
   };
   /**
-   * Git writes only in the output: an input-only folder is read, never staged, committed, branched or pushed in (SSC-15). `given` is the
+   * Git writes only in a read-write folder: a read-only one is read, never staged, committed, branched or pushed in (SSC-15). `given` is the
    * executor of an approved review's execution (`PluginReviewExecution.vcs`), which a check after the approval reads through, since no action
    * call of Git is running then; otherwise reads bind to the running call (`services.vcs`).
    */
-  const writableOutput = async (workspaceId: string, given?: PluginVcsClient) => {
+  const writableFolder = async (workspaceId: string, given?: PluginVcsClient) => {
     const row = await folderOf(workspaceId);
     if (!row) throw gitErrors.workspace_unavailable(gitSays("git.error.workspace-revoked"), { text: "git.error.workspace-revoked" });
-    if (!row.roles.includes("output")) throw directoryInputOnly(workspaceId);
-    // A default output directory not made yet holds no repository: answered before git runs, and nothing makes it (§3 「碰磁盘的调用方」).
+    if (row.access !== "read_write") throw directoryReadOnly(workspaceId);
+    // A default location not made yet holds no repository: answered before git runs, and nothing makes it (§3 「碰磁盘的调用方」).
     if (row.state !== "ok") throw gitErrors.not_a_repository(gitSays("git.error.not-made"), { text: "git.error.not-made" });
     const client = given ?? vcs();
     if (!client || !await client.available("git")) throw gitErrors.not_a_repository(gitSays("git.error.not-repository"), { text: "git.error.not-repository" });
@@ -67,7 +67,7 @@ export function gitPlatform(context: PluginStartContext) {
     return typeof saved === "string" ? JSON.parse(saved) as Record<string, T> : {};
   };
   const remember = (key: string, id: string, value: unknown) => storage().set(key, JSON.stringify({ ...readJson(key), [id]: value }));
-  return { services, directories, folderOf, vcs, readContext, reviews, writableOutput, readJson, remember };
+  return { services, directories, folderOf, vcs, readContext, reviews, writableFolder, readJson, remember };
 }
 export type GitPlatform = ReturnType<typeof gitPlatform>;
 
@@ -92,19 +92,19 @@ export async function inspectRepository(platform: GitPlatform, query: WorkspaceG
 
 /** Staging: a review a person approves, of kind `git-index`; the write happens only in its execution, through the platform. */
 export async function prepareIndexReview(platform: GitPlatform, input: { workspace_id: string; path: readonly string[]; action: "stage" | "unstage"; revision: string; operation_id: string }, beforeWrite: () => Promise<void>) {
-  const { row, client } = await platform.writableOutput(input.workspace_id);
+  const { row, client } = await platform.writableFolder(input.workspace_id);
   const prepared = await prepareGitIndex(platform.readContext(client), input);
   await beforeWrite();
   const document = indexDocument(input.action, row.display_name ?? "当前仓库", prepared.files);
   return platform.reviews().prepare({ kind: "git-index", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
     proposal_fingerprint: proposalFingerprint([input, prepared.index, prepared.files]) }, {
     async check({ vcs }) {
-      const { client } = await platform.writableOutput(input.workspace_id, vcs);
+      const { client } = await platform.writableFolder(input.workspace_id, vcs);
       await prepared.check(client);
     },
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
-      await platform.writableOutput(input.workspace_id);
+      await platform.writableFolder(input.workspace_id);
       await prepared.execute(vcs);
     },
   });
@@ -117,7 +117,7 @@ export async function prepareIndexReview(platform: GitPlatform, input: { workspa
  */
 export async function prepareOperationReview(platform: GitPlatform, input: { workspace_id: string; revision: string; operation_id: string; operation: GitOperation }, beforeWrite: () => Promise<void>) {
   if (!/^[a-zA-Z0-9-]{8,80}$/.test(input.operation_id)) throw new ActionError("actions.input_invalid", "Git 操作标识无效");
-  const { client } = await platform.writableOutput(input.workspace_id);
+  const { client } = await platform.writableFolder(input.workspace_id);
   const prepared = await prepareGitOperation(platform.readContext(client), input.workspace_id, input.revision, input.operation);
   await beforeWrite();
   platform.remember(META, input.operation_id, { tool: prepared.tool, action_text: prepared.action_text } satisfies OperationMeta);
@@ -126,12 +126,12 @@ export async function prepareOperationReview(platform: GitPlatform, input: { wor
   return platform.reviews().prepare({ kind: prepared.document ? "git-index" : "git-operation", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
     proposal_fingerprint: proposalFingerprint([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]) }, {
     async check({ vcs }) {
-      const { client } = await platform.writableOutput(input.workspace_id, vcs);
+      const { client } = await platform.writableFolder(input.workspace_id, vcs);
       await prepared.check(client);
     },
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
-      await platform.writableOutput(input.workspace_id);
+      await platform.writableFolder(input.workspace_id);
       const detail = await prepared.execute(vcs);
       try { platform.remember(DETAILS, input.operation_id, detail); } catch { /* the operation happened; only its description is missing */ }
     },

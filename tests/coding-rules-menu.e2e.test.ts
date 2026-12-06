@@ -75,9 +75,9 @@ test("BCD-05 BCD-08 BCD-10 BCD-14 the rules menu shows what each round was given
   await b.waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
   await fill("[data-directories-add] [name=path]", workspace);
   await b.click("[data-directories-add] [type=submit]");
-  await b.waitFor("document.querySelector('[data-directories-inputs]').textContent.includes('coding-rules-fixture')");
-  await b.click("[data-directories-inputs] [data-directory-row]:has([title$='/coding-rules-fixture']) [data-act=set-output]");
-  await b.waitFor("document.querySelector('[data-directories-output] [data-directory-row] [data-text=path]')?.title.endsWith('/coding-rules-fixture')");
+  await b.waitFor("document.querySelector('[data-directories-list]').textContent.includes('coding-rules-fixture')");
+  await b.click("[data-directories-list] [data-directory-row]:has([title$='/coding-rules-fixture']) [data-act=set-default]");
+  await b.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/coding-rules-fixture')");
   await b.click(`[data-plugin-strip] [data-plugin-id="coding"]`);
   await b.waitFor(`document.querySelector('[data-work-surface="coding"]')?.getBoundingClientRect().width > 100`);
   await child.click(`${coding} [data-coding-new]`);

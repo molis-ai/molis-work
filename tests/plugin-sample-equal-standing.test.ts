@@ -367,7 +367,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, catalog =>
     catalog.commit(() => catalog.changeDirectories({
       project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
-      change: { kind: "set_output", target: { workspace_path: folder } },
+      change: { kind: "set_default", target: { workspace_path: folder } },
       expected_revision: catalog.projectDirectories(project.project_id).revision,
     })),
   );

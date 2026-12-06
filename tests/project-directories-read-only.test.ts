@@ -10,7 +10,7 @@ import { initializeBoard } from "./fixtures/goals-board.js";
 import { directoriesOf } from "./fixtures/catalog-host.js";
 
 // Batch 05 (#1979): a Host bound to no project catalog may be handed the folders it reads (`directoriesFor`). It then answers
-// `projects.directories.get@1` from them, for its own project only, and changes none of them: the six changes stay unavailable
+// `projects.directories.get@1` from them, for its own project only, and changes none of them: the changes stay unavailable
 // until a catalog is bound. Without `directoriesFor` it answers nothing.
 
 const output: ProjectWorkspaceRef = { workspace_id: "w-out", canonical_path: "/tmp/read-only-output", realpath_verified: true, display_name: "output" };
@@ -29,14 +29,15 @@ async function hostWith(t: test.TestContext, directoriesFor?: ConstructorParamet
 test("a Host without a catalog answers the directories it was handed, read-only, for its own project", { timeout: 60_000 }, async t => {
   const { client, caller } = await hostWith(t, directoriesOf([output, input]));
   const answer = await client.invoke(caller, a.get, {});
-  assert.deepEqual(answer.directories.map(item => [item.workspace_id, item.roles]), [["w-out", ["input", "output"]], ["w-in", ["input"]]]);
+  assert.deepEqual(answer.directories.map(item => [item.workspace_id, item.access, item.default]), [["w-out", "read_write", true], ["w-in", "read", false]]);
   assert.equal(answer.project_id, "a", "the project comes from the caller's context");
   await assert.rejects(client.invoke({ ...caller, project_id: "b" }, a.get, {}), { code: "actions.scope_mismatch" });
   for (const [change, value] of [
-    [a.addInput, { workspace_path: "/tmp/elsewhere", expected_revision: answer.revision }],
-    [a.setOutput, { workspace_id: "w-in", expected_revision: answer.revision }],
-    [a.removeInput, { workspace_id: "w-in", expected_revision: answer.revision }],
-  ] as const) await assert.rejects(client.invoke(caller, change as typeof a.addInput, value as never), { code: "actions.service_unavailable" }, `${change.capability_id} needs the catalog`);
+    [a.add, { workspace_path: "/tmp/elsewhere", expected_revision: answer.revision }],
+    [a.setDefault, { workspace_id: "w-in", expected_revision: answer.revision }],
+    [a.setAccess, { workspace_id: "w-in", access: "read_write", expected_revision: answer.revision }],
+    [a.remove, { workspace_id: "w-in", expected_revision: answer.revision }],
+  ] as const) await assert.rejects(client.invoke(caller, change as typeof a.add, value as never), { code: "actions.service_unavailable" }, `${change.capability_id} needs the catalog`);
   assert.deepEqual((await client.invoke(caller, a.get, {})).directories.map(item => item.workspace_id), ["w-out", "w-in"], "nothing changed");
 });
 

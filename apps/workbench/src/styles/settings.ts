@@ -154,7 +154,7 @@ export const SETTINGS_STYLES = `
   .project-delete-dialog .runtime-plan-body > p:first-child { margin: 0; }
   .project-delete-dialog .settings-form-error { margin-top: 12px; }
   .project-delete-dialog header p { overflow-wrap: anywhere; }
-  /* The default output directory's question (A3): one column of the interaction option cards, then what both choices mean. */
+  /* The default location's question (A3): one column of the interaction option cards, then what both choices mean. */
   .project-delete-output { margin-top: 16px; display: grid; gap: 8px; }
   .project-delete-output__ask { margin: 0; color: var(--ink); font-size: 13px; font-weight: var(--weight-control, 500); }
   .project-delete-output .mw-ix-options { grid-template-columns: 1fr; }

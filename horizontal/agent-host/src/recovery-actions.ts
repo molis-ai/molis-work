@@ -6,7 +6,8 @@ import { mayKeepWriting, mayWriteFiles } from "./tool-catalog.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
- * The directories a checkpoint may be in: the output, and the Host's worktrees of it when a checkpoint is elsewhere (a writing child's).
+ * The directories a checkpoint may be in: the project's read-write folders, and the Host's worktrees of its default directory when a
+ * checkpoint is elsewhere (a writing child's).
  * Read once per call, and only when needed: reading the worktrees runs Git.
  */
 function checkpointPlaces(authority: AgentStartAuthority): (path: string) => Promise<boolean> {

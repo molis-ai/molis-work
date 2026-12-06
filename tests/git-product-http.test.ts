@@ -8,7 +8,7 @@ import { mkdtemp, mkdir, writeFile, rm, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { changeProjectDirectories, directoriesWebOf, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { changeProjectDirectories, directoriesWebOf, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -48,7 +48,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     const api = (plugin: string, suffix: string, project = projects[0]) => `/projects/${project}/api/plugins/${builtinPluginUuid(plugin)}${suffix}`;
     // Git shows and stages in the project's output, set in its settings as the person does (SSC-15, SSC-17).
     const web = directoriesWebOf(request);
-    const ws = (await setProjectOutputFolder(web, projects[0], directory)).workspace_id;
+    const ws = (await setProjectDefaultFolder(web, projects[0], directory)).workspace_id;
     const state = await request(api("git", "/state")); assert.equal(state.status, 200, JSON.stringify(state));
     assert.equal(state.body.view.phase, "ready"); assert.equal(state.body.view.staged.length, 1); assert.equal(state.body.view.changes.length, 1);
     assert.ok(!JSON.stringify(state.body).includes(directory));
@@ -151,8 +151,9 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     const undo = await prepare("unstage"); assert.equal((await decide(undo)).body.receipt.effect_settled, true);
     assert.equal((await git("show", ":note")).stdout, "base\n"); assert.equal((await git("diff", "--numstat")).stdout.trim().length > 0, true, "unstaging preserves disk edits");
     const authorizationChanged = await prepare("stage");
-    // The person sets the output back to the default location: the repository was only the output, so it leaves the project.
-    const moved = await changeProjectDirectories(web, projects[0], "set_output", { default_output: true });
+    // The person sets the default back to the default location (the repository stays linked) and then removes the repository from the project.
+    await changeProjectDirectories(web, projects[0], "set_default", { default_output: true });
+    const moved = await changeProjectDirectories(web, projects[0], "remove", { workspace_id: ws });
     assert.equal(moved.directories.some(item => item.workspace_id === ws), false, JSON.stringify(moved));
     assert.equal((await decide(authorizationChanged)).body.receipt.effect_settled, false);
     assert.equal((await git("show", ":note")).stdout, "base\n");

@@ -49,8 +49,8 @@ async function fixture() {
   /** Makes the folder the project's output, where a round writes and the after-write checks run (SSC-15). */
   const link = async (projectId: string, folder: string) => {
     const canonical = await realpath(join(directory, folder));
-    const after = await change(projectId, "set_output", { workspace_path: canonical });
-    const output = after.directories.find(item => item.roles.includes("output"));
+    const after = await change(projectId, "set_default", { workspace_path: canonical });
+    const output = after.directories.find(item => item.default);
     assert.ok(output && output.canonical_path === canonical, JSON.stringify(after));
     return output.workspace_id;
   };
@@ -75,9 +75,9 @@ test("PA-40 the workspaces settings page has the after-write checks, one group p
     assert.match(page.text, /data-write-checkers>/);
     for (const name of ["display_name", "executable", "args", "applies_to", "cwd", "timeout_seconds"]) assert.match(page.text, new RegExp(`name="${name}"`), name);
     assert.match(page.text, /<input class="mw-input"[^>]*name="timeout_seconds"[^>]*step="0\.001"/, "a time limit in fractions of a second can be typed");
-    // A new project writes in its default output directory until the person chooses another (SSC-17): that is its one group.
+    // A new project writes in its default location until the person chooses another (SSC-17): that is its one group.
     const read = await f.request(f.project, "/api/project-settings/directories");
-    const defaultOutput = (read.body as { directories: Array<{ workspace_id: string; roles: string[] }> }).directories.find(item => item.roles.includes("output"))!.workspace_id;
+    const defaultOutput = (read.body as { directories: Array<{ workspace_id: string; default: boolean }> }).directories.find(item => item.default)!.workspace_id;
     assert.deepEqual(await f.lists(), [{ workspace_id: defaultOutput, version: 0, checkers: [] }], "no folder linked yet: only the default output's group");
 
     const app = await f.link(f.project, "app");
@@ -88,8 +88,9 @@ test("PA-40 the workspaces settings page has the after-write checks, one group p
     assert.equal(foreign.body?.code, "agent.directory_unauthorized");
 
     assert.equal((await f.save({ workspace_id: app, expected_version: 0, checkers: [NODE] })).status, 200);
-    // The person sets the output back to the default location: the folder was only the output, so it leaves the project.
-    const moved = await f.change(f.project, "set_output", { default_output: true });
+    // The person sets the default back to the default location (the folder stays linked) and then removes the folder from the project.
+    await f.change(f.project, "set_default", { default_output: true });
+    const moved = await f.change(f.project, "remove", { workspace_id: app });
     assert.equal(moved.directories.some(item => item.workspace_id === app), false, JSON.stringify(moved));
     assert.deepEqual(await f.lists(), [{ workspace_id: defaultOutput, version: 0, checkers: [] }], "a folder taken back has no group");
     const refused = await f.save({ workspace_id: app, expected_version: 1, checkers: [] });

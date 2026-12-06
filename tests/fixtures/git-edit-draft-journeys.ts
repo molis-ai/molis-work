@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { addProjectInputFolder, setProjectOutputFolder } from "./project-directories-http.js";
+import { addProjectFolder, setProjectDefaultFolder } from "./project-directories-http.js";
 import { CODING_TAKEN, codingAdd } from "./coding-composer.js";
 import { gitEditor, chooseConflict, edit, decide } from "./git-edit-drafts.js";
 import test from "node:test";
@@ -52,8 +52,8 @@ export function testGitEditDrafts(surface: "git" | "coding") {
     const otherRoot = join(browser.homeDirectory, "second-repository");
     await mkdir(otherRoot);
     execFileSync("git", ["init", "-q", "-b", "other-branch", otherRoot]);
-    await addProjectInputFolder(browser.web, browser.projectId!, root);
-    const other = await addProjectInputFolder(browser.web, browser.projectId!, otherRoot);
+    await addProjectFolder(browser.web, browser.projectId!, root);
+    const other = await addProjectFolder(browser.web, browser.projectId!, otherRoot);
     await browser.reloadPage(); await ctx.show();
     const selectedSession = "[data-coding-session][aria-current=true]";
     const currentSession = `document.querySelector(${JSON.stringify(selectedSession)})?.dataset.codingSession`;
@@ -65,7 +65,7 @@ export function testGitEditDrafts(surface: "git" | "coding") {
     }
     const select = async (id: string, path: string, branch: string) => {
       if (surface === "git") {
-        await setProjectOutputFolder(browser.web, browser.projectId!, path);
+        await setProjectDefaultFolder(browser.web, browser.projectId!, path);
         await frame.click("[data-git-refresh]");
       } else {
         if (!await frame.evaluate("document.querySelector('.coding-stage').checkVisibility()")) {

@@ -7,7 +7,7 @@ import test from "node:test";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { CODING_OPEN, CODING_SEND, codingControl, codingType, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
@@ -52,7 +52,7 @@ test("QEA-35: Coding hands a delayed model draft to Git without overwriting typi
   const root = join(browser.homeDirectory, "handoff-repository"); await mkdir(root);
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: root, encoding: "utf8" }).trim();
   git("init", "-q", "-b", "main"); await writeFile(join(root, "note.txt"), "Before review\n"); git("add", "."); git("commit", "-qm", "Initial");
-  await setProjectOutputFolder(browser.web, browser.projectId!, root);
+  await setProjectDefaultFolder(browser.web, browser.projectId!, root);
   const frame = await pluginFrameBrowser(t, browser, "coding");
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=coding` }, browser.sessionId));
   await frame.click("[data-coding-new]"); await browser.waitFor(CODING_OPEN);
@@ -145,7 +145,7 @@ test("QEA-35: Coding hands a delayed model draft to Git without overwriting typi
   gate = entered(); await draft();
   const other = join(browser.homeDirectory, "replacement-repository"); await mkdir(other);
   execFileSync("git", ["init", "-q", "-b", "replacement", other]);
-  await setProjectOutputFolder(browser.web, browser.projectId!, other);
+  await setProjectDefaultFolder(browser.web, browser.projectId!, other);
   gate.release.resolve();
   await frame.waitFor("/原工作目录|未能交给 Git/.test(document.querySelector('[data-coding-status]').textContent)");
   await reloadGit();

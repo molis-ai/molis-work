@@ -21,8 +21,8 @@ test("BCD-18 Coding's onboarding take is the person's alone, takes only the proj
   const project = await catalog.createProject({ display_name: "上手接手", actor_id: "web-user" });
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "coding", actor_id: "web-user" });
   await catalog.commit(() => catalog.changeDirectories({ project_id: project.project_id, actor_id: "web-user",
-    change: { kind: "set_output", target: { workspace_path: folder } }, expected_revision: catalog.projectDirectories(project.project_id).revision }));
-  const output = catalog.projectDirectories(project.project_id).directories.find(row => row.roles.includes("output"))!;
+    change: { kind: "set_default", target: { workspace_path: folder } }, expected_revision: catalog.projectDirectories(project.project_id).revision }));
+  const output = catalog.projectDirectories(project.project_id).directories.find(row => row.default)!;
   catalog.close();
   assert.equal(output.canonical_path, await realpath(folder));
   const workspace = { workspace_id: output.workspace_id, canonical_path: output.canonical_path, realpath_verified: true as const, display_name: "my-app" };

@@ -93,19 +93,19 @@ function announcements(rows: ReadonlyArray<Heard & { host: PluginHostEvents }>):
   return out.map(({ hosts: _hosts, ...row }) => row);
 }
 
-const outputOf = (folders: ProjectDirectories) => folders.directories.find(item => item.roles.includes("output"))!.workspace_id;
-/** The folders a change concerns: what was added or went, and every folder whose roles or path changed. */
+const outputOf = (folders: ProjectDirectories) => folders.directories.find(item => item.default)!.workspace_id;
+/** The folders a change concerns: what was added or went, and every folder whose access, default or path changed. */
 function concerned(before: ProjectDirectories, after: ProjectDirectories): string[] {
-  const shape = (folders: ProjectDirectories) => new Map(folders.directories.map(item => [item.workspace_id, `${item.roles.join(",")}:${item.canonical_path}`]));
+  const shape = (folders: ProjectDirectories) => new Map(folders.directories.map(item => [item.workspace_id, `${item.access}:${item.default}:${item.canonical_path}`]));
   const old = shape(before), now = shape(after);
   return [...[...now].filter(([id, value]) => old.get(id) !== value).map(([id]) => id), ...[...old.keys()].filter(id => !now.has(id))].sort();
 }
 
-test("RAC-461 BL-521 S-54 linking, repairing and unlinking a folder, and setting the output, are announced once each as a workspace-settings change, naming each folder it concerns", async t => {
+test("RAC-461 BL-521 S-54 linking, repairing, setting read-only and unlinking a folder, and setting the default directory, are announced once each as a workspace-settings change, naming each folder it concerns", async t => {
   const f = await fixture(t);
   await f.startPlatform(f.first); await f.startPlatform(f.second);
   const expected: string[] = [];
-  /** One change, and the folders it is announced for: exactly those whose roles or path it changed, each once. */
+  /** One change, and the folders it is announced for: exactly those whose access, default or path it changed, each once. */
   const step = async (kind: string, input: Record<string, unknown>) => {
     const before = await f.directories(f.first), heard = f.settings().length;
     const response = await f.change(f.first, kind, input);
@@ -116,24 +116,27 @@ test("RAC-461 BL-521 S-54 linking, repairing and unlinking a folder, and setting
     expected.push(...f.settings().slice(heard).map(item => item.workspace_id));
     return after;
   };
-  // Linked: the folder added as an input.
-  const alpha = (await step("add_input", { workspace_path: f.folders[0] })).directories.find(item => item.roles.includes("input"))!;
+  // Linked: the folder added.
+  const alpha = (await step("add", { workspace_path: f.folders[0] })).directories.find(item => !item.default)!;
   assert.deepEqual(f.settings().map(item => item.workspace_id), [alpha.workspace_id], "the folder just linked");
   assert.ok(f.settings().every(item => item.queued > 0), "a subscriber of the project (Git) was queued the event");
 
-  const beta = (await step("add_input", { workspace_path: f.folders[1] })).directories.find(item => item.workspace_id !== alpha.workspace_id && item.roles.includes("input"))!;
+  const beta = (await step("add", { workspace_path: f.folders[1] })).directories.find(item => item.workspace_id !== alpha.workspace_id && !item.default)!;
   // Repaired: the folder moved on disk, and it is found again at its new path. The folder keeps its identity (§3), so the event names it.
   await rm(f.folders[2]!, { recursive: true, force: true }); await rename(f.folders[1]!, f.folders[2]!);
   const repaired = (await step("repair", { workspace_id: beta.workspace_id, workspace_path: f.folders[2] })).directories.find(item => item.workspace_id === beta.workspace_id)!;
   assert.equal(repaired.state, "ok", "a repaired folder is the one at its new path");
 
-  // The output set to a linked folder: that folder and the one that stops being the output.
+  // The default directory set to a linked folder: that folder and the one that stops being the default.
   const outputBefore = outputOf(await f.directories(f.first));
-  const output = await step("set_output", { workspace_id: alpha.workspace_id });
+  const output = await step("set_default", { workspace_id: alpha.workspace_id });
   assert.equal(outputOf(output), alpha.workspace_id);
-  assert.ok(f.settings().slice(-2).some(item => item.workspace_id === outputBefore), "the folder that stops being the output is told too");
-  // Unlinked: the input removed.
-  await step("remove_input", { workspace_id: beta.workspace_id });
+  assert.ok(f.settings().slice(-2).some(item => item.workspace_id === outputBefore), "the folder that stops being the default is told too");
+  // Set read-only: that folder alone (batch 113 D-10).
+  await step("set_access", { workspace_id: beta.workspace_id, access: "read" });
+  assert.equal(f.settings().at(-1)!.workspace_id, beta.workspace_id);
+  // Unlinked: the folder removed.
+  await step("remove", { workspace_id: beta.workspace_id });
   assert.equal(f.settings().at(-1)!.workspace_id, beta.workspace_id);
 
   // One announcement per folder of each change, and the other project's platform heard none of them.
@@ -144,18 +147,18 @@ test("RAC-461 BL-521 S-54 linking, repairing and unlinking a folder, and setting
 test("RAC-462 BL-521 S-54 a refused or unchanged settings change sends no workspace change", async t => {
   const f = await fixture(t);
   await f.startPlatform(f.first);
-  const early = await f.change(f.first, "add_input", { workspace_path: f.folders[0] });
+  const early = await f.change(f.first, "add", { workspace_path: f.folders[0] });
   assert.equal(early.status, 200, await early.clone().text());
-  const workspace = (await early.json() as ProjectDirectories).directories.find(item => item.roles.includes("input"))!;
+  const workspace = (await early.json() as ProjectDirectories).directories.find(item => !item.default)!;
   assert.deepEqual(f.settings().map(item => item.workspace_id), [workspace.workspace_id]);
 
   const before = f.heard.length;
   const stale = (await f.directories(f.first)).revision === "stale" ? "older" : "stale";
   const MEMBER = "catalog.context.workspace_membership_not_found";
   const refusals: Array<[string, Response, number, string | undefined]> = [
-    ["a change made from a revision that is not the current one is refused", await f.change(f.first, "add_input", { workspace_path: f.folders[1] }, stale), 409, "actions.conflict"],
-    ["another project's folder is not made the output", await f.change(f.first, "set_output", { workspace_id: "workspace-of-another-project" }), 400, MEMBER],
-    ["a folder the project never linked is not removed", await f.change(f.first, "remove_input", { workspace_id: "workspace-unknown" }), 400, MEMBER],
+    ["a change made from a revision that is not the current one is refused", await f.change(f.first, "add", { workspace_path: f.folders[1] }, stale), 409, "actions.conflict"],
+    ["another project's folder is not made the default directory", await f.change(f.first, "set_default", { workspace_id: "workspace-of-another-project" }), 400, MEMBER],
+    ["a folder the project never linked is not removed", await f.change(f.first, "remove", { workspace_id: "workspace-unknown" }), 400, MEMBER],
     ["a folder that is still where it was is not repaired", await f.change(f.first, "repair", { workspace_id: workspace.workspace_id, workspace_path: f.folders[2] }), 400, "actions.input_invalid"],
     ["a change the settings page does not know is refused", await f.call(f.first, "/api/project-settings/directories", "POST", { change: "link", input: {} }), 400, undefined],
   ];
@@ -166,14 +169,14 @@ test("RAC-462 BL-521 S-54 a refused or unchanged settings change sends no worksp
   assert.equal(f.heard.length, before, "a refused change is not announced");
 
   // Unlinked once, announced once; a folder the project no longer lists, or never linked, changes nothing and is not announced.
-  assert.equal((await f.change(f.first, "remove_input", { workspace_id: workspace.workspace_id })).status, 200);
+  assert.equal((await f.change(f.first, "remove", { workspace_id: workspace.workspace_id })).status, 200);
   assert.equal(f.settings().length, 2);
-  const again = await f.change(f.first, "remove_input", { workspace_id: workspace.workspace_id });
+  const again = await f.change(f.first, "remove", { workspace_id: workspace.workspace_id });
   assert.deepEqual([again.status, (await again.json() as { code?: string }).code], [400, MEMBER], "removed once, it is not removed again");
-  const other = await f.change(f.second, "add_input", { workspace_path: f.folders[1] });
-  const foreign = (await other.json() as ProjectDirectories).directories.find(item => item.roles.includes("input"))!;
+  const other = await f.change(f.second, "add", { workspace_path: f.folders[1] });
+  const foreign = (await other.json() as ProjectDirectories).directories.find(item => !item.default)!;
   const settled = f.settings().length;
-  const never = await f.change(f.first, "remove_input", { workspace_id: foreign.workspace_id });
+  const never = await f.change(f.first, "remove", { workspace_id: foreign.workspace_id });
   assert.deepEqual([never.status, (await never.json() as { code?: string }).code], [400, MEMBER], "another project's folder is not unlinked by this project");
   assert.equal((await f.directories(f.second)).directories.some(item => item.workspace_id === foreign.workspace_id), true, "and stays the other project's");
   assert.equal(f.settings().length, settled, "a folder this project never linked is not announced");
@@ -195,7 +198,7 @@ test("RAC-463 BL-521 S-54 a project's platform, opened through the web entry, te
   assert.equal(opened().length, 2, "each project's platform announces for itself");
 
   // A folder is made the output while the platform runs, then the Host restarts: the new platform names the project's output.
-  const set = await f.change(f.first, "set_output", { workspace_path: f.folders[0] });
+  const set = await f.change(f.first, "set_default", { workspace_path: f.folders[0] });
   assert.equal(set.status, 200, await set.clone().text());
   const workspace = { workspace_id: outputOf(await set.json() as ProjectDirectories) };
   await f.restart();

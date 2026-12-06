@@ -83,9 +83,9 @@ test("AC-25: a Coding round's suggestion is a card the person runs once, with th
   await b.waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
   await fill('[data-directories-add] [name=path]', workspace, b);
   await b.click('[data-directories-add] [type=submit]');
-  await b.waitFor("document.querySelector('[data-directories-inputs]').textContent.includes('coding-card-fixture')");
-  await b.click("[data-directories-inputs] [data-directory-row]:has([title$='/coding-card-fixture']) [data-act=set-output]");
-  await b.waitFor("document.querySelector('[data-directories-output] [data-directory-row] [data-text=path]')?.title.endsWith('/coding-card-fixture')");
+  await b.waitFor("document.querySelector('[data-directories-list]').textContent.includes('coding-card-fixture')");
+  await b.click("[data-directories-list] [data-directory-row]:has([title$='/coding-card-fixture']) [data-act=set-default]");
+  await b.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/coding-card-fixture')");
   const coding = "[data-coding-workbench]";
   await b.click(`[data-plugin-strip] [data-plugin-id="coding"]`);
   await b.waitFor(`document.querySelector('[data-work-surface="coding"]')?.getBoundingClientRect().width > 100`);

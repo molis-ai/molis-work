@@ -8,7 +8,7 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { directoriesWebOf, projectDirectoriesPath, readProjectDirectories, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { directoriesWebOf, projectDirectoriesPath, readProjectDirectories, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -52,8 +52,8 @@ test("Standalone companion HTTP routes admit only enabled surfaces and their emb
       }
       const directory = path.join(root, plugin); await mkdir(directory);
       await writeFile(path.join(directory, "note.txt"), "中文🙂\nfirst\n");
-      // The folder is the project's output, set in its settings as the person does (projects.directories.set_output).
-      const workspace = (await setProjectOutputFolder(directories, id, directory)).workspace_id;
+      // The folder is the project's output, set in its settings as the person does (projects.directories.set_default).
+      const workspace = (await setProjectDefaultFolder(directories, id, directory)).workspace_id;
       projects.set(plugin, { id, directory, workspace });
       for (const target of surfaces) {
         const result = await request(api(id, target));
@@ -69,11 +69,11 @@ test("Standalone companion HTTP routes admit only enabled surfaces and their emb
 
     // Diff's project fixes versions in its own output; Git's project is another one, so a refusal there is about the folder.
     const files = projects.get("diff")!, other = projects.get("git")!;
-    // Changing which folder is the output needs the Home's control token, and names only this project's own folders.
-    const setOutput = async (project: { id: string }, authorized = true) => request(projectDirectoriesPath(project.id), "POST",
-      { change: "set_output", input: { workspace_id: files.workspace, expected_revision: (await readProjectDirectories(directories, project.id)).revision } }, authorized);
-    assert.equal((await setOutput(files, false)).status, 403);
-    const elsewhere = await setOutput(other);
+    // Changing which folder is the default directory needs the Home's control token, and names only this project's own folders.
+    const setDefault = async (project: { id: string }, authorized = true) => request(projectDirectoriesPath(project.id), "POST",
+      { change: "set_default", input: { workspace_id: files.workspace, expected_revision: (await readProjectDirectories(directories, project.id)).revision } }, authorized);
+    assert.equal((await setDefault(files, false)).status, 403);
+    const elsewhere = await setDefault(other);
     assert.deepEqual([elsewhere.status, elsewhere.body.code], [400, "catalog.context.workspace_membership_not_found"], JSON.stringify(elsewhere.body));
     assert.equal((await readProjectDirectories(directories, other.id)).directories.some(item => item.workspace_id === files.workspace), false);
     // Diff reads the versions fixed through the platform's materials service, as the reader's 固定快照 menu fixes them

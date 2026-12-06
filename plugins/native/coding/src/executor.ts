@@ -42,11 +42,11 @@ const known = (mode: string) => {
   if (!CODING_EXECUTOR_MODES.some(entry => entry.id === mode)) throw executorErrors.executor_mode_unknown(`Coding 没有「${mode}」这种方式`);
 };
 /**
- * The project's output: where a round the Assistant starts runs (SSC-17). Not the folder a panel shows — looking around there must not
- * move where work runs (batch 12 item 1, BL-023). One read of the directories gives both the output and the list.
+ * The project's default working directory: where a round the Assistant starts runs (SSC-17). Not the folder a panel shows — looking
+ * around there must not move where work runs (batch 12 item 1, BL-023). One read of the directories gives both the default and the list.
  */
 const outputOf = (directories: ProjectDirectories) =>
-  directories.directories.find(folder => folder.roles.includes("output")) ?? null;
+  directories.directories.find(folder => folder.default) ?? null;
 const currentWorkspace = async (api: PluginActionClient) => {
   const directories = await unlessMissing(projectDirectories(api), null);
   return directories ? outputOf(directories) : null;

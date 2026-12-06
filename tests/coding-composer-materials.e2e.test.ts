@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -35,7 +35,7 @@ async function fixture(t: TestContext, answer?: (turn: number) => Promise<Respon
   if (!b) return;
   const directory = join(b.homeDirectory, "material-workspace"); await mkdir(directory);
   await writeFile(join(directory, "workspace-notes.txt"), "Workspace mention stays a Coding file reference.");
-  await setProjectOutputFolder(b.web, b.projectId!, directory);
+  await setProjectDefaultFolder(b.web, b.projectId!, directory);
   const access = { actor: "user" as const, actorId: "web-user", projectId: b.projectId!, projectIds: [] };
   const store = openTodoStore(b.homeDirectory, undefined, b.projectId!);
   const picked = (() => { try { return store.create({ title, notes: "只给本次模型的白鹭资料" }, access).item; } finally { store.close(); } })();

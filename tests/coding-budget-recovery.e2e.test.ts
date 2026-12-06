@@ -8,7 +8,7 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
@@ -52,7 +52,7 @@ test("QEA-48 · real exhausted subagents extend only their own budget from both 
   assert.ok(b.localHost);
   const directory = join(b.homeDirectory, "budget-recovery"); await mkdir(directory);
   await writeFile(join(directory, "note.txt"), "Fixture content remains unchanged.\n");
-  await setProjectOutputFolder(b.web, b.projectId!, directory);
+  await setProjectDefaultFolder(b.web, b.projectId!, directory);
   const frame = await pluginFrameBrowser(t, b, "coding");
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=coding` }, b.sessionId));
   await frame.click("[data-coding-new]"); await b.waitFor(CODING_OPEN);

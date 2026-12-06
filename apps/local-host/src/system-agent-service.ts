@@ -61,7 +61,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
       directoriesFor: projectId => owner.withCatalog
         ? owner.withCatalog({ homeDirectory: storageHome }, catalog => catalog.projectDirectories(projectId))
         : workspaces.directoriesFor?.(projectId),
-      // A default output directory is made the first time a round, a session or a stdio MCP server starts there (§3 「碰磁盘的调用方」).
+      // A default location is made the first time a round, a session or a stdio MCP server starts there (§3 「碰磁盘的调用方」).
       prepareDirectory: (projectId, workspaceId, mode) => owner.withCatalog
         ? owner.withCatalog({ homeDirectory: storageHome }, catalog => catalog.prepareWorkspaceDirectory(projectId, workspaceId, mode))
         : workspaces.prepareDirectory?.(projectId, workspaceId, mode) ?? { exists: true },

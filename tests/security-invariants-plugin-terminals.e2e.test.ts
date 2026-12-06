@@ -7,7 +7,7 @@ import { openCharacters } from "@molis-ai/molis-work-module-characters";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard input and reattachment without relaunch", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
@@ -19,7 +19,7 @@ test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard inpu
   const priorPath = process.env.PATH; process.env.PATH = bin + ":" + priorPath;
   t.after(() => { if (priorPath === undefined) delete process.env.PATH; else process.env.PATH = priorPath; });
   // A Character runs only in the project's output, set in its settings as the person does (SSC-15).
-  const workspace = await setProjectOutputFolder(browser.web, browser.projectId, config);
+  const workspace = await setProjectDefaultFolder(browser.web, browser.projectId, config);
   const characters = openCharacters(browser.homeDirectory, "web-user");
   const { character } = characters.service.import({ runtime_id: "codex", config_root: config, captured_at: new Date().toISOString(),
     rules: [{ path: join(config, "AGENTS.md"), scope: "global", content: "Use only this isolated fixture." }], skills: [] },

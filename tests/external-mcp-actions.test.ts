@@ -56,19 +56,16 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     assert.deepEqual(await client.invoke(user, ref, { note: "直接调用" }), { text: "Saved one note: 直接调用", truncated: false });
     await assert.rejects(client.invoke(user, ref, { note: 1 }), { code: "actions.input_invalid" });
 
-    // 2. A workflow does not use it as a step until 「执行前先问」 reaches workflows (P3b; user 2026-12-03 「先全部停用」). The Prologue
+    // 2. A non-human workflow call does not reach an external MCP tool (C-08; user 2026-12-03 「先全部停用」). The Prologue
     // SDK's listing carries no annotations, so the tool says nothing about itself and counts as delete-class (S-irreversible-callers).
     assert.equal(view.action.effect, "destructive");
     const actions = bindActionClient(client, () => user);
     assert.ok(!(await actions.invoke(w.actionSteps, {})).actions.some(row => row.ref.capability_id === ref.capability_id), "the step list does not offer it");
     const stops = "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。";
-    await assert.rejects(actions.invoke(w.create, { title: "消息记成外部笔记", chain: { stations: [{ plugin: "feed" },
-      { plugin: "action", action: { ref, title: view.action.title, group: view.provider.title, mapping: { note: { from: "title" } } } }],
-      links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } }), { code: "workflows.unavailable", message: new RegExp(stops) });
     const asWorkflow: ActionCallContext = { ...user, audience: "workflow", principal: simulatedPrincipal("workflow") };
     assert.deepEqual((await client.discover(asWorkflow)).find(row => row.capability_id === ref.capability_id)?.availability, { available: false, code: "actions.unavailable", reason: stops });
     await assert.rejects(client.invoke(asWorkflow, ref, { note: "工作流交来的标题" }), { code: "actions.unavailable", message: stops });
-    assert.deepEqual(await notes(), ["直接调用"], "the workflow never reached the server");
+    assert.deepEqual(await notes(), ["直接调用"], "the non-human workflow never reached the server");
 
     // 3. An external MCP client of Molis calls it only with an exact grant, under its own identity.
     const mcp = await served.mcp("client-x", project.project_id);

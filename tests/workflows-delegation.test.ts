@@ -211,21 +211,22 @@ test("W5-01-WORKFLOWS-05 an Agent whose action list leaves the step out is refus
 });
 
 /**
- * S-irreversible-callers: until 「执行前先问」 reaches workflow stations (P3b), a workflow does not run a deletion or a send. A saved delete step
- * stops with a plain reason and nothing is deleted; the editor no longer offers it; an MCP client granted the step does not reach it through a
- * workflow either. The person still runs it directly.
+ * S-irreversible-callers (C-08, P3b): non-human callers (`assistant`, `mcp_client`, `workflow`, `scheduled_task`, `system`) never reach a
+ * deletion or external send through `audience: "workflow"`, even when their action list or MCP grants include the step; the step stops with
+ * the plain reason, never runs, and leaves no attempt. Person-initiated delegated calls (`principal.kind === "human"`, e.g. pressing continue
+ * or Risk cancelling a review task) pass as `action_as_grant`, and direct person calls remain unaffected.
  */
 for (const [effect, stops] of [["destructive", STOPS_AT_DELETE], ["external_send", STOPS_AT_SEND]] as const) {
-  test(`S-irreversible-callers a saved ${effect} step that declares a permission stops with the plain reason, never runs, leaves no attempt, and is not offered again`, async t => {
+  test(`S-irreversible-callers a saved ${effect} step stops non-human callers with the plain reason, never runs, leaves no attempt, while the person's own act passes`, async t => {
     const step = irreversible(effect);
     const s = await setup(t, [NOTE, ERASE_SAVED]);
     const id = await s.run(ERASE_SAVED);
     s.reoffer([NOTE, step]);
-    const stopped = await s.call("POST", `/workflows/instances/${id}/continue`, {});
-    assert.notEqual(stopped.status, 200);
-    assert.equal(stopped.body.code, "workflows.unavailable");
-    assert.match(JSON.stringify(stopped.body), new RegExp(stops), "the person reads why the run stopped and what to do, not a generic failure");
-    assert.deepEqual(s.reached, [], "nothing was deleted or sent");
+    const feed = (await s.feedContent()).map(view => ({ ...ref(view), provider_id: view.provider.provider_id }));
+    const agent = s.agent([{ ...ref(workflowsActions.continue), provider_id: WORKFLOWS_PLUGIN_ID }, ...feed, stepRef(step)]);
+    await assert.rejects(s.client.invoke(agent, workflowsActions.continue, { id }), { code: "workflows.unavailable", message: new RegExp(stops) },
+      "a non-human caller reads why the run stopped and what to do, not a generic failure");
+    assert.deepEqual(s.reached, [], "nothing was deleted or sent by a non-human caller");
     assert.equal(attempted(await s.instance(id)), undefined, "and no attempt waits on the run");
     assert.notEqual((await s.instance(id)).status, "done");
     assert.equal(s.log(step.capability_id).length, 0);
@@ -233,14 +234,16 @@ for (const [effect, stops] of [["destructive", STOPS_AT_DELETE], ["external_send
     const offered = (await s.call("GET", "/workflows/steps/actions")).body.actions as Array<{ ref: ActionReference }>;
     assert.ok(offered.some(row => row.ref.capability_id === NOTE.capability_id));
     for (const hidden of [step.capability_id, charactersActions.state.capability_id]) assert.equal(offered.some(row => row.ref.capability_id === hidden), false, `${hidden} is not offered as a step`);
-    const saved = await s.call("POST", "/workflows", { title: "交出去", chain: s.chain(step) });
-    assert.equal(saved.body.code, "workflows.unavailable");
-    assert.match(JSON.stringify(saved.body), new RegExp(stops));
+
+    // The person pressing continue themselves (human principal, action_as_grant) runs the delegated step once.
+    const continued = await s.call("POST", `/workflows/instances/${id}/continue`, {});
+    assert.equal(continued.status, 200, JSON.stringify(continued.body));
+    assert.equal((continued.body.instance as WorkflowInstance).status, "done");
 
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: s.projectId, permissions: ["workflows:write"] };
-    assert.deepEqual(await s.client.invoke(person, step, { title: "本人直接做" }), { ok: true }, "the person's own call is not what this stops");
+    assert.deepEqual(await s.client.invoke(person, step, { title: "本人直接做" }), { ok: true }, "the person's own call passes directly too");
     const reached: readonly Reached[] = s.reached;
-    assert.deepEqual(reached.map(row => [row.capability_id, row.audience]), [[step.capability_id, "user"]]);
+    assert.deepEqual(reached.map(row => [row.capability_id, row.audience]), [[step.capability_id, "workflow"], [step.capability_id, "user"]]);
   });
 }
 

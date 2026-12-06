@@ -1269,3 +1269,60 @@ test("113 (B) a platform scene is only one the Host reserved: a plugin cannot ta
   assert.throws(() => system(unreserved), (error: ActionError) => error.code === "actions.scene_duplicate" && /预置/.test(error.message), "an unreserved platform scene is refused");
   assert.deepEqual(unreserved.discoverScenes(context).map(view => view.provider.provider_id), ["plugin-a"], "nothing is withdrawn from the plugin");
 });
+
+test("113 P3b C-08 S-irreversible-callers workflow audience allows human-initiated irreversible calls while refusing non-human callers", async () => {
+  const service = new ActionService(undefined, { pluginPermits: () => true });
+  let runs = 0;
+  const destructive: ActionDefinition<{ id: string }, { ok: boolean }> = {
+    capability_id: "fixture.erase", version: 1, operation: "command",
+    action: {
+      title: "删除", description: "删除一条记录", kind: "operation", effect: "destructive", scope: "project",
+      audiences: ["user", "workflow"], permissions: ["notes:write"], subject_kinds: [],
+      input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+    },
+  };
+  const externalSend: ActionDefinition<{ id: string }, { ok: boolean }> = {
+    ...destructive, capability_id: "fixture.send",
+    action: { ...destructive.action, title: "发送", effect: "external_send" },
+  };
+  service.registerProvider({
+    provider,
+    definitions: [destructive, externalSend],
+    handlers: [
+      { ...destructive, handle: () => { runs += 1; return { ok: true }; } },
+      { ...externalSend, handle: () => { runs += 1; return { ok: true }; } },
+    ],
+  });
+
+  const nonHumanCallers: Array<[string, ActionCallContext]> = [
+    ["workflow principal", { ...context, audience: "workflow", principal: { kind: "workflow", workflow_id: "wf-1" } }],
+    ["mcp_client principal", { ...context, audience: "workflow", principal: { kind: "mcp_client", client_id: "cli-1" } }],
+    ["assistant principal", { ...context, audience: "workflow", principal: { kind: "assistant" } }],
+    ["scheduled_task principal", { ...context, audience: "workflow", principal: { kind: "scheduled_task", task_id: "task-1" } }],
+    ["system principal", { ...context, audience: "workflow", principal: { kind: "system" } }],
+    ["human via scene_binding", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, scene_binding: { scene_id: "s", version: 1, binding_id: "b" } }],
+    ["human with non-user delegated_audience", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "plugin-a", delegated_audience: "agent" }],
+  ];
+  for (const [label, caller] of nonHumanCallers) {
+    for (const target of [destructive, externalSend]) {
+      const view = service.discoverOne(caller, target);
+      assert.equal(view?.availability.available, false, `${label} ${target.capability_id} must be unavailable`);
+      assert.equal(view?.availability.code, "actions.unavailable", `${label} ${target.capability_id}`);
+      await assert.rejects(service.invoke(caller, target, { id: "1" }), { code: "actions.unavailable" }, `${label} ${target.capability_id}`);
+    }
+  }
+  const missingPrincipal = { ...context, audience: "workflow" as const, principal: undefined as unknown as ActionCallContext["principal"] };
+  assert.equal(service.discoverOne(missingPrincipal, destructive)?.availability.code, "actions.unavailable");
+  await assert.rejects(service.invoke(missingPrincipal, destructive, { id: "1" }), TypeError);
+  assert.equal(runs, 0, "no non-human workflow call executed an irreversible action");
+
+  // Person-initiated delegated call (e.g. Risk cancelling a Schedule task or person pressing Continue) passes via action_as_grant.
+  const humanDelegated: ActionCallContext = {
+    ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" },
+    delegated_by: "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe", delegated_audience: "user",
+  };
+  assert.deepEqual(await service.invoke(humanDelegated, destructive, { id: "1" }), { ok: true });
+  assert.deepEqual(await service.invoke(humanDelegated, externalSend, { id: "2" }), { ok: true });
+  assert.equal(runs, 2);
+});

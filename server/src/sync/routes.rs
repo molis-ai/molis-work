@@ -62,6 +62,11 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             trace.enter("quota.breakdown");
             quota::breakdown(&db, &space).await
         }
+        (Method::Get, "/v1/trash/heads") => {
+            trace.enter("trash.heads");
+            require(crate::write_mode::writable(&env)?, 503, "SYNC_READ_ONLY")?;
+            retention::purged_heads(&req, &db, &space).await
+        }
         (Method::Get, "/v1/trash") => {
             trace.enter("trash.list");
             let mut list = retention::list(&req, &db, &space).await?;

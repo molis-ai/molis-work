@@ -61,10 +61,11 @@ test('PCSYNC-OPT-14 a personal project without Goals syncs, restores, and recycl
   t.mock.method(globalThis,'fetch',(url,options)=>cloud.transport(url,options));
   const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},c=>c.createProject({display_name:'无目标集合同步项目',actor_id:'alice'}));
   const check=()=>{},lease={userId:'alice',applicationId:'work',authOrigin:'https://auth.example.test',signal:new AbortController().signal,assertCurrent:check,accessToken:async()=>'alice'};
+  let busyHome;
   const pair=await Promise.all(homes.map(async home=>{
     const access=createWebCatalogAccess(home,openMolisWorkProjectCatalog);
     await access.warm();
-    const deletion=new ProjectDeletionService(access.withCatalog,{isPanelAlive:()=>false,isProjectBusy:()=>false,async releaseProject(){}});
+    const deletion=new ProjectDeletionService(access.withCatalog,{isPanelAlive:()=>false,isProjectBusy:()=>home===busyHome,async releaseProject(){}});
     const sync=await createRealPersonalSync(home,space,lease,access.withCatalog,check,undefined,deletion,access.read);
     return {home,access,deletion,sync};
   }));
@@ -89,6 +90,29 @@ test('PCSYNC-OPT-14 a personal project without Goals syncs, restores, and recycl
   await b.sync.run();await a.sync.run();
   for(const item of pair)assert.equal(item.sync.status().error,null);
   await a.access.withCatalog({homeDirectory:a.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),false));
+  // PCSYNC-OPT-16: expiry happens *after* both Homes consumed the tombstone.
+  const again=await a.access.withCatalog({homeDirectory:a.home},c=>c.recycle.inspect(project.project_id));
+  await a.deletion.changeRecycled(a.home,{project_id:project.project_id,recycled:true,confirmed:true,actor_id:'alice',operation_id:'opt16-recycle-again',expected_state:again.state},check);
+  await a.sync.run();await b.sync.run();
+  for(const item of pair)assert.equal(item.sync.status().error,null);
+  const proof='/v1/trash/heads?'+new URLSearchParams({namespace:syncNamespace(projectsSelection),keys:JSON.stringify([project.project_id]),policyRevision:String(a.sync.policy().revision)});
+  assert.deepEqual((await(await cloud.call(proof)).json()).items,[]);
+  await cloud.db.prepare('UPDATE sync_heads SET deleted_at=unixepoch()*1000-2678400000 WHERE key=?').bind(project.project_id).run();
+  assert.equal((await cloud.call('/v1/maintenance','alice',{})).status,200);
+  assert.equal((await cloud.call(proof,'bob')).status,409);
+  assert.equal((await cloud.call(proof.replace(/policyRevision=\d+/, 'policyRevision=0'))).status,409);
+  assert.ok((await(await cloud.call(proof)).json()).items[0].server_purged_at>0);
+  busyHome=b.home;
+  await b.sync.run();
+  assert.match(b.sync.status().error,/清理|cleanup|クリーン/);
+  await b.access.withCatalog({homeDirectory:b.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),true));
+  busyHome=undefined;
+  for(const item of pair){
+    await item.sync.run();
+    assert.equal(item.sync.status().error,null);
+    await item.access.withCatalog({homeDirectory:item.home},c=>assert.equal(c.recycle.isRecycled(project.project_id),false));
+    assert.equal(item.sync.status().progress.pending,0,'no new delete echo');
+  }
 });
 
 test('PCSYNC-OPT-16 expired project cascades cloud child heads and R2 attachments and local final cleanup enforces owner/runtime guards',async t=>{

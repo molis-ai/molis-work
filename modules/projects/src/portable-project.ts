@@ -80,5 +80,5 @@ export function projectPluginRequirements(db:ProjectsSqliteDatabase,projectId:st
 /** Trusted SQL expressions only; no payload enters trigger SQL. All marks share the owner's business transaction. */
 export function installProjectReplicationJournal(db:ProjectsSqliteDatabase,mark:(key:string,condition:string)=>string){
   db.exec(`CREATE TRIGGER projects_sync_events AFTER INSERT ON project_events BEGIN ${mark('NEW.project_id',`NEW.type IN ('project.created','project.renamed','project.plugin_added','project.plugin_removed','project.recycled','project.restored') AND EXISTS(SELECT 1 FROM projects WHERE project_id=NEW.project_id AND data_class='user')`)} END;`);
-  db.exec(`CREATE TRIGGER projects_sync_delete AFTER DELETE ON projects BEGIN ${mark('OLD.project_id',"OLD.data_class='user'")} END;`);
+  db.exec(`CREATE TRIGGER projects_sync_delete AFTER DELETE ON projects BEGIN ${mark('OLD.project_id',"OLD.data_class='user' AND NOT EXISTS(SELECT 1 FROM project_recycle WHERE project_id=OLD.project_id AND recycled=1)")} END;`);
 }

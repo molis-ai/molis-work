@@ -1,3 +1,4 @@
+import {t as uiText} from '@molis-ai/molis-work-plugin-sdk/ui';
 import {catalogSyncLifecycle,type CatalogSyncLifecycle} from './catalog-sync-lifecycle.js';
 import {modulesProjectsContract} from '@molis-ai/molis-work-contracts/modules/projects';
 import {validatePortableProject,validateProjectSyncKey} from '@molis-ai/molis-work-module-projects';
@@ -18,6 +19,37 @@ export function createPersonalCatalogRegistration(home:string,spaceId:string,use
     hasProtectedData:()=>projectCatalogHasProtectedData(home)||hasProtectedSyncPayloads(home,namespace)});
   const admission=catalogSyncLifecycle(home,authorize,withCatalog,run=>withProjectCatalogReplica(home,authorize,protection,run),lifecycle);
   return {withMutation:admission.withMutation,selection,locate:key=>'/projects/'+encodeURIComponent(key)+'/settings/general',title:'项目资料与插件清单',available:()=>available,protection,content:createSyncJsonContent({spaceId,authorize}),
+    async reconcilePurges(read,check){
+      if(!lifecycle)return;
+      check();
+      const keys=await withCatalog({homeDirectory:home},catalog=>catalog.recycle.list()
+        .map(p=>p.project_id).filter(key=>key!==PERSONAL_SPACE_PROJECT_ID&&!catalog.recycle.isStagedCopy(key)));
+      check();
+      const held:string[]=[];
+      for(let offset=0;offset<keys.length;offset+=20){
+        const proofs=await read(keys.slice(offset,offset+20));
+        for(const proof of proofs){
+          check();
+          const assertSettled=(key:string)=>{
+            check();
+            withProjectCatalogReplica(home,authorize,protection,r=>{
+              if(key!==proof.key||r.headRevision(key)!==proof.revision||r.inspectCurrent?.(key)!==null
+                ||r.hasProjectChanges?.(key)!==false)throw new Error('Unsettled catalog head');
+            });
+            lifecycle.assertChildrenSettled(key);
+          };
+          try{
+            validateProjectSyncKey(proof.key,options);
+            const result=await lifecycle.service.finalizeExpiredPersonalProject(home,{
+              project_id:proof.key,actor_id:userId,idempotency_key:'cloud-purge-'+proof.revision+'-'+proof.key,
+              server_purged_at:proof.server_purged_at,
+            },{authorize:check,assertChildrenSettled:assertSettled,refreshChildren:lifecycle.refreshChildren});
+            if(result.deletion.cleanup_state!=='complete')held.push(proof.key);
+          }catch{check();held.push(proof.key);}
+        }
+      }
+      if(held.length)throw new Error(uiText.text('workbench.settings-sync.purge-held',{count:held.length}));
+    },
     async refresh(){authorize();try{await withCatalog({homeDirectory:home},()=>{});withProjectCatalogReplica(home,authorize,protection,()=>{});available=true;}catch(error){authorize();const code=error&&typeof error==='object'&&'code' in error?error.code:undefined;const name=sqliteErrorName(error);if(name==='SQLITE_BUSY'||name==='SQLITE_LOCKED'||code==='storage.catalog_probe_busy')throw error;available=false;}},
     withReplica(run){authorize();if(!available)throw new Error('项目资料库暂不可用，原件已保留');return withProjectCatalogReplica(home,authorize,protection,run,admission.authorizeLifecycle);},
     async prepare(event,receiveOptions){validateProjectSyncKey(event.key,options);if(event.value===null)return;const value=validatePortableProject(event.key,event.value,options);if(withProjectCatalogReplica(home,authorize,protection,r=>r.inspectReceive(event,receiveOptions))!=='apply')return;await withCatalog({homeDirectory:home},async catalog=>{authorize();if(catalog.recycle.isRecycled(event.key)){try{catalog.recycle.inspect(event.key);return;}catch(error){if(!error||typeof error!=='object'||!('code' in error)||error.code!=='catalog.recycle_missing')throw error;}}if(catalog.listPartitions().some(p=>p.project_id===event.key))return;const input={project_id:event.key,display_name:value.project.title,actor_id:userId};if(catalog.recycle.isRecycled(event.key))await catalog.prepareSyncedProjectRestore(input,authorize);else await catalog.ensureSyncedProject(input,authorize);authorize();});authorize();},

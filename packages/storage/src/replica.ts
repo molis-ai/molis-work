@@ -115,6 +115,8 @@ export function replicaTransaction<T>(db: ReplicaDatabase, run: () => T): T {
 /** `own`: a key only this device writes (`ownedLocally`) arrived from elsewhere; it moves head and cursor and nothing else. */
 export type ReplicaReceiveDisposition = 'ignore' | 'cursor' | 'acknowledge' | 'own' | 'conflict' | 'apply';
 export interface SqliteReplica extends SyncReplicaAdapter {
+  /** The settled revision of one key, independent of the collection cursor. */
+  headRevision(key:string):number;
   /** Read-only observation for asynchronous Host preparation; receive always decides again in its transaction. */
   inspectReceive(event: SyncEvent, options?: {retry?: boolean}): ReplicaReceiveDisposition;
 }
@@ -248,6 +250,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
+    headRevision(key){owner.authorize();return head(key);},
     inspectCurrent: key => read(key),
     authorizeKey(key,value){owner.authorize();if(!owner.authorizeKey)throw syncError('unsupported','复制主人尚未提供独立标识授权');owner.authorizeKey(key,value);owner.authorize();},
     ...(owner.maintain?{maintain(){owner.authorize();owner.maintain!();owner.authorize();}}:{}),

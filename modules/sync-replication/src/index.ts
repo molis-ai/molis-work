@@ -35,6 +35,8 @@ export interface SyncRegistration {
   prepareUploads?():Promise<readonly {key:string;error:unknown}[]>;
   withReplica<T>(run:(replica:SyncReplicaAdapter)=>T):T;
   prepare(event:SyncEvent,options?:{retry?:boolean}):Promise<void>;
+  /** An owner may recheck recycled keys even after the delete event was consumed. */
+  reconcilePurges?(read:(keys:readonly string[])=>Promise<readonly {key:string;revision:number;server_purged_at:number}[]>,check:()=>void):Promise<void>;
   /** Hold owner lifecycle admission across asynchronous waits; invoke commit exactly once under that reservation. */
   withMutation?<T>(scope:SyncMutationScope,commit:()=>T):Promise<T>;
 }
@@ -584,6 +586,32 @@ export class PersonalSync {
     } finally {
       if (this.cycleAbort === cycleAbort) {
         this.cycleAbort = null;
+      }
+    }
+    if(!hasMoreWork&&!errors.length)for(const registration of selectedRegistrations){
+      if(!registration.reconcilePurges)continue;
+      const namespace=syncNamespace(registration.selection);
+      const check=()=>{
+        assertSyncRegistration(registration,()=>this.assert());
+        if(this.selected(namespace)!==registration||this.policy().revision!==policy.revision)throw syncError('scope','同步范围已变化');
+      };
+      try{
+        check();
+        await registration.reconcilePurges(async keys=>{
+          check();
+          const params=new URLSearchParams({namespace,keys:JSON.stringify(keys),policyRevision:String(policy.revision)});
+          const proof=await this.request<{spaceId:string;namespace:string;policyRevision:number;items:{key:string;revision:number;server_purged_at:number}[]}>('/v1/trash/heads?'+params,undefined,'GET',check);
+          check();
+          if(proof.spaceId!==this.options.spaceId||proof.namespace!==namespace||proof.policyRevision!==policy.revision
+            ||!Array.isArray(proof.items)||new Set(proof.items.map(i=>i.key)).size!==proof.items.length
+            ||proof.items.some(i=>!keys.includes(i.key)||!Number.isSafeInteger(i.revision)||i.revision<=0
+              ||!Number.isSafeInteger(i.server_purged_at)||i.server_purged_at<=0))throw syncError('invalid','云端清理凭据无效，已保留本机项目');
+          return proof.items;
+        },check);
+      }catch(error){
+        this.assert();
+        if(isTransportBackoff(error))throw error;
+        errors.push(registration.title+': '+(error instanceof Error?error.message:'暂时无法核对回收项目'));
       }
     }
     if(this.writes!==quotaAtWrite)this.quota=parseSyncQuota(await this.request('/v1/quota'));

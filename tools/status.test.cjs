@@ -205,11 +205,11 @@ test('moved redirect batches stay non-claimable and batch 91/92-105 dependencies
   assert.deepEqual(nodes['91.0b'].hard, ['91.0a']);
   assert.deepEqual(nodes['91.0c'].hard, ['91.0b', ...Array.from({ length: 7 }, (_, i) => `36A.${i + 1}`), ...U66]);
   assert.deepEqual(nodes['91.1'].hard, ['91.0a']);
-  assert.deepEqual(nodes['91.2'].hard, ['31.1', '101.1', '101.2', '91.0c', '37.2', ...U66]);
+  assert.deepEqual(nodes['91.2'].hard, ['31.1', '101.1', '101.2', '91.0c', '37.2', '113.7', '127.3', ...U66]);
   assert.deepEqual(nodes['91.3'].hard, ['91.1', '91.2', '36A.1', '36A.2', '36A.3', '37.2', ...U66]);
   assert.deepEqual(nodes['91.4'].hard, ['91.0c', '91.1', '91.2', '35.2', '36A.4', ...U66]);
   assert.deepEqual(nodes['91.5'].hard, ['91.0a', '91.0b']);
-  assert.deepEqual(nodes['91B.0'].hard, [...U66, '91.0b', '91.0c', '91.2', '91.3', '91.4']);
+  assert.deepEqual(nodes['91B.0'].hard, [...U66, '91.0b', '91.0c', '91.2', '91.3', '91.4', '91.5', '127.1']);
   assert.deepEqual(nodes['91B.1'].hard, ['91B.0']);
   for (const id of ['91B.2', '91B.3']) assert.deepEqual(nodes[id].hard, ['91B.1']);
   assert.deepEqual(nodes['91B.4'].hard, ['91B.1', '91B.2', '91B.3']);
@@ -222,7 +222,7 @@ test('moved redirect batches stay non-claimable and batch 91/92-105 dependencies
   assert.deepEqual(nodes['103.1'].hard, ['101.1', '101.2']);
   assert.deepEqual(nodes['103.2'].hard, ['101.1', '101.2']);
   for (const id of [...U66, '112.2', '113.6', '91.2', '91.3', '91.4', '127.1']) assert.ok(nodes['104.1'].hard.includes(id));
-  assert.deepEqual(nodes['104.2'].hard, ['104.1', '101.1']);
+  assert.deepEqual(nodes['104.2'].hard, ['104.1', '101.1', '127.4']);
   assert.deepEqual(nodes['105.1'].hard, ['39.1', '39.2', '100.2', '91.2', ...U66]);
   assert.ok(nodes['62.1'].hard.includes('105.1'));
   assert.deepEqual(nodes['105.2'].hard, ['100.2', ...U66]);
@@ -294,14 +294,15 @@ test('decision 66/70 chain 44B → 106～109 → 113 → 110～111 is a hard ser
   // 决定 66 点名的下游批次：整批或指定项等 111
   const waits = id => assert.ok(U66.every(h => nodes[id].hard.includes(h)), `${id} must wait for 111`);
   ['91.2', '91.3', '91.4', '91B.0', '104.1', '105.1', '105.2', '57', '63.1', '63.2', '76', '114.1',
-    '56.3', '73.3', '75.1', 'REL-2.1', 'REL-3.1', 'REL-4.1', 'REL-5', 'SRV-3', 'SRV-4', 'SRV-8.1', 'SRV-8.2', 'SRV-8.3'].forEach(waits);
+    '56.3', '73.3', '75.1', 'REL-2.1', 'REL-3.1', 'REL-4.1', 'REL-5', 'SRV-3', 'SRV-4', 'SRV-8.2', 'SRV-8.3'].forEach(waits);
   // 决定 73 的 115～126 专项由第 1 步等 111
   for (let b = 115; b <= 126; b++) waits(`${b}.1`);
   // 48、68、77、78、82 与 73-A、83-A 已于 11-29 并入 114（决定 71），由 114.1 等 111
   for (const b of ['43', '45', '46', '52', '53', '55', '62', '63A', '65', '66', '69', '71', '83', '84', '89']) {
     for (const n of snapshot.batches.find(x => x.id === b).nodes) {
       if (n.moved) continue;
-      if (['62.4a', '62.4b'].includes(n.id)) assert.deepEqual(n.hard, ['62.1']);
+      if (n.id === '62.4a') assert.deepEqual(n.hard, ['62.1']);
+      else if (n.id === '62.4b') assert.deepEqual(n.hard, ['62.1', '127.2']);
       else waits(n.id);
     }
   }
@@ -381,7 +382,8 @@ test('batch 114 (decision 71) is a serial chain and the studio batches it absorb
   assert.equal(snapshot.batches.find(x => x.id === '114').items.length, 9);
   // 62-1B、64-2、70-7 于 11-30 改归 124-2、121-3、123-5（决定 73）
   for (const k of ['113.8', '111.3', '91B.3', '104.1', '124.2', '63.2', '121.3', '123.5']) assert.ok(nodes['114.1'].hard.includes(k), `114.1 waits for ${k}`);
-  for (let i = 2; i <= 8; i++) assert.deepEqual(nodes[`114.${i}`].hard, [`114.${i - 1}`]);
+  for (let i = 2; i <= 8; i++) assert.ok(nodes[`114.${i}`].hard.includes(`114.${i - 1}`), `114.${i} follows 114.${i - 1}`);
+  assert.ok(nodes['114.6'].hard.includes('122.3'), '114.6 waits for 122.3');
   assert.ok(nodes['114.9'].hard.includes('114.8'), '114.9 (old 86-B) waits for 114.8');
   for (const id of ['48.1', '48.6', '68.1', '68.5', '73.1', '77.1', '77.2', '78', '82.1', '82.2', '83.1']) {
     assert.equal(nodes[id].moved, 1, `${id} moved`);
@@ -399,7 +401,12 @@ test('decision 73 module lines 115～126 are serial chains, absorb the moved ite
   for (const [b, n] of Object.entries(steps)) {
     assert.equal(byId[b].items.length, n, `item count of ${b}`);
     const order = byId[b].items.map(i => `${b}.${i.id}`);
-    for (let i = 1; i < n; i++) assert.ok(nodes[order[i]].hard.includes(order[i - 1]), `${order[i]} follows ${order[i - 1]}`);
+    // 决定 82 ④ 批内并行例外：123-4 直接等 123-2（不等 123-3），125-3 直接等 125-1（不等 125-2）
+    const parallelParent = { '123.4': '123.2', '125.3': '125.1' };
+    for (let i = 1; i < n; i++) {
+      const expectedPrev = parallelParent[order[i]] || order[i - 1];
+      assert.ok(nodes[order[i]].hard.includes(expectedPrev), `${order[i]} follows ${expectedPrev}`);
+    }
     for (const h of ['113.8', '111.3']) assert.ok(nodes[`${b}.1`].hard.includes(h), `${b}.1 waits for ${h}`);
   }
   for (const id of ['43.1', '43.2', '45.1', '46.1', '52.1', '53.2', '54', '55.1', '56.1', '56.2', '60.1', '62.3', '63A.0', '64.4', '65.1', '67.2', '69.1', '70b', '70e', '70g', '71.1', '75.3', '83.3', '84.1', '85', '86.1', '86.2', '89.1', '89.2']) {
@@ -426,7 +433,7 @@ test('decision 74 prompt governance 127: two starting steps wait for 113, 104-1 
   for (const id of ['127.1', '127.4']) assert.ok(nodes[id].hard.includes('113.8'), `${id} waits for 113.8`);
   assert.deepEqual(nodes['127.2'].hard, ['127.1']);
   assert.deepEqual(nodes['127.3'].hard, ['127.2']);
-  assert.deepEqual(nodes['127.5'].hard, ['127.1', '127.2', '127.3', '127.4']);
+  assert.deepEqual(nodes['127.5'].hard, ['127.1', '127.2', '127.3', '127.4', '111.3', '91.0c']);
   for (const id of ['127.1', '127.5']) assert.ok(nodes['114.1'].hard.includes(id), `114.1 waits for ${id}`);
   assert.ok(nodes['126.3'].hard.includes('127.4'));
   // 104-1 只等 127-1、126-3 只等 127-4：按批的图上记作部分前置
@@ -522,7 +529,7 @@ test('图-02 Coding benchmarks, skill evaluation and prompt consumers use their 
   const node = id => snapshot.batches.flatMap(b => b.nodes).find(n => n.id === id);
   assert.deepEqual(node('115.5').hard, ['115.4', '116.4', '70a']);
   assert.deepEqual(node('115.7').hard, ['115.6', '120.3', '121.2', '122.2']);
-  assert.deepEqual(node('115.9').hard, ['115.8', '124.2', '63.2']);
+  assert.deepEqual(node('115.9').hard, ['115.8', '124.2']);
   assert.deepEqual(node('119.7').hard, ['119.6', '115.5', '112.2']);
   assert.deepEqual(node('115.13').hard, ['115.12', '63.2']);
   assert.deepEqual(readyAmong('115-13', '89-3'), ['115-13', '89-3']);
@@ -575,4 +582,55 @@ test('decision 80 spatial transfer 128: three serial steps wait on 91B-1 and 62-
   assert.deepEqual(readyAmong('128-2', '128-3', '62-1'), ['128-2', '62-1']);
   assert.deepEqual(readyAmong('128-3', '62-1'), ['62-1']);
   assert.deepEqual(readyAmong('128-3'), ['128-3']);
+});
+
+test('decision 82 + #2519 + decision 84: edge fixes, REL-1-5/REL-4-C/REL-4-D, moved SRV-8-A, tooltips, and zero cycles', () => {
+  const byId = Object.fromEntries(snapshot.batches.map(b => [b.id, b]));
+  const nodes = Object.fromEntries(snapshot.batches.flatMap(b => b.nodes.map(n => [n.id, n])));
+
+  // PR #2519 (SDK-06): REL-1-5 present and non-blocking for REL-5
+  assert.equal(byId['REL-1'].items.length, 5);
+  assert.ok(nodes['REL-1.5'] && !nodes['REL-5'].hard.includes('REL-1.5'));
+
+  // Decision 82: REL-4-C (REL-4.3), REL-4-D (REL-4.4 moved from SRV-8.1), and 5 dropped waits
+  assert.equal(byId['REL-4'].items.length, 4);
+  assert.equal(nodes['SRV-8.1'].moved, 1);
+  assert.deepEqual(nodes['SRV-8.1'].hard, []);
+  for (const id of ['REL-4.1', 'REL-4.2', '90']) assert.ok(nodes['REL-4.3'].hard.includes(id), `REL-4.3 waits for ${id}`);
+  for (const id of ['REL-2.1', 'REL-4.2', 'REL-4.3']) assert.ok(nodes['REL-4.4'].hard.includes(id), `REL-4.4 waits for ${id}`);
+  assert.ok(nodes['REL-5'].hard.includes('REL-4.3') && nodes['REL-5'].hard.includes('REL-4.4'));
+  assert.ok(nodes['125.3'].hard.includes('125.1') && !nodes['125.3'].hard.includes('125.2'));
+  assert.ok(!nodes['121.2'].hard.includes('123.2') && nodes['121.2'].hard.includes('122.2') && nodes['122.2'].hard.includes('125.3'));
+  assert.ok(!nodes['119.5'].hard.includes('124.2'));
+  assert.ok(nodes['123.4'].hard.includes('123.2') && !nodes['123.4'].hard.includes('123.3'));
+  for (const dropped of ['115.4', '115.7', '115.8', '115.9']) assert.ok(!nodes['76'].hard.includes(dropped), `76 dropped ${dropped}`);
+  assert.ok(nodes['76'].hard.includes('115.13'));
+
+  // Decision 84: all 12 cycle-free edge adjustments
+  for (const id of ['110.1', '110.2', '110.3']) assert.ok(nodes['127.1'].hard.includes(id), `127.1 waits for ${id}`);
+  assert.ok(nodes['91B.0'].hard.includes('127.1'), '91B.0 waits for 127.1');
+  assert.ok(nodes['91.2'].hard.includes('127.3'), '91.2 waits for 127.3');
+  assert.ok(nodes['127.5'].hard.includes('91.0c') && nodes['127.5'].hard.includes('111.3'), '127.5 waits for 91.0c and 111.3');
+  assert.ok(nodes['104.2'].hard.includes('127.4'), '104.2 waits for 127.4');
+  assert.ok(nodes['63.1'].hard.includes('62.1'), '63.1 waits for 62.1');
+  assert.ok(!nodes['125.4'].hard.includes('117.4') && nodes['117.4'].hard.includes('125.4'), '125.4 -> 117.4 flipped');
+  assert.ok(!nodes['121.2'].hard.includes('117.2') && nodes['117.2'].hard.includes('121.2'), '121.2 -> 117.2 flipped');
+  assert.ok(nodes['119.3'].hard.includes('127.3') && nodes['119.3'].hard.includes('62.4a'), '119.3 waits for 127.3 and 62.4a');
+  assert.ok(nodes['117.7'].hard.includes('115.6'), '117.7 waits for 115.6');
+  assert.ok(nodes['123.5'].hard.includes('123.3'), '123.5 restores 123.3');
+  assert.ok(nodes['124.5'].hard.includes('119.5'), '124.5 waits for 119.5');
+  assert.ok(nodes['116.4'].hard.includes('62.4b'), '116.4 waits for 62.4b');
+  assert.ok(nodes['REL-2.1'].hard.includes('120.2') && nodes['REL-2.2'].hard.includes('120.2'), 'REL-2 waits for 120.2');
+  assert.ok(nodes['REL-3.1'].hard.includes('113.6'), 'REL-3.1 waits for 113.6');
+  assert.ok(nodes['REL-4.2'].hard.includes('73.3'), 'REL-4.2 waits for 73.3');
+  assert.ok(nodes['SRV-1'].hard.includes('REL-4.3'), 'SRV-1 waits for REL-4.3');
+
+  // Batch-level partial edges for 91 <-> 127 (no batch cycle)
+  assert.ok(!byId['91'].pre.includes('127') && byId['91'].soft.some(s => s.id === '127' && s.k === 'p'));
+  assert.ok(!byId['127'].pre.includes('91') && byId['127'].soft.some(s => s.id === '91' && s.k === 'p'));
+
+  // Decision 82 & 84 tooltips parsed cleanly
+  assert.ok(byId['REL-4'].cond.some(c => c.startsWith('决定 82 · ') && c.length > 20), `missing Decision 82 tooltip in REL-4: ${JSON.stringify(byId['REL-4'].cond)}`);
+  assert.ok(byId['127'].cond.some(c => c.startsWith('决定 84 · ') && c.length > 20), `missing Decision 84 tooltip in 127: ${JSON.stringify(byId['127'].cond)}`);
+  assert.ok(byId['121'].cond.some(c => c.startsWith('决定 84 · ') && c.length > 20), `missing Decision 84 tooltip in 121: ${JSON.stringify(byId['121'].cond)}`);
 });

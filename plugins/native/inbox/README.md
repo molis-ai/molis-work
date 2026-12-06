@@ -25,6 +25,12 @@
 
 舞台由本包 [ui.ts](src/ui.ts) 按 `inbox.stage.read` 的结果绘制；[route-handlers.ts](src/route-handlers.ts) 把页面的 HTTP 请求转成本插件自己的动作，路由在 Manifest 的 `routes` 里声明，挂在 `/api/plugins/<plugin_uuid>/` 下。
 
+### 分页与刷新
+
+`inbox.list`、`inbox.pages.results` 和 `inbox.judgment.recommendations` 接收 `{ cursor?, page_size? }`，每页默认 50 条。取返回的 `items`，将 `next_cursor` 原样带入下一次请求，直到它为 `null`。事项按 Attention 主人 UUID、事项 ID 升序排列。文稿和建议分别按更新时间、判断时间倒序排列，同一时刻按请求 ID、判断 ID 升序续读。文稿支持 `entry_keys` 筛选，HTTP 的 `GET /pages` 支持重复的 `entry_key` 查询参数。
+
+舞台按处理优先级显示全部事项，文稿历史自动读完各页。工作流选择器和主线分别使用平台的完整候选数组与事件窗口合同。目录、首页、搜索和主线在重新可见时读取本地内容。Inbox 收到带事项的刷新通知时只重读对应行、详情与文稿结果，整面刷新保留当前分组、阅读位置和文稿草稿。
+
 ## 接入与边界
 
 不依赖 Feed / Goals 插件实现。关联对象的名字与正文经 Feed 的公开动作取得（`feed.briefs.read`、`feed.items.content`、`feed.items.admission`、`feed.items.admit`）；Feed 没装时条目照常列出（名字缺），重开被拒并说明。详情里的 Inbox 事项由自身数据绘制，`inbox.origin` 挂载位只交出实际关联的原件引用。工作台用原主人的取值与动作绘制并处理该位置，插件不接收其值和结果。完成 / 忽略只改 Attention 状态，不删除原 Feed Item、Goal 或来源。

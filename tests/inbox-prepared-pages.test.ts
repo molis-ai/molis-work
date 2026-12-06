@@ -40,7 +40,7 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
   const actions = new ActionService();
   let authorized = true, permitted = true, dispatches = 0, clock = 0;
   const entry: InboxActionEntry = { entry_id: "entry", entry_key: attentionEntryKey({ owner_plugin_uuid: feedId, entry_id: "entry" }), owner_plugin_uuid: feedId, project_id: "board", subject_type: "feed_item", subject_id: "item",
-    reason: "manual", status: "open", revision: 1, detail: {}, created_at: "2026-09-26T00:00:00Z", updated_at: "2026-09-26T00:00:00Z", completed_at: null };
+    reason: "manual", status: "open", revision: 1, incarnation: "incarnation-1", detail: {}, created_at: "2026-09-26T00:00:00Z", updated_at: "2026-09-26T00:00:00Z", completed_at: null };
   const material: PagesInputSnapshot = { entry_id: entry.entry_key, item_id: "item", revision: 3, title: "原观察", body: "仅为作者自述，效果尚未复现。",
     url: "https://example.com/observation", source_label: "来源", captured_at: "initial", provenance: [{ scope: "summary" }] };
   let beforeRequest = async (guard?: () => Promise<void>) => { await guard?.(); };
@@ -51,7 +51,9 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
     handlers: createPagesActionHandlers({ prepareImport: async (files, caller) => preparePagesImport(await readMaterialUploads(files.map(file => ({ file_name: file.name, data_base64: file.data })), { signal: caller.signal })),
       ...ownPagesStores(run => run(store)), modelAvailability: () => ({ available: true }),
       async complete(_prompt, options) { await beforeRequest(options.beforeDispatch); dispatches++; return { text: "有边界的整理。[材料 1]", validateResult: () => {} }; } }) });
+  const notices: { keys: readonly string[]; statuses: string[] }[] = [];
   const pages = createInboxPagesHandlers({
+    resultsChanged: keys => notices.push({ keys, statuses: store.generations().map(record => record.status) }),
     async generation(request_id, current) { return (await actions.invoke(current, { ...pagesActions.generation, provider_id: pagesId }, { request_id }) as { record: ReturnType<typeof store.generation> }).record; },
     async generations(current) { return (await actions.invoke(current, { ...pagesActions.generations, provider_id: pagesId }, {}) as { records: ReturnType<typeof store.generations> }).records; },
     async readDocument(id, current) { return (await actions.invoke(current, { ...pagesActions.get, provider_id: pagesId }, { id }) as { document: ReturnType<typeof store.get> }).document; },
@@ -77,13 +79,13 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
   actions.registerProvider({ provider: { provider_id: feedId, kind: "plugin", title: "Feed", project_id: "project" }, definitions: [feedInboxActions.material],
     handlers: material_handler as never });
   const withdrawInbox = actions.registerProvider({ provider: { provider_id: inboxId, kind: "plugin", title: "Inbox", project_id: "project" }, definitions: INBOX_ACTIONS,
-    handlers: createInboxActionHandlers({ ...pages, listEntries: () => [entry], setStatus: () => { throw new Error("unused"); } }) });
+    handlers: createInboxActionHandlers({ ...pages, listEntries: () => ({ items: [entry], next_cursor: null }), entry: key => key === entry.entry_key ? entry : undefined, setStatus: () => { throw new Error("unused"); } }) });
   actions.registerProvider({ provider: { provider_id: "home", kind: "system", title: "Home", project_id: "project" }, definitions: Object.values(homeOfferActions), handlers: createHomeOfferHandlers(actions) });
   const request = { subject: { kind: "inbox_entry", id: entry.entry_key }, request_id: "来自首页的一次确认 / 📝" };
   const prepare = async () => await actions.invoke(caller, homeOfferActions.offers, request) as HomeActionOffers;
   const execute = (offer: HomeActionOffers["offers"][number]) => actions.invoke(caller, homeOfferActions.execute,
     { ...request, offer: Object.fromEntries(Object.entries(offer).filter(([key]) => key !== "availability")) } as unknown as HomeOfferExecutionInput);
-  return { actions, store, caller, entry, material, prepare, execute, withdrawInbox, feed: real,
+  return { actions, store, caller, entry, material, prepare, execute, notices, withdrawInbox, feed: real,
     dispatches: () => dispatches, setAuthorized(value: boolean) { authorized = value; }, revoke() { permitted = false; },
     beforeRequest(callback: typeof beforeRequest) { beforeRequest = callback; },
     beforeRead(callback: typeof beforeRead) { beforeRead = callback; } };
@@ -184,6 +186,7 @@ for (const mode of ["source", "permission", "provider"] as const) test(`${mode} 
   assert.equal(f.dispatches(), 0); assert.equal(f.store.list().length, 0);
   const record = f.store.generations()[0]!;
   assert.equal(record.status, "running", "revoked invocation cannot mutate failure bookkeeping either");
+  assert.deepEqual(f.notices, [], "withdrawal emits no Inbox refresh");
 });
 
 for (const mode of ["permission", "provider"] as const) test(`${mode} withdrawal inside asynchronous material authorization still blocks the nested Pages dispatch`, async t => {
@@ -209,7 +212,21 @@ test("completed Inbox generation returns the currently edited original document 
   f.store.update(record.document_id!, { title: "用户编辑后的标题" }); f.setAuthorized(false);
   const replay = await f.actions.invoke(f.caller, inboxActions.generatePages, input) as { document: { title: string }; replayed: boolean };
   assert.equal(replay.replayed, true); assert.equal(replay.document.title, "用户编辑后的标题");
+  assert.deepEqual(f.notices, [{ keys: [f.entry.entry_key], statuses: ["completed"] }], "only the committed document notifies its material, exactly once across replay");
   assert.equal(f.dispatches(), 1); assert.equal(f.store.list().length, 1);
+});
+
+test("113-6 a committed Pages failure refreshes its materials and the retry refreshes the completed document", async t => {
+  const f = await fixture(t);
+  const offer = (await f.prepare()).offers.find(value => value.offer_id === "inbox.pages")!;
+  f.beforeRequest(async () => { throw new Error("fixture model unavailable"); });
+  await assert.rejects(f.execute(offer));
+  assert.deepEqual(f.notices, [{ keys: [f.entry.entry_key], statuses: ["failed"] }]);
+  f.beforeRequest(async guard => { await guard?.(); });
+  await f.execute(offer);
+  assert.deepEqual(f.notices, [
+    { keys: [f.entry.entry_key], statuses: ["failed"] }, { keys: [f.entry.entry_key], statuses: ["completed"] },
+  ]);
 });
 
 // T-252: the whole limit on the materials one generation adopts counts characters, as the action's schemas and the model port do,

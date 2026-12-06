@@ -1,4 +1,3 @@
-import { PLUGIN_OFFERS } from "@molis-ai/molis-work-ui-host";
 import { stageOpeningView } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { DirectoryView, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
@@ -58,8 +57,8 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     seen.add(id);
     const chosen = entry.chosen === true;
     const views = (entry.ui.views ?? []).flatMap(view => { const clean = sanitizeView(view, chosen); return clean ? [clean] : []; });
-    const offers = PLUGIN_OFFERS.filter(offer => Array.isArray(entry.offers) && entry.offers.includes(offer));
-    entries.push({ id, plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(offers.length ? { offers } : {}), chosen,
+    const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
+    entries.push({ id, plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}), chosen,
       ...(chosen ? trustedMarks(entry) : homeMarks(entry)), ui: { views } });
   }
   return entries;
@@ -106,6 +105,11 @@ export function scriptJson(value: unknown): string {
  */
 export interface ClientDirectoryEntry {
   readonly id: string;
+  /**
+   * The plugin's UUID (`plugin_uuid`), for a plugin's entry; the platform's own places have none. A link made where the key is not known
+   * (a row read across projects) names the plugin by it, and the page opens the entry it belongs to.
+   */
+  readonly uuid?: string;
   /** The icon for a tab opening this surface. */
   readonly icon: PluginIconName;
   /** The Manifest view shown when the tab has no explicit view. */
@@ -143,6 +147,7 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
       const navigator = views.find(view => view.slot === "navigator");
       return {
         id: entry.id,
+        uuid: entry.plugin_id,
         icon: [opening?.icon, navigator?.icon].find(knownIcon) ?? "package",
         ...(opening ? { opening_view: opening.view_id } : {}),
         keep_alive_views: views.filter(view => view.keep_alive === true).map(view => view.view_id),

@@ -140,6 +140,8 @@ The checker also points to an unsubscribed, non-host event in `refresh.triggers`
 - `keys`（只用于 `side` 视图）：从任何分区打开它的全局快捷键，宿主分配并处理冲突。
 - `keep_alive`：隐藏时尽量保留，是偏好、不保证常驻。
 
+目录投影还带两样不用你另写的东西：你的 `plugin_uuid`（`?openPlugin=<plugin_uuid>` 与项目里的插件键一样能打开你，跨项目读到的行就这样链回你的页面），以及 `uses`——你的 Manifest 里声明的平台服务块（`image_generation`、`connections`、`local_tools`……）和申请的许可（如 `sources:pull_connector`）。平台页面要指向「做这件事的插件」时按 `uses` 找第一个声明了的，不按插件名，也没有另一份「提供什么」的名单。
+
 **不存在的块**（别写，写了会被忽略）：`capture`、`context_providers`、`file_handlers`、`data_export`、`scheduling`、`settings`、`acceptance`、`ui.icon`、`ui.assets`、`toolbar_actions`、`home.widgets`，以及 `search.sources`、`mainline.events_action` / `tasks_action`、`badges.query_action`。它们的需要分别由上表的角色、已有块或你自己页面里的界面覆盖。徽标的读数角色随 125-3 交付；`supersedes` 迁移只在第一个使用方出现时落地。
 
 ### 4. Plugin Studio Advanced Settings

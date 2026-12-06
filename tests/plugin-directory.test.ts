@@ -117,9 +117,9 @@ test("RAC-605 a plugin's name and declared texts come out escaped, and the direc
   // 07-S2 (口径 8): ＋ reads a rail plugin's position from the directory (`order`), so it is one of the fields the client consumes.
   const evil = parsed.find(entry => entry.id === "evil") as { order?: unknown } | undefined;
   assert.equal(typeof evil?.order, "number", "the rail offers the installed plugin, and the client gets its position");
-  assert.deepEqual(evil, { id: "evil", icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, hue: null, order: evil?.order }, "the client receives a registered icon and routing fields without the publisher's display words");
+  assert.deepEqual(evil, { id: "evil", uuid: hostile.plugin_id, icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, hue: null, order: evil?.order }, "the client receives a registered icon and routing fields without the publisher's display words");
   assert.deepEqual(clientPluginDirectory([hostile]).find(entry => entry.id === "evil"),
-    { id: "evil", icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, hue: null }, "an unknown icon also gets the default in the direct projection");
+    { id: "evil", uuid: hostile.plugin_id, icon: "package", opening_view: "main", keep_alive_views: [], accepts_objects: true, hue: null }, "an unknown icon also gets the default in the direct projection");
   // Nothing the plugin wrote is markup in the page: its tag is text, its icon names no artwork.
   assert.doesNotMatch(html, /<img\b[^>]*src=x/u);
   assert.doesNotMatch(html, /<svg onload/u);
@@ -285,10 +285,10 @@ test("RAC-619 the directory keeps declared companions and Home scope, and strips
   assert.doesNotMatch(renderPluginDirectoryData([kept!]), /always_on|companions/u, "the page's scripts get neither of the other marks");
   // RAC-619-CLIENT-03: scripts get routing fields only.
   assert.deepEqual(JSON.parse(directoryData(renderPluginDirectoryData([kept!]))).find((entry: { id: string }) => entry.id === "kept"),
-    { id: "kept", icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false, hue: null });
+    { id: "kept", uuid: kept!.plugin_id, icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false, hue: null });
   const perProject = sanitizePluginDirectory([marked("per-project", true, { personal: true })]);
   assert.deepEqual(JSON.parse(directoryData(renderPluginDirectoryData(perProject))).find((entry: { id: string }) => entry.id === "per-project"),
-    { id: "per-project", icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false, hue: null });
+    { id: "per-project", uuid: perProject[0]!.plugin_id, icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false, hue: null });
 });
 
 // V10 (batch 109): a chosen entry keeps its one-line reason for each dependency, so removing Git can say what Coding loses; a page's own entry keeps none.
@@ -402,7 +402,9 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
   // ＋ (07-S2, 口径 8) also reads a rail plugin's position (`order`, a number) and the personal mark (only ever true); the tab
   // workspace reads where opening a plugin lands in the side panel (`side`, `side_item`: a side tab key) from the same data.
   for (const entry of parsed as Array<Record<string, unknown>>) {
-    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view"].includes(key)).sort(), ["accepts_objects", "hue", "icon", "id", "keep_alive_views"]);
+    assert.deepEqual(Object.keys(entry).filter(key => !["order", "personal", "side", "side_item", "opening_view", "uuid"].includes(key)).sort(), ["accepts_objects", "hue", "icon", "id", "keep_alive_views"]);
+    // A plugin's entry names its UUID, so a link made where this page's keys are not known still opens it; the platform's own places have none.
+    if ("uuid" in entry) assert.match(String(entry.uuid), /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u);
     if ("opening_view" in entry) assert.equal(typeof entry.opening_view, "string");
     if ("order" in entry) assert.equal(typeof entry.order, "number");
     assert.equal(Object.hasOwn(entry, "personal"), false);

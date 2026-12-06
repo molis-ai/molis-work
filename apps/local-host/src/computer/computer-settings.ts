@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { assertVersionedFileWritable, type VersionedFile, type VersionedFileStep } from "@molis-ai/molis-work-storage";
+import { assertVersionedFileWritable, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { readVersionedFileOr } from "../versioned-file-read.js";
 
 /**
@@ -16,7 +16,6 @@ interface ComputerForbiddenApp { readonly bundle_id: string; readonly name: stri
 interface Saved { readonly enabled: boolean; readonly forbidden: readonly ComputerForbiddenApp[] }
 
 const COMPUTER_SETTINGS_VERSION = 1;
-const COMPUTER_SETTINGS_UPGRADES: readonly VersionedFileStep[] = [];
 
 function parseSettings(value: unknown): Saved {
   const parsed = value as { enabled?: unknown; forbidden?: unknown };
@@ -26,7 +25,7 @@ function parseSettings(value: unknown): Saved {
   return { enabled: parsed.enabled === true, forbidden };
 }
 
-export const COMPUTER_SETTINGS_FILE: VersionedFile<Saved> = { version: COMPUTER_SETTINGS_VERSION, field: "version", upgrades: COMPUTER_SETTINGS_UPGRADES, parse: parseSettings };
+export const COMPUTER_SETTINGS_FILE: VersionedFile<Saved> = { version: COMPUTER_SETTINGS_VERSION, field: "version", parse: parseSettings };
 
 export class ComputerSettings {
   private readonly file: string;

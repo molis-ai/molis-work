@@ -6,10 +6,7 @@ import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
-/**
- * What a baseline needs from a connection: `node:sqlite` itself and the project connection both fit. `run` is for an upgrade step that
- * writes rows computed outside SQL (an id from a hash), with positional parameters.
- */
+/** What a baseline needs from a connection: `node:sqlite` itself and the project connection both fit. */
 export interface SqliteBaselineDatabase {
   exec(sql: string): unknown;
   prepare(sql: string): { get(...params: unknown[]): unknown; all(...params: unknown[]): unknown[]; run(...params: unknown[]): unknown };
@@ -17,54 +14,18 @@ export interface SqliteBaselineDatabase {
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
 import { closeHomeLibraryPools } from "./partition-library.js";
 
-/**
- * One step of a store's upgrade chain: from version `from` to `from + 1` (`from + 1` is not written, so a gap is a mechanical failure).
- * A step runs inside the upgrade's one transaction (sqlite-upgrade.ts); it throws to fail and leaves recovery to the run.
- */
-export interface SqliteUpgradeStep {
-  readonly from: number;
-  /** A step that is only SQL. */
-  readonly sql?: string;
-  /** A platform or Module step that fills new columns from existing ones. It only uses exec/prepare and never touches files. */
-  readonly run?: (db: SqliteBaselineDatabase) => void;
-  /** Tables this step means to shrink. Every other table must keep at least its row count. */
-  readonly reduces_rows?: readonly string[];
-  /** Rebuilds a table, which needs foreign keys off: they can only be switched outside the transaction, so the run does it. */
-  readonly rebuilds_tables?: boolean;
-  /** The owner's own check, inside the transaction, before commit. */
-  readonly verify?: (db: SqliteBaselineDatabase) => void;
-}
-
 export interface SqliteBaseline {
-  /** The one schema version this build knows, kept in `PRAGMA user_version`. */
+  /** The one schema version this build knows, kept in `PRAGMA user_version`. There is no upgrade: a store at another version is refused. */
   readonly version: number;
   /** The current schema's complete creation statements. */
   readonly schema: string;
-  /** How an older store reaches `version`: each `from` once, up to `version - 1`. Steps too old for any supported store may be dropped. */
-  readonly upgrades?: readonly SqliteUpgradeStep[];
 }
 
-/** Where a store keeps its version. Nearly all use `PRAGMA user_version`; the project catalog keeps it in `catalog_meta`, so the same run can be handed that instead. */
-export interface SqliteVersionAccess {
-  read(db: SqliteBaselineDatabase): number;
-  write(db: SqliteBaselineDatabase, version: number): void;
-}
-
-export const USER_VERSION_ACCESS: SqliteVersionAccess = {
-  read: db => Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version),
-  write: (db, version) => { db.exec(`PRAGMA user_version = ${version}`); },
-};
-
-/** The refusals and failures of a store's version and upgrade. `path` in `details` is relative to the Home, or just the file's name. */
+/** The refusals of a store's ownership, version and structure. `path` in `details` is relative to the Home, or just the file's name. */
 export const storageErrors = defineErrorCodes("storage", {
   space_ownership_mismatch: "forbidden",
   schema_version_mismatch: "invalid",
   schema_structure_mismatch: "invalid",
-  upgrade_pending: "unavailable",
-  upgrade_in_progress: "unavailable",
-  upgrade_failed: "internal",
-  upgrade_no_space: "unavailable",
-  store_too_new: "unavailable",
 });
 
 /** What a refusal may show about where the store is: an action error reaches the caller as it is, so never the absolute path. */
@@ -76,64 +37,29 @@ export function sqliteStoreLabel(path: string, home?: string): string {
   return basename(path);
 }
 
-/** A store whose version mark is none an upgrade can start from: no version but tables, or a value no build ever wrote. */
-export function sqliteVersionMismatch(path: string, found: number, expected: number, home?: string) {
+/**
+ * A store at another version than the baseline's, or with tables and no version (zero migration, decision 70): neither read nor written,
+ * whichever way it differs. Nothing upgrades it; the way out is to move it aside so it is created again.
+ */
+export function sqliteVersionRefusal(path: string, found: number, expected: number, home?: string) {
   const store = sqliteStoreLabel(path, home);
   return storageErrors.schema_version_mismatch(
-    `${store} 的结构版本是 ${found}，这个版本的 Molis Work 用 ${expected}，不能在这里使用。它没有被改动：请用与它相符的版本打开，或备份后移走它让它重建。`,
+    `${store} 的结构版本是 ${found}，这个版本的 Molis Work 用 ${expected}，不能在这里使用。它没有被改动：请备份后移走它让它重建。`,
     { path: store, found, expected });
 }
 
-/**
- * The classification of a store at another version than the baseline's (upgrade-chain-design §2.1). It only names the state; nothing here
- * upgrades. Older than this build: the upgrade run takes it, every open path refuses until then. Newer: neither read nor written.
- */
-export function sqliteVersionRefusal(path: string, found: number, expected: number, home?: string) {
-  if (found < 1) return sqliteVersionMismatch(path, found, expected, home);
-  const store = sqliteStoreLabel(path, home), details = { path: store, found, expected };
-  return found < expected
-    ? storageErrors.upgrade_pending(`${store} 的结构版本是 ${found}，这个版本的 Molis Work 用 ${expected}，升级完成之前不能打开。它没有被改动。`, details)
-    : storageErrors.store_too_new(`${store} 的结构版本是 ${found}，比这个版本的 Molis Work（${expected}）新，所以不读也不写。请用更新版本的 Molis Work 打开。`, details);
-}
-
-/** Whether an error is one of the refusals above, for owners that give their store its own name and recovery page. */
+/** Whether an error is the refusal above, for owners that give their store its own name and recovery page. */
 export const isSqliteVersionRefusal = (error: unknown): error is ActionError =>
-  error instanceof ActionError && (error.code === "storage.schema_version_mismatch" || error.code === "storage.upgrade_pending" || error.code === "storage.store_too_new"
-    || error.code === "storage.upgrade_failed" || error.code === "storage.upgrade_no_space");
-
-/** Hears of an older store being refused, by the path it was opened at. It may return what to raise instead: only the Host knows that this store's upgrade already failed. */
-export type UpgradePendingListener = (path: string) => Error | undefined;
-const upgradePendingListeners = new Set<UpgradePendingListener>();
-
-/**
- * Tells the process holding a Home's lock that an open met an older store (upgrade-chain-design §3.3). Storage knows no Home, so it only
- * passes the signal on; a process that holds no lock has no listener and writes nothing. This is the only work an open path can add here,
- * and it is one emptiness check unless the open has already failed.
- */
-export function onUpgradePending(listener: UpgradePendingListener): () => void {
-  upgradePendingListeners.add(listener);
-  return () => { upgradePendingListeners.delete(listener); };
-}
-
-/** The refusal an open raises, after the signal. A listener's own failure never hides the store's refusal. */
-export function versionRefusalAfterSignal(path: string, found: number, expected: number, home?: string): Error {
-  let replacement: Error | undefined;
-  if (found >= 1 && found < expected) for (const listener of upgradePendingListeners) {
-    try { replacement = listener(path) ?? replacement; }
-    catch { /* The listener logs its own failures; what the caller needs to hear is that this store is refused. */ }
-  }
-  return replacement ?? sqliteVersionRefusal(path, found, expected, home);
-}
+  error instanceof ActionError && error.code === "storage.schema_version_mismatch";
 
 /**
  * The version half of every baseline check, on whichever driver owns the file: true when the store is at the baseline's version, false
- * when it has no version and only an exact Home binding or no objects (the creation path). Anything else is refused by what it is
- * (`sqliteVersionRefusal`). This only classifies: it never upgrades, whatever steps the baseline carries.
+ * when it has no version and only an exact Home binding or no objects (the creation path). Anything else is refused (`sqliteVersionRefusal`).
  */
 export function checkSqliteBaselineVersion(db: SqliteBaselineDatabase, path: string, baseline: SqliteBaseline, home?: string): boolean {
   const found = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
   if (found === baseline.version) return true;
-  if (found !== 0 || !emptyForBaseline(db, path, home)) throw versionRefusalAfterSignal(path, found, baseline.version, home);
+  if (found !== 0 || !emptyForBaseline(db, path, home)) throw sqliteVersionRefusal(path, found, baseline.version, home);
   return false;
 }
 
@@ -181,8 +107,8 @@ function baselineShapePresent(db: SqliteBaselineDatabase, baseline: SqliteBaseli
     && JSON.stringify(found.tables[name]) === JSON.stringify(table));
 }
 
-/** The baseline comparison an upgrade ends with. A Home store also carries its binding table, whose shape has to survive the steps too. */
-export function upgradedShapeMatches(db: SqliteBaselineDatabase, baseline: SqliteBaseline): boolean {
+/** The baseline comparison crash recovery replays against. A Home store also carries its binding table, whose shape is compared too. */
+export function boundBaselineShapeMatches(db: SqliteBaselineDatabase, baseline: SqliteBaseline): boolean {
   const bound = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='molis_storage_space'").get() !== undefined;
   return baselineShapePresent(db, baseline, bound);
 }
@@ -211,7 +137,7 @@ function emptyForBaseline(db:SqliteBaselineDatabase, path:string, home?:string):
 }
 
 /**
- * What the last full comparison of a file with a baseline saw (upgrade-chain-design §3.2): each structure is compared once per process, not at every
+ * What the last full comparison of a file with a baseline saw: each structure is compared once per process, not at every
  * open. `schema_version` is what makes this safe: in a WAL store a change of structure leaves the main file's identity as it was, and only that number moves.
  */
 const comparedShapes = new WeakMap<SqliteBaseline, Map<string, string>>();
@@ -277,7 +203,7 @@ function inspectSqliteBaseline(path: string, baseline: SqliteBaseline, home?:str
 /**
  * Give a database exactly one current schema (repository-anti-corruption §4.1): an empty file gets `schema` and
  * `version` in one transaction; the same version is left as it is (its structure is compared too); anything else — another
- * version, or tables without a version — is refused with both versions. Opening never upgrades; that is the upgrade run's job.
+ * version, or tables without a version — is refused with both versions. Nothing is ever upgraded.
  */
 export function applySqliteBaseline(db: SqliteBaselineDatabase, path: string, baseline: SqliteBaseline): void {
   applyBaseline(db, path, baseline, false);
@@ -303,7 +229,7 @@ function applyBaseline(db: SqliteBaselineDatabase, path: string, baseline: Sqlit
       db.exec("COMMIT");
       return;
     }
-    if (current !== 0 || !emptyForBaseline(db,path,home)) throw versionRefusalAfterSignal(path,current,baseline.version,home);
+    if (current !== 0 || !emptyForBaseline(db,path,home)) throw sqliteVersionRefusal(path,current,baseline.version,home);
     db.exec(baseline.schema);
     db.exec(`PRAGMA user_version = ${baseline.version}`);
     db.exec("COMMIT");
@@ -660,7 +586,7 @@ export function heldHomeSqlite(home: string, storeName: string, baseline: Sqlite
 /**
  * Runs `work` on a held Home store connection.
  * - `existingOnly: true`: borrows the separate read-only slot (`readOnly: true`, opened once via `openExistingBaselineHomeSqlite`, never
- *   creating files, binding space, or upgrading to read-write). A missing or empty store returns `undefined` and stays absent.
+ *   creating files, binding space, or turning into a read-write connection). A missing or empty store returns `undefined` and stays absent.
  * - `existingOnly: false` (default): borrows the read-write slot (`heldHomeSqlite`). A call made while the held writable connection is
  *   inside a transaction gets a short-lived connection of its own, closed after `work`, so it neither joins nor breaks the outer write.
  */

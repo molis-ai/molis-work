@@ -4,7 +4,7 @@ import { EVIDENCE_HOME_STORE } from "@molis-ai/molis-work-service-evidence";
 import { PERSON_SETTINGS_HOME_STORE } from "@molis-ai/molis-work-service-person-settings";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
-import { HOME_SECURITY_DIRNAME, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
+import { HOME_SECURITY_DIRNAME, RECOVERY_DIRECTORY, type HomeStore, type HomeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { homeRestoreLeftovers } from "./home-backup.js";
 import { NATIVE_SESSION_FILE } from "./personal-native-session.js";
@@ -19,7 +19,6 @@ import { HOME_BLOCKS, KNOWLEDGE_CARDS_HOME_STORE, OWNER_FILES_DIRECTORY, MEMORY_
 import { AGENT_DEFINITIONS_HOME_STORE } from "./agent-definitions/agent-definitions.js";
 import { AGENT_DECLARATIONS_HOME_STORE } from "./agent-definitions/agent-declarations.js";
 import { RUN_HOME_STORE } from "./host-presence.js";
-import { UPGRADE_DIRECTORY } from "./home-upgrade-ledger.js";
 import { ASSISTANT_HOME_STORE } from "./assistant/assistant-store.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "@molis-ai/molis-work-service-automation-recommender";
 import { CONNECTORS_HOME_STORE } from "./connectors-store.js";
@@ -66,7 +65,8 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     // Each project's default output directory, `outputs/<project_id>/` (specs/shared-sources-and-surfaces §3): the person's own files, made
     // the first time something writes or runs there. A snapshot carries none of it and a restore leaves it as it is (SSC-23); purge clears it.
     ...owned("modules/projects", ...at("outputs")),
-    ...owned("apps/local-host", ...at(UPGRADE_DIRECTORY)),
+    // Where crash recovery stages its private copies (`recoverSqliteRollbackJournals`): scratch, never data.
+    ...owned("packages/storage", ...at(RECOVERY_DIRECTORY)),
     // The running Host's own address file and presence record (resident-runtime-design §3, §6): about this run, not data to carry.
     ...owned("apps/local-host", RUN_HOME_STORE),
     ...owned("apps/local-host", ...at("spaces", "storage-space.json", "plugin-packages", NATIVE_SESSION_FILE)),

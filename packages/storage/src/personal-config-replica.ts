@@ -1,6 +1,6 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createSyncConflictState, isRecord, readFields } from '@molis-ai/molis-work-plugin-sdk';
-import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkRowsSql, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from './replica.js';
+import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from './replica.js';
 
 const invalid = () => new ActionError('actions.input_invalid', '个人配置的同步内容无效，原内容已保留');
 const refuse = (): never => { throw invalid(); };
@@ -34,15 +34,14 @@ export function assertPortableConfig(value: unknown, maximumBytes: number): void
   if (Buffer.byteLength(JSON.stringify(value)) > maximumBytes) throw new ActionError('actions.input_invalid', '个人配置超过同步体积上限，原内容已保留');
 }
 
-/** Static SQL supplied by the same owner that declares the business table. The seed runs only in the explicit upgrade. */
+/** Static SQL supplied by the same owner that declares the business table. */
 export function personalConfigJournal(namespace: string, table: string, key: (row: string) => string, eligible: (row: string) => string = () => '1=1') {
-  const seed = replicaMarkRowsSql(`SELECT DISTINCT ${key('saved')} AS key FROM ${table} AS saved WHERE ${eligible('saved')}`, namespace);
   const schema = replicaSchemaSql(namespace) + `\nINSERT INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));\n`
     + (['INSERT', 'UPDATE', 'DELETE'] as const).map(change => {
       const row = change === 'DELETE' ? 'OLD' : 'NEW';
       return `CREATE TRIGGER ${namespace}_${change.toLowerCase()} AFTER ${change} ON ${table} BEGIN ${replicaMarkSql(key(row), eligible(row), namespace)} END;`;
     }).join('\n');
-  return { schema, upgrade: schema + '\n' + seed };
+  return { schema };
 }
 
 export function personalConfigReplica(db: ReplicaDatabase, namespace: string, context: { spaceId: string; authorize(): void }, owner: {

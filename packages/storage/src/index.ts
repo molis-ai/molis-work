@@ -4,7 +4,7 @@ export { readSqlStatementShape } from "./sqlite-statement-shape.js";
 export { LocalSqliteJournal, LocalSqliteStorage, LOCAL_JOURNAL_SCHEMA_SQL, onEventAppended, type SqliteDatabase } from "./sqlite.js";
 
 export { LOCAL_OPAQUE_BLOB_SCHEMA_SQL } from "./schema.js";
-export { CATALOG_VERSION_ACCESS,LocalCatalogMetadata,catalogOwner,inspectCatalogFile } from "./catalog-metadata.js";
+export { catalogSchemaVersion,LocalCatalogMetadata,catalogOwner,inspectCatalogFile } from "./catalog-metadata.js";
 
 export { atomicWriteFileSync, syncPath } from "./adapters/atomic-write.js";
 export { parseMemoryForgetting, serializeMemoryForgetting, mergeMemoryForgetting, inspectMemoryForgetting,
@@ -41,25 +41,8 @@ export {
   type PartitionLibrary,
   type PartitionLibraryOpenInput,
 } from "./partition-library.js";
-export { runSqliteUpgrade, upgradeStepsProblem, type SqliteUpgradeResult } from "./sqlite-upgrade.js";
-export { readUpgradeStore, readUpgradeStoreSpace, readUpgradeStoreVersion, upgradeFailedRefusal, upgradeInProgressRefusal, upgradeNoSpaceRefusal, type UpgradeStoreVersion } from "./upgrade-inspection.js";
-export {
-  assertUpgradeDiskSpace,
-  captureUpgradeFileSnapshot,
-  captureUpgradeSnapshot,
-  discardUpgradeSnapshot,
-  discardUnarmedInstalledUpgradeSnapshot,
-  pruneUpgradeSnapshots,
-  restoreUpgradeSnapshot,
-  upgradeSnapshotListed,
-  verifyUpgradeSnapshot,
-  type UpgradeHomeLock,
-  type UpgradeSnapshotEntry,
-  type UpgradeSnapshotKeyDependency,
-  type UpgradeSnapshotUnit,
-  type UpgradeSqliteConnection,
-} from "./upgrade-snapshot.js";
-export { recoverSqliteRollbackJournals, type RollbackLibrary } from "./rollback-journal.js";
+export { readSqliteStore } from "./sqlite-read-only.js";
+export { recoverSqliteRollbackJournals, RECOVERY_DIRECTORY, type RecoveryHomeLock, type RollbackLibrary } from "./rollback-journal.js";
 export { assertSqliteDatabaseFiles, assertSqliteLibraryReady, sqliteLibraryDirectoryExists, sqliteRollbackSidecars, pendingSqliteRecovery } from "./sqlite-rollback-policy.js";
 export { withSqliteLibraryTransaction } from "./sqlite-library-transaction.js";
 export { homeStoreRegistry, type HomeStore, type HomeStoreDeclaration, type HomeStoreRegistry } from "./home-stores.js";
@@ -67,13 +50,9 @@ export {
   assertSqliteBaselineShape,
   isSqliteSchemaStructureMismatch,
   isSqliteVersionRefusal,
-  onUpgradePending,
   sqliteStoreLabel,
   sqliteVersionRefusal,
   storageErrors,
-  USER_VERSION_ACCESS,
-  versionRefusalAfterSignal,
-  type SqliteVersionAccess,
   checkSqliteBaselineVersion,
   applySqliteBaseline,
   clearInExistingHomeSqlite,
@@ -84,9 +63,7 @@ export {
   type SqliteBaseline,
   type SqliteBaselineDatabase,
   type SqliteSchemaObject,
-  type SqliteUpgradeStep,
   type SqliteSchemaShape,
-  type UpgradePendingListener,
 } from "./sqlite-baseline.js";
 
 export {
@@ -103,7 +80,7 @@ export {
 } from "./adapters/local-security-paths.js";
 
 export { type SecretStore, type SecretStoreAccess, type SecretStoreBackendKind, type SecretStoreBackendInfo, KeychainUnavailableError, holdSecretsLockForTest, createFileSecretStore,
-  SECRET_STORE_FILE, assertSecretStoreWritable, createLazyFileSecretStore, resetSecretStoreCache, peekSealedEntry, deleteSecretEntriesWithPrefix, readSecretsFileMeta } from "./adapters/file-secret-store.js";
+  assertSecretStoreWritable, createLazyFileSecretStore, resetSecretStoreCache, peekSealedEntry, deleteSecretEntriesWithPrefix, readSecretsFileMeta } from "./adapters/file-secret-store.js";
 export { inspectSealedSecretsSnapshot, readSealedSecretSnapshotEntry, readExistingSecret, type SealedSecretsSnapshotInspection } from "./adapters/file-secret-store.js";
 
 export * from "./adapters/search-storage.js";
@@ -137,19 +114,13 @@ export { createCollectionCopy } from './collection-copy.js';
 
 export { nativeSqliteOwnerBoundary, nativeSqliteSchemaBoundary, type PluginSqlExecution } from './sqlite-owner-boundary.js';
 export { sqliteBaselineTriggers, assertSqliteBaselineTriggers } from './sqlite-baseline-inspection.js';
-export { dumpSqliteText, countSqliteRows, SQLITE_DUMP_NORMALIZED_COLUMNS, type SqliteTextDump } from './sqlite-text-dump.js';
 export { inspectEvidenceContentSnapshot } from "./evidence-snapshot.js";
 export {
   assertVersionedFileWritable,
   entryAt,
   readVersionedFile,
-  readVersionedFileVersion,
-  upgradeVersionedFile,
-  upgradeVersionedFileInPlace,
-  versionedFileStepsProblem,
   type VersionedFile,
   type VersionedFileRead,
-  type VersionedFileStep,
 } from "./versioned-file.js";
 export { rollbackPreservingError } from "./transaction-errors.js";
 

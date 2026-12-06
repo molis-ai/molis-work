@@ -3,7 +3,7 @@ import { readFileSync, renameSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { VersionedFile, VersionedFileStep } from "@molis-ai/molis-work-storage";
+import type { VersionedFile } from "@molis-ai/molis-work-storage";
 import { recordGrantChanges, type GrantChange, type GrantChangedBy } from "./observation-grants.js";
 
 export interface McpActionGrant {
@@ -21,7 +21,6 @@ export type McpGrantIdentity = Pick<McpActionGrant, "client_id" | "project_id" |
 type WriteControl = { beforeEffect(): void | Promise<void>; assertCurrent(): void };
 
 const MCP_TOOL_PREFERENCE_VERSION = 1;
-const MCP_TOOL_PREFERENCE_UPGRADES: readonly VersionedFileStep[] = [];
 const MCP_TOOL_PREFERENCE_RELATIVE_PATH = "config/mcp-tools.json";
 
 /** Which actions each MCP client may use; nothing else switches an MCP tool on or off. */
@@ -75,7 +74,7 @@ export function readMcpToolPreferenceSync(homeDirectory: string): McpToolPrefere
 }
 
 /** `config/mcp-tools.json` for the upgrade process. An upgraded file has to pass the same strict reading as any other. */
-export const MCP_TOOL_PREFERENCE_FILE: VersionedFile<McpToolPreference> = { version: MCP_TOOL_PREFERENCE_VERSION, field: "version", upgrades: MCP_TOOL_PREFERENCE_UPGRADES, parse: parseMcpToolPreference };
+export const MCP_TOOL_PREFERENCE_FILE: VersionedFile<McpToolPreference> = { version: MCP_TOOL_PREFERENCE_VERSION, field: "version", parse: parseMcpToolPreference };
 
 function invalidPreference(cause?: unknown): ActionError {
   return new ActionError("actions.configuration_unavailable", "MCP 授权配置无效，已保留原文件；请修复为完整 version 1 配置后重试", { cause });

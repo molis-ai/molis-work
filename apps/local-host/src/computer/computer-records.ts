@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { assertVersionedFileWritable, readVersionedFile, type VersionedFile, type VersionedFileStep } from "@molis-ai/molis-work-storage";
+import { assertVersionedFileWritable, readVersionedFile, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { hostLog } from "../host-log.js";
 
 /**
@@ -33,11 +33,10 @@ interface ComputerStep {
 }
 
 const COMPUTER_RECORD_VERSION = 1;
-const COMPUTER_RECORD_UPGRADES: readonly VersionedFileStep[] = [];
 export const COMPUTER_RECORD_ID = /^[a-z0-9-]{8,80}$/u;
 
 /** `computer/records/<id>/record.json`, one file per round. */
-export const COMPUTER_RECORD_FILE: VersionedFile<ComputerRecord> = { version: COMPUTER_RECORD_VERSION, field: "version", upgrades: COMPUTER_RECORD_UPGRADES, parse: value => {
+export const COMPUTER_RECORD_FILE: VersionedFile<ComputerRecord> = { version: COMPUTER_RECORD_VERSION, field: "version", parse: value => {
   // What `list` sorts by and `sweep` counts from: a record without them is not one, so it cannot stop the others being read or swept.
   const { id, steps, started_at, ended_at } = value as Partial<ComputerRecord>;
   if (typeof id !== "string" || !Array.isArray(steps) || typeof started_at !== "string" || (ended_at !== null && typeof ended_at !== "string")) throw new Error("not a record");

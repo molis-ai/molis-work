@@ -71,10 +71,10 @@ function parse(value: unknown): State {
   return { schema_version: version, rows, quiet: [...new Set(value.quiet as string[])] };
 }
 
-export const AUTOMATION_OFFERS_FILE: VersionedFile<State> = { version, field: "schema_version", upgrades: [], parse };
+export const AUTOMATION_OFFERS_FILE: VersionedFile<State> = { version, field: "schema_version", parse };
 
 export function readOfferRecord(home: string, subject: Subject): OfferRecord {
-  const result = readVersionedFile(AUTOMATION_OFFERS_FILE, join(home, AUTOMATION_OFFERS_PATH), home);
+  const result = readVersionedFile(AUTOMATION_OFFERS_FILE, join(home, AUTOMATION_OFFERS_PATH));
   if (result.status === "absent") return EMPTY_OFFER_RECORD;
   if (result.status !== "current") throw unavailable();
   const row = result.value.rows.find(candidate => same(candidate, subject));
@@ -113,7 +113,7 @@ export function changeOfferRecord<T>(home: string, subject: Subject, change: (re
 
 /** Whether this person turned the Assistant's own project suggestions off. */
 export function offersQuiet(home: string, actor: string): boolean {
-  const result = readVersionedFile(AUTOMATION_OFFERS_FILE, join(home, AUTOMATION_OFFERS_PATH), home);
+  const result = readVersionedFile(AUTOMATION_OFFERS_FILE, join(home, AUTOMATION_OFFERS_PATH));
   if (result.status === "absent") return false;
   if (result.status !== "current") throw unavailable();
   return result.value.quiet.includes(actor);

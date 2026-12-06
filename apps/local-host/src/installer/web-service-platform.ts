@@ -27,7 +27,6 @@ export class WebServiceEnvironment {
   readonly nodeExecutablePath: string;
   readonly runCommand: NonNullable<MolisWorkWebServiceManagerOptions["runCommand"]>;
   readonly healthCheck: NonNullable<MolisWorkWebServiceManagerOptions["healthCheck"]>;
-  readonly upgradeCheck: NonNullable<MolisWorkWebServiceManagerOptions["upgradeCheck"]>;
   readonly portCheck: NonNullable<MolisWorkWebServiceManagerOptions["portCheck"]>;
   readonly transitionDelayMilliseconds: number;
   constructor(options: MolisWorkWebServiceManagerOptions = {}) {
@@ -45,7 +44,6 @@ export class WebServiceEnvironment {
     this.stderrLog = path.join(this.homeDirectory, "logs", "web-service.error.log");
     this.runCommand = options.runCommand ?? runCommand;
     this.healthCheck = options.healthCheck ?? (expectedProcessId => molisWorkWebHealthCheck(this.homeDirectory, expectedProcessId));
-    this.upgradeCheck = options.upgradeCheck ?? (options.healthCheck ? async () => false : expectedProcessId => molisWorkWebUpgrading(this.homeDirectory, expectedProcessId));
     this.portCheck = options.portCheck ?? molisWorkWebPortCheck;
     this.transitionDelayMilliseconds = Math.max(0, options.transitionDelayMilliseconds ?? 250);
   }
@@ -130,12 +128,7 @@ async function runCommand(file: string, args: string[]): Promise<{ code: number;
   }
 }
 
-async function verifiedWebHealthBody(
-  homeDirectory: string,
-  expectedStatus: number,
-  expectedHealth: "ok" | "upgrading",
-  expectedProcessId?: number,
-): Promise<boolean> {
+async function molisWorkWebHealthCheck(homeDirectory: string, expectedProcessId?: number): Promise<boolean> {
   try {
     const token = (await fs.readFile(path.join(homeDirectory, WEB_CONTROL_TOKEN_RELATIVE_PATH), "utf8")).trim();
     if (token.length < 32 || token.length > 512 || /[\r\n\0]/.test(token)) return false;
@@ -146,7 +139,7 @@ async function verifiedWebHealthBody(
       redirect: "error",
       signal: AbortSignal.timeout(1_000),
     });
-    if (response.status !== expectedStatus) return false;
+    if (response.status !== 200) return false;
     const proof = response.headers.get("x-molis-work-proof");
     if (!proof || !/^[A-Za-z0-9_-]{43}$/.test(proof)) return false;
     const raw = Buffer.from(await response.arrayBuffer());
@@ -159,21 +152,12 @@ async function verifiedWebHealthBody(
       process_id?: unknown;
       service_process_id?: unknown;
     };
-    return body.status === expectedHealth
+    return body.status === "ok"
       && (expectedProcessId == null
         || (body.service_process_id ?? body.process_id) === expectedProcessId);
   } catch {
     return false;
   }
-}
-
-async function molisWorkWebHealthCheck(homeDirectory: string, expectedProcessId?: number): Promise<boolean> {
-  return verifiedWebHealthBody(homeDirectory, 200, "ok", expectedProcessId);
-}
-
-/** The process is there and still upgrading its data, which is not it failing to come up (upgrade-chain-design §4.3). */
-async function molisWorkWebUpgrading(homeDirectory: string, expectedProcessId?: number): Promise<boolean> {
-  return verifiedWebHealthBody(homeDirectory, 503, "upgrading", expectedProcessId);
 }
 
 /** Returns true (conflict) only when every candidate port in 4173–4199 is already occupied. */

@@ -167,7 +167,7 @@ async function resolveOrChooser(context: WebRequestContext): Promise<ResolvedWeb
     if (owner?.block.kind === "projects") {
       if (url.pathname !== "/" && isCatalogIndexPath(url.pathname)) return { kind: "catalog_index", projects: [], projectCount: 0 };
       if (request.method !== "GET" || url.pathname.includes("/api/")) throw error;
-      sendOwnerUnavailablePage(context, ownerUnavailableCard(owner, null, url.pathname + url.search, null), null);
+      sendOwnerUnavailablePage(context, ownerUnavailableCard(owner, null, url.pathname + url.search), null);
       return null;
     }
     if (request.method !== "GET" || url.pathname !== "/" || !serverOptions.homeDirectory) throw error;

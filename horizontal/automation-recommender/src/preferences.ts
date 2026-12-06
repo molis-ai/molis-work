@@ -39,10 +39,10 @@ function parse(value: unknown): State {
   return { schema_version: version, rows };
 }
 
-export const AUTOMATION_PREFERENCES_FILE: VersionedFile<State> = { version, field: "schema_version", upgrades: [], parse };
+export const AUTOMATION_PREFERENCES_FILE: VersionedFile<State> = { version, field: "schema_version", parse };
 
 function read(home: string): State {
-  const result = readVersionedFile(AUTOMATION_PREFERENCES_FILE, join(home, AUTOMATION_PREFERENCES_PATH), home);
+  const result = readVersionedFile(AUTOMATION_PREFERENCES_FILE, join(home, AUTOMATION_PREFERENCES_PATH));
   if (result.status === "absent") return { schema_version: version, rows: [] };
   if (result.status !== "current") throw unavailable();
   return result.value;

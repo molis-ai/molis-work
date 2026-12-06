@@ -118,9 +118,6 @@ export async function requestResidentHomeSnapshot(options: {
         }
         return null;
       }
-      if (rootHealth?.status === "upgrading") {
-        throw new ActionError("actions.service_unavailable", "Molis Work 正在升级这个 Home 的数据，请等待升级完成后再做快照");
-      }
       if (rootHealth?.status === "starting" || rootHealth?.status === "pending") {
         throw new ActionError("actions.service_unavailable", "当前 Home 的常驻服务正在启动或暂未就绪，请稍后再试");
       }
@@ -128,9 +125,6 @@ export async function requestResidentHomeSnapshot(options: {
     throw error;
   }
   if (health === "absent") return null;
-  if (health === "upgrading") {
-    throw new ActionError("actions.service_unavailable", "Molis Work 正在升级这个 Home 的数据，请等待升级完成后再做快照");
-  }
   if (health !== "ready") {
     throw new ActionError("actions.service_unavailable", "当前 Home 的常驻服务正在启动或暂未就绪，请稍后再试");
   }

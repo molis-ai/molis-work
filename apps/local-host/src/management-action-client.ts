@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA, trustedReviewActions } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
-import { LocalSqliteStorage, upgradeFailedRefusal, upgradeInProgressRefusal } from "@molis-ai/molis-work-storage";
+import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { currentCallId, markCallRecorded, newCallId, assertActionInput } from "@molis-ai/molis-work-kernel";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -16,7 +16,7 @@ import type { ManagementActionReference } from "./management-reference.js";
 
 export const MANAGEMENT_ACTION_PATH = "/api/internal/management-action";
 
-/** Catalog ownership is read without creating, upgrading or writing a Home. Project facts stay in Projects. */
+/** Catalog ownership is read without creating or writing a Home. Project facts stay in Projects. */
 export function catalogManagementProjects(home:string) {
   const file=join(home,"projects","catalog.db");if(!existsSync(file))return [];
   const storage=new LocalSqliteStorage(file,{readonly:true});
@@ -31,31 +31,6 @@ export function catalogManagementProject(home: string, databasePath: string): { 
   const matches=catalogManagementProjects(home).filter(project=>existsSync(project.database_path)&&realpathSync(project.database_path)===target);
   if(matches.length>1)throw new ActionError("actions.scope_mismatch","这个数据库对应多个项目，不能选择管理调用范围");
   const project=matches[0];return project&&{project_id:project.project_id,database_path:project.database_path};
-}
-
-const codeOf = (error: unknown) => (error instanceof ActionError ? error.code : undefined);
-
-/** What refuses this catalog for being older, if that is what refuses it. Any other refusal is the lookup's to raise, where it always has been. */
-function catalogUpgradePending(path: string): ActionError | undefined {
-  if (!existsSync(path)) return undefined;
-  const storage = new LocalSqliteStorage(path, { readonly: true });
-  try { assertOwnedCatalog(storage, path); assertCurrentCatalog(storage, path); return undefined; }
-  catch (error) { return codeOf(error) === "storage.upgrade_pending" ? error as ActionError : undefined; }
-  finally { storage.close(); }
-}
-
-/**
- * For the entries with nothing to forward to (the CLI, the management MCP without a resident starter), ahead of their lookup: an older
- * catalog is theirs to upgrade, under the lock `upgrade` takes. Too new or already failed takes no lock and is left for the lookup to raise.
- * Whoever only reads calls `catalogManagementProject`, which keeps refusing.
- */
-export function upgradeOlderCatalog(home: string, upgrade: () => void): void {
-  const path = join(home, "projects", "catalog.db");
-  if (!catalogUpgradePending(path)) return;
-  try { upgrade(); }
-  catch (error) { throw codeOf(error) === "storage.owner.busy" ? upgradeInProgressRefusal() : error; }
-  const still = catalogUpgradePending(path);
-  if (still) throw upgradeFailedRefusal(typeof still.details?.path === "string" ? still.details.path : "projects/catalog.db", "still_pending", "这个库升级没有成功，已放回升级之前的样子。");
 }
 
 function reviewOperation(reference: ManagementActionReference): keyof typeof trustedReviewActions | undefined {

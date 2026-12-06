@@ -118,7 +118,7 @@ const moved = { type: "object", properties: { object: PLACED_OBJECT_SCHEMA, loca
 const read = { kind: "query" as const, effect: "read" as const, scope: "home" as const, scheduling: "concurrent" as const, subject_kinds: [] as string[],
   audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [PLACEMENT_READ_PERMISSION],
   /** Placement spans every space of the Home; a plugin working in one space never reads where things sit in the others (batch 113 P3). */
-  plugin: false as const };
+  space: "home" as const };
 /** Changing where something is or who can read it is the person's decision; agents propose, never apply. */
 const write = { kind: "operation" as const, scope: "home" as const, subject_kinds: [] as string[], effect: "local_write" as const,
   audiences: ["user"] as ("user")[], permissions: [PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION] };

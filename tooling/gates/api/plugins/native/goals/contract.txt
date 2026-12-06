@@ -1932,7 +1932,7 @@ export declare const goalEntryActions: {
             external?: true;
             draft?: true;
             plugin?: false;
-            space?: "personal";
+            space?: "personal" | "home";
             scheduling?: "concurrent";
             authorship?: "session";
             execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
@@ -2020,7 +2020,7 @@ export declare const goalEntryActions: {
             external?: true;
             draft?: true;
             plugin?: false;
-            space?: "personal";
+            space?: "personal" | "home";
             scheduling?: "concurrent";
             authorship?: "session";
             execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
@@ -2126,7 +2126,7 @@ export declare const goalEntryActions: {
             external?: true;
             draft?: true;
             plugin?: false;
-            space?: "personal";
+            space?: "personal" | "home";
             scheduling?: "concurrent";
             authorship?: "session";
             execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
@@ -2214,7 +2214,7 @@ export declare const goalEntryActions: {
             external?: true;
             draft?: true;
             plugin?: false;
-            space?: "personal";
+            space?: "personal" | "home";
             scheduling?: "concurrent";
             authorship?: "session";
             execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
@@ -2316,7 +2316,7 @@ export declare const goalEntryActions: {
             readonly external?: true;
             readonly draft?: true;
             readonly plugin?: false;
-            readonly space?: "personal";
+            readonly space?: "personal" | "home";
             readonly authorship?: "session";
             readonly execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
             readonly permissions: readonly string[];
@@ -2411,7 +2411,7 @@ export declare const goalEntryActions: {
             readonly external?: true;
             readonly draft?: true;
             readonly plugin?: false;
-            readonly space?: "personal";
+            readonly space?: "personal" | "home";
             readonly authorship?: "session";
             readonly execution?: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionPolicy;
             readonly audiences: readonly import("@molis-ai/molis-work-contracts/platform/actions").ActionAudience[];

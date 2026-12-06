@@ -19,7 +19,7 @@ const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: string):
  */
 const entries = defineSearchEntriesAction("shelf.search.entries", 1,
   [{ kind: "shelf_item", title: "置物架材料", surface: "shelf" }], "置物架材料", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
-export const shelfSearchEntriesAction = withActionText({ ...entries, action: { ...entries.action, plugin: false as const } }, "search-entries");
+export const shelfSearchEntriesAction = withActionText({ ...entries, action: { ...entries.action, space: "home" as const } }, "search-entries");
 export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.clipboard.search.entries", 1,
   [{ kind: "shelf_clip", title: "剪贴板", surface: "shelf" }], "剪贴板", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
 
@@ -29,7 +29,7 @@ export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntr
  */
 const reader = defineSubjectContextAction("shelf.subject.read", 1, "shelf_item", "置物架材料", ["shelf:read"], "home");
 export const shelfSubjectAction: ActionDefinition<{ subject_id: string }, ActionSubjectContext> = withActionText(
-  { ...reader, action: { ...reader.action, execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"], plugin: false } },
+  { ...reader, action: { ...reader.action, execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"], space: "home" } },
   "subject-read",
 );
 

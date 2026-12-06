@@ -7,7 +7,7 @@ export interface ActionUsagesResult { usages: ReportedActionUsage[]; issues: str
 
 const readDefinition: ActionDefinition<ActionUsagesInput, ActionUsagesResult> = { capability_id: "actions.usages.read", version: 1, operation: "query", action: {
   title: "能力的使用位置", description: "汇总各插件保存的、引用这个能力的位置（流程步骤、角色范围、对外授权等）；只读，不调用该能力。", kind: "query", effect: "read", scope: "home", scheduling: "concurrent",
-  audiences: ["user", "agent", "mcp"], plugin: false, permissions: [], subject_kinds: [], input_schema: ACTION_USAGES_INPUT_SCHEMA,
+  audiences: ["user", "agent", "mcp"], space: "home", permissions: [], subject_kinds: [], input_schema: ACTION_USAGES_INPUT_SCHEMA,
   output_schema: { type: "object", properties: { usages: { type: "array", items: { ...ACTION_USAGE_SCHEMA, properties: { ...ACTION_USAGE_SCHEMA.properties, source: ACTION_REFERENCE_SCHEMA, reporter: { type: "string" } },
     required: [...ACTION_USAGE_SCHEMA.required, "source", "reporter"] } }, issues: { type: "array", items: { type: "string" } } }, required: ["usages", "issues"] } } };
 

@@ -11,6 +11,7 @@
 | `audiences` | 谁能看见并调用：`user`、`agent`、`workflow`、`mcp`、`plugin` |
 | `effect` | 必写。调用它做了什么：`read`（只读）、`local_write`（改本机数据，改了能改回来或能重建）、`exec`（在本机起进程）、`external_send`（发出 Home，不能撤回）、`destructive`（删了找不回） |
 | `plugin: false` | 即使给了 agent，也不给生成插件 |
+| `space` | 可选。`personal`：读写本人自己的东西（只在个人空间），插件只有在个人空间启用才按默认放行；`home`：读写本人 Home 范围的东西（连上的账号、置物架等），插件只有在 Home 启用才放行，项目里的插件一律拒。由统一权限服务判断，不用再写 `plugin: false` |
 
 平台不按名字推断 `effect`：缺了或写错，Manifest 校验直接报出来。`createActionDefinition(id, shape, …)` 的 `shape` 写 `"query"` 或上面五类之一。按真实后果写：移除一个标签、移入可恢复的回收站是 `local_write`；真删且产品里没有恢复入口是 `destructive`。`destructive` 与 `external_send` 不能声明 `undo`。`external: true`（把内容发出 Home）是另一个字段，不等于 `external_send`。
 

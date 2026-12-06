@@ -4,7 +4,7 @@ import { CONNECTOR_USAGES_INPUT_TYPE, CONNECTOR_USAGES_OUTPUT_TYPE, CONNECTOR_US
 
 export const connectorUsagesAction: ActionDefinition<ConnectorUsagesInput, object> = { capability_id: "connectors.usages.read", version: 1, operation: "query", action: {
   title: "查看连接的业务用途", description: "从当前可读的业务模块汇总实际使用这条连接的模型、服务配置和项目对象，以及其已有动作和当前调用权限。只读，不创建绑定、不执行业务操作；看不到其他项目。",
-  kind: "query", effect: "read", scope: "home", scheduling: "concurrent", audiences: ["user", "agent", "mcp"], plugin: false, permissions: ["connectors:management:read"], subject_kinds: ["connector"],
+  kind: "query", effect: "read", scope: "home", scheduling: "concurrent", audiences: ["user", "agent", "mcp"], space: "home", permissions: ["connectors:management:read"], subject_kinds: ["connector"],
   input_schema: CONNECTOR_USAGES_INPUT_SCHEMA, output_schema: { type: "object", properties: { usages: { type: "array" }, issues: { type: "array", items: { type: "string" } } }, required: ["usages", "issues"] },
 } };
 

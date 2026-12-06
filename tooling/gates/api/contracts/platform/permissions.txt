@@ -165,6 +165,13 @@ export declare const RESERVED_CAPABILITY_PREFIXES: readonly ["dir:", "local:", "
 
 export interface UnifiedPermissionService {
     check(request: PermissionCheckRequest): PermissionDecision;
+    holdsService(request: {
+        readonly plugin_uuid: PluginUuid;
+        readonly space: string | null;
+        readonly permission: string;
+        readonly effect: EffectClass;
+        readonly use?: "read";
+    }): boolean;
     recordGrant(caller: PermissionCaller, input: PermissionGrantInput): Promise<{
         readonly grantId: string;
         readonly lifespan: GrantLifespan;

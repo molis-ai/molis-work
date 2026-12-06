@@ -36,7 +36,7 @@ const text = { type: "string" };
 export const connectorAccountActions = {
   read: { capability_id: "connectors.account.read", version: 1, operation: "query", action: {
     title: "查看连接账号", description: "读取一条服务连接当前授权的账号身份（与 GitHub 的授权范围）；不返回凭据", kind: "query", effect: "read", scope: "home",
-    scheduling: "concurrent", audiences: ["user", "agent", "mcp"], plugin: false, permissions: ["connectors:account:read"], subject_kinds: ["connector"],
+    scheduling: "concurrent", audiences: ["user", "agent", "mcp"], space: "home", permissions: ["connectors:account:read"], subject_kinds: ["connector"],
     input_schema: { type: "object", properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,80}$" } }, required: ["connection_id"] },
     output_schema: { type: "object", properties: { connection_id: text, service_id: text, login: text, scopes: { type: "array", items: text }, account_id: text },
       required: ["connection_id", "service_id", "login"] },

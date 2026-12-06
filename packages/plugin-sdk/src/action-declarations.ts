@@ -124,7 +124,7 @@ function isCompleteBody(a: unknown): a is ActionBody {
   if (a.draft !== undefined && a.draft !== true) return false;
   if (a.requires_trusted_decision !== undefined && a.requires_trusted_decision !== true) return false;
   if (a.plugin !== undefined && a.plugin !== false) return false;
-  if (a.space !== undefined && a.space !== "personal") return false;
+  if (a.space !== undefined && a.space !== "personal" && a.space !== "home") return false;
   return isRecord(a.input_schema) && (a.output_schema === undefined || isRecord(a.output_schema));
 }
 

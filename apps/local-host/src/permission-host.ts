@@ -183,27 +183,14 @@ export function servicePermission(service: () => UnifiedPermissionService | unde
     // A string the plugin names itself (its own actions' permissions, its slots) is no platform service: its installation's grants answer.
     if (effect === undefined) return record.grants.includes(permission);
     const permissions = service();
-    // A pure read of a sending service (whether an account is connected, the public-feed vocabulary) is asked as a read: the space's default,
-    // the person's refusal still refusing (总规范 §5.9 统筹口径二十四). Running a program and reading this computer are never asked so.
-    const asked = use?.read && effect === "external_send" ? "read" : effect;
-    return permissions !== undefined && holdsService(permissions, record.plugin_id, space, permission, asked);
+    // A pure read of a sending service is asked as a read; the permission service decides that too (`holdsService`'s `use`).
+    return permissions !== undefined && holdsService(permissions, record.plugin_id, space, permission, effect, use?.read ? "read" : undefined);
   };
 }
 
-/** The permission service's `service:<permission>` for one plugin in one space (a partition, or the Home when `space` is null), under the effect the Host's service table gives it. */
-function holdsService(permissions: UnifiedPermissionService, pluginUuid: string, space: string | null, permission: string, effect: NonNullable<ReturnType<typeof hostServiceEffect>>): boolean {
-  const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
-  const ask = (scope: { kind: "home" } | { kind: "partition"; partitionId: string }) => permissions.check({
-    scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: space }, capability: capability.service(permission), effect: serviceEffectClass(effect),
-  });
-  const decision = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
-  if (decision.verdict === "allow" || space === null) return decision.verdict === "allow";
-  // A Home-level plugin keeps the person's agreements in the Home scope, where its Runtime asks (`recordHomeEnabledConsent`), so one asked
-  // from a space is asked there too. It counts only for a Home-level plugin (any other is not enabled in the Home and is refused there, C-09)
-  // and only after the space gave no explicit deny: the person turning it off in that space comes first (统筹 12-05 security review; the
-  // evaluator itself never lets a Home allow reach a space, `THIS_COMPUTER_SERVICES` in permission-evaluate.ts).
-  return !(decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") && ask({ kind: "home" }).verdict === "allow";
-}
+/** The permission service's one answer for a platform service (`UnifiedPermissionService.holdsService`), under the effect the Host's service table gives it. */
+const holdsService = (permissions: UnifiedPermissionService, pluginUuid: string, space: string | null, permission: string, effect: NonNullable<ReturnType<typeof hostServiceEffect>>, use?: "read") =>
+  permissions.holdsService({ plugin_uuid: pluginUuid, space, permission, effect: serviceEffectClass(effect), ...(use ? { use } : {}) });
 
 /**
  * Whether this plugin is refused the platform service outright: the person turned it off for it (an explicit deny in the space, or in the
@@ -230,7 +217,8 @@ type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: 
  * reaches another in its own space by default and a disabled, removed or revoked one does not (C-09). Only `allow` lets it through; a prompt,
  * a refusal, or a Host without a permission service is a refusal.
  *
- * It is asked in the space the action belongs to: the person's own (`space: "personal"`: their Assistant's rules and timed rounds, their
+ * It is asked in the space the action belongs to: the Home (`space: "home"`: the person's connected accounts and their settings, web search
+ * with them, the Shelf, placement, the Assistant's delegations), where only a Home-level plugin is enabled; the person's own (`space: "personal"`: their Assistant's rules and timed rounds, their
  * judgment rules, their plugin drafts) in the personal space, where only a plugin enabled there is served and a plugin of any other space is
  * refused, ticked or not (C-11, C-09); any other action in the space the caller works in (its partition, or the Home when it works in none).
  *
@@ -283,7 +271,8 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
     // The person's own things are not in the reverse direction of the personal space's switch (统筹 12-05 ruling 2): a plugin working in any
     // other space, ticked or not, and a Home plugin called from one, is refused here before the service is asked.
     if (definition.action.space === "personal" && space !== PERSONAL_SPACE_PROJECT_ID) return false;
-    const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : space;
+    // The person's Home-wide things (`space: "home"`) are asked in the Home scope, where only a Home-level plugin is enabled (C-09).
+    const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : definition.action.space === "home" ? null : space;
     // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.
     return rememberInDirectoryPass(permissions, `action\0${plugin}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}`,
       () => permissions.check({

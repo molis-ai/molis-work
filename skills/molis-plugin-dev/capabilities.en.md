@@ -11,6 +11,7 @@ State transitions still go through write actions, authorization, and pre-write c
 | `audiences` | Who can see and call it: `user`, `agent`, `workflow`, `mcp`, `plugin`. |
 | `effect` | Required. What calling it does: `read` (read only), `local_write` (changes local data that can be changed back or rebuilt), `exec` (starts a process on this computer), `external_send` (sends something out of the Home; cannot be taken back) or `destructive` (deletes what cannot be recovered). |
 | `plugin: false` | Do not offer it to generated plugins, even if it is available to an agent. |
+| `space` | Optional. `personal`: reads or writes the person's own things (kept in the personal space); a plugin passes by default only if it is enabled in the personal space. `home`: reads or writes the person's Home-wide things (connected accounts, the Shelf, and so on); a plugin passes only if it is enabled in the Home, and a project's plugin is refused. The unified permission service decides it, so you do not also write `plugin: false`. |
 
 The platform never infers `effect` from a name: a missing or unknown value is a Manifest problem. In `createActionDefinition(id, shape, …)`, `shape` is `"query"` or one of the five classes above. Write the real consequence: removing a tag or moving to a recoverable trash is `local_write`; a real delete with no way back in the product is `destructive`. `destructive` and `external_send` actions cannot declare `undo`. `external: true` (content leaves the Home) is a separate field and does not mean `external_send`.
 

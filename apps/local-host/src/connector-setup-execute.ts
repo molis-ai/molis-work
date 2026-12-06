@@ -8,7 +8,7 @@ const errors = defineErrorCodes("connector.setup.execute", { invalid: "invalid" 
 export const connectorSetupExecuteAction: ActionDefinition = {
   capability_id: "connectors.setup.execute", version: 1, operation: "command", action: {
     title: "执行已准备的免凭据 MCP 接入", description: "按本会话已准备且明确获准的 HTTP/SSE 免凭据方案连接并发现能力。只接受授权请求 id，不收地址或密钥；需要本人登录或填写凭据的方案返回原表单。成功后可继续原业务任务；不会执行业务工具，也不接管本机已有服务进程。",
-    scope: "home", audiences: ["user", "agent", "mcp"], plugin: false, subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"], scheduling: "concurrent",
+    scope: "home", audiences: ["user", "agent", "mcp"], space: "home", subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"], scheduling: "concurrent",
     input_schema: { type: "object", properties: { authorization_id: { type: "string", format: "uuid" } }, required: ["authorization_id"] }, output_schema: { type: "object" },
   },
 };

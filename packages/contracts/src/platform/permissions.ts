@@ -219,6 +219,16 @@ export interface UnifiedPermissionService {
    * any other subject is refused without a prompt, and a model's change is a suggestion the person adopts.
    */
   check(request: PermissionCheckRequest): PermissionDecision;
+  /**
+   * The one answer whether a plugin may use a platform service (`service:<permission>`) in a space, under the effect the Host's service table
+   * gives it (batch 113 #2627: every Host path that asks this asks here). It is `check` in the space the call works in (a partition, or the
+   * Home when `space` is null); a Home-level plugin, whose agreements are kept in the Home scope, is asked there too, but only after the space
+   * gave no explicit deny (the person turning it off in that space comes first; a plugin not enabled in the Home is refused there, C-09).
+   * `use: "read"` is a read of a sending service's state (whether an account is connected, a vocabulary): asked as a read, so it passes on the
+   * space's default and the person's refusal still refuses (总规范 §5.9 统筹口径二十四); a service that reaches this computer itself is never
+   * asked so.
+   */
+  holdsService(request: { readonly plugin_uuid: PluginUuid; readonly space: string | null; readonly permission: string; readonly effect: EffectClass; readonly use?: "read" }): boolean;
   /*
    * Every write takes the signed caller first (C-05): the person's decisions reach the service only through their own protected entries,
    * and identity comes from the call context, never from input. A caller `isDirectHuman` does not accept is refused

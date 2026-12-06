@@ -27,7 +27,9 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     assert.ok(panel.every(row => row.action.scheduling === "concurrent"));
     // Batch 113 P3 (统筹 12-05 ruling c): a plugin working in a space reaches nothing of the person's Shelf but putting a copy in; admit returns only what it put.
     // A settings read is listed to plugins by the settings protocol itself (`defineSettingsActions`); Shelf's handler refuses every caller but the local person (below).
-    assert.deepEqual(directory.filter(row => actionReachesAudience(row.action, "plugin")).map(row => row.capability_id).sort(), [a.admit.capability_id, "shelf.preferences.read"].sort());
+    // 统筹 12-05 ruling (not the user's words): Shelf's own actions declare `space: "home"`, refused to a project's plugin by the permission service
+    // in the Home scope; was: each carried `plugin: false`.
+    assert.deepEqual(directory.filter(row => actionReachesAudience(row.action, "plugin") && row.action.space !== "home").map(row => row.capability_id).sort(), [a.admit.capability_id, "shelf.preferences.read"].sort());
     const preferences = directory.filter(row => row.capability_id.startsWith("shelf.preferences."));
     assert.deepEqual(preferences.map(row => row.capability_id).sort(), ["shelf.preferences.read", "shelf.preferences.write"]);
     for (const action of preferences) {

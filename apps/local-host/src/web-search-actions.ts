@@ -17,7 +17,7 @@ export const webSearchActions = {
   sources: { capability_id: "connectors.web_search.sources", version: 1, operation: "query", action: {
     title: "列出网页搜索来源", description: "列出能做网页搜索的来源：Molis Work 自带的 AnySearch 和声明了网页搜索的服务的已连账号，哪个是默认、哪个现在能用、上一次搜索用的是谁。不含任何密钥。",
     // The person's sources, accounts and default are their connection settings, not narrowed to a space: a plugin is refused them (统筹 12-05 ruling c).
-    kind: "query", effect: "read", scope: "home", audiences: ["user", "agent"], plugin: false, permissions: [WEB_SEARCH_QUERY], subject_kinds: ["connector"],
+    kind: "query", effect: "read", scope: "home", audiences: ["user", "agent"], space: "home", permissions: [WEB_SEARCH_QUERY], subject_kinds: ["connector"],
     input_schema: { type: "object", properties: {} }, output_schema: settings,
   } } as ActionDefinition<Record<string, never>, WebSearchSettingsView>,
   set_default: { capability_id: "connectors.web_search.default.set", version: 1, operation: "command", action: {

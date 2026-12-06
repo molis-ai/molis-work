@@ -343,8 +343,12 @@ export interface ActionMetadata {
    * `personal`: what it reads or writes is the person's own, kept in the personal space and in no project (their Assistant's rules and timed
    * rounds, their judgment rules, their plugin drafts). A plugin calling as itself is asked in the personal space: one enabled there follows
    * that space's default; one of any other space is refused, ticked under the personal space's switch or not (batch 113 P3, C-11).
+   * `home`: what it reads or writes is the person's, Home-wide and in no space (their connected accounts and connection settings, web search
+   * with their accounts, the Shelf, where things sit across spaces, the Assistant's delegations, where a capability is used). A plugin calling
+   * as itself is asked in the Home scope, the same mechanism: a plugin enabled in the Home follows its default; a plugin of a project is not
+   * enabled there and is refused (C-09). The person, an Agent, a workflow and an MCP client are not asked about it (batch 113 #2627).
    */
-  readonly space?: "personal";
+  readonly space?: "personal" | "home";
   /** Provider owns transaction/conflict safety across awaits; Host still tracks lifetime. Default is serial. */
   readonly scheduling?: "concurrent";
   /** `session`: an external AI tool (a Runtime reached through MCP) may call it only from a stable Session, which becomes the author of what it records;

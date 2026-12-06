@@ -23,8 +23,10 @@ export const CONNECTOR_MANAGEMENT_WRITE = "connectors:management:write";
 const serviceFilter = { type: "object", properties: { service_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" } } };
 const authorizationInput = { type: "object", properties: { authorization_id: { type: "string", format: "uuid" } }, required: ["authorization_id"] };
 const output = { type: "object" };
-/** The person's connections are Home-wide, not a space's: no plugin reads or changes them through the agent route (batch 113 P3). */
-const metadata = { scope: "home", audiences: ["user", "agent", "mcp"], subject_kinds: ["connector"], plugin: false } as const;
+/** What every connection action shares; `availability` is offered to plugins and answers only for a connection bound to the caller. */
+const offered = { scope: "home", audiences: ["user", "agent", "mcp"], subject_kinds: ["connector"] } as const;
+/** The person's connections are Home-wide, not a space's (`space: "home"`): a project's plugin does not read or change them (batch 113 #2627). */
+const metadata = { ...offered, space: "home" } as const;
 
 /** Management exists before a connection or project exists. It never accepts or returns credentials. */
 export const connectorManagementActions = {
@@ -48,7 +50,7 @@ export const connectorManagementActions = {
     title: "移除连接", description: "按明确的连接移除，不能撤回：删除本产品持有的凭据与协议配置（本人自己装的程序不动），要再用须重新接入。保留业务成果；不表示已撤销服务端授权。只想暂时不用时用 connectors.connection.control 停用。",
     kind: "operation", effect: "destructive", scheduling: "concurrent", permissions: [CONNECTOR_MANAGEMENT_WRITE],
     input_schema: { type: "object", properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" } }, required: ["connection_id"] }, output_schema: output } } as ActionDefinition,
-  availability: { capability_id: "connectors.connection.availability", version: 1, operation: "query", action: { ...metadata, audiences: ["plugin"],
+  availability: { capability_id: "connectors.connection.availability", version: 1, operation: "query", action: { ...offered, audiences: ["plugin"],
     title: "读取连接此刻是否可用", description: "只回答一条绑定给本插件的连接现在能不能被使用：已保存、已启用且授权没有断开。不联网检查，不返回账号、名称、服务或凭据；不存在或没有绑定给本插件的连接也只答不可用。给订阅了连接变化事件的插件用。",
     kind: "query", effect: "read", permissions: [HOST_CONNECTIONS_OBSERVE_PERMISSION],
     input_schema: { type: "object", properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" } }, required: ["connection_id"] },

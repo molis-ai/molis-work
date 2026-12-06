@@ -33,7 +33,7 @@ function define<I, O>(name: string, version: number, title: string, description:
     title_text: { key: `${keyBase}.title` }, description_text: { key: `${keyBase}.description` },
     scope: "home", scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item"], input_schema: input, output_schema: output, ...(resultView ? { result_view: resultView } : {}),
     // The shelf is the person's one Home-wide store, not a space's: a plugin working in a space never reads or changes it (batch 113 P3).
-    plugin: false }, version);
+    space: "home" }, version);
 }
 
 function jobDefinition(name: string, version: number, title: string, description: string, recipes: readonly ShelfRecipeId[], cost: "none" | "metered", permissions: readonly string[]): ActionDefinition<ShelfRunJobInput, ShelfJobOutcome> {

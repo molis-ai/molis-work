@@ -126,7 +126,7 @@ function definition<I, O>(name: string, version: number, title: string, descript
   return { capability_id: name, version, operation, provider_id: AGENT_DELEGATIONS_PROVIDER_ID, action: {
     title, description, kind: operation === "query" ? "query" : "operation", scope: "home", effect: operation === "query" ? "read" : "local_write",
     // The Assistant's work and its delegations are the person's, not a space's: no plugin reads them through the agent route (batch 113 P3).
-    scheduling: "concurrent", audiences: operation === "query" ? ["user", "agent"] : ["user"], plugin: false, permissions: [], subject_kinds: [], input_schema, output_schema,
+    scheduling: "concurrent", audiences: operation === "query" ? ["user", "agent"] : ["user"], space: "home", permissions: [], subject_kinds: [], input_schema, output_schema,
   } };
 }
 

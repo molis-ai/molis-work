@@ -1,5 +1,5 @@
 import {
-  capability, permissionScopeKey, permissionSubjectOf, type CallPrincipal, type EffectClass, type PermissionRevokedEvent, type PermissionScope,
+  capability, permissionScopeKey, type EffectClass, type PermissionRevokedEvent, type PermissionScope,
   type PermissionScopeKey, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -39,9 +39,9 @@ export function createStoredServiceAllows(service: UnifiedPermissionService): St
   const assert = (pluginUuid: string, projectId: string | null | undefined, permission: string, effect: EffectClass) => {
     let allowed = false;
     if (!closed) {
-      const principal = { kind: "plugin", plugin_uuid: pluginUuid } as CallPrincipal;
+      // The permission service's one answer for a platform service (`holdsService`), the same every other Host path asks.
       try {
-        allowed = service.check({ scope: callScope(projectId), subject: permissionSubjectOf(principal), caller: { principal, project_id: projectId ?? null }, capability: capability.service(permission), effect }).verdict === "allow";
+        allowed = service.holdsService({ plugin_uuid: pluginUuid, space: projectId ? spaceOf(projectId) : null, permission, effect });
       } catch {
         allowed = false;
       }

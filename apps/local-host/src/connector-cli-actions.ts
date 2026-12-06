@@ -3,7 +3,7 @@ import { prepareConnectorAuthorization, requireConnectorInitiator } from "./conn
 import { cliSetupPlan, connectPreparedCli, type CliSetupInput } from "./connector-cli-setup.js";
 
 const text = { type: "string", minLength: 1, maxLength: 4096 };
-const metadata = { scope: "home", audiences: ["user", "agent", "mcp"], plugin: false, subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"] } as const;
+const metadata = { scope: "home", audiences: ["user", "agent", "mcp"], space: "home", subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"] } as const;
 const request = { type: "object", properties: { authorization_id: { type: "string", format: "uuid" } }, required: ["authorization_id"] };
 export const connectorCliActions = {
   prepare: { capability_id: "connectors.cli.prepare", version: 1, operation: "command", action: { ...metadata,

@@ -4,12 +4,13 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability as capabilities, isDirectHuman, permissionScopeKey, subjectKeyOf,
   type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
+  type PermissionCheckRequest, type PermissionDecision,
   type PermissionGrantRecord, type PermissionRevokedEvent, type PermissionScope, type PermissionScopeKey, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { homeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
-import { evaluatePermission, spaceSubjectKey, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
+import { evaluatePermission, spaceSubjectKey, THIS_COMPUTER_SERVICES, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
 import { PERMISSIONS_HOME_TABLES } from "./permission-schema.js";
 
 /** How the service reaches its library: `work` runs synchronously on the store's held connection and never waits (`withHomeDatabase`). */
@@ -250,10 +251,19 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
     });
   }
 
+  const check = (request: PermissionCheckRequest): PermissionDecision => {
+    current();
+    return evaluatePermission(request, options.host, lookup);
+  };
   const service: UnifiedPermissionService = {
-    check: (request) => {
-      current();
-      return evaluatePermission(request, options.host, lookup);
+    check,
+    holdsService: ({ plugin_uuid, space, permission, effect, use }) => {
+      const principal = { kind: "plugin", plugin_uuid } as const, capability = capabilities.service(permission);
+      const asked = use === "read" && effect === "external_send" && !THIS_COMPUTER_SERVICES.includes(permission) ? "read" : effect;
+      const ask = (scope: PermissionScope) => check({ scope, subject: { kind: "plugin", pluginUuid: plugin_uuid }, caller: { principal, project_id: space }, capability, effect: asked });
+      const decision = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
+      if (decision.verdict === "allow" || space === null) return decision.verdict === "allow";
+      return !(decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") && ask({ kind: "home" }).verdict === "allow";
     },
     recordGrant,
     recordActionGrant: async (caller, input) => {

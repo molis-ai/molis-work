@@ -1172,13 +1172,36 @@ test("113 P3 C-11 S-54 a project plugin reaches no Home connector setting, usage
   // Connection settings are the person's (or the personal space's). Availability answers only for a connection bound to the caller
   // (security-invariants-connection-changed), records and MCP tools pass `requireConnectionForCaller` (next test), web search reads the web.
   const provider = connectorAccountActionProvider(hostHome(t), () => {});
-  const reaching = provider.definitions.filter(definition => actionReachesAudience(definition.action, "plugin")).map(definition => definition.capability_id).sort();
+  // 统筹 12-05 ruling (not the user's words): the person's Home-wide things declare `space: "home"` and the permission service refuses a
+  // project's plugin them in the Home scope (next test); was: each one carried `plugin: false`.
+  const reaching = provider.definitions.filter(definition => actionReachesAudience(definition.action, "plugin") && definition.action.space !== "home").map(definition => definition.capability_id).sort();
   assert.deepEqual(reaching, [connectorManagementActions.availability.capability_id, connectorRecordActions.read.capability_id, webSearchActions.query.capability_id].sort());
-  for (const definition of Object.values(agentDelegationActions)) assert.equal(actionReachesAudience(definition.action, "plugin"), false, definition.capability_id);
+  const homeOrUnoffered = (definition: { capability_id: string; action: Parameters<typeof actionReachesAudience>[0] & { space?: string } }) =>
+    assert.ok(definition.action.space === "home" || !actionReachesAudience(definition.action, "plugin"), definition.capability_id);
+  for (const definition of Object.values(agentDelegationActions)) homeOrUnoffered(definition);
   // Where the person put an object, across every space, is not narrowed to one space: a plugin is refused it.
-  for (const definition of Object.values(placementActions)) assert.equal(actionReachesAudience(definition.action, "plugin"), false, definition.capability_id);
+  for (const definition of Object.values(placementActions)) homeOrUnoffered(definition);
   // The person's judgment rules are the personal space's: a plugin of a project is refused before the service is asked, ticked or not.
   for (const definition of Object.values(functionAuthoringActions)) assert.equal(definition.action.space, "personal", definition.capability_id);
+});
+
+test("113 X-3 C-09 C-11 S-15 S-54 an action declaring space home is asked in the Home scope: a project's plugin is refused it, though it reaches an ordinary read of its space; a Home-level plugin passes by default", (t) => {
+  // 统筹 12-05 ruling (not the user's words): `space: "home"` is decided by the permission service, the same mechanism as `personal`.
+  const projectOnly = "5e4d3c2b-1a09-4f8e-9d7c-6b5a49382716", homeLevel = "6f5e4d3c-2b1a-4098-8e7d-6c5b4a392817";
+  const enabled = (id: string) => ({ enabledPluginIds: () => [id], manifest: (other: string) => other === id ? { permissions: [] } : undefined,
+    grantsOf: (other: string) => other === id ? [] : undefined });
+  const permissions = createHostPermissions(hostHome(t), hostEnabledPlugins({ projects: { openRuntimes: () => [] },
+    homePlugins: () => ({ surfacePlatform: () => ({ supervisor: enabled(homeLevel) }) }) as never, beside: id => id === "p1" ? [enabled(projectOnly)] : [] }));
+  t.after(permissions.close);
+  const permits = actionPermission(() => permissions.service);
+  const provider: ActionProvider = { provider_id: "system.connectors", title: "Connections", kind: "system" };
+  const calling = (plugin_uuid: string): ActionCallContext =>
+    ({ actor_id: "local-person", actor_kind: "user", audience: "plugin", principal: { kind: "plugin", plugin_uuid }, project_id: "p1", permissions: [] });
+  const homeAction = { capability_id: "connectors.connections.read", action: { effect: "read" as const, space: "home" as const, permissions: [] } };
+  const spaceRead = { capability_id: "notes.read", action: { effect: "read" as const, permissions: [] } };
+  assert.equal(permits(calling(projectOnly), spaceRead, provider), true, "a project's plugin reaches an ordinary read in its space");
+  assert.equal(permits(calling(projectOnly), homeAction, provider), false, "but not the person's Home-wide things");
+  assert.equal(permits(calling(homeLevel), homeAction, provider), true, "a Home-level plugin is enabled in the Home and passes by default");
 });
 
 test("113 P3 决定 70 C-09 the shipped plugins' agreement is recorded only by a Host built to run every one of them and by the person's sample entries: a person's Home records nothing on its own, no call reaches it, and a refusal the person chose stays", async (t) => {

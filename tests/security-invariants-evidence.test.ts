@@ -10,6 +10,9 @@ import {
   LocalSqliteStorage, LOCAL_OPAQUE_BLOB_SCHEMA_SQL, resetSecretStoreCache, runWithMolisWorkHome,
 } from "@molis-ai/molis-work-storage";
 import { homeStorageTree } from "./fixtures/home-storage-files.js";
+import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
+
+const CATALOG_FEED = listTestFeedSourceCatalog()[0]!;
 
 function secretEnvironment(t: TestContext, backend: "file" | "env") {
   const old = { MOLIS_WORK_SECRET_BACKEND: process.env.MOLIS_WORK_SECRET_BACKEND, MOLIS_WORK_ENCRYPTION_KEY: process.env.MOLIS_WORK_ENCRYPTION_KEY };
@@ -83,9 +86,9 @@ test("S-12 N30: passphrase vaults use the current salt and refuse earlier-salt c
   assert.deepEqual(homeStorageTree(home), before);
 });
 
-/** A custom RSS pull: the search layer serves only the feeds (113-5 ⑥). */
+/** A catalog feed's pull: the search layer serves only the feeds (113-5 ⑥). */
 function request(): IntelligenceCollectRequest {
-  return buildSourcePullIntent({ kind: "public_feed", operation_id: crypto.randomUUID(), source_name: "Evidence", definition_id: "custom-rss", address: "https://example.com/feed.xml" });
+  return buildSourcePullIntent({ kind: "public_feed", operation_id: crypto.randomUUID(), source_name: "Evidence", definition_id: CATALOG_FEED.id });
 }
 const FEED = `<?xml version="1.0"?><rss version="2.0"><channel><title>Evidence</title><link>https://example.com/</link>
   <item><guid>https://example.com/posts/current</guid><title>Current evidence</title><link>https://example.com/posts/current</link>

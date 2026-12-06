@@ -88,7 +88,7 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
  */
 export function sourcePullRequestFor(source: FeedSourceRecord, operationId: string, providers: FeedSourceProviders): SourcePullRequest {
   const base = { operation_id: operationId, source_name: source.name };
-  if (source.kind === "web_query") return { kind: "web_query", ...base, query: normalizeQuery(String(source.config.query ?? "")), pages: WEB_QUERY_PAGES };
+  if (source.kind === "web_query") return { kind: "web_query", ...base, query: normalizeQuery(String(source.config.query ?? "")), read_pages: WEB_QUERY_PAGES };
   const cursor = { cursor: source.cursor };
   if (source.kind === "youtube_channel") return { kind: "public_feed", ...base, definition_id: providers.youtube.definitionId, address: providers.youtube.normalizeChannel(String(source.config.channel_id ?? "")), ...cursor };
   if (source.kind === "custom_rss") return { kind: "public_feed", ...base, definition_id: providers.customRss.definitionId, address: providers.customRss.normalizeUrl(String(source.config.feed_url ?? "")), ...cursor };

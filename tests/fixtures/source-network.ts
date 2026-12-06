@@ -95,7 +95,7 @@ function researchPage(seen: { calls: string[]; connections: number }, url: URL, 
     const bytes = Buffer.from(RESEARCH_PAGE);
     const response = Object.assign(Readable.from([bytes]), { statusCode: 200, headers: { "content-type": "text/html; charset=utf-8", "content-length": String(bytes.length) } });
     response.once("end", () => setImmediate(() => request.emit("close")));
-    receive?.(response as unknown as http.IncomingMessage);
+    receive?.(response as http.IncomingMessage);
   }, destroy() { queueMicrotask(() => request.emit("close")); } });
   if (!isClientRequest(request)) throw new Error("the scripted request must stand in for a ClientRequest");
   return request;

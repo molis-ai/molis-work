@@ -7,6 +7,9 @@ import {
   createEvidenceContentStore, LocalSqliteStorage, LOCAL_OPAQUE_BLOB_SCHEMA_SQL, type SecretStore,
 } from "@molis-ai/molis-work-storage";
 import { buildSourcePullIntent, createSourcePullRuntime, type IntelligenceCollectRequest } from "@molis-ai/molis-work-app-local-host";
+import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
+
+const CATALOG_FEED = listTestFeedSourceCatalog()[0]!;
 
 function fixture(t: test.TestContext) {
   const directory = mkdtempSync(join(tmpdir(), "shared-search-"));
@@ -29,7 +32,7 @@ function fixture(t: test.TestContext) {
 // The platform's search layer composition (SEL), which since 113-5 ⑥ serves only the public feeds: a web query goes through the default
 // web search source instead (`tests/anysearch-single-owner.test.ts`).
 function request(): IntelligenceCollectRequest {
-  return buildSourcePullIntent({ kind: "public_feed", operation_id: crypto.randomUUID(), source_name: "Research", definition_id: "custom-rss", address: "https://example.com/feed.xml" });
+  return buildSourcePullIntent({ kind: "public_feed", operation_id: crypto.randomUUID(), source_name: "Research", definition_id: CATALOG_FEED.id });
 }
 const FEED = `<?xml version="1.0"?><rss version="2.0"><channel><title>Research</title><link>https://example.com/</link>
   <item><guid>https://example.com/posts/interviews</guid><title>Interview research</title><link>https://example.com/posts/interviews</link>
@@ -47,7 +50,7 @@ test("a feed pull executes and replays persisted SEL evidence", { timeout: 15_00
     const result = await runtime.intelligenceCollect.executeExact(input);
     assert.equal(result.materials[0]?.canonicalUrl, "https://example.com/posts/interviews");
     assert.match(f.content.read(result.materials[0]!.contentRef), /linking each conclusion/);
-    assert.deepEqual(fetched, ["https://example.com/feed.xml"]);
+    assert.deepEqual(fetched, [CATALOG_FEED.feed_url]);
     await runtime.shutdown();
     runtime = createSourcePullRuntime(options);
     const replay = await runtime.intelligenceCollect.executeExact(input);

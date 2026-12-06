@@ -40,7 +40,7 @@ function fixture(t: test.TestContext) {
 
 /** Feed's web query as the platform receives it: through the default web search source (the built-in AnySearch here) and the public reader. */
 function webQuery(): Extract<SourcePullRequest, { kind: "web_query" }> {
-  return { kind: "web_query", operation_id: crypto.randomUUID(), source_name: "Research", query: "interview evidence", pages: 1 };
+  return { kind: "web_query", operation_id: crypto.randomUUID(), source_name: "Research", query: "interview evidence", read_pages: 1 };
 }
 const run = () => ({ signal: new AbortController().signal, current() {}, async beforeEffect() {}, async hold() {} });
 const port = (f: ReturnType<typeof fixture>) => createSourcePullPort({ db: f.storage.db, secretStore: f.secrets, content: f.content, home: f.directory });

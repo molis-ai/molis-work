@@ -72,7 +72,7 @@ export type SourcePullRequest =
      * How many of the first search results the platform reads the page of, with its public link reader; each page read is one material.
      * The plugin's own choice: the platform fixes no number.
      */
-    readonly pages: number;
+    readonly read_pages: number;
   });
 
 export type SourcePullKind = SourcePullRequest["kind"];

@@ -9,7 +9,7 @@ import { runWebSearch } from "./connector-web-search.js";
 import { readMaterialSource } from "./material-source-providers.js";
 
 // A plugin's web query (`services.sourcePull`, kind `web_query`; 113-5 ⑥, B-15): one search through the person's default web search
-// source (`runWebSearch`, the same entry as `web_search.query@1`), then the page of each of the first `pages` results read by the Host's
+// source (`runWebSearch`, the same entry as `web_search.query@1`), then the page of each of the first `read_pages` results read by the Host's
 // public link reader (`readMaterialSource`, C-04: public addresses only, every redirect checked again). How many pages is the plugin's
 // own declaration. Each body is told to the plugin (`run.hold`) before it is written. No search record is kept: the pull is not replayed.
 
@@ -24,7 +24,7 @@ export interface WebQueryRun {
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/** The query as it is searched: spaces folded, 2–500 characters (the Feed normalizes it the same way). */
+/** The query as it is searched: spaces folded, 2–500 characters. */
 export function normalizeWebQuery(value: string): string {
   const query = value.trim().replace(/\s+/gu, " ");
   const length = Array.from(query).length;
@@ -32,9 +32,9 @@ export function normalizeWebQuery(value: string): string {
   return query;
 }
 
-/** The fingerprint of the pull the request would make, with nothing fetched or written: the normalized query and the pages the plugin asked for. */
+/** The fingerprint of the pull the request would make, with nothing fetched or written: the normalized query and how many pages the plugin asked to be read. */
 export function webQueryFingerprint(request: WebQueryRequest): string {
-  return `sha256:${sha256(JSON.stringify({ kind: "web_query", query: normalizeWebQuery(request.query), pages: request.pages }))}`;
+  return `sha256:${sha256(JSON.stringify({ kind: "web_query", query: normalizeWebQuery(request.query), read_pages: request.read_pages }))}`;
 }
 
 /** Only what the search service itself refused (its default source unusable, its key refused, not reached) ends the pull as failed. */
@@ -51,17 +51,17 @@ export async function pullWebQuery(home: string, request: WebQueryRequest, run: 
   const base = { operation_id: request.operation_id, intent_fingerprint: webQueryFingerprint(request), http_receipt: null, warnings: [] };
   let found: WebSearchQueryResponse;
   try {
-    found = await runWebSearch(home, { query, count: request.pages }, { signal: run.signal, audience: "plugin", beforeEffect: () => run.beforeEffect() });
+    found = await runWebSearch(home, { query, count: request.read_pages }, { signal: run.signal, audience: "plugin", beforeEffect: () => run.beforeEffect() });
   } catch (error) {
     run.current();
     if (!searchRefusal(error)) throw error;
     return { ...base, outcome: "failed", requirement_met: false, materials: [], receipts: [{ step: "search", errorCode: error.code }],
-      budget: { pages: request.pages, pages_read: 0 } };
+      budget: { read_pages: request.read_pages, pages_read: 0 } };
   }
   run.current();
   const receipts: Record<string, unknown>[] = [{ step: "search", source_id: found.source.source_id, results: found.results.length }];
   const materials: SourcePullMaterial[] = [];
-  for (const result of found.results.slice(0, request.pages)) {
+  for (const result of found.results.slice(0, request.read_pages)) {
     let page: MaterialSourceContent;
     try {
       page = await readMaterialSource(result.url, { signal: run.signal, beforeEffect: () => run.beforeEffect() });
@@ -91,7 +91,7 @@ export async function pullWebQuery(home: string, request: WebQueryRequest, run: 
     });
     receipts.push({ step: "page", url: result.url, content_ref: contentRef });
   }
-  const read = Math.min(found.results.length, request.pages);
+  const read = Math.min(found.results.length, request.read_pages);
   const outcome = materials.length === read ? "completed" : materials.length > 0 ? "partial" : "failed";
-  return { ...base, outcome, requirement_met: outcome !== "failed", materials, receipts, budget: { pages: request.pages, pages_read: materials.length } };
+  return { ...base, outcome, requirement_met: outcome !== "failed", materials, receipts, budget: { read_pages: request.read_pages, pages_read: materials.length } };
 }

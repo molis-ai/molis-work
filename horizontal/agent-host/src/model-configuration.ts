@@ -1,4 +1,4 @@
-import { modelRequestShape } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_PROMPT_CACHE_MODE, modelRequestShape } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type {
   ModelApiFormat,
   ModelProviderRecord,
@@ -75,10 +75,10 @@ export function prologueModelConfiguration(
     model: selection.model.model_id,
     credential_ref: selection.provider.credential_ref,
     ...(selection.model.context_tokens ? { context_tokens: selection.model.context_tokens } : {}),
-    // Left out when off, so nothing downstream has to special-case it.
-    ...(selection.provider.prompt_cache === undefined || selection.provider.prompt_cache === "off"
+    // A provider that names no mode gets the default (`best-effort`, D-53). Left out when off, so nothing downstream has to special-case it.
+    ...((selection.provider.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off"
       ? {}
-      : { prompt_cache: selection.provider.prompt_cache }),
+      : { prompt_cache: selection.provider.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
     ...(selection.provider.thinking && selection.provider.thinking !== "off" ? { thinking: selection.provider.thinking } : {}),
     ...(selection.model.vision === undefined ? {} : { vision: selection.model.vision }),
     ...(selection.model.reasoning_effort === true ? { reasoning_effort: true as const } : {}),

@@ -491,6 +491,7 @@ function inferenceClient(initialize: () => Promise<void>, current: () => Awaited
     completeTextResult: async input => (await get()).completeTextResult(input),
     generateImages: async input => (await get()).generateImages(input),
     evaluateTypeSafe: async input => (await get()).evaluateTypeSafe(input),
+    probeModel: async input => (await get()).probeModel(input),
   };
 }
 

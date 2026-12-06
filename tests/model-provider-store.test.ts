@@ -137,11 +137,26 @@ test("不合法的 id、格式和空 Base URL 都被挡住", async () => {
       (error: unknown) => (error instanceof ActionError && ["model_provider.invalid"].includes(error.code)));
     assert.throws(() => item.store.upsert({ ...base, provider_id: "ok", base_url: "   " }),
       (error: unknown) => (error instanceof ActionError && ["model_provider.invalid"].includes(error.code)));
-    const { credential_ref: _, ...withoutKey } = base;
-    assert.throws(() => item.store.upsert({ ...withoutKey, provider_id: "nokey" }),
-      (error: unknown) => (error instanceof ActionError && ["model_provider.invalid"].includes(error.code)) && error.code === "model_provider.invalid", "新供应商必须指向一条连接的密钥");
-    assert.equal(item.store.get("nokey"), null);
     assert.deepEqual(item.store.list(), before);
+  } finally {
+    item.db.close();
+    await rm(item.directory, { recursive: true, force: true });
+  }
+});
+
+// BLIND-16 / D-30: a provider is kept without a key (the page says it still needs one), and one reached without a key holds none.
+test("BLIND-16 D-30 没有密钥也能保存；免密钥的供应商不留任何密钥引用", async () => {
+  const item = await fixture();
+  try {
+    const base = { display_name: "x", base_url: "http://127.0.0.1:11434/v1", api_format: "openai-chat-completions", models: [{ model_id: "qwen3", enabled: true }] } as const;
+    const pending = item.store.upsert({ ...base, provider_id: "pending" });
+    assert.equal(pending.credential_ref, "");
+    assert.equal(item.store.health().find(entry => entry.provider_id === "pending")?.status, "needs-credential");
+    assert.equal(pending.prompt_cache, "best-effort", "D-53：没选就是上游默认的尽力缓存");
+    const local = item.store.upsert({ ...base, provider_id: "ollama", auth_mode: "none", credential_ref: REF });
+    assert.equal(local.auth_mode, "none");
+    assert.equal(local.credential_ref, "", "免密钥的供应商不保存递来的密钥引用");
+    assert.equal(item.store.resolveConfiguration({ provider_id: "ollama" })?.api_key, "");
   } finally {
     item.db.close();
     await rm(item.directory, { recursive: true, force: true });

@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
-import { modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_PROMPT_CACHE_MODE, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { prologueProtocolFor, promptIncludesCache, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES_NOTE, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -114,10 +114,12 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
           const sent = withUnmarkedImagesNote(request, before.model.vision);
           const config = { ...before.provider, model_id: before.model.model_id,
             ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }) };
-          const apiKey = runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim();
-          if (!apiKey) throw unavailable();
+          // A model reached without a key (D-30) is sent none: an empty reference names no key to the runtime.
+          const keyless = before.provider.auth_mode === "none";
+          const apiKey = keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
+          if (!keyless && !apiKey) throw unavailable();
           if (JSON.stringify(current()) !== JSON.stringify(before)) throw unavailable();
-          return guardedGeneration(() => completeTextRequest(config, before.provider.credential_ref, () => {
+          return guardedGeneration(() => completeTextRequest(config, keyless ? "" : before.provider.credential_ref, () => {
             if (JSON.stringify(current()) !== JSON.stringify(before)) throw unavailable();
             return apiKey;
           }, prompt, home, sent, options.resolveInference,
@@ -263,7 +265,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
         ...(request.structured === undefined ? {} : { structured: request.structured }),
         ...(request.onProgress === undefined ? {} : { onProgress: request.onProgress }),
         ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol, prompt_includes_cache) }),
-        ...(config.prompt_cache === undefined || config.prompt_cache === "off" ? {} : { prompt_cache: config.prompt_cache }),
+        ...((config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off" ? {} : { prompt_cache: config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
       });
       boundedSignal.throwIfAborted();
       await checkAuthority();

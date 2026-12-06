@@ -32,6 +32,9 @@ test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排�
     assert.throws(() => modelListRequest(bad, "anthropic-messages", "k"), (error: { code?: string }) => error.code === "agent.model_list.invalid_url");
   }
   assert.equal(modelListRequest("http://127.0.0.1:11434/v1", "openai-chat-completions", "k").url.href, "http://127.0.0.1:11434/v1/models");
+  // BLIND-18 / D-30: a model served on this machine is asked without a key, and the request names none.
+  assert.deepEqual(modelListRequest("http://127.0.0.1:11434/v1", "openai-chat-completions", "").headers, { accept: "application/json" });
+  assert.equal("x-api-key" in modelListRequest("http://127.0.0.1:1234", "anthropic-messages", "").headers, false);
 
   const listed = readModelList(JSON.stringify({ data: [
     { id: "b-model", display_name: "B" }, { id: "a-model" }, { id: "b-model" }, { id: "" }, { id: 7 }, null, { id: "c", display_name: "c" },

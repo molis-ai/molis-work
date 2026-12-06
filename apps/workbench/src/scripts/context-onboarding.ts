@@ -775,7 +775,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     if(action==='back'){blank=false;materialsOnly=false;error='';render();return;}
     if(action==='personal'){busy=true;render();try{await saveQueue;const result=await api('/api/onboarding/personal',{});location.assign(result.path);}catch(err){error=keepFailure(err);busy=false;render();}return;}
     if(action==='reload'){location.reload();return;}
-    if(action==='model'||action==='model-back'||action==='model-save'){await globalThis.molisWorkOnboardingModel?.act(action);return;}
+    if(action==='model'||action==='model-back'||action==='model-save'||action==='model-test'){await globalThis.molisWorkOnboardingModel?.act(action);return;}
     if(action==='take-continue'){location.assign(projectLocation());return;}
     busy=true;error='';b.disabled=true;
     try{if(action==='new-journey')await restart();else if(action==='resume'){await save();const url=new URL(location.href);url.searchParams.set('journey',config.resume.id);url.searchParams.delete('oauth');location.assign(url);}else if(action==='skip-auth'){authGen+=1;clearTimeout(authTimer);authTimer=0;source('mail').selected=false;journey.auto_start=false;journey.oauth_status=undefined;await save();if(picked().length)await prepare();}else if(action==='sources'){journey.previewed=false;await save();}else if(action==='prepare')await prepare();else if(action==='connect')await connect(journey.previewed===true);else if(action==='start'||action==='retry')await start();else if(action==='restart')await reopen();else if(action==='adopt')await adopt();}

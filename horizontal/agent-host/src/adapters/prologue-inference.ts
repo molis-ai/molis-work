@@ -1,4 +1,4 @@
-import { collectRun, type ExactRef, type Runtime } from "@prologue/sdk";
+import { collectRun, type ExactRef, type ModelProtocol, type Runtime } from "@prologue/sdk";
 import { withInferenceImages } from "./prologue-inference-materials.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
@@ -8,10 +8,12 @@ const IMAGE_RESOURCE_BYTES = 20 * 1024 * 1024;
 
 /** Borrows the owning Runtime; never constructs a Host or a second model execution path. */
 export function createPrologueInference(runtime: Runtime,
-  credential: (input: PrologueCredentialInput, signal: AbortSignal) => Promise<{ ref: ExactRef<"credential">; assertCurrent(): Promise<void> }>,
+  credential: (input: PrologueCredentialInput, signal: AbortSignal) => Promise<{ ref: ExactRef<"credential"> | undefined; assertCurrent(): Promise<void> }>,
   withDispatchGuard: <T>(guard: ReviewDecisionControl, operation: () => Promise<T>) => Promise<T>,
 ): PrologueInferenceClient & { close(): Promise<void> } {
   const active = new Map<AbortController, Promise<unknown>>();
+  // One disabled catalog entry per probed target: a probe needs an exact model, and a disabled one is never chosen by purpose.
+  const probed = new Map<string, ExactRef<"model">>();
   let closed = false;
   const bounded = <T>(input: { signal?: AbortSignal; timeout_ms: number }, operation: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     if (closed) return Promise.reject(new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"));
@@ -23,7 +25,7 @@ export function createPrologueInference(runtime: Runtime,
     void task.finally(() => active.delete(controller)).catch(() => {});
     return waitForInference(task, signal);
   };
-  const execute = <T>(input: PrologueCredentialInput, signal: AbortSignal, operation: (ref: ExactRef<"credential">, check: () => Promise<void>) => Promise<T>): Promise<T> => (async () => {
+  const execute = <T>(input: PrologueCredentialInput, signal: AbortSignal, operation: (ref: ExactRef<"credential"> | undefined, check: () => Promise<void>) => Promise<T>): Promise<T> => (async () => {
     const prepared = await waitForInference(credential(input, signal), signal);
     let refused: Error | undefined;
     const guard = async () => {
@@ -103,6 +105,36 @@ export function createPrologueInference(runtime: Runtime,
         return images;
       } finally { for (const ref of receipt.images) await runtime.resources.revoke(ref); }
     })),
+    // The key a check is made with may not be saved yet: it is written for this probe alone and destroyed when the probe ends, so a
+    // failed check leaves no key behind (it never goes through the bridge's cache of saved keys). A model reached without a key gets none.
+    probeModel: input => bounded(input, async signal => {
+      await waitForInference(Promise.resolve(input.beforeDispatch?.()), signal);
+      const key = input.credential_ref === "" ? null : await waitForInference(Promise.resolve(input.resolveCredential(input.credential_ref)), signal);
+      if (input.credential_ref !== "" && !key?.trim()) throw new PrologueInferenceError("agent.inference.credential_unavailable", "模型凭据不可用");
+      const target = JSON.stringify([input.protocol, input.endpoint, input.model]);
+      let ref = probed.get(target);
+      if (!ref) {
+        ref = runtime.models.register({ name: `probe:${input.model}`, protocol: input.protocol as ModelProtocol, endpoint: input.endpoint, model: input.model,
+          purposes: [], capabilities: { structuredOutput: false, promptCache: false, tools: false } }).ref;
+        runtime.models.setDisabled(ref, true);
+        probed.set(target, ref);
+      }
+      let credentialRef: ExactRef<"credential"> | undefined;
+      try {
+        if (key) {
+          const bytes = new TextEncoder().encode(key);
+          try { credentialRef = (await runtime.credentials.write({ label: "molis-model-check", secret: { plaintext: bytes } })).ref; }
+          finally { bytes.fill(0); }
+        }
+        signal.throwIfAborted();
+        const outcome = await runtime.probeModel({ ref, ...(credentialRef ? { credentialRef } : {}), signal, timeoutMs: input.timeout_ms });
+        // The probe hands back only its reason: a provider's refusal names its status as `(401` / `(429,`, anything else did not get through.
+        if (!outcome.reachable) {
+          const why = outcome.why ?? "模型没有响应", status = Number(/\((\d{3})[,)]/.exec(why)?.[1] ?? 0) || undefined;
+          throw new PrologueInferenceError(status ? "MODEL_HTTP_ERROR" : "MODEL_NETWORK_FAILED", why, status);
+        }
+      } finally { if (credentialRef) await runtime.credentials.destroy(credentialRef).catch(() => undefined); }
+    }),
     evaluateTypeSafe: input => bounded(input, signal => execute(input, signal, async credentialRef => {
       return runtime.typesafe.evaluate({ protocol: "typesafe", endpoint: input.endpoint, model: input.model, credentialRef,
         state: input.state, questions: input.questions, timeoutMs: input.timeout_ms, signal });

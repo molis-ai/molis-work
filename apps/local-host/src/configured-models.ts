@@ -115,6 +115,8 @@ export function selectConfiguredTextModel(home: string, store: ModelProviderStor
     if ((selection && provider.provider_id !== selection.provider_id) || !supportsTextModels(provider)) continue;
     const model = provider.models.find(row => row.enabled && (!selection || row.model_id === selection.model_id));
     if (!model) continue;
+    // Reached without a key (D-30): there is no key to find, and none is sent.
+    if (provider.auth_mode === "none") return { provider, model, connection_revision: null };
     const credential = modelCredentialMetadata(home, provider);
     if (credential.available) return { provider, model, connection_revision: credential.revision };
   }
@@ -126,6 +128,7 @@ export function configuredTextModelSnapshot(home: string, selection: TextModelSe
   const catalog = openConfiguredModels(home);
   try {
     const selected = catalog && selectConfiguredTextModel(home, catalog.store, selection);
-    return selected && { ...selected, credential_snapshot: runWithMolisWorkHome(home, () => peekSealedEntry(selected.provider.credential_ref)) };
+    return selected && { ...selected, credential_snapshot: selected.provider.auth_mode === "none" ? null
+      : runWithMolisWorkHome(home, () => peekSealedEntry(selected.provider.credential_ref)) };
   } finally { catalog?.storage.close(); }
 }

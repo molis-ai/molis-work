@@ -9,7 +9,7 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
   const host = globalThis.molisWorkOnboardingModelHost;
   if (!draw || !host) return;
   const readText = draw.readText;
-  let active = false, opening = false, saving = false, turn = 0;
+  let active = false, opening = false, saving = false, checking = false, turn = 0;
   let data = null, templateId = null, draft = null, errorText = '', statusText = '';
   const typed = { key: '', modelId: '', base: '' };
   const templateOf = id => (data?.templates || []).find(item => item.template_id === id) || null;
@@ -39,7 +39,9 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
     const choices = '<div class="mw-choice-group" role="group" aria-label="' + globalThis.t.text("workbench.onboarding-model-slide.common-providers") + '">' + templates.map(item => draw.choice({
       label: item.display_name, selected: item.template_id === templateId, attrs: { 'data-ob-template': item.template_id },
     })).join('') + '</div>';
-    const missing = !chosen ? '' : !chosen.fills_base_url
+    const missing = !chosen ? '' : chosen.no_key
+      ? globalThis.t.text("workbench.onboarding-model-slide.name-runs-on-computer-no-key-needed", { name: chosen.display_name })
+      : !chosen.fills_base_url
       ? globalThis.t.text("workbench.onboarding-model-slide.name-format-chosen-still-needed-base-url-api", { name: chosen.display_name })
       : !chosen.fills_model
         ? globalThis.t.text("workbench.onboarding-model-slide.name-address-format-filled-still-needed-api-key", { name: chosen.display_name })
@@ -47,7 +49,7 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
     const form = !draft ? '' : '<div class="ob-model-form">'
       + (chosen && !chosen.fills_base_url ? field('ob-model-base', "workbench.onboarding-model-slide.base-url", 'type="url" inputmode="url" data-ob-base') : '')
       + (chosen && !chosen.fills_model ? field('ob-model-id', "workbench.onboarding-model-slide.model-id", 'data-ob-model-id') : '')
-      + field('ob-model-key', "workbench.onboarding-model-slide.api-key", 'type="password" data-ob-key', "workbench.onboarding-model-slide.stored-only-computer-not-shown-again-after-saving")
+      + (chosen?.no_key ? '' : field('ob-model-key', "workbench.onboarding-model-slide.api-key", 'type="password" data-ob-key', "workbench.onboarding-model-slide.stored-only-computer-not-shown-again-after-saving"))
       + (statusText ? '<p class="ob-quiet" role="status">' + draw.esc(statusText) + '</p>' : '')
       + (errorText ? '<p class="ob-error" role="alert">' + draw.esc(errorText) + '</p>' : '')
       + '</div>';
@@ -69,9 +71,10 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
       right: right(),
       bar: {
         start: draw.exitButton() + draw.stepsBar('model'),
-        center: draw.barStatus({ glyph: 'key', title: globalThis.t.text("workbench.onboarding-model-slide.text-model"), caption: globalThis.t.text(saving ? "workbench.onboarding-model-slide.checking-connection-then-saving" : "workbench.onboarding-model-slide.originals-kept-device-connect-write-summary-later") }),
+        center: draw.barStatus({ glyph: 'key', title: globalThis.t.text("workbench.onboarding-model-slide.text-model"), caption: globalThis.t.text(saving ? (checking ? "workbench.onboarding-model-slide.checking-connection" : "workbench.onboarding-model-slide.saving") : "workbench.onboarding-model-slide.originals-kept-device-connect-write-summary-later") }),
         end: draft
-          ? draw.secondary("common.control.back", 'model-back', { icon: 'back' }) + draw.secondary(offer.label, 'start', { disabled: offer.disabled || saving }) + draw.primary("workbench.onboarding-model-slide.save-configuration", 'model-save', { disabled: saving })
+          ? draw.secondary("common.control.back", 'model-back', { icon: 'back' }) + draw.secondary(offer.label, 'start', { disabled: offer.disabled || saving })
+            + draw.secondary("workbench.onboarding-model-slide.test-connection", 'model-test', { disabled: saving }) + draw.primary("workbench.onboarding-model-slide.save-configuration", 'model-save', { disabled: saving })
           : draw.secondary("common.control.back", 'model-back', { icon: 'back' }) + proceed,
       },
     };
@@ -116,11 +119,14 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
         host.render();
         return;
       }
-      if (action !== 'model-save' || !draft || saving) return;
+      if ((action !== 'model-save' && action !== 'model-test') || !draft || saving) return;
       remember();
       const provider = draft.provider;
       const mine = ++turn;
-      saving = true; errorText = ''; statusText = globalThis.t.text("workbench.onboarding-model-slide.checking-connection-then-saving");
+      // 「保存配置」 saves at once (BLIND-16); 「测试连接」 asks the model first and keeps the setup only when it answers, so a failed test
+      // leaves nothing saved and what was typed still here.
+      checking = action === 'model-test';
+      saving = true; errorText = ''; statusText = globalThis.t.text(checking ? "workbench.onboarding-model-slide.checking-connection" : "workbench.onboarding-model-slide.saving");
       paint();
       try {
         const modelId = (document.querySelector('[data-ob-model-id]') ? typed.modelId : (provider.models[0]?.model_id || '')).trim();
@@ -128,8 +134,10 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
         await molisWorkRequest('/api/settings/models/' + encodeURIComponent(provider.provider_id), {
           method: 'POST', fallback: globalThis.t.text("workbench.onboarding-model-slide.model-settings-operation-failed"),
           body: {
-            check_connection: true, display_name: provider.display_name, base_url: base, api_format: provider.api_format,
-            enabled: true, prompt_cache: provider.prompt_cache || 'off', ...(provider.thinking ? { thinking: provider.thinking } : {}),
+            // Cache and thinking are the template's, or the defaults (D-53).
+            check_connection: checking, display_name: provider.display_name, base_url: base, api_format: provider.api_format,
+            enabled: true, ...(provider.prompt_cache ? { prompt_cache: provider.prompt_cache } : {}), ...(provider.thinking ? { thinking: provider.thinking } : {}),
+            ...(provider.auth_mode ? { auth_mode: provider.auth_mode } : {}),
             models: (provider.models.length ? provider.models : [{ model_id: '', enabled: true }]).map((row, index) => ({
               model_id: index === 0 ? modelId : row.model_id, enabled: row.enabled !== false,
             })),

@@ -8,7 +8,7 @@ import type {
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { SourceRecord } from "./contract/sources.js";
 import { FEED_PLUGIN_ID } from "./identity.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { feedRunFailure, type FeedRunFailure } from "./run-failure.js";
 import { buildFeedReaderUiModel, buildFeedStageUiModel } from "./stage-ui.js";
 import type { FeedReaderData, FeedStageData } from "./query-actions.js";
@@ -545,7 +545,7 @@ function renderOutRulesSection(model: FeedUiModel, source: FeedUiSource): string
   const form = `<section class="feed-rule-composer" data-feed-rule-composer>
     <h3>${uiText("feed.ui.new-capture-rule")}</h3><p>${uiText("feed.ui.describe-what-matters-then-preview-which-messages-match")}</p>
     <div class="feed-rule-modes" role="group" aria-label="${uiText("feed.ui.match")}"><button type="button" data-feed-rule-mode="keyword" aria-pressed="true">${uiText("feed.ui.keyword")}</button>${describing ? `<button type="button" data-feed-rule-mode="natural" aria-pressed="false">${uiText("feed.ui.describe-words")}</button>` : ""}<button type="button" data-feed-rule-mode="existing" aria-pressed="false">${uiText("feed.ui.reuse-rule")}</button></div>
-    ${describing ? "" : `<p class="feed-rule-note" data-feed-rule-elsewhere>${uiText("feed.ui.described-rules-live-in-personal-space")} <a href="/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=feed">${uiText("feed.ui.set-up-in-personal-space")}</a></p>`}
+    ${describing ? "" : `<p class="feed-rule-note" data-feed-rule-elsewhere>${uiText("feed.ui.described-rules-live-in-personal-space")} <a href="${objectLink(PERSONAL_SPACE_PROJECT_ID, { surface: "feed" })}">${uiText("feed.ui.set-up-in-personal-space")}</a></p>`}
     <label><span>${uiText("feed.ui.rule-name")}</span><input data-feed-out-rule-name placeholder="${uiText("feed.ui.e-g-product-feedback-follow-up")}"></label>
     <label data-feed-rule-field="keyword"><span>${uiText("feed.ui.message-contains")}</span><input data-feed-out-rule-contains placeholder="${uiText("feed.ui.e-g-bug")}"><small>${uiText("feed.ui.match-phrase-title-summary-tags-body")}</small></label>
     ${describing ? `<label data-feed-rule-field="natural" hidden><span>${uiText("feed.ui.which-messages-deserve-attention")}</span><textarea data-feed-rule-instructions rows="4" maxlength="4000" placeholder="${uiText("feed.ui.e-g-reports-login-problems-failed-payments-lost")}"></textarea><small>${uiText("feed.ui.ai-judges-messages-description-trial-runs-use-model")} <a href="/settings/connections?connector=typesafe">${uiText("feed.ui.manage-ai-connection")}</a></small></label>` : ""}

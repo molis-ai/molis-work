@@ -471,7 +471,10 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
     body: JSON.stringify({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }) });
   assert.equal(registered.status, 201, await registered.clone().text());
   const page = await (await webFetch(`${origin}${prefix}/`)).text();
-  assert.match(page, /data-feed-rule-instructions/);
+  // A rule by description is one of the person's judgment rules, written only in the personal space (统筹 12-05 ruling 2, #2657, not the
+  // user's words): a project's Feed offers no such field and points there instead. Was: the field was offered in every project.
+  assert.doesNotMatch(page, /data-feed-rule-instructions/);
+  assert.match(page, /data-feed-rule-elsewhere/);
   assert.match(page, /data-feed-out-rule-function-key/);
   const directory = await (await webFetch(`${origin}${prefix}${FEED_API}/out-rules/judgments`)).json() as { choices: { reference: { capability_id: string } }[] };
   assert.ok(directory.choices.some(choice => choice.reference.capability_id === "functions.rule.system_admit_inbox"));

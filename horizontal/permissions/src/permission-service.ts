@@ -102,10 +102,20 @@ export interface CopyGrantsOptions {
   readonly capabilities?: readonly string[];
 }
 
+export type PermissionSyncOp =
+  | { readonly kind: "toggle"; readonly input: Parameters<UnifiedPermissionService["patchToggle"]>[1] }
+  | { readonly kind: "revoke"; readonly grantId: string };
+
 export type LocalPermissionService = UnifiedPermissionService & {
   copyGrantsFrom(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid, options?: CopyGrantsOptions): Promise<number>;
   /** Synchronous in-memory read of matching stored grants for same-process Host adapters (zero disk hit once loaded). */
   listGrantsSync(query: PermissionGrantQuery): readonly PermissionGrantRecord[];
+  /** Synchronous toggle write with immediate error propagation (zero detached promises). */
+  patchToggleSync(caller: PermissionCaller, input: Parameters<UnifiedPermissionService["patchToggle"]>[1]): void;
+  /** Synchronous revoke write with immediate error propagation (zero detached promises). */
+  revokeSync(caller: PermissionCaller, grantId: string): void;
+  /** Atomic synchronous batch of toggle/revoke operations in one transaction (rolls back on any error; `onRevoked` fires only after commit). */
+  applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void;
 };
 
 export function createPermissionService(options: PermissionServiceOptions): LocalPermissionService {
@@ -256,6 +266,72 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     });
   }
 
+  function applyToggleInTx(db: DatabaseSync, input: Parameters<UnifiedPermissionService["patchToggle"]>[1]): void {
+    if (input.enabled) {
+      store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "action_as_grant", source: "ui_toggle" }, "allow");
+      return;
+    }
+    const slot = index.get(keyOf(permissionScopeKey(input.scope), input.subjectKey, input.capability));
+    // Turning local file or network access, or a held platform service (batch 113 P3), off is kept as an explicit deny, so a reinstall,
+    // re-enable or re-add never turns it back on by itself. So is one action the person turned off (batch 113 P3, U8): only that item is
+    // refused, every other action in the space still passes on the space default, and only the person turning it back on lifts it.
+    if (keptOff(input.capability) || input.capability.startsWith(capabilities.action("")) || input.capability.startsWith("assistant:")) {
+      const denied = store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
+      // Turning off a platform service, this computer's access, or an action/assistant policy that was allowed by default takes no stored
+      // allow away, yet it is a revocation all the same (C-09): in-flight calls relying on it are told at once.
+      if (!slot?.allow && !slot?.deny) revoking!.push(denied);
+    } else if (slot?.allow) remove(db, slot.allow);
+  }
+
+  function applyRevokeInTx(db: DatabaseSync, grantId: string): void {
+    const row = byId.get(grantId);
+    if (!row) return;
+    if (row.effect === "allow" && keptOff(row.capability)) {
+      store(db, { scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
+    } else remove(db, row);
+  }
+
+  function patchToggleSync(caller: PermissionCaller, input: Parameters<UnifiedPermissionService["patchToggle"]>[1]): void {
+    requirePerson(caller);
+    write(db => { applyToggleInTx(db, input); });
+  }
+
+  function revokeSync(caller: PermissionCaller, grantId: string): void {
+    requirePerson(caller);
+    const once = onceGrants.get(grantId);
+    if (once) {
+      onceGrants.delete(grantId);
+      emit([{ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId }]);
+      return;
+    }
+    write(db => { applyRevokeInTx(db, grantId); });
+  }
+
+  function applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void {
+    requirePerson(caller);
+    if (ops.length === 0) return;
+    const onceRevoked: Array<Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">> = [];
+    const dbOps: PermissionSyncOp[] = [];
+    for (const op of ops) {
+      if (op.kind === "revoke" && onceGrants.has(op.grantId)) {
+        const once = onceGrants.get(op.grantId)!;
+        onceGrants.delete(op.grantId);
+        onceRevoked.push({ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: op.grantId });
+      } else {
+        dbOps.push(op);
+      }
+    }
+    if (dbOps.length > 0) {
+      write(db => {
+        for (const op of dbOps) {
+          if (op.kind === "toggle") applyToggleInTx(db, op.input);
+          else applyRevokeInTx(db, op.grantId);
+        }
+      });
+    }
+    if (onceRevoked.length > 0) emit(onceRevoked);
+  }
+
   const check = (request: PermissionCheckRequest): PermissionDecision => {
     current();
     return evaluatePermission(request, options.host, lookup);
@@ -311,41 +387,11 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       requirePerson(caller);
       setSpaceGrant(partitionId, capabilities.workspaceAuto, tier === "workspace-auto" ? "allow" : undefined);
     },
-    patchToggle: async (caller, input) => {
-      requirePerson(caller);
-      if (input.enabled) {
-        write(db => store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "action_as_grant", source: "ui_toggle" }, "allow"));
-        return;
-      }
-      write(db => {
-        const slot = index.get(keyOf(permissionScopeKey(input.scope), input.subjectKey, input.capability));
-        // Turning local file or network access, or a held platform service (batch 113 P3), off is kept as an explicit deny, so a reinstall,
-        // re-enable or re-add never turns it back on by itself. So is one action the person turned off (batch 113 P3, U8): only that item is
-        // refused, every other action in the space still passes on the space default, and only the person turning it back on lifts it.
-        if (keptOff(input.capability) || input.capability.startsWith(capabilities.action("")) || input.capability.startsWith("assistant:")) {
-          const denied = store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
-          // Turning off a platform service, this computer's access, or an action/assistant policy that was allowed by default takes no stored
-          // allow away, yet it is a revocation all the same (C-09): in-flight calls relying on it are told at once.
-          if (!slot?.allow && !slot?.deny) revoking!.push(denied);
-        } else if (slot?.allow) remove(db, slot.allow);
-      });
-    },
-    revoke: async (caller, grantId) => {
-      requirePerson(caller);
-      const once = onceGrants.get(grantId);
-      if (once) {
-        onceGrants.delete(grantId);
-        emit([{ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId }]);
-        return;
-      }
-      write(db => {
-        const row = byId.get(grantId);
-        if (!row) return;
-        if (row.effect === "allow" && keptOff(row.capability)) {
-          store(db, { scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
-        } else remove(db, row);
-      });
-    },
+    patchToggleSync,
+    revokeSync,
+    applySync,
+    patchToggle: async (caller, input) => { patchToggleSync(caller, input); },
+    revoke: async (caller, grantId) => { revokeSync(caller, grantId); },
     onRevoked: (listener) => {
       listeners.add(listener);
       return () => {

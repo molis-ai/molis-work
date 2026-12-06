@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import type { LocalPermissionService, PermissionSyncOp } from "@molis-ai/molis-work-service-permissions";
 import { assistantErrors } from "./assistant-errors.js";
 
 const HOME_SCOPE = { kind: "home" } as const;
@@ -72,15 +72,16 @@ export class AssistantActionPolicies {
     };
   }
 
-  private applyToggle(service: LocalPermissionService, capability: string, existingDenyId: string | undefined, deny: boolean): void {
+  private buildToggleOp(capability: string, existingDenyId: string | undefined, deny: boolean): PermissionSyncOp | undefined {
     if (deny) {
-      if (!existingDenyId) void service.patchToggle(PERSON_CALLER, { scope: HOME_SCOPE, subjectKey: ASSISTANT_SUBJECT, capability, enabled: false });
+      if (!existingDenyId) return { kind: "toggle", input: { scope: HOME_SCOPE, subjectKey: ASSISTANT_SUBJECT, capability, enabled: false } };
     } else if (existingDenyId) {
-      void service.revoke(PERSON_CALLER, existingDenyId);
+      return { kind: "revoke", grantId: existingDenyId };
     }
+    return undefined;
   }
 
-  /** Both switches belong to this exact action and change under one CAS check on the current permission grants. */
+  /** Both switches belong to this exact action and change atomically under one CAS check on the current permission grants. */
   change(actorId: string, key: string, input: { expected: string; enabled?: boolean; confirm_always?: boolean }, assertCurrent: () => void) {
     const service = this.service();
     const { disabled, confirmation } = this.grants(service);
@@ -94,9 +95,17 @@ export class AssistantActionPolicies {
     if (input.expected !== current.expected) throw assistantErrors.conflict("这项能力的授权已变化，请刷新后再决定", { current });
     const enabled = input.enabled ?? current.enabled, confirm = input.confirm_always ?? current.confirm_always;
     assertCurrent();
-    if (enabled !== current.enabled) this.applyToggle(service, assistantDisabledCapability(key), disabled.get(key), !enabled);
-    if (confirm !== current.confirm_always) this.applyToggle(service, assistantConfirmCapability(key), confirmation.get(key), confirm);
-    if (enabled !== current.enabled || confirm !== current.confirm_always) {
+    const ops: PermissionSyncOp[] = [];
+    if (enabled !== current.enabled) {
+      const op = this.buildToggleOp(assistantDisabledCapability(key), disabled.get(key), !enabled);
+      if (op) ops.push(op);
+    }
+    if (confirm !== current.confirm_always) {
+      const op = this.buildToggleOp(assistantConfirmCapability(key), confirmation.get(key), confirm);
+      if (op) ops.push(op);
+    }
+    if (ops.length > 0) {
+      service.applySync(PERSON_CALLER, ops);
       this.#epochs.set(key, (this.#epochs.get(key) ?? 0) + 1);
     }
     return this.read(actorId).forAction(key);
@@ -108,7 +117,8 @@ export class AssistantActionPolicies {
     const { disabled } = this.grants(service);
     const currentlyEnabled = !disabled.has(key);
     if (enabled !== currentlyEnabled) {
-      this.applyToggle(service, assistantDisabledCapability(key), disabled.get(key), !enabled);
+      const op = this.buildToggleOp(assistantDisabledCapability(key), disabled.get(key), !enabled);
+      if (op) service.applySync(PERSON_CALLER, [op]);
       this.#epochs.set(key, (this.#epochs.get(key) ?? 0) + 1);
     }
     return new Set(this.grants(service).disabled.keys());
@@ -119,7 +129,8 @@ export class AssistantActionPolicies {
     const service = this.service();
     const { confirmation } = this.grants(service);
     if (on !== confirmation.has(key)) {
-      this.applyToggle(service, assistantConfirmCapability(key), confirmation.get(key), on);
+      const op = this.buildToggleOp(assistantConfirmCapability(key), confirmation.get(key), on);
+      if (op) service.applySync(PERSON_CALLER, [op]);
       this.#epochs.set(key, (this.#epochs.get(key) ?? 0) + 1);
     }
   }

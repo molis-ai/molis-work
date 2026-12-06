@@ -21,7 +21,7 @@ import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@mo
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actionPermission, charactersProvider, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, SkillAuthoringService, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, AssistantStore, charactersProvider, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, SkillAuthoringService, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { charactersActions, openCharacters } from "@molis-ai/molis-work-module-characters";
 import { permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 
@@ -1565,4 +1565,51 @@ test("113 P3c C-05 C-09 C-11: Skill & Character 'who can modify' goes solely thr
   await service.revoke(me(projectId), skillGrant);
   await assert.rejects(skillService.save({ scope: "project", skill_id: skillId, name: "周报", description: "撤权后。", applies_to: "assistant", body: "# bad" }, who, exec(assistantCaller)), { code: "actions.forbidden" });
   assert.equal(savedSkills, 2, "C-09: revoking skill edit grant immediately blocks further saves");
+});
+
+test("113 P3b C-09 C-12: AssistantActionPolicies propagates SQLite write errors synchronously, rolls back multi-field change atomically, and emits zero unhandled rejections", async (t) => {
+  const library = permissionLibrary(t);
+  const service = library.open();
+  const db = new DatabaseSync(":memory:");
+  const store = new AssistantStore(db, undefined, () => service);
+  t.after(() => store.close());
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => process.off("unhandledRejection", onUnhandled));
+
+  const heard: PermissionRevokedEvent[] = [];
+  t.after(service.onRevoked(event => heard.push(event)));
+
+  const actionKey = JSON.stringify(["todo.items.create", 1, "todo-provider"]);
+  const confirmCap = `assistant:confirm:${actionKey}`;
+  const disabledCap = `assistant:disabled:${actionKey}`;
+  // Force SQLite write failure on `assistant:confirm:*` so a 2-field `change()` fails mid-transaction.
+  refuseWritesOf(library.db, confirmCap);
+
+  const before = store.policies.read("local-person").forAction(actionKey);
+  assert.deepEqual([before.enabled, before.confirm_always], [true, false]);
+
+  // 1. Two-field `change()` throws synchronously, rolls back the first write (`disabled`), leaves `expected` untouched, and fires 0 `onRevoked`.
+  assert.throws(
+    () => store.policies.change("local-person", actionKey, { expected: before.expected, enabled: false, confirm_always: true }, () => {}),
+    /refused/u,
+  );
+  const afterRollback = store.policies.read("local-person").forAction(actionKey);
+  assert.deepEqual([afterRollback.enabled, afterRollback.confirm_always, afterRollback.expected], [true, false, before.expected]);
+  assert.equal(heard.length, 0, "C-09: rolled-back write fires zero onRevoked events");
+  assert.equal(service.listGrantsSync({ scopeKey: "home", subjectKey: "assistant" }).length, 0);
+
+  // 2. `setConfirmAlways` throws synchronously on SQLite failure.
+  assert.throws(() => store.setConfirmAlways("local-person", actionKey, true), /refused/u);
+
+  // 3. `setActionEnabled` also throws synchronously when `disabled` write is refused.
+  refuseWritesOf(library.db, disabledCap);
+  assert.throws(() => store.setActionEnabled("local-person", actionKey, false), /refused/u);
+  assert.equal(heard.length, 0);
+
+  // Flush microtask/timer queues to verify zero detached rejected promises.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(unhandled, [], "zero unhandledRejection events");
 });

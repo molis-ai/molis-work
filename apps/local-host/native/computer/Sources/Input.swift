@@ -161,7 +161,6 @@ final class Input {
         return false
     }
 
-    /// Terminals, editors and remote desktops: the helper refuses typing even if a caller skips the driver's check.
     /// Real OS PIDs belonging to Molis Work itself (this helper, its parent local-host, env desktop PIDs, and request-supplied self_pids).
     static func selfPids(from params: [String: Any]? = nil) -> Set<Int> {
         var pids: Set<Int> = [Int(ProcessInfo.processInfo.processIdentifier), Int(getppid())]

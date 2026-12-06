@@ -1,7 +1,6 @@
 import { constants, lstatSync, readdirSync, readSync, realpathSync } from "node:fs";
 import { constants as bufferConstants } from "node:buffer";
 import { join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability,
@@ -115,7 +114,7 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
 
   let disposed = false;
   let revoked = false;
-  const openedDatabases = new Set<DatabaseSync>();
+  const openedDatabases = new Set<ReturnType<typeof openHomeSqliteFile>>();
 
   const closeAllDatabases = () => {
     for (const db of openedDatabases) {

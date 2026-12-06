@@ -54,6 +54,7 @@ export async function open(page: GitPage, path: string[], side: string, button: 
     if (currentResult(page, selection)) diffNotice.textContent = (messageOf(error));
   } finally {
     if (currentResult(page, selection)) result.setAttribute("aria-busy", "false");
+    page.resumeRefresh?.();
   }
 }
 
@@ -78,6 +79,7 @@ async function prepareIndex(page: GitPage): Promise<void> {
     if (currentResult(page, selection)) sayRefusal(page, diffNotice, error, item.workspace_id, () => { if (currentResult(page, selection)) { diffNotice.textContent = ""; void prepareIndex(page); } });
   } finally {
     if (currentResult(page, selection)) action.disabled = false;
+    page.resumeRefresh?.();
   }
   if (currentResult(page, selection) && selection.preparation.phase === "review") await displayIndexReview(page, selection);
 }

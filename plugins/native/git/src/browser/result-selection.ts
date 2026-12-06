@@ -53,4 +53,5 @@ export function clearResultSelection(page: GitPage): void {
   page.result.hidden = true;
   page.result.classList.remove("is-arriving");
   if (wasOpen) page.host.closeResult();
+  page.resumeRefresh?.();
 }

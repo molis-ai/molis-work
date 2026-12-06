@@ -1,8 +1,8 @@
 import { currentResult } from "./result-selection.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { inFolder, request } from "./page.js";
+import { readHistory, request } from "./page.js";
 import type { GitPage } from "./page.js";
-import type { ResultRow, ResultsAnswer, Translate } from "./types.js";
+import type { ResultRow, Translate } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -54,38 +54,84 @@ export function renderResult(page: GitPage): void {
 export function clearResults(page: GitPage): void {
   page.resultsTicket++;
   page.resultRows = [];
+  page.resultCursor = null;
+  page.q("[data-git-results-more]").hidden = true;
   page.resultChoice.replaceChildren();
   renderResult(page);
 }
 
-export async function loadResults(page: GitPage): Promise<void> {
+export async function loadResults(page: GitPage, append = false, signal = page.viewSignal): Promise<void> {
+  const pending = readResults(page, append, signal);
+  page.resultsReading = pending;
+  try { await pending; }
+  finally { if (page.resultsReading === pending) page.resultsReading = undefined; }
+}
+
+async function readResults(page: GitPage, append: boolean, signal: AbortSignal | undefined): Promise<void> {
   const { readText, when, resultChoice, resultSave, resultStatus } = page;
-  const selection = page.resultSelection, serial = ++page.resultsTicket, id = page.workspace;
-  if (selection?.kind !== "history") return;
+  const selection = page.resultSelection;
+  if (selection?.kind !== "history" || signal?.aborted || append && !page.resultCursor) return;
+  const serial = ++page.resultsTicket, more = page.q<HTMLButtonElement>("[data-git-results-more]");
+  const current = () => !signal?.aborted && currentResult(page, selection) && serial === page.resultsTicket;
   resultSave.disabled = true;
+  more.disabled = true;
   try {
-    const data = await request<ResultsAnswer>(page, inFolder("/results", id));
-    if (!currentResult(page, selection) || serial !== page.resultsTicket) return;
+    const pageSize = append ? 30 : Math.max(30, page.resultRows.length);
+    let data = await readHistory<ResultRow>(page, "/results", { cursor: append ? page.resultCursor : null, page_size: pageSize }, signal);
+    if (!current() || data.workspace.workspace_id !== page.workspace) return;
+    const rows = [...data.items];
+    // Newly settled reviews can move the selected row onto a later page while the history is open.
+    while (!append && data.next_cursor && resultChoice.value && !rows.some(row => row.result.review.review_id === resultChoice.value)) {
+      data = await readHistory<ResultRow>(page, "/results", { cursor: data.next_cursor, page_size: 30 }, signal);
+      if (!current() || data.workspace.workspace_id !== page.workspace) return;
+      rows.push(...data.items);
+    }
     const selectedId = resultChoice.value;
-    page.resultRows = data.results;
-    resultChoice.replaceChildren();
-    for (const row of page.resultRows) {
+    page.resultRows = append ? page.resultRows.concat(rows) : rows;
+    if (!append) resultChoice.replaceChildren();
+    for (const row of rows) {
       const item = row.result, option = document.createElement("option");
       option.value = item.review.review_id;
       const shown = item.review.reconciliation ? uiText.text("git.result.checked-none") : outcomeLabel(readText, item.outcome);
       option.textContent = `${item.review.action === "stage" ? uiText.text("git.action.stage") : uiText.text("git.action.unstage")} · ${shown} · ${item.review.paths.join(uiText.text("git.list.joiner"))} · ${when(item.review.requested_at)}`;
       resultChoice.append(option);
     }
+    page.resultCursor = data.next_cursor;
+    more.hidden = data.next_cursor === null;
     if (page.resultRows.some((row) => row.result.review.review_id === selectedId)) resultChoice.value = selectedId;
     resultChoice.disabled = !page.resultRows.length;
     renderResult(page);
   } catch (error) {
-    if (currentResult(page, selection) && serial === page.resultsTicket) {
-      page.resultRows = [];
-      resultChoice.replaceChildren();
-      resultChoice.disabled = true;
+    if (current()) {
+      if (!append) {
+        page.resultRows = [];
+        page.resultCursor = null;
+        resultChoice.replaceChildren();
+        resultChoice.disabled = true;
+        more.hidden = true;
+      }
       renderResult(page);
       resultStatus.textContent = (messageOf(error));
+    }
+  } finally {
+    if (current()) more.disabled = false;
+  }
+}
+
+/** Archiving changes the saved reference of a settled row. Other workspaces and unopened pages need no read. */
+export async function reloadSavedResults(page: GitPage, ids: readonly string[], signal: AbortSignal): Promise<void> {
+  const selection = page.resultSelection;
+  // Finish the requested page before refreshing a row it may contain.
+  await page.resultsReading;
+  if (!currentResult(page, selection) || signal.aborted) return;
+  const ticket = page.resultsTicket;
+  for (const row of page.resultRows.filter(item => ids.includes(item.result.review.review_id))) {
+    const data = await readHistory<ResultRow>(page, "/results", { review_id: row.result.review.review_id }, signal);
+    if (signal.aborted || !currentResult(page, selection) || ticket !== page.resultsTicket) return;
+    const updated = data.items[0];
+    if (updated && data.workspace.workspace_id === page.workspace) {
+      page.resultRows[page.resultRows.indexOf(row)] = updated;
+      if (page.resultChoice.value === updated.result.review.review_id) renderResult(page);
     }
   }
 }
@@ -117,6 +163,7 @@ async function saveResult(page: GitPage): Promise<void> {
 }
 
 export function installResults(page: GitPage): void {
+  page.lifetime.listen(page.q("[data-git-results-more]"), "click", () => void loadResults(page, true));
   page.lifetime.listen(page.resultChoice, "change", () => renderResult(page));
   page.lifetime.listen(page.resultSave, "click", () => void saveResult(page));
 }

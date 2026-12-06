@@ -1,10 +1,12 @@
 import {
   HOST_REVIEW_SETTLED_EVENT,
+  HOST_WORKSPACE_CHANGED_EVENT,
   type HostReviewSettledPayload,
   type PluginAppContribution,
   type PluginDefinition,
   type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 
 import { GIT_OPERATION_UPDATED_EVENT, type GitOperationUpdate, gitEventTypes } from "./events.js";
 import { gitManifest } from "./manifest.js";
@@ -35,7 +37,9 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
       }
       // Git's own pages read the working tree again (PG-061). Only from a delivery: Git keeps no timer or listener that could
       // call it once this activation has stopped (BL-411).
-      const readAgain = () => context.services?.ui.invalidate();
+      const readAgain = (workspaceId?: string, kind = "workspace") => context.services?.ui.invalidate({
+        topics: ["view:changes"], ...(workspaceId ? { subjects: [{ kind, id: workspaceId }] } : {}),
+      });
       return {
         kind: "app",
         views: [gitUiContribution],
@@ -59,7 +63,12 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
             const update: GitOperationUpdate = { workspace_id, operation_id, outcome };
             context.services?.events?.publish({ event_type_id: GIT_OPERATION_UPDATED_EVENT, type_version: 1, payload: update });
           }
-          readAgain();
+          // A change of output folder also affects a page still showing the previous default.
+          const payload = event.payload;
+          if (isRecord(payload) && typeof payload.workspace_id === "string") {
+            const settings = event.event_type_id === HOST_WORKSPACE_CHANGED_EVENT && payload.cause === "workspace-settings";
+            readAgain(payload.workspace_id, settings ? "git-directory-settings" : "workspace");
+          } else readAgain();
         },
       };
     },

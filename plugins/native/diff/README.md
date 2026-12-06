@@ -25,7 +25,9 @@ separate occurrences of the same path. The existing state action reads that
 index from the fixed Coding input; refresh and hiding/reopening the surface
 retain the selection, and late responses cannot replace a newer choice. The
 file list remains available when the chosen file has no text rows. Coding's
-embedded reader keeps its own selector rather than rendering duplicate buttons.
+embedded reader provides its own selector.
+
+The `browse` and `comparison` views subscribe to `host.onRefresh` and request revalidation when visible again. An input becoming ready or unavailable invalidates those views. Both reread the selected local comparison and preserve its file index. The view lifetime and the refresh signal cancel stale work before it can update the page.
 
 
 ## 开发要求

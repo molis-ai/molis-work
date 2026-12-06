@@ -5,10 +5,10 @@ import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { setOptions } from "./dom.js";
 import { installConflicts, renderConflicts, openConflict } from "./conflicts.js";
 import { refresh } from "./list.js";
-import { active, inFolder, request, sayRefusal, showReviews } from "./page.js";
+import { active, inFolder, readHistory, request, sayRefusal, showReviews } from "./page.js";
 import type { GitPage } from "./page.js";
-import { loadResults, outcomeLabel } from "./results.js";
-import type { DecisionOutcome, ResultsAnswer, OperationRecord, PrSupportAnswer, SummaryAnswer, Translate } from "./types.js";
+import { outcomeLabel } from "./results.js";
+import type { DecisionOutcome, ResultRow, OperationRecord, PrSupportAnswer, SummaryAnswer, Translate } from "./types.js";
 
 const uiText = globalThis.t;
 const say = globalThis.say;
@@ -51,18 +51,40 @@ function recordItem(page: GitPage, op: OperationRecord): HTMLElement {
 }
 
 /** Read the operation list and reconcile only the operation this page prepared. A notification is merely a read hint. */
-async function loadOperations(page: GitPage): Promise<boolean> {
+async function loadOperations(page: GitPage, append = false, signal = page.viewSignal): Promise<boolean> {
   const { readText, scStatus, diffNotice } = page;
   const epoch = page.generation, workspace = page.workspace, prepared = page.lastPrepared;
-  const current = () => active(page, epoch) && page.workspace === workspace && page.lastPrepared === prepared && !page.busy;
+  const more = page.s<HTMLButtonElement>("[data-git-operations-more]");
+  if (page.busy || signal?.aborted || append && !page.operationsCursor) return false;
+  const ticket = ++page.operationsTicket;
+  const current = () => active(page, epoch, signal) && page.workspace === workspace && ticket === page.operationsTicket && !page.busy;
   const reason = uiText.text("git.decision.details");
+  more.disabled = true;
   try {
-    const value = await request<{ workspace: { workspace_id: string }; operations: OperationRecord[] }>(page, inFolder("/operations", workspace));
+    const value = await readHistory<OperationRecord>(page, "/operations",
+      { page_size: append ? 6 : Math.max(6, page.operations.childElementCount), cursor: append ? page.operationsCursor : null }, signal);
     if (!current() || value.workspace.workspace_id !== workspace) return false;
-    page.operations.replaceChildren(...value.operations.slice(0, 6).map((op) => recordItem(page, op)));
-    await reconcileEdits(page, value.operations);
-    if (!current() || !prepared) return false;
-    const record = value.operations.find(operation => operation.review_id === prepared.reviewId);
+    const rows = document.createDocumentFragment();
+    for (const record of value.items) rows.append(recordItem(page, record));
+    if (append) page.operations.append(rows);
+    else page.operations.replaceChildren(rows);
+    page.operationsCursor = value.next_cursor;
+    more.hidden = value.next_cursor === null;
+    if (append) return false;
+
+    // A draft's receipt can be older than the entire visible history. Look up just those outstanding operations.
+    const records = [...value.items];
+    const outstanding = new Set(page.formDraft?.entry.value?.prepared.map(edit => edit.operation_id));
+    if (prepared) outstanding.add(prepared.operationId);
+    for (const record of records) outstanding.delete(record.operation_id);
+    for (const operation_id of outstanding) {
+      const receipt = await readHistory<OperationRecord>(page, "/operations", { operation_id }, signal);
+      if (!current() || receipt.workspace.workspace_id !== workspace) return false;
+      records.push(...receipt.items);
+    }
+    await reconcileEdits(page, records, current);
+    if (!current() || !prepared || page.lastPrepared !== prepared) return false;
+    const record = records.find(operation => operation.review_id === prepared.reviewId);
     if (!record || record.outcome === "pending" || record.outcome === "running") return false;
     const done = record.outcome === "succeeded", label = operationLabel(readText, prepared.action) || uiText.text("git.op.other");
     scStatus.textContent = record.outcome === "unknown" ? uiText.text("git.decision.uncertain", { reason }) : record.outcome === "denied" ? uiText.text("git.op.rejected", { op: label })
@@ -70,25 +92,27 @@ async function loadOperations(page: GitPage): Promise<boolean> {
     if (record.outcome !== "unknown") page.lastPrepared = null;
     if (page.resultSelection?.kind === "review" && page.resultSelection.operationId === prepared.operationId) diffNotice.textContent = scStatus.textContent;
     return true;
-  } catch {
-    if (prepared && current()) scStatus.textContent = uiText.text("git.op.no-receipt", { reason });
+  } catch (error) {
+    if (current()) scStatus.textContent = prepared ? uiText.text("git.op.no-receipt", { reason }) : messageOf(error);
     return false;
+  } finally {
+    if (current()) more.disabled = false;
   }
 }
 
 /** The block for branch, commit, push and PR: read from the repository's summary. */
-export async function loadSource(page: GitPage): Promise<void> {
+export async function loadSource(page: GitPage, signal = page.viewSignal): Promise<void> {
   const { sc, s, scStatus } = page, epoch = page.generation;
   try {
-    const value = await request<SummaryAnswer>(page, inFolder("/summary", page.workspace));
-    if (!active(page, epoch)) return;
+    const value = await request<SummaryAnswer>(page, inFolder("/summary", page.workspace), "GET", undefined, signal);
+    if (!active(page, epoch, signal)) return;
     const summary = value.summary;
     page.summary = summary;
     page.scWorkspace = value.workspace.workspace_id;
     sc.hidden = true;
     if (!summary) { renderConflicts(page); scStatus.textContent = (value.message || ""); return; }
     sc.hidden = false;
-    if (!await loadForm(page, page.scWorkspace, epoch)) return;
+    if (!await loadForm(page, page.scWorkspace, epoch, signal) || !active(page, epoch, signal)) return;
     page.draft = value.draft || "";
     s("[data-git-branch]").textContent = summary.branch || uiText.text("git.branch.detached", { commit: (summary.head_commit || "").slice(0, 8) });
     const hasRemote = summary.remotes.length > 0;
@@ -127,8 +151,8 @@ export async function loadSource(page: GitPage): Promise<void> {
     const base = s<HTMLSelectElement>("[data-git-pr-base]");
     setOptions(base, others, page.formDraft?.entry.value?.prBase && others.includes(page.formDraft.entry.value.prBase) ? page.formDraft.entry.value.prBase : ["main", "master"].find((branch) => others.includes(branch)));
     if (summary.conflicted.length) scStatus.textContent = uiText.text("git.conflict.count", { count: summary.conflicted.length });
-    await loadOperations(page);
-  } catch (error) { if (active(page, epoch)) { sc.hidden = !page.summary; scStatus.textContent = messageOf(error); } }
+    await loadOperations(page, false, signal);
+  } catch (error) { if (active(page, epoch, signal)) { sc.hidden = !page.summary; scStatus.textContent = messageOf(error); } }
 }
 
 /** Asks the Host to review one operation against the repository as shown, and opens the review. */
@@ -163,6 +187,7 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
     return;
   } finally {
     page.busy = false;
+    page.resumeRefresh?.();
   }
   const prepared = { operationId, action: operation.action, reviewId: answer.review_id,
     ...(typeof operation.message === "string" ? { message: operation.message } : {}) };
@@ -199,15 +224,13 @@ export async function afterDecision(page: GitPage, outcome: DecisionOutcome): Pr
   if (selection?.kind === "diff" && selection.preparation.phase === "review") {
     const { reviewId } = selection.preparation;
     try {
-      const settled = await request<ResultsAnswer>(page, inFolder("/results", page.workspace));
+      const settled = await readHistory<ResultRow>(page, "/results", { review_id: reviewId });
       if (!currentResult(page, selection)) return;
-      const own = settled.results.find(row => row.result.review.review_id === reviewId);
+      const own = settled.items.find(row => row.result.review.review_id === reviewId);
       if (own) diffNotice.textContent = `${outcomeLabel(readText, own.result.outcome)} ${uiText.text("git.decision.reopen")}`;
     } catch (error) { if (currentResult(page, selection)) diffNotice.textContent = messageOf(error); }
   }
-  const signal = page.viewSignal;
   await refresh(page);
-  if (signal && !signal.aborted && page.resultSelection?.kind === "history") await loadResults(page);
 }
 
 const toggle = (page: GitPage, button: HTMLElement, form: HTMLElement): void => {
@@ -268,6 +291,7 @@ export function installSource(page: GitPage): void {
   const label = (name: string) => operationLabel(readText, name) ?? "";
   const asButton = (event: Event) => event.currentTarget as HTMLElement;
   installConflicts(page);
+  lifetime.listen(s("[data-git-operations-more]"), "click", () => void loadOperations(page, true));
   lifetime.listen(s("[data-git-merge]"), "click", (event) => {
     const branch = s<HTMLSelectElement>("[data-git-merge-choice]").value;
     if (branch) void prepare(page, { action: "merge", branch }, uiText.text("git.op.merge-branch", { branch }), asButton(event));

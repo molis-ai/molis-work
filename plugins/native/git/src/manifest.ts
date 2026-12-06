@@ -148,6 +148,7 @@ export const gitManifest: PluginManifest = {
     views: [
       {
         view_id: "changes",
+        refresh: { revalidate_on_visible: true },
         slot: "navigator",
         title: "Git",
         contribution_id: GIT_UI_CONTRIBUTION_ID,

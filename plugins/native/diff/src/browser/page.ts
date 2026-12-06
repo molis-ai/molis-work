@@ -19,9 +19,9 @@ export function diffPage(host: Host): void {
   const spin = required(reload, ".mw-spinner");
   let read = 0, view: AbortSignal | undefined, index = 0;
   const busy = (value: boolean) => { reload.disabled = value; spin.hidden = !value; body.setAttribute("aria-busy", String(value)); };
-  const load = async () => {
-    if (!lifetime.visible) return;
-    const signal = view, id = ++read;
+  const load = async (refreshSignal?: AbortSignal) => {
+    if (!view || !lifetime.visible || view.aborted || refreshSignal?.aborted) return;
+    const signal = refreshSignal ? AbortSignal.any([view, refreshSignal]) : view, id = ++read;
     let selected = index;
     busy(true); note.textContent = uiText.text("diff.stage.reading");
     try {
@@ -41,12 +41,12 @@ export function diffPage(host: Host): void {
       body.querySelectorAll<HTMLElement>("[data-change-index]").forEach(button => button.setAttribute("aria-pressed", String(Number(button.dataset.changeIndex) === selected)));
       note.textContent = "";
     } catch (error) {
-      if (!signal?.aborted && lifetime.visible && id === read) {
+      if (!signal.aborted && lifetime.visible && id === read) {
         body.replaceChildren();
         molisWorkRequest.show(note, error); note.append(document.createTextNode(uiText.text("diff.stage.retry")));
       }
     } finally {
-      if (lifetime.alive && id === read) busy(false);
+      if (!signal.aborted && lifetime.alive && id === read) busy(false);
     }
   };
   lifetime.listen(root, "click", event => {
@@ -55,5 +55,16 @@ export function diffPage(host: Host): void {
     else if (file) { index = Number(file.dataset.changeIndex); void load(); }
     else if (target.closest("[data-companion-refresh]")) void load();
   });
-  lifetime.whenVisible(signal => { view = signal; void load(); return () => { read++; busy(false); }; });
+  let opened = false, deferred: AbortSignal | undefined;
+  lifetime.whenVisible(signal => {
+    view = signal;
+    if (!opened || deferred && !deferred.aborted) { opened = true; void load(deferred?.aborted ? undefined : deferred); }
+    deferred = undefined;
+    return () => { read++; busy(false); };
+  });
+  lifetime.own(host.onRefresh(({ target, signal }) => {
+    if (signal.aborted || target?.topics && !target.topics.some(topic => topic === "self" || topic === "view:browse" || topic === "view:comparison")) return;
+    if (!view || view.aborted || !lifetime.visible) { deferred = signal; return; }
+    return load(signal);
+  }));
 }

@@ -1,14 +1,12 @@
+import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+
 /** The mounted root's lifetime (packages/ui-host client-lifecycle): what the page uses of it. */
-export interface Lifetime {
-  readonly alive: boolean;
-  readonly visible: boolean;
+export interface Lifetime extends Pick<UiClientScope, "alive" | "visible" | "own" | "whenVisible" | "assertCurrent"> {
   listen(target: EventTarget, name: string, callback: (event: Event) => void): void;
-  whenVisible(start: (signal: AbortSignal) => (() => void) | void): () => void;
-  assertCurrent(signal?: AbortSignal): void;
 }
 
 /** What the workbench hands Diff's client: the page's root and the shared host fields it uses. */
-export interface Host {
+export interface Host extends Required<Pick<UiPluginClientHost, "onRefresh">> {
   readonly root: Element;
   mountPluginClient(root: Element): Lifetime | null;
   /** A path under this plugin's own routes. */

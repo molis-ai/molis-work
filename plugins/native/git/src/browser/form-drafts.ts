@@ -29,15 +29,18 @@ export function rememberForm(page: GitPage, changes: Partial<WorkspaceForm> = {}
 export function resetEditors(page: GitPage): void {
   page.formDraft = null; page.conflictDraft = null;
   page.lastPrepared = null; page.summary = null; page.scWorkspace = ""; page.sc.hidden = true;
+  page.operations.replaceChildren();
+  page.operationsCursor = null;
+  page.s("[data-git-operations-more]").hidden = true;
   page.conflictEditor.hidden = true; page.conflictText.value = "";
   drawForm(page, emptyForm());
 }
 
-export async function loadForm(page: GitPage, workspace: string, epoch: number): Promise<boolean> {
+export async function loadForm(page: GitPage, workspace: string, epoch: number, signal?: AbortSignal): Promise<boolean> {
   if (page.formDraft?.workspace === workspace) return true;
   for (const selector of [...Object.values(textFields), ...Object.values(checks)]) page.s<HTMLInputElement>(`[data-git-${selector}]`).disabled = true;
   const entry = await page.drafts!.read<WorkspaceForm>(formKey(workspace));
-  if (!active(page, epoch) || page.scWorkspace !== workspace) return false;
+  if (!active(page, epoch, signal) || page.scWorkspace !== workspace) return false;
   page.formDraft = { workspace, entry }; drawForm(page, entry.value ?? emptyForm());
   for (const selector of [...Object.values(textFields), ...Object.values(checks)]) page.s<HTMLInputElement>(`[data-git-${selector}]`).disabled = false;
   return true;

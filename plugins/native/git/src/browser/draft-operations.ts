@@ -29,20 +29,23 @@ export function forgetUnsentOperation(page: GitPage, form: GitPage["formDraft"],
 }
 
 /** A late receipt may remove its own submitted text, never text edited after it. Missing/unknown records keep the association. */
-export async function reconcileEdits(page: GitPage, operations: readonly OperationRecord[]): Promise<void> {
+export async function reconcileEdits(page: GitPage, operations: readonly OperationRecord[], current: () => boolean): Promise<void> {
   const form = page.formDraft;
   if (!form?.entry.value) return;
   for (const reference of form.entry.value.prepared) {
+    if (!current() || page.formDraft !== form) return;
     const record = operations.find(item => item.operation_id === reference.operation_id);
     if (!record || ["pending", "running", "unknown"].includes(record.outcome)) continue;
     if (record.outcome === "succeeded" && reference.conflict) {
       const saved = await page.drafts!.read<ConflictDraft>(reference.conflict.key);
+      if (!current() || page.formDraft !== form) return;
       if (saved.value?.base === reference.conflict.snapshot.base && saved.value.text === reference.conflict.snapshot.text) {
         if (page.conflictDraft?.entry === saved) {
           // The owner has resolved this exact text. End this editor before deleting its cache so it cannot accept unsaved input.
           clearResultSelection(page);
         }
         await page.drafts!.write(saved.key, null);
+        if (!current() || page.formDraft !== form) return;
       }
     }
     // An awaited conflict write may have overlapped another edit or preparation of this workspace.

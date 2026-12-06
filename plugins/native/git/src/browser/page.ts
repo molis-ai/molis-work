@@ -3,7 +3,8 @@ import type { WorkspaceForm, ConflictDraft } from "./editing.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sayUpstream } from "../say.js";
 import { required } from "./dom.js";
-import type { GitHost, GitLifetime, ListItem, ResultRow, Selected, SourceSummary, Translate, Upstream } from "./types.js";
+import type { GitHost, GitLifetime, HistoryPage, ListItem, ResultRow, Selected, SourceSummary, Translate, Upstream } from "./types.js";
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { ResultSelection } from "./result-selection.js";
 
 const format = globalThis.format;
@@ -23,6 +24,7 @@ export interface GitPage {
   readonly notice: HTMLElement;
   readonly reopen: HTMLButtonElement;
   readonly history: HTMLButtonElement;
+  readonly changesMore: HTMLButtonElement;
   readonly refreshButton: HTMLButtonElement;
   readonly action: HTMLButtonElement;
   readonly reviews: HTMLElement;
@@ -47,7 +49,7 @@ export interface GitPage {
   formDraft: { workspace: string; entry: DraftEntry<WorkspaceForm> } | null;
   conflictDraft: { path: string; entry: DraftEntry<ConflictDraft>; disk: string; revision: string } | null;
   viewSignal: AbortSignal | undefined;
-  initialRead: boolean;
+  resumeRefresh?: () => void;
   opener: HTMLElement | null;
   /** The folder on show. */
   workspace: string;
@@ -57,7 +59,13 @@ export interface GitPage {
   selected: Selected | null;
   resultSelection: ResultSelection | null;
   resultRows: ResultRow[];
+  resultCursor: string | null;
+  changeRows: ListItem[];
+  changesCursor: string | null;
+  operationsCursor: string | null;
+  operationsTicket: number;
   resultsTicket: number;
+  resultsReading?: Promise<void>;
   resultSaving: boolean;
   summary: SourceSummary | null;
   draft: string;
@@ -84,14 +92,14 @@ export function createPage(host: GitHost): GitPage | null {
     U: (upstream) => sayUpstream(readText, upstream),
     when: (value) => format.date(value, "datetime-with-seconds"),
     list: required(directory, "[data-git-list]"), notice: required(directory, "[data-git-status]"),
-    reopen: required(directory, "[data-git-reopen]"), history: required(directory, "[data-git-history]"),
+    reopen: required(directory, "[data-git-reopen]"), history: required(directory, "[data-git-history]"), changesMore: required(directory, "[data-git-changes-more]"),
     refreshButton: required(directory, "[data-git-refresh]"),
     action: q("[data-git-index-action]"), reviews: q("[data-git-reviews]"), diffNotice: q("[data-git-notice]"),
     resultPanel: q("[data-git-saved-results]"), resultChoice: q("[data-git-result-choice]"), resultSave: q("[data-git-result-save]"), resultStatus: q("[data-git-result-status]"),
     message: s("[data-git-commit-message]"), scStatus: s("[data-git-sc-status]"), draftStatus: s("[data-git-draft-status]"), operations: s("[data-git-operations]"),
     conflicts: s("[data-git-conflicts]"), conflictEditor: q("[data-git-conflict-editor]"), conflictText: q("[data-git-conflict-text]"),
-    drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, opener: null, workspace: "", folder: "", generation: 0, selected: null, resultSelection: null,
-    resultRows: [], resultsTicket: 0, resultSaving: false,
+    drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, opener: null, workspace: "", folder: "", generation: 0, selected: null, resultSelection: null,
+    resultRows: [], resultCursor: null, changeRows: [], changesCursor: null, operationsCursor: null, operationsTicket: 0, resultsTicket: 0, resultSaving: false,
     summary: null, draft: "", scWorkspace: "", busy: false, lastPrepared: null,
     conflictSides: { ours: ":ours", theirs: ":theirs" },
     conflictCount: 0,
@@ -99,12 +107,11 @@ export function createPage(host: GitHost): GitPage | null {
 }
 
 /** This read is still the one on show: the page lives, is visible and has not moved to another workspace or refresh since. */
-export const active = (page: GitPage, epoch: number): boolean =>
-  page.lifetime.alive && page.lifetime.visible && !page.viewSignal?.aborted && epoch === page.generation;
+export const active = (page: GitPage, epoch: number, signal?: AbortSignal): boolean =>
+  page.lifetime.alive && page.lifetime.visible && !page.viewSignal?.aborted && !signal?.aborted && epoch === page.generation;
 
 /** One request while the page is on show; a hidden page asks nothing. A write is not cancelled by the page being hidden. */
-async function whileShown<T>(page: GitPage, send: (signal: AbortSignal) => Promise<unknown>, write: boolean): Promise<T> {
-  const signal = page.viewSignal;
+async function whileShown<T>(page: GitPage, send: (signal: AbortSignal) => Promise<unknown>, write: boolean, signal = page.viewSignal): Promise<T> {
   page.lifetime.assertCurrent(signal);
   if (!signal || !page.lifetime.visible) throw new DOMException("View hidden", "AbortError");
   const value = await send(write ? page.lifetime.signal : signal);
@@ -113,19 +120,26 @@ async function whileShown<T>(page: GitPage, send: (signal: AbortSignal) => Promi
 }
 
 /** One request to Git's routes. */
-export const request = <T>(page: GitPage, path: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<T> =>
-  whileShown<T>(page, signal => page.host.request(path, method, body, signal), method !== "GET");
+export const request = <T>(page: GitPage, path: string, method: "GET" | "POST" = "GET", body?: unknown, signal?: AbortSignal): Promise<T> =>
+  whileShown<T>(page, current => page.host.request(path, method, body, current), method !== "GET", signal);
 
 /** A read of the folder on show (`id`), or of the project's output when none is: where the page looks is its own state. */
 export const inFolder = (path: string, id: string): string => id ? path + (path.includes("?") ? "&" : "?") + "workspace_id=" + encodeURIComponent(id) : path;
+
+export function readHistory<T>(page: GitPage, path: "/operations" | "/results",
+  query: PageRequest & { review_id?: string; operation_id?: string }, signal = page.viewSignal): Promise<HistoryPage<T>> {
+  const params = new URLSearchParams({ workspace_id: page.workspace });
+  for (const [key, value] of Object.entries(query)) if (value != null) params.set(key, String(value));
+  return request(page, path + "?" + params, "GET", undefined, signal);
+}
 
 /** The comparison Diff drew for a diff that was read and kept, by Diff's page action. */
 export const diffState = <T>(page: GitPage, reference: { readonly artifact_id: string; readonly version: number }): Promise<T> =>
   whileShown<T>(page, signal => page.host.diffState(reference, signal), false);
 
 /** The Host's reviews of this workspace, drawn under the open result. */
-export const showReviews = (page: GitPage): Promise<unknown> | undefined =>
-  page.host.showReviews?.(page.reviews, [], null, page.workspace, undefined, { lifetime: page.lifetime, signal: page.viewSignal });
+export const showReviews = (page: GitPage, signal = page.viewSignal): Promise<unknown> | undefined =>
+  page.host.showReviews?.(page.reviews, [], null, page.workspace, undefined, { lifetime: page.lifetime, signal });
 
 /** Opens the result panel from `source`, the control to give focus back to. */
 export function reveal(page: GitPage, source: HTMLElement | null): void {
@@ -165,6 +179,7 @@ export function reading(page: GitPage, on: boolean): void {
   const spinner = refreshButton.querySelector<HTMLElement>(".mw-spinner");
   if (spinner) spinner.hidden = !on;
   list.setAttribute("aria-busy", String(on));
+  if (!on) page.resumeRefresh?.();
 }
 
 export const rowOf = (item: ListItem, side: string): string => JSON.stringify([item.path, side]);

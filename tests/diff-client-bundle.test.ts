@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { isProductSource, scanTree, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
 
+import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { DIFF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-diff";
 
 const PLUGINS = [
@@ -79,6 +80,8 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
   const listeners = new Map<string, (event: unknown) => void>();
   const requested: string[] = [];
   let singleFile = false;
+  let deliver!: (event: RefreshEvent) => void | Promise<void>;
+  let late: Promise<void> | undefined;
   const savedGlobals = {
     HTMLElement: globalThis.HTMLElement,
     document: globalThis.document,
@@ -91,6 +94,7 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
     t: { text: (key: string) => key },
     molisWorkRequest: Object.assign(async (url: string) => {
       requested.push(url);
+      if (late) { await late; return { html: "<div>stale</div>" }; }
       if (singleFile && url.endsWith("change_index=1")) {
         return { view: { phase: "unavailable", group: "change-set", files: [{ path: "only.ts" }] }, html: "<div>unavailable</div>" };
       }
@@ -102,12 +106,14 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
     const factory = new Function(`return ${DIFF_CLIENT_FACTORY_SCRIPT}`)() as (host: unknown) => unknown;
     factory({
       root,
+      onRefresh: (handler: typeof deliver) => { deliver = handler; return () => {}; },
       pluginRoute: (path: string) => path,
       mountPluginClient: () => ({
         alive: true, visible: true,
         listen: (target: unknown, name: string, cb: (event: unknown) => void) => { if (target === root) listeners.set(name, cb); },
         whenVisible: (start: (signal: AbortSignal) => void) => { start(new AbortController().signal); return () => {}; },
-        assertCurrent() {},
+        own() {},
+        assertCurrent(signal?: AbortSignal) { signal?.throwIfAborted(); },
       }),
     });
     await new Promise(resolve => setImmediate(resolve));
@@ -116,11 +122,20 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
     listeners.get("click")?.({ target: fileBtn });
     await new Promise(resolve => setImmediate(resolve));
     singleFile = true;
-    listeners.get("click")?.({ target: reload });
-    await new Promise(resolve => setImmediate(resolve));
-    await new Promise(resolve => setImmediate(resolve));
+    const signal = new AbortController().signal;
+    await deliver({ trigger: "invalidated", target: { topics: ["view:other"] }, signal });
+    assert.equal(requested.at(-1), "/state?change_index=1");
+    await deliver({ trigger: "invalidated", target: { topics: ["view:comparison"] }, signal });
     assert.deepEqual(requested, ["/state?change_index=0", "/state?change_index=1", "/state?change_index=1", "/state?change_index=0"]);
     assert.equal(body.innerHTML, "<div>only.ts diff</div>");
+    const held = Promise.withResolvers<void>(), revoked = new AbortController();
+    late = held.promise;
+    const pending = deliver({ trigger: "invalidated", signal: revoked.signal });
+    revoked.abort(); held.resolve(); await pending;
+    assert.equal(body.innerHTML, "<div>only.ts diff</div>", "a late comparison cannot repaint after revocation");
+    late = undefined;
+    await deliver({ trigger: "manual", signal });
+    assert.equal(reload.disabled, false);
   } finally {
     for (const [key, value] of Object.entries(savedGlobals)) {
       if (value === undefined) Reflect.deleteProperty(globalThis, key);

@@ -52,6 +52,15 @@ async function fixture(t: TestContext, markup: string, script: string, reply: (p
         ${UI_REQUEST_CLIENT_SCRIPT}
         const actualMount=(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();window.mountedScopes=new WeakMap();
         window.mount=root=>{const scope=actualMount(root);if(scope)mountedScopes.set(root,scope);return scope;};window.parentView=document.querySelector('#parent');
+        window.subscribeRefresh=handler=>{
+          const controller=new AbortController(), scope=mountedScopes.get(document.querySelector('[data-companion]'));
+          let last=Promise.resolve();
+          const deliver=(target,trigger='invalidated')=>last=last.then(()=>handler({trigger,target,signal:controller.signal}));
+          window.deliverRefresh=deliver;
+          let first=true;
+          const off=scope.whenVisible(()=>{if(!first)queueMicrotask(()=>{if(!controller.signal.aborted)void deliver(undefined,'visible');});first=false;});
+          return ()=>{off();controller.abort();};
+        };
         ${script}
       </script>`);return;
     }
@@ -82,27 +91,27 @@ async function fixture(t: TestContext, markup: string, script: string, reply: (p
 /** A plugin's client as the page mounts it on its own surface: each companion is a bundle of its own. */
 const pageFactory = (id: string) => pluginSurfaceClients().find(client => client.id === id)!.factory;
 // A companion's reads go to its own plugin's routes (`host.pluginRoute`); the fixture serves them at `/<plugin>/…`.
-const companionHost = (name: string) => `root:document.querySelector('[data-companion]'),drafts:{read:async key=>(window.fixtureDrafts??=new Map()).get(key)??null,write:async(key,value)=>{const drafts=window.fixtureDrafts??=new Map();if(value===null)drafts.delete(key);else drafts.set(key,value);},compareAndSwap:async(key,expected,value)=>{const drafts=window.fixtureDrafts??=new Map();if((drafts.get(key)??null)!==expected)return false;if(value===null)drafts.delete(key);else drafts.set(key,value);return true;}},mountPluginClient:mount,translate:globalThis.t.text,route:path=>path,pluginId:'${testPluginUuid('io.molis.work.' + name)}',pluginRoute:path=>'/${name}'+path,headers:()=>({}),openPlugin:()=>{} ,reviews:{show:(element,query,options)=>{
+const companionHost = (name: string) => `root:document.querySelector('[data-companion]'),drafts:{read:async key=>(window.fixtureDrafts??=new Map()).get(key)??null,write:async(key,value)=>{const drafts=window.fixtureDrafts??=new Map();if(value===null)drafts.delete(key);else drafts.set(key,value);},compareAndSwap:async(key,expected,value)=>{const drafts=window.fixtureDrafts??=new Map();if((drafts.get(key)??null)!==expected)return false;if(value===null)drafts.delete(key);else drafts.set(key,value);return true;}},mountPluginClient:mount,onRefresh:subscribeRefresh,translate:globalThis.t.text,route:path=>path,pluginId:'${testPluginUuid('io.molis.work.' + name)}',pluginRoute:path=>'/${name}'+path,headers:()=>({}),openPlugin:()=>{} ,reviews:{show:(element,query,options)=>{
   window.fixtureReviewShow ??= (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})({mountPluginClient:mount,route:path=>path,headers:()=>({})});
   return fixtureReviewShow(element,query.runIds.map(run_id=>({run_id})),query.sessionId,query.workspaceId,query,
     {lifetime:mountedScopes.get(element.closest('[data-companion]')),signal:options?.signal});
 }}`;
 const gitMarkup = () => withPageText("zh", ["git"], () => renderGitBrowserDirectory() + renderGitBrowserResult());
 const fixedMarkup = '<button data-companion-refresh><span class="mw-spinner" hidden></span>刷新</button><p data-companion-status></p><div data-companion-content></div>';
-const state = (name: string) => name === "git" ? { workspace: { workspace_id: "ws" }, selected: null, view: { phase: "ready", head: "current", conflicts: [], staged: [], changes: [] } }
-  : { html: '<p data-current>current fixed content</p>' };
+const gitState = (workspace: string, changes: string[] = [], staged: string[] = [], head = "current") => ({
+  workspace: { workspace_id: workspace }, selected: null, next_cursor: null,
+  items: [...staged.map(path => ({ kind: "staged", path: [path], label: path })), ...changes.map(path => ({ kind: "changes", path: [path], label: path }))],
+  view: { phase: "ready", head, counts: { conflicts: 0, changes: changes.length, staged: staged.length } },
+});
+const state = (name: string) => name === "git" ? gitState("ws") : { html: '<p data-current>current fixed content</p>' };
 
 test("GITREF-01 GITREF-03 Git refresh keeps current row identity and focus, updates order and clears invalid scopes", { timeout: 30_000 }, async t => {
-  const view = (workspace: string, changes: string[], staged: string[] = []) => ({
-    ...state("git"), workspace: { workspace_id: workspace },
-    view: { phase: "ready", head: "current", conflicts: [], staged: staged.map(path => ({ path: [path], label: path })), changes: changes.map(path => ({ path: [path], label: path })) },
-  });
-  let revision = 1, current = view("ws", ["note.md"]);
+  const view = gitState;
+  let current = view("ws", ["note.md"]);
   const gates: Array<{ entered(): void; response: Promise<ReturnType<typeof view>> }> = [];
   const f = await fixture(t, `<section data-work-surface="git" data-companion="git">${gitMarkup()}</section>`, `
     const host={${companionHost("git")}};window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: String(revision) };
     if (path.endsWith("/summary")) return { summary: null, workspace: current.workspace };
     if (path.endsWith("/reviews")) return { reviews: [], html: "", omitted: 0 };
     if (path === "/git/state") { const gate = gates.shift(); gate?.entered(); return gate?.response ?? current; }
@@ -112,7 +121,8 @@ test("GITREF-01 GITREF-03 Git refresh keeps current row identity and focus, upda
   const refresh = () => {
     const entered = Promise.withResolvers<void>(), response = Promise.withResolvers<ReturnType<typeof view>>();
     gates.push({ entered: entered.resolve, response: response.promise });
-    t.after(() => response.resolve(current)); revision++;
+    t.after(() => response.resolve(current));
+    void page.evaluate("void deliverRefresh()");
     return { entered: entered.promise, respond(value: ReturnType<typeof view>) { current = value; response.resolve(value); }, fail() { response.reject(new Error("controlled state read failure")); } };
   };
   await page.evaluate("parentView.hidden=false");
@@ -134,6 +144,61 @@ test("GITREF-01 GITREF-03 Git refresh keeps current row identity and focus, upda
   const failed = refresh(); await failed.entered; failed.fail(); await page.wait(ready);
   assert.equal(await page.evaluate("document.querySelectorAll('[data-git-path]').length"), 0, "a refused state read cannot leave an old scope interactive");
   assert.equal(await page.evaluate("document.querySelector('[data-git-history]').disabled"), true);
+  assert.deepEqual(await page.evaluate("errors"), []);
+});
+
+test("Git follows the cursors for files, operations and results, and rereads only a saved result", { timeout: 30_000 }, async t => {
+  const workspace = { workspace_id: "ws" };
+  let archived = false;
+  const result = (id: string) => {
+    const value = { outcome: "succeeded", review: { review_id: id, requested_at: "2026-12-01T00:00:00Z", action: "stage", paths: [id + ".md"] } };
+    return { result: value, saved: archived && id === "older" ? { result: value, reference: { version: 1 } } : null };
+  };
+  const f = await fixture(t, `<section data-companion="git">${gitMarkup()}</section>`, `
+    const host={${companionHost("git")},reviews:{show:async()=>{}}};
+    window.boot=()=>(${pageFactory("git")})(host);boot();
+  `, (path, url) => {
+    const cursor = url.searchParams.get("cursor");
+    if (path === "/git/state") {
+      const next = cursor === "more files";
+      const state = gitState("ws", [next ? "z.md" : "a.md"]);
+      return { ...state, view: { ...state.view, counts: { ...state.view.counts, changes: 2 } }, next_cursor: next ? null : "more files" };
+    }
+    if (path === "/git/summary") return { workspace, summary: {
+      branch: "main", remotes: [], branches: ["main"], staged: [], conflicted: [], merging: false, revision: "one",
+    } };
+    if (path === "/git/operations") {
+      const next = cursor === "more operations";
+      return { workspace, next_cursor: next ? null : "more operations",
+        items: [{ review_id: next ? "old" : "new", operation_id: next ? "older-op" : "newer-op", tool: next ? "git-pull" : "git-push", outcome: next ? "denied" : "succeeded" }] };
+    }
+    assert.equal(path, "/git/results");
+    if (url.searchParams.has("review_id")) {
+      assert.equal(url.searchParams.get("review_id"), "older");
+      return { workspace, next_cursor: null, items: [result("older")] };
+    }
+    const next = cursor === "more results";
+    return { workspace, next_cursor: next ? null : "more results", items: [result(next ? "older" : "newer")] };
+  }); if (!f) return;
+  const { page, count } = f;
+  await page.evaluate("parentView.hidden=false");
+  await page.wait("document.querySelector('[data-git-path]') && !document.querySelector('[data-git-refresh]').disabled");
+  await page.click("[data-git-changes-more]"); await page.wait("document.querySelector('[data-git-changes-more]').hidden");
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-git-path] strong')].map(e=>e.textContent)"), ["a.md", "z.md"]);
+  await page.click("[data-git-operations-more]"); await page.wait("document.querySelector('[data-git-operations-more]').hidden");
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-git-operations] li')].map(e=>e.dataset.outcome)"), ["succeeded", "denied"]);
+  await page.click("[data-git-history]");
+  await page.wait("!document.querySelector('[data-git-results-more]').hidden");
+  await page.click("[data-git-results-more]"); await page.wait("document.querySelector('[data-git-results-more]').hidden");
+  assert.deepEqual(await page.evaluate("[...document.querySelector('[data-git-result-choice]').options].map(o=>o.value)"), ["newer", "older"]);
+  await page.evaluate("{const choice=document.querySelector('[data-git-result-choice]');choice.value='older';choice.dispatchEvent(new Event('change'));}");
+  assert.equal(await page.evaluate("document.querySelector('[data-git-result-save]').disabled"), false);
+  const stateReads = count("GET /git/state"), operationReads = count("GET /git/operations");
+  archived = true;
+  await page.evaluate("deliverRefresh({topics:['view:changes'],subjects:[{kind:'git-result',id:'older'}]})");
+  assert.equal(await page.evaluate("document.querySelector('[data-git-result-save]').disabled"), true);
+  assert.equal(count("GET /git/state"), stateReads);
+  assert.equal(count("GET /git/operations"), operationReads);
   assert.deepEqual(await page.evaluate("errors"), []);
 });
 
@@ -224,7 +289,6 @@ for (const name of ["git", "diff"]) {
       const host={${companionHost(name)}};
       window.root=host.root;window.boot=()=>(${pageFactory(name)})(host);boot();
     `, path => {
-      if (path.endsWith("/view-revision")) return { revision: "initial" };
       if (path.endsWith("/directory")) return { result: { outcome: "directory", entries: [{ name: "note.txt", kind: "file", path: ["note.txt"] }] } };
       if (path.endsWith("/summary")) return { summary: null, workspace: { workspace_id: "ws" } };
       if (path.endsWith("/reviews")) return { reviews: [], html: "", omitted: 0 };
@@ -333,57 +397,55 @@ test("Host reviews retain decisions across hiding without rendering stale result
   assert.deepEqual(await page.evaluate("errors"), []);
 });
 
-for (const name of ["git"]) test(`${name} refreshes changed revisions, resumes after disconnect and stops while hidden`, { timeout: 30_000 }, async t => {
+test("Git rereads the affected workspace and recovers the visible page on an untargeted refresh", { timeout: 30_000 }, async t => {
   let revision = 1;
-  const markup = gitMarkup();
-  const f = await fixture(t, `<section data-work-surface="${name}" data-companion="${name}">${markup}</section>`, `
-    const host={${companionHost(name)}};
-    window.boot=()=>(${pageFactory(name)})(host);boot();
+  const f = await fixture(t, `<section data-companion="git">${gitMarkup()}</section>`, `
+    const host={${companionHost("git")}};window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if(path.endsWith('/view-revision'))return {revision:String(revision)};
-    if(path.endsWith('/directory'))return {result:{outcome:'directory',entries:[{name:'version-'+revision,kind:'file',path:['version-'+revision]}]}};
-    if(path.endsWith('/summary'))return {summary:null,workspace:{workspace_id:'ws'}};
-    if(path.endsWith('/reviews'))return {reviews:[],html:'',omitted:0};
-    const value=state(path.split('/')[1]!);return name==='git' && path==='/git/state'?{...value,view:{...value.view,head:'version-'+revision}}:value;
-  });if(!f)return;
-  const {page,count,blocked,pending,aborted}=f, key=`GET /${name}/view-revision`;
-  const visible=(n:number)=>`document.querySelector('[data-git-status]').textContent==='version-${n}'`;
-  await page.evaluate('parentView.hidden=false');await page.wait(visible(1));
-  const before=count(`GET /${name}/state`);await pause(2200);
-  assert.equal(count(`GET /${name}/state`),before,'unchanged revision makes no expensive state reads');
-  revision=2;await page.wait(visible(2));
-  blocked.add(key);await until(()=>pending.has(key));
-  pending.get(key)![0]!.writeHead(503);pending.get(key)![0]!.end('{}');blocked.delete(key);
-  revision=3;await page.wait(visible(3));
-  blocked.add(key);await until(()=>(pending.get(key)?.length??0)===2);
-  await page.evaluate('parentView.hidden=true');await until(()=>aborted.includes(key));
-  const hidden=f.requests.length;await pause(2200);assert.equal(f.requests.length,hidden,'no hidden polling or business writes');
-  blocked.delete(key);revision=4;await page.evaluate('parentView.hidden=false');await page.wait(visible(4));
-  assert.deepEqual(await page.evaluate('errors'),[]);
+    if (path.endsWith("/summary")) return { summary: null, workspace: { workspace_id: "ws" } };
+    if (path.endsWith("/reviews")) return { reviews: [], html: "", omitted: 0 };
+    return gitState("ws", [], [], "version-" + revision);
+  }); if (!f) return;
+  const { page, count } = f;
+  const visible = (n: number) => `document.querySelector('[data-git-status]').textContent==='version-${n}' && !document.querySelector('[data-git-refresh]').disabled`;
+  await page.evaluate("parentView.hidden=false"); await page.wait(visible(1));
+  const before = count("GET /git/state");
+  await page.evaluate("deliverRefresh({topics:['view:another']})");
+  await page.evaluate("deliverRefresh({topics:['view:changes'],subjects:[{kind:'workspace',id:'elsewhere'}]})");
+  assert.equal(count("GET /git/state"), before);
+  revision = 2;
+  await page.evaluate("deliverRefresh({topics:['view:changes'],subjects:[{kind:'workspace',id:'ws'}]})"); await page.wait(visible(2));
+  revision = 3;
+  await page.evaluate("deliverRefresh()"); await page.wait(visible(3));
+  await page.evaluate("parentView.hidden=true");
+  const hidden = count("GET /git/state");
+  await page.evaluate("void deliverRefresh({topics:['self']})");
+  assert.equal(count("GET /git/state"), hidden);
+  revision = 4;
+  await page.evaluate("parentView.hidden=false"); await page.wait(visible(4));
+  assert.deepEqual(await page.evaluate("errors"), []);
 });
 
-test("SYS-50: a Git revision waits for the open difference, then refreshes without stranding its action", { timeout: 30_000 }, async t => {
+test("SYS-50: a Git invalidation waits for the open difference, then refreshes without stranding its action", { timeout: 30_000 }, async t => {
   let revision = 1;
   const f = await fixture(t, `<section data-work-surface="git" data-companion="git">${gitMarkup()}</section>`, `
     const host={${companionHost("git")}};
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: String(revision) };
     if (path.endsWith("/summary")) return { summary: null, workspace: { workspace_id: "ws" } };
     if (path.endsWith("/reviews")) return { reviews: [], html: "", omitted: 0 };
     if (path === "/api/host/plugin-page-actions") return { html: '<p class=current-diff>fixed difference</p>' };
     if (path === "/git/prepare-index") return {};
-    return { ...state("git"), view: { phase: "ready", head: "version-" + revision, conflicts: [], staged: [], changes: [{ path: ["note.md"], label: "note.md" }] } };
+    return gitState("ws", ["note.md"], [], "version-" + revision);
   }); if (!f) return;
   const { page, count, blocked, pending } = f, diff = "POST /git/diff";
   await page.evaluate("parentView.hidden=false");
   await page.wait("document.querySelector('[data-git-path]') && !document.querySelector('[data-git-refresh]').disabled");
   blocked.add(diff); await page.click("[data-git-path]"); await until(() => pending.has(diff));
-  const reads = count("GET /git/state"), polls = count("GET /git/view-revision");
+  const reads = count("GET /git/state");
   revision = 2;
-  await until(() => count("GET /git/view-revision") > polls);
-  await until(() => count("GET /git/view-revision") > polls + 1);
-  assert.equal(count("GET /git/state"), reads, "the revision refresh does not invalidate the unfinished difference");
+  await page.evaluate("void deliverRefresh()");
+  assert.equal(count("GET /git/state"), reads, "the refresh does not invalidate the unfinished difference");
   pending.get(diff)![0]!.end(JSON.stringify({ result: { outcome: "diff" }, selected: {
     workspace_id: "ws", path: ["note.md"], side: "worktree", revision: "one", reference: { artifact_id: "fixed", version: 1 },
   } }));
@@ -402,7 +464,6 @@ test("SSC-15 Git offers 「设为输出」 beside a refusal that the folder is o
     const host={${companionHost("git")},workspaces:{setOutput:id=>{setOutputCalls.push(id);return Promise.resolve();}}};
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, async path => {
-    if (path.endsWith("/view-revision")) return { revision: "1" };
     if (path.endsWith("/summary")) return { summary: null, workspace: { workspace_id: "ws" } };
     if (path.endsWith("/reviews")) return { reviews: [], html: "", omitted: 0 };
     if (path === "/api/host/plugin-page-actions") return { html: "<p class=current-diff>fixed difference</p>" };
@@ -414,7 +475,7 @@ test("SSC-15 Git offers 「设为输出」 beside a refusal that the folder is o
       if (prepared === 2) throw refusal("projects.directory_input_only", "这个目录只作输入，设为输出目录后才能写入或在里面运行");
       return {};
     }
-    return { ...state("git"), view: { phase: "ready", head: "current", conflicts: [], staged: [], changes: [{ path: ["note.md"], label: "note.md" }] } };
+    return gitState("ws", ["note.md"]);
   }); if (!f) return;
   const { page, count } = f;
   await page.evaluate("parentView.hidden=false");
@@ -437,17 +498,16 @@ test("SSC-15 Git offers 「设为输出」 beside a refusal that the folder is o
 });
 
 test("T405-GIT-01 a late index decision cannot consume a preparing or pending commit review", { timeout: 30_000 }, async t => {
-  let revision = 1, outcome = "pending", operationId = "";
+  let outcome = "pending", operationId = "";
   const f = await fixture(t, `<section data-work-surface="git" data-companion="git">${gitMarkup()}</section>`, `
     window.shows=0;
     const host={${companionHost("git")},reviews:{show:async(element,query,options)=>{window.decide=options.onDecision;window.shows++;}}};
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: String(revision) };
     if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
       branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: ["note.md"], conflicted: [], merging: false, revision: "one",
     } };
-    if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, operations: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
+    if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, next_cursor: null, items: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
     return state("git");
   }); if (!f) return;
   const { page, count, blocked, pending } = f, post = "POST /git/operations";
@@ -457,12 +517,10 @@ test("T405-GIT-01 a late index decision cannot consume a preparing or pending co
   await page.evaluate("{ const editor=document.querySelector('[data-git-commit-message]');editor.value='current draft';editor.dispatchEvent(new Event('input')); }");
   await page.click("[data-git-commit]"); await until(() => pending.has(post));
   operationId = String(f.bodies.get(post)![0]!.operation_id);
-  const reads = count("GET /git/state"), polls = count("GET /git/view-revision"), shows = await page.evaluate<number>("shows");
-  revision++;
+  const reads = count("GET /git/state"), shows = await page.evaluate<number>("shows");
+  await page.evaluate("void deliverRefresh({topics:['view:changes'],subjects:[{kind:'git-result',id:'previous-index'}]})");
   await page.evaluate("decide('rejected')");
-  await until(() => count("GET /git/view-revision") > polls);
-  await until(() => count("GET /git/view-revision") > polls + 1);
-  assert.equal(count("GET /git/state"), reads, "neither the old receipt nor revision polling invalidates an operation being prepared");
+  assert.equal(count("GET /git/state"), reads, "neither the old receipt nor its history notification invalidates an operation being prepared");
   pending.get(post)![0]!.end(JSON.stringify({ review_id: "commit-current" }));
   await page.wait(`shows>${shows} && document.querySelector('[data-git-sc-status]').textContent.includes('操作审查')`);
   await page.evaluate("decide('settled')");
@@ -486,13 +544,12 @@ test("T405-GIT-02 a failed or hidden commit-result read preserves its identity a
     const host={${companionHost("git")},reviews:{show:async(element,query,options)=>{window.decide=options.onDecision;}}};
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: "one" };
     if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
       branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: ["note.md"], conflicted: [], merging: false, revision: "one",
     } };
     if (path.endsWith("/operations")) {
       if (fail) return Promise.reject(new Error("controlled result read failure"));
-      return { review_id: "commit-current", workspace: { workspace_id: "ws" }, operations: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
+      return { review_id: "commit-current", workspace: { workspace_id: "ws" }, next_cursor: null, items: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
     }
     return state("git");
   }); if (!f) return;
@@ -509,7 +566,7 @@ test("T405-GIT-02 a failed or hidden commit-result read preserves its identity a
   blocked.add(read); await page.evaluate("void decide('settled');true");
   await until(() => pending.has(read));
   await page.evaluate("parentView.hidden=true"); await until(() => aborted.includes(read));
-  pending.get(read)![0]!.end(JSON.stringify({ workspace: { workspace_id: "ws" }, operations: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome: "succeeded" }] }));
+  pending.get(read)![0]!.end(JSON.stringify({ workspace: { workspace_id: "ws" }, next_cursor: null, items: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome: "succeeded" }] }));
   assert.equal(await page.evaluate("document.querySelector('[data-git-commit-message]').value"), "retained draft", "a hidden late read cannot clear a draft");
   blocked.delete(read); await page.evaluate("parentView.hidden=false");
   await page.wait("!document.querySelector('[data-git-refresh]').disabled");
@@ -520,7 +577,7 @@ test("T405-GIT-02 a failed or hidden commit-result read preserves its identity a
 });
 
 test("T405-GIT-03 a commit settled before its prepare response arrives is reconciled from its own record", { timeout: 30_000 }, async t => {
-  let outcome = "pending", revision = 1, operationId = "";
+  let outcome = "pending", operationId = "";
   const f = await fixture(t, `<section data-work-surface="git" data-companion="git">${gitMarkup()}</section>`, `
     const host={${companionHost("git")},reviews:{show:async(element,query,options)=>{
       window.decide=options.onDecision;
@@ -528,11 +585,10 @@ test("T405-GIT-03 a commit settled before its prepare response arrives is reconc
     }}};
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: String(revision) };
     if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
       branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: ["note.md"], conflicted: [], merging: false, revision: "one",
     } };
-    if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, operations: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
+    if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, next_cursor: null, items: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
     return state("git");
   }); if (!f) return;
   const { page, count, blocked, pending } = f, post = "POST /git/operations";
@@ -548,7 +604,7 @@ test("T405-GIT-03 a commit settled before its prepare response arrives is reconc
   await page.evaluate("window.holdNextShow=true");
   pending.get(post)![0]!.end(JSON.stringify({ review_id: "commit-current" }));
   await page.wait("window.showBlocked===true");
-  const reads = count("GET /git/state"); revision++;
+  const reads = count("GET /git/state"); await page.evaluate("void deliverRefresh()");
   await until(() => count("GET /git/state") > reads);
   await page.wait("!document.querySelector('[data-git-refresh]').disabled");
   await page.wait("document.querySelector('[data-git-commit-message]').value===''");
@@ -565,12 +621,11 @@ for (const phase of ["reading", "shown"]) test(`SYS-51: a late Git decision pres
     const host={${companionHost("git")},reviews:{show:async(element,query,options)=>{window.decide=options.onDecision;}}};
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: "one" };
     if (path.endsWith("/summary")) return { summary: null, workspace: { workspace_id: "ws" } };
     if (path === "/api/host/plugin-page-actions") return { html: '<p class=current-diff>fixed difference</p>' };
     if (path === "/git/prepare-index") return {};
     if (path === "/git/diff") return { result: { outcome: "diff" }, selected: selected(++reads) };
-    return { ...state("git"), view: { phase: "ready", head: "current", conflicts: [], staged: [], changes: [{ path: ["note.md"], label: "note.md" }] } };
+    return gitState("ws", ["note.md"]);
   }); if (!f) return;
   const { page, count, blocked, pending } = f, diff = "POST /git/diff";
   await page.evaluate("parentView.hidden=false");
@@ -599,13 +654,12 @@ test("QEA-78 a known Git review retries its failed presentation without preparin
     host.reviews.show = async (...args) => { await show(...args); if (window.failReviewPresentation) { window.failReviewPresentation = false; throw Error('review presentation unavailable'); } };
     window.boot=()=>(${pageFactory("git")})(host);boot();
   `, path => {
-    if (path.endsWith("/view-revision")) return { revision: "1" };
     if (path.endsWith("/summary")) return { summary: null, workspace: { workspace_id: "ws" } };
     if (path.endsWith("/reviews")) return { reviews: [], html: "", omitted: 0 };
     if (path === "/git/diff") return { result: { outcome: "diff" }, selected };
     if (path === "/api/host/plugin-page-actions") return { html: '<p class=current-diff>fixed difference</p>' };
     if (path === "/git/prepare-index") return { review_id: "existing-review" };
-    return { ...state("git"), view: { phase: "ready", head: "current", conflicts: [], staged: [], changes: [{ path: ["note.md"], label: "note.md" }] } };
+    return gitState("ws", ["note.md"]);
   }); if (!f) return;
   const { page, count } = f;
   await page.evaluate("parentView.hidden=false");

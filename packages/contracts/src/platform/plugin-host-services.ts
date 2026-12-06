@@ -61,6 +61,19 @@ export interface PluginActionClient extends BoundActionClient {
   readonly directory?: PluginActionDirectory;
 }
 
+/**
+ * Read-only access to a superseded plugin's library and owner files in this same partition (S14, S-predecessor-read). Present only when
+ * `manifest.supersedes` is declared and the person holds an active lasting `plugin:read-predecessor:<uuid>` grant in this scope; every
+ * handle invalidates immediately on revocation or disablement (C-09).
+ */
+export interface PluginPredecessorClient {
+  readonly plugin_uuid: string;
+  /** Opens `<partition>/libraries/<predecessor_uuid>.db` read-only (`null` if absent); never creates a file or writes (C-10/C-12). */
+  database(): import("./plugin-database.js").PluginDatabaseReader | null;
+  /** Read-only reader for `<partition>/plugin-files/<predecessor_uuid>/` (`null` if absent); refuses symlinks and escapes (C-03/C-10). */
+  readonly files: import("./plugin-owner-files.js").PluginOwnerFilesReader | null;
+}
+
 export interface PluginHostServices {
   readonly sync?: import("./plugin-sync.js").PluginSyncClient;
   /** Pure archive projection; never imports or starts a runtime. */
@@ -112,6 +125,8 @@ export interface PluginHostServices {
   /** Project wakeups, scoped to this plugin. Writes join its current project database transaction. */
   readonly scheduler?: import("./plugin-scheduler.js").PluginScheduleClient;
   readonly ownerFiles?: import("./plugin-owner-files.js").PluginOwnerFilesClient;
+  /** Read-only access to the superseded plugin's partition library and owner files, only when `supersedes` is declared and granted (S14). */
+  readonly predecessor?: PluginPredecessorClient;
   /** Present when the Manifest declares terminal:run and the Host runs the plugin itself (S-103). */
   readonly terminal?: PluginTerminalClient;
   /** Present when the Manifest declares `vcs` and `vcs:run` and the Host runs the plugin itself (S-git-plugin-command-scope); reading only. */

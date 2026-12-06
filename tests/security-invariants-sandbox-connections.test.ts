@@ -22,7 +22,7 @@ const BEARER = "fixture-bearer-for-s60";
 const URL_OK = "https://api.github.com/user";
 
 const manifest = (binding?: "per_record"): PluginManifest => ({
-  plugin_uuid: SERVICES_PLUGIN_ID, version: "1.0.0", name: "Code package connections probe", kind: "app",
+  plugin_uuid: SERVICES_PLUGIN_ID, name: "Code package connections probe", kind: "app",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: ["storage:private", "connections:use"].map(permission => ({ permission, reason: "probe" })),
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

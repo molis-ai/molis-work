@@ -43,7 +43,7 @@ const PROBE: ActionDefinition<Record<string, never>, null> = { capability_id: "g
 /** A plugin that holds Goals' read and write permissions and declares the acknowledge action, started by the Host like any other. */
 function goalsPlugin() {
   const contexts: PluginStartContext[] = [];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: "aa5b6bc8-9e04-4d5d-8b08-c0a5fffabbc2", version: "1.0.0",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "aa5b6bc8-9e04-4d5d-8b08-c0a5fffabbc2", 
     name: "Goals ack", kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "读写目标" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },

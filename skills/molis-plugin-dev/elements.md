@@ -25,7 +25,7 @@ A plugin has no version number. Its identity is the plugin UUID; its content is 
 
 - **Upgrading means installing a new plugin.** A separate plugin has a new UUID and a new partition library. [Package and install](authoring.md#package-and-install)
 - **Database changes need a new UUID.** A plugin library keeps one idempotent baseline (`CREATE TABLE IF NOT EXISTS`); there are no `databases.*.upgrades` steps. A same-UUID replacement of an installed package whose `databases` declaration differs is refused (`plugin.upgrade_validation_failed`).
-- **Taking over an older plugin's data comes later.** A way for a new plugin to name the UUID it replaces and migrate that data is not built yet; do not declare fields for it.
+- **Taking over an older plugin's data (`supersedes`, S14).** To migrate data from an older plugin UUID, declare `supersedes: "<old-plugin-uuid>"` on the new Manifest (app plugins only; never self). The install preview informs the person and records a revocable lasting `plugin:read-predecessor:<old-uuid>` grant on confirm (action-as-grant), plus an opt-in checkbox (`inherit_predecessor_grants`, default off) to copy lasting grants intersected with the new Manifest's declared capabilities (C-11). While granted, the plugin receives `services.predecessor` (`plugin_uuid`, `database(): PluginDatabaseReader | null`, `files: PluginOwnerFilesReader | null`) scoped strictly to the same partition (read-only WAL SQLite and `O_NOFOLLOW` file reads; `null` when absent). Migration timing and UX belong to the plugin; the predecessor and its database stay untouched as backup.
 - **Kept data belongs to the UUID.** If the person kept the data when uninstalling, reinstalling the same UUID (with any content) takes it over. To start fresh, the person deletes the data when uninstalling.
 - **Uninstalling and reinstalling never clears permissions.** Uninstalling (with or without the data), disabling and reinstalling the same plugin UUID never clears the long-lived grants in `UnifiedPermissionService`. The person can revoke the agreements an uninstalled plugin left, all at once, in Settings › 权限与放行 (`C-09`).
 
@@ -148,7 +148,7 @@ The checker also points to an unsubscribed, non-host event in `refresh.triggers`
 
 目录投影还带两样不用你另写的东西：你的 `plugin_uuid`（`?openPlugin=<plugin_uuid>` 与项目里的插件键一样能打开你，跨项目读到的行就这样链回你的页面），以及 `uses`——你的 Manifest 里声明的平台服务块（`image_generation`、`connections`、`local_tools`……）和申请的许可（如 `sources:pull_connector`）。平台页面要指向「做这件事的插件」时按 `uses` 找第一个声明了的，不按插件名，也没有另一份「提供什么」的名单。
 
-**不存在的块**（别写，写了会被忽略）：`capture`、`context_providers`、`file_handlers`、`data_export`、`scheduling`、`settings`、`acceptance`、`ui.icon`、`ui.assets`、`toolbar_actions`、`home.widgets`，以及 `search.sources`、`mainline.events_action` / `tasks_action`、`badges.query_action`。它们的需要分别由上表的角色、已有块或你自己页面里的界面覆盖。徽标的读数角色随 125-3 交付；`supersedes` 迁移只在第一个使用方出现时落地。
+**不存在的块**（别写，写了会被忽略）：`capture`、`context_providers`、`file_handlers`、`data_export`、`scheduling`、`settings`、`acceptance`、`ui.icon`、`ui.assets`、`toolbar_actions`、`home.widgets`，以及 `search.sources`、`mainline.events_action` / `tasks_action`、`badges.query_action`、`migration_action`。它们的需要分别由上表的角色、已有块或你自己页面里的界面覆盖。徽标的读数角色随 125-3 交付；前代迁移直接在 Manifest 顶层写 `supersedes` 并使用 `services.predecessor`。
 
 ### 4. Plugin Studio Advanced Settings
 

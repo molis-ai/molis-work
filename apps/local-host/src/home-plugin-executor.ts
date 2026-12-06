@@ -19,7 +19,8 @@ import { PluginPackageStore } from "./plugin-package-store.js";
 import { noteRetained } from "./uninstall-retained.js";
 import { openInstalledPluginLibrary, removeInstalledPluginLibrary } from "./installed-plugin-libraries.js";
 import { pluginSyncDatabaseDeclaration } from "./plugin-sync-database.js";
-import { pluginHomeFor } from "./home-side.js";
+import { homePermissionServiceNow, pluginHomeFor } from "./home-side.js";
+import { pluginPredecessorFor } from "./plugin-predecessor.js";
 import { declaresProjectHalf } from "./plugin-project-coordination.js";
 import { homePluginArtifactsFor, type HomeProjectArtifactStores } from "./plugin-home-artifacts.js";
 import { copyOutTypes } from "./artifact-type-registry.js";
@@ -104,11 +105,14 @@ export class HomePluginExecutor implements PluginExecutor {
     let withdrawCaller: (() => void) | undefined, withdrawPages: (() => void) | undefined;
     let directory: ReturnType<DirectoryGrantService["connect"]> | undefined;
     let withdrawText: (() => void) | undefined;
+    const predecessorLifetime = new AbortController();
+    let predecessor: ReturnType<typeof pluginPredecessorFor>;
     const dispose = () => {
       active = false; stopped = true;
+      predecessorLifetime.abort();
       const failures: unknown[] = [];
       try { terminal?.dispose(); } catch (error) { failures.push(error); }
-      withdrawPages?.(); directory?.dispose(); background?.close(); withdrawCaller?.();
+      withdrawPages?.(); predecessor?.dispose(); directory?.dispose(); background?.close(); withdrawCaller?.();
       for (const release of [() => database?.close(), () => withdrawAgentDefinitions?.(), () => ui.dispose(), () => withdrawText?.()]) {
         try { release(); } catch (error) { failures.push(error); }
       }
@@ -126,6 +130,7 @@ export class HomePluginExecutor implements PluginExecutor {
       // Every plugin's files, shipped or installed, are in its own folder of the Home, `<Home>/plugin-files/<plugin_uuid>/` (S-64): the same client
       // over the same port, given by the Manifest's `owner_files`.
       const ownerFiles = pluginOwnerFilesFor({ home: { directory: this.options.home }, project_id: null }, definition, { install_id: context.install_id, installation_generation: context.installation_generation, requireGrant: authorize }, assertActive);
+      predecessor = pluginPredecessorFor({ home: this.options.home, partitionId: null, manifest, assertActive, lifetime: predecessorLifetime.signal, permissions: homePermissionServiceNow(this.options.home) });
       withdrawAgentDefinitions = registerPluginAgentDefinitions(home, definition, context.install_id);
       const caller = Object.freeze({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: this.options.actorId, project_id: null,
         declaration: structuredClone({ manifest, agent_prompts: definition.agent_prompts, agent_skills: definition.agent_skills }), assertActive });
@@ -150,7 +155,7 @@ export class HomePluginExecutor implements PluginExecutor {
       const storage = this.options.storage.forPlugin(authorized, manifest);
       terminal = pluginTerminalFor({ home: this.options.home, storedAllows: this.options.storedServiceAllows, allowSpace: null, manifest, context: authorized, ownerFiles: ownerFiles?.client, assertActive });
       const hosted: PluginStartContext = Object.freeze({ ...authorized, ...(home.startedAt ? { host_started_at: home.startedAt } : {}), actor_id: this.options.actorId, sync: syncActivation(this.options.home, manifest, authorized, assertActive), copy: copyActivation(this.options.home, manifest, authorized, assertActive), services: Object.freeze({
-        ui: ui.client, ...(database?.sync ? {sync: database.sync} : {}), interaction: pluginInteraction, terminal: terminal?.client, database: database?.client, ...(ownerFiles ? { ownerFiles: ownerFiles.client } : {}), ...(model ? { model } : {}), ...(imageGeneration ? { imageGeneration } : {}), ...(localTools ? { localTools } : {}), ...(projects ? { projects } : {}), ...(materials ? { materials } : {}), ...(connections ? { connections } : {}), ...(directory ? { directory: directory.client } : {}), ...(storage ? { storage } : {}), ...(background ? { background: background.client } : {}), ...(installations ? { installations } : {}), ...(artifacts ? { artifacts } : {}),
+        ui: ui.client, ...(database?.sync ? {sync: database.sync} : {}), interaction: pluginInteraction, terminal: terminal?.client, database: database?.client, ...(ownerFiles ? { ownerFiles: ownerFiles.client } : {}), ...(predecessor ? { predecessor: predecessor.client } : {}), ...(model ? { model } : {}), ...(imageGeneration ? { imageGeneration } : {}), ...(localTools ? { localTools } : {}), ...(projects ? { projects } : {}), ...(materials ? { materials } : {}), ...(connections ? { connections } : {}), ...(directory ? { directory: directory.client } : {}), ...(storage ? { storage } : {}), ...(background ? { background: background.client } : {}), ...(installations ? { installations } : {}), ...(artifacts ? { artifacts } : {}),
         actions: pluginHostActions(authorized, manifest, { client: this.options.client, actor_id: this.options.actorId, assertActive, pluginCaller: caller }),
       }) });
       // What a connection card binds an image target under (§13.5 C2): the namespace this instance's own image service binds under, nothing when it has none.
@@ -162,7 +167,7 @@ export class HomePluginExecutor implements PluginExecutor {
         assertCurrent: permission => permission ? authorize(permission) : assertActive() });
       const given = servicesUntilStopped(hosted, () => stopped, this.stoppedCalls);
       const contribution = await runWithPluginText(context, () => background ? background.starting(() => definition.start(given)) : definition.start(given));
-      this.sessions.set(context.install_id, { context: given, execution, revoke: () => { active = false; withdrawText?.(); try { terminal?.dispose(); } finally { withdrawPages?.(); directory?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose, background });
+      this.sessions.set(context.install_id, { context: given, execution, revoke: () => { active = false; predecessorLifetime.abort(); withdrawText?.(); try { terminal?.dispose(); } finally { withdrawPages?.(); predecessor?.dispose(); directory?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose, background });
       return { contribution: pluginTextViews(refreshOnDelivery(contribution, manifest, given, null, pluginPagesFor(this.options.home)), context) };
     } catch (error) {
       try { dispose(); } catch (cleanup) { throw new AggregateError([error, cleanup], "Home 插件启动与服务释放失败"); }

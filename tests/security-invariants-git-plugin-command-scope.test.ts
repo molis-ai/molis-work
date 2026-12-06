@@ -129,7 +129,7 @@ const status = { program: "git", args: ["status", "--porcelain=v1", "-z"], direc
 
 test("S-git-plugin-command-scope ① an installed package may declare vcs; a call without vcs:run, or once the person took the allow back, is refused, and nothing starts", async () => {
   const f = await fixture();
-  const manifest: PluginManifest = { plugin_uuid: "6a9860a3-0147-470a-b12d-2e70e7902a7a", version: "1.0.0", name: "probe", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: "6a9860a3-0147-470a-b12d-2e70e7902a7a", name: "probe", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "vcs:run", reason: "probe" }], vcs: { programs: ["git"] },
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };

@@ -41,7 +41,7 @@ async function startPlugin(host: LocalHost<unknown>, project: ReturnType<typeof 
   const modules = { db: store.db, appendEvent: (event: Parameters<typeof store.appendEvent>[0]) => store.appendEvent(event), eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const raw = host.client(project), contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: "b5b512e1-8353-4e20-b4ce-43168e55656b", version: "1.0.0", name: "Dependency", kind: "app",
+    manifest: { plugin_uuid: "b5b512e1-8353-4e20-b4ce-43168e55656b", name: "Dependency", kind: "app",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       ...(options.definitions ? { actions: options.definitions } : {}), ...(options.background ? { background: options.background } : {}) },

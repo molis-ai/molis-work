@@ -20,7 +20,7 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
   const offers = defineSubjectOffersAction("unknown.note.offers", 1, ["note"], "笔记可用动作", ["note:read"], [
     { offer_id: "notes.replace", title: "整理笔记", action: { capability_id: write.capability_id, version: 1 } },
   ]);
-  const plugin = definePlugin({ manifest: { plugin_uuid: "a8bf851c-ab8d-47a1-9928-5c9775d61828", version: "1.0.0", name: "Notes",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "a8bf851c-ab8d-47a1-9928-5c9775d61828", name: "Notes",
     kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["note:read", "note:write"].map(permission => ({ permission, reason: "读写原笔记" })), capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write, offers] },
     async start() { return { kind: "app", actions: [{ ...write, handle: (_caller, value) => {

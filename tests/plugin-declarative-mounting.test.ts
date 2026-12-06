@@ -42,7 +42,6 @@ function manifestFor(input: {
 }): PluginManifest {
   return {
     plugin_uuid: input.id,
-    version: "1.0.0",
     name: input.name,
     kind: "app",
     publisher: { publisher_id: "molis" },

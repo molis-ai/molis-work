@@ -104,7 +104,7 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
   const create = answering(goalEntryActions.create, { type: "object", required: ["goal", "replayed"] });
   const confirm = answering(goalEntryActions.inputsConfirm, { type: "object", required: ["binding", "replayed"] });
   const goals = new Set(known);
-  return { manifest: { plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", name: "Goals (test)", version: "1.0.0", kind: "app",
+  return { manifest: { plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", name: "Goals (test)", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "The Goal contract and the promotion" })), capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [contract, goalEntryActions.directoryItem, create, confirm] },
@@ -450,7 +450,7 @@ test("D0117 RAC-518 deleting a source with its local history gives its bodies an
   assert.ok(pullRecords(f) > 0, "the pull left its search record");
   // D0117: seed both payload revisions and a different source, then exercise the real delete action.
   const signals = new SignalsModule(fromProjectConnection(f.store.db));
-  const draft = { project_id: DEMO_PROJECT_ID, source_id: f.sourceId, provider_dedupe_id: "history-probe", kind: "update", occurred_at: "2026-11-08T00:00:00.000Z", observed_at: "2026-11-08T00:00:00.000Z", payload: { title: "first" }, raw_event_id: "raw-history-probe", adapter: { plugin_id: "5079f23d-b962-4eb2-bc95-a97949994d1c", version: "1.0.0" }, provenance: {} };
+  const draft = { project_id: DEMO_PROJECT_ID, source_id: f.sourceId, provider_dedupe_id: "history-probe", kind: "update", occurred_at: "2026-11-08T00:00:00.000Z", observed_at: "2026-11-08T00:00:00.000Z", payload: { title: "first" }, raw_event_id: "raw-history-probe", adapter: { plugin_id: "5079f23d-b962-4eb2-bc95-a97949994d1c" }, provenance: {} };
   const signal = signals.commands.submitDraft(draft).signal;
   signals.commands.submitDraft({ ...draft, payload: { title: "second" } });
   const other = signals.commands.submitDraft({ ...draft, source_id: "other-source" }).signal;
@@ -1563,7 +1563,7 @@ test("FI-C-08 a hand-in a plain rule admits to the Inbox opens its entry with th
   const admitted = await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "admit-1", title: "Please admit me", body: "b" }).then(itemOf);
   assert.deepEqual(entries(admitted.item_id).map(entry => entry.reason), ["source_rule"], "the rule admitted the item in the hand-in's own commit");
   // The rule also captures what it admits (RAC-510): the item, its entry and its 成果 are there together, and no capture failed.
-  assert.equal(f.count("SELECT count(*) AS n FROM library_artifact_versions WHERE json_extract(metadata_json, '$.feed_item_id') = ?", admitted.item_id), 1);
+  assert.equal(f.count("SELECT count(*) AS n FROM artifact_versions WHERE visibility = 'library' AND json_extract(metadata_json, '$.feed_item_id') = ?", admitted.item_id), 1);
   assert.equal(f.count("SELECT count(*) AS n FROM attention_entries WHERE reason = 'artifact_out_failed'"), 0);
   const declared = feedManifest.actions!.find(definition => definition.capability_id === feedContentActions.receive.capability_id)!.action.permissions;
   assert.ok(declared.includes("attention:write"), JSON.stringify(declared));
@@ -1580,8 +1580,8 @@ test("RAC-510 a hand-in a capture rule matches pins its capture in the same comm
   const f = await platform(t);
   await f.client.invoke(caller(RULES).context, feedRuleActions.create, { name: "pin it", match: { contains: "pin me" } });
   const pinned = (itemId: string) => f.store.db.prepare(`SELECT i.producer_plugin_id AS plugin, i.producer_binding_signature AS signature,
-    v.created_by AS author FROM library_artifacts i JOIN library_artifact_versions v USING (artifact_id)
-    WHERE json_extract(v.metadata_json, '$.feed_item_id') = ?`).all(itemId);
+    v.created_by AS author FROM artifacts i JOIN artifact_versions v USING (artifact_id, visibility)
+    WHERE i.visibility = 'library' AND json_extract(v.metadata_json, '$.feed_item_id') = ?`).all(itemId);
   const written = await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "pin-1", title: "Please pin me", body: "b" }).then(itemOf);
   assert.deepEqual(pinned(written.item_id), [{ plugin: feedManifest.plugin_uuid, signature: feedManifest.plugin_uuid, author: OWNER }]);
   assert.equal(f.count("SELECT count(*) AS n FROM attention_entries WHERE subject_id = ? AND reason = 'artifact_out_failed'", written.item_id), 0, "the capture did not fail");
@@ -1592,7 +1592,7 @@ test("RAC-510 a hand-in a capture rule matches pins its capture in the same comm
   const items = f.count("SELECT count(*) AS n FROM feed_items");
   await assert.rejects(f.client.invoke(caller(RECEIVE.filter(permission => permission !== "artifact:write")).context, feedContentActions.receive, { request_id: "pin-2", title: "Also pin me", body: "b" }), { code: "actions.forbidden" });
   assert.equal(f.count("SELECT count(*) AS n FROM feed_items"), items, "the refused hand-in wrote nothing");
-  const state = () => ({ items: f.count("SELECT count(*) AS n FROM feed_items"), captures: f.count("SELECT count(*) AS n FROM library_artifacts WHERE producer_plugin_id = ?", feedManifest.plugin_uuid) });
+  const state = () => ({ items: f.count("SELECT count(*) AS n FROM feed_items"), captures: f.count("SELECT count(*) AS n FROM artifacts WHERE visibility = 'library' AND producer_plugin_id = ?", feedManifest.plugin_uuid) });
   const probe = caller(RECEIVE);
   await f.client.invoke(probe.context, feedContentActions.receive, { request_id: "pin-probe", title: "pin me", body: "b" });
   const asked = probe.checks();
@@ -1615,7 +1615,7 @@ test("RAC-510 a sync cancelled after its pull and before its commit leaves no it
   await f.client.invoke(caller(RULES).context, feedRuleActions.create, { name: "admit and pin", match: { contains: "Captured" }, admission: "inbox" });
   const state = () => ({ items: f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId),
     entries: f.count("SELECT count(*) AS n FROM attention_entries WHERE subject_type = 'feed_item' AND reason = 'source_rule'"),
-    captures: f.count("SELECT count(*) AS n FROM library_artifacts WHERE producer_plugin_id = ?", feedManifest.plugin_uuid),
+    captures: f.count("SELECT count(*) AS n FROM artifacts WHERE visibility = 'library' AND producer_plugin_id = ?", feedManifest.plugin_uuid),
     failures: f.count("SELECT count(*) AS n FROM attention_entries WHERE reason = 'artifact_out_failed'") });
   const published = () => f.calls.filter(call => /^sdk\.artifacts\..+\.publish$/u.test(call.capability_id) && call.ok);
   // The same rule on an uncancelled pull makes all four but the failure.

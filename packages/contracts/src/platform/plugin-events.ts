@@ -294,6 +294,7 @@ export interface PluginEventRecoveryInput extends PluginEventSubscribeSource {
   expected_revision: string;
   expected_install_id: string;
   expected_generation: string;
+  expected_manifest_digest: string;
   event_id: string;
   decision: "retry" | "skip";
   /** Optional note in the person's own words, kept as written. */
@@ -305,6 +306,7 @@ export interface PluginEventRecoveryView {
   event: PluginEventRecord | null;
   subscriber_name: string;
   source_name: string;
+  subscriber_manifest_digest: string | null;
   can_recover: boolean;
   unavailable_reason: string | null;
 }

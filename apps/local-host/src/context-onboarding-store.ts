@@ -133,6 +133,7 @@ export interface ContextJourney {
    */
   drafts?: {
     plugin_id: string | null; surface: string | null; status: "pending" | "ready" | "failed" | "none"; key: string;
+    install_id?: string | null; installation_generation?: string | null; manifest_digest?: string | null;
     batches: { batch_id: string; snapshot: OnboardingDraftBatch | null }[]; total: number; error: string | null; added?: string[]; timing: CallTiming;
   };
   auto_start?: boolean;

@@ -29,7 +29,7 @@ for (const failure of ["artifact write", "root update"] as const) {
       const sentinel = (await f.bound.invoke(pagesActions.create, { title: "Published constraint fixture" })).document;
       await f.bound.invoke(pagesActions.promote, { id: sentinel.id });
       alterLibrary("CREATE UNIQUE INDEX fail_publication ON pages ((1)) WHERE artifact_version > 0");
-    } else await alterProject("CREATE TRIGGER fail_publication BEFORE INSERT ON library_artifact_versions BEGIN SELECT RAISE(ABORT, 'fixture artifact write interrupted'); END");
+    } else await alterProject("CREATE TRIGGER fail_publication BEFORE INSERT ON artifact_versions BEGIN SELECT RAISE(ABORT, 'fixture artifact write interrupted'); END");
     await assert.rejects(f.bound.invoke(pagesActions.promote, { id: original.id, goal_id: "refused-goal" }),
       failure === "artifact write" ? /fixture artifact write interrupted/u : /UNIQUE constraint failed/u);
     const failed = (await f.bound.invoke(pagesActions.get, { id: original.id })).document;
@@ -65,7 +65,7 @@ function seedUntrackedHead(artifacts: ProjectVersionStores["artifacts"], project
     project_id: projectId, actor_id: "owner", owner_actor_id: LOCAL_PERSON_ACTOR_ID,
     artifact_id: "pages-" + document.id, version: 1,
     artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
-    producer: { plugin_id: pagesManifest.plugin_uuid, plugin_version: pagesManifest.version, binding_signature: pagesManifest.plugin_uuid },
+    producer: { plugin_id: pagesManifest.plugin_uuid, binding_signature: pagesManifest.plugin_uuid },
     content: { kind: "inline", payload: { title: document.title, page_id: document.id, goal_id: "old-goal", body: document.body } },
     origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: "opaque-revision" },
     metadata: { page_id: document.id, goal_id: "old-goal", title: document.title }, title: document.title,
@@ -121,7 +121,7 @@ test("BSH-01 a prior immutable Artifact for a different document cannot start a 
   await f.host.withProject(f.ref, runtime => runtime.artifacts.commands.registerVersion({
     project_id: f.projectId, actor_id: "owner", owner_actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "pages-" + original.id, version: 1,
     artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
-    producer: { plugin_id: pagesManifest.plugin_uuid, plugin_version: pagesManifest.version, binding_signature: pagesManifest.plugin_uuid },
+    producer: { plugin_id: pagesManifest.plugin_uuid, binding_signature: pagesManifest.plugin_uuid },
     content: { kind: "inline", payload: { title: "Conflicting", page_id: original.id, goal_id: "", body: body("Different content") } },
     metadata: { page_id: original.id, goal_id: "", title: "Conflicting" },
     origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: "another-document" }, revision: String(original.version) },

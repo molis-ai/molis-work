@@ -48,7 +48,7 @@ async function started(t: Parameters<typeof serveHomeRuntime>[0], probe = projec
   return { ...served, ...granted, space, grant, probe, remove, exist: (ids: string[]) => action.invoke({ ...probe.caller(), project_id: space.project_id }, probe.exist, { ids }) as Promise<Record<string, boolean>> };
 }
 
-const manifestWithout = (declared: boolean): PluginManifest => ({ plugin_uuid: "fdf0798f-1e50-467a-b8e8-5ee08b3756c9", version: "1.0.0", name: "projectsunit", kind: "app",
+const manifestWithout = (declared: boolean): PluginManifest => ({ plugin_uuid: "fdf0798f-1e50-467a-b8e8-5ee08b3756c9", name: "projectsunit", kind: "app",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: declared ? [{ permission: PLUGIN_PROJECTS_EXIST_PERMISSION, reason: "Ask" }] : [],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] });

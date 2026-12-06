@@ -41,7 +41,8 @@ import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-s
 import { withArtifactJoin } from "./plugin-artifact-join.js";
 import { artifactRootStore } from "./plugin-artifact-row-library.js";
 import { withArtifactRootStore } from "./plugin-artifact-row-transaction.js";
-import { pluginAgentRuntime, pluginCatalogFor } from "./home-side.js";
+import { homePermissionServiceNow, pluginAgentRuntime, pluginCatalogFor } from "./home-side.js";
+import { pluginPredecessorFor } from "./plugin-predecessor.js";
 import { pluginReviewsFor, pluginSourceRunResolver } from "./plugin-reviews-service.js";
 import { pluginScenesFor } from "./plugin-scene-service.js";
 import { pluginJudgmentsFor } from "./plugin-judgments-service.js";
@@ -113,6 +114,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
   let directory: ReturnType<DirectoryGrantService["connect"]> | undefined;
   let terminal: ReturnType<typeof pluginTerminalFor>;
   let vcs: ReturnType<typeof pluginVcsFor>;
+  let predecessor: ReturnType<typeof pluginPredecessorFor>;
   // The agent host's review ports for this Home: the reviews service and the executor's `{source_run}` reads share them.
   const reviewPorts = options.reviewPorts ?? (() => options.home ? pluginAgentRuntime(options.home)?.pluginReviews : undefined);
   let withdrawText: (() => void) | undefined;
@@ -126,7 +128,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     } finally {
       try {
         withdrawPages?.(); directory?.dispose(); scheduler?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.();
-        disposeArtifacts(); library?.close(); projectLibrary?.close(); withdrawAgentDefinitions?.(); ui.dispose();
+        predecessor?.dispose(); disposeArtifacts(); library?.close(); projectLibrary?.close(); withdrawAgentDefinitions?.(); ui.dispose();
       } finally {
         withdrawText?.();
       }
@@ -152,6 +154,16 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     const ownerFiles = pluginOwnerFilesFor(options, definition, context, assertActive);
     // A plugin that declares files and is given none does not start without them (RAC-308).
     givenService(definition, manifest.owner_files, ownerFiles, "主人文件");
+    predecessor = options.home
+      ? pluginPredecessorFor({
+          home: options.home.directory,
+          partitionId: options.project_id,
+          manifest,
+          assertActive,
+          lifetime: settingsLifetime.signal,
+          permissions: homePermissionServiceNow(options.home.directory),
+        })
+      : undefined;
     withdrawAgentDefinitions = registerPluginAgentDefinitions(options.home, definition, context.install_id, readRecord());
     background = pluginBackgroundFor(definition, context, assertActive, { actor_id: options.actor_id, home: options.home?.directory, project_id: options.project_id,
       ...(options.record ? { record: () => options.record!(context.install_id) } : {}) });
@@ -172,7 +184,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     const imageGeneration = images?.client;
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,
       scheduler: scheduler?.client, agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync, projectLibrary?.sync),
-      database: library?.client, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, project_database: projectLibrary?.client, model: pluginModelFor(options.home, definition, context, assertActive),
+      database: library?.client, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, project_database: projectLibrary?.client, model: pluginModelFor(options.home, definition, context, assertActive),
       imageGeneration,
       // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
       localTools: pluginLocalToolsFor(definition, context, assertActive),
@@ -212,6 +224,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
           void vcs?.dispose();
         } finally {
           withdrawPages?.();
+          predecessor?.dispose();
           directory?.dispose();
           scheduler?.dispose();
           agents?.dispose();
@@ -346,6 +359,8 @@ interface SessionParts {
   readonly sync: import('@molis-ai/molis-work-contracts/platform/plugin-sync').PluginSyncClient | undefined;
   /** The plugin's declared files, in the directory of the partition its instance runs in (`pluginOwnerFilesFor`, S-64). */
   readonly ownerFiles: import("@molis-ai/molis-work-contracts/platform/plugin").PluginOwnerFilesClient | undefined;
+  /** Read-only access to the superseded plugin's partition library and owner files (`pluginPredecessorFor`, S14). */
+  readonly predecessor: import("@molis-ai/molis-work-contracts/platform/plugin").PluginPredecessorClient | undefined;
   /** The plugin's own tables in the project's library, if its Manifest declares them (`openProjectTables`). */
   readonly project_database: import("@molis-ai/molis-work-contracts/platform/plugin").PluginProjectDatabase | undefined;
   readonly agents: import("@molis-ai/molis-work-contracts/platform/plugin").PluginAgentClient | undefined;
@@ -434,6 +449,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...(parts.sync === undefined ? {} : {sync: parts.sync}),
       ...(database === undefined ? {} : { database }),
       ...(parts.ownerFiles === undefined ? {} : { ownerFiles: parts.ownerFiles }),
+      ...(parts.predecessor === undefined ? {} : { predecessor: parts.predecessor }),
       ...(parts.project_database === undefined ? {} : { project_database: parts.project_database }),
       ...(parts.scheduler === undefined ? {} : { scheduler: parts.scheduler }),
       ...(parts.agents === undefined ? {} : { agents: parts.agents }),

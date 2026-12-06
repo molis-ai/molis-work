@@ -123,6 +123,7 @@ export const PLUGIN_EVENT_RECOVERY_CLIENT = `(host, market) => {
       expected_revision: cursor.revision,
       expected_install_id: cursor.subscriber_install_id,
       expected_generation: cursor.subscriber_generation,
+      expected_manifest_digest: selected.subscriber_manifest_digest,
       event_id: selected.event.event_id,
       decision,
     };

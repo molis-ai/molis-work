@@ -45,12 +45,11 @@ function probe(short: string, grants: readonly string[], peer?: () => PluginHost
       output_schema: { type: "boolean" } } });
   // `act` waits and declares what the plugin holds; `serial` declares it but does not wait; `loose` waits but does not declare it; `peek` is a query.
   const act = define("act", grants, true), serial = define("serial", grants, false), loose = define("loose", [], true), peek = define("peek", grants, true, "query");
-  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, ...grants].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [] }, artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] },
-    actions: [act, serial, loose, peek, preview.definition], databases: { project: table },
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+    actions: [act, serial, loose, peek, preview.definition], databases: { project: table } };
   const pin = (name: string, typeId = type): PluginArtifactPublishInput => ({ artifact_id: `pin-${name}`, version: 1, artifact_type_id: typeId, schema_version: 1,
     content: { kind: "inline", payload: { name } }, ...pinnedArtifact(name) });
   const insert = (tx: PluginProjectDatabaseTransaction, name: string) => tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);
@@ -146,7 +145,7 @@ async function platform(t: TestContext) {
   assert.deepEqual((await running.start(probes.map(item => ({ definition: registerHostCode(item.definition) })))).running.toSorted(), probes.map(item => item.id).toSorted());
   const noted = (name: string) => probes.some(item => store.db.prepare(`SELECT 1 FROM ${item.short}_notes WHERE text = ?`).get(name) !== undefined);
   const pinned = (name: string) => store.db.prepare(`SELECT i.project_id, i.producer_plugin_id AS plugin, i.producer_binding_signature AS signature,
-    v.producer_plugin_version AS version, v.created_by AS author, v.scope FROM library_artifacts i JOIN library_artifact_versions v USING (artifact_id) WHERE artifact_id = ?`).all(`pin-${name}`);
+    v.created_by AS author, v.scope FROM artifacts i JOIN artifact_versions v USING (artifact_id, visibility) WHERE i.visibility = 'library' AND i.artifact_id = ?`).all(`pin-${name}`);
   // The journal names a version `<artifact_id>@<version>`.
   const announced = (name: string) => (store.db.prepare("SELECT count(*) AS n FROM events WHERE object_id = ?").get(`pin-${name}@1`) as { n: number }).n;
   /** Nothing of this name in any probe's table, the 成果库 or the journal. */
@@ -184,7 +183,7 @@ test("S-100 a pinned version and the plugin's own row commit together, as the Ma
   const f = await platform(t);
   assert.equal(await f.client.invoke(caller(permissionsOf(f.main)).context, f.main.act, { name: "together", step: "pin" }), true);
   assert.equal(f.noted("together"), true);
-  assert.deepEqual(f.pinned("together"), [{ project_id: DEMO_PROJECT_ID, plugin: f.main.id, signature: f.main.id, version: "1.0.0", author: OWNER, scope: "personal" }]);
+  assert.deepEqual(f.pinned("together"), [{ project_id: DEMO_PROJECT_ID, plugin: f.main.id, signature: f.main.id, author: OWNER, scope: "personal" }]);
   assert.equal(f.announced("together"), 1, "the journal event is in the same commit");
   f.main.reset();
   assert.notEqual(await outcomeOf(f.client.invoke(caller(permissionsOf(f.main)).context, f.main.act, { name: "rolled", step: "throw" })), "written");
@@ -292,14 +291,14 @@ test("S-100 a writer or a transaction handle kept past its transaction, another 
 test("S-100 the producer, the author, the project and the scope are the platform's: a plugin that names its own is stamped with its Manifest and its caller", async t => {
   const f = await platform(t);
   assert.equal(await f.client.invoke(caller(permissionsOf(f.main)).context, f.main.act, { name: "forged", step: "forged" }), true);
-  assert.deepEqual(f.pinned("forged"), [{ project_id: DEMO_PROJECT_ID, plugin: f.main.id, signature: f.main.id, version: "1.0.0", author: OWNER, scope: "personal" }]);
+  assert.deepEqual(f.pinned("forged"), [{ project_id: DEMO_PROJECT_ID, plugin: f.main.id, signature: f.main.id, author: OWNER, scope: "personal" }]);
 });
 
 // The author a trusted adapter (an Agent run, MCP) records for the call wins over the actor whose grants it holds: `audit_actor_id ?? actor_id`.
 test("S-100 the author is the audit_actor_id the call carries, not its actor_id, when the two differ", async t => {
   const f = await platform(t), authored: ActionCallContext = { ...caller(permissionsOf(f.main)).context, audit_actor_id: AUTHOR };
   assert.equal(await f.client.invoke(authored, f.main.act, { name: "authored", step: "pin" }), true);
-  assert.deepEqual(f.pinned("authored"), [{ project_id: DEMO_PROJECT_ID, plugin: f.main.id, signature: f.main.id, version: "1.0.0", author: AUTHOR, scope: "personal" }]);
+  assert.deepEqual(f.pinned("authored"), [{ project_id: DEMO_PROJECT_ID, plugin: f.main.id, signature: f.main.id, author: AUTHOR, scope: "personal" }]);
 });
 
 test("S-100 a read-only call is refused by the plugin's own library before any join, and a join outside every call by the join's gate; neither leaves anything", async t => {

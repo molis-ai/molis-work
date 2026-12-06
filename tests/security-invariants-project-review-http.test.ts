@@ -58,7 +58,7 @@ function notePlugin() {
       commands: { accept: { id: row.id, version: row.revision, text: row.body } } } satisfies TrustedReviewOffer;
     return mapOffer ? mapOffer(offer) : offer;
   });
-  const manifest: PluginManifest = { plugin_uuid: pluginId, version: "1.0.0",
+  const manifest: PluginManifest = { plugin_uuid: pluginId, 
     name: "Approval notes", kind: "app", publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission, reason: "Read and update the original note" }],
     capabilities: { provides: [] }, actions: [apply.definition, reader.definition], ui: { contributions: [] }, artifacts: { produces: [], consumes: [] },

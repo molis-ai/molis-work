@@ -3,7 +3,7 @@ import { OVERVIEW_MAIN_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform
 import { STORAGE_SPACE_SCHEMA_SQL } from "@molis-ai/molis-work-storage";
 import { LOCAL_JOURNAL_SCHEMA_SQL, LOCAL_OPAQUE_BLOB_SCHEMA_SQL, personalConfigJournal, replicaMarkSql, replicaSchemaSql, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { MATERIAL_RECENT_USES_SCHEMA_SQL, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_ROOT_SCHEMA_SQL, SINGLE_PROJECT_ROOT_SQL } from "@molis-ai/molis-work-module-projects";
-import { ARTIFACTS_SCHEMA_SQL, PROCESS_ITEMS_SCHEMA_SQL } from "@molis-ai/molis-work-module-artifacts";
+import { ARTIFACTS_SCHEMA_SQL } from "@molis-ai/molis-work-module-artifacts";
 import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
 import { attentionContentReplicationDefinition, ATTENTION_SCHEMA_SQL } from "@molis-ai/molis-work-module-attention-resumption";
 import { ACCEPTANCE_SCHEMA_SQL } from "@molis-ai/molis-work-module-acceptance";
@@ -54,7 +54,6 @@ const PROJECT_DATABASE_SCHEMA = [
   STORAGE_SPACE_SCHEMA_SQL,
   PROJECT_ROOT_SCHEMA_SQL,
   ARTIFACTS_SCHEMA_SQL,
-  PROCESS_ITEMS_SCHEMA_SQL,
   LOCAL_JOURNAL_SCHEMA_SQL,
   CONTEXT_LEDGER_SCHEMA,
   ATTENTION_SCHEMA_SQL,

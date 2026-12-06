@@ -383,6 +383,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       uninstall: (pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }) => uninstallInstalledRecord(lifecycleContext, pluginId, input),
       pendingUninstalls,
       refreshPublicActions,
+      /** Restarts a running installed plugin in this partition (e.g. right after `supersedes` install consent is recorded so `services.predecessor` attaches). */
+      reload: (pluginId: string) => reloading.reload(pluginId),
       /** The person's 「停用」 (`off`) or enable here was just recorded in the catalog: a restore here from now on reads it so. */
       noteSwitchedOff(pluginId: string, off: boolean) {
         if (off) switchedOff.add(pluginId);

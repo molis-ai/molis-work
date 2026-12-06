@@ -12,7 +12,6 @@ import {
   canonicalArtifactJson,
   createArtifactsSchema,
   ARTIFACTS_SCHEMA_SQL,
-  PROCESS_ITEMS_SCHEMA_SQL,
   type ArtifactEventInput,
   type ArtifactsSqliteDatabase,
 } from "@molis-ai/molis-work-module-artifacts";
@@ -89,7 +88,6 @@ function registration(
     schema_version: 1,
     producer: {
       plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
-      plugin_version: "1.0.0",
       binding_signature: "publisher-signature-a",
     },
     content: {
@@ -133,7 +131,7 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     const replayed = module.commands.registerVersion(firstInput);
     assert.equal(replayed.replayed, true);
     assert.equal(replayed.artifact.created_at, first.artifact.created_at);
-    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM library_artifact_versions").get().count, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM artifact_versions WHERE visibility = 'library'").get().count, 1);
 
     const journalBeforeRefusals = db.prepare("SELECT * FROM events ORDER BY seq").all();
     expectCode(
@@ -168,7 +166,6 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
       version: 3,
       producer: {
         plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
-        plugin_version: "2.0.0",
         binding_signature: "publisher-signature-a",
       },
       content: { kind: "inline", payload: { result: { score: 9 }, extension: [1, 2, 3] } },
@@ -178,7 +175,6 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     });
     const third = module.commands.registerVersion(thirdInput);
     assert.equal(third.artifact.version, 3);
-    assert.equal(third.artifact.producer_plugin_version, "2.0.0");
     assert.equal(third.artifact.scope, "team_project");
     assert.equal(third.artifact.supersedes_version, 1);
     assert.deepEqual(module.query.listArtifactVersions("board-artifacts", "artifact-report")
@@ -200,7 +196,6 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
         version: 4,
         producer: {
           plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
-          plugin_version: "3.0.0",
           binding_signature: "different-binding-signature",
         },
       })),
@@ -356,14 +351,13 @@ test("Artifact reference digest mismatch is rollback-safe, and the owner schema 
       );
     `);
     schemaDb.exec(ARTIFACTS_SCHEMA_SQL);
-    schemaDb.exec(PROCESS_ITEMS_SCHEMA_SQL);
-    // The 成果库 (A1) and the process items store (A2); the pre-A1 tables are no longer created.
+    // D2-01: the 成果库 (`visibility = 'library'`) and process items (`visibility = 'internal'`) share unified `artifacts` / `artifact_versions` tables.
     const tables = schemaDb.prepare(`
       SELECT name FROM sqlite_master
       WHERE type = 'table' AND name IN ('artifacts', 'artifact_versions', 'library_artifacts', 'library_artifact_versions', 'process_items', 'process_item_versions')
       ORDER BY name
     `).all().map((row) => row.name);
-    assert.deepEqual(tables, ["library_artifact_versions", "library_artifacts", "process_item_versions", "process_items"]);
+    assert.deepEqual(tables, ["artifact_versions", "artifacts"]);
   } finally {
     schemaDb.close();
   }
@@ -391,7 +385,6 @@ test("D0264: filtered artifact pages retain later matches and stable ties withou
 test("D0264 listConsumable reads bounded declared pages and preserves artifact precedence without loading rejected bodies", t => {
   const { db, module } = createHarness(() => "2026-11-08T00:00:00.000Z");
   try {
-    db.exec(PROCESS_ITEMS_SCHEMA_SQL);
     const process = new artifactsPackage.ProcessItemsModule({ db, appendEvent: () => 0, eventCursor: () => 0 });
     for (let n = 0; n < 405; n++) module.commands.registerVersion(registration({ artifact_id: `unrelated-${n}`, artifact_type_id: "586543a2-1f9a-44a6-bf72-9f0bcd767a36", content: { kind: "inline", payload: { content: "unselected body".repeat(100) } } }));
     for (let n = 0; n < 205; n++) {

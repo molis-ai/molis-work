@@ -28,6 +28,7 @@ const LEDGER = join("plugin-libraries", "plugin-libraries.db");
 interface ProbeOptions {
   name?: string;
   author?: string;
+  /** Only a label that makes the content differ under the same UUID. */
   version?: string;
   library?: Partial<HomePluginDatabaseDeclaration>;
 }
@@ -41,11 +42,11 @@ function probe(options: ProbeOptions = {}) {
     action: { ...shape, title: "记一行", description: "把一行字写进插件自己的库", kind: "operation", effect: "local_write",
       input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
   const started: Array<PluginHostServices | undefined> = [];
-  const manifest: PluginManifest = { plugin_uuid: id, version, name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
     publisher: { publisher_id: author }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [STORAGE, READ, WRITE], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [note], databases: { home: { ...LIBRARY, ...library } },
-    upgrade_compatibility: { compatible_from_versions: Array.from({ length: 12 }, (_, minor) => `1.${minor}.0`).filter(earlier => Number(earlier.split(".")[1]) < Number(version.split(".")[1])), migratable_from_versions: [] } };
+    summary: "Revision " + version };
   const definition: PluginDefinition = { manifest, async start(context) {
     started.push(context.services);
     return { kind: "app", views: [], actions: [{ ...note, handle: () => "stored" }] };

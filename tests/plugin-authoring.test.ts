@@ -54,7 +54,7 @@ test("RAC-2637 S-105 validating and packing an unknown Agent field succeeds and 
   assert.deepEqual(packed, checked);
   // The terminal shows the same note: the command still succeeds and names where it points.
   const cli = fileURLToPath(new URL("../tooling/plugin-cli/bin/molis-work-plugin.mjs", import.meta.url));
-  const shown = spawnSync(process.execPath, [cli, "validate", file], { cwd: directory, encoding: "utf8" });
+  const shown = spawnSync(process.execPath, [cli, "pack", directory, join(directory, "cli-bundle.json")], { cwd: directory, encoding: "utf8" });
   assert.equal(shown.status, 0, shown.stderr);
   assert.deepEqual(JSON.parse(shown.stdout).advisories, [{ code: "unknown-agent-field", file: "manifest.json", path: "agent.roles[0].grants" }]);
   for (const locale of ["zh", "en", "ja"]) {
@@ -97,35 +97,6 @@ test("SLIM-20 K1 author checks and packing report the same notes and preserve th
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("Manifest upgrade declarations use exact older source versions with one disposition each", () => {
-  const compatible = { ...manifest(), version: "1.1.0", upgrade_compatibility: {
-    compatible_from_versions: ["1.0.0"],
-  } };
-  assert.deepEqual(parsePluginManifest(compatible), compatible);
-  const migratable = { ...manifest(), version: "2.0.0", upgrade_compatibility: {
-    compatible_from_versions: ["1.1.0"], migratable_from_versions: ["1.0.0"],
-  } };
-  assert.deepEqual(parsePluginManifest(migratable), migratable);
-  const sameVersionCompatible = { ...manifest(), upgrade_compatibility: {
-    compatible_from_versions: ["1.0.0"],
-  } };
-  assert.deepEqual(parsePluginManifest(sameVersionCompatible), sameVersionCompatible);
-  for (const upgrade_compatibility of [
-    { compatible_from_versions: ["2.0.0"] },
-    { compatible_from_versions: ["1.0"] },
-    { compatible_from_versions: ["01.0.0"] },
-    { compatible_from_versions: ["1.0.0", "1.0.0"] },
-    { compatible_from_versions: ["1.0.0"], migratable_from_versions: ["1.0.0"] },
-    { migratable_from_versions: [] },
-  ]) {
-    assert.throws(() => parsePluginManifest({ ...manifest(), version: "1.1.0", upgrade_compatibility }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
-  }
-  assert.throws(() => parsePluginManifest({ ...manifest(), upgrade_compatibility: {
-    migratable_from_versions: ["1.0.0"],
-  } }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
-  assert.equal(parsePluginManifest({ ...manifest(), version: "01.0.0" }).version, "01.0.0");
-});
-
 test("wire Manifest rejects missing shapes, invalid permissions and incompatible Artifact declarations", () => {
   for (const input of [null, [], { ...manifest(), publisher: null },
     { ...manifest(), capabilities: { provides: [false] } },
@@ -141,29 +112,31 @@ test("wire Manifest rejects missing shapes, invalid permissions and incompatible
   ] }), (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.entrypoint_missing");
 });
 
-test("SMP-12 real Plugin CLI validates in a clean directory without executing entrypoint or modifying input", () => {
+test("SMP-12 real Plugin CLI packs and validates in a clean directory without executing entrypoint or modifying input", () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-cli-"));
   try {
     const manifestPath = join(directory, "manifest.json");
-    const bytes = JSON.stringify(manifest());
+    const validManifest = { ...manifest(), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }] };
+    const bytes = JSON.stringify(validManifest);
     writeFileSync(manifestPath, bytes);
-    writeFileSync(join(directory, "entry.mjs"), 'import { writeFileSync } from "node:fs"; writeFileSync("executed", "bad");');
+    writeFileSync(join(directory, "index.mjs"), 'import { writeFileSync } from "node:fs"; writeFileSync("executed", "bad");');
     const cli = fileURLToPath(new URL("../tooling/plugin-cli/bin/molis-work-plugin.mjs", import.meta.url));
     const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd: directory, encoding: "utf8" });
-    const valid = invoke("validate", manifestPath);
+    const outFile = join(directory, "out.json");
+    const valid = invoke("pack", directory, outFile);
     assert.equal(valid.status, 0, valid.stderr);
-    assert.deepEqual(JSON.parse(valid.stdout), { valid: true, plugin_id: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", version: "1.0.0",
-      state_machine_notes: ["此 Manifest 未声明状态机；有状态的插件可填写 state_machines。"] });
+    assert.equal(JSON.parse(valid.stdout).packed, true);
+    assert.equal(JSON.parse(valid.stdout).plugin_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9");
     assert.equal(readFileSync(manifestPath, "utf8"), bytes);
     assert.equal(existsSync(join(directory, "executed")), false);
-    writeFileSync(manifestPath, JSON.stringify({ ...manifest(), version: 17 }));
-    const incompatible = invoke("validate", manifestPath);
+    writeFileSync(manifestPath, JSON.stringify({ ...manifest(), name: " " }));
+    const incompatible = invoke("pack", directory, outFile);
     assert.equal(incompatible.status, 1);
     assert.equal(JSON.parse(incompatible.stderr).code, "plugin.manifest_invalid");
     assert.equal(incompatible.stdout, "");
     writeFileSync(manifestPath, "{invalid");
-    assert.equal(invoke("validate", manifestPath).status, 1);
-    assert.equal(invoke("install", manifestPath).status, 2, "unsupported commands cannot report a fake installation");
+    assert.equal(invoke("pack", directory, outFile).status, 1);
+    assert.equal(invoke("unknown-cmd", manifestPath).status, 2, "unsupported commands cannot report a fake installation");
     assert.equal(existsSync(join(directory, "executed")), false);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
@@ -176,7 +149,7 @@ test("standalone Plugin CLI refuses dev and install with plugin.host_required an
     const cli = fileURLToPath(new URL("../tooling/plugin-cli/bin/molis-work-plugin.mjs", import.meta.url));
     const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd: directory, encoding: "utf8" });
     const state = join(directory, "state");
-    for (const run of [invoke("dev", directory, state, "ui:register"), invoke("dev", directory, state, "ui:register", "--locale", "en")]) {
+    for (const run of [invoke("dev", directory, "--state", state), invoke("dev", directory, "--state", state, "--locale", "en")]) {
       assert.equal(run.status, 1, run.stderr);
       const refusal = JSON.parse(run.stderr) as { code: string; message: string };
       assert.equal(refusal.code, "plugin.host_required");
@@ -189,7 +162,7 @@ test("standalone Plugin CLI refuses dev and install with plugin.host_required an
     assert.equal(JSON.parse(install.stderr).code, "plugin.host_required");
     const help = invoke("--help");
     assert.equal(help.status, 0);
-    assert.match(help.stdout, /^  molis-work-plugin validate /m);
+    assert.match(help.stdout, /^  molis-work-plugin pack /m);
     assert.match(help.stdout, /^  molis-work plugin dev /m);
     assert.doesNotMatch(help.stdout, /molis-work-plugin (dev|install) /);
   } finally { rmSync(directory, { recursive: true, force: true }); }

@@ -77,8 +77,7 @@ test('S-136 PCSYNC-25 the independent owner can delete an own key that also name
 test('S-136 PCSYNC-25 upgrade and retained-data reinstall cannot revive a previous activation binding', async t => {
   const f = await fixture(t), old = (await f.bind())!, install = f.runtime.list()[0]!;
   f.sample.edit('keep', { text: 'saved before upgrade', attachment: null });
-  const next = createPersonalNotesSample('2.0.0'), definition = { ...next.definition, manifest: { ...next.definition.manifest,
-    upgrade_compatibility: { compatible_from_versions: ['1.0.0'], migratable_from_versions: [] } } };
+  const next = createPersonalNotesSample(), definition = { ...next.definition, manifest: { ...next.definition.manifest, name: '个人同步笔记样例（替换内容）' } };
   const upgraded = await f.supervisor.upgrade(f.manifest.plugin_uuid, definition); assert.equal(upgraded.status, 'running');
   assert.equal(old.available(), false); assert.throws(() => old.replica.next(), { code: 'actions.forbidden' });
   const current = (await f.bind())!; assert.equal(current.available(), true); assert.equal(next.read().notes.keep!.text, 'saved before upgrade');

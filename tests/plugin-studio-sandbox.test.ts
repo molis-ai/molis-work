@@ -23,7 +23,7 @@ registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
 const NOTES_SQL = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL)";
 const manifest = (pluginUuid: string) => ({
-  plugin_uuid: pluginUuid, version: "0.1.0", name: "Notes", kind: "app", publisher: { publisher_id: "studio", signature: "studio-draft" },
+  plugin_uuid: pluginUuid, name: "Notes", kind: "app", publisher: { publisher_id: "studio" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [{ permission: "storage:private", reason: "notes" }, { permission: "notes:read", reason: "notes" }, { permission: "notes:write", reason: "notes" },
     { permission: "ui:register", reason: "views" }],
@@ -123,7 +123,8 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   assert.ok(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)).some(path => path.endsWith("/index.mjs")));
   writeFileSync(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, "bundle.json"), "{}");
   assert.deepEqual(new PluginPackageStore(home).releasesOf(draft.plugin_uuid), []);
-  assert.equal(new PluginPackageStore(home).scopeOf(draft.plugin_uuid, "studio-draft"), undefined);
+  assert.equal(new PluginPackageStore(home).record(draft.plugin_uuid), null);
+  assert.throws(() => new PluginPackageStore(home).load(draft.plugin_uuid), { code: "plugin.package_missing" });
 
   // Reset stops it and empties it: the next start begins with an empty library.
   await call("plugin_builder.sandbox.reset", { build_uuid: draft.build_uuid });

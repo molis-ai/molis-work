@@ -30,7 +30,7 @@ const WS = { workspace_id: "ws-1", name: "项目" };
 
 test("Diff refreshes its two comparison views when the bound input changes", async () => {
   const notices: (InvalidateTarget | undefined)[] = [];
-  const context: PluginStartContext = { install_id: "diff-input", installation_generation: "1", provider_id: "diff-input", plugin_id: diffManifest.plugin_uuid, version: diffManifest.version,
+  const context: PluginStartContext = { install_id: "diff-input", installation_generation: "1", provider_id: "diff-input", plugin_id: diffManifest.plugin_uuid, 
     deployment: "local", grants: diffManifest.permissions.map(item => item.permission), project_id: "project", actor_id: "web-user", requireGrant() {},
     services: { ui: { register() {}, unregister() {}, invalidate(target) { notices.push(target); } } } };
   const app = await createDiffPlugin().start(context), signal = new AbortController().signal;

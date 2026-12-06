@@ -107,10 +107,10 @@ async function assertDemoPluginFacts(input: {
     const article = snapshot.feed_items.find((item) => item.title === "第一次把模糊想法收成目标树");
     assert.ok(rule && article);
     const captures = artifacts.filter((artifact) => artifact.artifact_type_id === FEED_CAPTURE_ARTIFACT_TYPE_ID).map((capture) => ({
-      item: capture.metadata.feed_item_id, rule: capture.metadata.rule_id, plugin: capture.producer_plugin_id, version: capture.producer_plugin_version,
+      item: capture.metadata.feed_item_id, rule: capture.metadata.rule_id, plugin: capture.producer_plugin_id,
       signature: capture.producer_binding_signature, versions: query.listArtifactVersions(input.projectId, capture.artifact_id).length,
     }));
-    assert.deepEqual(captures, [{ item: article.item_id, rule: rule.rule_id, plugin: feedManifest.plugin_uuid, version: feedManifest.version,
+    assert.deepEqual(captures, [{ item: article.item_id, rule: rule.rule_id, plugin: feedManifest.plugin_uuid,
       signature: feedManifest.plugin_uuid, versions: 1 }]);
   } finally {
     store.close();
@@ -186,32 +186,7 @@ test("plugin samples are written under the project id they are given", async () 
   });
 });
 
-test("an existing demo project written by another producer version is kept, not refused", async () => {
-  await withDirectory("molis-work-demo-other-producer-", async (directory) => {
-    const catalog = await openMolisWorkProjectCatalog({ homeDirectory: join(directory, ".molis-work") });
-    try {
-      const created = await catalog.ensureDemoProject({ actor_id: "user", user_confirmed: true });
-      const { database_path: databasePath, project_id: projectId } = created.project;
-      // What an earlier product version left behind: the same two versions, each still naming the producer version that wrote it.
-      const earlier = new LocalProjectDatabase(databasePath);
-      try {
-        const moved = earlier.db.prepare("UPDATE library_artifact_versions SET producer_plugin_version = ? WHERE artifact_id = ?").run("0.0.1", DEMO_CORE_ARTIFACT_ID);
-        assert.equal(moved.changes, 2);
-      } finally { earlier.close(); }
-
-      const existing = await catalog.ensureDemoProject({ actor_id: "user", user_confirmed: true });
-      assert.equal(existing.status, "existing");
-
-      const kept = new LocalProjectDatabase(databasePath);
-      try {
-        const { query } = openProjectVersionStores(kept).artifacts;
-        assert.deepEqual([1, 2].map(version => query.getArtifactVersion(projectId, { artifact_id: DEMO_CORE_ARTIFACT_ID, version })?.producer_plugin_version), ["0.0.1", "0.0.1"]);
-      } finally { kept.close(); }
-    } finally {
-      catalog.close();
-    }
-  });
-});
+// Decision 70: producer_plugin_version column removed (plugins have no version field).
 
 test("creating the demo project seeds every built-in plugin surface", async () => {
   await withDirectory("molis-work-demo-plugin-sample-", async (directory) => {

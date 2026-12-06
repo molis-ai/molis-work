@@ -377,7 +377,7 @@ test("S-acceptance-evidence-tier EVD-14 EVD-41 EVD-42: real AgentHost weighs mac
     openProjectVersionStores(store).artifacts.commands.registerVersion({
       project_id: a.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "art-evd", version: 1,
       artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
       content: { kind: "inline", payload: { title: "报告", body: { type: "doc", content: [] } } },
       ...pinnedArtifact("报告", { kind: "document", id: "art-evd" }),
     });

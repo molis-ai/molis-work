@@ -329,7 +329,6 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
   const docDef = (pluginId: string, source: string): IntegrationDriverDefinition => ({
     manifest: {
       plugin_uuid: pluginId,
-      version: "1.0.0",
       name: pluginId,
       kind: "integration",
       publisher: { publisher_id: "test" },

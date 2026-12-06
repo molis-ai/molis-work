@@ -206,7 +206,6 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
 
   const makeManifest = (pluginId: string, author: string, homeDb: HomePluginDatabaseDeclaration): PluginManifest => ({
     plugin_uuid: pluginId,
-    version: "1.0.0",
     name: pluginId,
     kind: "app",
     publisher: { publisher_id: author },
@@ -249,7 +248,6 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
         const digest = pluginManifestDigest(manifest);
         releases.save({
           plugin_id: manifest.plugin_uuid,
-          version: manifest.version,
           manifest_digest: digest,
           manifest,
           module_source: "export default {};",
@@ -258,7 +256,6 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
           install_id: `install-${manifest.plugin_uuid}`,
           installation_generation: "1",
           plugin_id: manifest.plugin_uuid,
-          version: manifest.version,
           publisher_id: manifest.publisher.publisher_id,
           manifest_digest: digest,
           deployment: "local",
@@ -431,7 +428,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   };
 
   const homeSandboxFilesManifest: PluginManifest = {
-    plugin_uuid: homeSandboxFilesId, version: "1.0.0", name: "Home Sandbox Files",
+    plugin_uuid: homeSandboxFilesId, name: "Home Sandbox Files",
     kind: "app", publisher: { publisher_id: "third-party" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [
@@ -455,7 +452,6 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   };
   const multiRetainedManifest: PluginManifest = {
     ...makeManifest(multiInstallId, "sig-multi-old", hardenedDbDecl),
-    version: "0.9.0",
     owner_files: { entries: [{ name: "old-notes", kind: "directory" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
   };
 
@@ -471,11 +467,11 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
       ) => {
         const digest = pluginManifestDigest(manifest);
         releases.save({
-          plugin_id: manifest.plugin_uuid, version: manifest.version,
+          plugin_id: manifest.plugin_uuid, 
           manifest_digest: digest, manifest, module_source: "export default {};",
         });
         installs.save({
-          install_id: opts.installId, installation_generation: "1", plugin_id: manifest.plugin_uuid, version: manifest.version,
+          install_id: opts.installId, installation_generation: "1", plugin_id: manifest.plugin_uuid, 
           publisher_id: manifest.publisher.publisher_id, manifest_digest: digest, deployment: "local", selected_entrypoint: "./index.js", execution: opts.execution,
           state: opts.state, recovery_count: 0, last_error_code: null, grants: ["storage:private"],
           installed_at: now, updated_at: opts.updatedAt ?? now,

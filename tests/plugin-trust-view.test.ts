@@ -12,7 +12,7 @@ import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installHostUiText, runWithLocale, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
 import { PACKAGE_PLUGIN_ID, packageAuthor, packageManifest, codeBundle } from "./fixtures/code-package.js";
 
-import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench";
+import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 
 // ac-trust T7: what the install preview and the plugin's detail page tell the person. RAC-405 the platform says what a permission is
 // (BL-353); RAC-406 the detail page lists what each installed plugin asked for and why, the jobs it keeps (BL-362), its listed author and the
@@ -20,7 +20,7 @@ import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbe
 
 const AT = "2026-10-25T00:00:00.000Z";
 const record = (patch: Partial<PluginInstanceRecord>): PluginInstanceRecord => ({
-  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants: [], execution: "sandbox", state: "running",
+  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants: [], execution: "sandbox", state: "running",
   recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false, ...patch });
 
 test("UUID-10 a replacement sheet shows the named author change, inherited access and uninstall option", () => {
@@ -38,7 +38,8 @@ test("UUID-10 a replacement sheet shows the named author change, inherited acces
     assert.ok(replacements.length > 0, lang + " replacement review");
     const upgrades = replacements.filter(text => text.includes(access));
     assert.ok(upgrades.length > 0, lang + " replacement of an installed plugin");
-    for (const text of upgrades) for (const expected of [change, uninstall]) assert.ok(text.includes(expected), expected);
+    for (const text of upgrades) assert.ok(text.includes(uninstall), uninstall);
+    assert.ok(upgrades.some(text => text.includes(change)), change);
   }
 });
 

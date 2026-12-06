@@ -385,9 +385,9 @@ export default { start() { return { kind: "integration", bind(binding) { return 
       const summary = input.cursor === "keep" ? "kept" : String((await control.account.request({ url: FEED })).status);
       return { ok: true, mode: "live", cursor_after: "c1", events: [{ raw_event_id: "raw-1", provider_dedupe_id: "e1", occurred_at: at, observed_at: at, payload: { title: "T", summary } }] };
     } },
-  signal_adapter: { adapter: { plugin_id: PLUGIN, version: "1.0.0" }, toSignalDraft(event, source) {
+  signal_adapter: { adapter: { plugin_id: PLUGIN }, toSignalDraft(event, source) {
     return { kind: "update", occurred_at: event.occurred_at, observed_at: event.observed_at, payload: event.payload, content_refs: [],
-      provenance: { provider_plugin_id: PLUGIN, provider_plugin_version: "1.0.0", project_id: source.project_id, source_id: source.source_id } };
+      provenance: { provider_plugin_id: PLUGIN, project_id: source.project_id, source_id: source.source_id } };
   } } }; } }; } };
 `;
 

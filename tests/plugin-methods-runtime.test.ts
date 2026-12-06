@@ -35,10 +35,10 @@ const body = (skill_id: string, version = 1, text = `${skill_id} 第 ${version} 
 
 function probe(options: { pluginId?: string; version?: string; methods?: PluginMethodDeclaration[]; bodies?: PluginMethodDefinition[]; execution?: "sandbox"; author?: string } = {}) {
   const { pluginId = PLUGIN_ID, version = "1.0.0", methods = [declared("triage")], bodies = [body("triage")], execution, author = "probe-methods" } = options;
-  const manifest: PluginManifest = { plugin_uuid: pluginId, version, name: "方法探针", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: pluginId, name: "方法探针", summary: "Revision " + version, kind: "app",
     publisher: { publisher_id: author }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, methods,
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+};
   let started = 0;
   const definition: PluginDefinition = { manifest, methods: bodies, ...(execution ? { execution } : {}),
     async start() { started += 1; return { kind: "app", views: [] }; } };
@@ -389,7 +389,7 @@ test("RAC-2636/2641/2643 packaged mixed registrations survive two projects, cold
   const later = (version: string, from: string, method: number, text: string, broken = false) => codeBundle(publisher, (files, manifest) => {
     files["skills/proofread/SKILL.md"] = text;
     if (broken) files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('signed-method startup failed');\n";
-    return { ...manifest, methods: [packageMethod("proofread", "校对", "逐项核对事实", { version: method })], upgrade_compatibility: { compatible_from_versions: [from] } };
+    return { ...manifest, methods: [packageMethod("proofread", "校对", "逐项核对事实", { version: method })] };
   }, { version });
   const install = async (project: typeof a, bundle: typeof initial) => {
     const client = host.actionClient(project.reference), caller = person(project.project_id);

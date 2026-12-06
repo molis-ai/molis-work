@@ -161,6 +161,7 @@ export class SkillImportService {
       return selected;
     });
     const active = this.ports.activeScenes ? await this.ports.activeScenes(input.scope, who.project_id, caller.locale) : builtinActiveSkillScenes();
+    await caller.beforeEffect();
     for (const skill of chosen) {
       if (!skillAudienceActive(skill.declaration.applies_to, active)) {
         throw skillErrors.import_applies_to_invalid(`${skill.declaration.skill_id} 的给谁用（${skill.declaration.applies_to}）对应的场景当前不可用，请改选其他对象`);

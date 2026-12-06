@@ -18,7 +18,6 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import {
   FEED_CAPTURE_ARTIFACT_TYPE_ID,
   feedCaptureArtifactId,
-  feedManifest,
   createFeedRuleHandlers, feedRuleActions,
 } from "@molis-ai/molis-work-plugin-feed";
 import { FEED_CAPTURE_SCENE_ID, FEED_PLUGIN_ID, INBOX_ADMIT_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";

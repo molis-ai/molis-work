@@ -35,7 +35,7 @@ test("RAC-504a keeping a UUID’s data retains its rule and samples until the pe
   await runtime.uninstall(install.install_id, { retain_private_data: true });
   assert.deepEqual(r.rule(), r.declared);
   r.takenBy(third.id);
-  runtime.install({ definition, deployment: "local", grants: [], discard_kept_data: true });
+  runtime.install({ definition, deployment: "local", grants: []});
   assert.equal(r.rule(), null);
   assert.doesNotThrow(() => rules(home, third.id));
 });

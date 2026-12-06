@@ -122,15 +122,15 @@ test("W3-07-6-01 A3-DEV-02: the real development installation view makes the ver
   let bound = 0, released = 0;
   const write = (type: string, id: string) => rig.versions.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID,
     actor_id: rig.options.actor_id, artifact_id: id, version: 1, artifact_type_id: type, schema_version: 1,
-    producer: { plugin_id: rig.manifest.plugin_uuid, plugin_version: rig.manifest.version, binding_signature: rig.manifest.plugin_uuid },
+    producer: { plugin_id: rig.manifest.plugin_uuid, binding_signature: rig.manifest.plugin_uuid },
     content: { kind: "inline", payload: { title: "Owner boundary" } }, title: "Owner boundary", media_type: "application/json",
     origin: { kind: "pinned", subject: { kind: "item", id }, revision: "1" } });
   try {
     const result = await runPluginDevelopment(rig.input, { ...rig.options, bindInstallation: view => {
       bound++;
       assert.deepEqual(view.knownPluginIds(), [rig.manifest.plugin_uuid]);
-      assert.deepEqual(view.effectiveManifests().map(value => [value.plugin_uuid, value.version, value.artifacts.produces]),
-        [[rig.manifest.plugin_uuid, rig.manifest.version, rig.manifest.artifacts.produces]]);
+      assert.deepEqual(view.effectiveManifests().map(value => [value.plugin_uuid, value.artifacts.produces]),
+        [[rig.manifest.plugin_uuid, rig.manifest.artifacts.produces]]);
       assert.equal(rig.repository.list()[0].state, "installed");
       const unbind = bindProjectArtifacts(rig.store.db, view);
       try {

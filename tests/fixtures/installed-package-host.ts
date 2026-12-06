@@ -22,8 +22,8 @@ import { PACKAGE_PLUGIN_ID } from "./code-package.js";
 export const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
 export const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [], project_id: DEMO_PROJECT_ID };
 
-export function projectInstallation({ install_id, installation_generation, version, manifest_digest }: Omit<SurfaceInstallationRef, "scope">): SurfaceInstallationRef & { scope: "project" } {
-  return { scope: "project", install_id, installation_generation, version, manifest_digest };
+export function projectInstallation({ install_id, installation_generation, manifest_digest }: Omit<SurfaceInstallationRef, "scope">): SurfaceInstallationRef & { scope: "project" } {
+  return { scope: "project", install_id, installation_generation, manifest_digest };
 }
 
 /** The original project owners, observed through their public lifecycle while the installed package starts. */
@@ -90,7 +90,7 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
   const targetOf = async (pluginId: string): Promise<PluginUninstallTarget> => {
     const rows = (await host.actionClient(reference).invoke(person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {}) as
       { plugins: Array<{ plugin_id: string; install_id: string; uninstall_target?: PluginUninstallTarget }> }).plugins.filter(item => item.plugin_id === pluginId);
-    return rows[0]?.uninstall_target ?? { install_id: rows[0]?.install_id ?? "none", installation_generation: "none", version: "0.0.0", manifest_digest: "none" };
+    return rows[0]?.uninstall_target ?? { install_id: rows[0]?.install_id ?? "none", installation_generation: "none", manifest_digest: "none" };
   };
   /** The person switches a packaged plugin off or on, or takes it off (BL-623). */
   const control = async (action: "disable" | "enable" | "uninstall", input: { plugin_id: string; keep_data?: boolean; target?: PluginUninstallTarget }) => {

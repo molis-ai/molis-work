@@ -42,7 +42,7 @@ function run(repository: string, command: string, args: readonly string[]) {
 const build = (repository: string, project: string) => run(repository, process.execPath, [path.join(repository, "node_modules/typescript/bin/tsc"), "-p", `${project}/tsconfig.json`]);
 /** What one phase of tests/fixtures/probe-lifecycle.mjs saw; the fields the test reads into are typed, the rest are compared whole. */
 type Phase = { [step: string]: unknown; error?: string; project_id: string; database_path: string;
-  installation: { install_id: string; state: string; error: string | null; version: string; execution: string } };
+  installation: { install_id: string; state: string; error: string | null; manifest_digest: string; execution: string } };
 function phase(repository: string, home: string, ...args: string[]) {
   const stdout = run(repository, process.execPath, ["--disable-warning=ExperimentalWarning", path.join(repository, "tests/fixtures/probe-lifecycle.mjs"), args[0]!, home, ...args.slice(1)]);
   const seen = JSON.parse(stdout.trim().split("\n").at(-1)!) as Phase;
@@ -70,8 +70,9 @@ test("RAC-579 W4-01 the probe becomes a built-in by its own package and walks th
     assert.equal(first.created, 201);
     assert.deepEqual(first.before_enable, { discovered: [], route: 403 }, "not enabled in the project: no actions and the route is refused");
     assert.equal(first.enable, 200);
-    assert.deepEqual({ ...first.installation, install_id: undefined }, { install_id: undefined, state: "running", error: null, version: "1.0.0", execution: "host" },
+    assert.deepEqual({ ...first.installation, install_id: undefined, manifest_digest: undefined }, { install_id: undefined, state: "running", error: null, manifest_digest: undefined, execution: "host" },
       "each project's supervisor starts it from its registration, in the Host's own process");
+    assert.ok(first.installation.manifest_digest, "the installation records its manifest digest");
     assert.deepEqual(first.discovered, ["probe.files.entries", "probe.notes.create", "probe.notes.list", "probe.notes.remove", "probe.search.entries"]);
     assert.deepEqual(first.create_route, { status: 200, title: "first probe note" });
     assert.deepEqual(first.list_route, ["first probe note"]);
@@ -81,14 +82,15 @@ test("RAC-579 W4-01 the probe becomes a built-in by its own package and walks th
     assert.deepEqual(first.file_source, { plugin_id: "5e20f0a3-18e4-472d-bdea-d804c0e6c437", titles: ["kept probe note.txt"] }, "the side panel's files list it");
     assert.deepEqual(first.methods, ["probe-notes@1"], "its method is registered when it starts");
 
-    // The upgrade a built-in gets: a newer build of its package; the Host follows the build's version when the project starts.
+    // The upgrade a built-in gets: a rebuilt package with changed Manifest; the Host follows its build when the project starts.
     const manifest = path.join(repository, PROBE, "src/manifest.ts");
-    writeFileSync(manifest, readFileSync(manifest, "utf8").replace('PROBE_VERSION = "1.0.0"', 'PROBE_VERSION = "1.1.0"'));
+    writeFileSync(manifest, readFileSync(manifest, "utf8").replace('name: "Probe"', 'name: "Probe (rebuilt)"'));
     build(repository, PROBE);
     const after = phase(repository, home, "after-upgrade", first.project_id, first.database_path);
     assert.deepEqual(after.notes_after_upgrade, ["kept probe note"], "the upgrade keeps its data");
-    assert.deepEqual({ state: after.installation.state, version: after.installation.version, same: after.installation.install_id === first.installation.install_id },
-      { state: "running", version: "1.1.0", same: true }, "the same installation, now at the build's version");
+    assert.notEqual(after.installation.manifest_digest, first.installation.manifest_digest, "the installation moved onto the rebuilt Manifest");
+    assert.deepEqual({ state: after.installation.state, same: after.installation.install_id === first.installation.install_id },
+      { state: "running", same: true }, "the same installation, now at the build's Manifest");
     assert.deepEqual(after.methods_after_upgrade, ["probe-notes@1"]);
     assert.equal(after.disable, 200);
     assert.deepEqual(after.disabled, { route: 403, code: "actions.plugin_disabled", discovered: [], methods: [], state: "disabled" },

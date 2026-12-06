@@ -16,7 +16,7 @@ function confirmation(view: PluginEventRecoveryView, decision: "skip" | "retry" 
   return { subscriber_plugin_id: cursor.subscriber_plugin_id, source_plugin_id: cursor.source_plugin_id,
     event_type_id: cursor.event_type_id, type_version: cursor.type_version, event_id: view.event!.event_id,
     expected_revision: cursor.revision, expected_install_id: cursor.subscriber_install_id,
-    expected_generation: cursor.subscriber_generation, expected_version: view.subscriber_version!, decision,
+    expected_generation: cursor.subscriber_generation, expected_manifest_digest: view.subscriber_manifest_digest!, decision,
     reason: decision === "skip" ? "已核对原业务结果，结束这次通知" : "已核对现场，明确接受重试可能产生重复结果" };
 }
 
@@ -102,12 +102,10 @@ test("wrong project, stale code, stopped installation and unbound history cannot
   const rig = await fixture(t), view = rig.bus.recoveries(EVENT_BOARD)[0]!, input = confirmation(view);
   assert.throws(() => rig.bus.recover("other-board", "tester", input), { code: "plugin.event_identity_invalid" });
   assert.throws(() => rig.bus.recover(EVENT_BOARD, "tester", { ...input, reason: " " }), { code: "plugin.event_recovery_invalid" });
-  const upgraded = { ...rig.subscriber, manifest: { ...rig.subscriber.manifest, version: "2.0.0",
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } };
+  const upgraded = { ...rig.subscriber, manifest: { ...rig.subscriber.manifest, name: "Replaced subscriber" } };
   await rig.supervisor.upgrade(EVENT_SUBSCRIBER, upgraded);
   assert.throws(() => rig.bus.recover(EVENT_BOARD, "tester", input), { code: "plugin.event_recovery_changed" });
   const fresh = confirmation(rig.bus.recoveries(EVENT_BOARD)[0]!);
-  assert.equal(fresh.expected_version, "2.0.0");
   rig.supervisor.revoke(EVENT_SUBSCRIBER);
   assert.equal(rig.bus.recoveries(EVENT_BOARD)[0]!.can_recover, false);
   assert.throws(() => rig.bus.recover(EVENT_BOARD, "tester", fresh), { code: "plugin.event_recovery_changed" });

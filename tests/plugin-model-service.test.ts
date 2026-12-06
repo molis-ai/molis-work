@@ -6,8 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineInstructionPrompt, instructed, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { type PluginDefinition, type PluginHostServices, type PluginManifest, type PluginModelClient, type PluginModelResult,
-  type PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginDefinition, type PluginHostServices, type PluginManifest, type PluginModelClient, type PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -69,14 +68,14 @@ function probe(options: ProbeOptions = {}) {
   const ask = define("ask", true, asks), serial = define("ask-serial", false, asks), plain = define("ask-plain", true, []);
   const defaults: Behavior = ({ model }) => model.complete(instructed(summarize, "材料正文"));
   const on: Record<"ask" | "serial" | "plain", Behavior> = { ask: defaults, serial: defaults, plain: defaults };
-  const started: Array<PluginHostServices | undefined> = [], preflight: Array<PluginUpgradeContext["services"]> = [];
+  const started: Array<PluginHostServices | undefined> = [];
   const attempts: { atStart?: unknown } = {};
-  const manifest: PluginManifest = { plugin_uuid: pluginId, version, name: pluginId, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: pluginId, name: pluginId, summary: "Revision " + version, kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: declares ? (options.permissions ?? [{ permission: MODEL_INVOKE }]).map(item => ({ ...item, reason: "让模型把材料压成一句话" })) : [],
     capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask, serial, plain],
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+};
   const definition: PluginDefinition = { manifest, ...(execution ? { execution } : {}), ...(instructions.length ? { instructions } : {}),
     async start(context) {
       started.push(context.services);
@@ -87,9 +86,8 @@ function probe(options: ProbeOptions = {}) {
         return JSON.stringify(await on[key]({ model, caller }) ?? null);
       };
       return { kind: "app", views: [], actions: [{ ...ask, handle: run("ask") }, { ...serial, handle: run("serial") }, { ...plain, handle: run("plain") }] };
-    },
-    async validateUpgrade({ context }) { preflight.push(context.services); } };
-  return { definition, id: pluginId, ask, serial, plain, summarize, tone, on, started, preflight, attempts,
+    } };
+  return { definition, id: pluginId, ask, serial, plain, summarize, tone, on, started, attempts,
     model: (): PluginModelClient => started.at(-1)?.model ?? assert.fail("this start was given no services.model") };
 }
 
@@ -152,7 +150,7 @@ async function withoutEnvironmentModel<T>(run: () => Promise<T>): Promise<T> {
   try { return await run(); } finally { for (const name of names) if (prior[name] === undefined) delete process.env[name]; else process.env[name] = prior[name]; }
 }
 
-test("services.model is for every plugin the Host runs itself on a platform that reaches a Home, each call held to what its action names: not for a platform without a Home, or the upgrade preflight; a sandboxed package gets the same client for its broker", { timeout: 60_000 },
+test("services.model is for every plugin the Host runs itself on a platform that reaches a Home, each call held to what its action names: not for a platform without a Home; a sandboxed package gets the same client for its broker", { timeout: 60_000 },
   withDirectory(async directory => {
     const item = platformIn(directory), declared = probe(), undeclared = probe({ name: "nomodel", declares: false });
     try {
@@ -164,12 +162,6 @@ test("services.model is for every plugin the Host runs itself on a platform that
       // declares no model); a call from an action that does not name model:invoke is still refused before anything reaches the model.
       assert.deepEqual(Object.keys(undeclared.model()).sort(), ["availability", "choices", "complete"]);
       await assert.rejects(item.invoke(undeclared.ask), refusal("permission_undeclared"));
-
-      // The preflight of an upgrade is read-only: it is given no model.
-      const next = probe({ version: "1.1.0" });
-      await item.platform.runtime.upgrade({ install_id: item.installId(declared.id), definition: next.definition, ...GRANTED });
-      assert.equal(next.preflight.length, 1, "the new version's preflight ran");
-      for (const services of next.preflight) assert.equal((services as Record<string, unknown> | undefined)?.model, undefined);
     } finally { item.store.close(); }
 
     const sandboxed = platformIn(directory), boxed = probe({ name: "boxed", execution: "sandbox" });
@@ -662,9 +654,7 @@ test("S-18 RAC-50 RAC-53 background execution needs its declaration and active a
         await assert.rejects(services.background.start(async () => "startup"), { code: "plugin.background_action_required" });
         await item.actions.client.invoke(item.caller({ permissions: probe.permissions }), probe.start, { id: "no-model" });
         assert.equal(await probe.handles[0]!.result, "saved result");
-        const next = backgroundProbe(`background-${kind}`, "project", "1.1.0"); delete next.definition.stop;
-        await item.platform.runtime.upgrade({ install_id: item.installId(probe.id), definition: next.definition, grants: probe.permissions });
-        assert.equal(next.preflight.length, 1); assert.equal(next.preflight[0]!.services?.background, undefined);
+        // User 2026-12-06 §5.4 (decision 70): validateUpgrade preflight deleted.
       }
     } finally {
       await item.platform.closeCoordination();

@@ -114,10 +114,10 @@ test('S-135 PCSYNC-15/16 JSON comparison rejects newer local text even when the 
 
 test('S-135 PCSYNC-06/25 public document uses real private-KV CAS and rejects revoked and contended writes without replay', () => {
   const db = new DatabaseSync(':memory:'); db.exec(PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL);
-  const manifest: PluginManifest = { plugin_uuid: '0420c694-8c8b-4234-8a69-735df17e0c58', name: 'Notes', version: '1.0.0', kind: 'app',
+  const manifest: PluginManifest = { plugin_uuid: '0420c694-8c8b-4234-8a69-735df17e0c58', name: 'Notes', kind: 'app',
     publisher: { publisher_id: 'example' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [{ permission: 'storage:private', reason: 'notes' }] };
   let active = true;
-  const context = { plugin_id: manifest.plugin_uuid, version: manifest.version, install_id: 'notes-install', deployment: 'local' as const, grants: ['storage:private'], requireGrant() { if (!active) throw errors.revoked('revoked'); } };
+  const context = { plugin_id: manifest.plugin_uuid, install_id: 'notes-install', deployment: 'local' as const, grants: ['storage:private'], requireGrant() { if (!active) throw errors.revoked('revoked'); } };
   try {
     const absent = { read: () => null } as SyncDocumentStorage;
     assert.throws(() => createSyncDocument({ spaceId: 'personal:alice', storage: absent, authorize() {},authorizeKey(){}, initial: () => ({}), validate: value => value,

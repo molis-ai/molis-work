@@ -79,7 +79,7 @@ test("a workflow step runs any registered action — even one the Host never hea
       subject_kinds: ["ticket"], input_schema: { type: "object", properties: { note_id: { type: "integer" } }, required: ["note_id"] },
       output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } },
     async () => ({ ok: true as const }));
-  const plugin = definePlugin({ manifest: { plugin_uuid: "3d929e86-b096-4214-b2d1-5ff786680be5", version: "1.0.0", name: "工单", kind: "app",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "3d929e86-b096-4214-b2d1-5ff786680be5", name: "工单", kind: "app",
     publisher: { publisher_id: "test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "tickets:write", reason: "建工单" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [create.definition, discard.definition, note.definition, unnote.definition] },

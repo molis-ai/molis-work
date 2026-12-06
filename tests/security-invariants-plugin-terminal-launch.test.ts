@@ -54,7 +54,7 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
     query: define(where, "query", "query", ["user"], declared), others: define(where, "others", "command", ["agent", "workflow", "mcp", "plugin"], declared) });
   const actions = Object.fromEntries(halves.map(where => [where, actionsOf(where)])) as Record<Where, ReturnType<typeof actionsOf>>;
   const required = options.ownerFiles ? ["storage:private", files.read, files.write] : [];
-  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name, kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [...required.map(permission => ({ permission, reason: "启动终端探针" })),
       ...(options.terminal === false ? [] : [{ permission: TERMINAL, reason: "启动终端探针" }]), { permission: WORKSPACE, reason: "启动终端探针" }],
@@ -626,7 +626,7 @@ test("RAC-2557 S-103 an installed code package that asks for terminal:run starts
   const home = await mkdtemp(join(tmpdir(), "terminal-sandbox-"));
   // The same rule as a plugin of the Host's build (总规范 §5.9 item 69): the Manifest declares it, installing grants it, and the service's own
   // checks (this installation's user command, its grant at the call) are the only ones; no list of runtimes that may not have it.
-  const manifest = (id: string, home: boolean): PluginManifest => ({ plugin_uuid: id, version: "1.0.0", name: "terminal probe", kind: "app",
+  const manifest = (id: string, home: boolean): PluginManifest => ({ plugin_uuid: id, name: "terminal probe", kind: "app",
     ...(home ? { runtime: { scope: "home" as const } } : {}),
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "storage:private", reason: "probe" }, { permission: TERMINAL, reason: "probe" }],

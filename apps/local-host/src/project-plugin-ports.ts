@@ -226,6 +226,16 @@ export async function installPackageInProject(source: ProjectPluginHost, project
   });
 }
 
+/** Reloads a newly installed package in an already-open project runtime so its live activation picks up post-commit grants (e.g. `services.predecessor`). */
+export async function reloadInstalledPackageInProject(source: ProjectPluginHost, projectId: string, pluginId: string): Promise<void> {
+  const reference = source.host.projects().find(row => row.project_id === projectId);
+  if (!reference || !source.options.homeDirectory) return;
+  await source.host.withExistingRuntime(reference, async runtime => {
+    const installed = await runningInstalledPlugins(runtime.store, runtime.project_id);
+    await installed?.reload(pluginId);
+  });
+}
+
 /**
  * Switches one package installation of the project off or on, or takes it off (BL-623). Only an installation that came from a package is
  * reached here. Answers the state the installation is in afterwards.

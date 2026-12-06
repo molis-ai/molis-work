@@ -283,7 +283,7 @@ test("P0-09 holdKeptBodies names active, retain_history retired, sourceless item
   sources.commands.retire("proj-a", "s-retired", "retain_history", at);
   assert.deepEqual(feed.sources.list("proj-a").map(row => row.source_id), ["s-active"], "the retired source is no longer listed");
   signals.commands.submitDraft({ project_id: "proj-a", source_id: "s-signal", provider_dedupe_id: "sig-1", kind: "update", occurred_at: at, observed_at: at,
-    payload: { title: "Signal" }, content_refs: [refSignal], raw_event_id: "raw-1", adapter: { plugin_id: "fixture", version: "1.0.0" }, provenance: { source: "fixture" } });
+    payload: { title: "Signal" }, content_refs: [refSignal], raw_event_id: "raw-1", adapter: { plugin_id: "fixture"}, provenance: { source: "fixture" } });
   // Another partition holds the shared body before this partition's job names its own.
   f.ledger.hold(holder("proj-b", "s-b"), [refShared]);
   await holdKeptBodies({ feed, projectId: "proj-a", connections: undefined, commit: async (_control, body) => body(),

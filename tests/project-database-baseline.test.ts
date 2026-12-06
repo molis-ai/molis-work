@@ -37,7 +37,7 @@ const opened = shape([PROJECT_DATABASE_BASELINE.schema, ...declaring.map(manifes
  * and acceptance subjects too, and (batch 113) the assistant's proposals for that guidance. Since batch 109 (109-1) no plugin table does: a partition's library holds one project, so the plugins'
  * tables (Goals' board, Feed, Inbox, Risk) carry no `project_id` and point at nothing of the platform's.
  */
-const ROOTED = ["acceptance_subjects", "attention_dispositions", "attention_entries", "events", "guidance_entries", "guidance_proposals", "guidance_revisions", "idempotency_records", "library_artifacts", "process_items",
+const ROOTED = ["acceptance_subjects", "artifacts", "attention_dispositions", "attention_entries", "events", "guidance_entries", "guidance_proposals", "guidance_revisions", "idempotency_records",
   "project_approval_rules", "project_review_decisions"];
 
 // A project's database (repository-anti-corruption §4.1) has one current schema, made of the platform's and the Modules'
@@ -47,8 +47,8 @@ test("RAC-2360 APR-19 V7 the project database baseline is version 1 and includes
   const tables = shape(PROJECT_DATABASE_BASELINE.schema).tables;
   for (const required of [
     "project_root",
-    "library_artifacts",
-    "process_items",
+    "artifacts",
+    "artifact_versions",
     "project_approval_rules",
     "project_review_decisions",
     "project_runtime_settings",

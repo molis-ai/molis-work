@@ -334,7 +334,7 @@ for (const entry of ["intent choice", "session retain"] as const) for (const cha
     if (change !== "disabled") {
       const replacement = createCatalogIntegrationPlugin({ connectorId: "asana", providerFor: () => { throw new Error("the test reads no integration records"); } });
       // The replacement keeps the UUID and declares a different OAuth method.
-      const upgraded = { ...replacement.manifest, version: replacement.manifest.version.replace(/\d+$/u, patch => String(Number(patch) + 1)),
+      const upgraded = { ...replacement.manifest,
         connection_services: replacement.manifest.connection_services!.map(service => service.service_id !== "asana" ? service
           : { ...service, auth: { ...service.auth, methods: [...service.auth.methods.filter(method => method.kind !== "oauth"), asanaFlow] } }) };
       await registry.enable(change === "another plugin" ? alternateAsanaIntegration() : { ...replacement, manifest: upgraded });

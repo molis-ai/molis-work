@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { ArtifactsModule, createArtifactsSchema, createProcessItemsSchema, ProcessItemsModule, type ArtifactsSqliteDatabase, ARTIFACTS_PROVIDER_ID, ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
+import { ArtifactsModule, createArtifactsSchema, ProcessItemsModule, type ArtifactsSqliteDatabase, ARTIFACTS_PROVIDER_ID, ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import type { RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -24,13 +24,12 @@ function harness() {
   db.pragma("foreign_keys = ON");
   db.exec("CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('p'); CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL);");
   createArtifactsSchema(db as unknown as ArtifactsSqliteDatabase);
-  createProcessItemsSchema(db as unknown as ArtifactsSqliteDatabase);
   const append = (event: { projectId: string }) => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid);
   const open = (homeOwner?: string) => new ArtifactsModule({ db: db as unknown as ArtifactsSqliteDatabase, appendEvent: append, eventCursor: eventCursorOf(db), ...(homeOwner ? { homeOwner } : {}) });
   const registration = (actor: string, version: number, extra: Partial<RegisterArtifactVersionInput> = {}): RegisterArtifactVersionInput => ({
     project_id: "p", actor_id: actor, artifact_id: "report", version, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1, producer,
     content: { kind: "inline", payload: { text: `version ${version} by ${actor}` } }, ...pinnedArtifact("Report"), ...extra });
-  const stored = () => db.prepare("SELECT owner_actor_id FROM library_artifacts WHERE artifact_id = 'report'").all() as Array<{ owner_actor_id: string }>;
+  const stored = () => db.prepare("SELECT owner_actor_id FROM artifacts WHERE artifact_id = 'report' AND visibility = 'library'").all() as Array<{ owner_actor_id: string }>;
   return { db, open, registration, stored };
 }
 const codeOf = (action: () => unknown) => { try { action(); } catch (error) { return (error as { code?: string }).code; } return undefined; };
@@ -119,7 +118,7 @@ test("a document a workflow imported can be re-imported by the person after the 
   assert.equal(third.version, 3);
   const versions = artifacts.query.listArtifactVersions("p", first.artifact_id);
   assert.deepEqual(versions.map(version => [version.owner_actor_id, version.created_by]), [[person, "workflow-events"], [person, person], [person, "claude-code"]]);
-  assert.deepEqual(h.db.prepare("SELECT owner_actor_id FROM library_artifacts WHERE artifact_id = ?").all(first.artifact_id), [{ owner_actor_id: person }]);
+  assert.deepEqual(h.db.prepare("SELECT owner_actor_id FROM artifacts WHERE artifact_id = ? AND visibility = 'library'").all(first.artifact_id), [{ owner_actor_id: person }]);
 });
 
 test("a document imported before the Home named its owner is re-imported by the person", async () => {
@@ -128,7 +127,7 @@ test("a document imported before the Home named its owner is re-imported by the 
   const input = { source: "notion", url: "https://notion.so/x" };
   // The import of the old release: its owner is the workflow that ran it.
   const old = await importArtifactDocument(input, { ...importPorts(h.open(), "workflow-events", () => content), ownerActorId: "workflow-events" });
-  assert.deepEqual(h.db.prepare("SELECT owner_actor_id FROM library_artifacts WHERE artifact_id = ?").all(old.artifact_id), [{ owner_actor_id: "workflow-events" }]);
+  assert.deepEqual(h.db.prepare("SELECT owner_actor_id FROM artifacts WHERE artifact_id = ? AND visibility = 'library'").all(old.artifact_id), [{ owner_actor_id: "workflow-events" }]);
   content = "second draft (source edited)";
   const again = await importArtifactDocument(input, importPorts(h.open(person), person, () => content));
   assert.deepEqual([again.artifact_id, again.version, again.reused], [old.artifact_id, 2, false]);

@@ -114,7 +114,7 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
   const probe = { report(outcome: Outcome) { outcomes.push(outcome); }, refused(list: string[]) { refused.push(list); },
     async hold() { answered.resolve(); await held.promise; } };
   const state: { install_id?: string; model?: PluginModelClient; started?: StartedPackage } = {};
-  const manifest: PluginManifest = { plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Model probe", kind: "app", publisher: { publisher_id: "molis" },
+  const manifest: PluginManifest = { plugin_uuid: PLUGIN_ID, name: "Model probe", kind: "app", publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: [{ permission: MODEL_INVOKE, reason: "让模型把材料压成一句话" }, { permission: "storage:private", reason: "记下结果" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ASK, SERIAL, PLAIN] };
   const definition = { manifest, execution: "sandbox", instructions: options.instructions ?? [summarize, tone],

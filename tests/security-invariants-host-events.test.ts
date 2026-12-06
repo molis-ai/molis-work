@@ -34,10 +34,10 @@ const OWNER: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_I
 
 function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], actions: ActionDefinition[] = [],
   permissions: PluginPermissionDeclaration[] = []): PluginManifest {
-  return { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
+  return { plugin_uuid: pluginId, name: pluginId, kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    events: { publishes: [{ event_type_id: `${pluginId}.noted`, type_version: 1 }], subscribes }, actions, upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+    events: { publishes: [{ event_type_id: `${pluginId}.noted`, type_version: 1 }], subscribes }, actions };
 }
 
 /**
@@ -458,7 +458,7 @@ test("X6-08 S-54 a workspace change queued while its subscriber held workspace:r
     manifest: () => ({ ...manifest, permissions: subscriber.permissions }),
     contract: () => ({ plugin_id: W, publishes: new Map(), subscribes: [{ ...CHANGED, from_plugin_ids: new Set<string>() }] }),
     generation: () => 1,
-    installation: () => ({ install_id: "install-w", installation_generation: "generation-1", version: "1.0.0", running: true, grants: subscriber.grants }),
+    installation: () => ({ install_id: "install-w", installation_generation: "generation-1", manifest_digest: "digest-1", running: true, grants: subscriber.grants }),
     enabledPluginIds: () => [W],
     ensureStarted: async () => undefined,
     contribution: () => contribution,

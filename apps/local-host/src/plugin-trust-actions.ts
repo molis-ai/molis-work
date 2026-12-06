@@ -9,7 +9,7 @@ import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
 import { pluginPackageExport, pluginPackageExportHandler } from "./plugin-package-export.js";
 import { homeIntegrationRegistry } from "./builtin-integrations.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
-import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, repairInstalledPackage, type ProjectPluginHost } from "./project-plugin-ports.js";
+import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, reloadInstalledPackageInProject, repairInstalledPackage, type ProjectPluginHost } from "./project-plugin-ports.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginInstallDefinitions, pluginInstallHandlers } from "./plugin-install-actions.js";
 import { PluginInstallService } from "./plugin-install-service.js";
@@ -23,7 +23,8 @@ import { hostTextForCommit, textModelAvailability, type HostCompleteText } from 
 import { observeHostTextUsage } from "./host-text-observation.js";
 import type { SkillAuthoring } from "./plugin-install-actions.js";
 import { bundledPackagesDirectory } from "./bundled-packages.js";
-import { activePermissionService, recordInstallConsent } from "./permission-host.js";
+import { activePermissionService, hasInheritablePredecessorGrants, inheritPredecessorGrants, recordInstallConsent } from "./permission-host.js";
+import { builtinPluginByManifestId } from "./plugin-registry.js";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 const LOCAL_PUBLISHER_ID = "molis-home";
@@ -91,9 +92,26 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
 }
 
 function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: UnifiedPermissionService): PluginInstallService {
-  return new PluginInstallService({ sceneAfterRestart: scene => sceneAfterRestart(home, scene), activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map(homeAgentDefinitions(home).skills.settings(scope).filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages: new PluginPackageStore(home),
+  const packages = new PluginPackageStore(home);
+  return new PluginInstallService({ sceneAfterRestart: scene => sceneAfterRestart(home, scene), activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map(homeAgentDefinitions(home).skills.settings(scope).filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages,
     recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions, manifest, projectId, caller),
+    predecessorInfo: async (manifest, projectId) => {
+      const oldUuid = manifest.supersedes!;
+      const installed = await installedPluginsInProject(source, projectId, oldUuid);
+      const match = installed.find(({ record }) => record.plugin_id === oldUuid);
+      let name: string | null = match?.manifest?.name ?? builtinPluginByManifestId(oldUuid)?.manifest.name ?? null;
+      if (!name) {
+        const stored = packages.record(oldUuid);
+        if (stored?.package_digest) {
+          try { name = packages.load(oldUuid, stored.package_digest).packaged.manifest.name; } catch { /* ignore unreadable old package */ }
+        }
+      }
+      const can_inherit_grants = await hasInheritablePredecessorGrants(permissions, manifest, { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
+      return { name, can_inherit_grants };
+    },
+    inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions, manifest, caller),
     installInProject: (projectId, release, check, complete) => installPackageInProject(source, projectId, release, check, complete),
+    reloadInstalled: (projectId, pluginId) => reloadInstalledPackageInProject(source, projectId, pluginId),
     presentationCatalog: projectId => installationPresentationCatalog(source, projectId),
     assertIntegrationsFree: async manifest => (await homeIntegrationRegistry(home)).assertFree(manifest),
     installed: (projectId, keptFor) => installedPluginsInProject(source, projectId, keptFor),

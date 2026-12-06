@@ -25,7 +25,7 @@ interface Activation {
 async function routesPlugin(declared: readonly string[], routes: (activation: Activation) => PluginRouteBinding[]) {
   const activations: Activation[] = [], noted: StoppedServiceCall[] = [], ends = new WeakMap<object, () => void>();
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Route calls", kind: "app",
+    manifest: { plugin_uuid: PLUGIN_ID, name: "Route calls", kind: "app",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       routes: declared.map(route_id => ({ route_id, method: "POST" as const, path: `/${route_id}` })) },

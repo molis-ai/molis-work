@@ -109,7 +109,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   const signed = plugins.find(row => row.plugin_id === "c1903a2b-8bf7-4fc1-bea1-d584042b9fe5");
   assert.ok(shipped && signed);
   assert.ok(signed.uninstall_target);
-  assert.deepEqual([signed.name, signed.version, signed.state], [kept.name, kept.version, "running"]);
+  assert.deepEqual([signed.name, signed.state], [kept.name, "running"]);
   const projectStatus = `document.getElementById(${JSON.stringify("plugin-trust-description-project-" + shipped.install_id)})?.querySelector("span")`;
   const keptSummary = `document.getElementById(${JSON.stringify("plugin-trust-description-project-" + signed.install_id)})?.closest('summary')`;
   for (const [lang, host, fromPackage, running, installed] of [

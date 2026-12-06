@@ -873,7 +873,7 @@ test("S-mcp-session-pool S-43: a call a plugin hands in through its action direc
     const id = testPluginUuid(`com.example.${name}`);
     const action: ActionDefinition = { capability_id: `${name}.run`, version: 1, operation: "command", action: { title: name, description: "Reach the MCP tool", kind: "operation",
       effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
-    const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app", publisher: { publisher_id: "example" },
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app", publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "Reach the tool" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
       // Declaring `connections:use` names an account slot of a registered service; the custom connection below is reached through the personal space's tick, not a slot.
@@ -1156,7 +1156,7 @@ test("official MCP OAuth flows through Host into Agent selections, refreshes, an
     const registry = await homeIntegrationRegistry(temp), source = registry.mcpOwner("notion")!;
     await registry.disable(source.plugin_id);
     await registry.enable(declaredMcpPlugin("notion", source.method, { pluginId: source.plugin_id,
-      version: "9.0.0" }));
+      label: "9.0.0" }));
     await assert.rejects(library.validate(owner, tools), /已改变|断开|不可用/);
     await library.control(owner, saved.id, "connect");
     await library.validate(owner, (await library.list(owner))[0]!.tools);
@@ -1768,11 +1768,11 @@ test("RAC-2416 a service id that names a prototype member has no official MCP ad
 
 /** T068 fixtures use real Host declarations; testServers is deliberately absent. */
 function declaredMcpPlugin(serviceId: string, method: PluginMcpMethodDeclaration, identity: {
-  pluginId?: string; publisherId?: string; version?: string;
+  pluginId?: string; publisherId?: string; /** Makes other content under the same UUID (a plugin has no version). */ label?: string;
 } = {}): PluginDefinition {
   const manifest: PluginManifest = {
     plugin_uuid: identity.pluginId ?? testPluginUuid(serviceId),
-    name: "Declared MCP fixture", version: identity.version ?? "1.0.0", kind: "integration",
+    name: identity.label ? `Declared MCP fixture ${identity.label}` : "Declared MCP fixture", kind: "integration",
     publisher: { publisher_id: identity.publisherId ?? "5360f0b5-876e-497f-b1ad-48759200017e" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -2037,7 +2037,7 @@ test("RAC2881 product MCP clients are read and sent only for the original runnin
           await registry.enable(declaredMcpPlugin("huggingface", { kind: "mcp", endpoint, auth: "either" }, {
             pluginId: variant === "other-plugin" ? "9b907683-a00c-43d2-a520-c1b64f2eebdc" : originalPlugin,
             publisherId: variant === "other-publisher" ? "f64208a8-629a-4b23-84e8-8ac6d9331bfc" : "io.adeptify",
-            version: "9.0.0",
+            label: "9.0.0",
           }));
         }
         const host = createConnectorMcpHost();
@@ -2219,7 +2219,7 @@ test("RAC2885 fresh operations reject changed persistent source pins and never g
             ...(change === "pattern" ? { endpoint_pattern: { source: "^https://stable-source\\.example\\.test/mcp$", flags: "iu" as const } } : {}) };
           await registry.enable(declaredMcpPlugin("stable-source", changed, {
             pluginId: change === "owner" ? "bee1a2de-238f-4e8c-bfd4-f7d2848f44e0" : definition.manifest.plugin_uuid,
-            publisherId: definition.manifest.publisher.publisher_id, version: "1.1.0",
+            publisherId: definition.manifest.publisher.publisher_id, label: "1.1.0",
           }));
         }
         const beforeRequests = destinations.length;
@@ -2382,7 +2382,7 @@ test("RAC2885 Agent source withdrawal after validate blocks cached dispatch, inc
           withdrawn = true;
           await registry.disable(source.plugin_id);
           if (change === "reenable") await registry.enable(declaredMcpPlugin("notion", source.method, { pluginId: source.plugin_id,
-            version: "9.0.0" }));
+            label: "9.0.0" }));
         },
         onBusinessDispatch: () => { business++; },
       }));

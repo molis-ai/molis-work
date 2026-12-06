@@ -125,7 +125,7 @@ function viewsProbe(title = "My own words", zhTitle = "我自己的词", oldWord
   const read = createActionDefinition(`${id}.read`, "query", { title: "Read", description: "Read the installation’s title", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, output_schema: { type: "string" } }, 1);
   const waiting = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), tail = Promise.withResolvers<string>();
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Views probe", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Views probe", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
     capabilities: { provides: [read.capability_id] }, actions: [read], routes: [{ route_id: "words", method: "GET", path: "/words" }], artifacts: { produces: [], consumes: [] },
     ui: { contributions: [contribution_id], views: [{ view_id: "main", slot: "stage", title: "Probe", contribution_id }], locales: { default: "en", available: ["en", "zh"], text_prefix: "views-probe" } } },

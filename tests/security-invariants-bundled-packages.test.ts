@@ -68,8 +68,8 @@ test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with its display 
     const s = service(b.folder, b.home);
     const list = await s.install.bundled();
     assert.deepEqual(list.refused, []);
-    assert.deepEqual(list.plugins.map(item => [item.plugin_id, item.version, item.name, item.runtime_scope, item.publisher.publisher_id]),
-      [[PLUGIN_ID, "1.0.0", "设计与无障碍", "project", "molis-work"]], "the package is installed in a partition (batch 109-3)");
+    assert.deepEqual(list.plugins.map(item => [item.plugin_id, item.name, item.runtime_scope, item.publisher.publisher_id]),
+      [[PLUGIN_ID, "设计与无障碍", "project", "molis-work"]], "the package is installed in a partition (batch 109-3)");
     assert.ok(list.plugins[0]!.summary);
     installHostUiText();
     const english = await runWithLocale("en", () => s.install.bundled());
@@ -88,7 +88,7 @@ test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with its display 
     assert.match(review?.excerpt ?? "", /无障碍审查/);
     s.nothingWritten();
     assert.deepEqual(await s.install.confirm({ preview_id: preview.preview_id, consent: true }, who),
-      { plugin_id: PLUGIN_ID, version: "1.0.0" });
+      { plugin_id: PLUGIN_ID });
     assert.deepEqual(s.installed, [`project ${PLUGIN_ID}`]);
   } finally { await b.done(); }
 });
@@ -227,8 +227,7 @@ test("44C P-13: Home and project retain the prior package across restart until t
     const project = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
     const publisher = packageAuthor("44C-release-continuity");
     const issue = async (revision: number, author = publisher) => {
-      const bundle = contentBundle(author, { pluginId: PLUGIN_ID, scope, version: revision + ".0.0",
-        ...(revision === 2 ? { compatibleFrom: ["1.0.0"] } : {}), skills: [{ id: "notebook-review", version: revision,
+      const bundle = contentBundle(author, { pluginId: PLUGIN_ID, scope, version: revision + ".0.0", skills: [{ id: "notebook-review", version: revision,
           name: "Notebook review", body: "Read notebook edition " + revision + " in " + scope + "." }] });
       await writeFile(join(folder, PLUGIN_ID + ".json"), JSON.stringify(bundle));
     };
@@ -245,7 +244,6 @@ test("44C P-13: Home and project retain the prior package across restart until t
       };
       const check = async (revision: number) => {
         const [entry] = await skills();
-        assert.equal(entry?.pack.version, revision + ".0.0", scope);
         assert.ok(entry?.availability.available, scope);
         const client = host.actionClient(project), reader = { ...person, permissions: SKILLS_PERMISSIONS };
         if (entry.state !== "auto") await client.invoke(reader, skillCatalogActions.setState, {
@@ -257,12 +255,12 @@ test("44C P-13: Home and project retain the prior package across restart until t
         return entry.ref;
       };
       const install = async (revision: number) => {
-        const client = host.actionClient(project), version = revision + ".0.0";
+        const client = host.actionClient(project);
         const listed = await client.invoke(person, pluginInstallActions.bundled, {}) as BundledPluginList;
         const view = await client.invoke(person, pluginInstallActions.preview, { bundled: { plugin_id: PLUGIN_ID, package_digest: listed.plugins[0]!.package_digest } }) as { preview_id: string; runtime_scope: string };
         assert.equal(view.runtime_scope, scope);
-        const receipt = await client.invoke(person, pluginInstallActions.confirm, { preview_id: view.preview_id, consent: true }) as { version: string };
-        assert.equal(receipt.version, version);
+        const receipt = await client.invoke(person, pluginInstallActions.confirm, { preview_id: view.preview_id, consent: true }) as { plugin_id: string };
+        assert.equal(receipt.plugin_id, PLUGIN_ID);
       };
       assert.deepEqual(await skills(), []);
       await install(1);

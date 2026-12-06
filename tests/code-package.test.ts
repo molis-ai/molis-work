@@ -19,7 +19,7 @@ const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", PUBLISHED_AT = "2026-12-0
 type Release = Parameters<typeof codePackageDefinition>[0];
 
 function manifest(over: Partial<PluginManifest> = {}): PluginManifest {
-  return { plugin_uuid: PLUGIN, version: "1.0.0", name: "Counter", kind: "app",
+  return { plugin_uuid: PLUGIN, name: "Counter", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...over };
 }
@@ -88,7 +88,7 @@ export default {
 };\n`;
 
 const context = (project_id: string): PluginStartContext => ({ install_id: "install-1", installation_generation: "g1", provider_id: PLUGIN, plugin_id: PLUGIN,
-  version: "1.0.0", deployment: "local", grants: [], project_id, requireGrant() {} });
+  deployment: "local", grants: [], project_id, requireGrant() {} });
 /** The handler of `id`, called as the test calls it: with no caller, which the counter does not read. */
 const action = (contribution: PluginContribution, id: string): (() => unknown) => {
   const found = contribution.actions?.find(item => item.capability_id === id);

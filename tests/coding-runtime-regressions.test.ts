@@ -205,7 +205,6 @@ test("200 materials refuse a new delivery without committing receipts; removing 
       schema_version: template.schema_version,
       producer: {
         plugin_id: template.producer_plugin_id,
-        plugin_version: template.producer_plugin_version,
         binding_signature: template.producer_binding_signature,
       },
       title: `Fixed report ${index}`,

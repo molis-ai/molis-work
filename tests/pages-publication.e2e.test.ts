@@ -43,7 +43,7 @@ for (const width of [1440, 390]) {
       assert.equal(failureNote, "这次没能完成，请稍后再试。");
       assert.equal(pages.get(original.id).publication_pending, undefined);
       assert.equal(pages.get(original.id).artifact_version, 0);
-      assert.equal(project.db.prepare("SELECT 1 FROM library_artifact_versions WHERE artifact_id = ?").get("pages-" + original.id), undefined);
+      assert.equal(project.db.prepare("SELECT 1 FROM artifact_versions WHERE visibility = 'library' AND artifact_id = ?").get("pages-" + original.id), undefined);
       db.exec("DROP INDEX fail_ui_publication");
       pages.delete(sentinel.id);
       await openPages();
@@ -60,9 +60,9 @@ for (const width of [1440, 390]) {
       await waitFor("document.querySelector('[data-pages-artifact-bar]').textContent === '再存一个固定版本'");
       const final = pages.get(original.id);
       assert.equal(final.title, "后续编辑仍在文稿中"); assert.equal(final.artifact_version, 1); assert.equal(final.publication_pending, undefined);
-      const artifact = project.db.prepare("SELECT payload_json FROM library_artifact_versions WHERE artifact_id = ? AND version = 1").get(final.artifact_id) as { payload_json: string };
+      const artifact = project.db.prepare("SELECT payload_json FROM artifact_versions WHERE visibility = 'library' AND artifact_id = ? AND version = 1").get(final.artifact_id) as { payload_json: string };
       assert.equal(JSON.parse(artifact.payload_json).title, "后续编辑仍在文稿中");
-      assert.equal(project.db.prepare("SELECT COUNT(*) AS n FROM library_artifact_versions WHERE artifact_id = ?").get(final.artifact_id)!.n, 1);
+      assert.equal(project.db.prepare("SELECT COUNT(*) AS n FROM artifact_versions WHERE visibility = 'library' AND artifact_id = ?").get(final.artifact_id)!.n, 1);
       assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
       await waitFor("document.querySelector('.pages-doc-row .mw-entry-status .mw-state-ring')?.dataset.mwState === 'saved'"); // RING-07
       await screenshot("recovered");

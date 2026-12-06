@@ -5,9 +5,9 @@ import { runningPluginText, type RunningRelease } from "@molis-ai/molis-work-app
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 
 // S-31/S-page-entry-actions identity: a word may only be read from a release whose installation record still names this very
-// running Manifest (state, plugin, generation, version, signature and digest). The test uses the Host's public reader, not a
+// running Manifest (state, plugin, generation, signature and digest). The test uses the Host's public reader, not a
 // private import, so the refusal itself is exercised.
-const manifest = { plugin_uuid: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", version: "1.0.0", publisher: { publisher_id: "Example" } } as PluginManifest;
+const manifest = { plugin_uuid: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", publisher: { publisher_id: "Example" } } as PluginManifest;
 const source = { activation: { install_id: "install-1", installation_generation: 2 }, manifest };
 const release: RunningRelease = { plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "install-1" };
 const record = () => ({ state: "running", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", installation_generation: 2, version: "1.0.0",

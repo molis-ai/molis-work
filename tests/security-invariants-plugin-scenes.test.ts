@@ -108,7 +108,7 @@ async function setup(t: TestContext) {
     write();
   };
   const definition: PluginDefinition = { manifest: {
-    plugin_uuid: ID, version: "1.0.0", name: "Scene probe", kind: "app",
+    plugin_uuid: ID, name: "Scene probe", kind: "app",
     publisher: { publisher_id: "sceneprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: ["storage:private", "artifact:read", "artifact:write", "model:invoke", PERMISSION].map(permission => ({ permission, reason: "场景验证" })),
     capabilities: { provides: []}, artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] },

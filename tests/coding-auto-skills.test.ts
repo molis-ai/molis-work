@@ -29,7 +29,7 @@ const READ_LABEL = "技能 · 读取 · 读取技能正文";
 const catalogSkill = (id: string, appliesTo: "assistant" | "coding" | "both", body: string): CatalogSkill => ({
   ref: { source: { kind: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" }, install_id: "notes-install", skill_id: id },
   declaration: { skill_id: id, version: 1, name: id, summary: `${id} summary`, description: `${id} description`, applies_to: appliesTo, tools: [] },
-  body, pack: { plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", version: "1.0.0", publisher_label: "Example", scope: "project" },
+  body, pack: { plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", publisher_label: "Example", scope: "project" },
   availability: { available: true }, assertCurrent: () => undefined });
 
 test("SKP-03 SKP-10: a plugin that is no round lists the class it asks for; bodies still need the Host's frozen round", async () => {
@@ -73,7 +73,7 @@ const view = (_ref: SkillSelection): ActionView => ({ capability_id: "skills.bod
   action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [SKILLS_READ_PERMISSION], subject_kinds: [], input_schema: { type: "object" } } });
 const entry = (ref: SkillSelection): SkillCatalogEntry => ({ ref, name: ref.skill_id, description: "d", applies_to: "coding", user_invocable: true, tools: [], resources: [],
   connector_categories: [], runs_scripts: false, excerpt: "", state: "auto", settings_revision: 1,
-  pack: { plugin_id: ref.source.plugin_id, title: "Notes", version: "1.0.0", publisher_label: "Example", scope: "project" }, availability: { available: true } });
+  pack: { plugin_id: ref.source.plugin_id, title: "Notes", publisher_label: "Example", scope: "project" }, availability: { available: true } });
 
 test("SKP-10: the round hands its consumer and frozen named list to the action client its tool calls go through", async () => {
   const seen: Array<ActionSkillRound | undefined> = [];

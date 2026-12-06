@@ -22,28 +22,42 @@ test("S-skill-authoring saving, the authored actions and the workshop actions ar
 });
 
 test("S-skill-authoring an imported package with the authored UUID cannot be changed by the personal Skill editor", async () => {
-  let previews = 0, removals = 0;
-  const { manifest } = contentPackageParts("A local author", { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project });
-  const ports: SkillAuthoringPorts = {
-    installed: async () => ({ manifest }),
-    retainedOf: () => [],
-    preview: async () => { previews++; throw new Error("unexpected preview"); },
-    uninstall: async () => { removals++; },
-    install: { confirm: async () => { throw new Error("unexpected confirmation"); } },
-  };
-  const service = new SkillAuthoringService(ports);
-  await assert.rejects(service.save({ name: "mine", description: "用户要mine时使用。", applies_to: "assistant", body: "# mine", scope: "project" },
-    { project_id: "project-a", actor_id: "person" }, {} as never), { code: "skills.authored_unknown" });
-  await assert.rejects(service.remove({ scope: "project", skill_id: "weekly" },
-    { project_id: "project-a", actor_id: "person" }, {} as never), { code: "skills.authored_unknown" });
-  assert.deepEqual([previews, removals], [0, 0]);
+  for (const variant of ["missing-body", "with-resources"] as const) {
+    let previews = 0, removals = 0;
+    const { manifest } = contentPackageParts("A local author", { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project });
+    const installedManifest = variant === "with-resources"
+      ? { ...manifest, methods: manifest.methods!.map(method => ({ ...method, resources: [{ path: "skills/weekly/references/a.md", media_type: "text/markdown" }] })) }
+      : manifest;
+    const agentBodies = variant === "with-resources"
+      ? manifest.methods!.map(method => ({ entry_id: method.skill_id, kind: "skill" as const, body: "# weekly" }))
+      : undefined;
+    const ports: SkillAuthoringPorts = {
+      installed: async () => ({ manifest: installedManifest, ...(agentBodies ? { agentBodies } : {}) }),
+      retainedOf: () => [],
+      preview: async () => { previews++; throw new Error("unexpected preview"); },
+      uninstall: async () => { removals++; },
+      install: { confirm: async () => { throw new Error("unexpected confirmation"); } },
+      mayEdit: () => true,
+    };
+    const service = new SkillAuthoringService(ports);
+    await assert.rejects(service.save({ name: "mine", description: "用户要mine时使用。", applies_to: "assistant", body: "# mine", scope: "project" },
+      { project_id: "project-a", actor_id: "person" }, {} as never), { code: "skills.authored_unknown" }, variant);
+    await assert.rejects(service.remove({ scope: "project", skill_id: "weekly" },
+      { project_id: "project-a", actor_id: "person" }, {} as never), { code: "skills.authored_unknown" }, variant);
+    assert.deepEqual([previews, removals], [0, 0], variant);
+  }
 });
 
 test("S-skill-authoring who may change an own Skill is the permission service's answer: a refusal, or no answer at all, changes nothing", async () => {
+  const { manifest } = contentPackageParts("A local author", { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project, skills: [{ id: "weekly" }] });
+  const existing = {
+    manifest,
+    agentBodies: manifest.methods!.map(method => ({ entry_id: method.skill_id, kind: "skill" as const, body: "# weekly" })),
+  };
   for (const mayEdit of [() => false, undefined]) {
     let previews = 0, removals = 0;
     const ports: SkillAuthoringPorts = {
-      installed: async () => null,
+      installed: async () => existing,
       retainedOf: () => [],
       preview: async () => { previews++; throw new Error("unexpected preview"); },
       uninstall: async () => { removals++; },
@@ -52,6 +66,8 @@ test("S-skill-authoring who may change an own Skill is the permission service's 
     };
     const service = new SkillAuthoringService(ports);
     await assert.rejects(service.save({ name: "mine", description: "用户要mine时使用。", applies_to: "assistant", body: "# mine", scope: "project" },
+      { project_id: "project-a", actor_id: "person" }, {} as never), { code: "actions.forbidden" });
+    await assert.rejects(service.remove({ scope: "project", skill_id: manifest.methods![0]!.skill_id },
       { project_id: "project-a", actor_id: "person" }, {} as never), { code: "actions.forbidden" });
     assert.deepEqual([previews, removals], [0, 0], mayEdit ? "a refused check writes nothing" : "a Host without a permission service writes nothing");
   }
@@ -147,7 +163,7 @@ test("UPP-31 R22 personal space refuses scope: project known answers/settings an
       },
       declaration: { skill_id: "weekly", version: 1, name: "周报", summary: "写周报", description: "写周报时用。", tools: [], applies_to: "assistant" },
       body: "# 周报\n先梳理重点。",
-      pack: { plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home, title: "我的技能", version: "1.0.0", publisher_label: "这台电脑", authored_here: true, scope: "home" },
+      pack: { plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home, title: "我的技能", publisher_label: "这台电脑", authored_here: true, scope: "home" },
       availability: { available: true },
       assertCurrent: () => {},
     };

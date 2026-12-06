@@ -31,7 +31,7 @@ test("a Goal records, lists and removes deliverables from the 成果库, and its
   const goalId = "V1";
   const register = (artifact_id: string, version: number, title: string) => library.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user",
     artifact_id, version, artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
+    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
     content: { kind: "inline", payload: { title, body: { type: "doc", content: [] } } }, ...pinnedArtifact(title, { kind: "pages_document", id: artifact_id }, String(version)),
     ...(version > 1 ? { supersedes_version: version - 1 } : {}) });
   register("pages-plan", 1, "计划初稿");

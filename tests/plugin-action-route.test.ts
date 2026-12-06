@@ -31,7 +31,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
   let calls = 0, failStart = false;
   const contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: "19177f73-2653-4d3c-9098-00711674f6a0", version: "1.0.0", name: "Unfamiliar", kind: "app",
+    manifest: { plugin_uuid: "19177f73-2653-4d3c-9098-00711674f6a0", name: "Unfamiliar", kind: "app",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/double" }] },

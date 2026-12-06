@@ -31,7 +31,7 @@ async function diagnosticStatus(url: string): Promise<number | "unreachable"> {
 /** What a signed integration package declares; `attach` reads the declarations only, nothing runs. */
 function packageManifest(): PluginManifest {
   return {
-    plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Orphan probe", kind: "integration",
+    plugin_uuid: PLUGIN_ID, name: "Orphan probe", kind: "integration",
     publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],

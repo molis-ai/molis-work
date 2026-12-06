@@ -207,10 +207,10 @@ for (const method of ["extract", "readDocuments"] as const) for (const invalidat
       await Promise.race([entered.promise, pending]);
       if (invalidation === "cancel") abort.abort();
       else if (invalidation === "upgrade") {
-        replacement = materialsProbe("materialsprobe", { version: "1.1.0" });
-        installed.add(replacement.definition); // the test acts as the Host's code: the new version's object may run in the process (S-75 ⑥)
+        const next = materialsProbe("materialsprobe");
+        replacement = { ...next, definition: { ...next.definition, manifest: { ...next.definition.manifest, summary: "Replacement" } } };
+        installed.add(replacement.definition); // the test acts as the Host's code: the replacement object may run in the process (S-75 ⑥)
         await platform.runtime.upgrade({ install_id: install.install_id, definition: replacement.definition, grants: probe.permissions });
-        assert.equal(replacement.preflight[0]!.services?.materials, undefined, "RAC-25 upgrade preflight is read-only");
       } else {
         await platform.runtime.stop(install.install_id);
         if (invalidation === "revoke") platform.runtime.grant(install.install_id, ["storage:private"]);
@@ -247,10 +247,10 @@ for (const invalidation of ["cancel", "stop", "revoke", "upgrade"] as const) {
       await Promise.race([entered.promise, pending]);
       if (invalidation === "cancel") abort.abort();
       else if (invalidation === "upgrade") {
-        replacement = materialsProbe("materialsprobe", { version: "1.1.0" });
-        installed.add(replacement.definition); // the test acts as the Host's code: the new version's object may run in the process (S-75 ⑥)
+        const next = materialsProbe("materialsprobe");
+        replacement = { ...next, definition: { ...next.definition, manifest: { ...next.definition.manifest, summary: "Replacement" } } };
+        installed.add(replacement.definition); // the test acts as the Host's code: the replacement object may run in the process (S-75 ⑥)
         await platform.runtime.upgrade({ install_id: install.install_id, definition: replacement.definition, grants: probe.permissions });
-        assert.equal(replacement.preflight[0]!.services?.materials, undefined, "RAC-25 upgrade preflight is read-only");
       } else {
         await platform.runtime.stop(install.install_id);
         if (invalidation === "revoke") platform.runtime.grant(install.install_id, ["storage:private"]);
@@ -284,7 +284,6 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
   const definition: PluginDefinition = {
     manifest: {
       plugin_uuid: "9e0fa057-a300-4365-8807-cdc33c0be60e",
-      version: "1.0.0",
       name: "materialsqueryprobe",
       kind: "app",
       publisher: { publisher_id: "example" },
@@ -294,7 +293,6 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
       artifacts: { produces: [], consumes: [] },
       ui: { contributions: [] },
       actions: [queryAction],
-      upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] },
     },
     async start(context) {
       return {

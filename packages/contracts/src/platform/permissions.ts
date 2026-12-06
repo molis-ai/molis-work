@@ -239,8 +239,8 @@ export interface UnifiedPermissionService {
   recordGrant(caller: PermissionCaller, input: PermissionGrantInput): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
   /** Records the grant the person's own action is. */
   recordActionGrant(caller: PermissionCaller, input: PermissionActionGrantInput): Promise<{ readonly grantId: string }>;
-  /** Copies a predecessor plugin's lasting grants to its successor, only when the person chooses to (`supersedes`). */
-  copyGrantsFrom?(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid): Promise<number>;
+  /** Copies a predecessor plugin's lasting grants to its successor, only when the person chooses to (`supersedes`), intersected with `options.capabilities` when given (C-11). */
+  copyGrantsFrom?(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid, options?: { readonly capabilities?: readonly string[] }): Promise<number>;
   setDirectoryAccess(caller: PermissionCaller, partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
   /**
    * The person's stored switch for one folder of a partition (`setDirectoryAccess`), or undefined when they never set one: the project
@@ -270,7 +270,7 @@ export interface UnifiedPermissionService {
  * so a Manifest never grants itself one. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
  */
 export const RESERVED_CAPABILITY_PREFIXES = [
-  "dir:", "local:", "asset:edit:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:", "service:", "client:",
+  "dir:", "local:", "asset:edit:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:",
 ] as const;
 
 export function isReservedCapability(name: string): boolean {
@@ -331,6 +331,8 @@ export const capability = {
   clientUse: "client:use",
   spaceUse: (partitionId: string | "all") => `space:use:${partitionId}` as const,
   assetEdit: (kind: EditableAssetKind, assetId: string) => `asset:edit:${kind}:${assetId}` as const,
+  /** Lasting consent for a successor plugin (`supersedes`) to read a predecessor plugin's partition library and owner files read-only (S14, C-10). */
+  readPredecessor: (pluginUuid: PluginUuid) => `plugin:read-predecessor:${pluginUuid}` as const,
 } as const;
 
 /** Who is calling, as the Host signs it into the call context (C-05). Never read from input. A subagent calls as its parent. */

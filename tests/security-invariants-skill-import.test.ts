@@ -60,7 +60,7 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
       check?.();
       const records = recordsFor(project);
       const manifest = release.packaged!.manifest;
-      const row: PluginInstanceRecord = { install_id: manifest.plugin_uuid, package_digest: release.digest, installation_generation: "1", plugin_id: manifest.plugin_uuid, version: manifest.version,
+      const row: PluginInstanceRecord = { install_id: manifest.plugin_uuid, package_digest: release.digest, installation_generation: "1", plugin_id: manifest.plugin_uuid, 
         publisher_id: manifest.publisher.publisher_id, manifest_digest: "digest", deployment: "local", selected_entrypoint: "",
         grants: [], execution: "sandbox", state: "running", recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT,
         uninstalled_at: null, retain_private_data: false };
@@ -81,7 +81,8 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
       await hooks.installed?.();
       const record = scope === "project" ? recordsFor(project).find(item => item.plugin_id === pluginId) : undefined;
       return record && packages.load(pluginId, record.package_digest).packaged;
-    } });
+    },
+    ...(hooks.installed ? { activeScenes: async () => { await hooks.installed!(); return new Map(); } } : {}) });
   actions.registerProvider(pluginInstallProvider(install, importer));
   const control: ActionExecutionContext = { ...who, call_id: "skill-import-test", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PLUGIN_INSTALL_PERMISSIONS, SKILLS_MANAGE_PERMISSION],
     user_action: { source: "web", conversation_ref: "test", message_ref: "confirm" }, beforeEffect: async () => undefined };
@@ -139,7 +140,7 @@ test("SKC-10 S-skill-import the preview lists every Skill found, each that canno
     assert.match(by.get("linked")!.reason!, /符号链接/u);
     assert.equal(by.get("leaky")!.file_count, 1, "a resource linking out of its Skill is not read");
     assert.equal(by.get("leaky")!.compatibility, "native-only", "and the Skill says it is incomplete");
-    assert.deepEqual([preview.package.version, preview.package.installed_version], ["1.0.0", null]);
+    assert.equal(preview.package.installed, false);
     assert.match(preview.package.plugin_id, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
     h.nothingWritten();
 
@@ -167,7 +168,7 @@ test("SKC-10 S-skill-import confirming makes one locally built content package a
     const source = { kind: "runtime" as const, runtime_id: "claude-code" as const };
     const first = await h.service.preview({ source }, who);
     const result = await h.service.confirm({ preview_id: first.preview_id, skill_ids: ["notes", "agenda"], scope: "project" }, who);
-    assert.deepEqual(result, { plugin_id: first.package.plugin_id, version: "1.0.0" });
+    assert.deepEqual(result, { plugin_id: first.package.plugin_id });
     const [installed] = h.kept();
     assert.equal(installed!.manifest.kind, "content");
     assert.deepEqual(installed!.manifest.methods!.map(method => [method.skill_id, method.version]), [["notes", 1], ["agenda", 1]]);
@@ -179,11 +180,10 @@ test("SKC-10 S-skill-import confirming makes one locally built content package a
 
     // Importing the same source again upgrades the same plugin: a changed Skill takes the next version, an unchanged one keeps its own.
     const second = await h.service.preview({ source }, who);
-    assert.deepEqual([second.package.plugin_id, second.package.version, second.package.installed_version], [first.package.plugin_id, "2.0.0", "1.0.0"]);
+    assert.deepEqual([second.package.plugin_id, second.package.installed], [first.package.plugin_id, true]);
     assert.deepEqual(second.candidates.map(item => [item.skill_id, item.change]).sort(), [["agenda", "upgrade"], ["notes", "upgrade"]]);
     await h.service.confirm({ preview_id: second.preview_id, skill_ids: ["notes", "agenda"], scope: "project" }, who);
     const [upgraded] = h.kept();
-    assert.equal(upgraded!.manifest.version, "2.0.0");
     assert.deepEqual(upgraded!.manifest.methods!.map(method => [method.skill_id, method.version]), [["notes", 2], ["agenda", 1]]);
     assert.match(upgraded!.agentBodies!.find(body => body.entry_id === "notes")!.body, /改过的正文/u);
   } finally { await h.done(); }
@@ -247,35 +247,38 @@ test("SKC-10 S-skill-import more Skills than one package holds are refused, not 
   } finally { await h.done(); }
 });
 
-test("SKC-10 S-skill-import CLI pack-content packs a folder of Skills with the same packer as the import, refuses a link, and emits an installable package", async () => {
+test("SKC-10 S-skill-import CLI pack packs a folder of Skills with the same packer as the import, refuses a link, and emits an installable package", async () => {
   const h = await harness();
   try {
-    const folder = join(h.root, "pack"), output = join(h.root, "out.json"), lines: string[] = [];
-    await writeSkill(folder, "notes", good("notes"), { "references/template.md": "## 模板\n" });
+    const folder = join(h.root, "pack"), skillsDir = join(folder, "skills"), output = join(h.root, "out.json"), lines: string[] = [];
+    await writeSkill(skillsDir, "notes", good("notes"), { "references/template.md": "## 模板\n" });
     const out = { stdout: (value: string) => lines.push(value), stderr: (value: string) => lines.push(value) };
-    const options = ["--plugin-id", "aa3e670a-4aa5-43ff-869d-b039ad24b771", "--name", "打包的技能", "--version", "1.0.0", "--publisher-id", "example"];
-    // `--scope home` packs the person's own Skill pack, a member of every partition (user decision 2026-11-28); any other scope is refused.
-    assert.equal(await runPluginCli(["pack-content", folder, join(h.root, "personal.json"), ...options, "--scope", "home"], out), 0, lines.join(""));
+    const options = { plugin_uuid: "aa3e670a-4aa5-43ff-869d-b039ad24b771", name: "打包的技能", publisher_id: "example" };
+    // `scope: "home"` packs the person's own Skill pack, a member of every partition (user decision 2026-11-28); any other scope is refused.
+    await writeFile(join(folder, "pack-content.json"), JSON.stringify({ ...options, scope: "home" }));
+    assert.equal(await runPluginCli(["pack", folder, join(h.root, "personal.json")], out), 0, lines.join(""));
     const personal = JSON.parse(await readFile(join(h.root, "personal.json"), "utf8")) as PluginPackageBundle;
     assert.deepEqual(parseContentPackage(personal.payload).manifest.runtime, { scope: "home" });
     lines.length = 0;
-    assert.equal(await runPluginCli(["pack-content", folder, join(h.root, "scoped-elsewhere.json"), ...options, "--scope", "elsewhere"], out), 1);
-    assert.match(lines.join(""), /scope 只能是 project 或 home/u);
+    await writeFile(join(folder, "pack-content.json"), JSON.stringify({ ...options, scope: "elsewhere" }));
+    assert.equal(await runPluginCli(["pack", folder, join(h.root, "scoped-elsewhere.json")], out), 1);
+    assert.match(JSON.parse(lines.join("")).message, /scope 只能是 "project" 或 "home"/u);
     assert.equal(existsSync(join(h.root, "scoped-elsewhere.json")), false, "nothing is written");
     lines.length = 0;
-    assert.equal(await runPluginCli(["pack-content", folder, output, ...options], out), 0, lines.join(""));
+    await writeFile(join(folder, "pack-content.json"), JSON.stringify(options));
+    assert.equal(await runPluginCli(["pack", folder, output], out), 0, lines.join(""));
     const bundle = JSON.parse(await readFile(output, "utf8")) as PluginPackageBundle;
     assert.deepEqual(parseContentPackage(bundle.payload).manifest.methods!.map(method => method.skill_id), ["notes"]);
     assert.equal(parseContentPackage(bundle.payload).manifest.runtime, undefined, "packed for a project's partition");
     // The import's packer makes the same package from the same folder.
     const files = new Map([["SKILL.md", Buffer.from(good("notes"))], ["references/template.md", Buffer.from("## 模板\n")]]);
-    assert.deepEqual(contentPackagePayload({ plugin_uuid: "aa3e670a-4aa5-43ff-869d-b039ad24b771", version: "1.0.0", name: "打包的技能", scope: "project",
+    assert.deepEqual(contentPackagePayload({ plugin_uuid: "aa3e670a-4aa5-43ff-869d-b039ad24b771", name: "打包的技能", scope: "project",
       publisher: { publisher_id: "example" }, skills: [skillFromFolder(files)] }), bundle.payload);
     assert.equal(parsePluginPackage(bundle).payload.manifest.plugin_uuid, bundle.payload.manifest.plugin_uuid);
 
-    await symlink(join(folder, "notes", "SKILL.md"), join(folder, "notes", "references", "again.md"));
+    await symlink(join(skillsDir, "notes", "SKILL.md"), join(skillsDir, "notes", "references", "again.md"));
     lines.length = 0;
-    assert.equal(await runPluginCli(["pack-content", folder, join(h.root, "out-2.json"), ...options], out), 1);
+    assert.equal(await runPluginCli(["pack", folder, join(h.root, "out-2.json")], out), 1);
     assert.match(lines.join(""), /符号链接/u);
     assert.equal(existsSync(join(h.root, "out-2.json")), false, "nothing is written");
   } finally { await h.done(); }
@@ -289,7 +292,7 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
     await writeSkill(join(userHome, ".claude", "skills"), "plain", skillMd(["name: plain", "description: 用户要整理时使用。"]));
     const h = await installedPackageHost();
     try {
-      const prior = contentPackageDraft({ plugin_uuid: "2b5e6c27-adfc-43cc-94c1-2c66accc9b4d", version: "1.0.0", name: "Previous publication",
+      const prior = contentPackageDraft({ plugin_uuid: "2b5e6c27-adfc-43cc-94c1-2c66accc9b4d", name: "Previous publication",
         scope: "home", skills: [skillFromFolder(new Map([["SKILL.md", Buffer.from(good("prior"))]]))] });
       const { preview_id: priorPreview } = await h.client.invoke(h.person, pluginInstallActions.preview, { bundle: { payload: completeContentPackagePayload(prior, { publisher_id: "Example" }) } }) as { preview_id: string };
       await h.client.invoke(h.person, pluginInstallActions.confirm, { preview_id: priorPreview, consent: true });
@@ -303,12 +306,12 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
       assert.deepEqual(preview.candidates.map(item => [item.skill_id, item.importable, item.applies_to_from]).sort(), [["notes", true, "file"], ["plain", true, "suggested"]]);
       assert.equal(preview.applies_to, "both");
       const selected = { skill_ids: ["notes", "plain"], scope, applies_to: [{ skill_id: "plain", applies_to: "coding" }] };
-      const result = await h.client.invoke(person, confirming, { preview_id: preview.preview_id, ...selected }) as { plugin_id: string; version: string };
+      const result = await h.client.invoke(person, confirming, { preview_id: preview.preview_id, ...selected }) as { plugin_id: string };
       // A personal pack (home) is installed once in the Home's install table and is a member of every partition (user decision 2026-11-28):
       // it runs in this project as a project's pack does, and is listed with its instance's state here.
       const listed = await h.client.invoke(h.person, pluginInstallActions.installed, {}) as
-        { plugins: Array<{ plugin_id: string; version: string; state: string }> };
-      assert.deepEqual(listed.plugins.filter(item => item.plugin_id === result.plugin_id).map(item => [item.version, item.state]), [["1.0.0", "running"]]);
+        { plugins: Array<{ plugin_id: string; state: string }> };
+      assert.deepEqual(listed.plugins.filter(item => item.plugin_id === result.plugin_id).map(item => item.state), ["running"]);
       assert.deepEqual(homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === result.plugin_id).map(item => item.name).sort(), ["notes", "plain"]);
       await h.reopen();
       const catalog = await h.client.invoke({ ...person, permissions: [...person.permissions, SKILLS_READ_PERMISSION] },
@@ -326,7 +329,7 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
       await assert.rejects(h.client.invoke({ ...person, permissions: [SKILLS_MANAGE_PERMISSION] }, confirming, { preview_id: unauthorized, ...selected }), refused("actions.forbidden"));
 
       const next = await h.client.invoke(person, confirming, { preview_id: await nextPreview(), ...selected }) as typeof result;
-      assert.deepEqual(next, { ...result, version: "2.0.0" });
+      assert.deepEqual(next, result);
       const store = new PluginPackageStore(h.home);
       const upgraded = store.load(next.plugin_id).packaged!;
       assert.equal(upgraded.manifest.plugin_uuid, next.plugin_id);
@@ -352,18 +355,18 @@ test("SPC-15 S-skill-import a retained 9.0.0 makes the final import exceed the b
   const preview = async () => await h.client.invoke(person, skillImportActions.preview, { source: { kind: "runtime", runtime_id: "claude-code" } }) as SkillImportPreview;
   const pluginId = (await preview()).package.plugin_id, body = Buffer.from(markdown);
   const pack = { plugin_uuid: pluginId, name: `从 ${externalTool("claude-code").display_name} 导入的技能`, scope: "project" as const };
-  const retained = contentPackageDraft({ ...pack, version: "9.0.0", skills: [skillFromFolder(new Map([["SKILL.md", body]]), { version: 9 })] });
+  const retained = contentPackageDraft({ ...pack, skills: [skillFromFolder(new Map([["SKILL.md", body]]), { version: 9 })] });
   const { preview_id } = await h.client.invoke(person, pluginInstallActions.preview, { bundle: { payload: completeContentPackagePayload(retained, { publisher_id: "Example" }) } }) as { preview_id: string };
   await h.client.invoke(person, pluginInstallActions.confirm, { preview_id, consent: true });
   await h.control("uninstall", { plugin_id: pluginId, keep_data: true });
 
-  // The current selection fits exactly in the provisional version. With the retained release, both the package and its changed Skill take version 10.
+  // The current selection fits exactly in the provisional version. With the retained release, its changed Skill takes version 10.
   const chunk = Buffer.alloc(SKILL_LIMITS.fileBytes, "x");
   const chunkCount = Math.floor(SKILL_LIMITS.packageBytes / SKILL_LIMITS.fileBytes);
   const files = new Map<string, Buffer>([["SKILL.md", body]]);
   for (let index = 0; index < chunkCount; index++) files.set(`assets/chunk-${index}.txt`, chunk);
   const manifestBytes = () => {
-    const skill = skillFromFolder(files), { manifest } = contentPackageDraft({ ...pack, version: "1.0.0", skills: [{ ...skill, files: new Map() }] });
+    const skill = skillFromFolder(files), { manifest } = contentPackageDraft({ ...pack, skills: [{ ...skill, files: new Map() }] });
     return Buffer.byteLength(JSON.stringify({ ...manifest, publisher: { publisher_id: "molis-home" } }));
   };
   const tailBytes = SKILL_LIMITS.packageBytes - body.length - (chunkCount - 1) * chunk.length - manifestBytes();
@@ -373,11 +376,11 @@ test("SPC-15 S-skill-import a retained 9.0.0 makes the final import exceed the b
   await mkdir(join(skillsDir, "notes", "assets"));
   for (const [path, bytes] of files) await writeFile(join(skillsDir, "notes", path), bytes);
   const next = await preview();
-  assert.equal(next.package.installed_version, null);
+  assert.equal(next.package.installed, false);
   assert.equal(next.candidates.find(skill => skill.skill_id === "notes")?.importable, true);
   await assert.rejects(h.client.invoke(person, confirming, { preview_id: next.preview_id, skill_ids: ["notes"], scope: "project" }),
     error => refused("plugin.declaration_invalid")(error) && reasons(error).some(reason => reason.includes("内容包合计超过")));
-  assert.deepEqual(new PluginPackageStore(h.home).releasesOf(pluginId).map(pkg => pkg.manifest.version), ["9.0.0"]);
+  assert.deepEqual(new PluginPackageStore(h.home).releasesOf(pluginId).map(pkg => pkg.manifest.methods!.map(method => method.version)), [[9]]);
 });
 
 test("SKC-10 S-skill-import cancelled or revoked imports cannot commit after asynchronous reads", async () => {
@@ -410,7 +413,7 @@ test("SKC-10 S-skill-import cancelled or revoked imports cannot commit after asy
   }
 });
 
-test("SKC-10 imported versions span projects, selections and uninstall retain a single current package per UUID", async () => {
+test("SKC-10 imports span projects, selections and uninstall retain a single current package per UUID", async () => {
   const h = await harness();
   try {
     await writeSkill(h.skills, "notes", good("notes"));
@@ -427,11 +430,9 @@ test("SKC-10 imported versions span projects, selections and uninstall retain a 
     const third = await importInto("project-three", ["plain"]);
     h.records.splice(0);
     const fourth = await importInto(who.project_id, ["notes", "plain"]);
-    assert.deepEqual([first, second, third, fourth].map(row => row.version), ["1.0.0", "2.0.0", "3.0.0", "4.0.0"]);
-    assert.equal(new Set([first, second, third, fourth].map(row => row.plugin_id)).size, 1);
+        assert.equal(new Set([first, second, third, fourth].map(row => row.plugin_id)).size, 1);
     const current = h.recordsFor(who.project_id).find(item => item.plugin_id === first.plugin_id)!;
     const kept = h.packages.load(first.plugin_id, current.package_digest);
-    assert.equal(kept.packaged.manifest.version, fourth.version);
     assert.deepEqual(kept.packaged.manifest.methods!.map(method => method.skill_id).sort(), ["notes", "plain"]);
   } finally { await h.done(); }
 });

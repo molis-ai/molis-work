@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { describeSqliteSchema } from "@molis-ai/molis-work-storage";
-import type { PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { homeStores, MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -91,20 +90,15 @@ for (const version of [2, 1] as const) {
 // plugins in the Home runtime. Batch 109-3 removed that runtime for every plugin but the Home's own surfaces, and a test can no longer
 // put a plugin there; a plugin's private values are its partition's, which the case below checks.
 
-test("W3-06-F-04 candidate preflight is read-only and failed startup restores the original Home KV", { timeout: 60_000 }, async t => {
+test("W3-06-F-04 a failed startup of the replacement restores the original Home KV", { timeout: 60_000 }, async t => {
   // The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), whose private values it keeps there.
   const probe = homeProbe(undefined, undefined, "project"), next = homeProbe("homeprobe", "1.1.0", "project");
   // The test acts as the Host's code: the candidate is the one other object admitted to the process (S-75 ⑥).
   const { host, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition], installed: new Set([next.definition]) } });
   const { platform, install } = await grantHomeProbe(host, await project("Candidate preflight"), probe);
   probe.contexts.at(-1)!.services!.storage!.set("draft", "original draft");
-  let checked: PluginUpgradeContext["services"];
-  next.definition.validateUpgrade = async ({ context }) => { checked = context.services; assert.equal(context.services!.storage!.get("draft"), "original draft"); };
   next.definition.start = async context => { context.services!.storage!.set("draft", "candidate corruption"); throw new Error("candidate failed"); };
   await assert.rejects(platform.runtime.upgrade({ install_id: install.install_id, definition: next.definition, grants: probe.permissions }), /启动失败/u);
-  assert.deepEqual(Object.keys(checked!).sort(), ["storage"]);
-  assert.deepEqual(Object.keys(checked!.storage!).sort(), ["get"]);
-  assert.equal(platform.runtime.get(install.install_id).version, "1.0.0");
   assert.equal(platform.runtime.get(install.install_id).state, "running");
   assert.equal(probe.contexts.at(-1)!.services!.storage!.get("draft"), "original draft");
 });

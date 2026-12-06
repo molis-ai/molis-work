@@ -46,7 +46,7 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
   const beforeState = await goals.invoke(goalsActions.state, { goal_id });
   const progress = { goal_id, body: "One genuinely authorized note", idempotency_key: "typed-note" };
   const definition: PluginDefinition = { manifest: {
-    plugin_uuid: "2bc5c8f1-606d-407e-8c01-94ccdc97aea9", version: "1.0.0", name: "Typed consumer", kind: "app",
+    plugin_uuid: "2bc5c8f1-606d-407e-8c01-94ccdc97aea9", name: "Typed consumer", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "goals:write", reason: "Record authorized progress" }],
     capabilities: { provides: [] },
@@ -140,7 +140,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
       artifacts, processItems, ui: new UiHost(), dependencyCheck: reference => host.client(project).availability(reference, { consumer: "plugin" }),
       privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), { owners: ISOLATED_OWNERS, actions });
     let capturedSdk: PluginActionClient | undefined;
-    const definition: PluginDefinition = { manifest: { plugin_uuid: "4c1a2f75-2929-4e0e-9dd5-f93f4388bd59", version: "1.0.0", name: "Tail consumer", kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: "4c1a2f75-2929-4e0e-9dd5-f93f4388bd59", name: "Tail consumer", kind: "app",
       publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
       async start(context) { capturedSdk = context.services?.actions; return { kind: "app" }; } };

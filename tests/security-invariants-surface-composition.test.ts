@@ -129,7 +129,7 @@ test("S-surface-composition SCS-04 a real plugin call does not share the person'
     input_schema: { type: "object" }, output_schema: { type: "string" },
   } };
   const plugin: PluginDefinition = { manifest: {
-    plugin_uuid: "083c0f12-a4b5-4276-a5a8-16b30cd7f784", name: "Surface probe", version: "1.0.0",
+    plugin_uuid: "083c0f12-a4b5-4276-a5a8-16b30cd7f784", name: "Surface probe", 
     kind: "app", publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./probe.mjs" }],
     permissions: [{ permission: "actions:invoke", reason: "Ask for a surface description" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read],

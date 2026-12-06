@@ -218,12 +218,12 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
 
   // 5. Re-enable brings it back; uninstall (`keep_data: true`) removes it immediately again.
   const overview = await (await f.request(`/projects/${project.project_id}/api/plugin-trust/overview`)).json() as {
-    plugins: Array<{ plugin_id: string; install_id: string; installation_generation: string; manifest_digest: string; version: string; uninstall_target: unknown }>;
+    plugins: Array<{ plugin_id: string; install_id: string; installation_generation: string; manifest_digest: string; uninstall_target: unknown }>;
   };
   const row = overview.plugins.find(item => item.plugin_id === "9f39a651-249d-4fcb-9915-0b25dec581b8")!;
   const enableResp = await f.request(`/projects/${project.project_id}/api/plugin-trust/installed/enable`, {
     method: "POST",
-    body: { plugin_id: "9f39a651-249d-4fcb-9915-0b25dec581b8", expected_installation: { scope: "project", install_id: row.install_id, installation_generation: row.installation_generation, version: row.version, manifest_digest: row.manifest_digest } },
+    body: { plugin_id: "9f39a651-249d-4fcb-9915-0b25dec581b8", expected_installation: { scope: "project", install_id: row.install_id, installation_generation: row.installation_generation, manifest_digest: row.manifest_digest } },
   });
   assert.equal(enableResp.status, 200);
   await go(`/projects/${project.project_id}/settings/kit`);

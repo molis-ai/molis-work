@@ -34,11 +34,11 @@ function probe() {
     permissions: [write], subject_kinds: [], scheduling: "concurrent", title: "写几项并撤销一部分", description: "写几项并撤销一部分", kind: "operation", effect: "local_write",
     input_schema: { type: "object", required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" } } },
     output_schema: { type: "boolean" } } };
-  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, JOURNAL].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { project: table },
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+ };
   const insert = (tx: PluginProjectDatabaseTransaction, text: string) => tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [text]);
   const event = (tx: PluginProjectDatabaseTransaction, name: string) => tx.journal.appendEvent({ eventId: `ev-${name}`, actorId: OWNER, type: "probe.noted",
     objectType: "probe", objectId: name, reason: "测试", payload: { name }, at: AT });

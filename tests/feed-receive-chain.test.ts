@@ -35,7 +35,7 @@ function rawEvent(id: string, cursorAfter?: unknown): ConnectorRawEvent {
 function adapter(failOnceFor?: string): RawEventAdapter {
   let failed = false;
   return {
-    adapter: { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e", version: "1.0.0" },
+    adapter: { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e", },
     toSignalDraft(event) {
       if (!failed && event.provider_dedupe_id === failOnceFor) {
         failed = true;
@@ -91,7 +91,7 @@ test("FAS-01: rejected Signal drafts leave records, revisions and events unchang
     const signals = new SignalsModule(fromProjectConnection(store.db));
     const draft = { project_id: DEMO_PROJECT_ID, source_id: "fas-source", provider_dedupe_id: "fas-event", kind: "update",
       occurred_at: "2026-09-02T08:00:00.000Z", observed_at: "2026-09-02T08:00:01.000Z", payload: { title: "Accepted event" },
-      raw_event_id: "fas-raw-event", adapter: { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e", version: "1.0.0" }, provenance: {} };
+      raw_event_id: "fas-raw-event", adapter: { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" }, provenance: {} };
     const accepted = signals.commands.submitDraft(draft);
     const records = signals.query.list(DEMO_PROJECT_ID), events = signals.events.list(DEMO_PROJECT_ID);
     const revisions = store.db.prepare("SELECT * FROM signal_revisions ORDER BY signal_id, revision").all();
@@ -413,7 +413,7 @@ test("repeated Adapter failure quarantines the Raw Event without polling past it
         { maxDeliveryAttempts: 2 },
       );
       const failingAdapter: RawEventAdapter = {
-        adapter: { plugin_id: "1b5668e8-9149-497e-8583-b11106759740", version: "1.0.0" },
+        adapter: { plugin_id: "1b5668e8-9149-497e-8583-b11106759740", },
         toSignalDraft() { throw new Error("poison event"); },
       };
       const run = () => listener.run({

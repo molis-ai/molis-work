@@ -13,7 +13,7 @@ test("a 成果 version lists the Assistant work that started from it, and opens 
   const library = openProjectVersionStores(store);
   library.artifacts.commands.registerVersion({ project_id: projectId!, actor_id: "web-user", artifact_id: "pages-brief", version: 1,
     artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
     content: { kind: "inline", payload: { title: "需求说明", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "范围与验收" }] }] } } },
     ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, "1") });
   const version = `/projects/${projectId}/artifacts/pages-brief/versions/1`;

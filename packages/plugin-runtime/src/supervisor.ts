@@ -374,7 +374,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
   installation(pluginId: string) {
     if (!this.#isEnabled(pluginId)) return undefined;
     const record = this.#runtime.list().find(item => item.plugin_id === pluginId && item.state !== "uninstalled");
-    return record ? { install_id: record.install_id, installation_generation: record.installation_generation,
+    return record ? { install_id: record.install_id, installation_generation: record.installation_generation, manifest_digest: record.manifest_digest,
       running: record.state === "running" && this.#runtime.contribution(record.install_id) !== null, grants: [...record.grants] } : undefined;
   }
 

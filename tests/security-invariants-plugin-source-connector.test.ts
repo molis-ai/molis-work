@@ -166,7 +166,7 @@ test("S-97 RAC-1020: what the Host's side returns is rebuilt, so no connection, 
   const receipt = { ...RECEIPT, connection_id: "c1", credential_ref: "ref", token_refs: { access: "a" } };
   const accounts = { github: { bound: true, pullable: true, title: "GitHub", connection_id: "c1", display_name: "Work", credential_ref: "ref" } };
   const { client, inAction } = rig(stub(fresh(), { open: async () => adapter, pull: async () => receipt, accounts: async () => accounts }), { project_id: "p-1" });
-  assert.deepEqual(await inAction(() => client.open("github", "github")), { adapter: { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", version: "1.3.0" } });
+  assert.deepEqual(await inAction(() => client.open("github", "github")), { adapter: { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277" } });
   assert.deepEqual(Object.keys(await inAction(() => client.pull(pullRequest))).sort(), ["completed_at", "driver_id", "receipt_id", "result", "started_at"]);
   assert.deepEqual(await inAction(() => client.accounts(["github"]), { declared: [CONNECTOR] }), { github: { bound: true, pullable: true, title: "GitHub" } });
   // What it gets is a copy: changing it changes nothing the Host's side holds.
@@ -424,7 +424,7 @@ test("S-97 FI-C-01: ABA never revives an old pull and does not cancel another re
 test("S-97 RAC-1022: adapting uses the registry's adapter with no account, and accounts answers only whether the Home has one", { timeout: 60_000 }, async t => {
   const f = await hostRig(t);
   // The installed adapter as its Manifest says it now: the version moves with the package (1.4.0 since W5-11 slice 4), the assertion does not.
-  assert.deepEqual(await f.port.open("github", "github"), { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", version: githubIntegrationManifest.version });
+  assert.deepEqual(await f.port.open("github", "github"), { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277" });
   const draft = await f.port.adapt(f.target, "github", { ...EVENT, payload: { externalId: "n1", title: "Review requested", summary: "s" } });
   assert.equal(typeof draft.kind, "string");
   assert.equal(f.bindings.at(-1)!.connection_id, null, "adapting touched no account");
@@ -467,7 +467,7 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
       scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions, scheduling: "concurrent", input_schema: { type: "object" }, output_schema: {} } };
     const contexts: Array<{ services: PluginHostServices | undefined }> = [];
     let work: (services: PluginHostServices, caller: ActionExecutionContext) => Promise<unknown> = async () => null;
-    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: permissions.map(permission => ({ permission, reason: "Pull an account source" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run],

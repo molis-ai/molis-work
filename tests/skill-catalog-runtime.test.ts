@@ -326,11 +326,11 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
 
   // 4. Re-enable brings `"field-notes"` back, and uninstall (even with keep_data: true) removes it immediately.
   const overviewResp = await f.request(`/projects/${projectA.project_id}/api/plugin-trust/overview`);
-  const overview = await overviewResp.json() as { plugins: Array<{ plugin_id: string; install_id: string; installation_generation: string; manifest_digest: string; version: string; uninstall_target: unknown }> };
+  const overview = await overviewResp.json() as { plugins: Array<{ plugin_id: string; install_id: string; installation_generation: string; manifest_digest: string; uninstall_target: unknown }> };
   const rowA = overview.plugins.find(item => item.plugin_id === "9f39a651-249d-4fcb-9915-0b25dec581b8")!;
   const reenabled = await post(`/projects/${projectA.project_id}/api/plugin-trust/installed/enable`, {
     plugin_id: "9f39a651-249d-4fcb-9915-0b25dec581b8",
-    expected_installation: { scope: "project", install_id: rowA.install_id, installation_generation: rowA.installation_generation, version: rowA.version, manifest_digest: rowA.manifest_digest },
+    expected_installation: { scope: "project", install_id: rowA.install_id, installation_generation: rowA.installation_generation, manifest_digest: rowA.manifest_digest },
   });
   assert.equal(reenabled.status, 200, JSON.stringify(reenabled.body));
   assert.ok((await skillScenes(projectA.project_id)).some(row => row.scene === "field-notes"));

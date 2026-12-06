@@ -7,6 +7,7 @@ import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { replaceHomeSlice } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { withContextJourneys } from "../apps/local-host/dist/context-onboarding-store.js";
 import { probePlugin } from "./fixtures/probe-plugin.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
@@ -142,4 +143,86 @@ test("SCS-12 a home word grant is refused once forged, misused, replaced, releas
   await f.host.closeProject(f.created.reference);
   await f.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.created.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" } }, f.created.reference);
   assert.equal((await f.locales({ locale: "en", surface_text: newer })).status, 403, "the same release started again is another activation");
+});
+
+test("draftWords issues exact-release word grants from the drafting partition and refuses once installation_generation or manifest_digest changes", { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  const rootShell = await fetch(f.origin + "/");
+  const cookie = rootShell.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"))?.split(";")[0];
+  const proof = /<meta name="molis-work-page-session" content="([^"]+)"/u.exec(await rootShell.text())?.[1];
+  assert.ok(cookie && proof);
+  const rootHeaders = { cookie, "x-molis-work-page-session": proof };
+
+  const records = await f.host.withProject(f.created.reference, runtime => installRecordsOf(runtime.store.db));
+  const original = records.list().find(item => item.plugin_id === f.dual.id)!;
+  const journeyId = randomUUID();
+  withContextJourneys(f.home, store => {
+    const created = store.create(journeyId, f.created.project_id);
+    return store.save({
+      ...created,
+      phase: "review",
+      drafts: {
+        plugin_id: f.dual.id,
+        surface: f.dual.id,
+        status: "ready",
+        key: "draft-key",
+        install_id: original.install_id,
+        installation_generation: original.installation_generation,
+        manifest_digest: original.manifest_digest,
+        total: 1,
+        error: null,
+        timing: { ms: 0, calls: 0 },
+        batches: [{
+          batch_id: "batch-1",
+          snapshot: {
+            batch_id: "batch-1",
+            revision: 1,
+            notes: [{ key: "surface-dual.note" }],
+            reference_only: 0,
+            candidates: [{
+              candidate_id: "c-1",
+              title: "Task",
+              selected: true,
+              label: { text: { key: "surface-dual.project-summary" }, state: "idle" },
+              meta: [],
+              decision: null,
+            }],
+          },
+        }],
+      },
+    });
+  });
+
+  const wordsUrl = `/api/onboarding/context/${journeyId}/words?project=${encodeURIComponent(f.created.project_id)}`;
+  const wordsRes = await f.request(wordsUrl, { authorized: false, headers: rootHeaders });
+  assert.equal(wordsRes.status, 200, await wordsRes.clone().text());
+  const { surface_text } = await wordsRes.json() as { surface_text: { ref: string; owner: string; positions: string[]; partition_id?: string | null }[] };
+  assert.equal(surface_text.length, 1);
+  assert.equal(surface_text[0]!.owner, f.dual.id);
+  assert.equal(surface_text[0]!.partition_id, f.created.project_id);
+  assert.deepEqual(surface_text[0]!.positions, ["onboarding:drafts"]);
+
+  const ref = surface_text[0]!.ref;
+  const locRes = await f.request("/api/ui/locales?" + new URLSearchParams({ locale: "en", surface_text: ref }), { authorized: false, headers: rootHeaders });
+  assert.equal(locRes.status, 200, await locRes.clone().text());
+  const { texts } = await locRes.json() as Locales;
+  assert.equal(texts?.length, 1);
+  assert.deepEqual(texts![0]!.packs.find(item => item.locale === "en")?.messages, {
+    "surface-dual.project-summary": "Project project in {project}",
+    "surface-dual.note": "Note from project",
+  });
+
+  // Changing installation_generation invalidates both the existing grant and new draftWords requests.
+  records.save({ ...original, installation_generation: original.installation_generation + "-next" });
+  try {
+    const staleLoc = await f.request("/api/ui/locales?" + new URLSearchParams({ locale: "en", surface_text: ref }), { authorized: false, headers: rootHeaders });
+    assert.equal(staleLoc.status, 403, "existing draft word grant refuses after installation_generation changes");
+    const staleWords = await f.request(wordsUrl, { authorized: false, headers: rootHeaders });
+    assert.equal(staleWords.status, 200);
+    assert.deepEqual((await staleWords.json() as { surface_text: unknown[] }).surface_text, [], "draftWords refuses to mint a grant when live installation_generation no longer matches draft time");
+  } finally {
+    records.save(original);
+  }
+  const recovered = await f.request("/api/ui/locales?" + new URLSearchParams({ locale: "en", surface_text: ref }), { authorized: false, headers: rootHeaders });
+  assert.equal(recovered.status, 200);
 });

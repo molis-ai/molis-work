@@ -35,7 +35,7 @@ test("losing the Ledger does not delete Goal, Artifact or Feed content or recrea
     const goal = first.coordinator.goalQueries.readGoalContract("project", "goal").goal;
     const artifact = first.library.artifacts.commands.registerVersion({ ...pinnedArtifact("Original report"), project_id: "project", artifact_id: "report", version: 1,
       actor_id: "user", artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-      producer: { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", plugin_version: "1.0.0", binding_signature: "official-writer" },
+      producer: { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", binding_signature: "official-writer" },
       content: { kind: "inline", payload: { text: "Original report", custom: [1, 2] } }, metadata: {} }).artifact;
     const item = first.feed.commands.ingest({ project_id: "project", source_id: "source", source_kind: "github",
       source_label: "GitHub", external_id: "issue", title: "Original issue", summary: "Original summary",

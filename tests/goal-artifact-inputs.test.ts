@@ -35,7 +35,7 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
   t.after(async () => { store.close(); });  await (await fetchProject(origin + "/health")).text();
   for (const version of [1, 2]) library.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", artifact_id: "pages-brief", version,
     artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
     content: { kind: "inline", payload: { title: "需求说明", body: { type: "doc", content: [] } } }, ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, String(version)),
     ...(version > 1 ? { supersedes_version: 1 } : {}) });
   const post = (body: unknown) => fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs`, { method: "POST",

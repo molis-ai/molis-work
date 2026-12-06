@@ -92,6 +92,6 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     } finally { releaseRead(); }
     const result = await pending; await completed.promise;
     assert.ok(result && result.status >= 400, JSON.stringify(result)); assert.deepEqual(sessions.plan(DEMO_PROJECT_ID, "app"), before);
-    assert.equal(store.db.prepare("SELECT count(*) AS count FROM library_artifact_versions").get()!.count, 0);
-    assert.equal(store.db.prepare("SELECT count(*) AS count FROM process_item_versions").get()!.count, 0);
+    assert.equal(store.db.prepare("SELECT count(*) AS count FROM artifact_versions WHERE visibility = 'library'").get()!.count, 0);
+    assert.equal(store.db.prepare("SELECT count(*) AS count FROM artifact_versions WHERE visibility = 'internal'").get()!.count, 0);
   });

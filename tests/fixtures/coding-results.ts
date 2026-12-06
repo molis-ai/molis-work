@@ -20,7 +20,7 @@ export const OWNER = "web-user";
 const key = (ref: ArtifactReference) => `${ref.artifact_id}@${ref.version}`;
 
 const fixed = (over: Partial<FixedVersionRecord> & Pick<FixedVersionRecord, "artifact_id" | "artifact_type_id" | "payload">): FixedVersionRecord => ({
-  version: 1, project_id: PROJECT_ID, schema_version: 1, producer_plugin_id: CODING_PLUGIN, producer_plugin_version: "1.20.0",
+  version: 1, project_id: PROJECT_ID, schema_version: 1, producer_plugin_id: CODING_PLUGIN, 
   producer_binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", owner_actor_id: OWNER, content_kind: "inline", content_ref: null, content_digest: "digest",
   size_bytes: 1, metadata: {}, scope: "team_project", availability: "available", unavailable_reason: null, lifecycle_state: "active",
   supersedes_version: null, created_by: OWNER, created_at: "2026-10-20T08:30:00.000Z", archived_at: null, archived_by: null, ...over });

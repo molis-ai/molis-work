@@ -66,6 +66,8 @@ export const pluginInstallActions = {
       origins: { type: "array", items: { type: "object", required: ["service_id", "title", "origins"], properties: { service_id: text, title: text, origins: { type: "array", items: text } } } },
       // The package's own code uses this computer's files or network (Manifest `local_access`, spec §3.4): asked on the same sheet.
       local_access: { type: "object", required: ["files", "network", "reason"], properties: { files: { type: "boolean" }, network: { type: "boolean" }, reason: { type: "string" } } },
+      // Predecessor plugin declared by `supersedes` (S14): read-only consent on install, optional grant inheritance.
+      predecessor: { type: "object", required: ["plugin_id", "name", "can_inherit_grants"], properties: { plugin_id: text, name: { type: ["string", "null"] }, can_inherit_grants: { type: "boolean" } } },
       preview: { type: "object", required: ["plugin_id", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text,
         permissions: { type: "array", items: permissionView },
@@ -83,7 +85,7 @@ export const pluginInstallActions = {
   confirm: { capability_id: "plugins.install.confirm", version: 1, operation: "command", action: { ...metadata, scope: "project",
     title: "确认安装插件包", description: "安装一次预览里看过的包：确认它要的权限：这一次同意就是允许它使用预览里列出的全部权限，装好后都生效，不想用就停用或卸载。预览提示无法读取旧数据时，只有本人明确选择放弃旧数据才能安装。预览用过一次就作废。",
     kind: "operation", effect: "local_write", permissions: [PLUGIN_INSTALL_WRITE],
-    input_schema: { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" } },
+    input_schema: { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" }, inherit_predecessor_grants: { type: "boolean" } },
       required: ["preview_id", "consent"] },
     output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text } } } } as ActionDefinition<PluginInstallConfirmInput, PluginInstallConfirmResult>,
   homeInstalled: { capability_id: "plugins.home.installed.list", version: 1, operation: "query", action: { ...metadata, scope: "home",

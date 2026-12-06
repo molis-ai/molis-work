@@ -186,8 +186,8 @@ test("a confirmed replacement keeps the installation's private data and Artifact
   const preview = artifactPreview(base.manifest.plugin_uuid);
   const make = (version: string): PluginDefinition => ({
     ...base,
-    manifest: { ...base.manifest, version,
-      ...(version === "2.0.0" ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {}),
+    // A plugin has no version: the label only makes the content differ under the same UUID.
+    manifest: { ...base.manifest, summary: "Revision " + version,
       permissions: [...base.manifest.permissions, ...["storage:private", "artifact:write", "artifact:read", "ui:register"]
         .map(permission => ({ permission, reason: "Compatible Host fixture" }))],
       actions: [...(base.manifest.actions ?? []), preview.definition],
@@ -196,7 +196,6 @@ test("a confirmed replacement keeps the installation's private data and Artifact
       ui: { contributions: ["example.compatible"] } },
     async start(context) {
       contexts.push(context);
-      assert.equal(context.version, version);
       if (failStart) throw new Error("fixture still broken");
       const count = Number(context.services!.storage!.get("visits") ?? "0") + 1;
       context.services!.storage!.set("visits", String(count));
@@ -229,9 +228,7 @@ test("a confirmed replacement keeps the installation's private data and Artifact
     await runtime.reportCrash(installed.install_id);
     assert.equal(previous.services!.storage!.get("visits"), undefined, "BL-411: outside every call a crashed activation's handle is refused and answers nothing");
     await runtime.recover(installed.install_id);
-    assert.equal(contexts.at(-1)!.version, "2.0.0");
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "3");
-    assert.equal(runtime.get(installed.install_id).version, "2.0.0");
     assert.equal(runtime.get(installed.install_id).installation_generation, installed.installation_generation, "the same installation");
     assert.deepEqual(runtime.get(installed.install_id).grants, installed.grants);
     failStart = true;
@@ -246,7 +243,6 @@ test("a confirmed replacement keeps the installation's private data and Artifact
     failStart = false;
     await runtime.recover(installed.install_id, { release_quarantine: true });
     assert.equal(runtime.get(installed.install_id).state, "running");
-    assert.equal(runtime.get(installed.install_id).version, "2.0.0");
     assert.equal(runtime.get(installed.install_id).recovery_count, 0);
     assert.deepEqual(runtime.get(installed.install_id).grants, installed.grants);
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "4");

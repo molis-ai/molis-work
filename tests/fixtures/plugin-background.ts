@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginBackgroundExecution, PluginExecutionControl, PluginStartContext, PluginRouteRequest, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginBackgroundExecution, PluginExecutionControl, PluginStartContext, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { homeProbe } from "./home-runtime.js";
 
 export function backgroundProbe(name = "backgroundprobe", scope: "home" | "project" = "home", version = "1.0.0") {
-  const probe = homeProbe(name, version), handles: PluginBackgroundExecution<string>[] = [], controls: PluginExecutionControl[] = [], preflight: PluginUpgradeContext[] = [];
+  const probe = homeProbe(name, version), handles: PluginBackgroundExecution<string>[] = [], controls: PluginExecutionControl[] = [];
   const callers: ActionExecutionContext[] = [], requests: PluginRouteRequest[] = [];
   const input = { type: "object", required: ["id"], properties: { id: { type: "string", minLength: 1 } } };
   const state = { enum: ["running", "succeeded", "failed"] };
@@ -23,7 +23,6 @@ export function backgroundProbe(name = "backgroundprobe", scope: "home" | "proje
     beforeStart: async (_caller: ActionExecutionContext) => {},
     signal: undefined as AbortSignal | undefined,
   };
-  probe.definition.validateUpgrade = ({ context }) => { preflight.push(context); };
   if (scope === "project") probe.definition.stop = async context => {
     assert.throws(() => context.services!.storage!.set("after-stop", "refused"), { code: "plugin.grant_denied" });
     await probe.behavior.stop(context);
@@ -58,6 +57,6 @@ export function backgroundProbe(name = "backgroundprobe", scope: "home" | "proje
       ...[start, serial, undeclared, query].map(definition => ({ ...definition, handle: run })),
     ], routes: [...contribution.routes!, { ...binding, handle: request => { requests.push(request); return binding.handle(request); } }] };
   };
-  return { ...probe, start, status, serial, undeclared, query, behavior, lifecycle: probe.behavior, preflight, handles, controls, callers, requests,
+  return { ...probe, start, status, serial, undeclared, query, behavior, lifecycle: probe.behavior, handles, controls, callers, requests,
     stored: (key: string) => probe.contexts.at(-1)!.services!.storage!.get(key) };
 }

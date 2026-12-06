@@ -62,7 +62,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   const noticeHas = (words: string) => `document.querySelector('[data-kit-notice]')?.innerText.includes(${JSON.stringify(words)})`;
   const kitPath = `${f.origin}/projects/${project.project_id}/settings/kit`;
   /** A catalog entry opened by its link, as a receipt or a search result opens it. */
-  const linkTo = (entry: SkillCatalogEntry) => `${kitPath}?install=${entry.ref.install_id}&skill=${entry.ref.skill_id}&generation=${entry.ref.installation_generation}&version=${entry.ref.version}`;
+  const linkTo = (entry: SkillCatalogEntry) => `${kitPath}?install=${entry.ref.install_id}&skill=${entry.ref.skill_id}&generation=${entry.ref.installation_generation}`;
 
   await page.command("Page.navigate", { url: kitPath });
   await page.wait("!!document.querySelector('[data-kit-body] .mw-item__pick')");
@@ -152,7 +152,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.wait("document.querySelectorAll('.sk-case [data-kit-act=sk-run]').length === 2", { describe: state });
   await page.evaluate("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]').click()");
   await page.wait("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]')?.innerText.includes('再回放')", { describe: state });
-  assert.equal((await mine())[0]?.ref.version, 1, "trying keeps nothing and changes nothing");
+  assert.equal(await versionOf((await mine())[0]), 1, "trying keeps nothing and changes nothing");
   await page.click(save);
   await page.wait(noticeHas("已保存，下一次用到时就用新的"), { describe: state });
   [skill] = await mine();
@@ -167,7 +167,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.fill("#au-body", "# 不要了的改动");
   await page.click(act("sk-close"));
   await page.wait("!document.querySelector('[data-sk-work]') && !!document.querySelector('.mw-list-detail')", { describe: state });
-  assert.equal((await mine())[0]?.ref.version, 2, "leaving the form writes nothing");
+  assert.equal(await versionOf((await mine())[0]), 2, "leaving the form writes nothing");
 
   // B42-F06 / B42-F07: the receipt of a deletion describes exactly what can be restored.
   await page.click(act("skill-delete"));
@@ -191,7 +191,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.click(save);
   await page.wait(noticeHas("已保存，下一次用到时就用新的"), { describe: state });
   [skill] = await mine();
-  assert.equal(skill!.ref.version, 3);
+  assert.equal(await versionOf(skill), 3);
   assert.equal((await api<SkillAuthoredSource>("source", { ref: skill!.ref })).body, "# 页面里保存的做法");
 
   // 改一份通用技能：说明不能直接改；「改一份我的」打开表单；写进占位符就列出来让你换成自己用的；保存时把原来的关掉。

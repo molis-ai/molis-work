@@ -28,7 +28,7 @@ function artifactAuthor(name: string, schemaVersion = 1) {
   const pluginId = testPluginUuid(`com.example.${name}`);
   const preview = artifactPreview(pluginId);
   const manifest: PluginManifest = {
-    plugin_uuid: pluginId, version: "1.0.0", name, kind: "app",
+    plugin_uuid: pluginId, name, kind: "app",
     publisher: { publisher_id: "fixture" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
@@ -80,7 +80,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
     const value = { ...pinnedArtifact("First", { kind: "note", id: "plugin-note" }), artifact_id: "plugin-note", version: 1, artifact_type_id: "example.note", schema_version: 1,
       content: { kind: "inline" as const, payload: { title: "First", custom: [1, "opaque", null] } },
       project_id: "forged-board", actor_id: "forged-user", scope: "team_project", team_share_authorized: true,
-      producer: { plugin_id: "forged", plugin_version: "9.0.0", binding_signature: "forged" } };
+      producer: { plugin_id: "forged", binding_signature: "forged" } };
     const first = producer.client.publish(value);
     assert.equal(first.artifact.project_id, DEMO_PROJECT_ID);
     assert.equal(first.artifact.owner_actor_id, "author");
@@ -179,7 +179,7 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
     const item = { artifact_id: "item-1", version: 1, artifact_type_id: "example.item", schema_version: 1,
       content: { kind: "inline" as const, payload: { step: "draft" } } };
     const recorded = producer.process.record({ ...item, project_id: "forged-project", actor_id: "forged-actor", owner_actor_id: "forged-owner",
-      producer: { plugin_id: "forged", plugin_version: "999", binding_signature: "forged" }, scope: "team_project" });
+      producer: { plugin_id: "forged", binding_signature: "forged" }, scope: "team_project" });
     assert.equal(recorded.artifact.owner_actor_id, "author");
     assert.deepEqual(sameActor.client.read(item), recorded.artifact);
     assert.throws(() => otherActor.client.read(item), (error: unknown) => error instanceof ActionError && error.code === "artifacts.plugin_denied" && error.kind === "forbidden");
@@ -278,7 +278,7 @@ function sdkContracts() {
   const array = (items: unknown) => ({ type: "array", items });
   const reference = object({ artifact_id: id, version });
   const fields = { artifact_id: id, version, project_id: id, artifact_type_id: id, schema_version: version,
-    producer_plugin_id: id, producer_plugin_version: id, producer_binding_signature: id, owner_actor_id: id,
+    producer_plugin_id: id, producer_binding_signature: id, owner_actor_id: id,
     content_kind: { enum: ["inline", "reference"] }, payload: {}, content_ref: nullable(text), content_digest: text,
     size_bytes: { type: "integer", minimum: 0 }, metadata: { type: "object" }, scope: { enum: ["personal", "team_project"] },
     availability: { enum: ["available", "unavailable"] }, unavailable_reason: nullable(text), lifecycle_state: { enum: ["active", "archived"] },

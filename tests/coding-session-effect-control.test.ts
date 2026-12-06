@@ -106,7 +106,7 @@ test("W5-01-CODING-17 Coding builds its store from the service the platform lend
 
 /** What a Host hands `start`, with only the services a case names (the platform's `ui` is always there). */
 function startContext(services: Partial<PluginHostServices>): PluginStartContext {
-  return { install_id: "coding-test", installation_generation: "1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", version: "0.0.0", deployment: "local", grants: [], project_id: "board",
+  return { install_id: "coding-test", installation_generation: "1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", deployment: "local", grants: [], project_id: "board",
     requireGrant() {}, services: { ui: { register() {}, unregister() {}, invalidate() {} }, ...services } };
 }
 const privateStorage = (): PluginPrivateStorage => {

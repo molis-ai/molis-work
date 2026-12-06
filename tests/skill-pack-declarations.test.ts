@@ -32,7 +32,7 @@ function skill(over: Json = {}): Json {
 /** The smallest plugin with only declarations that parses, with `over` laid over its top-level keys. */
 function contentManifest(over: Json = {}): Json {
   return {
-    plugin_uuid: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", version: "1.0.0", name: "会议技能", kind: "content",
+    plugin_uuid: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", name: "会议技能", kind: "content",
     publisher: { publisher_id: "example" },
     entrypoints: [], permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     methods: [skill()],
@@ -74,7 +74,7 @@ test("SKC-01: a plugin with only declarations parses, without entrypoints, and t
   assert.deepEqual(inspectContentPlugin(contentManifest()), []);
   // Identity, words in both languages, the Home scope and upgrade sources are all on the list.
   parsePluginManifest(contentManifest({ name_text: { literal: "Meeting skills" }, summary: "会议用的技能", runtime: { scope: "home" },
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"] }, ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "meeting-skills" } } }));
+    ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "meeting-skills" } } }));
   const read = parseContentPackage(contentPackage());
   assert.deepEqual(read.skills, [{ skill_id: SKILL, version: 1, body: BODY }]);
   assert.equal(read.manifest.plugin_uuid, "b45c6ecd-d01c-48c9-aca9-56ddef7c3945");
@@ -298,7 +298,7 @@ test("SKC-03: a file the Manifest does not declare, or a manifest.json that diff
   const extra = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())),
     file(BODY_PATH, BODY), file(TEMPLATE_PATH, TEMPLATE), file("plugin.mjs", "export default {}")])));
   assert.deepEqual(extra, [{ path: "plugin.mjs", reason: "声明里没有这个文件" }]);
-  const differs = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest({ version: "1.0.1" }))),
+  const differs = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest({ name: "另一个会议技能" }))),
     file(BODY_PATH, BODY), file(TEMPLATE_PATH, TEMPLATE)])));
   assert.deepEqual(differs, [{ path: CONTENT_PACKAGE_FILES.manifest, reason: "与包的 Manifest 不一致" }]);
   // A whole list, not the first problem: a missing body and a bad digest in one package are both named.

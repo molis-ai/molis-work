@@ -47,7 +47,7 @@ function syncOwner<C>(input: SyncFixtureInput, home: string, open: (check: (perm
   const check = (permission?: string) => { if (closed) throw new Error('SYNC_INSTANCE_CLOSED'); input.authorize?.(permission); };
   const instance = {install_id: input.manifest.plugin_uuid + '-test', installation_generation: 'one'};
   const opened = open(check, instance);
-  const context = {...instance, plugin_id: input.manifest.plugin_uuid, provider_id: input.manifest.plugin_uuid, version: input.manifest.version, deployment: 'local',
+  const context = {...instance, plugin_id: input.manifest.plugin_uuid, provider_id: input.manifest.plugin_uuid, deployment: 'local',
     project_id: input.projectId, actor_id: input.space.ownerUserId ?? 'local-person', grants: input.manifest.permissions.map(p=>p.permission),
     sync: {spaceId: input.space.spaceId, assertActive: check}, requireGrant: check,
     services: {...input.services, ...opened.services}} as PluginStartContext;

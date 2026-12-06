@@ -75,26 +75,14 @@ test("XD-01 CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your charac
 
 test("CPK-02: the installation selects the current package and its save time", { timeout: 120_000 }, async t => {
   const h = await kitHost(t), publisher = packageAuthor();
-  await h.install(contentBundle(publisher, { version: "1.0.0" }));
+  await h.install(contentBundle(publisher));
   // Only the package selected by the installation record is retained after replacement.
-  await h.install(contentBundle(publisher, { version: "1.1.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "# 会议纪要 v2\n\n按模板整理。\n" }] }));
+  await h.install(contentBundle(publisher, { skills: [{ ...MEETING_NOTES, version: 2, body: "# 会议纪要 v2\n\n按模板整理。\n" }] }));
   const store = new PluginPackageStore(h.f.home), retained = store.releasesOf(CONTENT_PLUGIN_ID);
-  assert.deepEqual(retained.map(pkg => pkg.manifest.version), ["1.1.0"], "only the installed package remains");
+  assert.deepEqual(retained.map(pkg => pkg.digest), [store.load(CONTENT_PLUGIN_ID).digest], "only the installed package remains");
+  assert.equal(retained.length, 1);
   assert.match(store.load(CONTENT_PLUGIN_ID).publishedAt, /^\d{4}-\d{2}-\d{2}T/u, "the installed bytes have a save time");
   assert.deepEqual(store.releasesOf("82769f95-2838-4355-b026-709991ea6622"), [], "an uninstalled plugin keeps nothing");
-});
-
-test("CPK-02: a pack says which retained version it upgraded from; a first install says nothing", { timeout: 120_000 }, async t => {
-  const h = await kitHost(t), publisher = packageAuthor();
-  // The version it started at: a pack with no release below it has no upgrade to show.
-  await h.install(contentBundle(publisher, { version: "1.0.0" }));
-  assert.equal(packOf(await h.kit(), CONTENT_PLUGIN_ID).upgraded, undefined, "a first install has no earlier release");
-  await h.install(contentBundle(publisher, { version: "1.1.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "# 会议纪要 v2\n\n按模板整理。\n" }] }));
-  const { upgraded } = packOf(await h.kit(), CONTENT_PLUGIN_ID);
-  assert.deepEqual(upgraded && Object.keys(upgraded).sort(), ["at", "from", "to"]);
-  assert.equal(upgraded?.from, "1.0.0");
-  assert.equal(upgraded?.to, "1.1.0");
-  assert.ok(upgraded && Number.isFinite(Date.parse(upgraded.at)), "the replacement receipt records when it happened");
 });
 
 test("CPK-03 CPK-14: a pack has no switch; its state is read from its plugin and what it holds", { timeout: 120_000 }, async t => {
@@ -262,7 +250,7 @@ test("CPK-14: a Skill whose requirement is not met puts its pack in attention po
 
 test("F-horiz-runtime-35 gatherKit strips traversal manage.href, propagates caller AbortError, and counts 65+ unavailable roles in pack state", async () => {
   const PLUGIN_ID = "462aa182-3b62-4e01-95f1-db606a3e6083";
-  const PLUGIN_SOURCE = { kind: "plugin", plugin_id: PLUGIN_ID, title: "Guard", version: "1.0.0", install_id: "i-guard", publisher_label: "Guard" } as const;
+  const PLUGIN_SOURCE = { kind: "plugin", plugin_id: PLUGIN_ID, title: "Guard", install_id: "i-guard", publisher_label: "Guard" } as const;
   const SYSTEM_WORDS = {
     "system:builtin": { name: "Molis Work 自带", description: "内置能力" },
     "system:characters": { name: "你的角色", description: "角色" },
@@ -344,7 +332,7 @@ test("F-horiz-runtime-35 gatherKit strips traversal manage.href, propagates call
 
   // Every reported role appears in the pack, including the 65th role that needs attention.
   const manyRoles: KitReportedEntry[] = Array.from({ length: 65 }, (_, index) => ({
-    kind: "role", entry_id: `role-${index}`, name: `Role ${index}`, description: "", version: { label: "1" },
+    kind: "role", entry_id: `role-${index}`, name: `Role ${index}`, description: "",
     declares: NONE, scope: "project", where: [], usage: { kind: "none" }, export: "none",
     availability: index === 64 ? { available: false, reason: "第 65 个角色不可用" } : { available: true },
     ref: { kind: "plugin", owner_id: PLUGIN_ID, role_id: `r${index}` },

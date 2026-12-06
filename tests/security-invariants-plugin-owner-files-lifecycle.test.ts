@@ -231,16 +231,15 @@ test("SHF-IO-S02 SHF-IO-S07 RAC-307 stop callback loses file authority and upgra
   installed.add(replacement.definition); // the test acts as the Host's code: the object may run in the process (S-75 ⑥)
   await platform.runtime.upgrade({ install_id: install.install_id, definition: replacement.definition, grants: replacement.permissions });
   assert.equal(stopChecked, true);
-  assert.equal(platform.runtime.get(install.install_id).version, "1.1.0");
+  assert.equal(platform.runtime.get(install.install_id).install_id, install.install_id, "the same installation");
   assert.equal(Buffer.from(replacement.client().read("catalog.json")!).toString(), "keep");
   assert.throws(() => replacement.client().read("../catalog.json"), { code: "host.owner_file_invalid" });
   // One that declares none starts, and has no files service: nothing is inherited from the plugin it replaces.
   const plain = perPartition("1.2.0");
   const withoutFiles = plain.withoutFiles();
-  withoutFiles.manifest = { ...withoutFiles.manifest, upgrade_compatibility: { compatible_from_versions: ["1.1.0"], migratable_from_versions: [] } };
+  withoutFiles.manifest = { ...withoutFiles.manifest};
   installed.add(withoutFiles);
   await platform.runtime.upgrade({ install_id: install.install_id, definition: withoutFiles, grants: plain.permissions });
-  assert.equal(plain.preflight[0]!.services?.ownerFiles, undefined);
   assert.equal(plain.contexts.at(-1)!.services?.ownerFiles, undefined, "a different same-id definition has no trusted binding");
   assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "keep");
 });

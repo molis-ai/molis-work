@@ -16,7 +16,7 @@ function fixture(t:TestContext,board='project-shared'){
   const replication=createArtifactReplication(db as ArtifactsSqliteDatabase,context,options);
   const publish=(version=1,payload:unknown={title:'Report',text:'Full content'})=>owner.commands.registerVersion({
     project_id:board,artifact_id:'artifact',version,actor_id:'user-alice',artifact_type_id:'d91a8c21-a846-4afb-8463-25cf375569c2',schema_version:1,origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
-    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',plugin_version:'1.0.0',binding_signature:'publisher-binding'},content:{kind:'inline',payload},
+    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',binding_signature:'publisher-binding'},content:{kind:'inline',payload},
     ...(version>1?{supersedes_version:version-1}:{})});
   return {db,owner,replication,publish,context,options,revoke:()=>active=false};
 }
@@ -75,7 +75,7 @@ test('F-modules-server-04 artifact archived by homeOwner or local person round-t
   aOwner.commands.registerVersion({
     project_id:'project-shared',artifact_id:'artifact',version:1,actor_id:'plugin-writer',artifact_type_id:'d91a8c21-a846-4afb-8463-25cf375569c2',schema_version:1,
     origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
-    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',plugin_version:'1.0.0',binding_signature:'publisher-binding'},
+    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',binding_signature:'publisher-binding'},
     content:{kind:'inline',payload:{title:'Report',text:'Body'}},
   });
   aOwner.commands.archiveVersion({project_id:'project-shared',artifact_id:'artifact',version:1,actor_id:homeOwner});

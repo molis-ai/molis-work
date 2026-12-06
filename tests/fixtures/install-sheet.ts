@@ -21,7 +21,6 @@ export const sheetPackage = (publisher = packageAuthor(), version = "1.0.0", mor
   codeBundle(publisher, (_files, manifest) => {
     manifest.permissions = [...manifest.permissions, { permission: "network:api.example.test", reason: "Read the calendar" }];
     more(manifest);
-    if (version !== "1.0.0") manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] };
   }, { pluginId: SHEET_PLUGIN_ID, version });
 
 /** Each round leaves a real note behind and offers a signed version that cannot read it. */

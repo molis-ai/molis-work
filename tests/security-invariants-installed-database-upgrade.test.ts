@@ -14,21 +14,18 @@ import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-h
 
 const schema1 = "CREATE TABLE upgrade_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);";
 const schema2 = "CREATE TABLE upgrade_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL, format TEXT NOT NULL DEFAULT 'plain');";
-const sql = "ALTER TABLE upgrade_notes ADD COLUMN format TEXT NOT NULL DEFAULT 'plain';";
 const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
 // Batch 109-3: an installed package's own tables are either in the project library (`databases.project`) or in its own library in each
 // partition it runs in (`databases.partition`). Either way the installation is one row of the Home's one install table.
 type Scope = "project" | "partition";
 
 /**
- * The installed code package at `version`, keeping notes in its declared library. `database` replaces the declaration of the edition's
- * library (by default the first structure, version 1); `from` is the edition it says it can take over, by keeping the library as it is
- * (`compatible`) or by migrating it (`migratable`). Every migration here is refused before a check of the package's would run. A `listOnly`
+ * The installed code package of edition `version` (only a label that makes the content differ under the one UUID), keeping notes in its
+ * declared library. `database` replaces the declaration of the edition's library (by default the first structure, version 1). A `listOnly`
  * edition offers no `add` and names itself in every row it lists, so a call can tell which edition answered it.
  */
 function packageAt(publisher: ReturnType<typeof packageAuthor>, scope: Scope, version: string, options: {
-  database?: { version: number; schema: string; upgrades?: Array<{ from: number; sql: string }> };
-  from?: "compatible" | "migratable";
+  database?: { version: number; schema: string };
   listOnly?: boolean;
 } = {}): PluginPackageBundle {
   const handle = scope === "partition" ? "database" : "project_database";
@@ -42,7 +39,6 @@ function packageAt(publisher: ReturnType<typeof packageAuthor>, scope: Scope, ve
     const declaration = { version: 1, schema: schema1, ...options.database,
       read_permission: "storage:private", write_permission: "storage:private" };
     (manifest as { databases?: PluginManifest["databases"] }).databases = { [scope]: declaration } as PluginManifest["databases"];
-    if (options.from) manifest.upgrade_compatibility = { [`${options.from}_from_versions`]: ["1.0.0"] } as PluginManifest["upgrade_compatibility"];
   }, { version });
 }
 
@@ -77,8 +73,8 @@ const columns = (home: TestHome, project: TestProject, scope: Scope) =>
 function installRow(home: TestHome) {
   const db = new DatabaseSync(join(home.home, "plugin-runtime", "plugin-runtime.db"), { readOnly: true });
   try {
-    const row = db.prepare("SELECT json_extract(record_json, '$.version') AS version, json_extract(record_json, '$.state') AS state FROM plugin_runtime_installs WHERE json_extract(record_json, '$.plugin_id') = ?").get(PACKAGE_PLUGIN_ID);
-    return row ? { ...row } as { version: string; state: string } : undefined;
+    const row = db.prepare("SELECT json_extract(record_json, '$.state') AS state FROM plugin_runtime_installs WHERE json_extract(record_json, '$.plugin_id') = ?").get(PACKAGE_PLUGIN_ID);
+    return row ? { ...row } as { state: string } : undefined;
   } finally { db.close(); }
 }
 
@@ -134,10 +130,10 @@ for (const scope of ["project", "partition"] as const) {
     for (let warm = 0; warm < 2; warm += 1) assert.deepEqual(await call(home, project, PACKAGE_ACTIONS.list, {}), [{ id: "1", text: "kept" }]);
     assert.deepEqual(await offered(home, project), [PACKAGE_ACTIONS.add, PACKAGE_ACTIONS.list].sort());
     assert.equal(overviewMarked(home, project, true), false);
-    assert.equal((await install(home, project, packageAt(publisher, scope, "1.2.0", { from: "compatible", listOnly: true })) as { version: string }).version, "1.2.0");
+    assert.equal((await install(home, project, packageAt(publisher, scope, "1.2.0", { listOnly: true })) as { plugin_id: string }).plugin_id, PACKAGE_PLUGIN_ID);
     // What the new edition wrote is read into the overview again (113 item 20 S2): the switch marks the installation in its partition.
     assert.equal(overviewMarked(home, project), true, "the switched installation is marked in its partition");
-    assert.equal(installRow(home)?.version, "1.2.0", "the Home's install table names the new edition");
+    assert.equal(installRow(home)?.state, "installed", "the Home's install table still holds the one installation");
     assert.deepEqual(await offered(home, project), [PACKAGE_ACTIONS.list], "the old edition's add is no longer offered");
     assert.deepEqual(await call(home, project, PACKAGE_ACTIONS.list, {}), [{ id: "1", text: "kept", edition: "1.2.0" }]);
   });
@@ -151,19 +147,16 @@ for (const scope of ["project", "partition"] as const) {
     assert.equal(await call(home, project, PACKAGE_ACTIONS.add, { text: "kept" }), true);
     // Each refusal is its own edition: the Host keeps a verified package once per version, refused or not, and refuses other content under it.
     const refusals: Array<[string, PluginPackageBundle, { code: string; message?: RegExp }]> = [
-      ["a declared migration", packageAt(publisher, scope, "1.1.0", { from: "migratable", database: { version: 2, schema: schema2, upgrades: [{ from: 1, sql }] } }), { code: "plugin.upgrade_required" }],
-      ["a changed schema at the same library version", packageAt(publisher, scope, "1.1.1", { from: "migratable", database: { version: 1, schema: schema2 } }),
-        // The library's version is unchanged, so the switch reports the validator's refusal as a failed upgrade, in the validator's words.
-        { code: "actions.execution_failed", message: /改变已安装库的结构/u }],
-      ["a migration with a gap", packageAt(publisher, scope, "1.1.2", { from: "migratable", database: { version: 3, schema: schema2, upgrades: [{ from: 2, sql }] } }), { code: "plugin.upgrade_validation_failed" }],
-      ["a changed library the edition only calls compatible", packageAt(publisher, scope, "1.1.4", { from: "compatible", database: { version: 2, schema: schema2, upgrades: [{ from: 1, sql }] } }), { code: "plugin.upgrade_validation_failed" }],
+      ["a changed schema under a higher library version", packageAt(publisher, scope, "1.1.0", { database: { version: 2, schema: schema2 } }), { code: "actions.execution_failed", message: /改变了已安装插件库的结构/u }],
+      ["a changed schema at the same library version", packageAt(publisher, scope, "1.1.1", { database: { version: 1, schema: schema2 } }), { code: "actions.execution_failed", message: /改变了已安装插件库的结构/u }],
+      ["a library version that skips ahead", packageAt(publisher, scope, "1.1.2", { database: { version: 3, schema: schema2 } }), { code: "actions.execution_failed", message: /改变了已安装插件库的结构/u }],
     ];
     for (const [label, bundle, refused] of refusals) {
       await assert.rejects(install(home, project, bundle), refused, label);
       assert.deepEqual(columns(home, project, scope), ["id", "text"], label);
       assert.deepEqual(readDatabase(home, project, scope, "SELECT * FROM upgrade_notes"), [{ id: 1, text: "kept" }], label);
       // The kept row is unchanged (its state is `installed`: whether it runs is the project's, in memory), and the running edition answers.
-      assert.deepEqual(installRow(home), { version: "1.0.0", state: "installed" }, label);
+      assert.deepEqual(installRow(home), { state: "installed" }, label);
       assert.deepEqual(await call(home, project, PACKAGE_ACTIONS.list, {}), [{ id: "1", text: "kept" }], label);
     }
   });

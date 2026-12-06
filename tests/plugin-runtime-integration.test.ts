@@ -155,7 +155,6 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       assert.equal(first.created_count, 1);
       const initialSignal = signals.query.list(DEMO_PROJECT_ID, SOURCE_ID)[0]!;
       assert.equal(initialSignal.adapter.plugin_id, githubIntegrationManifest.plugin_uuid);
-      assert.equal(initialSignal.adapter.version, githubIntegrationManifest.version);
       assert.equal(initialSignal.provenance.provider_plugin_id, githubIntegrationManifest.plugin_uuid);
 
       await runtime.reportCrash(installId, "provider_process_crashed");
@@ -271,7 +270,6 @@ function probeView(pluginId: string): UiContribution {
 function probeManifest(pluginId: string, extra: Partial<PluginManifest> = {}): PluginManifest {
   return {
     plugin_uuid: pluginId,
-    version: "1.0.0",
     name: pluginId,
     kind: "app",
     publisher: { publisher_id: "molis" },
@@ -703,7 +701,6 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
       artifact_type_id: "audit.project",
       schema_version: 1,
       producer_plugin_id: producerId,
-      producer_plugin_version: "1.0.0",
       producer_binding_signature: "sig",
       owner_actor_id: "actor",
       content_kind: "inline",

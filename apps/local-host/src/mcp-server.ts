@@ -184,7 +184,7 @@ export class LocalMcpServer {
     const sessionActor = (call: McpToolCallContext) => runtimeSessionActor(this.runtimeContextHost, call) ?? undefined;
     const auditActor = sessionCall ? sessionActor(sessionCall) : undefined;
     const runtimeSessionId = auditActor?.slice(current.context.actor_id.length + 1);
-    if (auditActor) current.context = { ...current.context, audit_actor_id: auditActor, actor_kind: "runtime", runtime_session_id: runtimeSessionId };
+    if (auditActor) current.context = { ...current.context, audit_actor_id: auditActor, runtime_session_id: runtimeSessionId };
     const signal = mcpRequestSignal(this.connectionState.signal, this.transportLifetime.signal);
     const checkContext = () => { signal.throwIfAborted();
       if (this.runtimeConnection !== connection || this.currentActions().context.actor_id !== current.context.actor_id

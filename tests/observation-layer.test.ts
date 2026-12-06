@@ -33,10 +33,10 @@ function fixture(t: test.TestContext, options: { demo?: string[]; now?: () => Da
     records: (filter?: Parameters<typeof readRecords>[1]) => { layer.flush(); return readRecords(db(), filter); } };
 }
 
-const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", actor_kind: "user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: "call-1", ...extra });
-const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({ actor_id: "agent-1", actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, runtime_session_id: "rs-1", ...extra });
+const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: "call-1", ...extra });
+const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({ actor_id: "agent-1", audience: "agent", principal: { kind: "assistant" }, runtime_session_id: "rs-1", ...extra });
 /** A plugin's Host-issued caller, as the platform gives it to a system action. */
-const pluginCaller = (plugin_id: string, install_id: string): ActionCallContext => person({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: { plugin_id, install_id, actor_id: "x", project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} }.plugin_id }, actor_kind: "runtime",
+const pluginCaller = (plugin_id: string, install_id: string): ActionCallContext => person({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: { plugin_id, install_id, actor_id: "x", project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} }.plugin_id },
   host_plugin: { plugin_id, install_id, actor_id: "x", project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} } });
 /** Runs the report handler as the dispatcher would; it answers synchronously, from the queue. */
 const reporter = (layer: ObservationLayer, shellEntry: (caller: ActionCallContext) => void = () => {}) => {

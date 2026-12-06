@@ -43,7 +43,7 @@ test("C-09: the permissions page lists what an uninstalled plugin left, and only
   assert.deepEqual(listed.entries.map(row => [row.id, row.status, row.scope.length, row.changes]), [[uuid, "active", 2, ["revoke"]]]);
   const [entry] = listed.entries;
   for (const audience of ["agent", "mcp"] as const) {
-    await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID),
+    await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID),
       project_id: null, permissions: [] }, agentAuthorizationActions.change, { owner: "uninstalled-plugin", id: uuid, expected: entry!.expected, kind: "revoke" }), { code: "actions.forbidden" });
   }
   await assert.rejects(f.web.post("/api/settings/authorizations", { owner: "uninstalled-plugin", id: uuid, expected: "older", kind: "revoke" }), { code: "actions.conflict" });
@@ -102,7 +102,7 @@ test("H1: the unified settings gate keeps original MCP and Assistant tokens and 
   };
   await assert.rejects(f.web.get(endpoint), { code: "actions.forbidden" });
   for (const audience of ["user", "agent", "mcp", "plugin"] as const) {
-    await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID), project_id: null, permissions: [] },
+    await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID), project_id: null, permissions: [] },
       agentAuthorizationActions.list, {}), { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" });
   }
   const capability = `/projects/${project.project_id}/api/assistant/capabilities`;

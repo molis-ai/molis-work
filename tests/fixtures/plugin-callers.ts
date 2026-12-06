@@ -134,7 +134,7 @@ export async function issuedCaller(probe: CallerProbe, plugin: CallerPlugin, pro
 
 /** A plugin-audience call that presents `issued`, as a plugin's SDK makes it, claiming whatever the test says. */
 export const callAs = (issued: HostPluginCaller, permissions: readonly string[], change: Partial<ActionCallContext> = {}): ActionCallContext => ({
-  actor_id: issued.actor_id, actor_kind: "user", project_id: issued.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: issued.plugin_id }, permissions,
+  actor_id: issued.actor_id, project_id: issued.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: issued.plugin_id }, permissions,
   plugin_install_id: issued.install_id, host_plugin: issued, ...change,
 });
 

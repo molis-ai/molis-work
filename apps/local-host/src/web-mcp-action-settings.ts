@@ -53,7 +53,7 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
   const expected = new Map(changes.map(row => [actionGrantKey(identity(caller, row)), row.expected]));
   if (expected.size !== changes.length) throw mcpErrors.grant_invalid("同一项授权只能选择一次");
   const save = async (grants: Parameters<typeof writeMcpActionGrants>[1], owner = control, read?: ReadonlyMap<string, McpActionGrantExpected>) => {
-    const written = await writeMcpActionGrants(home, grants, { by: { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" } }, expected, control: owner, read });
+    const written = await writeMcpActionGrants(home, grants, { by: { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } }, expected, control: owner, read });
     return written.action_grants.find(row => actionGrantKey(row) === key)!;
   };
   const previous = preference.action_grants.find(grant => actionGrantKey(grant) === key);

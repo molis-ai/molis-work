@@ -242,7 +242,7 @@ test("MEM-V0-A4-L real opposite Assistant requests do not let the earlier archiv
   await untilSetup(async () => { const read = await f.call<AssistantWorkView>(f.project.project_id, `/api/assistant/works/${id}`); return read.body.work.state === "completed" ? read : undefined; }, "opposite-request work completed");
   const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue"), lifecycle = adapter.sessionLifecycle!;
   const project = f.project.project_id;
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, project_id: project, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   const reference = molisWorkHostProjectReference({ projectId: project, databasePath: f.project.database_path });
   const personActions = bindActionClient(f.host.actionClient(reference), () => caller);
   const scope = { work_id: id, lifetime: "work" as const, choices: [] };

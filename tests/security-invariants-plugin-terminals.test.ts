@@ -7,6 +7,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import { attachMolisWorkPtySocket } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantPartitionFixture, partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 
 function terminalProbe(name: string, launch: () => string) {
   const probe = partitionProbe(name), start = probe.definition.start;
@@ -113,10 +114,10 @@ test("S-103 decision 77 the retired object work terminal is gone for every calle
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] };
   const callers: Array<[string, ActionCallContext]> = [
     ["person", person],
-    ["agent", { ...person, audience: "agent", actor_kind: "runtime" }],
-    ["plugin", { ...person, audience: "plugin", actor_kind: "runtime" }],
-    ["workflow", { ...person, audience: "workflow", actor_kind: "runtime" }],
-    ["mcp", { ...person, audience: "mcp", actor_kind: "runtime" }],
+    ["agent", { ...person, audience: "agent", principal: simulatedPrincipal("agent") }],
+    ["plugin", { ...person, audience: "plugin", principal: simulatedPrincipal("plugin") }],
+    ["workflow", { ...person, audience: "workflow", principal: simulatedPrincipal("workflow") }],
+    ["mcp", { ...person, audience: "mcp", principal: simulatedPrincipal("mcp") }],
     ["delegated", { ...person, delegated_by: plugin }],
     ["calling_plugin_uuid", { ...person, calling_plugin_uuid: plugin }],
     ["host_plugin", { ...person, host_plugin: {

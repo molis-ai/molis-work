@@ -16,6 +16,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { newPublisher } from "./fixtures/code-package.js";
 import { caller, mac } from "./fixtures/signed-package-host.js";
 import { observed } from "./fixtures/observation-block.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 
 // Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: saving takes effect, only the latest is kept). The
 // person edits the form and saves it: the Skill's content is the save, at once. Known answers are kept with a saved Skill; trying the
@@ -124,7 +125,7 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
     // Every Skill write, known answer, try and revise is the person's own: an Agent, a plugin, a workflow and an MCP caller are refused
     // whatever they hold, and nothing changes.
     for (const audience of ["agent", "plugin", "workflow", "mcp"] as const) {
-      const other: ActionCallContext = { ...h.person, audience, ...(audience === "agent" ? { actor_kind: "runtime" as const, audit_actor_id: "assistant:work-u4" } : {}) };
+      const other: ActionCallContext = { ...h.person, audience, principal: simulatedPrincipal(audience), ...(audience === "agent" ? { audit_actor_id: "assistant:work-u4" } : {}) };
       for (const [action, input] of [
         [skillAuthoringActions.save, { scope: "project", fields: fields("别人写的") }],
         [skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, title: "别人加的" }],

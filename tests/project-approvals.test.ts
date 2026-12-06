@@ -15,6 +15,7 @@ import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHostPermissions, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
@@ -158,7 +159,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
   const db = projectLibrary(t), service = new ActionService();
   db.exec("CREATE TABLE fixture_notes (title TEXT)");
   const action = { capability_id: "example.notes.accept", version: 1, provider_id: "notes-provider" } satisfies ExactActionReference;
-  const caller: ActionCallContext = { actor_id: person.actor_id, actor_kind: "user", project_id: original.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+  const caller: ActionCallContext = { actor_id: person.actor_id, project_id: original.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [], user_action: person.source.entry };
   const seen = () => db.prepare("SELECT title FROM fixture_notes").all();
   let active = true, entered = 0;
@@ -186,7 +187,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
   const proof = { actor_id: caller.actor_id, project_id: "p1", entry: person.source.entry, action, input,
     assertCurrent() { if (!active) throw new ActionError("actions.expired", "expired original request"); } };
   await assert.rejects(service.invoke({ ...caller, user_action: { ...person.source.entry } }, action, input), { code: "actions.forbidden" });
-  await assert.rejects(service.invoke({ ...caller, actor_kind: "agent", audience: "agent" }, action, input), { code: "actions.forbidden" });
+  await assert.rejects(service.invoke({ ...caller, audience: "agent", principal: simulatedPrincipal("agent") }, action, input), { code: "actions.forbidden" });
   await assert.rejects(withTrustedDecision(proof, () => service.invoke(caller, action, { title: "different input" })), { code: "actions.forbidden" });
   assert.deepEqual(seen(), []);
   assert.equal(entered, 0);

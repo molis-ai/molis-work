@@ -6,7 +6,7 @@ import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantStore } from "./assistant-store.js";
 
 const metadataCaller = (reference?: LocalHostProjectReference): ActionCallContext => ({
-  actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "runtime", project_id: reference?.project_id ?? null, audience: "agent", principal: { kind: "assistant" }, permissions: [],
+  actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference?.project_id ?? null, audience: "agent", principal: { kind: "assistant" }, permissions: [],
 });
 
 type Metadata = Omit<ActionView, "availability">;

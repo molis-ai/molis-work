@@ -30,7 +30,7 @@ import { definePlugin, definePollingIntegrationPlugin } from "@molis-ai/molis-wo
 | `actions` | 一直在 | 发现并调用本分区已启用插件与平台的公开动作（同分区默认以插件权限为准放行 `scope_default`，仅守 `C-01..C-12` 硬安全底线）；HTTP 用 `bindPluginActionRoute` 薄转发，不另写业务实现 |
 | `capabilities` | 一直在 | 直接 `invoke` 同分区内已启用的其他插件或平台能力（无需重复写 `consumes` 二次白名单） |
 
-动作处理器的 `ActionCallContext.actor_id` 是可信调用主体，MCP 授权按此客户端身份判断。`audit_actor_id` 由可信 Host 写入本次写入的作者：经 MCP 是 `<客户端>:<会话>`，助理是 `assistant:<work_id>`，生成插件是「插件「名称」」；声明 `authorship: "session"` 的动作从这里读作者。它不参与授权，不得从业务 JSON 覆盖。跨进程 Host 只根据固定客户端和可信会话元数据推导审计作者，不接受任意作者 ID。`actor_kind` 是可信审计分类，`null` 表示可信调用方不知道，不授予用户决策权限。公共输入只声明业务数据，项目、权限及身份从调用上下文取得。Goals 的目录/创建/便笺可通过其 `goalsActions` 引用；创建 Goal 的来源由调用主体决定：`audience` 不是 `user` 的调用一律记为 runtime，指定别的渠道会被拒绝；本人不指定时记为 web。
+动作处理器的 `ActionCallContext.actor_id` 是可信调用主体，MCP 授权按此客户端身份判断。`audit_actor_id` 由可信 Host 写入本次写入的作者：经 MCP 是 `<客户端>:<会话>`，助理是 `assistant:<work_id>`，生成插件是「插件「名称」」；声明 `authorship: "session"` 的动作从这里读作者。它不参与授权，不得从业务 JSON 覆盖。跨进程 Host 只根据固定客户端和可信会话元数据推导审计作者，不接受任意作者 ID。「是不是本人」只看宿主签发的 `principal`（本人直接操作只认 `isDirectHuman(caller)`），没有另外的 `actor_kind` 分类。公共输入只声明业务数据，项目、权限及身份从调用上下文取得。Goals 的目录/创建/便笺可通过其 `goalsActions` 引用；创建 Goal 的来源由调用主体决定：`audience` 不是 `user` 的调用一律记为 runtime，指定别的渠道会被拒绝；本人不指定时记为 web。
 
 `ActionCallContext.principal` 是宿主签发的调用主体（本人、助理、插件、外部客户端、工作流、定时任务或平台自己）。插件只能读，改了也不会被宿主读回：委托与场景里的嵌套调用由宿主照原调用者的主体签发，插件不构造调用上下文。判断「是不是本人直接操作」只用宿主给的 `isDirectHuman`，不要自己拿 `principal.kind` 比较。
 

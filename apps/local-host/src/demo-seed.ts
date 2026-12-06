@@ -45,7 +45,7 @@ export async function seedDemoProject(databasePath: string, projectId = DEMO_PRO
   try {
     const project = molisWorkHostProjectReference({ projectId, databasePath });
     const assertCurrent = () => { if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "示例项目的宿主已关闭"); };
-    await host.inspectActions({ actor_id: DEMO_ACTOR, actor_kind: "user", audience: "user", principal: { kind: "system" }, project_id: projectId, permissions: [] }, project);
+    await host.inspectActions({ actor_id: DEMO_ACTOR, audience: "user", principal: { kind: "system" }, project_id: projectId, permissions: [] }, project);
     const platforms = await host.withProject(project, ({ store }) => runningProjectPluginPlatforms(store, projectId));
     if (!platforms.length) return;
     const client = host.actionClient(project);

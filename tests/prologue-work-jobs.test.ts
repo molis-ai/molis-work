@@ -36,7 +36,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const project = { project_id: "project", storage_key: "memory:project" };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", kind: "plugin", title: "Jobs" }, definitions: [status],
     handlers: [{ ...status, handle(_context, input) { job.looks++; job.inputs.push(input); return { status: job.state }; } }] });
-  const caller = { actor_id: "agent:assistant", actor_kind: "runtime" as const, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
+  const caller = { actor_id: "agent:assistant", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
   /** The work's authority: none once the work is gone; asked at every look, with where the look is. */
   const work = { gone: false, asked: [] as Array<{ taskboard_id: string; node_id: string }> };
   const workAuthority = async (at: { taskboard_id: string; node_id: string }) => {

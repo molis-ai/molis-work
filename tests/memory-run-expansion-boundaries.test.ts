@@ -130,7 +130,7 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
     const chosen = await memory.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "agent", current_scene: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, {}); assert.ok(chosen);
     const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "gateway-host-test" };
     const session = await adapter.createSession({ ...owner, workspace: "business", title: "Gateway selection" });
-    const context = (signal?: AbortSignal, selection?: { assert_current(): void }) => ({ actor_id: "agent:prologue", actor_kind: "runtime" as const, project_id: f.project.project_id, audience: "agent" as const, principal: { kind: "assistant" as const },
+    const context = (signal?: AbortSignal, selection?: { assert_current(): void }) => ({ actor_id: "agent:prologue", project_id: f.project.project_id, audience: "agent" as const, principal: { kind: "assistant" as const },
       permissions: [...MEMORY_PERMISSIONS], runtime_session_id: session.session_id, runtime_memory: { plugin_id: owner.plugin_id, current_scene: chosen.current_scene, class_restrictions: chosen.class_restrictions },
       ...(signal ? { signal } : {}), ...(selection ? { memory_context_selection: selection } : {}) });
     const client: AgentActionClient = { discover: async () => service.discover(context()), invoke: (ref, input, signal, selection) => service.invoke(context(signal, selection), ref, input) };

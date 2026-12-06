@@ -19,7 +19,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         disabled && action.capability_id === role.pin.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Parent disabled" } : { available: true } } });
       const { host, home } = h, project = await h.createProject("Goal and Pages pin", ["goals", "pages"]);
       const ref = project.reference, projectId = project.project_id;
-      const user: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
+      const user: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
         permissions: [...GOALS_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS] };
       const client = host.actionClient(ref), abort = new AbortController();
       const actions = bindActionClient(client, () => user);
@@ -51,7 +51,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
           if (target?.capability_id === role.pin.capability_id && !parentAllowed) throw new ActionError("actions.forbidden", "Only the parent's exact grant was revoked");
         };
         // This trusted caller's live grant keeps Pages allowed. The barrier is in the real dispatch validation, never in a fake owner.
-        const caller: ActionCallContext = { ...user, actor_id: "mcp:pin-fixture", actor_kind: "runtime", runtime_session_id: "pin-session", audience: "mcp", signal: abort.signal,
+        const caller: ActionCallContext = { ...user, actor_id: "mcp:pin-fixture", principal: { kind: "mcp_client", client_id: "mcp:pin-fixture" }, runtime_session_id: "pin-session", audience: "mcp", signal: abort.signal,
           assert_authority_current: assertGrant,
           validate_authority: async target => {
             const committed = artifacts.query.getArtifactVersion(projectId, { artifact_id: artifactId, version: 1 }) !== null;

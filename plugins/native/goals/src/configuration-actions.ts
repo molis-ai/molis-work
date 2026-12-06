@@ -13,7 +13,7 @@ function userOperation<I, O>(definition: ActionDefinition<I, O>): ActionDefiniti
 }
 function requireUser(caller: ActionCallContext): void {
   const p = caller.user_action;
-  if (caller.audience !== "user" || caller.actor_kind !== "user" || !caller.actor_id.trim()
+  if (caller.audience !== "user" || caller.principal.kind !== "human" || !caller.actor_id.trim()
     || !p?.conversation_ref.trim() || !p.message_ref.trim() || !["web", "management"].includes(p.source)) {
     throw new ActionError("goals.configuration_user_required", "直接修改目标关系需要受保护的用户操作；执行工具应提交结构提案");
   }

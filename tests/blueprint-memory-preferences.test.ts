@@ -65,7 +65,7 @@ test("SPC-04/ONB-22/23: memory adoption preserves per-plugin inheritance and und
   assert.equal((await read(here)).setting.source, "provider_default");
   assert.deepEqual(await home.invoke(memorySettingActions.write, request), confirmed);
   assert.equal((await read(there)).setting.source, "provider_default", "replaying the original receipt does not overwrite the later default");
-  await assert.rejects(env.host.homeActionClient().invoke({ ...homeCaller, actor_kind: "runtime" }, memorySettingActions.read, { keys: [key] }), { code: "memory.forbidden" });
+  await assert.rejects(env.host.homeActionClient().invoke({ ...homeCaller, principal: { kind: "assistant" } }, memorySettingActions.read, { keys: [key] }), { code: "memory.forbidden" });
 });
 
 test("SPC-04/ONB-28/30: one adoption writes both memory layers and another project can keep the personal default it reused", async t => {

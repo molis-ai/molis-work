@@ -192,8 +192,6 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * nested (a wrapper action, a workflow step). Never business input.
    */
   readonly runtime_session_missing?: true;
-  /** Trusted audit classification; null when the trusted caller does not know it (not inferred). Never business input. */
-  readonly actor_kind?: "user" | "runtime" | null;
   /** Authenticated user-operation provenance supplied only by a protected Host entry (PG-029); see `ActionUserAction`. */
   readonly user_action?: ActionUserAction;
   readonly project_id: string | null;

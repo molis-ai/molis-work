@@ -28,6 +28,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk";
 import { directoryPackProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { observed } from "./fixtures/observation-block.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 
 const A = { install_id: "todo-install", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", partition_id: "personal" };
 const B = { ...A, partition_id: "project-b" };
@@ -224,8 +225,8 @@ const todoDb: PluginDatabaseDeclaration = {
   write_permission: "todo:write",
 };
 const todoManifest = { plugin_uuid: TODO_PLUGIN, databases: { partition: todoDb }, overview_projection: { kinds: ["task"] } } satisfies PartitionDeclarationFields;
-const localPerson = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, actor_kind: "user", permissions: [], project_id: null } as ActionCallContext;
-const personalAssistant = { ...localPerson, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:work-1" } as ActionCallContext;
+const localPerson = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null } as ActionCallContext;
+const personalAssistant = { ...localPerson, audience: "agent", principal: simulatedPrincipal("agent"), audit_actor_id: "assistant:work-1" } as ActionCallContext;
 
 function ensurePartition(home: string, partitionId: string): void {
   mkdirSync(partitionId === "personal" ? join(home, "personal-space") : join(home, "projects", partitionId), { recursive: true });
@@ -328,9 +329,9 @@ test("UPP-06 overview-readers enforces assistant audit_actor_id, calling_plugin_
   assert.equal(overviewReaderKind(localPerson), "person");
   assert.equal(overviewReaderKind(personalAssistant), "assistant");
   for (const [label, forged] of [
-    ["assistant missing audit_actor_id", { ...localPerson, audience: "agent", actor_kind: "runtime" }],
-    ["assistant empty work id", { ...localPerson, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:" }],
-    ["project agent runtime audit_actor_id", { ...localPerson, audience: "agent", actor_kind: "runtime", audit_actor_id: "agent:rt:s1" }],
+    ["assistant missing audit_actor_id", { ...localPerson, audience: "agent", principal: simulatedPrincipal("agent") }],
+    ["assistant empty work id", { ...localPerson, audience: "agent", principal: simulatedPrincipal("agent"), audit_actor_id: "assistant:" }],
+    ["project agent runtime audit_actor_id", { ...localPerson, audience: "agent", principal: simulatedPrincipal("agent"), audit_actor_id: "agent:rt:s1" }],
     ["person with calling_plugin_uuid", { ...localPerson, calling_plugin_uuid: TODO_PLUGIN }],
     ["assistant with calling_plugin_uuid", { ...personalAssistant, calling_plugin_uuid: TODO_PLUGIN }],
   ] as const) {

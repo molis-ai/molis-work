@@ -67,9 +67,10 @@ test("Goals actions keep the runtime author; the management caller and the first
     assert.equal(event.actor_id, caller.actor_id);
     assert.equal(event.actor_kind, "runtime");
     assert.equal((event.payload as { body: string }).body, note.body);
-    const legacy = await actions.invoke({ actor_id: "legacy-owner", actor_kind: null, audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] }, goalsActions.note, { ...note, body: "旧内部身份", idempotency_key: "legacy-note" });
+    const legacy = await actions.invoke({ actor_id: "legacy-owner", audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] }, goalsActions.note, { ...note, body: "旧内部身份", idempotency_key: "legacy-note" });
     const oldEvent = await host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.readEvent(project.project_id, input.goal_id, legacy.event_id));
-    assert.equal(oldEvent.actor_kind, null, "unclassified legacy identity must not be rewritten as a user decision");
+    // The kind is read off the Host-signed principal: a caller not signed as the person is never recorded as a user decision.
+    assert.equal(oldEvent.actor_kind, "runtime", "a non-person identity must not be rewritten as a user decision");
     assert.equal(oldEvent.actor_id, "legacy-owner");
     await bound.invoke(goalsActions.create, { title: "第二个目标", goal_id: "SECOND-ACTION-GOAL", idempotency_key: "create-second" });
     const page = await bound.invoke(goalsActions.list, { limit: 1 });
@@ -300,7 +301,7 @@ test("official MCP launcher: guidance, live planning and user-owned configuratio
     assert.equal((await invokePlanning(projectGuidanceActions.read, {})).inactive_entries[0]?.revision, 3);
     assert.deepEqual((await invokePlanning(goalsActions.planningImpact, { changed_goal_ids: [input.goal_id] })).changed_goal_ids, [input.goal_id]);
     assert.deepEqual((await invokePlanning(goalsActions.planningGraph, {})).issues, []);
-    const user: ActionCallContext = { actor_id: "local-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id,
+    const user: ActionCallContext = { actor_id: "local-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id,
       permissions: ["goals:read", "goals:write", "goals:decide"], user_action: { source: "management", conversation_ref: "test://configuration", message_ref: "test://save" } };
     const local = bindActionClient(host.actionClient(ref), () => user);
     await local.invoke(goalsActions.create, { title: "Relation target", goal_id: "RELATION-TARGET", idempotency_key: "relation-target" });

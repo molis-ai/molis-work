@@ -61,7 +61,7 @@ async function project(directory: string) {
 async function pluginsInDirectory(home: string, projectId: string, databasePath: string): Promise<{ plugins: Set<string>; goals: boolean }> {
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   try {
-    const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: PERMISSIONS };
+    const caller: ActionCallContext = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: PERMISSIONS };
     const providers = (await host.actionClient(molisWorkHostProjectReference({ projectId, databasePath })).discover(caller)).map(row => row.provider.plugin_id ?? "");
     return { plugins: new Set(providers.filter(id => PLUGINS.includes(id))), goals: providers.includes(GOALS_PLUGIN_ID) };
   } finally { await host.close(); }

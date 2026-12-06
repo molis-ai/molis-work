@@ -34,7 +34,7 @@ function roundActions(ports: PluginStudioAgentPorts, round: StudioRound, runtime
   validate: (() => void | Promise<void>) | undefined, session: AgentSessionRef | undefined): AgentActionClient {
   const client = ports.homeActionClient();
   const context = (signal?: AbortSignal): ActionCallContext => ({
-    actor_id: `agent:${runtimeId}`, actor_kind: "runtime", call_id: callId, project_id: null, audience: "agent", principal: { kind: "system" },
+    actor_id: `agent:${runtimeId}`, call_id: callId, project_id: null, audience: "agent", principal: { kind: "system" },
     permissions: [], ...(round.locale ? { locale: round.locale } : {}), ...(signal ? { signal } : {}),
     ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}),
   });

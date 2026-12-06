@@ -72,7 +72,6 @@ const sheetClient = (
   action?: ActionUserAction,
 ): Promise<BoundActionClient> =>
   pageOwnerClient(context, project, page, {
-    actor_kind: "user",
     user_action: action ?? {
       source: "web",
       conversation_ref: `web:${project.project_id}`,

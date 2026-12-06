@@ -2,6 +2,7 @@ import type { ActionCallContext, ActionDefinition } from "../platform/actions.js
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema } from "../platform/object-schema.js";
 import type { ContractDescriptor } from "../platform/package.js";
+import type { CallPrincipal } from "../platform/permissions.js";
 import { observationHoldActions } from "./observation-holds.js";
 import {
   OBSERVATION_ENTRIES, OBSERVATION_LIMITS, OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_RECORD_KINDS, OBSERVATION_SOURCE_CLASSES,
@@ -152,7 +153,8 @@ export interface ObservationRecord {
   readonly fact: string;
   readonly stage?: string;
   readonly outcome: ObservationOutcome;
-  readonly actor: { readonly actor_id: string; readonly actor_kind?: "user" | "runtime" | null; readonly audience: string; readonly delegated_by?: string };
+  /** `principal_kind` is the signed caller's kind (`CallPrincipal`); null for the Host's own background work. */
+  readonly actor: { readonly actor_id: string; readonly principal_kind?: CallPrincipal["kind"] | null; readonly audience: string; readonly delegated_by?: string };
   readonly entry: ObservationEntry;
   readonly project_id: string | null;
   readonly install_id?: string;

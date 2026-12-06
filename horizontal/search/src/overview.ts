@@ -28,7 +28,7 @@ export interface OverviewGrant {
   readonly fields: readonly OverviewSummaryField[];
 }
 
-type OverviewCaller = Pick<ActionCallContext, "actor_id" | "audience" | "actor_kind" | "delegated_by" | "host_plugin" | "calling_plugin_uuid" | "audit_actor_id">;
+type OverviewCaller = Pick<ActionCallContext, "actor_id" | "audience" | "principal" | "delegated_by" | "host_plugin" | "calling_plugin_uuid" | "audit_actor_id">;
 
 /**
  * The person on this machine, the personal assistant acting for them, or nobody. Both are the local person's own identity from the trusted
@@ -37,8 +37,8 @@ type OverviewCaller = Pick<ActionCallContext, "actor_id" | "audience" | "actor_k
  */
 export function overviewReaderKind(caller: OverviewCaller): "person" | "assistant" | null {
   if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.delegated_by !== undefined || caller.host_plugin || caller.calling_plugin_uuid) return null;
-  if (caller.audience === "user" && caller.actor_kind !== "runtime") return "person";
-  if (caller.audience === "agent" && caller.actor_kind === "runtime"
+  if (caller.audience === "user" && caller.principal.kind === "human") return "person";
+  if (caller.audience === "agent" && caller.principal.kind === "assistant"
     && typeof caller.audit_actor_id === "string" && caller.audit_actor_id.startsWith("assistant:") && caller.audit_actor_id.length > "assistant:".length) {
     return "assistant";
   }

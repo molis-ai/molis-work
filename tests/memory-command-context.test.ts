@@ -27,7 +27,7 @@ test("Memory retries preserve their operation identity while HTTP calls and auth
   const firstCall = first.headers.get("x-molis-work-call-id"), secondCall = second.headers.get("x-molis-work-call-id");
   assert.ok(firstCall); assert.ok(secondCall); assert.notEqual(firstCall, secondCall);
   assert.notEqual(firstCall, operation_id); assert.notEqual(secondCall, operation_id);
-  const unprivileged = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", actor_kind: "runtime", call_id: "unprivileged-command" }));
+  const unprivileged = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" }, call_id: "unprivileged-command" }));
   // A runtime caller without its Run's memory snapshot is refused before the Service; it never reaches a write as a person.
   const reached = seen.length;
   await assert.rejects(unprivileged.invoke(memoryActions.write, { scope: "personal", text: "May not claim a person." }),

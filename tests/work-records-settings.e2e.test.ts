@@ -68,7 +68,6 @@ test("OCL-08 OCL-11 OCL-12 OCL-13 OCL-14 OCL-15 OCL-16 PWA-111 PWA-112: Global S
   const recentMs = Date.parse(recentAt);
   const seedCaller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
-    actor_kind: "user",
     audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: projectId!,
     permissions: [],

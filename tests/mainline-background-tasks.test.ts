@@ -106,7 +106,7 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   assert.deepEqual(row.decisions.map(decision => decision.id), ["owned"]);
   assert.match(JSON.stringify(row), /review content from the queue/);
   assert.doesNotMatch(JSON.stringify(row), /other-(?:project|plugin|install|session)\.md|Invented proposal|held_reviews/);
-  const assistant = person(project.project_id, [], { audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", skill_round: { consumer: "assistant", named: [] } });
+  const assistant = person(project.project_id, [], { audience: "agent", principal: { kind: "assistant" }, skill_round: { consumer: "assistant", named: [] } });
   const copy = await client.invoke(assistant, { capability_id: "assistant.background.read", version: 1 }, {}) as { tasks: Array<{ subject: { id: string }; asks: string[] }> };
   assert.deepEqual(copy.tasks.find(task => task.subject.id === "held")?.asks, [], "the Assistant's reading copy sees the waiting task without the original proposal title");
   assert.doesNotMatch(JSON.stringify(copy), /owned\.md|review content from the queue/);

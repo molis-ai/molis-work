@@ -126,7 +126,7 @@ test("a CLI review decision is one action call as the person on this machine: on
 test("the CLI acts as the caller the management test helper builds, and keeps the stored provenance format", async () => {
   const { host, cli, propose, decisions, done } = await setup();
   try {
-    const pick = (caller: ActionCallContext) => JSON.parse(JSON.stringify({ actor_id: caller.actor_id, actor_kind: caller.actor_kind, audience: caller.audience,
+    const pick = (caller: ActionCallContext) => JSON.parse(JSON.stringify({ actor_id: caller.actor_id, principal: caller.principal, audience: caller.audience,
       project_id: caller.project_id, user_action: caller.user_action }));
     const proposalId = await propose("propose");
     host.callers.length = 0;
@@ -137,7 +137,7 @@ test("the CLI acts as the caller the management test helper builds, and keeps th
     assert.deepEqual(decided.map(caller => pick(caller).user_action),
       [{ source: "management", conversation_ref: entry.conversation_ref, message_ref: entry.message_ref }]);
     assert.deepEqual({ ...pick(decided[0]!), user_action: undefined }, { ...pick(managementCaller(PROJECT, "decide")), user_action: undefined },
-      "the same actor, kind, audience and project as the helper");
+      "the same actor, principal, audience and project as the helper");
     assert.deepEqual(host.preparedManagementCalls().filter(id => id === goalsActions.treeDecide.capability_id), [goalsActions.treeDecide.capability_id],
       "a command goes through the project's client, which starts the project's Runtime plugins: Goals is one of them");
     assert.equal(entry.whole_confirmation_prompted, true);

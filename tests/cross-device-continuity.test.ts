@@ -45,7 +45,7 @@ test("real Goal/Artifact actions survive phone retry, two members, revocation, r
   let drop=false,hold:Promise<void>|null=null,entered:()=>void=()=>{};
   const factory:ActionFactory=({projectId,memberId,validate,signal})=>{
     const client=host.actionClient(ref);
-    return {caller:{actor_id:memberClientId(memberId),project_id:projectId,audience:'user', principal: { kind: "human", entry: "workbench" },actor_kind:'user',permissions:['goals:read','goals:write','artifacts:read'],allowed_actions:hostContinuityActions(),validate_authority:validate,signal},client:fakeActionClient({discover:c=>client.discover(c),invoke:async(c,a,i)=>{
+    return {caller:{actor_id:memberClientId(memberId),project_id:projectId,audience:'user', principal: { kind: "human", entry: "workbench" }, permissions:['goals:read','goals:write','artifacts:read'],allowed_actions:hostContinuityActions(),validate_authority:validate,signal},client:fakeActionClient({discover:c=>client.discover(c),invoke:async(c,a,i)=>{
       if(hold && a.capability_id==='goals.progress.record'){entered();await hold;}
       const result=await client.invoke(c,a,i);
       if(drop && a.capability_id==='goals.progress.record'){drop=false;throw Object.assign(new Error('response lost after commit'),{code:'actions.delivery_unknown'});}

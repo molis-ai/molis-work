@@ -57,7 +57,7 @@ test("page Action denies a non-person before the Service, drops an injected owne
     assert.notEqual(response.status, 200);
   }
   assert.equal(calls, 0);
-  const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", actor_kind: "runtime" }));
+  const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" } }));
   await assert.rejects(agent.invoke(memoryActions.page, { scope: "personal" })); assert.equal(calls, 0);
   const response = await env.request("/api/memory/page?input=%7B"); assert.notEqual(response.status, 200); assert.equal(calls, 0);
   const valid = await env.request("/api/memory/page?input=%7B%7D"), body = await valid.json() as MemoryPageResponse;
@@ -103,6 +103,6 @@ test("B4 selected batch and discovery use the actual protected HTTP Actions and 
   assert.notEqual((await env.request("/api/memory/operations?scope=app")).status, 200);
   const operations = await env.request("/api/memory/operations?scope=personal");
   assert.equal(operations.status, 200); assert.equal(JSON.stringify(await operations.json()).includes(saved.text), false);
-  const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", actor_kind: "runtime" }));
+  const agent = bindActionClient(env.host.homeActionClient(), () => ({ ...person(MEMORY_PERMISSIONS), audience: "agent", principal: { kind: "assistant" } }));
   await assert.rejects(agent.invoke(memoryActions.operations, { scope: "personal" }));
 });

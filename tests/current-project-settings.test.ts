@@ -80,7 +80,7 @@ test("RAC-454 the project's Runtime pick is the person's own setting: Coding rea
   const host = new MolisWorkLocalHost({ workspacesFor: id => [workspace(id)] });
   const reference = (projectId: string) => molisWorkHostProjectReference({ databasePath: join(home, projectId + ".db"), projectId });
   const a = reference("a");
-  const user = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "a", permissions: ["projects:settings"] };
+  const user = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "a", permissions: ["projects:settings"] };
   const store = new LocalProjectDatabase(join(home, "plugins.db"));
   // A plugin started in `projectId` through the Host's plugin executor, consuming what `manifest` declares of the Runtime pick.
   const pick = [settings.runtime, settings.selectRuntime].map(item => item.capability_id);

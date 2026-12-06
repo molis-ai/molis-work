@@ -30,7 +30,7 @@
 | `owner` | `{ kind: "plugin", id: <plugin_id> }`、`{ kind: "service", id }` 或 `{ kind: "shell" }` | §4 |
 | **`fact`** | `<前缀>.<名字>`，小写点连接。插件的前缀就是它的 `plugin_id`（如 `workflows.step`）；平台的前缀在合同 `OBSERVATION_SERVICE_PREFIXES` 列明（出口 `action`、外壳 `ui`、`agent`、`assistant` …） | 写入方；不是自己前缀的整条拒收 |
 | `provider_id` | 动作调用记录：被调动作的提供方（清除插件用户数据时据此删，§6） | 出口 |
-| `actor` | `{ actor_id, actor_kind, audience, delegated_by }` | 调用上下文 |
+| `actor` | `{ actor_id, principal_kind, audience, delegated_by }`（`principal_kind` 是宿主签发的 `principal.kind`，宿主自己的后台工作为空） | 调用上下文 |
 | `entry` | `workbench`、`cli`、`mcp`、`agent`、`workflow`、`plugin`、`schedule`、`background`、`desktop`、`assistant`、`host` | 调用上下文：本人的调用只经本机网页传输或管理命令进来，所以 `user` 受众是 `workbench`，`user_action.source = "management"` 是 `cli`；其余按受众；后台来源由装配给定；推不出是 `host` |
 | `project_id`、`install_id` | 在哪个项目、哪个安装 | 调用上下文 |
 | **`subjects`** | `{ kind, id, version? }[]`，至多 16 个 | 写入方；本批不核主人能否解析（design §2 写了要核，挪到 29 读取时核，见 §13 偏离） |

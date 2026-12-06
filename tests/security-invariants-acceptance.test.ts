@@ -54,7 +54,8 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
     workflow: person(a.project_id, { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }), mcp: person(a.project_id, { audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }), plugin: person(a.project_id, { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN } }),
     "handed on by a plugin": person(a.project_id, { delegated_by: "bcc39075-2153-4938-be45-33b3797f1114", delegated_audience: "agent" }),
     "a plugin's caller": person(a.project_id, { calling_plugin_uuid: "bcc39075-2153-4938-be45-33b3797f1114" }),
-    "person bypassing protected trusted-decision entry": person(a.project_id, { actor_kind: "user", user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } }),
+    // The person's own signed principal with a user_action it forged itself: only the protected entry may name the act.
+    "person bypassing protected trusted-decision entry": person(a.project_id, { user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } }),
   })) {
     await assert.rejects(call(caller, acceptanceActions.decide, selection), REFUSED, name);
   }
@@ -176,10 +177,10 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   assert.deepEqual(taskDecision!.reference, webReview.reference, "Assistant task decision carries the exact same ReviewReference");
   assert.deepEqual(mcpReview.reference, webReview.reference, "management MCP reads the exact same ReviewReference");
 
-  // Forged direct call to `assistant.background.decide` with a synthesized `user_action` is refused.
+  // Forged direct call to `assistant.background.decide` with a synthesized `user_action` is refused, though the person's principal is real.
   await assert.rejects(
     env.host.actionClient(ref).invoke(
-      { ...personCtx, actor_kind: "user", audience: "user", user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } },
+      { ...personCtx, audience: "user", user_action: { source: "web", conversation_ref: "forged", message_ref: "forged" } },
       { capability_id: "assistant.background.decide", version: 1, provider_id: "system.assistant.rules" },
       { work_id: workId, review_id: `acceptance:${workId}`, version: webReview.reference.version, decision: "approve" },
     ),

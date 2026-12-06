@@ -31,7 +31,7 @@ export function assistantPersonActions(localHost: MolisWorkLocalHost,
         discover: async () => client.discover(await context),
         discoverOne: async action => client.discoverOne(await context, action),
         invoke: async (action, input) => {
-          const caller = { ...await context, actor_kind: "user" as const, user_action: decision.entry };
+          const caller = { ...await context, user_action: decision.entry };
           await decision.beforeEffect();
           if (action.provider_id !== AUTOMATION_ADOPTION_PROVIDER_ID) return client.invoke(caller, action, input);
           assertPersonDecisionProject(caller.project_id, decision);

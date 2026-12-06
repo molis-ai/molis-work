@@ -90,7 +90,7 @@ export function memorySettingHandlers(ledger: MemoryLedgerPort, assertActive: ()
   const refusal = memoryErrors.forbidden("只有本人可以管理记忆偏好");
   const denied = { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message } as const;
   function availability(caller: ActionCallContext): ActionAvailability {
-    return caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && caller.actor_kind !== "runtime" && !caller.host_plugin && !caller.delegated_by
+    return caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && caller.principal.kind === "human" && !caller.host_plugin && !caller.delegated_by
       ? { available: true } : denied;
   }
   function forPerson(binding: ActionHandlerBinding): ActionHandlerBinding {

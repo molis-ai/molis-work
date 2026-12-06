@@ -92,7 +92,7 @@ await host.withProject(ref, async ({ artifacts }) => {
 const factory: ActionFactory = ({ memberId, validate, signal }) => {
   const client = host.actionClient(ref);
   return {
-    caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "user", principal: { kind: "mcp_client", client_id: memberClientId(memberId) }, actor_kind: "user", permissions: memberPermissions, allowed_actions: permitted, validate_authority: validate, signal },
+    caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "user", principal: { kind: "mcp_client", client_id: memberClientId(memberId) }, permissions: memberPermissions, allowed_actions: permitted, validate_authority: validate, signal },
     client: {
       discover: caller => client.discover(caller),
       invoke: async (caller, action, input) => {

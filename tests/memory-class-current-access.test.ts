@@ -24,12 +24,14 @@ test("explicit-only stops task bodies but preserves authorized person recall and
   assert.deepEqual((await service.page(owner, { scope: "personal" })).items, []);
 });
 
-// MEM-CLASS-02: trusted actor_kind identifies a Runtime even when its actor_id has no agent prefix.
+// MEM-CLASS-02: the Host-signed principal and audience identify a Runtime even when its actor_id has no agent prefix.
 test("a Runtime without the original Run recipe cannot become the person through a non-agent actor id", async t => {
   const f = await openTestHome(t), client = f.host.homeActionClient();
   const human = person(MEMORY_PERMISSIONS);
-  const runtime: ActionCallContext = { ...human, actor_kind: "runtime", actor_id: LOCAL_PERSON_ACTOR_ID };
+  const runtime: ActionCallContext = { ...human, audience: "agent", principal: { kind: "assistant" }, actor_id: LOCAL_PERSON_ACTOR_ID };
   await assert.rejects(client.invoke(runtime, memoryActions.list, { scope: "personal" }), { code: "memory.unavailable" });
+  const unsignedRuntime: ActionCallContext = { ...human, principal: { kind: "assistant" }, actor_id: LOCAL_PERSON_ACTOR_ID };
+  await assert.rejects(client.invoke(unsignedRuntime, memoryActions.list, { scope: "personal" }), (error: unknown) => error instanceof Error && "code" in error);
   assert.deepEqual((await client.invoke(human, memoryActions.list, { scope: "personal" })).items, []);
 });
 
@@ -38,7 +40,7 @@ test("external MCP Runtime recall uses its original scope grant without a local 
   const f = await openTestHome(t), human = person(MEMORY_PERMISSIONS), client = bindActionClient(f.host.homeActionClient(), () => human);
   const saved = await client.invoke(memoryActions.write, { scope: "personal", text: "每次检查日志先看错误码", kind: "convention" });
   await client.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { consumers: { assistant: true, agent: true, ui: true, plugin: true, mcp: true } } });
-  const external: ActionCallContext = { ...human, audience: "mcp", actor_kind: "runtime", actor_id: "mcp:isolated-external", runtime_session_id: "external-session" };
+  const external: ActionCallContext = { ...human, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:isolated-external" }, actor_id: "mcp:isolated-external", runtime_session_id: "external-session" };
   const recalled = await f.host.homeActionClient().invoke(external, memoryActions.recall, { scopes: ["personal"], query: "检查日志" });
   assert.equal(recalled.items[0]?.memory_id, saved.memory?.memory_id);
 });

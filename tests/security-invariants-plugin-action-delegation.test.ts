@@ -222,7 +222,7 @@ for (const audience of ["user", "agent", "mcp", "workflow"] as const) {
 test("W5-01-DELEGATE-04 S-43 the nested caller is the original under the workflow audience with delegated_by, the same permissions and no plugin identity", async t => {
   const s = await setup(t); s.offer([OPEN]);
   const forged = { plugin_id: "1ff427d0-ad46-455a-ae13-b3b0f52fa611", install_id: "forged-install", actor_id: "runtime:shape", project_id: s.project.project_id, declaration: s.probe.definition, assertActive: () => undefined };
-  const original: ActionCallContext = { ...s.caller, actor_id: "runtime:shape", audience: "agent", actor_kind: "runtime", audit_actor_id: "runtime:shape:session", runtime_session_id: "session-1",
+  const original: ActionCallContext = { ...s.caller, actor_id: "runtime:shape", audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "runtime:shape:session", runtime_session_id: "session-1",
     plugin_install_id: "forged-install" };
   // A caller that names a plugin the Host never issued is refused at the gateway (S-15) before the plugin's action starts, so only the install id can ride along.
   const started = s.probe.seen.length, ranBefore = s.ran.length;
@@ -231,7 +231,7 @@ test("W5-01-DELEGATE-04 S-43 the nested caller is the original under the workflo
   assert.equal(await s.run({ op: "invoke", reference: ref(OPEN) }, original), "done");
   const nested = s.targetsSeen.at(-1)!;
   assert.equal(nested.audience, "workflow"); assert.equal(nested.delegated_by, s.probe.id);
-  assert.equal(nested.actor_id, "runtime:shape"); assert.equal(nested.actor_kind, "runtime"); assert.equal(nested.audit_actor_id, "runtime:shape:session");
+  assert.equal(nested.actor_id, "runtime:shape"); assert.deepEqual(nested.principal, original.principal); assert.equal(nested.audit_actor_id, "runtime:shape:session");
   assert.equal(nested.runtime_session_id, "session-1"); assert.equal(nested.project_id, s.project.project_id);
   assert.deepEqual(nested.permissions, original.permissions);
   assert.equal(Object.hasOwn(nested, "plugin_install_id"), false); assert.equal(Object.hasOwn(nested, "host_plugin"), false);

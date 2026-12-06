@@ -218,8 +218,8 @@ async function approvalProject(name: string) {
     return output.result;
   };
   const runtime = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:closer", audit_actor_id: "runtime:closer:session",
-    actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id, permissions: ["goals:read", "goals:write", "attention:write"] }));
-  const web = bindActionClient(host.actionClient(ref), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id,
+    audience: "agent", principal: { kind: "assistant" }, project_id, permissions: ["goals:read", "goals:write", "attention:write"] }));
+  const web = bindActionClient(host.actionClient(ref), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id,
     permissions: ["goals:read", "goals:write", "goals:decide", "attention:write"], user_action: { source: "web", conversation_ref: "web:approval", message_ref: "web:click" } }));
   const requirement = (goal_id: string) => `${goal_id}-requirement`;
   const supported = async (goal_id: string, { human = false, accepted = true } = {}) => {
@@ -444,7 +444,7 @@ test("a structure proposal written through the management door records the perso
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const project_id = project.project_id, management = managementGoals(host.actionClient(ref), project_id);
-  const runtime = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:writer", audit_actor_id: "runtime:writer:session", actor_kind: "runtime",
+  const runtime = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:writer", audit_actor_id: "runtime:writer:session",
     audience: "agent", principal: { kind: "assistant" }, project_id, permissions: ["goals:read", "goals:write", "attention:write"], runtime_session_id: "session" }));
   try {
     // Structure proposal submit.

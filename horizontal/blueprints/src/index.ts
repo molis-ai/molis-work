@@ -20,7 +20,7 @@ export interface BlueprintHostPorts {
 }
 
 function assertAdopter(caller: ActionExecutionContext) {
-  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" || caller.actor_kind === "runtime" || caller.delegated_by || caller.host_plugin)
+  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" || caller.principal.kind !== "human" || caller.delegated_by || caller.host_plugin)
     throw new ActionError("actions.forbidden", "场景设置只能由本人采用");
   assertCurrent(caller);
 }

@@ -12,6 +12,7 @@ import { pluginManifestDigest, SqlitePluginRuntimeReleaseArtifactRepository, Sql
 import { applySqliteBaseline, homeSqlitePath, openBaselineHomeSqlite, openPartitionLibrary, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 
 /** The Home's ledger of installed plugins' libraries (`installed-plugin-libraries.ts`), as the Host makes it. */
 const LEDGER_BASELINE = { version: 1, schema: `
@@ -294,10 +295,10 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     permissions: [PLUGIN_DATA_EXPORT_PERMISSION],
   };
   const forbiddenCallers: Array<[string, ActionCallContext]> = [
-    ["agent", { ...basePerson, audience: "agent", actor_kind: "runtime" }],
-    ["plugin", { ...basePerson, audience: "plugin", actor_kind: "runtime" }],
-    ["workflow", { ...basePerson, audience: "workflow", actor_kind: "runtime" }],
-    ["mcp", { ...basePerson, audience: "mcp", actor_kind: "runtime" }],
+    ["agent", { ...basePerson, audience: "agent", principal: simulatedPrincipal("agent") }],
+    ["plugin", { ...basePerson, audience: "plugin", principal: simulatedPrincipal("plugin") }],
+    ["workflow", { ...basePerson, audience: "workflow", principal: simulatedPrincipal("workflow") }],
+    ["mcp", { ...basePerson, audience: "mcp", principal: simulatedPrincipal("mcp") }],
     ["delegated", { ...basePerson, delegated_by: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }],
     ["calling_plugin_uuid", { ...basePerson, calling_plugin_uuid: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }],
     ["host_plugin", {

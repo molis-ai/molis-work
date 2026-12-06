@@ -561,8 +561,8 @@ test("declared call budgets are shared across audiences and isolated by trusted 
   let calls = 0;
   service.registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, handle: () => { calls++; return { follow_up: true }; } }] });
   await service.invoke(context, definition, { text: "one" });
-  await service.invoke({ ...context, actor_kind: "runtime", audience: "workflow" }, definition, { text: "two" });
-  await assert.rejects(service.invoke({ ...context, actor_kind: "user", audience: "mcp" }, definition, { text: "three" }), (e: ActionError) => e.code === "actions.rate_limited");
+  await service.invoke({ ...context, audience: "workflow", principal: { kind: "workflow", workflow_id: "budget-workflow" } }, definition, { text: "two" });
+  await assert.rejects(service.invoke({ ...context, audience: "mcp", principal: { kind: "mcp_client", client_id: "budget-client" } }, definition, { text: "three" }), (e: ActionError) => e.code === "actions.rate_limited");
   for (const identity of [{ actor_id: "bob" }, { project_id: "project-two" }, { plugin_install_id: "installed-two" }]) {
     await service.invoke({ ...context, ...identity }, definition, { text: "distinct" });
   }

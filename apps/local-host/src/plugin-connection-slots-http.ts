@@ -56,7 +56,7 @@ export function trustedPluginPage(context: WebRequestContext, project: LocalHost
  * `press` stamps the calls as one press of the person in a trusted Host control (S-58); the fence stays the page's either way.
  */
 export async function pageOwnerClient(context: WebRequestContext, project: LocalHostProjectReference | undefined, page: TrustedPage,
-  press?: Pick<ActionCallContext, "actor_kind" | "user_action">) {
+  press?: Pick<ActionCallContext, "user_action">) {
   const original = await localWebActionContext(context.localHost, project, LOCAL_OWNER_PERMISSIONS, page.signal);
   const caller: ActionCallContext = { ...original, ...press,
     validate_authority: async (...args) => { await original.validate_authority?.(...args); await page.beforeEffect(); },

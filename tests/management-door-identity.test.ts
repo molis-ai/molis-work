@@ -36,7 +36,7 @@ async function structureProject(name: string, plugins: readonly PluginDefinition
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [...plugins] } });
   const typed = host.client(ref), project_id = project.project_id;
-  const runtime = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:writer", audit_actor_id: "runtime:writer:session", actor_kind: "runtime",
+  const runtime = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:writer", audit_actor_id: "runtime:writer:session",
     audience: "agent", principal: { kind: "assistant" }, project_id, permissions: ["goals:read", "goals:write"], runtime_session_id: "session" }));
   const management = new MolisWorkServer("management", null, null, host);
   try {

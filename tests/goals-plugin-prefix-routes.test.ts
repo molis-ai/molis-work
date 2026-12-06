@@ -125,7 +125,7 @@ test("RAC-1512 a whole proposal confirmation reaches the original action with th
   const project = await served.createProject("Goals prefix proposals", ["goals"]);
   const base = page(served, project.project_id), prefix = `${base}${GOALS_PREFIX}`;
   const caller: ActionCallContext = { actor_id: "runtime:prefix-planner", audit_actor_id: "runtime:prefix-planner", runtime_session_id: "prefix-session",
-    actor_kind: "runtime", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write", "attention:write"] };
+    project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write", "attention:write"] };
   const actions = bindActionClient(served.host.actionClient(project.reference), () => caller);
   const proposal = await actions.invoke(goalsActions.treeSubmit, proposalInput("prefix"));
   const proposalId = proposal.proposal.proposal_id;

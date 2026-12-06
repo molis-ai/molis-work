@@ -62,7 +62,6 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
       const workspace = directories?.directories.find(item => item.roles.includes("output")) ?? null;
       return { model: services.model?.availability().available === true, workspace: workspace?.realpath_verified === true };
     },
-    archived: taskId => grants.archived(taskId),
     taskReads: async () => scheduleTaskReads(await grants.list()),
   });
   const pluginId = (installId: string) => services.installations!.get(installId)?.plugin_id ?? null;

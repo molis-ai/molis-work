@@ -360,6 +360,46 @@ test("对话任务编辑会重新排期；归档后不在列表且不会再唤�
   assert.equal(runs, 0);
   db.close();
 });
+test("BP schedule archive restore: archiving keeps a task as it was and restore puts it back; on or paused as before, set for its next time, running again", async () => {
+  const db = scheduleDatabase();
+  const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
+  installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, async () => undefined);
+  const clock = { now: new Date("2026-09-20T00:50:00.000Z") };
+  const now = () => clock.now;
+  const schedule = installation.scheduler(db, { now });
+  const ports = createScheduleActionPorts({ db, schedule, now });
+  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: directScheduleActions(ports) }));
+  const call = async (pathname: string, body: Record<string, unknown> = {}) => (await routes.handle({ method: "POST", pathname: `/api/plugins/${SCHEDULE_PLUGIN_ID}${pathname}`, query: new URLSearchParams(), body }))?.body;
+  type Task = { task_id: string; enabled: boolean; archived: boolean; job_id: string | null; next_due_at: string | null; turns: unknown[] };
+  const make = async (title: string, extra: Record<string, unknown> = { time: "09:00" }) => ((await call("/tasks", { title, instructions: "读", ...extra })) as { task: Task }).task;
+  const on = await make("开着的"), paused = await make("暂停的"), once = await make("一次性", { repeat: "none", at: "2026-09-20T03:00:00.000Z" });
+  await call(`/tasks/${paused.task_id}/enabled`, { enabled: false });
+  for (const task of [on, paused, once]) assert.deepEqual(await call(`/tasks/${task.task_id}/archive`), { archived: true });
+  assert.deepEqual(ports.listTasks(), [], "archived tasks leave the list");
+  assert.equal(schedule.get(on.job_id!), null, "archiving cancels the wakeup");
+  // Archiving keeps the switch as the person had it: the restore has it to go back to.
+  assert.deepEqual([on, paused, once].map(task => getScheduleConversationTask(db, task.task_id)!.enabled), [true, false, true]);
+  assert.deepEqual(await handleScheduleTaskWakeup(db, on.task_id, { run: async () => { throw new Error("an archived task does not run"); } }, now), { detail: "任务已停" });
+  assert.equal(rescheduleEnabledConversationTasks(db, schedule, now), false, "the reconcile pass sets no archived task for its next time");
+
+  const back = ((await call(`/tasks/${on.task_id}/restore`)) as { task: Task }).task;
+  assert.deepEqual([back.archived, back.enabled], [false, true]);
+  assert.ok(back.job_id && schedule.get(back.job_id)?.enabled, "a task that was on is set for its next time again");
+  assert.equal(schedule.get(back.job_id!)?.next_due_at, nextDailyLocalDue(9, 0, now()).toISOString());
+  assert.equal(((await call(`/tasks/${on.task_id}/restore`)) as { task: Task }).task.job_id, back.job_id, "restoring a task that is back changes nothing");
+  const stillPaused = ((await call(`/tasks/${paused.task_id}/restore`)) as { task: Task }).task;
+  assert.deepEqual([stillPaused.archived, stillPaused.enabled], [false, false], "a task that was paused comes back paused");
+  // A one-off whose time passed while it was archived has nothing left to run: it comes back paused, for a new time.
+  clock.now = new Date("2026-09-20T04:00:00.000Z");
+  const passed = ((await call(`/tasks/${once.task_id}/restore`)) as { task: Task }).task;
+  assert.deepEqual([passed.archived, passed.enabled], [false, false]);
+  assert.deepEqual(ports.listTasks().map(task => task.task_id).sort(), [on.task_id, paused.task_id, once.task_id].sort());
+  let runs = 0;
+  await handleScheduleTaskWakeup(db, on.task_id, { run: async () => { runs++; return { text: "恢复后照常运行", important: false }; } }, now);
+  assert.equal(runs, 1, "the restored task runs again");
+  db.close();
+});
+
 test("RAC-1660 a conversation task's title is counted in Unicode characters up to 80: 80 🟢 become the task's and its alarm's title; 81 are refused on create and update", () => {
   // fields.title in src/actions.ts promises 1 to 80 characters; one 🟢 is one character but two UTF-16 units.
   const db = scheduleDatabase();

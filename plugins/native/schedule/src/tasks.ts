@@ -209,11 +209,30 @@ export function updateScheduleConversationTask(
   return mustGet(db, taskId);
 }
 
+/**
+ * Takes a task out of the list and lets its wakeup go (the caller cancels it). Its on/off switch is left as the person had it and the
+ * rest of it is kept, so `restore` brings it back as it was; an archived task never runs (every wakeup and reschedule reads `archived`),
+ * and with no wakeup bound a synced copy may overwrite it as it may a paused one.
+ */
 export function archiveScheduleConversationTask(db: ScheduleTaskDatabase, taskId: string, now = () => new Date()): void {
   const task = mustGet(db, taskId);
   if (task.archived) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
-  db.prepare("UPDATE schedule_conversation_tasks SET archived = 1, enabled = 0, updated_at = ? WHERE task_id = ?")
+  db.prepare("UPDATE schedule_conversation_tasks SET archived = 1, job_id = NULL, updated_at = ? WHERE task_id = ?")
     .run(now().toISOString(), taskId);
+}
+
+/** Puts an archived task back in the list as it was when archived; one already back is left as it is. */
+export function restoreScheduleConversationTask(db: ScheduleTaskDatabase, taskId: string, now = () => new Date()): ScheduleConversationTaskRecord {
+  const task = mustGet(db, taskId);
+  if (!task.archived) return task;
+  db.prepare("UPDATE schedule_conversation_tasks SET archived = 0, updated_at = ? WHERE task_id = ?")
+    .run(now().toISOString(), taskId);
+  return mustGet(db, taskId);
+}
+
+/** Every task this library holds, archived ones too: their read grants stay with them until the task itself is gone. */
+export function scheduleConversationTaskIds(db: ScheduleTaskDatabase): Set<string> {
+  return new Set((db.prepare("SELECT task_id FROM schedule_conversation_tasks").all() as Array<{ task_id: string }>).map(row => row.task_id));
 }
 
 export function openScheduleConversationTask(

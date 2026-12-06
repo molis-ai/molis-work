@@ -5,6 +5,7 @@ export const ACTION_TEXT = {
   "schedule.tasks.create": ["schedule.actions.tasks-create.title", "schedule.actions.tasks-create.description"],
   "schedule.tasks.update": ["schedule.actions.tasks-update.title", "schedule.actions.tasks-update.description"],
   "schedule.tasks.archive": ["schedule.actions.tasks-archive.title", "schedule.actions.tasks-archive.description"],
+  "schedule.tasks.restore": ["schedule.actions.tasks-restore.title", "schedule.actions.tasks-restore.description"],
   "schedule.tasks.enabled": ["schedule.actions.tasks-enabled.title", "schedule.actions.tasks-enabled.description"],
   "schedule.tasks.open": ["schedule.actions.tasks-open.title", "schedule.actions.tasks-open.description"],
   "schedule.jobs.enabled": ["schedule.actions.jobs-enabled.title", "schedule.actions.jobs-enabled.description"],

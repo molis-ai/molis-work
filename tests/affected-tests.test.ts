@@ -1244,7 +1244,8 @@ const conditionNames = (line: string | undefined) => {
   assert.ok(listed, "the condition lists the packages in parentheses");
   const names = new Set<string>();
   // Read every path the condition writes, not only the first prefix: a second prefix in the same list is part of the rule too.
-  for (const match of listed.matchAll(/`([^`]+)`(?! (?:assembly|shell))/gu)) {
+  for (const match of listed.matchAll(/`([^`]+)`( (?:assembly|shell))?/gu)) {
+    if (match[2]) continue;
     const entry = match[1]!.replace(/\/\*?$/u, "");
     names.add(SHARED_CORE_AREAS.has(entry) ? entry : entry.split("/").pop()!);
   }

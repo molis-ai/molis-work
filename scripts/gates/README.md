@@ -16,7 +16,7 @@ is an absolute check on the working tree: no merge-base comparison, no baseline,
 
 Every check module exports a function of a snapshot `{ files, read(file) }` (the tracked files of the working tree and a
 reader; a tracked file deleted from the tree reads as `null`) or of a repository root, and returns a list of problems. A
-module never imports another rule module; shared reading lives in `markdown.mjs`, `allowlist.mjs`, `giant-units.mjs`
+module never imports another rule module; shared reading lives in `markdown.mjs`, `giant-units.mjs`
 (`isSource`), `catalog-entries.mjs`, `home-runtime-entries.mjs` and the `browser-*.mjs` graph helpers.
 
 ## Security invariants (`security-invariants.mjs`)
@@ -115,8 +115,7 @@ All of these are steps of `pnpm boundary:check`, with no baseline and no excepti
 | `first-screen.mjs` | First-screen bytes sampled over HTTP (`docs/cli-and-development.md`, "首屏字节") |
 | `spec-coverage.mjs` | Read by `node scripts/check-spec-coverage.mjs`; see below |
 | `package-inventory.mjs` | `--table` prints the machine columns of the package inventory in `docs/system/PACKAGE-BOUNDARIES.md` §7 |
-| `assembly.mjs` | Per-file counts of plugin-named Host files, used by `tests/plugin-registry-generation.test.ts` to prove a new plugin is named nowhere outside its package; not a health gate |
-| `record-metric.mjs` | Count helpers for `assembly.mjs` |
+| `assembly.mjs` | The files outside a built-in plugin's package that name it, used by `tests/plugin-registry-generation.test.ts` to prove a new plugin is named nowhere outside its package; not a health gate |
 
 ### Spec acceptance IDs (`spec-coverage.mjs`, report only)
 

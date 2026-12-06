@@ -73,8 +73,9 @@ export const CONCURRENT: ReadonlySet<ActionDefinition> = new Set<ActionDefinitio
   feedItemActions.disposition, feedItemActions.restore]);
 export const runtimeAction = (definition: ActionDefinition): ActionDefinition => {
   const needs = PLATFORM_NEEDS.get(definition) ?? [], concurrent = CONCURRENT.has(definition);
-  return needs.length === 0 && !concurrent ? definition
-    : { ...definition, action: { ...definition.action, permissions: [...definition.action.permissions, ...needs], ...(concurrent ? { scheduling: "concurrent" as const } : {}) } };
+  return needs.length === 0 && !concurrent && definition.operation !== "command" ? definition
+    : { ...definition, action: { ...definition.action, ...(definition.operation === "command" ? { invalidates: [] } : {}),
+      permissions: [...definition.action.permissions, ...needs], ...(concurrent ? { scheduling: "concurrent" as const } : {}) } };
 };
 /** What the platform's clock wakes: a tick, for the plugin audience, with the wakeup's input. */
 export const WAKE = feedWakeAction(runtimeAction(feedSourceActions.tick));
@@ -85,7 +86,7 @@ export const FEED_PROJECT_ACTIONS: ActionDefinition[] = [
   ...[feedArtifactPreview, ...Object.values(feedContentActions), ...Object.values(feedQueryActions), ...Object.values(feedRuleActions), ...Object.values(feedItemActions),
     ...Object.values(feedSourceActions), ...FEED_INBOX_ACTIONS, ...FEED_NOTIFICATION_ACTIONS, feedSubjectAction, feedSourceSubjectAction, feedSearchEntriesAction,
     feedWorkEventsAction, ...Object.values(feedRunsActions)].map(runtimeAction),
-  WAKE, feedDemoSeedAction, feedInformationPlanAction, ...feedPresentationActions,
+  WAKE, runtimeAction(feedDemoSeedAction), feedInformationPlanAction, ...feedPresentationActions,
 ];
 
 /** Every action of Feed's Manifest: what each partition's instance answers. */

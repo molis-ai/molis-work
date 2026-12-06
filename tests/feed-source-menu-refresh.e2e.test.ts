@@ -41,7 +41,7 @@ async function page(b: Browser, t: TestContext) {
       };return value(host)}:value;return true}});`);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${b.projectId}/?openPlugin=feed` }, b.sessionId));
   await b.waitFor("document.body.dataset.desktopSurface==='feed' && document.querySelector('[data-work-surface=feed]')?.dataset.uiClientState==='ready'");
-  await view.waitFor("t403Reads.total>0 && t403Reads.pending===0");
+  await view.waitFor("document.querySelector('[data-feed-workbench]')?.dataset.selectedSource==='all' && t403Reads.pending===0");
   await b.evaluate(`(() => {
     const body=document.body; let membership=0,attention=[];
     const onMember=()=>membership++,onAttention=e=>attention.push(e.detail.board_cursor);

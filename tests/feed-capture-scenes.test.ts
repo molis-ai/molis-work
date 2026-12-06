@@ -72,7 +72,7 @@ test("Feed capture runs through the common scene, keeps judgment history and sur
     const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, membersWithoutCatalog: "every shipped plugin", functions: f.functions });
     try {
       const again = await bindActionClient(reopened.actionClient(f.reference), () => f.caller).invoke(feedRuleActions.list, {});
-      const rule = again.rules.find(rule => rule.rule_id === original.rule_id)!;
+      const rule = again.items.find(rule => rule.rule_id === original.rule_id)!;
       assert.equal(rule.enabled, false); assert.deepEqual(rule.judgment, judgment); assert.notEqual(rule.revision, savedRevision);
       assert.equal(f.history().length, 4);
     } finally { await reopened.close(); }
@@ -154,7 +154,7 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
     assert.equal((await scenes.usages(f.caller)).find(use => use.binding_id === feedSceneBindingId(rule.rule_id))!.availability.available, false);
     await actions.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: { name: "失效后仍能编辑", enabled: false } });
     await assert.rejects(actions.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: { enabled: true } }), { code: "actions.binding_invalid" });
-    assert.equal((await actions.invoke(feedRuleActions.list, {})).rules.find(value => value.rule_id === rule.rule_id)!.enabled, false);
+    assert.equal((await actions.invoke(feedRuleActions.list, {})).items.find(value => value.rule_id === rule.rule_id)!.enabled, false);
     assert.equal(calls, 6);
   } finally { await f.close(); }
 });
@@ -250,8 +250,8 @@ test("Feed reports a deleted judgment rule in judgments catalog and re-attaches 
     assert.equal(brokenUsage.availability.available, false);
     assert.equal(brokenUsage.availability.code, "actions.judgment_deleted");
     assert.equal(brokenUsage.availability.text_key, "common.scene-mismatch.judgment_deleted");
-    assert.equal(afterDelete.choices.some(choice => choice.reference.capability_id === originalRef.capability_id), false);
-    assert.equal(afterDelete.choices.some(choice => choice.reference.capability_id === replacementRef.capability_id && choice.available), true);
+    assert.equal(afterDelete.items.some(choice => choice.reference.capability_id === originalRef.capability_id), false);
+    assert.equal(afterDelete.items.some(choice => choice.reference.capability_id === replacementRef.capability_id && choice.available), true);
 
     const updated = (await actions.invoke(feedRuleActions.update, { rule_id: saved.rule_id, patch: { judgment: replacementRef } })).rule;
     assert.deepEqual(updated.judgment, replacementRef);

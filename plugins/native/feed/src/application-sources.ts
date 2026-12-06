@@ -20,6 +20,8 @@ export class FeedSources {
     return this.ports.sources.query.list(projectId).map(source => this.record(source));
   }
 
+  ids() { return this.ports.sources.query.ids(); }
+
   /**
    * The sources as stored, in one read, without the counts and cursors `list` adds per source: what the overview's scheduled runs need
    * with every write (V17), so a write asks its caller as often whatever the number of sources.

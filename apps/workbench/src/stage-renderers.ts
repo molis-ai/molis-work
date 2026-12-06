@@ -20,8 +20,7 @@ export function createWorkbenchStageRenderers(ports: {
   dateTimeLocale: RendererLocale["dateTimeLocale"];
   currentLocale: RendererLocale["currentLocale"];
   listJoin: RendererLocale["listJoin"];
-  withDesktopQuery: (path: string) => string;
-  settingsContextHref: (path: string, project: { project_id: string } | null, desktop: boolean) => string;
+  settingsContextHref: (path: string, project: { project_id: string } | null) => string;
   helpers: ReturnType<typeof createRendererHelpers>;
 }) {
   const { readText, dateTimeLocale, currentLocale, listJoin } = ports;
@@ -46,7 +45,7 @@ export function createWorkbenchStageRenderers(ports: {
     drawing: { mount: mountContributionsOf(pluginId), currentLocale, listJoin, formatDocumentDate: formatDate, renderList, prefixLocalLinks,
       renderReference: createArtifactReferenceRenderer({ escape: escapeHtml, icon, text: readText }),
       creatableKinds: creatableKinds(view ? shownPagePlugins(view) : [], pluginDirectoryFor(view?.plugin_directory)),
-      withDesktopQuery: ports.withDesktopQuery, settingsContextHref: ports.settingsContextHref,
+      settingsContextHref: ports.settingsContextHref,
       renderHint: options => renderHint({ ...options, iconName: options.iconName as PluginIconName | undefined }) },
   } satisfies StagePageModel;
   };

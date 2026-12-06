@@ -11,7 +11,7 @@ test("hidden Workbench pane reads nothing and catches up once on return", { time
     window.boardReads=0;const originalFetch=window.fetch;
     window.fetch=(url,init)=>{if(String(url?.url||url).includes('/api/board/'))window.boardReads++;return originalFetch(url,init);};
   ` }, sessionId);
-  await navigate(() => command("Page.navigate", { url: origin + '/projects/' + projectId + '/?desktop=1' }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + '/projects/' + projectId + '/' }, sessionId));
   await waitFor("!!document.querySelector('[data-tab-workspace]')", 15_000);
   const pane = (id: string) => `document.getElementById(${JSON.stringify(id)})`;
   const reads = (id: string) => evaluate<number>(`${pane(id)}.contentWindow.boardReads`);

@@ -273,7 +273,7 @@ export function renderDirectoryPluginSections(
  * button whose menu holds the project and the person; the sync mark joins them only while it has something to say.
  * `nav` is given by the workbench page; without it the strip is the title bar alone (a frame that draws no navigation).
  */
-export function renderImmersiveHeader(primitives: ImmersiveShellPrimitives, desktop: boolean, sideTabs: readonly SidePanelPluginTab[] = [], nav?: TopStripNavigation): string {
+export function renderImmersiveHeader(primitives: ImmersiveShellPrimitives, sideTabs: readonly SidePanelPluginTab[] = [], nav?: TopStripNavigation): string {
   const { icon } = primitives;
   const pins = nav ? `<div class="dock-pins" data-dock-pins>${nav.corner ?? ""}</div>` : "";
   const picker = nav ? `<div class="plugin-picker" data-plugin-picker>
@@ -289,7 +289,7 @@ export function renderImmersiveHeader(primitives: ImmersiveShellPrimitives, desk
   // The side sheet's own tab: the view it shows, by name. The script fills it (side-panel.ts); it is there only while the side is open.
   const sideEar = `<button class="side-ear" type="button" data-side-ear data-ear aria-expanded="false" aria-controls="side-views" hidden><span class="side-ear-glyph" data-side-ear-glyph aria-hidden="true"></span><span class="side-ear-name" data-side-ear-name></span>${icon("chevron-down")}</button>`;
   const sideToggle = renderButton({ label: uiText.text("workbench.immersive-shell.side-toggle"), icon: "panel", variant: "ghost", size: "sm", iconOnly: true, attrs: { "data-side-toggle": true, "aria-pressed": "false", "aria-controls": "side-panel", "aria-keyshortcuts": "Meta+\\", title: `${uiText.text("workbench.immersive-shell.side-toggle")} ⌘\\` } });
-  return `<header class="workbench-header immersive-titlebar"${nav ? " data-dock" : ""}${desktop ? ' data-tauri-drag-region="deep"' : ""}>
+  return `<header class="workbench-header immersive-titlebar"${nav ? " data-dock" : ""} data-tauri-drag-region="deep">
     <div class="mw-group workspace-history">
       <button class="mw-btn mw-btn--ghost mw-btn--icon-only workspace-history-button" type="button" data-workspace-history="back" aria-label="${uiText("workbench.immersive-shell.previous")}" title="${uiText("workbench.immersive-shell.previous")}" disabled>${icon("back")}</button>
       <button class="mw-btn mw-btn--ghost mw-btn--icon-only workspace-history-button" type="button" data-workspace-history="forward" aria-label="${uiText("workbench.immersive-shell.next")}" title="${uiText("workbench.immersive-shell.next")}" disabled>${icon("arrow")}</button>
@@ -298,7 +298,7 @@ export function renderImmersiveHeader(primitives: ImmersiveShellPrimitives, desk
     <nav class="tab-strip tab-strip--chrome" data-titlebar-tabs aria-label="${uiText("workbench.immersive-shell.workspace-tabs")}"></nav>
     ${picker}
     <nav class="container-tabs" data-container-tabs data-overflow-fade aria-label="${uiText("workbench.immersive-shell.workspace-tabs")}" hidden></nav>
-    <div class="desktop-titlebar-drag"${desktop ? " data-tauri-drag-region" : ""} aria-hidden="true"></div>
+    <div class="desktop-titlebar-drag" data-tauri-drag-region aria-hidden="true"></div>
     ${sideEar}
     ${renderSideStrip(primitives, sideTabs, {}, { menu: true })}
     <span class="titlebar-layout">${sideToggle}${renderButton({ label: uiText.text("workbench.immersive-shell.layout"), icon: "columns", variant: "ghost", size: "sm", iconOnly: true, attrs: { "data-layout-open": true, "aria-haspopup": "menu", "aria-expanded": "false", title: uiText.text("workbench.immersive-shell.layout") } })}</span>

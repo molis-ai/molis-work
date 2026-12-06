@@ -255,7 +255,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
       } catch (error) {
         const documentNavigation = isTopLevelNavigation(request) && !/\/api(?:\/|$)/u.test(url.pathname) && !url.pathname.startsWith("/assets/");
         runWithLocale(resolveWebLocale(request.headers.cookie, request.headers["accept-language"]), () => sendUnhandledWebError(response, error, request, documentNavigation ? {
-          render: () => composition.workbenchRenderer.renderServiceUnavailablePage(platform.isDesktopShellRequest(request, url)),
+          render: () => composition.workbenchRenderer.renderServiceUnavailablePage(),
           csp: composition.PAGE_CSP,
         } : undefined));
       } finally {
@@ -302,7 +302,7 @@ export function createLocalWebServerFactory(platform: LocalWebPlatform) {
     };
     return createSpaceWebServer(installation, createMolisWorkWebServer, platform.withCatalog,{
     renderSameOriginEntry:renderAccountSameOriginEntry,
-    render:(token,request,url,message)=>runWithLocale(resolveWebLocale(request.headers.cookie,request.headers['accept-language']),()=>renderPersonalAccountEntry(token,platform.isDesktopShellRequest(request,url),message,{htmlLang},platform.nativeDesktopBootstrapScript,url.searchParams.has('accountLogin'),localEnvironmentName())),
+    render:(token,request,url,message)=>runWithLocale(resolveWebLocale(request.headers.cookie,request.headers['accept-language']),()=>renderPersonalAccountEntry(token,message,{htmlLang},platform.nativeDesktopBootstrapScript,url.searchParams.has('accountLogin'),localEnvironmentName())),
     asset:(request,response,url)=>runWithLocale(resolveWebLocale(request.headers.cookie,request.headers['accept-language']),()=>entryAssets.serveWorkbenchAsset(request,response,url.pathname)),
     });
   };

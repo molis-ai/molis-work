@@ -67,7 +67,7 @@ test("the update page and the first-run and new-project journey carry the reques
 });
 
 test("the project chooser carries the request helper, and its assistant bar reaches the headers through it", () => {
-  const html = renderer.renderMolisWorkProjectIndex([{ project_id: "local-1", display_name: "工作台", data_class: "user" as const }], TOKEN, false, { now: "2026-10-01T10:00:00", last_project_id: null, opened: {} });
+  const html = renderer.renderMolisWorkProjectIndex([{ project_id: "local-1", display_name: "工作台", data_class: "user" as const }], TOKEN, { now: "2026-10-01T10:00:00", last_project_id: null, opened: {} });
   assertCarriesHelper("chooser", html);
   assert.match(html, /headers: \(\) => molisWorkControlHeaders\(\)/, "the bar still asks for its headers by name, which the helper provides");
 });

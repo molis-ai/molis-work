@@ -172,7 +172,7 @@ async function resolveOrChooser(context: WebRequestContext): Promise<ResolvedWeb
     }
     if (request.method !== "GET" || url.pathname !== "/" || !serverOptions.homeDirectory) throw error;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": composition.PAGE_CSP });
-    response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex([], controlToken, composition.isDesktopShellRequest(request, url),
+    response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex([], controlToken,
       { eventCursor: pluginPagesFor(serverOptions.homeDirectory).events.cursor, now: new Date().toISOString(), last_project_id: null, opened: {}, load_error: true }));
     return null;
   }
@@ -185,9 +185,9 @@ const homePluginsRoute: WebRoute<WebRequestContext> = { id: "home-plugins", hand
 /** A project request before its runtime opens; the last entry opens it and runs PROJECT_RUNTIME_ROUTES there. */
 const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
   { id: "automation-recommendations", handle: handleAutomationRecommendationsHttp },
-  { id: "settings-arrival", handle: ({ request, response, url, options, serverOptions, composition }) => arriveAtProjectPage(request, response, url,
+  { id: "settings-arrival", handle: ({ request, response, url, options, serverOptions }) => arriveAtProjectPage(request, response, url,
     options.project ? { project_id: options.project.project_id, routePrefix: options.routePrefix ?? "" } : null,
-    serverOptions.homeDirectory, composition.isDesktopShellRequest(request, url)) },
+    serverOptions.homeDirectory) },
   { id: "database-missing", handle: async context => {
     const { response, url, options } = context;
     if (fs.existsSync(options.databasePath)) return false;

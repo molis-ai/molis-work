@@ -175,18 +175,18 @@ test("what is typed into the lookup is escaped and cut, and a call of a deleted 
   });
 });
 
-test("the lookup keeps the settings context and the desktop shell, and the installation API is not given the call rows", { timeout: 60_000 }, async () => {
+test("the lookup keeps the settings context, and the installation API is not given the call rows", { timeout: 60_000 }, async () => {
   await withPages(async context => {
     seed(context);
     const { read, base, projectId } = context;
-    const page = await read(`/settings/diagnostics?project=${projectId}&desktop=1`);
+    const page = await read(`/settings/diagnostics?project=${projectId}`);
     const form = page.match(/<form[^>]*data-call-lookup[^>]*>/)?.[0] ?? "";
     assert.match(form, /action="\/settings\/diagnostics"/);
     assert.match(form, /method="get"/);
     assert.match(page, new RegExp(`<input type="hidden" name="project" value="${projectId}">`));
-    assert.match(page, /<input type="hidden" name="desktop" value="1">/);
-    const found = await read(`/settings/diagnostics?call=d4e5f607&desktop=1`);
-    assert.match(rowsOf(found)[0]!, /href="\/settings\/history\?desktop=1"/, "the link to a call history keeps the desktop shell");
+    assert.doesNotMatch(page, /name="desktop"/, "D6-01: no desktop flag rides in the form");
+    const found = await read(`/settings/diagnostics?call=d4e5f607`);
+    assert.match(rowsOf(found)[0]!, /href="\/settings\/history"/, "the link to a call history");
     const api = await (await fetch(base + "/api/settings/diagnostics")).json() as Record<string, unknown>;
     assert.deepEqual(Object.keys(api).sort(), ["home_directory", "installation_state", "launchers", "project_count", "release_directory", "version"],
       "the page's call rows are not part of the installation diagnostics, which other readers compare field by field");

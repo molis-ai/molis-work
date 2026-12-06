@@ -243,7 +243,7 @@ export function pageRefresh(context: RefreshContext) {
       try { sessionStorage.setItem(goalMoveReceiptKey, JSON.stringify({ goalId: selected, message })); }
       catch { /* the destination still opens without a receipt */ }
       saveUiState();
-      location.replace(globalThis.molisWorkNavigationUrl(route(path)));
+      location.replace(route(path));
       return "reloading";
     }
     if (parsed.body.dataset.boardView !== document.body.dataset.boardView) {

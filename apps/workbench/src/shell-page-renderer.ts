@@ -130,15 +130,13 @@ export interface WorkbenchShellPageOwners<TView extends WorkbenchShellPageView> 
   controlTokenMeta(token: string): string;
   themeBootstrapScript: string;
   renderIconSprite(): string;
-  prefixLocalLinks(html: string, prefix: string, desktopShell?: boolean): string;
+  prefixLocalLinks(html: string, prefix: string): string;
   renderWorkbenchDocument(request: WorkbenchDocumentRenderRequest): string;
-  renderDesktopProjectChrome(project: ShellProject | null, projects: readonly ShellProject[],
-    desktop: boolean, settingsHref: string | null,
+  renderDesktopProjectChrome(project: ShellProject | null, projects: readonly ShellProject[], settingsHref: string | null,
     options: { switcherClass: string; manageHref: string; directoryToggle: boolean; globalSearch?: boolean }): string;
-  renderProjectSwitcher(project: ShellProject | null, projects: readonly ShellProject[],
-    desktop: boolean, className: string, manageHref: string): string;
+  renderProjectSwitcher(project: ShellProject | null, projects: readonly ShellProject[], className: string, manageHref: string): string;
   /** The top strip's first place, 「项目 › 项目主页」, and its list of projects and pages. */
-  renderProjectCorner(project: ShellProject | null, projects: readonly ShellProject[], desktop: boolean, manageHref: string): string;
+  renderProjectCorner(project: ShellProject | null, projects: readonly ShellProject[], manageHref: string): string;
   /** The model a plugin's declared stage is drawn with, from this page's view. */
   stageModel(projectPluginId: string, view: TView): unknown;
   appearance?: WorkbenchAppearancePorts;
@@ -223,20 +221,19 @@ interface ShellMainBodyInput<TView extends WorkbenchShellPageView> {
   readonly directoryPanels: Readonly<Record<string, string>>;
   readonly selection: ResolvedShellStageSelection;
   readonly projectOptions: readonly ShellProject[];
-  readonly desktopShell: boolean;
   readonly title: string;
 }
 
 function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellMainBodyInput<TView>): string {
-  const { view, owners, primitives, enabledPlugins, directory, places, declared, directoryPanels, selection, projectOptions, desktopShell, title } = input;
+  const { view, owners, primitives, enabledPlugins, directory, places, declared, directoryPanels, selection, projectOptions, title } = input;
   const { readText, escapeHtml, icon, renderIconSprite, renderDesktopProjectChrome, renderProjectCorner } = owners;
   const { page, parts, offered, initialDesktopDirectory, directoryEmpty } = selection;
   const appearance = owners.appearance?.current();
   const settingsDirectory = `${renderSettingsDirectorySection(primitives, enabledPlugins)}${view.project ? renderProjectSettingsDirectorySection(primitives) : ""}`;
   const settingsSurfaces = `${renderSettingsWorkSurface(primitives, `${view.route_prefix || ""}/?settings=appearance`,
-    appearance && owners.appearance ? { current: appearance, choices: owners.appearance.choices() } : undefined)}${view.project ? renderProjectSettingsWorkSurface({ ...primitives, projectDeletionLabels: owners.projectDeletionLabels }, view.project, desktopShell) : ""}`;
+    appearance && owners.appearance ? { current: appearance, choices: owners.appearance.choices() } : undefined)}${view.project ? renderProjectSettingsWorkSurface({ ...primitives, projectDeletionLabels: owners.projectDeletionLabels }, view.project) : ""}`;
   const defer = deferredSurfaces(enabledPlugins, view, directory);
-  const projectTitlebarChrome = renderDesktopProjectChrome(view.project ?? null, projectOptions, desktopShell, view.project ? "__PROJECT_SETTINGS__" : null, { switcherClass: "desktop-project-switcher", manageHref: "__PROJECT_INDEX__", directoryToggle: true, globalSearch: true });
+  const projectTitlebarChrome = renderDesktopProjectChrome(view.project ?? null, projectOptions, view.project ? "__PROJECT_SETTINGS__" : null, { switcherClass: "desktop-project-switcher", manageHref: "__PROJECT_INDEX__", directoryToggle: true, globalSearch: true });
   const sideTabs = projectSideTabs(enabledPlugins, view.route_prefix, directory);
   const bootstrap = parts?.bootstrap;
   return `
@@ -245,10 +242,10 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   ${renderPluginTabTitlesData(pluginTabTitles(directory))}
   <div class="app">
     <main class="immersive-workspace${directoryEmpty ? " is-plugin-directory-empty" : ""}" data-workspace data-mobile-view="document" data-workspace-mode="graph">
-      ${renderImmersiveHeader(primitives, desktopShell, sideTabs, {
+      ${renderImmersiveHeader(primitives, sideTabs, {
         enabled: enabledPlugins,
         rail: renderPluginRail(primitives, enabledPlugins, directory),
-        corner: renderProjectCorner(view.project ?? null, projectOptions, desktopShell, "__PROJECT_INDEX__"),
+        corner: renderProjectCorner(view.project ?? null, projectOptions, "__PROJECT_INDEX__"),
         projectChrome: renderWorkspaceChrome(primitives, projectTitlebarChrome.replace("<!-- project-menu-extra -->", renderPersonalMenuItems(primitives, !!appearance))),
         hostSurfaces: true,
       })}
@@ -304,7 +301,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
   const { readText, escapeHtml, icon, htmlLang, controlTokenMeta, themeBootstrapScript, prefixLocalLinks, renderWorkbenchDocument, stageModel } = owners;
   const primitives = { readText, escapeHtml, icon, htmlLang };
 
-  function renderMolisWorkWeb(view: TView, controlToken = "", desktopShell = false, eventCursor?: string): string {
+  function renderMolisWorkWeb(view: TView, controlToken = "", eventCursor?: string): string {
     const enabledPlugins = shownPagePlugins(view);
     const declared = renderDeclaredStages({
       enabled: enabledPlugins,
@@ -345,7 +342,6 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
         "data-project-plugin-revision": view.project_plugin_revision ?? null,
         "data-desktop-shell": "true",
         "data-desktop-surface": selection.initialDesktopSurface,
-        "data-native-desktop": desktopShell ? "true" : null,
       },
       body_html: renderShellMainBody({
         view,
@@ -358,11 +354,10 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
         directoryPanels,
         selection,
         projectOptions,
-        desktopShell,
         title,
       }),
     });
-    return prefixLocalLinks(html, view.route_prefix, desktopShell);
+    return prefixLocalLinks(html, view.route_prefix);
   }
   return { renderMolisWorkWeb };
 }

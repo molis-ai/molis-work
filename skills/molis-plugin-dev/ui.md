@@ -90,7 +90,7 @@ The directory keeps full plugin names, summaries and view labels. It replaces co
 
 插件替别人的对象留着原文、要让本人的页面用上时（Feed 从消息转成的 Goal 留着那条消息），在 `ui` 上写 `subject_context: [{ subject_kind: "goal", action: "<本 Manifest 里只读、面向 user、只有一个版本的查询>" }]`，规则与 `stage_data` 相同，每种对象一条。宿主在本人页面上按当前对象读它：以这个人、只带这个动作自己的权限调用，输入恰好是 `{ goal_id }`，回 `{ source_context }` 或 `null`；每个插件的原文最多 12,000 个 UTF-16 单元，多的截断并标出。Goal 页面的「推进这个 Goal」把读到的原文交给 Goals，当不可信数据附在提示里。Agent、工作流、MCP 和插件页面都拿不到这条路（GAS-01～03）。今天只有 `goal` 一种对象，读取也只经有舞台的运行中实例。
 
-设置页要从地址里读别的参数时，在同一个 `settings` view 声明 `settings_address: { query: ["tab"], hash: ["#section"] }`：外壳把插件页交来的设置地址转交时，只保留声明的参数与片段加上每个设置页都有的默认 `project`/`desktop`，没声明的一律丢掉；参数名只许 `[A-Za-z0-9_-]{1,32}`、片段以 `#` 起头，各至多 8 个，`project`/`desktop`/`settings`/`settingsPath`/`embed` 是外壳自己的不能声明，写错在 Manifest 解析处就被拒（BL-543）。
+设置页要从地址里读别的参数时，在同一个 `settings` view 声明 `settings_address: { query: ["tab"], hash: ["#section"] }`：外壳把插件页交来的设置地址转交时，只保留声明的参数与片段加上每个设置页都有的默认 `project`，没声明的一律丢掉；参数名只许 `[A-Za-z0-9_-]{1,32}`、片段以 `#` 起头，各至多 8 个，`project`/`settings`/`settingsPath`/`embed` 是外壳自己的不能声明，写错在 Manifest 解析处就被拒（BL-543）。
 
 设置页实际需要平台的 Agent 运行时列表时，在同一个 `settings` view 声明 `settings_runtimes: true`（例如 Coding）。不声明时宿主不查询，`context.runtimes` 是未请求的空集合；声明后查询失败会走原 HTTP 错误链，不会伪装成「没有运行时」。这个声明独立于 `settings_data`，值只许 `true`，其他槽不能使用。现有内置设置接线范围同上，未扩为已安装 Runtime 插件的动态设置支持。
 

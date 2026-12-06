@@ -49,7 +49,7 @@ async function open(t: TestContext, layout: "single" | "split") {
   const side = await pluginFrameBrowser(t, browser, "shelf", `[data-side-body=${JSON.stringify(SHELF_TAB)}] iframe`);
   const other = await pluginFrameBrowser(t, browser, SURFACE, undefined, `[data-tab-pane]:nth-of-type(2) iframe[data-plugin-frame=${JSON.stringify(SURFACE)}]`);
   await pluginFrameInitScript(t, browser, CATCH_HOST);
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?desktop=1&openPlugin=${SURFACE}` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${SURFACE}` }, browser.sessionId));
   await browser.surfaceReady(SURFACE);
   await main.waitFor("window.pageHost?.returns", 15_000);
   if (layout === "split") {
@@ -232,7 +232,7 @@ test("DRT-10 the Assistant's 继续接入 opens the connections page for the wor
       card: { title: '接入工作服务', summary: '准备工作服务的接入', reference: { capability_id: 'connectors.setup.prepare', version: 1, provider_id: 'system.connectors' },
         input: { service_id: 'model-api', method: 'token', display_name: 'Work service' } } })
   }).then(async r => { const body = await r.json(); if (!r.ok) throw new Error(JSON.stringify(body)); return body; })`);
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?desktop=1` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   await openWork(browser, offered.work_id);
   const card = `[data-assistant-thread] > [data-card="${offered.card.card_id}"]`;
   await browser.click(`${card} [data-ix-action="run"]`);
@@ -368,7 +368,7 @@ test("DRT-10 going back from the connections page before connecting: back on the
       card: { title: '接入工作服务', summary: '准备工作服务的接入', reference: { capability_id: 'connectors.setup.prepare', version: 1, provider_id: 'system.connectors' },
         input: { service_id: 'model-api', method: 'token', display_name: 'Work service' } } })
   }).then(async r => { const body = await r.json(); if (!r.ok) throw new Error(JSON.stringify(body)); return body; })`);
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?desktop=1` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   await openWork(browser, offered.work_id);
   const card = `[data-assistant-thread] > [data-card="${offered.card.card_id}"]`;
   await browser.click(`${card} [data-ix-action="run"]`);

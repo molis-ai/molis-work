@@ -383,8 +383,8 @@ for (const declared of [true, false]) {
       }));
       const { createSettingsAddressHarness } = await import("./tests/fixtures/settings-address.ts");
       const shell = createSettingsAddressHarness(rows);
-      assert.equal(shell.open("/settings/shelf?project=p1&desktop=1&tab=members&filter=active&evil=1#section"),
-        ${declared} ? "/settings/shelf?project=p1&desktop=1&tab=members&filter=active#section" : "/settings/shelf?project=p1&desktop=1",
+      assert.equal(shell.open("/settings/shelf?project=p1&tab=members&filter=active&evil=1#section"),
+        ${declared} ? "/settings/shelf?project=p1&tab=members&filter=active#section" : "/settings/shelf?project=p1",
         "real rendered declarations govern the complete forwarded address");
       assert.equal(shell.open("/settings/shelf?tab=members&evil=1#other"),
         ${declared} ? "/settings/shelf?tab=members" : "/settings/shelf", "undeclared query and hash are dropped");

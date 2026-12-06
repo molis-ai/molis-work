@@ -88,7 +88,7 @@ function projectPluginSetter({ localHost, composition, serverOptions }: CatalogR
 /** The catalog's addresses, in the order they are tried; an entry answers the request or says false and the next one tries. */
 export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "settings-address", handle: ({ request, response, url, serverOptions, composition }) => redirectSettingsAddress(request, response, url, serverOptions.homeDirectory,
-    () => composition.projectSettings.settingsProjects(serverOptions.homeDirectory), composition.isDesktopShellRequest(request, url), MOVED_SETTINGS_ADDRESSES) },
+    () => composition.projectSettings.settingsProjects(serverOptions.homeDirectory), MOVED_SETTINGS_ADDRESSES) },
   // What the project chooser shows of a project it is only looking at.
   { id: "project-arrival", handle: ({ request, response, url, serverOptions, localHost, composition }) => {
     if (!serverOptions.homeDirectory) return false;
@@ -117,9 +117,9 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     handleBlueprintHttp(request, response, url, localHost, controlToken, composition, undefined, serverOptions.assertAccountCurrent) },
   { id: "onboarding", handle: ({ request, response, url, serverOptions, projectCount, localHost, controlToken, composition }) => composition.handleOnboarding(request, response, url, serverOptions.homeDirectory, projectCount, localHost, controlToken) },
   { id: "component-board", handle: ({ request, response, url, composition }) => handleComponentBoardHttp(request, response, url, composition.PAGE_CSP, composition.appearance) },
-  { id: "settings-home", handle: ({ request, response, url, composition }) => {
+  { id: "settings-home", handle: ({ request, response, url }) => {
     if (!(request.method === "GET" && url.pathname === "/settings")) return false;
-    response.writeHead(302, { location: composition.isDesktopShellRequest(request, url) ? "/settings/appearance?desktop=1" : "/settings/appearance", ...noStore });
+    response.writeHead(302, { location: "/settings/appearance", ...noStore });
     response.end();
     return true;
   } },
@@ -167,19 +167,17 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   } },
   { id: "project-index", handle: async ({ request, response, url, serverOptions, projects, projectCount, controlToken, composition, localHost }) => {
     if (!(request.method === "GET" && url.pathname === "/")) return false;
-    const desktopShell = composition.isDesktopShellRequest(request, url);
     const onboarding = molisWorkOnboardingStatus(serverOptions.homeDirectory, projectCount);
     if (onboarding.first_run_required || onboarding.update_required) {
       const modeQuery = onboarding.update_required ? "?mode=update" : "";
-      const desktopQuery = desktopShell ? `${modeQuery ? "&" : "?"}desktop=1` : "";
-      response.writeHead(302, { location: `/onboarding${modeQuery}${desktopQuery}`, ...noStore });
+      response.writeHead(302, { location: `/onboarding${modeQuery}`, ...noStore });
       response.end();
       return true;
     }
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", ...noStore, "content-security-policy": composition.PAGE_CSP });
     const notice = serverOptions.homeDirectory ? upgradeNoticeFor(serverOptions.homeDirectory) : undefined;
     const remembered = pruneProjectArrival(serverOptions.homeDirectory, new Set(projects.map(project => project.project_id)), request.headers[UI_LANGUAGE_PREVIEW_HEADER] === undefined);
-    response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex(projects, controlToken, desktopShell, {
+    response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex(projects, controlToken, {
       now: new Date().toISOString(), last_project_id: remembered.last_project_id,
       opened: Object.fromEntries(Object.entries(remembered.projects).flatMap(([id, record]) => record.last_opened_at ? [[id, record.last_opened_at]] : [])),
       ...(notice ? { upgrade_notice: notice } : {}),

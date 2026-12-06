@@ -454,7 +454,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       const workspace = document.querySelector('[data-goal-node-workspace]');
       if (workspace?.getClientRects().length && workspace.dataset.expandedGoal === id) return null;
       // The link keeps the Goal's own page address (/goals/<id>, or its archive or trash page when it is shown there) and that
-      // page's own parameters (desktop=1, the hash), so its history and address read as they do when a person follows such a link.
+      // page's own parameters (the hash), so its history and address read as they do when a person follows such a link.
       // Before any page is open (about:blank) the link goes to the Host's root, which serves the default project.
       const http = location.protocol.startsWith('http');
       const own = http && location.pathname.match(/\\/goals\\/([^/]+)$/) && decodeURIComponent(location.pathname.match(/\\/goals\\/([^/]+)$/)[1]) === id;

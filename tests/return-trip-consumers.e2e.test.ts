@@ -76,7 +76,7 @@ test("DRT-20 Cognia: back from the model settings, the prompt shows once the lis
   const page = await pluginFrameBrowser(t, owner, "cognia");
   await owner.setViewport(1440, 960);
   await owner.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, owner.sessionId);
-  await owner.navigate(() => owner.command("Page.navigate", { url: `${owner.origin}/projects/${owner.projectId}/?desktop=1&openPlugin=cognia` }, owner.sessionId));
+  await owner.navigate(() => owner.command("Page.navigate", { url: `${owner.origin}/projects/${owner.projectId}/?openPlugin=cognia` }, owner.sessionId));
   await owner.surfaceReady("cognia");
   await page.waitFor("document.querySelector('[data-cognia-action=model-settings]')?.hidden === false", 15_000);
   await page.click("[data-cognia-action=model-settings]");

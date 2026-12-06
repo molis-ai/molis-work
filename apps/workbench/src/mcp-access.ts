@@ -50,7 +50,7 @@ export function renderMcpAccessRows(model: Pick<McpAccessModel, "entries" | "que
     })}</article>`;
   }).join("") : `<div class="settings-empty"><strong>${uiText("workbench.mcp-access.no-matching-capabilities")}</strong><span>${uiText("workbench.mcp-access.adjust-search-filters-select-another-scope")}</span></div>`}`;
 }
-export function renderMcpAccess(model: McpAccessModel, projects: readonly { project_id: string; display_name: string }[], desktop: boolean, p: Primitives): string {
+export function renderMcpAccess(model: McpAccessModel, projects: readonly { project_id: string; display_name: string }[], p: Primitives): string {
   const { escapeHtml: e } = p;
   const scopes = [...projects, ...(model.unavailable_projects ?? []).filter(id => !projects.some(project => project.project_id === id)).map(id => ({ project_id: id, display_name: uiText.text("workbench.mcp-access.removed-project") + " · " + id }))];
   const known = model.clients.some(client => client.id === model.client_id);
@@ -69,7 +69,7 @@ export function renderMcpAccess(model: McpAccessModel, projects: readonly { proj
       control: `<button type="submit" class="mw-btn mw-btn--secondary">${uiText("workbench.mcp-access.view-capabilities")}</button>` })}` });
   return `<section class="mcp-access" data-mcp-access data-client-id="${e(model.client_id ?? "")}" data-project-id="${e(model.project_id ?? "")}">
     ${model.scope_error ? `<p class="mcp-access-feedback" role="status">${e(model.scope_error)}</p>` : ""}
-    <form class="mcp-access-scope" method="get" action="/settings/runtimes">${desktop ? '<input type="hidden" name="desktop" value="1">' : ""}${scope}</form>
+    <form class="mcp-access-scope" method="get" action="/settings/runtimes">${scope}</form>
     ${model.client_id ? `<div data-mcp-access-result>${renderSettingsSection({ title: uiText.text("workbench.mcp-access.capabilities"), id: "mcp-access-capabilities-title",
       lead: `<form class="mcp-access-search" data-mcp-access-search>${renderListToolbar({ label: uiText.text("workbench.mcp-access.search-capabilities"),
         search: `<input class="mw-input" type="search" name="q" value="${e(model.query)}" placeholder="${uiText("workbench.mcp-access.name-purpose-provider")}" aria-label="${uiText("workbench.mcp-access.search-capabilities")}">`,

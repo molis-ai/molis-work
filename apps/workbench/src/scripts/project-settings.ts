@@ -157,7 +157,7 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
         });
         done.querySelector("a").addEventListener("click", (event) => {
           event.preventDefault();
-          location.assign(globalThis.molisWorkNavigationUrl(form.dataset.projectDirectoryHref));
+          location.assign(form.dataset.projectDirectoryHref);
         });
         root.querySelector("[data-project-delete-open]")?.addEventListener("click", () => {
           if (!deletionKey) {
@@ -191,7 +191,7 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
             if (cleanupPending) throw new Error(globalThis.t.text("workbench.project-settings.removed-project-data-pending"));
             busyNotice.hidden = true;
             if (result.kept_output_directory) { showKept(result.kept_output_directory); return; }
-            location.assign(globalThis.molisWorkNavigationUrl(form.dataset.projectDirectoryHref));
+            location.assign(form.dataset.projectDirectoryHref);
           } catch (caught) {
             busy = false;
             cancel.disabled = false;
@@ -322,7 +322,7 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
         error.hidden = true;
         try {
           const result = await molisWorkRequest("/api/settings/projects", { body: { display_name: String(values.get("display_name") || "").trim() }, fallback: globalThis.t.text("workbench.project-settings.could-not-create-project") });
-          location.assign(globalThis.molisWorkNavigationUrl(result.project_path));
+          location.assign(result.project_path);
         } catch (caught) {
           molisWorkRequest.show(error, caught);
           error.hidden = false;

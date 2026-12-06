@@ -41,7 +41,6 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
   const linkAt = (${objectLinkAt.toString()});
   const hrefFor = (task) => {
     const place = task.open && task.open.id ? { surface: task.open.surface, id: task.open.id, title: task.open.title } : { surface: task.open ? task.open.surface : task.origin.surface };
-    const desktop = new URLSearchParams(location.search).get("desktop"); if (desktop) place.params = { desktop };
     return linkAt("/projects/" + encodeURIComponent(task.project_id), place);
   };
   const render = () => {

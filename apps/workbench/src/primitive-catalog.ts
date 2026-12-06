@@ -94,7 +94,7 @@ function renderBarSpecimen(lang: WebLocale = DEFAULT_WEB_LOCALE): string {
   const projectMenu = `<div class="navigator-project-primary"><details class="navigator-project-menu" data-project-menu><summary class="navigator-project-selector" aria-label="${switchLabel}">${monogram}<strong>${projectName}</strong>${icon("chevron-down")}</summary><div class="navigator-project-menu-popover"><span>${switchLabel}</span><nav><a class="navigator-project-option is-current" href="#bar" aria-current="page"><span>${monogram}<strong>${projectName}</strong></span>${icon("check")}</a></nav><a class="navigator-project-manage" href="#bar">${icon("database")}<span>${manageLabel}</span></a>${renderPersonalMenuItems(primitives)}</div></details></div>`;
   // The first place, 「项目 › 项目主页」 with ⌂ in it, as the project home's tab (§4「底栏第十三版」第 1 条).
   const corner = `<div class="top-corner" data-top-corner><button type="button" class="top-corner-cell" aria-current="page" aria-expanded="false" aria-label="${projectName} › ${homeLabel}">${icon("home")}<span class="top-corner-project-name">${projectName}</span>${icon("chevron-right")}<span class="top-corner-page-name">${homeLabel}</span>${icon("chevron-down")}</button></div>`;
-  const strip = renderImmersiveHeader(primitives, false, [], {
+  const strip = renderImmersiveHeader(primitives, [], {
     corner,
     enabled: sampleProjectPlugins(),
     rail: renderPluginRail(primitives, sampleProjectPlugins(), builtinPluginDirectory()),

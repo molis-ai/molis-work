@@ -22,7 +22,8 @@ import { renderSideViewDocument as renderSideView, type SideViewDocumentInput } 
 import type { WorkbenchAppearancePorts } from "./appearance-document.js";
 export interface WorkbenchRendererPorts {
   locale: RendererLocale;
-  desktop: { appendDesktopQueryToLocalHrefs(html: string): string; withDesktopQuery(path: string): string; bootstrapScript: string };
+  /** The desktop shell's page script: it marks the app's own window and does nothing in a browser. */
+  desktop: { bootstrapScript: string };
   /** The installation account owner registers every editable page before it can receive input. */
   accountRegistration?: boolean;
   /** Active non-production environment badge displayed by the shell when running in dev or test. */
@@ -32,37 +33,37 @@ export interface WorkbenchRendererPorts {
   catalogTextPacks: ProjectSettingsPagePorts["catalogTextPacks"];
 }
 
-/** Compose application pages from registered UI owners; request and desktop state belong to the Host. */
+/** Compose application pages from registered UI owners; request state belongs to the Host. */
 export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
   const { readText, currentLocale, htmlLang, dateTimeLocale, listJoin, localeSwitchHref } = ports.locale;
-  const { appendDesktopQueryToLocalHrefs, withDesktopQuery, bootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } = ports.desktop;
-  const helpers = createRendererHelpers({ readText, dateTimeLocale, appendDesktopQueryToLocalHrefs });
+  const { bootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } = ports.desktop;
+  const helpers = createRendererHelpers({ readText, dateTimeLocale });
   const { prefixLocalLinks } = helpers;
   const THEME_BOOTSTRAP_SCRIPT = `${BASE_THEME_BOOTSTRAP_SCRIPT}${NATIVE_DESKTOP_BOOTSTRAP_SCRIPT}`;
   const accountRegistration = ports.accountRegistration ?? false;
 
-  const { settingsContextHref, renderProjectSwitcher, renderProjectCorner, renderDesktopProjectChrome, renderSettingsNavigation, renderProjectSettingsNavigation } = createWorkbenchSettingsNavigation({ readText, escapeHtml, icon, withDesktopQuery });
-  const stages = createWorkbenchStageRenderers({ readText, dateTimeLocale, currentLocale, listJoin, helpers, withDesktopQuery, settingsContextHref });
+  const { settingsContextHref, renderProjectSwitcher, renderProjectCorner, renderDesktopProjectChrome, renderSettingsNavigation, renderProjectSettingsNavigation } = createWorkbenchSettingsNavigation({ readText, escapeHtml, icon });
+  const stages = createWorkbenchStageRenderers({ readText, dateTimeLocale, currentLocale, listJoin, helpers, settingsContextHref });
 
-  const projectChooserRenderer = createWorkbenchProjectChooserRenderer({ readText, escapeHtml, icon, withDesktopQuery, htmlLang, renderIconSprite, controlTokenMeta, themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, visualFoundationClientScript: VISUAL_FOUNDATION_CLIENT_SCRIPT, dateTimeLocale, accountRegistration, environmentName: ports.environmentName, appearance: ports.appearance });
+  const projectChooserRenderer = createWorkbenchProjectChooserRenderer({ readText, escapeHtml, icon, htmlLang, renderIconSprite, controlTokenMeta, themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, visualFoundationClientScript: VISUAL_FOUNDATION_CLIENT_SCRIPT, dateTimeLocale, accountRegistration, environmentName: ports.environmentName, appearance: ports.appearance });
 
   const { renderMolisWorkProjectIndex, renderProjectBrief: renderMolisWorkProjectBrief } = projectChooserRenderer;
 
   const renderMolisWorkSettings = createWorkbenchSettingsRenderer({
     readText, escapeHtml, icon, currentLocale, localeSwitchHref, htmlLang, controlTokenMeta, renderIconSprite,
     catalogTextPacks: ports.catalogTextPacks,
-    withDesktopQuery, settingsContextHref, renderSettingsNavigation, accountRegistration, environmentName: ports.environmentName, appearance: ports.appearance, projectDeletionLabels: ports.projectDeletionLabels,
+    settingsContextHref, renderSettingsNavigation, accountRegistration, environmentName: ports.environmentName, appearance: ports.appearance, projectDeletionLabels: ports.projectDeletionLabels,
     themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, visualFoundationClientScript: VISUAL_FOUNDATION_CLIENT_SCRIPT,
   });
 
   const renderMolisWorkOnboarding = createWorkbenchOnboardingRenderer({
     catalogTextPacks: ports.catalogTextPacks,
-    readText, escapeHtml, htmlLang, controlTokenMeta, withDesktopQuery, icon, renderIconSprite,
+    readText, escapeHtml, htmlLang, controlTokenMeta, icon, renderIconSprite,
     nativeDesktopBootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, accountRegistration, environmentName: ports.environmentName, appearance: ports.appearance,
   });
 
   const { renderMolisWorkProjectSettingsHub, renderMolisWorkProjectGeneralSettings, renderMolisWorkProjectSettings, renderMolisWorkProjectGuidanceSettings } = createWorkbenchProjectSettingsPages({
-    readText, escapeHtml, icon, htmlLang, controlTokenMeta, renderIconSprite, withDesktopQuery, accountRegistration, environmentName: ports.environmentName,
+    readText, escapeHtml, icon, htmlLang, controlTokenMeta, renderIconSprite, accountRegistration, environmentName: ports.environmentName,
     themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, visualFoundationClientScript: VISUAL_FOUNDATION_CLIENT_SCRIPT,
     navigation: { renderProjectSettingsNavigation }, appearance: ports.appearance, projectDeletionLabels: ports.projectDeletionLabels,
     catalogTextPacks: ports.catalogTextPacks, formatDate: helpers.formatDate,
@@ -84,7 +85,7 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
     declaredStageFragment: stages.declaredStageFragment,
     declaredPageSurface: stages.declaredPageSurface,
     renderMolisWorkOnboarding,
-    renderServiceUnavailablePage: (desktopShell: boolean): string => renderServiceUnavailablePage(htmlLang(), desktopShell),
+    renderServiceUnavailablePage: (): string => renderServiceUnavailablePage(htmlLang()),
     renderMolisWorkProjectSettingsHub,
     renderMolisWorkProjectGeneralSettings,
     renderMolisWorkProjectSettings,

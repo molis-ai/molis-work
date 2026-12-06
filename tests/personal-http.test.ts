@@ -317,7 +317,6 @@ test("S-account-refresh an account event stream without a page session does not 
 test('account scripts parse and return destinations reject external and auth routes',()=>{
   assert.doesNotThrow(()=>new Function(PERSONAL_ACCOUNT_CLIENT_SCRIPT));
   assert.equal(personalReturnPath('/projects/demo?view=work#task'),'/projects/demo?view=work#task');
-  assert.equal(personalReturnPath('/projects/demo',true),'/projects/demo?desktop=1');
   for(const input of ['https://evil.test','//evil.test','/\\evil.test','/account/callback','/api/personal/logout','/projects/../account','/projects/x\n'])assert.equal(personalReturnPath(input),'/');
 });
 

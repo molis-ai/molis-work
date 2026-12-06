@@ -67,7 +67,7 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       transaction=null;challenge=null;clearInterval(timer);modes.replaceChildren();social.replaceChildren();form.replaceChildren();
       if(loginNonce && account.state==='AUTHENTICATED') {
         dialog.close();
-        if(directEntry){location.replace(document.body.dataset.nativeDesktop==='true'?'/?desktop=1':'/');return;}
+        if(directEntry){location.replace('/');return;}
         const status=node('main',readText('workbench.account.opening-workbench'),'arrival-stage');status.setAttribute('role','status');status.dataset.accountLoginComplete='';
         document.body.replaceChildren(status);
         if(typeof BroadcastChannel==='function'){const channel=new BroadcastChannel('molis-work-account');channel.postMessage({login:loginNonce});channel.close();}

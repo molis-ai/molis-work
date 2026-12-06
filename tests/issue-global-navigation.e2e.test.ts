@@ -75,7 +75,7 @@ test("ISSUE-35 UPP-30 the project chord requests personal membership before open
   }); if (!b) return;
   const v = await issueView(t, b, "issue-global-navigation", { enablePersonal: false });
   const requests = captureRequests(b);
-  await v.viewport(1440); await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await v.viewport(1440); await v.go(`/projects/${b.projectId}/`);
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(entry)}).getAttribute('aria-keyshortcuts')`), "Meta+Shift+I");
   assert.match(await b.evaluate<string>(`document.querySelector(${JSON.stringify(entry)}).parentElement.title`), /Issue (⌘⇧I|Ctrl\+Shift\+I)/);
   await expectClosedCapture(b, requests);
@@ -140,7 +140,7 @@ test("ISSUE-35 UPP-30 the project chord requests personal membership before open
   await b.click("[data-layout-open]"); await b.click("[data-layout-action=side]"); await b.waitFor(closed);
   const title = "Cold-open destination", description = "Issue selected before the panel document loads";
   const record = await v.api<{ id: string }>("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/create", { title, description, type: "bug" });
-  await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await v.go(`/projects/${b.projectId}/`);
   await b.waitFor(closed);
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(ISSUE_FRAME)}).getAttribute('src')`), null);
   // Both requests precede the cold frame's load; its target messages must contain only the latest choice.
@@ -166,7 +166,7 @@ test("ISSUE-35 UPP-30 the project chord requests personal membership before open
     await b.click("[data-layout-open]"); await b.click("[data-layout-action=side]");
   }
   await b.waitFor(closed);
-  await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await v.go(`/projects/${b.projectId}/`);
   await b.waitFor(closed);
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(ISSUE_FRAME)}).getAttribute('src')`), null);
   await b.evaluate(`(() => {
@@ -204,7 +204,7 @@ test("ISSUE-31 ISSUE-35 on Home the draft survives closing and a full navigation
   await v.escape(); await b.waitFor(closed);
   assert.equal(await b.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(entry)})`), true, "focus returns to what opened it");
   // Writing is kept on this device until it is sent, across pages that each have their own panel.
-  await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await v.go(`/projects/${b.projectId}/`);
   await v.chord(); await b.waitFor(open); await composerFocused(t, b, v);
   assert.equal(await v.ask("$('[data-issue-composer] [name=description]').value"), "首页写到一半，");
   await v.go("/"); await v.chord(); await b.waitFor(open); await composerFocused(t, b, v);
@@ -217,7 +217,7 @@ test("ISSUE-31 ISSUE-35 on Home the draft survives closing and a full navigation
 test("RAC-2801 RAC-2802: native search from the nested Issue composer keeps its draft and rejects invisible or foreign senders", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;
   const v = await issueView(t, b, "issue-global-navigation");
-  await v.viewport(1440); await v.go(`/projects/${b.projectId}/?desktop=1`);
+  await v.viewport(1440); await v.go(`/projects/${b.projectId}/`);
   await b.click(entry); await b.waitFor(open); await composerFocused(t, b, v);
   await v.type("Keep this unsent draft");
   await b.evaluate(`(() => { window.searchSenders=[]; window.issueSearchFrame=document.querySelector(${JSON.stringify(ISSUE_FRAME)});

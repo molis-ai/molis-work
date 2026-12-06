@@ -117,11 +117,12 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   assert.match(workbench, /plugin-stage-workspace \.artifact-detail,[\s\S]*plugin-stage-workspace \.artifact-empty \{ max-width: none; margin: 0; \}/);
   assert.doesNotMatch(workbench, /plugin-stage-workspace \.artifact-empty \{ max-width: 800px; margin: 24px auto; \}/);
   assert.match(workbench, /immersive-plugin-stage > \.plugin-stage-shell[\s\S]*?padding: 0;/);
-  assert.match(workbench, /body\.immersive-workbench\[data-native-desktop="true"\] \[data-titlebar-tabs\] \.tab-scroll \{ flex: 0 1 auto; width: max-content; min-width: 0; \}/);
-  assert.match(workbench, /body\.immersive-workbench\[data-native-desktop="true"\] \.tab-strip \.tab-strip-spacer \{ flex: 1 1 48px; min-width: 48px;/);
-  assert.match(workbench, /html\[data-native-desktop="true"\] body\.immersive-workbench \.immersive-titlebar/);
-  assert.match(workbench, /\[data-native-desktop="true"\] \.immersive-titlebar \{[^}]*margin-inline-start: var\(--desktop-window-safe-inline-start, 88px\)/);
-  assert.doesNotMatch(workbench, /\[data-native-desktop="true"\] \.immersive-titlebar \{[^}]*padding-left: var\(--desktop-window-safe-inline-start/);
+  assert.match(workbench, /html\[data-native-desktop="true"\] body\.immersive-workbench \[data-titlebar-tabs\] \.tab-scroll \{ flex: 0 1 auto; width: max-content; min-width: 0; \}/);
+  assert.match(workbench, /html\[data-native-desktop="true"\] body\.immersive-workbench \.tab-strip \.tab-strip-spacer \{ flex: 1 1 48px; min-width: 48px;/);
+  assert.match(workbench, /html\[data-native-desktop="true"\] body\.immersive-workbench \.immersive-titlebar \{[^}]*margin-inline-start: var\(--desktop-window-safe-inline-start, 88px\)/);
+  assert.doesNotMatch(workbench, /\[data-native-desktop="true"\] body\.immersive-workbench \.immersive-titlebar \{[^}]*padding-left: var\(--desktop-window-safe-inline-start/);
+  // D6-01: the desktop window marks <html> only; nothing keys on a body copy of the mark.
+  assert.doesNotMatch(workbench, /body[.\w-]*\[data-native-desktop/);
   assert.doesNotMatch(workbench, /is-plugin-directory-empty > \.workspace-chrome\.project-island/);
   assert.doesNotMatch(workbench, /\.workspace-chrome\.project-island \{[^}]*grid-column: 1 \/ 3/);
   assert.doesNotMatch(workbench, /\.immersive-titlebar > \.workspace-chrome,/);

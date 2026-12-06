@@ -48,16 +48,21 @@ function bindRunning(root: HTMLElement, bridge: TauriBridge): void {
   }
 }
 
-function bindRollback(root: HTMLElement): void {
+function bindRollback(root: HTMLElement, bridge: TauriBridge | undefined): void {
+  // The desktop goes back itself; a browser keeps the command that does the same.
+  if (bridge) {
+    root.querySelector<HTMLElement>("[data-rollback-open]")?.removeAttribute("hidden");
+    for (const node of root.querySelectorAll<HTMLElement>("[data-rollback-command]")) node.hidden = true;
+  }
   const dialog = root.querySelector<HTMLDialogElement>("[data-rollback-dialog]");
   const error = root.querySelector<HTMLElement>("[data-rollback-error]"), progress = root.querySelector<HTMLElement>("[data-rollback-progress]");
   const confirm = root.querySelector<HTMLButtonElement>("[data-rollback-confirm]"), save = root.querySelector<HTMLInputElement>("[data-rollback-save]");
   root.querySelector("[data-rollback-open]")?.addEventListener("click", () => dialog?.showModal());
   confirm?.addEventListener("click", async () => {
-    if (!dialog || !error || !progress || !page.__TAURI__) return;
+    if (!dialog || !error || !progress || !bridge) return;
     confirm.disabled = true; error.hidden = true; dialog.close(); progress.hidden = false;
     try {
-      await page.__TAURI__.core.invoke("rollback_to_previous", { saveCurrent: save?.checked ?? true });
+      await bridge.core.invoke("rollback_to_previous", { saveCurrent: save?.checked ?? true });
       location.reload();
     } catch (failure) {
       progress.hidden = true; confirm.disabled = false;
@@ -96,7 +101,7 @@ page.molisWorkBindUpdateSettings = (container: ParentNode = document) => {
     if (root.dataset.updateBound) continue;
     root.dataset.updateBound = "1";
     if (page.__TAURI__) bindRunning(root, page.__TAURI__);
-    bindRollback(root);
+    bindRollback(root, page.__TAURI__);
   }
 };
 page.molisWorkBindUpdateSettings(document);

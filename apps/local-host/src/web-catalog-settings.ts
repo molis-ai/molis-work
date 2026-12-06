@@ -278,7 +278,7 @@ async function pluginMembership(composition: LocalWebComposition, homeDirectory:
 /** The settings and capability pages: one GET route, the page the address names, with the facts of the project it was opened from. */
 export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<boolean> {
   const { request, response, url, serverOptions, webService, controlToken, localHost, composition } = ctx;
-  const { PAGE_CSP, isDesktopShellRequest, projectSettings } = composition;
+  const { PAGE_CSP, projectSettings } = composition;
   const { renderMolisWorkSettings } = composition.workbenchRenderer;
   const opened = request.method === "GET" ? platformSettingsAt(url.pathname) : null;
   if (!opened) return false;
@@ -323,14 +323,14 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
     web_service: await webService.detect(),
     diagnostics: composition.installationDiagnostics(personProjects.length),
     ...page,
-  }, controlToken, isDesktopShellRequest(request, url)));
+  }, controlToken));
   return true;
 }
 
 /** One route for every plugin's settings page (built-in UI contributions AND dynamically discovered `settings_entries` plugins). */
 export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Promise<boolean> {
   const { request, response, url, serverOptions, webService, controlToken, localHost, composition, agentRuntimes } = ctx;
-  const { PAGE_CSP, isDesktopShellRequest, projectSettings } = composition;
+  const { PAGE_CSP, projectSettings } = composition;
   const { renderMolisWorkSettings } = composition.workbenchRenderer;
   if (request.method === "POST" && url.pathname === "/api/settings/plugin-entries/write" && serverOptions.homeDirectory) {
     if (pluginPageRequest(request)) { sendJson(response, 403, { error: "插件页面不能代本人修改其他插件设置" }); return true; }
@@ -419,6 +419,6 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     projects,
     web_service: await webService.detect(),
     diagnostics: composition.installationDiagnostics(personProjects.length),
-  }, controlToken, isDesktopShellRequest(request, url)));
+  }, controlToken));
   return true;
 }

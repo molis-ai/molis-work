@@ -2,6 +2,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { markNativeWindow } from "./fixtures/native-window.js";
 
 /** 全部项目 in the first place's list (§4「底栏第十三版」第 1 条). */
 const MANAGE = "[data-top-corner-list] .top-corner-manage:not([data-corner-new])";
@@ -14,7 +15,8 @@ test("Manage projects leaves a Coding session and returns from a responsive dire
   const child = await pluginFrameBrowser(t,browser,"coding");
   const { origin, projectId, command, sessionId, navigate, evaluate, click, waitFor } = browser;
   for (const desktop of [false, true]) {
-    await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" + (desktop ? "?desktop=1" : "") }, sessionId));
+    if (desktop) await markNativeWindow(command, sessionId); // the mark cannot be removed, so the browser pass goes first
+    await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
     await waitFor("document.body.classList.contains('immersive-workbench') && !!document.querySelector('[data-plugin-strip]')", 30_000);
     // The strip and its current surface are server-rendered, and a press that lands before the client has taken over the page does
     // nothing; on a loaded machine that can be a while, so the press is repeated, as a person would, until Coding is current.
@@ -29,12 +31,13 @@ test("Manage projects leaves a Coding session and returns from a responsive dire
     t.diagnostic("Coding session ready, desktop=" + desktop);
     // 全部项目 closes the first place's projects (POLISH-05 as rewritten: from 960px the right end has no project).
     const href = await evaluate<string>(`document.querySelector('${MANAGE}').getAttribute('href')`);
-    assert.equal(href, desktop ? "/?desktop=1" : "/");
+    assert.equal(href, "/");
     await navigate(() => click(MANAGE));
     t.diagnostic("manage projects navigated, desktop=" + desktop);
     await waitFor("document.body.classList.contains('arrival-page') && !!document.querySelector('.chooser-dir [role=option]')");
     assert.equal(await evaluate("location.pathname"), "/");
-    assert.equal(await evaluate("new URLSearchParams(location.search).get('desktop')"), desktop ? "1" : null);
+    assert.equal(await evaluate("new URLSearchParams(location.search).get('desktop')"), null);
+    assert.equal(await evaluate("document.documentElement.dataset.nativeDesktop ?? null"), desktop ? "true" : null);
     // The project just left is the one the chooser has ready: its row is selected and its way in is the bar's.
     assert.equal(await evaluate("document.querySelector('.chooser-dir [aria-selected=true]')?.dataset.id"), projectId);
     await click("#chooser-q");

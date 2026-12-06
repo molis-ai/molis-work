@@ -169,32 +169,32 @@ test("RAC-2477: an onboarding journey that starts Gmail returns to onboarding on
   });
   const read = (id: string) => withContextJourneys(f.home, store => store.get(id));
   const begin = async (id: string, extra: Record<string, unknown> = {}) => (await (await f.post("/api/settings/connectors/methods/oauth/start",
-    { service_id: "gmail", display_name: "Gmail", client_id: "gmail-app", client_secret: "gmail-secret", onboarding_id: id, desktop: true, ...extra })).json()) as { authorization_url: string; connection_id: string };
+    { service_id: "gmail", display_name: "Gmail", client_id: "gmail-app", client_secret: "gmail-secret", onboarding_id: id, ...extra })).json()) as { authorization_url: string; connection_id: string };
   journey(JOURNEY);
   // Connected.
   const first = await begin(JOURNEY);
   assert.equal(read(JOURNEY).oauth_status, "pending");
   assert.equal(read(JOURNEY).oauth_state, stateOf(first.authorization_url));
   const connected = await f.get(`${ALIAS}?state=${stateOf(first.authorization_url)}&code=c`);
-  assert.equal(connected.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=connected&desktop=1`);
+  assert.equal(connected.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=connected`);
   assert.equal(read(JOURNEY).oauth_status, "connected");
   assert.equal(read(JOURNEY).sources[0]!.connection_id, first.connection_id);
   // Cancelled.
   const second = await begin(JOURNEY);
   const cancelled = await f.get(`${ALIAS}?state=${stateOf(second.authorization_url)}&error=access_denied`);
-  assert.equal(cancelled.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=cancelled&desktop=1`);
+  assert.equal(cancelled.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=cancelled`);
   assert.equal(read(JOURNEY).oauth_status, "cancelled");
   assert.equal(read(JOURNEY).auto_start, false);
   // Failed: Google refuses the code.
   const third = await begin(JOURNEY);
   remote.options.tokenStatus = 400;
   const failed = await f.get(`${ALIAS}?state=${stateOf(third.authorization_url)}&code=c`);
-  assert.equal(failed.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=failed&desktop=1`);
+  assert.equal(failed.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=failed`);
   assert.equal(read(JOURNEY).oauth_status, "failed");
   // An older authorization, once a newer one has taken the journey, is refused and leaves the journey waiting for the newer one.
   const older = await begin(JOURNEY), newer = await begin(JOURNEY);
   const refused = await f.get(`${ALIAS}?state=${stateOf(older.authorization_url)}&code=c`);
-  assert.equal(refused.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=failed&desktop=1`);
+  assert.equal(refused.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=failed`);
   assert.equal(read(JOURNEY).oauth_status, "pending");
   assert.equal(read(JOURNEY).oauth_state, stateOf(newer.authorization_url));
   assert.equal(withConnectorConnections(f.home, store => store.list()).length, 1, "the older one created no connection");

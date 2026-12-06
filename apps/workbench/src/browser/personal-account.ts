@@ -82,9 +82,8 @@ async function prepareAccountChange(notice: HTMLElement, intent: AccountPreparat
 }
 
 const init = () => {
-  const desktop = new URLSearchParams(location.search).get('desktop') === '1' || document.body.dataset.nativeDesktop === 'true';
+  const native = document.documentElement.dataset.nativeDesktop === 'true';
   const query = new URLSearchParams({returnTo: location.pathname + location.search + location.hash});
-  if (desktop) query.set('desktop', '1');
   let loginWindow: Window | null = null;
   const closeLoginWindow = () => { loginWindow?.close(); loginWindow = null; };
   let identity: AccountIdentity | null = null;
@@ -97,7 +96,7 @@ const init = () => {
   const syncConsent=createSyncConsent();
   const registration = accountRegistration(uiText.text, () => update(true));
   let generation: number | undefined;
-  const destination = desktop ? '/?desktop=1' : '/';
+  const destination = '/';
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('molis-work-account') : null;
   guardAccountRequests(transition);
   let leaving = false;
@@ -177,7 +176,6 @@ const init = () => {
     try {
       const statusQuery = new URLSearchParams();
       if (cohort.pageId) statusQuery.set('page',cohort.pageId);
-      if (desktop) statusQuery.set('desktop','1');
       if (attempt) { statusQuery.set('pending','1'); statusQuery.set('attempt',attempt); }
       const preparationRevision = cohort.revision, statusAttempt = attempt;
       lastCheck = Date.now();
@@ -214,7 +212,7 @@ const init = () => {
         const retry = document.querySelector<HTMLButtonElement>('[data-personal-action=retry]'); if (retry) retry.hidden = !state.error;
         return;
       }
-      if (desktop && state.browserSessionTicket) {
+      if (native && state.browserSessionTicket) {
         const browserState = await molisWorkRequest<AccountStatus>('/api/personal/status?browser=1');
         if (browserState.identity?.userId !== state.identity?.userId || browserState.identity?.applicationId !== state.identity?.applicationId) {
           await molisWorkRequest('/api/personal/native-attach?ticket=' + encodeURIComponent(state.browserSessionTicket),{method:'POST',body:{},fallback:uiText.text("workbench.personal-account.could-not-connect-account-space")});

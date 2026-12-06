@@ -59,7 +59,7 @@ export async function handleBlueprintHttp(request: IncomingMessage, response: Se
     if (pluginPageRequest(request)) { refuseLocalWebRequest(response); return true; }
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": composition.PAGE_CSP });
     response.end(composition.workbenchRenderer.renderMolisWorkOnboarding({ mode: "scene", currentVersion: null,
-      controlToken: pageProof, desktopShell: composition.isDesktopShellRequest(request, url), projectId: reference?.project_id }));
+      controlToken: pageProof, projectId: reference?.project_id }));
     return true;
   }
   const prefix = "/api/blueprints/";

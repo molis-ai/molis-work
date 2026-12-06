@@ -104,7 +104,7 @@ test("PA-40 PA-42 PA-43 real settings save and reread milliseconds, move/delete 
   assert.deepEqual((await f.lists())[0].checkers.map(checker => checker.checker_id), ["node"]);
 
   // The same section also works when the Workbench loads it into its settings surface.
-  await f.navigate(() => command("Page.navigate", { url: `${f.origin}${f.prefix}/?desktop=1` }, sessionId));
+  await f.navigate(() => command("Page.navigate", { url: `${f.origin}${f.prefix}/` }, sessionId));
   await click(".navigator-project-settings");
   await click("[data-directory-panel=project-settings] [data-settings-section=workspaces]");
   await waitFor(`document.querySelector('${row("node")}')`);
@@ -205,7 +205,7 @@ test("QA-029: a real two-tab conflict and invalid program leave the complete err
   const f = await fixture(t);
   await f.create("Syntax check");
   const second = await f.openPage();
-  const url = `${f.origin}${f.prefix}/?desktop=1`;
+  const url = `${f.origin}${f.prefix}/`;
   const edit = `${row("node")} [data-act=edit]`;
   const cancel = `${editor} footer [data-dialog-close]`;
   const alert = `${editor} [data-wc=error]`;

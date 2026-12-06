@@ -67,9 +67,9 @@ function runningSection(): string {
 /**
  * 设置 › 运行与更新 (U3 §5.4; 运行 folded in by batch 113): the desktop's two running switches, the version in use and the way back to the one
  * before. Going back is the desktop's to do (it owns the local service and has to stop it), so the button is there in the desktop app; a
- * browser gets the one command that does the same.
+ * browser gets the one command that does the same. The page is the same for both: the script shows the button where the desktop's commands are.
  */
-export function renderUpdateSettings(view: MolisWorkSettingsView, desktopShell: boolean): string {
+export function renderUpdateSettings(view: MolisWorkSettingsView): string {
   const update = view.update, current = view.diagnostics.version ?? uiText.text("workbench.settings-update.unknown-version");
   const card = (attrs: Record<string, string>, body: string) => renderSettingsSection({ className: "settings-section", attrs, body });
   const goBack = (hint: string, control?: string) => renderSettingRow({ name: uiText.text("workbench.settings-update.go-back"), nameAttrs: { id: "rollback-section" }, hint, control });
@@ -83,11 +83,10 @@ export function renderUpdateSettings(view: MolisWorkSettingsView, desktopShell: 
   let back = "";
   if (point?.available) {
     const subtitle = point.data === "restore" ? uiText.text("workbench.settings-update.before-upgrade", { version: point.version, time: when(point.written_since) }) : point.version;
-    const action = desktopShell
-      ? renderButton({ variant: "secondary", label: uiText.text("workbench.settings-update.go-back-to", { version: point.version }), attrs: { "data-rollback-open": true } })
-      : `<code class="setting-command">molis-work home rollback --confirm</code>`;
-    back = card({ "aria-labelledby": "rollback-section" }, goBack(subtitle, action) + (desktopShell ? "" : `<p class="mw-settings-section__note">${uiText("workbench.settings-update.in-terminal")}</p>`))
-      + (desktopShell ? rollbackDialog(point, current) : "");
+    const action = renderButton({ variant: "secondary", label: uiText.text("workbench.settings-update.go-back-to", { version: point.version }), attrs: { "data-rollback-open": true, hidden: true } })
+      + `<code class="setting-command" data-rollback-command>molis-work home rollback --confirm</code>`;
+    back = card({ "aria-labelledby": "rollback-section" }, goBack(subtitle, action) + `<p class="mw-settings-section__note" data-rollback-command>${uiText("workbench.settings-update.in-terminal")}</p>`)
+      + rollbackDialog(point, current);
   } else if (point && !update?.held) {
     back = card({ "aria-labelledby": "rollback-section" }, goBack(uiText.text(REASON_KEY[point.reason])));
   }

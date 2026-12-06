@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pageConfirmAnswerer } from "./fixtures/page-dialog-answers.js";
+import { markNativeWindow } from "./fixtures/native-window.js";
 
 test("PG-026-S4-03 demo sample warning remains visible until manual refresh and normal success still reloads", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, "empty");
@@ -49,9 +50,10 @@ test("onboarding header return receives real pointer clicks in Web, desktop and 
   if (!browser) return;
   const { origin, sessionId, command, evaluate, click, navigate } = browser;
   const projects = await (await fetch(origin + "/api/settings/projects")).json();
-  for (const { width, desktop } of [{ width: 1440, desktop: false }, { width: 980, desktop: true }, { width: 480, desktop: false }]) {
+  for (const { width, desktop } of [{ width: 1440, desktop: false }, { width: 480, desktop: false }, { width: 980, desktop: true }]) {
     await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-    const path = "/onboarding?mode=new-project" + (desktop ? "&desktop=1" : "");
+    if (desktop) await markNativeWindow(command, sessionId); // the mark cannot be removed, so the desktop width goes last
+    const path = "/onboarding?mode=new-project";
     await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
     assert.equal(await evaluate("document.body.dataset.onboardingMode"), "new_project");
     assert.equal(await evaluate("document.querySelector('.cx-top-actions a')"), null);
@@ -61,7 +63,7 @@ test("onboarding header return receives real pointer clicks in Web, desktop and 
     assert.equal(await evaluate("new URLSearchParams(location.search).get('migration')"), null);
     assert.equal(await evaluate("document.querySelector('[data-project-migration-dialog]')"), null);
     assert.doesNotMatch(await evaluate("document.body.innerHTML"), /project-index-migration|data-open-project-migration/);
-    assert.equal(await evaluate("new URLSearchParams(location.search).get('desktop')"), desktop ? "1" : null);
+    assert.equal(await evaluate("new URLSearchParams(location.search).get('desktop')"), null);
   }
   assert.deepEqual(await (await fetch(origin + "/api/settings/projects")).json(), projects);
 });
@@ -70,11 +72,12 @@ test("first-use skip remains clickable on a narrow desktop page and creates no p
   const browser = await openGoalBrowser(t, "empty");
   if (!browser) return;
   const { origin, sessionId, command, evaluate, click, navigate } = browser;
+  await markNativeWindow(command, sessionId);
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: origin + "/onboarding?desktop=1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/onboarding" }, sessionId));
   assert.equal(await evaluate("document.body.dataset.onboardingMode"), "first_run");
   await navigate(() => click("#cx-exit"));
-  assert.equal(await evaluate("location.pathname + location.search"), "/?desktop=1");
+  assert.equal(await evaluate("location.pathname + location.search"), "/");
   assert.deepEqual(await (await fetch(origin + "/api/settings/projects")).json(), { projects: [] });
   const status = await (await fetch(origin + "/api/onboarding/status")).json() as { state: { first_run: string; completed_project_id: string | null } };
   assert.equal(status.state.first_run, "dismissed");
@@ -87,7 +90,7 @@ test("B27-UI-04 · F-14: project settings persist a rename, cancel deletion safe
   const { origin, sessionId, command, evaluate, waitFor, click, navigate } = browser;
   await command("Network.enable", {}, sessionId);
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: origin + "/onboarding?desktop=1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/onboarding" }, sessionId));
   await navigate(() => click("#cx-exit"));
   const created = await evaluate<{ project: { project_id: string } }>(`fetch('/api/settings/projects', {
     method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({display_name:'项目设置浏览器测试',user_confirmed:true})
@@ -96,9 +99,9 @@ test("B27-UI-04 · F-14: project settings persist a rename, cancel deletion safe
   const prefix = `/projects/${projectId}`;
   // Project settings open in the project's workbench (specs/artifact-positioning S6).
   const general = "document.querySelector('[data-tab-workspace]')?.dataset.exclusive === 'project-settings' && !!document.querySelector('[data-work-surface=project-settings] [data-project-rename]')";
-  await navigate(() => command("Page.navigate", { url: origin + prefix + "/settings/general?desktop=1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + prefix + "/settings/general" }, sessionId));
   await waitFor(general, 15_000);
-  assert.equal(await evaluate("location.pathname + location.search"), prefix + "/?desktop=1");
+  assert.equal(await evaluate("location.pathname + location.search"), prefix + "/");
   assert.equal(await evaluate("!!document.querySelector('.project-name-form[data-project-rename]')"), true);
   assert.equal(await evaluate("document.querySelector('[data-directory-panel=project-settings] [data-settings-section=workspaces]') != null"), true);
   assert.equal(await evaluate("document.querySelector('[data-settings-fold=guidance]')"), null);
@@ -131,7 +134,7 @@ test("B27-UI-04 · F-14: project settings persist a rename, cancel deletion safe
 
   // The same dialog in an English UI: the sentence, and the plugins' labels (their own English tables, served by the Host).
   await command("Network.setCookie", { name: "molis_work_locale", value: "en", url: origin }, sessionId);
-  await navigate(() => command("Page.navigate", { url: origin + prefix + "/settings/general?desktop=1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + prefix + "/settings/general" }, sessionId));
   await waitFor(general, 15_000);
   assert.equal(await evaluate("document.documentElement.lang"), "en");
   await click('[data-project-delete-open]');
@@ -143,7 +146,7 @@ test("B27-UI-04 · F-14: project settings persist a rename, cancel deletion safe
   for (const chinese of ["Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "这里的待办与修改记录", "各插件里属于这个项目的数据也会一起删除。"]) assert.doesNotMatch(englishScope, new RegExp(chinese));
   await click('[data-project-delete-cancel]');
   await command("Network.setCookie", { name: "molis_work_locale", value: "zh", url: origin }, sessionId);
-  await navigate(() => command("Page.navigate", { url: origin + prefix + "/settings/general?desktop=1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + prefix + "/settings/general" }, sessionId));
   await waitFor(general, 15_000);
 
   // Exercise both themes and a narrow layout against the actual settings and modal. The screenshots go to the ignored review folder.
@@ -183,7 +186,7 @@ test("B27-UI-04 · F-14: project settings persist a rename, cancel deletion safe
   await waitFor("!document.querySelector('[data-project-delete-error]').hidden && !document.querySelector('[data-project-delete-dialog] button[type=submit]').disabled && document.querySelector('[data-project-delete-error]').textContent.includes('不知道这次操作有没有完成')");
   assert.equal((await fetch(origin + prefix + "/settings/general")).status, 404);
   await navigate(() => click('[data-project-delete-dialog] button[type=submit]'));
-  assert.equal(await evaluate("location.pathname + location.search"), "/?desktop=1");
+  assert.equal(await evaluate("location.pathname + location.search"), "/");
   assert.deepEqual(await (await fetch(origin + "/api/settings/projects")).json(), { projects: [] });
 });
 
@@ -194,14 +197,14 @@ test("B27-UI-04 · SSC-23 A3 the delete dialog asks about the default output dir
   if (!browser) return;
   const { origin, sessionId, command, evaluate, waitFor, click, navigate, homeDirectory } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: origin + "/onboarding?desktop=1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/onboarding" }, sessionId));
   await navigate(() => click("#cx-exit"));
   const create = async (name: string) => (await evaluate<{ project: { project_id: string } }>(`fetch('/api/settings/projects', {
     method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({display_name:${JSON.stringify(name)},user_confirmed:true})
   }).then(async response => { if (!response.ok) throw new Error(await response.text()); return response.json(); })`)).project.project_id;
   const general = "document.querySelector('[data-tab-workspace]')?.dataset.exclusive === 'project-settings' && !!document.querySelector('[data-work-surface=project-settings] [data-project-rename]')";
   const openSettings = async (projectId: string) => {
-    await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/settings/general?desktop=1` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/settings/general` }, sessionId));
     await waitFor(general, 15_000);
   };
   const dialog = "document.querySelector('[data-project-delete-dialog]')";
@@ -249,7 +252,7 @@ test("B27-UI-04 · SSC-23 A3 the delete dialog asks about the default output dir
   assert.equal(await readFile(join(keptFolder, "报告.md"), "utf8"), "# 留着\n");
   assert.equal(await evaluate(`${dialog}.querySelector('[data-project-delete-actions]').hidden`), true);
   await navigate(() => click("[data-project-delete-home]"));
-  assert.equal(await evaluate("location.pathname + location.search"), "/?desktop=1");
+  assert.equal(await evaluate("location.pathname + location.search"), "/");
 
   // Chosen to delete: the folder goes with the project and the page goes back to the list.
   const gone = await create("删除文件的项目");
@@ -261,7 +264,7 @@ test("B27-UI-04 · SSC-23 A3 the delete dialog asks about the default output dir
   await waitFor(`!${dialog}.querySelector('[data-project-delete-output]').hidden`);
   await click("[data-project-delete-dialog] [data-ix-option=delete]");
   await navigate(() => click("[data-project-delete-dialog] button[type=submit]"));
-  assert.equal(await evaluate("location.pathname + location.search"), "/?desktop=1");
+  assert.equal(await evaluate("location.pathname + location.search"), "/");
   await assert.rejects(readFile(join(goneFolder, "草稿.md")), { code: "ENOENT" });
 });
 
@@ -273,14 +276,14 @@ test("SSC-23 A3 N4 the delete dialog opens the choice again under a new key afte
   if (!browser) return;
   const { origin, sessionId, command, evaluate, waitFor, click, navigate, homeDirectory } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: origin + "/onboarding?desktop=1" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/onboarding" }, sessionId));
   await navigate(() => click("#cx-exit"));
   const create = async (name: string) => (await evaluate<{ project: { project_id: string } }>(`fetch('/api/settings/projects', {
     method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({display_name:${JSON.stringify(name)},user_confirmed:true})
   }).then(async response => { if (!response.ok) throw new Error(await response.text()); return response.json(); })`)).project.project_id;
   const general = "document.querySelector('[data-tab-workspace]')?.dataset.exclusive === 'project-settings' && !!document.querySelector('[data-work-surface=project-settings] [data-project-rename]')";
   const openSettings = async (projectId: string) => {
-    await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/settings/general?desktop=1` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/settings/general` }, sessionId));
     await waitFor(general, 15_000);
   };
   const dialog = "document.querySelector('[data-project-delete-dialog]')";
@@ -369,14 +372,15 @@ test("global settings retain project context through sections, planning cancel a
   const {origin,projectId,sessionId,command,evaluate,click,openGoalFrame,navigate,waitFor}=b;
   const shown=(selector:string)=>waitFor(`!!document.querySelector('[data-work-surface=settings] ${selector}')`,15_000);
   for(const desktop of [false,true]) {
-    await navigate(()=>command('Page.navigate',{url:`${origin}/projects/${projectId}/${desktop?'?desktop=1':''}`},sessionId));
+    if(desktop) await markNativeWindow(command,sessionId); // the mark cannot be removed, so the browser pass goes first
+    await navigate(()=>command('Page.navigate',{url:`${origin}/projects/${projectId}/`},sessionId));
     await waitFor("document.querySelector('[data-titlebar-tabs] .tab-add-button')");
     await click('[data-plugin-id=goals]');
     await openGoalFrame('.tree-node[data-select-goal=CORE]');
     await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal==='CORE'");
-    await navigate(()=>command('Page.navigate',{url:`${origin}/settings/appearance?project=${projectId}${desktop?'&desktop=1':''}`},sessionId));
+    await navigate(()=>command('Page.navigate',{url:`${origin}/settings/appearance?project=${projectId}`},sessionId));
     await shown('[data-settings-panel=appearance]');
-    const address=`/projects/${projectId}/${desktop?'?desktop=1':''}`;
+    const address=`/projects/${projectId}/`;
     assert.equal(await evaluate('location.pathname + location.search'),address);
     for(const section of ['runtimes','models']){
       await click(`[data-directory-panel=settings] [data-settings-section="${section}"]`);

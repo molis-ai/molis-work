@@ -173,7 +173,6 @@ const ADDRESS_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unkn
   { rule: "query with more than 8 names", manifest: ADDRESS({ query: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] }), expected: "视图 main 的 settings_address.query 最多 8 个参数名" },
   { rule: "query repeating a name", manifest: ADDRESS({ query: ["tab", "tab"] }), expected: "视图 main 的 settings_address.query 重复声明了 tab" },
   { rule: "query naming project", manifest: ADDRESS({ query: ["project"] }), expected: "视图 main 的 settings_address.query 不能声明 project（外壳的默认或入口参数）" },
-  { rule: "query naming desktop", manifest: ADDRESS({ query: ["desktop"] }), expected: "视图 main 的 settings_address.query 不能声明 desktop（外壳的默认或入口参数）" },
   { rule: "query naming settings", manifest: ADDRESS({ query: ["settings"] }), expected: "视图 main 的 settings_address.query 不能声明 settings（外壳的默认或入口参数）" },
   { rule: "hash that is not an array", manifest: ADDRESS({ hash: "#section" }), expected: "视图 main 的 settings_address.hash 必须是片段数组" },
   { rule: "hash with a fragment not starting with #", manifest: ADDRESS({ hash: ["section"] }), expected: "视图 main 的 settings_address.hash 的片段 section 不合法（以 # 起头，[A-Za-z0-9][A-Za-z0-9._~-]{0,31}）" },

@@ -1,5 +1,4 @@
 import { projectDeletionLabels } from "./web-project-deletion.js";
-import type { IncomingMessage } from "node:http";
 import type { WorkbenchRenderer, WorkbenchRendererPorts } from "@molis-ai/molis-work-app-workbench";
 import { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 import { createLocalProjectSettingsHttp, type LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -21,7 +20,6 @@ export interface LocalWebPlatform {
   openCatalog?(options: MolisWorkProjectCatalogOptions): Promise<MolisWorkProjectCatalog>;
   desktopRenderer: WorkbenchRendererPorts["desktop"];
   cliAvailability(): Promise<Record<string, boolean>>;
-  isDesktopShellRequest(request: IncomingMessage, url: URL): boolean;
   nativeDesktopBootstrapScript: string;
   ptyClientFilePath(): string;
 }
@@ -36,23 +34,23 @@ export function createLocalWebComposition(platform: LocalWebPlatform, home: stri
   // The request entry adds this page's own http origin beside 'self' (opaquePluginFramePolicy). A sandboxed plugin
   // frame inherits the policy, and WebKit will not load the frame's scripts while the only source is 'self'.
   const PAGE_CSP = LOCAL_PAGE_CSP;
-  const { withCatalog, isDesktopShellRequest } = platform;
+  const { withCatalog } = platform;
   const workbenchRenderer: WorkbenchRenderer = createLocalHostWorkbenchRenderer(platform.desktopRenderer, accountRegistration, appearance, () => projectDeletionLabels(home).map(owner => owner.label));
   const projectSettings = createLocalProjectSettingsHttp(withCatalog,diagnostics);
   const { servePtyClient, serveWorkbenchAsset } = createLocalWebAssets({ ptyClientFilePath: platform.ptyClientFilePath, renderer: workbenchRenderer });
   const handleArtifactNativePluginHttp = createLocalArtifactHttp();
-  const projectPagesHttp = createLocalProjectPagesHttp({ withCatalog, renderer: workbenchRenderer, isDesktopShellRequest, pageCsp: PAGE_CSP });
+  const projectPagesHttp = createLocalProjectPagesHttp({ withCatalog, renderer: workbenchRenderer, pageCsp: PAGE_CSP });
   const handleOnboarding = createLocalOnboardingHttp({
     withCatalog, renderOnboarding: workbenchRenderer.renderMolisWorkOnboarding,
     cliAvailability: platform.cliAvailability,
-    isDesktopShellRequest, pageCsp: PAGE_CSP,
+    pageCsp: PAGE_CSP,
   });
   const periodicTasks = createPeriodicTasks();
   failInterruptedCliAuthorizations(home);
   registerConnectorDevicePolling(home, periodicTasks);
   registerOnboardingStagingCleanup(home, periodicTasks);
   return {
-    PAGE_CSP, accountRegistration, appearance, withCatalog, workbenchRenderer, isDesktopShellRequest, desktopRenderer: platform.desktopRenderer, installationDiagnostics:diagnostics,
+    PAGE_CSP, accountRegistration, appearance, withCatalog, workbenchRenderer, desktopRenderer: platform.desktopRenderer, installationDiagnostics:diagnostics,
     desktopRuntimeAvailability: platform.cliAvailability,
     projectSettings,
     servePtyClient, serveWorkbenchAsset, handleArtifactNativePluginHttp,

@@ -33,14 +33,14 @@ export function personalRuntimeSyncAuthority(options: {
           return current;
         });
       };
-    const run = <T>(operation: (authorize: () => void) => T): T => {
+    const run = <T>(operation: (authorize: () => void) => T,localJournal=false): T => {
       options.authorize();
       const revision = options.policy().revision;
       const touched = new Set<string>();
       const authorize = () => {
         options.authorize();
         const policy = options.policy();
-        if (policy.revision !== revision || !policy.selections.some(selection => syncNamespace(selection) === namespace)
+        if (policy.revision !== revision || (!localJournal&&!policy.selections.some(selection => syncNamespace(selection) === namespace))
           || registration.available?.() === false) throw new ActionError('actions.forbidden', '同步集合授权或运行实例已变化');
         for(const projectId of touched)project(projectId);
       };
@@ -81,6 +81,7 @@ export function personalRuntimeSyncAuthority(options: {
         return found;
       }}:{}),
       async refresh() { await refresh(); await registration.refresh(); options.authorize(); },
+      ...(registration.hasLocalProjectChanges?{hasLocalProjectChanges:(id:string)=>run(()=>registration.hasLocalProjectChanges!(id),true)}:{}),
       withReplica(operation) { return run(() => registration.withReplica(operation)); },
       prepare(event, settings) { return run(async () => { checkKey(event.key);await registration.prepare(event, settings);checkKey(event.key); options.authorize(); }); },
       ...(registration.prepareUploads ? {prepareUploads: () => run(() => registration.prepareUploads!())} : {}),

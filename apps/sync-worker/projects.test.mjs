@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {withMolisWorkProjectCatalog,openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {ProjectDeletionService,createPersonalSync as createRealPersonalSync,createWebCatalogAccess} from '@molis-ai/molis-work-app-local-host';
+import {installHostUiText,ProjectDeletionService,createPersonalSync as createRealPersonalSync,createWebCatalogAccess} from '@molis-ai/molis-work-app-local-host';
 import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
 import {openTestSqlite} from '@molis-ai/molis-work-test-kit/sqlite';
 import {cloudFixture} from './testing.mjs';
@@ -61,6 +61,7 @@ test('PCSYNC-OPT-14 a personal project without Goals syncs, restores, and recycl
   t.mock.method(globalThis,'fetch',(url,options)=>cloud.transport(url,options));
   const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},c=>c.createProject({display_name:'无目标集合同步项目',actor_id:'alice'}));
   const check=()=>{},lease={userId:'alice',applicationId:'work',authOrigin:'https://auth.example.test',signal:new AbortController().signal,assertCurrent:check,accessToken:async()=>'alice'};
+  installHostUiText();
   let busyHome;
   const pair=await Promise.all(homes.map(async home=>{
     const access=createWebCatalogAccess(home,openMolisWorkProjectCatalog);

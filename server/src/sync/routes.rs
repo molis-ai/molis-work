@@ -64,8 +64,7 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         }
         (Method::Get, "/v1/trash/heads") => {
             trace.enter("trash.heads");
-            require(crate::write_mode::writable(&env)?, 503, "SYNC_READ_ONLY")?;
-            retention::purged_heads(&req, &db, &space).await
+            retention::purged_heads(&req, &db, &space, crate::write_mode::writable(&env)?).await
         }
         (Method::Get, "/v1/trash") => {
             trace.enter("trash.list");

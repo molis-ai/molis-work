@@ -80,7 +80,12 @@ pub(crate) async fn purge(req: &mut Request, db: &D1Database, space: &str) -> Ap
 
 /// Expiry does not advance the event cursor. Only server-owned heads can attest a purge.
 /// Read scope and proof together so a policy change cannot authorize an old selection.
-pub(super) async fn purged_heads(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
+pub(super) async fn purged_heads(
+    req: &Request,
+    db: &D1Database,
+    space: &str,
+    writable: bool,
+) -> ApiResult<Value> {
     let url = req.url()?;
     let namespace = crate::http::query(&url, "namespace");
     super::policy_store::validate_namespace(&namespace)?;
@@ -105,6 +110,6 @@ pub(super) async fn purged_heads(req: &Request, db: &D1Database, space: &str) ->
     require(!rows.is_empty(), 409, "SYNC_POLICY_CONFLICT")?;
     Ok(
         json!({"spaceId":space,"namespace":namespace,"policyRevision":revision,
-        "items":rows.iter().filter(|r| !r["key"].is_null()).collect::<Vec<_>>()}),
+        "items":rows.iter().filter(|r| writable && !r["key"].is_null()).collect::<Vec<_>>()}),
     )
 }

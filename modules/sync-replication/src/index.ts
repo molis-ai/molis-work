@@ -35,6 +35,8 @@ export interface SyncRegistration {
   prepareUploads?():Promise<readonly {key:string;error:unknown}[]>;
   withReplica<T>(run:(replica:SyncReplicaAdapter)=>T):T;
   prepare(event:SyncEvent,options?:{retry?:boolean}):Promise<void>;
+  /** Local journal check only. Never grants upload or general-purpose replica access. */
+  hasLocalProjectChanges?(projectId:string):boolean;
   /** An owner may recheck recycled keys even after the delete event was consumed. */
   reconcilePurges?(read:(keys:readonly string[])=>Promise<readonly {key:string;revision:number;server_purged_at:number}[]>,check:()=>void):Promise<void>;
   /** Hold owner lifecycle admission across asynchronous waits; invoke commit exactly once under that reservation. */

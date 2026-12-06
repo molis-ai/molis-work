@@ -1,8 +1,8 @@
 import {t as uiText} from '@molis-ai/molis-work-plugin-sdk/ui';
 import {catalogSyncLifecycle,type CatalogSyncLifecycle} from './catalog-sync-lifecycle.js';
 import {modulesProjectsContract} from '@molis-ai/molis-work-contracts/modules/projects';
-import {validatePortableProject,validateProjectSyncKey} from '@molis-ai/molis-work-module-projects';
-import {ensureStorageSpace,createLocalPayloadProtection,createLazyFileSecretStore,sqliteErrorName} from '@molis-ai/molis-work-storage';
+import {partitionDatabasePath,validatePortableProject,validateProjectSyncKey} from '@molis-ai/molis-work-module-projects';
+import {partitionHasPendingPluginSync,ensureStorageSpace,createLocalPayloadProtection,createLazyFileSecretStore,sqliteErrorName} from '@molis-ai/molis-work-storage';
 import {createSyncJsonContent} from '@molis-ai/molis-work-plugin-sdk';
 import {syncNamespace,hasProtectedSyncPayloads,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 import {withProjectCatalogReplica,projectCatalogHasProtectedData} from './project-catalog-replication.js';
@@ -37,6 +37,7 @@ export function createPersonalCatalogRegistration(home:string,spaceId:string,use
                 ||r.hasProjectChanges?.(key)!==false)throw new Error('Unsettled catalog head');
             });
             lifecycle.assertChildrenSettled(key);
+            if(partitionHasPendingPluginSync(home,partitionDatabasePath(home,key),spaceId))throw new Error('Unsettled partition');
           };
           try{
             validateProjectSyncKey(proof.key,options);

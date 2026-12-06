@@ -1,10 +1,10 @@
-import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isPluginUuid, pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { PLUGIN_LIBRARIES_DIRECTORY, isPluginUuid, pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isPathInsideRoot } from "./path-containment.js";
-import { bindDatabaseSpace, ensureStorageSpace } from "./space.js";
+import { readDatabaseSpace, bindDatabaseSpace, ensureStorageSpace } from "./space.js";
 
 const BUSY_TIMEOUT_MS = 5000;
 
@@ -278,4 +278,31 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
   };
   homePools.set(home, (homePools.get(home) ?? new Set()).add(pool));
   return pool;
+}
+
+/** Deletion safety is independent of activation and upload selection. Read only the platform
+ * journal flags, including a stopped/uninstalled plugin whose files are still in the partition. */
+export function partitionHasPendingPluginSync(home:string, mainFile:string, spaceId:string):boolean {
+  const root=dirname(mainFile);
+  const invalid=()=>new ActionError('actions.forbidden','无法核对项目同步队列，已保留原件');
+  if(!isPathInsideRoot(home,root)||realpathSync(root)!==root)throw invalid();
+  const pending=(file:string)=>{
+    for(const suffix of ['', '-wal','-shm','-journal'])assertNotLink(file+suffix);
+    if(!lstatSync(file).isFile())throw invalid();
+    const db=new DatabaseSync(file,{readOnly:true});
+    try{
+      if(readDatabaseSpace(db)?.spaceId!==spaceId)throw invalid();
+      for(const {name} of db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name GLOB 'sync_*_replica_*'").all()){
+        if(typeof name!=='string'||!/^sync_[a-f0-9]{28}_replica_(?:changes|outbox|conflicts)$/.test(name))continue;
+        if(db.prepare('SELECT 1 FROM "'+name+'" LIMIT 1').get())return true;
+      }
+      return false;
+    }finally{db.close();}
+  };
+  if(pending(mainFile))return true;
+  const libraries=join(root,PLUGIN_LIBRARIES_DIRECTORY);
+  const folder=lstatSync(libraries,{throwIfNoEntry:false});
+  if(!folder)return false;
+  if(!folder.isDirectory()||realpathSync(libraries)!==libraries)throw invalid();
+  return readdirSync(libraries).some(name=>name.endsWith('.db')&&isPluginUuid(name.slice(0,-3))&&pending(pluginLibraryFile(root,name.slice(0,-3))));
 }

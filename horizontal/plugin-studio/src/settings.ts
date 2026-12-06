@@ -88,7 +88,7 @@ export interface StudioAgentPreferences {
 /** One layer of settings: the person's Studio-wide choices, or what one role changes on top of them. */
 export interface StudioSettingsLayer {
   readonly standards?: Readonly<Record<string, StudioStandardChoice>>;
-  /** The person's own rules (⑦); they come last in the prompt and win over any standard above. */
+  /** The person's own rules (⑦); they come last in the prompt and win over the standards above, nothing else. */
   readonly custom_instructions?: readonly string[];
   readonly agent?: StudioAgentPreferences;
 }
@@ -173,7 +173,7 @@ export function renderStudioStandardsPrompt(settings: PluginStudioAdvancedSettin
     lines.push("", `### ${GROUP_HEADINGS[group]}`, "", ...items.map(item => `- ${item.text.trim().replace(/\s*\n\s*/gu, " ")}`));
   }
   if (effective.custom_instructions.length > 0) {
-    lines.push("", "### The person's own rules", "", "These come from the person and take precedence over everything above.", "",
+    lines.push("", "### The person's own rules", "", "These come from the person and take precedence over the standards above.", "",
       ...effective.custom_instructions.map(item => `- ${item.replace(/\s*\n\s*/gu, " ")}`));
   }
   return lines.join("\n") + "\n";

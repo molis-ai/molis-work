@@ -70,7 +70,11 @@ export interface StudioAgentPort {
   send(round: StudioRound): Promise<{ session_id: string; run_id: string }>;
   /** The conversation as the runtime keeps it. */
   read(sessionId: string): Promise<AgentSessionView>;
-  control(run: { session_id: string; run_id: string }, control: AgentRunControl): Promise<void>;
+  /** Controls one round, under the caller's own checks: `beforeEffect` runs right before the runtime acts (a model switch included). */
+  control(run: { session_id: string; run_id: string }, control: AgentRunControl,
+    call?: { readonly beforeEffect?: () => Promise<void>; readonly signal?: AbortSignal }): Promise<void>;
+  /** Ends the conversation for good (the draft was deleted): its round stops and it is archived. Never waits on a round that does not end. */
+  end(sessionId: string): Promise<void>;
 }
 
 export interface StudioRound {
@@ -85,6 +89,9 @@ export interface StudioRound {
   readonly prompts: readonly AgentPromptText[];
   readonly agent: EffectiveStudioSettings["agent"];
   readonly action_tools: readonly ExactActionReference[];
+  /** The caller's own check, run again by the Agent Host right before the round is handed to the runtime; and its cancellation. */
+  readonly beforeEffect?: () => Promise<void>;
+  readonly signal?: AbortSignal;
   /** What the round is told about the draft (its ids), as data. */
   readonly materials: readonly { material_id: string; title: string; text: string }[];
 }

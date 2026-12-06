@@ -9,7 +9,7 @@
  */
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_ROLE_ID, type StudioAgentPort, type StudioRound } from "@molis-ai/molis-work-plugin-studio";
+import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_ROLE_ID, studioErrors, type StudioAgentPort, type StudioRound } from "@molis-ai/molis-work-plugin-studio";
 import { PROLOGUE_RUNTIME_ID, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import type { HostActionClient } from "./local-host-types.js";
@@ -67,9 +67,13 @@ export function pluginStudioAgentPort(ports: PluginStudioAgentPorts): StudioAgen
   const authority = (round: StudioRound): AgentStartAuthority => {
     const callId = round.call_id ?? currentCallId() ?? newCallId();
     const locale = round.locale && isWebLocale(round.locale) ? round.locale : modelRoundLocale(ports.homeDirectory);
+    const { signal, beforeEffect } = round;
     return {
       call_id: callId, reply_language: replyLanguage(locale), manifest: PLUGIN_STUDIO_AGENT, prompts: round.prompts.map(prompt => structuredClone(prompt)),
       authorizedDirectories: [round.directory],
+      // The original call's checks, run again right before the round is handed to the runtime: a cancelled or revoked send starts nothing.
+      beforeStart: async () => { signal?.throwIfAborted(); await beforeEffect?.(); signal?.throwIfAborted(); },
+      assertBeforeStart: () => { signal?.throwIfAborted(); if (ports.lifecycle() !== "running") throw closed(); },
       assertBeforeDispatch: () => { if (ports.lifecycle() !== "running") throw closed(); },
       actions: async (id, validate, session) => roundActions(ports, round, id, callId, validate, session),
     };
@@ -95,9 +99,27 @@ export function pluginStudioAgentPort(ports: PluginStudioAgentPorts): StudioAgen
       await ports.ready();
       return ports.agentHost.adapter(runtimeId).readSession({ runtime_id: runtimeId, session_id: sessionId });
     },
-    async control(run, control) {
+    async control(run, control, call = {}) {
       await ports.ready();
-      await ports.agentHost.adapter(runtimeId).control(run, control);
+      const adapter = ports.agentHost.adapter(runtimeId);
+      // The same guards as the Agent Host's own run control (`agent.run.control`): the caller's check right before the runtime acts, and a
+      // model switch only on a runtime that can make it under the original call's authority.
+      if (control.kind === "switch-model" && !adapter.withEffect) throw studioErrors.agent_unavailable("当前运行时不能在原调用授权下切换模型");
+      call.signal?.throwIfAborted();
+      await call.beforeEffect?.();
+      if (ports.lifecycle() !== "running") throw closed();
+      if (control.kind === "switch-model" && call.beforeEffect) {
+        await adapter.withEffect!({ beforeEffect: call.beforeEffect, assert_current: () => { call.signal?.throwIfAborted(); } }, () => adapter.control(run, control));
+      } else await adapter.control(run, control);
+    },
+    async end(sessionId) {
+      await ports.ready();
+      const adapter = ports.agentHost.adapter(runtimeId), session = { runtime_id: runtimeId, session_id: sessionId };
+      // Archiving ends the conversation first: its round stops and its unfinished work is cancelled. A runtime without archiving gets
+      // its latest round cancelled.
+      if (adapter.sessionLifecycle) { await adapter.sessionLifecycle.archive(session); return; }
+      const view = await adapter.readSession(session);
+      if (view.latest_run) await adapter.control(view.latest_run.ref, { kind: "cancel" }).catch(() => undefined);
     },
   };
 }

@@ -42,6 +42,7 @@ export default {
       } },
       { capability_id: "notes.list", version: 1, handle() { return db.all("SELECT text FROM notes ORDER BY id").map((row: any) => row.text); } },
       { capability_id: "notes.network", version: 1, handle() { context.requireGrant("network:fetch"); return "reached"; } },
+      { capability_id: "notes.hang", version: 1, handle() { return new Promise(() => {}); } },
     ] };
   },
 };
@@ -99,7 +100,7 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   const report = await call<StudioSandboxReport>("plugin_builder.sandbox.test", { build_uuid: draft.build_uuid });
   assert.deepEqual(report.problems, []);
   assert.equal(report.ok, true);
-  assert.deepEqual(report.actions.map(item => item.capability_id), ["notes.add", "notes.list", "notes.network"]);
+  assert.deepEqual(report.actions.map(item => item.capability_id), ["notes.add", "notes.list", "notes.network", "notes.hang"]);
 
   const added = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.add", input: { text: "first" } });
   assert.equal(added.ok, true, JSON.stringify(added.error));
@@ -113,7 +114,10 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   assert.ok(network.error?.text);
 
   // Its library is in its own temporary partition; the Home gained only the staged code, which no reader of kept packages sees.
-  assert.ok(files(join(data)).some(path => path.endsWith(`${draft.build_uuid}/libraries/${draft.plugin_uuid}.db`)));
+  // In a fresh folder of its own under the temporary root (`mkdtemp`), not at a name anyone can predict.
+  const library = files(data).find(path => path.endsWith(`${draft.build_uuid}/libraries/${draft.plugin_uuid}.db`));
+  assert.ok(library);
+  assert.match(library.split("/")[0]!, /^molis-work-studio-sandbox-[0-9a-f]{16}-.{6}$/u);
   assert.deepEqual(homeFiles(), before,
     "no real partition, permission record, consent or library of the Home was written");
   assert.ok(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)).includes("index.mjs"));
@@ -123,14 +127,51 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
 
   // Reset stops it and empties it: the next start begins with an empty library.
   await call("plugin_builder.sandbox.reset", { build_uuid: draft.build_uuid });
-  assert.deepEqual(files(join(data, draft.build_uuid)), []);
+  assert.deepEqual(files(data).filter(path => path.includes(draft.build_uuid)), []);
   assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);
   const fresh = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.list" });
   assert.deepEqual(fresh.output, []);
 
   // Deleting the draft takes its sandbox with it.
   await call("plugin_builder.drafts.delete", { build_uuid: draft.build_uuid });
-  assert.deepEqual(files(join(data, draft.build_uuid)), []);
+  assert.deepEqual(files(data).filter(path => path.includes(draft.build_uuid)), []);
+  assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);
+});
+
+test("SLIM-17 a call that never returns holds up neither reset nor deleting the draft; the caller's cancellation ends its wait", async () => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const partition = () => join(home, "personal-space");
+  const service = new ActionService();
+  service.registerProvider(pluginStudioActionProvider(home, partition, { sandbox: () => sandbox }));
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+  const drafts = new StudioDrafts(home, partition);
+  const draft = await drafts.create("Hangs");
+  const folders = drafts.folders(draft.build_uuid);
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest(draft.plugin_uuid)));
+  writeFileSync(join(folders.draft, "src/index.ts"), NOTES_PLUGIN);
+  await drafts.build(draft.build_uuid);
+  const where = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null };
+
+  // Cancelled by its caller: the wait ends at once.
+  const controller = new AbortController();
+  const waiting = sandbox.invoke(where, { capability_id: "notes.hang", input: {} }, controller.signal);
+  setTimeout(() => controller.abort(), 50);
+  const ended = await waiting;
+  assert.equal(ended.ok, false);
+  assert.equal(ended.error?.code, "actions.cancelled");
+
+  // Not cancelled: reset still returns, and the hung call ends with the worker.
+  const hung = sandbox.invoke(where, { capability_id: "notes.hang", input: {} });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  await sandbox.reset(draft.build_uuid);
+  assert.equal((await hung).ok, false);
+
+  // And deleting the draft returns while another call hangs.
+  const again = sandbox.invoke(where, { capability_id: "notes.hang", input: {} });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.delete", version: 1 },
+    { build_uuid: draft.build_uuid }), { removed: true });
+  assert.equal((await again).ok, false);
   assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);
 });
 

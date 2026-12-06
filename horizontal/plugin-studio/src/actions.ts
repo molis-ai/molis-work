@@ -6,6 +6,7 @@ import type { StudioBuildResult } from "./build.js";
 import { realpathSync } from "node:fs";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunControl, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { PLUGIN_STUDIO_ROLE_ID, studioRoundPrompts, type StudioAgentPort } from "./agent.js";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
 import { studioErrors } from "./errors.js";
@@ -89,10 +90,12 @@ export const pluginStudioActions = {
   settingsGet: define<StudioSettingsView>()("plugin_builder.settings.get", "query", "读取创作台高级设置",
     "读取本人的创作台高级设置、对某个角色生效的开发标准，以及注入给创作助理的提示词段。",
     { type: "object", properties: { role_id: { type: "string" } } }, settingsView),
-  settingsSave: define<StudioSettingsView>()("plugin_builder.settings.save", "local_write", "保存创作台高级设置",
+  // Saving and resetting are the person's alone: what they hold is a prompt section every builder round follows, and the person's own rules
+  // in it come after the standards (C-05). An Agent, a workflow or an external tool could otherwise leave lasting instructions there.
+  settingsSave: define<StudioSettingsView>(PERSON_ONLY)("plugin_builder.settings.save", "local_write", "保存创作台高级设置",
     "整份保存本人的创作台高级设置（开关、档位、改写的标准与自己追加的规则），下一轮起生效；都是软指引，不拦任何构建或安装。",
     { type: "object", properties: { settings: { type: "object" } }, required: ["settings"] }, settingsView),
-  settingsReset: define<StudioSettingsView>()("plugin_builder.settings.reset", "local_write", "恢复默认创作标准",
+  settingsReset: define<StudioSettingsView>(PERSON_ONLY)("plugin_builder.settings.reset", "local_write", "恢复默认创作标准",
     "把本人的创作台高级设置恢复为内置的开发标准。", { type: "object", properties: {} }, settingsView),
   // The draft's conversation with the Studio's builder (pillar one). Sending starts a round on the Home's Agent Host and returns at once;
   // the round's progress, questions and reviews are read from the conversation. The Assistant does not start Studio rounds from inside its
@@ -105,8 +108,11 @@ export const pluginStudioActions = {
     "读取这份草稿与创作助理的对话：每一轮的进展、提问与待审的改动；还没开始对话时为 null。",
     buildUuid, { type: "object", properties: { session: { type: ["object", "null"] } }, required: ["session"] }),
   sessionControl: define<{ ok: true }>(STARTERS)("plugin_builder.session.control", "local_write", "控制创作助理这一轮",
-    "暂停、继续、停止或取消创作助理正在进行的一轮，或让它之后换用另一个已配置的模型。",
-    { type: "object", properties: { build_uuid: { type: "string", minLength: 1 }, run_id: { type: "string", minLength: 1 }, control: { type: "object" } }, required: ["build_uuid", "run_id", "control"] },
+    "暂停、继续、停止或取消创作助理正在进行的一轮，让它之后换用另一个已配置的模型，或（只由本人）回答它停下来问的问题。",
+    { type: "object", properties: { build_uuid: { type: "string", minLength: 1 }, run_id: { type: "string", minLength: 1 }, control: { type: "object", properties: {
+      kind: { enum: ["pause", "resume", "stop", "cancel", "switch-model", "answer"] }, provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 },
+      pending_id: { type: "string", minLength: 1 }, pending_revision: { type: "integer" }, text: { type: "string" }, answers: { type: "array" },
+    }, required: ["kind"] } }, required: ["build_uuid", "run_id", "control"] },
     { type: "object", properties: { ok: { const: true } }, required: ["ok"] }),
   // The Isolated Test Sandbox (pillar three): the builder's checks, and the person's too. The sandbox is the Studio's own temporary space:
   // nothing in it is the person's, and what it reports never stops a trial install or an install.
@@ -181,7 +187,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.get, (_caller, input) => ({ draft: drafts.get(input.build_uuid) })),
     defineAction(pluginStudioActions.delete, async (caller, input) => {
       caller.signal?.throwIfAborted();
-      // The draft's sandbox goes with it: nothing of a deleted draft keeps running or keeps data.
+      // Everything of the draft goes with it: its builder round is stopped and its conversation archived, and its sandbox is stopped and
+      // emptied, so nothing of a deleted draft keeps running or keeps data. Neither waits on a round or a call that does not return.
+      const sessionId = /^[0-9a-f-]{36}$/u.test(input.build_uuid) ? drafts.session(input.build_uuid) : null;
+      if (sessionId) await ports.agent?.()?.end(sessionId).catch(() => undefined);
       await ports.sandbox?.()?.reset(input.build_uuid).catch(() => undefined);
       return drafts.remove(input.build_uuid);
     }),
@@ -199,13 +208,22 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       caller.signal?.throwIfAborted();
       const draft = drafts.get(input.build_uuid), port = agent();
       const saved = settings.read().settings, effective = effectiveStudioSettings(saved, PLUGIN_STUDIO_ROLE_ID);
+      // Cancelled or revoked before the round is handed over: no round starts and nothing is recorded. The Agent Host checks again
+      // right before it hands the round to the runtime (`beforeEffect` below).
+      await caller.beforeEffect();
       const started = await port.send({
         build_uuid: draft.build_uuid, title: draft.title, session_id: drafts.session(draft.build_uuid),
         // The draft's real folder: the only place the round may write (C-03; storage checked the owner folder, `folders` the rest).
         directory: realpathSync(drafts.folders(draft.build_uuid).draft), task: input.text, actor_id: caller.actor_id, locale: caller.locale ?? null,
         ...(caller.call_id ? { call_id: caller.call_id } : {}), prompts: studioRoundPrompts(saved, PLUGIN_STUDIO_ROLE_ID), agent: effective.agent,
-        action_tools: STUDIO_ROUND_TOOLS, materials: [draftMaterial(draft)],
+        action_tools: STUDIO_ROUND_TOOLS, materials: [draftMaterial(draft)], beforeEffect: caller.beforeEffect, ...(caller.signal ? { signal: caller.signal } : {}),
       });
+      try { await caller.beforeEffect(); }
+      catch (error) {
+        // Cancelled once the round had started: it is cancelled too, and the conversation is not recorded for the draft.
+        await port.control(started, { kind: "cancel" }).catch(() => undefined);
+        throw error;
+      }
       drafts.rememberSession(draft.build_uuid, started.session_id);
       return started;
     }),
@@ -217,7 +235,22 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       caller.signal?.throwIfAborted();
       const sessionId = drafts.session(drafts.get(input.build_uuid).build_uuid);
       if (!sessionId) throw studioErrors.draft_missing("这份草稿还没有对话", { build_uuid: input.build_uuid });
-      await agent().control({ session_id: sessionId, run_id: input.run_id }, input.control as AgentRunControl);
+      const given = input.control;
+      // An answer is the person's word to the builder's question; no workflow or external tool answers for them.
+      if (given.kind === "answer" && caller.audience !== "user") throw studioErrors.answer_person_only("只有本人能回答创作助理的提问");
+      let control: AgentRunControl;
+      if (given.kind === "switch-model") {
+        if (!given.provider_id || !given.model_id) throw studioErrors.control_invalid("换模型要写明提供方和模型");
+        control = { kind: "switch-model", provider_id: given.provider_id, model_id: given.model_id };
+      } else if (given.kind === "answer") {
+        if (!given.pending_id) throw studioErrors.control_invalid("回答要写明是哪个提问");
+        // Each answer is checked by the runtime against the question it saved (`agent.answer_invalid`), not here.
+        control = { kind: "answer", pending_id: given.pending_id, ...(given.pending_revision === undefined ? {} : { pending_revision: given.pending_revision }),
+          ...(given.text === undefined ? {} : { text: given.text }), ...(given.answers === undefined ? {} : { answers: given.answers as AgentAnswerControl["answers"] }) };
+      } else control = { kind: given.kind };
+      const port = agent();
+      await caller.beforeEffect();
+      await port.control({ session_id: sessionId, run_id: input.run_id }, control, { beforeEffect: caller.beforeEffect, ...(caller.signal ? { signal: caller.signal } : {}) });
       return { ok: true as const };
     }),
     defineAction(pluginStudioActions.sandboxTest, async (caller, input) => {
@@ -227,7 +260,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.sandboxInvoke, async (caller, input) => {
       caller.signal?.throwIfAborted();
       return sandbox().invoke(sandboxed(input.build_uuid, caller.locale ?? null),
-        { capability_id: input.capability_id, ...(input.version === undefined ? {} : { version: input.version }), input: input.input ?? {} });
+        { capability_id: input.capability_id, ...(input.version === undefined ? {} : { version: input.version }), input: input.input ?? {} }, caller.signal);
     }),
     defineAction(pluginStudioActions.sandboxReset, async (caller, input) => {
       caller.signal?.throwIfAborted();

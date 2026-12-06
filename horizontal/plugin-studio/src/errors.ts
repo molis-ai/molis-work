@@ -12,4 +12,8 @@ export const studioErrors = defineErrorCodes("plugin_builder", {
   agent_unavailable: "unavailable",
   /** The Home's ExtensionHost, and with it the sandbox, is not available in this Host. */
   sandbox_unavailable: "unavailable",
+  /** Only the person answers a question the builder stopped on. */
+  answer_person_only: "forbidden",
+  /** A control the builder's round cannot take as written. */
+  control_invalid: "invalid",
 });

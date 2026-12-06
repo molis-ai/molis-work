@@ -34,9 +34,12 @@ export interface StudioSandboxCall {
 export interface StudioSandboxPort {
   /** Stops what ran before for this draft, empties its sandbox and starts the current build in it. */
   start(draft: { readonly build_uuid: string; readonly plugin_uuid: string; readonly build: string; readonly locale: string | null }): Promise<StudioSandboxReport>;
-  /** Calls one of the running build's actions; a build not started yet is started first. */
+  /** Calls one of the running build's actions; a build not started yet is started first. `signal` ends the caller's wait at once. */
   invoke(draft: { readonly build_uuid: string; readonly plugin_uuid: string; readonly build: string; readonly locale: string | null },
-    call: { readonly capability_id: string; readonly version?: number; readonly input: unknown }): Promise<StudioSandboxCall>;
-  /** Stops the draft's sandbox and removes its data and staged code; the next start begins empty. */
+    call: { readonly capability_id: string; readonly version?: number; readonly input: unknown }, signal?: AbortSignal): Promise<StudioSandboxCall>;
+  /**
+   * Stops the draft's sandbox and removes its data and staged code; the next start begins empty. It never waits behind a start or a call
+   * that does not return: those are cut off.
+   */
   reset(buildUuid: string): Promise<void>;
 }

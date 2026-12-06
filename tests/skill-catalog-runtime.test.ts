@@ -319,7 +319,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   assert.equal(contentAfterDisable.body.code, "plugin.declaration_invalid");
   // Removing the unrelated `both` Skill still succeeds while the existing `field-notes` Skill remains untouched in `my-skills.project`.
   const removedUnrelated = await post<{ remaining: number }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/authored/remove`, {
-    scope: "project", skill_id: savedBoth.body.skill_id, expected_version: savedBoth.body.skill_version,
+    scope: "project", skill_id: savedBoth.body.skill_id,
   });
   assert.equal(removedUnrelated.status, 200, JSON.stringify(removedUnrelated.body));
   assert.equal(removedUnrelated.body.remaining, 1);

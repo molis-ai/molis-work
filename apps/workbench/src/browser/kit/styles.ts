@@ -89,8 +89,8 @@ const PAGE_STYLES = `
 .kit-card__head small { color: var(--muted); font-size: 12px; }
 .kit-import__foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 @media (prefers-reduced-motion: reduce) { .kit-import { animation: none; } }
-/* A Skill's draft (batch 42, docs/design/skill-improvement scheme B): the form on the left, trying and comparing on the right, the
-   adopt bar pinned under both; below the workspace's own 860px the columns become tabs. */
+/* A Skill being edited (docs/design/skill-improvement scheme B): the form on the left, trying and comparing on the right, the
+   save bar pinned under both; below the workspace's own 860px the columns become tabs. */
 .sk-work { container: sk-work / inline-size; display: grid; gap: 14px; min-width: 0; margin-top: 12px; animation: craft-rise var(--dur-move) var(--ease-quint); }
 .sk-work__head { display: grid; gap: 6px; min-width: 0; }
 .sk-work__head > .mw-btn { justify-self: start; }
@@ -98,9 +98,9 @@ const PAGE_STYLES = `
 .sk-work__title h3:focus { outline: none; }
 .sk-work__title h3:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; border-radius: 4px; }
 .sk-work__title h3 { margin: 0; color: var(--ink); font-size: 16px; font-weight: var(--weight-title, 600); line-height: 1.4; overflow-wrap: anywhere; }
-.sk-work__live, .sk-note, .sk-band { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px 6px; margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.5; }
-.sk-work__live > span:not(.kit-dot), .sk-note > span, .sk-band > span { min-width: 0; }
-:is(.sk-work__live, .sk-note, .sk-band, .sk-lead, .sk-case) > svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--muted); }
+.sk-work__live, .sk-note { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px 6px; margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.5; }
+.sk-work__live > span, .sk-note > span { min-width: 0; }
+:is(.sk-work__live, .sk-note, .sk-lead, .sk-case) > svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--muted); }
 .sk-work__cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; align-items: start; min-width: 0; }
 .sk-col { display: grid; gap: 14px; min-width: 0; align-content: start; }
 .sk-col--side { position: sticky; top: 16px; max-height: calc(var(--settings-view-h, 100dvh) - 120px); overflow-y: auto; padding-left: 20px; border-left: 1px solid var(--line); }
@@ -122,8 +122,6 @@ const PAGE_STYLES = `
 .sk-diff { max-height: 520px; overflow: auto; border-radius: var(--r-card, 12px); }
 /* The settings content keeps 48px under its last line (styles/project-settings-page.ts); the bar sits over it, flush with the edge. */
 .sk-work__bar { position: sticky; bottom: -48px; z-index: 2; display: grid; gap: 10px; padding-bottom: 12px; background: var(--paper); }
-.sk-drafts { margin-top: 12px; }
-.sk-band { padding: 8px 12px; border-radius: var(--r-card, 12px); background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--line); }
 .sk-upstream { display: grid; gap: 10px; min-width: 0; }
 .kit-prompt-form { display: grid; gap: 10px; }
 @container sk-work (max-width: 860px) {

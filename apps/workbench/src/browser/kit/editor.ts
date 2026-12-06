@@ -1,37 +1,32 @@
 import { skillScenes } from "./scenes.js";
 import type { UiRequest, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillPlaceholders } from "@molis-ai/molis-work-contracts/services/skill-placeholders";
-import type { SkillAuthoredFields, SkillCase, SkillCaseFields, SkillDraft, SkillDraftAdoptResult, SkillDraftCreateTarget,
-  SkillDraftSummary, SkillDraftUpdateResult, SkillScope, SkillTrial, SkillTrialConsumer } from "@molis-ai/molis-work-contracts/services/skills";
+import type { SkillAuthoredFields, SkillAuthoredSaveRequest, SkillAuthoredSaveResult, SkillCase, SkillCaseFields, SkillScope, SkillSourceFields, SkillSourceRef,
+  SkillTrial, SkillTrialConsumer } from "@molis-ai/molis-work-contracts/services/skills";
 
-// A Skill's drafts on the 「能力包」 page (batch 42, 定样 docs/design/skill-improvement scheme B): every change is a draft first and
-// only adopting it makes a version. This keeps the requests and what the page holds of one open draft; workshop.ts draws it and
-// writing.ts turns what the person does into these.
+// Editing a Skill on the 「能力包」 page (decision 70: saving takes effect, only the latest is kept; 定样 docs/design/skill-improvement
+// scheme B): the form on the left, trying and comparing on the right, saved with one press. This keeps the requests and what the
+// page holds of the open form; workshop.ts draws it and writing.ts turns what the person does into these. Nothing is kept on the Host
+// until the person saves: leaving the form leaves what was typed.
 
 const page = globalThis as typeof globalThis & { molisWorkRequest: UiRequest };
 const settings = (project: string, path: string) => (project ? `/projects/${encodeURIComponent(project)}` : "") + `/api/skills/${path}`;
 const call = <T>(project: string, path: string, body: object) => page.molisWorkRequest<T>(settings(project, path), { body });
 
-export const listDrafts = (project: string, includeDiscarded = false) => call<{ drafts: SkillDraftSummary[] }>(project, "drafts/list", { ...(includeDiscarded ? { include_discarded: true } : {}) }).then(result => result.drafts);
-export const readDraft = (project: string, draftId: string) => call<SkillDraft>(project, "drafts/read", { draft_id: draftId });
-export const createDraft = (project: string, scope: SkillScope, target: SkillDraftCreateTarget, fields?: SkillAuthoredFields) =>
-  call<SkillDraft>(project, "drafts/create", { scope, target, ...(fields ? { fields } : {}) });
-export const updateDraft = (project: string, draft: SkillDraft, fields: SkillAuthoredFields, replacements: Record<string, string>) =>
-  call<SkillDraftUpdateResult>(project, "drafts/update", { draft_id: draft.draft_id, expected_revision: draft.revision, fields, replacements });
-export const reviseDraft = (project: string, draft: SkillDraft, instruction: string) =>
-  call<SkillDraft>(project, "drafts/revise", { draft_id: draft.draft_id, expected_revision: draft.revision, instruction });
-export const discardDraft = (project: string, draftId: string, restore = false) => call<{ discarded: boolean }>(project, "drafts/discard", { draft_id: draftId, ...(restore ? { restore } : {}) });
-export const putCase = (project: string, draftId: string, fields: SkillCaseFields, caseId?: string) =>
-  call<SkillCase>(project, "drafts/cases/put", { draft_id: draftId, ...fields, ...(caseId ? { case_id: caseId } : {}) });
-export const removeCase = (project: string, draftId: string, caseId: string) => call<{ case_id: string }>(project, "drafts/cases/remove", { draft_id: draftId, case_id: caseId });
-export const runTrial = (project: string, draft: SkillDraft, caseId: string) =>
-  call<SkillTrial>(project, "drafts/trial", { draft_id: draft.draft_id, expected_revision: draft.revision, case_id: caseId });
+export const listCases = (project: string, scope: SkillScope, skillId: string) => call<{ cases: SkillCase[] }>(project, "cases/list", { scope, skill_id: skillId }).then(result => result.cases);
+export const putCase = (project: string, scope: SkillScope, skillId: string, fields: SkillCaseFields, caseId?: string) =>
+  call<SkillCase>(project, "cases/put", { scope, skill_id: skillId, ...fields, ...(caseId ? { case_id: caseId } : {}) });
+export const removeCase = (project: string, scope: SkillScope, skillId: string, caseId: string) => call<{ case_id: string }>(project, "cases/remove", { scope, skill_id: skillId, case_id: caseId });
+export const runTrial = (project: string, w: Workshop, known: SkillCaseFields) =>
+  call<SkillTrial>(project, "trial", { scope: w.scope, ...(w.skill_id ? { skill_id: w.skill_id } : w.kind === "copy" && w.source ? { source: w.source } : {}), fields: sentFields(w.fields), case: known });
+export const revise = (project: string, w: Workshop, instruction: string) => call<SkillAuthoredFields>(project, "revise", { scope: w.scope, fields: sentFields(w.fields), instruction });
+export const readSourceFields = (project: string, scope: SkillScope, of: { ref: SkillRef } | { skill_id: string }) => call<SkillSourceFields>(project, "sources/read", { scope, ...of });
 export const dismissSource = (project: string, scope: SkillScope, skillId: string, sourceVersion: number) =>
   call<object>(project, "lineage/dismiss", { scope, skill_id: skillId, source_version: sourceVersion });
-/** Adopting signs and installs the person's own package, so it is the install service's (as removing a Skill is). */
-export const adoptDraft = (project: string, draft: SkillDraft, acceptDifferences: boolean) =>
-  page.molisWorkRequest<SkillDraftAdoptResult>(`/projects/${encodeURIComponent(project || "personal")}/api/plugin-trust/skills/drafts/adopt`,
-    { body: { draft_id: draft.draft_id, expected_revision: draft.revision, ...(acceptDifferences ? { accept_differences: true } : {}) } });
+/** Saving signs and installs the person's own package, so it is the install service's (as removing a Skill is). */
+export const saveSkill = (project: string, input: SkillAuthoredSaveRequest) =>
+  page.molisWorkRequest<SkillAuthoredSaveResult>(`/projects/${encodeURIComponent(project || "personal")}/api/plugin-trust/skills/authored/save`, { body: input });
 
 export type Fields = Required<Omit<SkillAuthoredFields, "applies_to">> & Pick<SkillAuthoredFields, "applies_to">;
 export const blank = (): Fields => ({ name: "", description: "", when_not_to_use: "", argument_hint: "", applies_to: "assistant", body: "" });
@@ -39,69 +34,82 @@ export const fieldsOf = (fields: SkillAuthoredFields): Fields => ({ ...blank(), 
 /** What is sent: the optional fields only when written. */
 export const sentFields = (fields: Fields): SkillAuthoredFields => ({ name: fields.name, description: fields.description, applies_to: fields.applies_to, body: fields.body,
   ...(fields.when_not_to_use.trim() ? { when_not_to_use: fields.when_not_to_use } : {}), ...(fields.argument_hint.trim() ? { argument_hint: fields.argument_hint } : {}) });
+const sameFields = (left: Fields, right: Fields) => JSON.stringify(sentFields(left)) === JSON.stringify(sentFields(right));
 
-export type SaveState =
-  | { kind: "saved" | "saving" }
-  | { kind: "failed" | "latest-failed"; message: string }
-  | { kind: "conflict"; latest: SkillDraft };
 export type Side = "try" | "compare";
 export type Tab = "edit" | Side;
 export type CaseForm = SkillCaseFields & { case_id?: string };
+/** A known answer on the page: a saved Skill's, or one written for a Skill not saved yet (`local`), kept with it once it is saved. */
+export type CaseRow = SkillCase & { local?: true };
 
-/** One open draft as the page holds it: the Host's draft, what is typed since it was saved, and where the person is in it. */
+/** The open form as the page holds it: what it edits, what is typed, what it is compared with, and where the person is in it. */
 export interface Workshop {
-  draft: SkillDraft;
+  scope: SkillScope;
+  /** A new Skill, one of the person's own, or a copy of another one. */
+  kind: "new" | "own" | "copy";
+  /** The person's own Skill being changed. */
+  skill_id?: string;
+  /** What the form is compared and tried beside: the Skill in effect now, or the Skill a copy comes from. */
+  live?: SkillAuthoredFields;
+  /** A copy's source, or the source's newer version being brought in: recorded with the save. */
+  source?: SkillSourceRef;
+  /** The fields as opened: what is typed since is not saved yet. */
+  opened: Fields;
   fields: Fields;
   replacements: Record<string, string>;
   /** Segmented wording fields tracking each placeholder slot's rendered span, so manual edits, duplicate values, and literal collisions never lose slots. */
   placeholderBase?: Partial<Record<WordingKey, PlaceholderSegment[]>>;
   /** The Skill or source it was opened from, by name, for the heading. */
   name: string;
-  save: SaveState;
   /** Narrow: the one column shown; wide: the side column's tab. */
   tab: Tab;
   side: Side;
-  compare: "how" | "out" | "draft";
-  /** The replayed result compared with the known answer. */
-  out?: { consumer: SkillTrialConsumer; side: "base" | "draft" };
+  compare: "how" | "out";
+  /** The tried result compared with the known answer. */
+  out?: { consumer: SkillTrialConsumer; side: "live" | "editing" };
   ask: string;
   asking?: boolean;
   askFailure?: string;
   changed?: number;
+  cases: CaseRow[];
+  /** The latest try: of which known answer, and of which fields, so a change since then is said. */
+  trial?: { case_id: string; result: SkillTrial; fields: string };
   running?: string;
   runFailure?: string;
-  /** The code of the failed replay, so only a missing model offers the model-settings link. */
+  /** The code of the failed try, so only a missing model offers the model-settings link. */
   runFailureCode?: string;
   caseForm?: CaseForm;
   caseErrors: Partial<Record<keyof SkillCaseFields, string>>;
-  confirm?: boolean | number;
-  adopting?: boolean;
-  adoptFailure?: string;
+  saving?: boolean;
+  saveFailure?: string;
   errors: Partial<Record<keyof SkillAuthoredFields, string>>;
   /**
-   * A copy's choice to turn the original off once it is adopted; offered only when the copy goes where this page sets Skills (a Skill
+   * A copy's choice to turn the original off once it is saved; offered only when the copy goes where this page sets Skills (a Skill
    * is switched per place it is used, so a copy to another place leaves the original here as it is).
    */
   turnOffSource?: boolean;
 }
 
-export function workshopOf(draft: SkillDraft, name: string, here: boolean): Workshop {
-  return { draft, fields: fieldsOf(draft.fields), replacements: { ...draft.replacements }, name, save: { kind: "saved" },
-    tab: "edit", side: "try", compare: "how", ask: "", caseErrors: {}, errors: {}, ...draft.target.kind === "custom" && here ? { turnOffSource: true } : {} };
+export function workshopOf(open: { scope: SkillScope; kind: Workshop["kind"]; fields: SkillAuthoredFields; name: string; skill_id?: string; live?: SkillAuthoredFields;
+  source?: SkillSourceRef; replacements?: Record<string, string>; cases?: SkillCase[] }, here: boolean): Workshop {
+  const fields = fieldsOf(open.fields);
+  return { scope: open.scope, kind: open.kind, ...(open.skill_id ? { skill_id: open.skill_id } : {}), ...(open.live ? { live: open.live } : {}), ...(open.source ? { source: open.source } : {}),
+    opened: { ...fields }, fields, replacements: { ...open.replacements }, name: open.name, tab: "edit", side: "try", compare: "how", ask: "", cases: open.cases ?? [],
+    caseErrors: {}, errors: {}, ...open.kind === "copy" && here ? { turnOffSource: true } : {} };
 }
 
-/** The draft's known answers replayed at this revision: the latest replay is of the revision on screen. */
-/** Adopting waits for a replay of each known answer on this revision; the next one to replay. */
-export const nextUntried = (w: Workshop) => w.draft.untried[0];
-export const replayedNow = (w: Workshop) => Boolean(w.draft.trial && w.draft.trial.draft_revision === w.draft.revision);
-/** The entries the Skill is replayed in, as it applies now. */
+/** Typed since the form was opened: what a save would change. A new Skill or a copy is new until it is saved. */
+export const unsaved = (w: Workshop) => w.kind !== "own" || !sameFields(w.opened, w.fields) || Boolean(w.source);
+/** The latest try is of the form as it is now. */
+export const triedNow = (w: Workshop) => Boolean(w.trial && w.trial.fields === JSON.stringify(sentFields(w.fields)));
+/** The entries the Skill is tried in, as it applies now. */
 export const consumersOf = (fields: Fields, scope?: SkillScope): SkillTrialConsumer[] => fields.applies_to === "both" ? ["assistant", ...skillScenes(scope).map(row => row.scene)] : [fields.applies_to];
-/** Model calls one replay makes: each entry with the draft, and with the version it is compared with, plus one to judge. */
-export const replayCalls = (w: Workshop) => consumersOf(w.fields, w.draft.scope).length * (w.draft.base ? 2 : 1) + 1;
+/** Model calls one try makes: each entry with the form, and with what it is compared with, plus one to judge. */
+export const replayCalls = (w: Workshop) => consumersOf(w.fields, w.scope).length * (w.live ? 2 : 1) + 1;
 /** The placeholders a copy of a general Skill still has, and those it has replaced. */
 export function placeholdersOf(w: Workshop): string[] {
-  if (w.draft.target.kind !== "custom" && !Object.keys(w.replacements).length) return [];
-  const original = w.draft.base?.fields;
+  if (w.kind !== "copy" && !Object.keys(w.replacements).length) return [];
+  const original = w.live;
   const textOf = (key: WordingKey) => w.placeholderBase?.[key] ? templateOf(w.placeholderBase[key]!) : w.fields[key];
   const found = skillPlaceholders([original?.description ?? "", original?.when_not_to_use ?? "", original?.body ?? "", textOf("description"), textOf("when_not_to_use"), textOf("body")].join("\n"));
   return [...new Set([...Object.keys(w.replacements), ...found])];
@@ -308,7 +316,7 @@ export function syncPlaceholderField(w: Workshop, key: WordingKey, nextValue: st
   }
   if (Object.keys(w.replacements).length) {
     const base = w.placeholderBase ??= {};
-    const initial = reconstructFromOrigin(w.draft.base?.fields[key], w.fields[key], placeholdersOf(w), w.replacements);
+    const initial = reconstructFromOrigin(w.live?.[key], w.fields[key], placeholdersOf(w), w.replacements);
     base[key] = projectEdit(initial, nextValue);
   }
 }
@@ -319,7 +327,7 @@ export function applyReplacements(w: Workshop, placeholder: string, value: strin
   const allPlaceholders = placeholdersOf(w);
   for (const key of WORDING_KEYS) {
     if (!base[key]) {
-      base[key] = reconstructFromOrigin(w.draft.base?.fields[key], w.fields[key], allPlaceholders, w.replacements);
+      base[key] = reconstructFromOrigin(w.live?.[key], w.fields[key], allPlaceholders, w.replacements);
     } else if (renderedOf(base[key]!) !== w.fields[key]) {
       base[key] = projectEdit(base[key]!, w.fields[key]);
     }

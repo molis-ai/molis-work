@@ -1,54 +1,36 @@
-import type { SkillAuthoredFields, SkillDraft, SkillDraftCreateTarget, SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
 import { renderBadge } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { countOf } from "./authoring.js";
-import { draftSave } from "./draft-save.js";
-import { applyReplacements, createDraft, placeholdersOf, readDraft, syncPlaceholderField, workshopOf, type Workshop } from "./drafts.js";
+import { applyReplacements, placeholdersOf, syncPlaceholderField, triedNow, workshopOf, type Workshop } from "./editor.js";
 import type { FieldName, WritingContext } from "./writing-context.js";
-import { adoptBar, improve, sideMarkup } from "./workshop.js";
+import { improve, sideMarkup, statusOf } from "./workshop.js";
 
-export type DraftEditing = ReturnType<typeof draftEditing>;
+export type EditorTyping = ReturnType<typeof editorTyping>;
 
-export function draftEditing(c: WritingContext) {
-  const { root, project, view } = c;
-  const save = draftSave(c, { bar: redrawBar, side: redrawSide, editor: redrawEditor });
+/** Opening the form and what typing in it does: the fields change on the page alone until the person saves. */
+export function editorTyping(c: WritingContext) {
+  const { root, view } = c;
 
-  function opened(draft: SkillDraft, side?: "compare"): void {
-    const own = draft.target.kind === "own" ? draft.target : undefined, entry = own && c.ownSkills(draft.scope).find(item => item.skill.ref.skill_id === own.skill_id);
-    const name = draft.target.kind === "custom" ? draft.target.source.name : entry?.name ?? draft.fields.name;
-    const workshop = workshopOf(draft, name, draft.scope === c.pageScope);
+  function opened(open: Parameters<typeof workshopOf>[0], side?: "compare"): void {
+    const workshop = workshopOf(open, open.scope === c.pageScope);
     if (side) { workshop.side = side; workshop.tab = side; }
-    // Opened from a link or the list: closing or discarding it comes back to the Skill it changes.
+    // Opened for one of the person's own Skills: closing it comes back to that Skill.
+    const entry = open.skill_id ? c.ownSkills(open.scope).find(item => item.skill.ref.skill_id === open.skill_id) : undefined;
     if (entry && view.item !== entry.key) c.show(entry);
     view.asking = undefined; view.workshop = workshop; view.detail = true;
     c.draw("sk-title");
   }
 
-  function redrawBar(w: Workshop): void {
-    const bar = root.querySelector<HTMLElement>("[data-sk-bar]"), kept = bar?.contains(document.activeElement);
-    if (!bar || view.workshop !== w) return;
-    bar.outerHTML = adoptBar(w);
-    if (kept) root.querySelector<HTMLElement>("[data-sk-bar] .mw-btn")?.focus();
-  }
   function redrawSide(w: Workshop): void {
     const side = root.querySelector<HTMLElement>("[data-sk-side]");
     if (!side || view.workshop !== w || side.contains(document.activeElement)) return;
     side.innerHTML = sideMarkup(w);
   }
-
-  function redrawEditor(w: Workshop): void {
-    if (view.workshop !== w) return;
-    const current = document.activeElement;
-    const input = (current instanceof HTMLInputElement || current instanceof HTMLTextAreaElement) && current.id && root.contains(current) ? current : undefined;
-    const start = input?.selectionStart, end = input?.selectionEnd, direction = input?.selectionDirection, scroll = input?.scrollTop;
-    const review = !input && w.compare === "draft" && w.save.kind === "conflict";
-    c.draw(review ? "sk-conflict" : undefined);
-    if (!input) return;
-    const editing = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${CSS.escape(input.id)}`);
-    editing?.focus({ preventScroll: true });
-    if (editing && start != null && end != null) {
-      editing.setSelectionRange(start, end, direction ?? undefined);
-      editing.scrollTop = scroll ?? 0;
-    }
+  /** The bar's sentence follows the typing in place; the bar itself is not drawn again. */
+  function noteTyped(w: Workshop): void {
+    const status = root.querySelector<HTMLElement>("[data-sk-bar] [data-save-status]");
+    if (status) status.textContent = statusOf(w).text;
+    // The try's note that the form changed since is drawn once it is true, not on every key.
+    if (w.trial && !triedNow(w) !== Boolean(root.querySelector("[data-sk-replay] > .sk-note"))) redrawSide(w);
   }
 
   function updateBodyCount(w: Workshop): void {
@@ -72,11 +54,11 @@ export function draftEditing(c: WritingContext) {
       root.querySelector(`[data-au-error="${name}"]`)?.remove();
     }
     if (name === "body") updateBodyCount(w);
-    if (name === "name" && w.draft.target.kind === "new") {
+    if (name === "name" && w.kind === "new") {
       const title = root.querySelector("#sk-title");
       if (title) title.textContent = w.fields.name.trim() || improve("title-new");
     }
-    save.schedule(w);
+    noteTyped(w);
   }
   /** A placeholder's own word: written into the fields in place, and how many are left. */
   function typedPlaceholder(w: Workshop, target: HTMLInputElement): void {
@@ -92,12 +74,8 @@ export function draftEditing(c: WritingContext) {
     if (left && badge) badge.textContent = improve("placeholders-left", { n: left });
     else if (left && title) title.insertAdjacentHTML("beforeend", renderBadge({ label: improve("placeholders-left", { n: left }), tone: "neutral" }));
     else badge?.remove();
-    save.schedule(w);
+    noteTyped(w);
   }
 
-  return {
-    ...save, opened, typedField, typedPlaceholder,
-    create: async (scope: SkillScope, target: SkillDraftCreateTarget, fields?: SkillAuthoredFields, side?: "compare") => opened(await createDraft(project, scope, target, fields), side),
-    openDraft: async (draftId: string) => opened(await readDraft(project, draftId)),
-  };
+  return { opened, typedField, typedPlaceholder };
 }

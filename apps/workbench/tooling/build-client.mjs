@@ -77,7 +77,6 @@ const BROWSER_BUNDLES = [
     legalComments: "none",
     outfile: "dist/appearance-client.js",
   },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/upgrade-opening.ts"], outfile: "dist/upgrade-opening-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/owner-unavailable-copy.ts"], outfile: "dist/owner-unavailable-copy-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings-update.ts"], outfile: "dist/settings-update-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/runtime-panel.ts"], outfile: "dist/runtime-panel-client.js" },

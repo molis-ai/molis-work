@@ -1,6 +1,6 @@
 # U3 按主人隔离与回到上一版：设计
 
-状态：暂缓至 1.0.0 对外发布前启用（2026-11-26 [决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)：通用 U3 主人隔离与回退引擎源码休眠保留在仓内，开发前阶段零库版本迁移，留待 1.0 对外发布起启用；下文保留作为 1.0 启用时的设计参考）。原 2026-11-12 第 25 批（#2034，`3d844d493a`）实现保留；行为与验收见[升级后持续可用](spec.md)。
+状态：暂缓至 1.0.0 对外发布前启用（2026-11-26 [决定 69](../../post-anticorruption-roadmap/reference/decisions.md#decision-69)：通用 U3 主人隔离与回退引擎源码休眠保留在仓内，开发前阶段零库版本迁移，留待 1.0 对外发布起启用；下文保留作为 1.0 启用时的设计参考）。原 2026-11-12 第 25 批（#2034，`3d844d493a`）实现保留；行为与验收见[升级后持续可用](spec.md)。
 
 验收编号沿用 `UPG-04`、`UPG-05`、`UPG-06`、`UPG-13`、`UPG-19`；本文新增的检查用 `UPG3-`（隔离与显示）和 `UPGR-`（回到上一版）前缀，在 §8 列出。
 
@@ -216,7 +216,7 @@ type RollbackPoint =
 
 ## 9. 开工前检查
 
-对第 25 批第 2 项（主人暂不可用、开场页与结果卡）和第 3 项（回到上一版）答（[开发流程](../post-anticorruption-roadmap/reference/development-workflow.md)第 4 节），按实现后的样子写。
+对第 25 批第 2 项（主人暂不可用、开场页与结果卡）和第 3 项（回到上一版）答（[开发流程](../../post-anticorruption-roadmap/reference/development-workflow.md)第 4 节），按实现后的样子写。
 
 | # | 项 | 回答 |
 | --- | --- | --- |
@@ -242,6 +242,6 @@ type RollbackPoint =
 
 - **设置页的 `block.page` 用现行界面 id**：`appearance`、`access`（MCP 工具偏好页）、`assistant`（侧栏浏览器站点与电脑操作的文件归这一页）、`models`、`memory` 等；§2.1 表里举的 `mcp`／`browser`／`computer` 是旧页名。
 - **`rollback.json` 与 `rollback-hold.json` 不写 `held_digest`**：`rollback-hold.json` 只有 `held_version`、`rolled_back_from`（版本与内容摘要）和 `at`，桌面按版本与摘要判断停在哪一版；§5.3 的字段清单以这里为准。
-- **升级开场页只在桌面启动等待时导航**：应用已打开、宿主重启进入升级时，主窗口停在原页面（「没在运行」页，胶囊显示停止），不另外跳到维护态页；这是合后审计确认并记录的行为，重看条件见 [resident-runtime-design.md](../proactive-assistant/resident-runtime-design.md) §10.1。
+- **升级开场页只在桌面启动等待时导航**：应用已打开、宿主重启进入升级时，主窗口停在原页面（「没在运行」页，胶囊显示停止），不另外跳到维护态页；这是合后审计确认并记录的行为，重看条件见 [resident-runtime-design.md](../../proactive-assistant/resident-runtime-design.md) §10.1。
 - **设置 › 更新与说明卡的读数**：每次渲染读一次回退点与 hold（两个小文件，不开库）；说明卡只在被拒时读一次升级记录；回退执行走一侧的 `home rollback` 与桌面命令，不另开业务库。
-- **合后独立审计的修整**：桌面升级时的维护态开场页导航是按本文 §4 补上的，见[第 25 批文件](../post-anticorruption-roadmap/reference/batches/25.md#post-merge-audit-2026-11-12)。
+- **合后独立审计的修整**：桌面升级时的维护态开场页导航是按本文 §4 补上的，见[第 25 批文件](../../post-anticorruption-roadmap/reference/batches/25.md#post-merge-audit-2026-11-12)。

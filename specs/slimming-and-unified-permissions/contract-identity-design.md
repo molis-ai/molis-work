@@ -225,7 +225,7 @@ listGrants(caller: ActionCallContext, query: { scopeKey?: PermissionScopeKey; su
   - **同一 PR 连根删：**
     - 两个适配器及其调用链；
     - `MemoryRestoreSdkPort`；
-    - `packages/storage` 的 `home-restore-guard`；
+    - `packages/storage` 的 `home-restore-guard`；（2026-12-06 统筹裁定：**不删，保留**。这道拒绝已被现行热备恢复 `apps/local-host/src/home-backup.ts` 沿用：恢复日志在，所有入口都拒绝打开恢复到一半的 Home，直到 `home restore --recover` 完成。它是 C-12 防损坏护栏。）
     - 只为旧恢复存在的测试与夹具；
     - 错误码与三语词条；
     - SECURITY-INVARIANTS 里对应的条目。

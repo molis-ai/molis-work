@@ -1,5 +1,5 @@
 // Plugins that exist only for a test, and the libraries their tables live in, for the upgrade steps of a plugin's tables
-// (specs/upgrade-continuity/upgrade-chain-design.md §2.4: UPG1-10, UPG1-14, S-147). A project's library here is one this build makes
+// (specs/archive/upgrade-continuity/upgrade-chain-design.md §2.4: UPG1-10, UPG1-14, S-147). A project's library here is one this build makes
 // (`seedDemoBoard`), copied from one template per test file; nothing here opens a Home or a real store.
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";

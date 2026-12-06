@@ -44,7 +44,7 @@ export interface PlacementHost {
 /** The placement store's one current schema (repository-anti-corruption §4.1): the context ledger's tables and the titles last seen. */
 export const PLACEMENT_BASELINE: SqliteBaseline = { version: 1, schema: `${CONTEXT_LEDGER_SCHEMA}
   CREATE TABLE placement_titles (kind TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (kind, id));
-`, upgrades: [] };
+` };
 
 export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
   const db = openHomeSqliteDatabase(ports.homeDirectory, PLACEMENT_HOME_STORE.path);

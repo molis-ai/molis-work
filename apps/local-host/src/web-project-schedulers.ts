@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { readUpgradeStore } from "@molis-ai/molis-work-storage";
+import { readSqliteStore } from "@molis-ai/molis-work-storage";
 import { nextScheduleDueAt } from "@molis-ai/molis-work-service-scheduler";
 import { repeatingFailure } from "./host-log.js";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
@@ -157,7 +157,7 @@ export function startWebProjectSchedulers(options: {
 
 /**
  * When the earliest enabled job of a project's clock is due, read from the project's own `schedule_jobs` without opening the project:
- * read only, leaving no side files on a closed store (`readUpgradeStore`). Remembered while the file is unchanged. `unreadable`: the
+ * read only, leaving no side files on a closed store (`readSqliteStore`). Remembered while the file is unchanged. `unreadable`: the
  * store could not be read this way (a new or damaged file); the caller opens the project, whose open reports what is wrong.
  */
 function nextDueAt(databasePath: string, remembered: Map<string, { identity: string; next: string | null }>): string | null | "unreadable" {
@@ -171,7 +171,7 @@ function nextDueAt(databasePath: string, remembered: Map<string, { identity: str
   const known = remembered.get(databasePath);
   if (known?.identity === identity) return known.next;
   try {
-    const next = readUpgradeStore(databasePath, nextScheduleDueAt);
+    const next = readSqliteStore(databasePath, nextScheduleDueAt);
     remembered.set(databasePath, { identity, next });
     return next;
   } catch {

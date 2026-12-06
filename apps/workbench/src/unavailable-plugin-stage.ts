@@ -19,8 +19,8 @@ export interface UnavailablePluginStage {
   /** Project scope: set by the Host only for an instance that failed or was quarantined (never one switched off, blocked or uninstalled). */
   restart?: PluginRestartOffer | null;
   /**
-   * Set by the Host when an upgrade is why the plugin's data was refused (upgrade-continuity U3 §2.4): the stage then draws that card, with
-   * no restart (starting again cannot upgrade a store).
+   * Set by the Host when the plugin's data was refused for its version or upgrade: the stage then draws that card, with no restart
+   * (starting again cannot change a store).
    */
   upgrade?: OwnerUnavailableCard | null;
   /** Same release of a signed package, recoverable under the existing approval. */

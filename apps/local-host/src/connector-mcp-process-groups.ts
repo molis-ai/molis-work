@@ -78,7 +78,7 @@ function readLedger(file: string): { host: HostIdentity; groups: McpProcessGroup
 }
 
 /**
- * Called by the Host that has just taken the Home's lock (`acquireUpgradedHomeOwner`). Takes each ledger file whose Host is no longer
+ * Called by the Host that has just taken the Home's lock (`acquireHomeOwner`). Takes each ledger file whose Host is no longer
  * running and ends each group in it still led by the program it started: the leader still has the recorded start time, its pid is the
  * group's id, and its command line is that program's (`ps` shows a script as its interpreter and the script, so the command's name and
  * the arguments are matched, not the whole line). A file whose Host still runs is left as it is; a group whose leader is gone, or whose

@@ -26,7 +26,7 @@ Goals 保存 Goal 身份、当前结果约定、要求、工作事件和父子�
 
 ## 存储
 
-Goal schema 与事件 schema 由 Goals 插件自己声明（`databases.project`，`plugins/native/goals/src/project-database.ts` 的 `GOALS_PROJECT_DATABASE` v1），仅在项目启用 Goals 时挂进项目库（停用或移除插件后数据保留）；不属于平台项目库基线（`apps/local-host/src/project-database-schema.ts`）。版本不符时由打开层直接拒绝、不就地升级；低版本由启动升级过程先升（[U1 设计](../../specs/upgrade-continuity/upgrade-chain-design.md) §3、§4）。
+Goal schema 与事件 schema 由 Goals 插件自己声明（`databases.project`，`plugins/native/goals/src/project-database.ts` 的 `GOALS_PROJECT_DATABASE` v1），仅在项目启用 Goals 时挂进项目库（停用或移除插件后数据保留）；不属于平台项目库基线（`apps/local-host/src/project-database-schema.ts`）。版本不符时由打开层直接拒绝、不就地升级；低版本由启动升级过程先升（[U1 设计](../../specs/archive/upgrade-continuity/upgrade-chain-design.md) §3、§4）。
 
 输入绑定保留原来源、确认状态、作者、时间及必要的内容版本。可解析的跨模块来源通过 Context Ledger 关联；Goals 不读取其他 Module 的表，也不把 URL 自动注册为 Artifact。项目审批规则及可信用户决定归平台 `horizontal/permissions`，项目指导归 `modules/projects`，要求与逐项认可归 `modules/acceptance`；风险记录归 `plugins/native/risk`。
 

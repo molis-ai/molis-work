@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { assertVersionedFileWritable, readVersionedFile, sqliteStoreLabel, type VersionedFile, type VersionedFileStep } from "@molis-ai/molis-work-storage";
+import { assertVersionedFileWritable, readVersionedFile, sqliteStoreLabel, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { hostLog } from "../host-log.js";
 
 /**
@@ -29,7 +29,6 @@ export function browserSurfacesFor(owner: object): BrowserSurfaceProvider | unde
 
 /** Sites the person allowed without asking, or blocked outright; kept per Home beside the browser's own profile. */
 const BROWSER_SITES_VERSION = 1;
-const BROWSER_SITES_UPGRADES: readonly VersionedFileStep[] = [];
 
 function parseBrowserSites(value: unknown): { sites: SurfaceSiteDecision[]; assistant: boolean } {
   const parsed = value as { sites?: unknown; assistant?: unknown };
@@ -39,7 +38,7 @@ function parseBrowserSites(value: unknown): { sites: SurfaceSiteDecision[]; assi
 }
 
 export const BROWSER_SITES_FILE: VersionedFile<{ sites: SurfaceSiteDecision[]; assistant: boolean }> =
-  { version: BROWSER_SITES_VERSION, field: "version", upgrades: BROWSER_SITES_UPGRADES, parse: parseBrowserSites };
+  { version: BROWSER_SITES_VERSION, field: "version", parse: parseBrowserSites };
 
 export class BrowserSiteDecisions {
   private readonly homeDirectory: string;
@@ -47,7 +46,7 @@ export class BrowserSiteDecisions {
   private rows: SurfaceSiteDecision[];
   /** Whether the Assistant may use the side panel browser at all (on unless the person turned it off, or fail-closed on unreadable/too-new files). */
   private assistant: boolean;
-  /** True when the sites file exists but could not be trusted (`too_new`, `upgrade_pending`, or `unreadable`): fail-closed blocks all sites and disables Assistant browser access. */
+  /** True when the sites file exists but could not be trusted (`other_version` or `unreadable`): fail-closed blocks all sites and disables Assistant browser access. */
   private failClosed: boolean;
 
   constructor(homeDirectory: string) {
@@ -94,7 +93,7 @@ export class BrowserSiteDecisions {
 
   /** Absent file uses the default. Too-new, unupgraded, or unreadable files fail closed (all sites blocked, Assistant disabled) while leaving the file untouched. */
   private read(): { sites: SurfaceSiteDecision[]; assistant: boolean; failClosed: boolean } {
-    const seen = readVersionedFile(BROWSER_SITES_FILE, this.file, this.homeDirectory);
+    const seen = readVersionedFile(BROWSER_SITES_FILE, this.file);
     if (seen.status === "current") return { ...seen.value, failClosed: false };
     if (seen.status === "absent") return { sites: [], assistant: true, failClosed: false };
     hostLog.warn("host", "versioned_file_not_used", undefined, { file: sqliteStoreLabel(this.file, this.homeDirectory), status: seen.status });

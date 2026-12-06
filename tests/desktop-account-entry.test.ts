@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
-import {renderPersonalAccountEntry, renderUpgradeOpeningPage} from '@molis-ai/molis-work-app-workbench';
+import {renderPersonalAccountEntry} from '@molis-ai/molis-work-app-workbench';
 import type {WorkbenchAppearance} from '@molis-ai/molis-work-ui-host';
 import {withPageText} from './fixtures/page-text.js';
 
@@ -57,11 +57,7 @@ test('failed native attachment stays retryable and never starts another account 
   result.retry.onclick?.();
   assert.deepEqual(result.destinations,['reload'],'retry obtains a fresh document and page proof instead of reusing a revoked entry');
 });
-test('upgrade opening page is one document for desktop and browser and personal account entry emits optional appearance head',()=>{
-  // D6-01: the desktop window marks <html> itself; the server never renders a desktop variant.
-  const upgrade=withPageText('zh',[],()=>renderUpgradeOpeningPage('zh-CN'));
-  assert.doesNotMatch(upgrade,/data-native-desktop/);
-  assert.match(upgrade,/data-tauri-drag-region="deep"/);
+test('personal account entry emits optional appearance head',()=>{
   const appearance:WorkbenchAppearance={
     snapshot:{
       revision:'rev-1',

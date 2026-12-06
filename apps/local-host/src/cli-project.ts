@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { readProductEnv, readStorageSpace, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
-import { bindStandaloneReviewActions, catalogManagementProject, catalogManagementProjects, residentManagementActions, reviewOnly, upgradeOlderCatalog } from "./management-action-client.js";
+import { bindStandaloneReviewActions, catalogManagementProject, catalogManagementProjects, residentManagementActions, reviewOnly } from "./management-action-client.js";
 import {connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
 import {NATIVE_SESSION_FILE} from "./personal-native-session.js";
 import {WEB_CONTROL_TOKEN_RELATIVE_PATH} from "./web-control-token.js";
@@ -69,11 +69,6 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
   };
   try {
     return await withCallId(newCallId(), async () => {
-      // Not left to `fallback`: it only takes the lock for a database inside the Home, and the catalog here may belong to a project outside it.
-      if (!options.localHost || options.actionServiceUrl) upgradeOlderCatalog(home, () => {
-        ensureHomeStorageOwner(localHost ??= createMolisWorkLocalHost({ homeDirectory: home }), home, preflightMemoryHome);
-        process.stderr.write(`${cliText("workbench.cli.protocol-catalog-upgraded")}\n`);
-      });
       const project = options.localHost && !options.actionServiceUrl ? undefined : catalogManagementProject(home, databasePath);
       homeProject = Boolean(project);
       if(connected&&!project&&!allowLocalFallback)throw new ActionError("actions.scope_mismatch",cliText("workbench.cli.protocol-unregistered"));

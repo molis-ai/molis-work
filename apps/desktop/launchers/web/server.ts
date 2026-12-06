@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
-import { DEFAULT_WEB_LOCALE, finishMcpWebStartup, HOST_CANDIDATE_PORTS, hostLog, installHostUiText, isLoopbackPortAvailable, lastUsedLocale, planHomeUpgrade, reportMcpWebStartupFailure, reportSqliteVersion, resolveConfiguredHome, runUpgradeMaintenance, selectAvailableHostPort, watchMcpWebStartup } from "@molis-ai/molis-work-app-local-host";
+import { DEFAULT_WEB_LOCALE, finishMcpWebStartup, HOST_CANDIDATE_PORTS, hostLog, installHostUiText, isLoopbackPortAvailable, lastUsedLocale, reportMcpWebStartupFailure, reportSqliteVersion, resolveConfiguredHome, selectAvailableHostPort, watchMcpWebStartup } from "@molis-ai/molis-work-app-local-host";
 import { say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 export type { WebServerOptions } from "@molis-ai/molis-work-app-local-host";
 export { resolveWebControlToken, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
@@ -71,9 +71,6 @@ if (isMain) {
     if (port === null) throw new Error(words.portsOccupied);
     const mcpStartup = process.env.MOLIS_WORK_MCP_WEB_STARTUP === "1";
     if (mcpStartup && (!homeArgument || !Number.isInteger(port) || port < 1 || port > 65535)) throw new Error(words.invalidMcpConfig);
-    // Before anything that opens a store, and while the port answers: whoever is waiting for this process sees that it is upgrading and leaves it be (§4.2).
-    const plan = planHomeUpgrade(home);
-    if (plan.needed) await runUpgradeMaintenance({ home, port, plan });
     const server = createMolisWorkWebServer({
       ...(homeArgument ? { homeDirectory: path.resolve(homeArgument) } : {}),
     });

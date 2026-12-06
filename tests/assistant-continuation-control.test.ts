@@ -272,7 +272,6 @@ test("B10-R3: the current version works and saved send receipts survive a real d
     const bytes = await readFile(file);
     db = new DatabaseSync(file);
     assert.equal(ASSISTANT_STORE_BASELINE.version, 1);
-    assert.deepEqual(ASSISTANT_STORE_BASELINE.upgrades ?? [], []);
     const changes = db.prepare("SELECT total_changes() AS count").get()!.count;
     const reopened = new AssistantStore(db);
     assert.deepEqual(reopened.get("user", work.work_id), saved);

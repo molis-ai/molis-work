@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
-import { BUILTIN_PLUGIN_IDS, DEMO_PROJECT_ID, LocalProjectDatabase, acquireUpgradedHomeOwner, seedDemoGoals as seedProjectSamples } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS, DEMO_PROJECT_ID, LocalProjectDatabase, acquireHomeOwner, seedDemoGoals as seedProjectSamples } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
@@ -45,7 +45,7 @@ export async function catalogFixtureBoard(home: string, seed: (databasePath: str
 
 /** The test's own connection to a board `catalogFixtureBoard` made: a project the catalog lists is opened in the Home's managed mode. */
 export function openFixtureBoard(home: string, databasePath: string): LocalProjectDatabase {
-  const owner = acquireUpgradedHomeOwner(home);
+  const owner = acquireHomeOwner(home);
   try { return new LocalProjectDatabase(databasePath, { homeStorage: { home, owner } }); }
   finally { owner.release(); }
 }

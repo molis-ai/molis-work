@@ -23,7 +23,7 @@ import { createPersonalSync } from './personal-sync.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import {serveSpaceSync} from './space-sync-http.js';
 import { resolveConfiguredHome } from "./product-home.js";
-import { acquireUpgradedHomeOwner, closeHostResourceSteps, ensureHomeStorageOwner, retainInitializationCleanup } from './home-storage-lifetime.js';
+import { acquireHomeOwner, closeHostResourceSteps, ensureHomeStorageOwner, retainInitializationCleanup } from './home-storage-lifetime.js';
 import { trackHostListener } from './host-endpoints.js';
 import { serviceProcessId } from './web-runtime-settings.js';
 import { installHostUiText } from './ui-text-provider.js';
@@ -95,7 +95,7 @@ function personalSurfaceLease(space: StorageSpace, session: WebAccountSession | 
 /** The initial writes, including credentials, must pass the same Home ownership and restore gates as the resident Host. */
 function bootstrapSpace<T>(directory:string, expected:StorageSpace|undefined, host:WebServerOptions['localHost'], open:(space:StorageSpace)=>T):T {
   let owner;
-  try { owner=host ? ensureHomeStorageOwner(host,directory,preflightMemoryHome) : acquireUpgradedHomeOwner(directory,preflightMemoryHome,expected); }
+  try { owner=host ? ensureHomeStorageOwner(host,directory,preflightMemoryHome) : acquireHomeOwner(directory,preflightMemoryHome,expected); }
   catch(error){
     if(host && error instanceof ActionError && error.code==='actions.home_mismatch')throw new ActionError('actions.scope_mismatch','不能把个人规划服务绑定到其他 Home',{cause:error});
     throw error;

@@ -96,7 +96,7 @@ test('PCSYNC-20 a newer-version catalog is refused before modifying any bytes', 
     const file = join(home, 'projects', 'catalog.db'), db = openTestSqlite(file);
     db.prepare('UPDATE catalog_meta SET value = ? WHERE key = ?').run(String(newer), 'schema_version'); db.close();
     const bytes = await readFile(file);
-    await assert.rejects(openMolisWorkProjectCatalog({ homeDirectory: home }), { code: 'storage.store_too_new' });
+    await assert.rejects(openMolisWorkProjectCatalog({ homeDirectory: home }), { code: 'storage.schema_version_mismatch' });
     assert.deepEqual(await readFile(file), bytes);
   }
 });

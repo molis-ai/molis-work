@@ -84,7 +84,7 @@
 - 新增的 153 个源码文件基本都有职责说明，未发现「旧路径换名再写一份」的整批回潮。
 
 **还需要清的：**
-1. **P2-9 清理回退与自相矛盾的 BL**：`tooling/gates/secret-allowlist.txt:42-43` 的两条「重新生成前的旧金样密文」被 #1998 删过、又被 #2004 加回；`specs/backlog/BL-b05-gate-residues.md` 说 `scripts/verify-release-versions.mjs:300` 仍列已删文件，其实同一 PR 已清；`specs/upgrade-continuity/upgrade-chain-design.md:200` 仍写名单里留着那两个名字。需要说明加回原因（若为历史扫描需要）或恢复删除，并把 BL 改成当前事实。
+1. **P2-9 清理回退与自相矛盾的 BL**：`tooling/gates/secret-allowlist.txt:42-43` 的两条「重新生成前的旧金样密文」被 #1998 删过、又被 #2004 加回；`specs/backlog/BL-b05-gate-residues.md` 说 `scripts/verify-release-versions.mjs:300` 仍列已删文件，其实同一 PR 已清；`specs/archive/upgrade-continuity/upgrade-chain-design.md:200` 仍写名单里留着那两个名字。需要说明加回原因（若为历史扫描需要）或恢复删除，并把 BL 改成当前事实。
 2. **P2-8 两个新巨大单元例外恰卡阈值 +1 行**：`tooling/gates/giant-exceptions/horizontal/connector-host/src/connection-store.ts.json` 301 行（阈值 300）、`packages/im-ui/src/views.ts.json` 151 行（阈值 150），随无评审的 #2004 加入。要么拆/减几行，要么在 PR 里说清这 1 行是内聚必需。
 3. **P2-13 快照删除缺复核**：`tooling/gates/actions/*.tsv` 删 39 行、`tooling/gates/api/**` 删 221 行声明，随 #2004/#2015/#2013 合入；CI 只保证「源码=快照」，不保证调用方都迁完。建议抽查 Coding `run.start` 合并与旧方法库消费者是否真无残留。
 4. **P3 其他小残留**：`apps/local-host/src/local-host.ts:84` 同一表达式调 `hostBoundSession(caller)` 两次；`scripts/gates/store-versions.mjs:172` 纯数字版本常量时可能在整文件里取错 `upgrades` 对象；`tests/upgrade-chain-registry.test.ts:1-2` 注释过期；`docs/system/GLOSSARY.md:213` 仍写已删的 `/settings/skills` 跳转；Coding 标识符仍叫 `methodChoices`/`methodSelections`/`methods.ts`，收尾只登记了界面文字；Coding 新文件 `composer-mount.ts` 与既有 `mount-composer.ts` 仅词序不同。
@@ -127,7 +127,7 @@
 
 **P1-2 UPG2-04「金样覆盖面」没有真正达成。**
 - `tooling/gates/golden-coverage.json` 的 `uncovered` 有 19 条；按 `docs/system/HOME-DATA.md` 的「必备份」列复算，18 条属于必备份（`agent-runtime/checkpoints/`、`computer/settings.json`、`computer/records/`、`feed/evidence/blobs/**`、`git-operation-details.json`、`images/assets/`、`runtime-config-backups/<runtime>/<plan>.bak`、`runtime-integrations/<runtime>.json`、`spaces/<spaceId>/sync/device.json` 等），且绝大多数没有登记对应的 BL/负责人（仅 `computer/settings.json` 有 `BL-golden-computer-settings`）。
-- 门禁 `scripts/gates/golden-homes.mjs:62-75` 只校验 uncovered 的理由长度 ≥10 个字符就放行；而设计 `specs/upgrade-continuity/golden-replay-design.md:124` 的 UPG2-04 行写「每个必备份的库和带版本的文件，在最新一份金样里都存在；少一项就失败」，验收编号 UPG2-04（同文件 :160）同样写「都有」。
+- 门禁 `scripts/gates/golden-homes.mjs:62-75` 只校验 uncovered 的理由长度 ≥10 个字符就放行；而设计 `specs/archive/upgrade-continuity/golden-replay-design.md:124` 的 UPG2-04 行写「每个必备份的库和带版本的文件，在最新一份金样里都存在；少一项就失败」，验收编号 UPG2-04（同文件 :160）同样写「都有」。
 - 结论：规范、验收文字与门禁实际口径三者不一致；按验收文字，U2 不能算「已实现」。建议三选一：①逐条补金样（能离线生成的）；②由用户/合同台批准 uncovered 例外并改 UPG2-04 措辞，每条挂 BL 负责人；③把 `uncovered` 从「理由任意」改成「必须带 BL 编号与负责人」，由门禁核。
 
 **P1-3 SKP-10 Coding「自动」档没有接通。**
@@ -180,7 +180,7 @@
 | 编号 | 问题 | 证据 | 违反 | 建议 |
 | --- | --- | --- | --- | --- |
 | P1-1 | 评审证据系统性缺失；个别记录把「待评审」写成「已审过」 | 6.1；`gh pr view <n> --json comments,reviews`；`batches/07.md:115`、`tooling/gates/page-asset-allowances/07-audit-fixups.json:3`、`10-audit-fix.json:3`、`batches/09.md` 收尾检查 | development-workflow §10.1/§11.1、决定 31/34 | 对 0 评论的批次/产品/安全/门禁 PR 在批次文件或 PR 评论补七行结论（或写明用户免审范围）；改正「已审过」的记录；#2003 的批准记录补用户原话/链接 |
-| P1-2 | UPG2-04 金样覆盖面未达成，门禁用「理由」放行 | `tooling/gates/golden-coverage.json` 19 条 uncovered（18 条必备份）；`scripts/gates/golden-homes.mjs:62-75`；`specs/upgrade-continuity/golden-replay-design.md:124,160`；`docs/system/HOME-DATA.md` | upgrade-continuity §6/§9 UPG2-04 | 补金样或由用户批准例外并改验收措辞；uncovered 必须挂 BL 编号/负责人，门禁核 |
+| P1-2 | UPG2-04 金样覆盖面未达成，门禁用「理由」放行 | `tooling/gates/golden-coverage.json` 19 条 uncovered（18 条必备份）；`scripts/gates/golden-homes.mjs:62-75`；`specs/archive/upgrade-continuity/golden-replay-design.md:124,160`；`docs/system/HOME-DATA.md` | upgrade-continuity §6/§9 UPG2-04 | 补金样或由用户批准例外并改验收措辞；uncovered 必须挂 BL 编号/负责人，门禁核 |
 | P1-3 | SKP-10 Coding「自动」档未接通，无用户批准顺延 | `plugins/native/coding/src/executor.ts:70`；`specs/backlog/BL-coding-skill-auto.md`；`specs/skill-packs/spec.md:116`；`batches/09.md` | skill-packs SKP-10、batches/09 9-5 | 本批补接或记录用户批准顺延 + 第 12 批前置 |
 | P1-4 | 账号身份隔离两处新增拒绝无测试、安全不变量表未登记 | `apps/local-host/src/account-host.ts:107`（借用会话只许 BIND/REPLACE）、`:141`（借用会话 Home 的 logout 409）；`grep tests/ scripts/` 无对应断言 | AGENTS「改安全边界要同步改表和测试」；SECURITY-INVARIANTS | 补两条拒绝测试并登记不变量表 |
 | P1-5 | 最终头全量证据不完整 | #2013 无绿 Full（`specs/unified-account/spec.md:3` 自认）；#2028 改源码后 Full 环境失败未重跑（run 43025815955） | 决定 31「全量在最终头」、AGENTS 构建与测试 | 对 #2013/#2028 补最终头 Full 或记录用户豁免；#2028 重跑一次 |
@@ -197,7 +197,7 @@
 | P2-6 | 成员版本使每项目/每页多一次 `project_events` 查询 | `modules/projects/src/project-records-repository.ts:76`、`apps/local-host/src/project-plugin-membership.ts:37`、`web-project-context.ts:74`；`batches/20.md:46` 自述 | 按批次记录后续在 owner 内合并；先记 BL |
 | P2-7 | 3 个页面资源许可 review 仍是占位；批次记录却说「评审台审过」 | `tooling/gates/page-asset-allowances/07-audit-fixups.json:3`、`2026-11-09-b09-board.json`、`2026-11-10-b09-kit-page.json`；策略只查非空 | 补评审链接；策略要求 review 含 URL/日期且不含「待」 |
 | P2-8 | 2 个新巨大单元例外恰卡阈值 +1 行，随无评审 PR 加入 | `tooling/gates/giant-exceptions/horizontal/connector-host/src/connection-store.ts.json`（301/300）、`packages/im-ui/src/views.ts.json`（151/150） | 拆/减几行或说明必要性；后续新增先看是否刚过线 |
-| P2-9 | 清理回退与 BL 自相矛盾 | `tooling/gates/secret-allowlist.txt:42-43`（#1998 删、#2004 加回）；`specs/backlog/BL-b05-gate-residues.md`、`BL-golden-assertions-weak.md`；`specs/upgrade-continuity/upgrade-chain-design.md:200` | 说明加回原因或重删；BL/设计改成当前事实 |
+| P2-9 | 清理回退与 BL 自相矛盾 | `tooling/gates/secret-allowlist.txt:42-43`（#1998 删、#2004 加回）；`specs/backlog/BL-b05-gate-residues.md`、`BL-golden-assertions-weak.md`；`specs/archive/upgrade-continuity/upgrade-chain-design.md:200` | 说明加回原因或重删；BL/设计改成当前事实 |
 | P2-10 | 删库/改名无门禁 | `scripts/gates/store-schemas.mjs:16-17` 自认「另一个门禁」，实际不存在 | 加登记行或门禁；与升级连续性绑定 |
 | P2-11 | 状态句过时 4 处 | 6.3 所列 `specs/README.md:72`、`specs/unified-input-voice/spec.md:3` 等 | 随合入改状态句并指 PR/提交 |
 | P2-12 | 纯文档 PR 单独开（11 个），与决定 31 字面要求不一致 | 6.1/6.3 所列 #1983/#1985/#1986/#1988/#1992/#1993/#1996/#2005/#2007/#2018/#2027 | 统一口径：要么承认「收尾记录 PR」为例外并记录，要么并回批次 PR |

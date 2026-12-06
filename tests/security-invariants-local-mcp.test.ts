@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { McpProcessGroupTransport, MolisWorkLocalHost, acquireUpgradedHomeOwner, callMcpConnectionTool, endLeftoverMcpProcessGroups, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
+import { McpProcessGroupTransport, MolisWorkLocalHost, acquireHomeOwner, callMcpConnectionTool, endLeftoverMcpProcessGroups, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
 import type { CallPrincipal, PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { hostChildEnvironment, inheritableEnvironment, startupCodeGroup } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
@@ -365,7 +365,7 @@ ${idle};`;
   assert.ok(alive(leader) && alive(helper) && alive(kept), "an instance without the Home's lock ends no program");
 
   // The Host that takes the lock ends the crashed Host's groups, and only those.
-  const owner = acquireUpgradedHomeOwner(home);
+  const owner = acquireHomeOwner(home);
   try { await until(() => !alive(leader) && !alive(helper), "the Host holding the lock ended the crashed Host's program and its helper"); }
   finally { owner.release(); }
   assert.deepEqual(groupsOf(crashedHost.pid as number), [], "the crashed Host's ledger was taken");

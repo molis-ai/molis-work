@@ -1,4 +1,4 @@
-import type { VersionedFile, VersionedFileStep } from "@molis-ai/molis-work-storage";
+import type { VersionedFile } from "@molis-ai/molis-work-storage";
 /** App-owned installation API and release-format types. No project facts. */
 
 export const INSTALLER_ID = "molis-work-home-install-v1";
@@ -8,7 +8,6 @@ export function isOwnedInstaller(installer: unknown): boolean {
 }
 
 export const SCHEMA_VERSION = 1;
-export const UPGRADES: readonly VersionedFileStep[] = [];
 
 /** Skills that must exist in the install source and every owned release. */
 export const REQUIRED_RELEASE_SKILL_FILES = [
@@ -153,9 +152,9 @@ export interface TextMutation {
   mode?: number;
 }
 
-/** What `config/installation.json` and a `release.json` have to be after their steps (§2.6). The two share `SCHEMA_VERSION`, and so share their steps. */
+/** What `config/installation.json` and a `release.json` have to be. The two share `SCHEMA_VERSION`; another version is refused, never converted. */
 const currentOnly = <T>(accepts: (value: unknown) => value is T): VersionedFile<T> => ({
-  version: SCHEMA_VERSION, field: "schema_version", upgrades: UPGRADES,
+  version: SCHEMA_VERSION, field: "schema_version",
   parse: value => { if (!accepts(value)) throw new Error("not the current format"); return value; },
 });
 export const INSTALLATION_FILE = currentOnly(isCurrentInstallManifest);

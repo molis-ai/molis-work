@@ -71,7 +71,7 @@ CREATE TABLE memory_pairs (
 CREATE TABLE memory_markers (
   actor_id TEXT NOT NULL, key TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (actor_id, key)
 );
-`, upgrades: [] };
+` };
 
 const parse = <T>(row: Record<string, unknown> | undefined): T | null => row ? JSON.parse(String(row.body)) as T : null;
 

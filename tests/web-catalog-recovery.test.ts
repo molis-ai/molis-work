@@ -45,7 +45,7 @@ test("permanent catalog refusal is not retried, and closing cancels a queued tra
   const home = await mkdtemp(join(tmpdir(), "molis-web-retry-lifecycle-"));
   try {
     // Busy as node:sqlite raises it: every failure is ERR_SQLITE_ERROR, SQLite's own code (5) beside it.
-    for (const failure of [{ code: "storage.store_too_new" }, { code: "catalog.unknown_database" }, { code: "ERR_SQLITE_ERROR", errcode: 5 }]) {
+    for (const failure of [{ code: "storage.schema_version_mismatch" }, { code: "catalog.unknown_database" }, { code: "ERR_SQLITE_ERROR", errcode: 5 }]) {
       const { code } = failure;
       let opens = 0;
       const access = createWebCatalogAccess(home, async () => { opens++; throw Object.assign(new Error(code), failure); });

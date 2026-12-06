@@ -1,12 +1,12 @@
 # U1 升级链：设计
 
-状态：暂缓至 1.0.0 对外发布前启用（2026-11-26 [决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)：通用 U1 升级引擎源码休眠保留在仓内，开发前阶段全部具体持久化库与带版本文件锁定 v1 且零 `upgrades` 升级段，所有具体 1→2 迁移段与开发期迁移门禁已清除；下文保留作为 1.0 启用时的引擎设计参考）。原 2026-11-06 设计与第 05 批（#1908/#1916/#1926/#1958/#1979）通用引擎实现保留；行为与验收见[升级后持续可用](spec.md)。
+状态：暂缓至 1.0.0 对外发布前启用（2026-11-26 [决定 69](../../post-anticorruption-roadmap/reference/decisions.md#decision-69)：通用 U1 升级引擎源码休眠保留在仓内，开发前阶段全部具体持久化库与带版本文件锁定 v1 且零 `upgrades` 升级段，所有具体 1→2 迁移段与开发期迁移门禁已清除；下文保留作为 1.0 启用时的引擎设计参考）。原 2026-11-06 设计与第 05 批（#1908/#1916/#1926/#1958/#1979）通用引擎实现保留；行为与验收见[升级后持续可用](spec.md)。
 
 **版本起点。** 各库已回到统一第 1 版：#1837 把它们归一，真实 Home 按检查单重建，统一起点登记在 `docs/releases/CHECKLIST.md` 第 4 节（#1914，2026-11-07）。#1837 把自有版本的维护入口收到 `tooling/versions.json`：代码里还是数字字面量，旁边一条 `/* @version <条目> */` 标记，由 `pnpm versions:generate` 改写，没有生成的常量文件。所以 §2.1 的写法不变；升版本是改表再生成，手改数字会被核对拦下；新基线同时加条目和标记。段的 `from` 不是版本声明，不用标记（`version-declarations.mjs` 的字段名单不含它）。
 
 验收编号沿用 `UPG-01`～`UPG-21`；本文新增的检查用 `UPG1-` 前缀，在 §13 列出。
 
-[第 26 批 U4](../post-anticorruption-roadmap/reference/batches/26.md#batch-26-item-5) 已采用本节共同 SQL 规则处理签名安装包。下文的 U1 试行安装拒绝保留为历史设计证据；当前安装预览校验升级段，确认换版才执行。
+[第 26 批 U4](../../post-anticorruption-roadmap/reference/batches/26.md#batch-26-item-5) 已采用本节共同 SQL 规则处理签名安装包。下文的 U1 试行安装拒绝保留为历史设计证据；当前安装预览校验升级段，确认换版才执行。
 
 ## 0. 给人讲清楚
 
@@ -59,7 +59,7 @@ export interface SqliteBaseline {
 }
 ```
 
-**段不拿 Home（合同台定）。** 项目的存储位置不存绝对路径（S-102、W5-17），所以段没有理由知道 Home。`project_deletions.staged_directory` 存的是绝对路径，但它是删除途中的记录，段不碰。05② 的默认输出目录存的是由 `project_id` 推导的写法，id 由库里已有的列算出来，那一段只读写库，见 [05②](../shared-sources-and-surfaces/spec.md) 第 3 节。
+**段不拿 Home（合同台定）。** 项目的存储位置不存绝对路径（S-102、W5-17），所以段没有理由知道 Home。`project_deletions.staged_directory` 存的是绝对路径，但它是删除途中的记录，段不碰。05② 的默认输出目录存的是由 `project_id` 推导的写法，id 由库里已有的列算出来，那一段只读写库，见 [05②](../../shared-sources-and-surfaces/spec.md) 第 3 节。
 
 `checkSqliteBaselineVersion` 只负责分类，**永远不升级**：
 
@@ -111,7 +111,7 @@ export interface SqliteBaseline {
 | Prologue 的存储 `agent-runtime/records` | - | 上游 | 不进链（spec §4.5），靠金样回放 |
 | 账号 Home `spaces/<spaceId>/` | 每个登录过的账号 1 | 同上面各行 | 一个完整的 Home，上面每一行都有一份，记录和戳记也各有一份（在它自己的 `upgrade/` 下）。怎样进升级过程见 §4.1、§4.2 |
 
-**库从构建里消失时（删掉描述符，或把它改名成新库）没有门禁，也没有运行期兜底（2026-11-11 复审）。** `scripts/gates/store-schemas.mjs` 明说「一个不在构建里的库从这一条过，它意味着什么归另一个门禁」，而那个门禁今天不存在；`home-upgrade.ts` 的扫描只看当前描述符，指纹也只由当前 pattern 与版本算出，删掉的库不再被扫描、不会升级、不会提示，旧 Home 里的文件就留在那里。现在能做的只有两处人工检查：发布检查单第 4 节（对照真实 Home 的库清单）和评审时看 `docs/system/HOME-DATA.md` 的库行有没有在同一 PR 里被删。补门禁要另立规则（用户 2026-11-11 只批了 inline 版本门禁），处置与候选见 [`BL-storage-removed-library`](../backlog/BL-storage-removed-library.md)。
+**库从构建里消失时（删掉描述符，或把它改名成新库）没有门禁，也没有运行期兜底（2026-11-11 复审）。** `scripts/gates/store-schemas.mjs` 明说「一个不在构建里的库从这一条过，它意味着什么归另一个门禁」，而那个门禁今天不存在；`home-upgrade.ts` 的扫描只看当前描述符，指纹也只由当前 pattern 与版本算出，删掉的库不再被扫描、不会升级、不会提示，旧 Home 里的文件就留在那里。现在能做的只有两处人工检查：发布检查单第 4 节（对照真实 Home 的库清单）和评审时看 `docs/system/HOME-DATA.md` 的库行有没有在同一 PR 里被删。补门禁要另立规则（用户 2026-11-11 只批了 inline 版本门禁），处置与候选见 [`BL-storage-removed-library`](../../backlog/BL-storage-removed-library.md)。
 
 ### 2.4 插件的表
 
@@ -165,7 +165,7 @@ readonly upgrades?: readonly { readonly from: number; readonly sql: string; read
 
   三者都等第一次真要这样做时再定。
 - **插件的表等它所在的库，库到了就补上（2026-11-13，第 06 批）。** 库本身这一轮没升过去时，插件的表记 `prerequisite_failed`、不动。这不是对插件的表的结论：下一次启动见到它等的库已是这一版（例如 Files 退役的采用程序在两次启动之间把旧布局的项目库带到现行版本），就照常升它；库还没到，它照旧留在记录里，不算待升（`apps/local-host/src/home-upgrade.ts` 的 `prerequisiteNowMet`）。其余失败仍等新版本或 U3。用例 `tests/files-era-adoption.test.ts` 的 BSH-14-F／M3：第一次启动只拦旧布局的项目库与其中插件的表，采用后再启动，这些表全部升完并打上戳。
-- **第 2 层以后改用原生授权（结论）。** `nativeSqliteOwnerBoundary`（`node:sqlite` 的 `setAuthorizer`，S-112）现在只用在 Home 插件库。写这一节时项目库还在 `better-sqlite3` 上，它没有把 SQLite 的授权回调接出来；2026-11-08 起项目库也在 `node:sqlite` 上（[SQLite 第二步](../sqlite-driver-switch/spec.md)，#1959），连接里有 `setAuthorizer`，只是窄接口 `SqliteDatabase` 还没把它交出来，接的时候在 `packages/storage` 加。跑法和范围检查对所有插件同一份（用户 2026-11-06 定），所以**不能 Home 库先用授权、项目库继续按词读**，两边要一起换。逐层的结论：
+- **第 2 层以后改用原生授权（结论）。** `nativeSqliteOwnerBoundary`（`node:sqlite` 的 `setAuthorizer`，S-112）现在只用在 Home 插件库。写这一节时项目库还在 `better-sqlite3` 上，它没有把 SQLite 的授权回调接出来；2026-11-08 起项目库也在 `node:sqlite` 上（[SQLite 第二步](../../sqlite-driver-switch/spec.md)，#1959），连接里有 `setAuthorizer`，只是窄接口 `SqliteDatabase` 还没把它交出来，接的时候在 `packages/storage` 加。跑法和范围检查对所有插件同一份（用户 2026-11-06 定），所以**不能 Home 库先用授权、项目库继续按词读**，两边要一起换。逐层的结论：
   - **第 1 层留。** 声明时、安装时没有连接；第 2 层也靠它分清这句是结构语句还是增删改。
   - **第 3 层留。** 授权只管一句碰了什么，不知道段跑完之后对象集合和结构对不对。这是 UPG-03 判断放不放回的依据，和防越权无关也要有。
   - **第 2 层该换，等 SQLD-d 把项目库换到 `node:sqlite` 之后（随 #1959 做完）一次换所有插件，U4 打开开关之前必须换完（统筹 11-07 定）。** 可以等的理由正好决定了期限：U4 之前只有内置的段，按词读即使有漏洞也没有对手。换掉的是「按词读目标」和结构语句的核对，增删改接 `nativeSqliteOwnerBoundary`，替掉 `pluginStatementGuard`。名字由解析器给，NBSP、注释夹层、`main . other` 这类问题不再存在；也不用再按 SQLite 版本钉步骤清单：没见过的回调一律拒绝，新版本多了内部函数只会误拒合法的段，UPG1-14 在 CI 里看得到。
@@ -175,7 +175,7 @@ readonly upgrades?: readonly { readonly from: number; readonly sql: string; read
     - `RENAME TO` 不给新名字。范围改成每句之后重算：当前所有表，减去段开始时记下的别人的表（开始时所有表减去第 2 层的起点）。
     - 确定性那一步（第 5 条）继续看 `EXPLAIN`，不改看 `SQLITE_FUNCTION` 回调：表上有 `DEFAULT CURRENT_TIMESTAMP` 时，`UPDATE t SET a=upper(a)` 和全列拷贝都会回调它，语句其实不用它，按回调会误拒合法的重建（评审台实测，`node:sqlite`、3.54.1）。`EXPLAIN` 在 `node:sqlite` 上读到的一样。
   - **换实现那一片先在锁定版本 24.15.0（SQLite 3.51.3）上重跑。** `setAuthorizer` 这个接口 CI 的 24.14.0 已经由 S-112 用着，但 `ALTER_TABLE` 第三个参数、`sqlite_rename_*` 这些内部回调没有在 3.51.3 上看过。失败方向是误拒合法的段，UPG1-14 看得到，所以不挡现在。那 4212 种写法进 S-147 的测试，换实现时拿它对照。
-  - **对 U1-f 的影响。** 开工时 SQLD-d 没合，就按上面的按词读写；已合，直接写授权版，不写按词读。两种都对所有插件同一份。S-147 的拒绝测试只断言结果，换实现时不动。换实现是单独一片，不算 U1 的范围，去处见 [SQLite 第二步](../sqlite-driver-switch/spec.md) §3.7。
+  - **对 U1-f 的影响。** 开工时 SQLD-d 没合，就按上面的按词读写；已合，直接写授权版，不写按词读。两种都对所有插件同一份。S-147 的拒绝测试只断言结果，换实现时不动。换实现是单独一片，不算 U1 的范围，去处见 [SQLite 第二步](../../sqlite-driver-switch/spec.md) §3.7。
   - **U1-f 的实际写法（2026-11-08）。** #1959 先合进了 U1-f 的分支，所以直接写授权版。和上面的设计不一样或多出来的：
     - `packages/storage` 的窄接口加了 `setAuthorizer`，结构模式是新函数 `nativeSqliteSchemaBoundary`（`sqlite-owner-boundary.ts`）；增删改走 `nativeSqliteOwnerBoundary`，不再过 `pluginStatementGuard`。范围每句之后重算，起点照第 2 条。
     - 被授权回调拒绝的函数，SQLite 报 `SQLITE_ERROR`（1），不是 `SQLITE_AUTH`（23），从错误码分不出是不是被拒。所以确定性那一步的 `EXPLAIN` 在挂回调之前、不带回调跑；一句不带回调能编译、带回调准备失败的，算范围错误。不然 `CURRENT_TIMESTAMP` 的回填报的是范围错误，不是 `upgrade_nondeterministic`。
@@ -185,7 +185,7 @@ readonly upgrades?: readonly { readonly from: number; readonly sql: string; read
     - 多了一个码 `plugin.project_database.upgrade_failed`（internal）：段跑完结构对不上声明，或 SQLite 中途报错；九种原因见 §9.1 的码表。
     - 在锁定版本 24.15.0（SQLite 3.51.3）上跑了 4212 种写法：1280 种不拦就会动别人的表，全部在执行前被拒；400 种过了全部三层，都只动了自己的表；平台和别的插件的表一行没变。UPG1-14 的合法段全部走通。
 - **插件的段一律 `foreign_keys=OFF`。** 段不写 PRAGMA，平台在事务外设。**恢复也在事务外：** `COMMIT` 或 `ROLLBACK` 之后再设 `ON`，读回来确认是 1，不是 1 就关掉这条连接、记 failed，成功和失败两条路都走这一步。事务里设 `ON` 是空操作（实测：设完读到 0，回滚后还是 0）；项目库的插件表是在长连接上打开的（`apps/local-host/src/project-database.ts:23`），写反了这个项目之后的外键都不再生效，而且什么都不报。最后一段之后，**范围里**的每张表跑 `PRAGMA foreign_key_check(t)`，有违反就回滚。按范围不按账本：段删过的表会报 `no such table`，新建的表账本里还没有。不用给插件的段加 `rebuilds_tables`。不能用 `defer_foreign_keys=ON`：外键还开着，`DROP TABLE` 的隐式删除照样触发外键动作。实测重建 `ON DELETE SET NULL` 子表的父表，子表的列全变 NULL，行数不变，`foreign_key_check` 还是空，什么都比不出。真实的表就有这种：Goals 的 `goal_tree_proposals.root_goal_id`（`plugins/native/goals/src/project-database-governance.ts:10`）。关掉之后 `CASCADE` 和 `SET NULL` 都不跑，子表原值都在。真要依赖级联删除的段，留下的孤儿行由 `foreign_key_check` 挡下回滚，失败是安全的。
-- **Home 库走同一份。** 库文件只归这个插件，第 3 层没有别人的行可比，第 1、2 层照旧，`ATTACH` 这类一样拒绝。**这一步的连接用 `openSqliteConnection`（合同台定）：** `pluginStatementGuard` 要求 3.51.3（`project-database-statements.ts:130`），`home-sqlite.ts` 用的 `node:sqlite` 在 CI 的 24.14.0 上是 3.51.2，走它 Home 库的增删改段全被拒。这样 U1-f 不等 SQLD-b，SQLD-d 之后两边一起换。开它之前这个文件上别的连接都已关闭，这是 [SQLite 第二步](../sqlite-driver-switch/spec.md) §4 的不变量（同一个进程里，同一个文件不同时被两份 SQLite 开着），U1-f 带用例。
+- **Home 库走同一份。** 库文件只归这个插件，第 3 层没有别人的行可比，第 1、2 层照旧，`ATTACH` 这类一样拒绝。**这一步的连接用 `openSqliteConnection`（合同台定）：** `pluginStatementGuard` 要求 3.51.3（`project-database-statements.ts:130`），`home-sqlite.ts` 用的 `node:sqlite` 在 CI 的 24.14.0 上是 3.51.2，走它 Home 库的增删改段全被拒。这样 U1-f 不等 SQLD-b，SQLD-d 之后两边一起换。开它之前这个文件上别的连接都已关闭，这是 [SQLite 第二步](../../sqlite-driver-switch/spec.md) §4 的不变量（同一个进程里，同一个文件不同时被两份 SQLite 开着），U1-f 带用例。
 - **U4 要做的不只是打开开关。** 打开之前第 2 层必须已经换成原生授权（上面）。装上的插件的 SQL 要放进专属子进程的 Worker（S-59）才有超时和内存上限，内置的在升级过程里直接跑。所以这三层写成只收一个连接的函数，U4 把它放进 Worker，并和 `upgrade_compatibility` 合流。**U4 还要另定升级用的限额：** S-59 的限额是给日常语句定的（写句 2 秒，`BEGIN` 到 `COMMIT` 共 3 秒，超了整个进程结束），重建或回填一张大表一定超。
 - 所以「首次改任何插件表的结构」要等 U1-f，不只是等机制。
 - 项目库里的插件表：每个插件自己一个 `BEGIN IMMEDIATE`，做升级、更新 `plugin_project_databases` 的 `version` 和 `tables_json`、查结构。失败只回滚这一个事务，这个插件走现有的 `plugin.project_database.*` 停用路径，项目库其余照常（`project-plugin-databases.ts` 已是这样）。**这里做不到文件级逐字节**：同一个文件里平台段已经提交了。保证的是这个插件的表内容和结构与升级前相同：升级前后比这个插件每张表的内容摘要（按主键顺序）和结构摘要，只比行数查不出内容被改。决策记录有一行，spec §9 UPG-03 旁有脚注。
@@ -202,7 +202,7 @@ readonly upgrades?: readonly { readonly from: number; readonly sql: string; read
 | `installed-plugin-libraries.ts:121`（已装的库） | 自写 | 留下，这是 U4 的版本；错误码改 §9.1 的码，空文件也报 `storage.schema_version_mismatch`（版本 0，不是低版本） |
 | `catalog-schema.ts:47-52`、`project-catalog-contract.ts:41-46` | `catalogSchemaCompatibilityError`、`catalog.reader_too_old` | 用适配读版本，走同一分类。`reader_too_old` 的提示语是 MCP 用的，码改成 `storage.store_too_new`；文字先说升级 Molis Work，已升级的再重启并新开 Session |
 | `project-catalog-replication.ts:12`（读 `inspectCatalogFile`） | #1877 新增，宿主运行中，只读 | 同目录库走同一分类 |
-| `aggregate-copy-store.ts:28`（`openOwnerCopyStore`，#1877 新增） | 自写，抛 `SqliteSchemaVersionError` | U1-d 核过没有调用方，整个文件删掉，所以不用改。`verify-release-versions.mjs` 的豁免与 `openOwnerCopyStore`/`openAggregateCopyOwner` 两个 opener 名单随 #1998 一起删掉了（`UPG1-i-verify-03` 钉住它们不再回来）；同一 PR 里没有清掉的只剩 `tooling/gates/secret-allowlist.txt` 的两条旧金样密文（#1998 删过、#2004 又加回），它是密钥扫描的允许表、不在本条门禁里，处置见 [`BL-b05-gate-residues`](../../docs/backlog-removed.md) |
+| `aggregate-copy-store.ts:28`（`openOwnerCopyStore`，#1877 新增） | 自写，抛 `SqliteSchemaVersionError` | U1-d 核过没有调用方，整个文件删掉，所以不用改。`verify-release-versions.mjs` 的豁免与 `openOwnerCopyStore`/`openAggregateCopyOwner` 两个 opener 名单随 #1998 一起删掉了（`UPG1-i-verify-03` 钉住它们不再回来）；同一 PR 里没有清掉的只剩 `tooling/gates/secret-allowlist.txt` 的两条旧金样密文（#1998 删过、#2004 又加回），它是密钥扫描的允许表、不在本条门禁里，处置见 [`BL-b05-gate-residues`](../../../docs/backlog-removed.md) |
 | Alchemist `sync/open.ts:27-29`（#1877 新增） | 自写，抛 `SqliteSchemaVersionError` | **不改**（用户 2026-11-08 定）：这组不动 Alchemist，这一处照旧，保持自己的拒绝 |
 | `home-store-snapshot.ts:54` | 快照按现行版本核，核账漏 | 不改语义（§5.3） |
 | `snapshot-sqlite.ts:94-96`、`catalog-schema.ts:63-77` | 恢复侧检查 | 不改语义（§5.3） |
@@ -537,7 +537,7 @@ apps/desktop/launchers/web/server.ts：
 | --- | --- | --- |
 | S-141 | 升级只在持存储主人锁时跑；没有锁的入口只读、只拒绝，不写库 | 另一个进程持锁时，`runHomeUpgrade` 报 `busy`，所有库文件 sha256 不变，没有 `upgrade/` 目录新增。逐入口：低版本目录库上，`catalogManagementProject`、`configured-models`、`plugin-holders`、`local-uninstall` 的读者不改任何文件、不删戳记；CLI、`project-catalog.ts:250` 和 `bootstrapSpace` 在锁被占时报 `storage.upgrade_in_progress`，文件不变 |
 | S-142 | 比程序新的库和文件不读业务内容、不写 | 版本 +1 的库经全部打开路径和升级过程，主文件 sha256 不变；`browser/sites.json` 版本 +1，保存被拒，文件 sha256 不变 |
-| S-143 | 升级快照目录 0700、文件 0600，不含密钥；路径从可信 Home 和描述符推导 | 记录里写 `../../x`、绝对路径或符号链接，放回不发生、目标外文件不变；`spaces` 本身是符号链接时，Home 外的文件不变，也不取那边的锁；快照目录里搜不到测试密钥的值；mode 检查 |
+| S-143 | 升级快照目录 0700、文件 0600，不含密钥；路径从可信 Home 和描述符推导 | 记录里写 `../../../x`、绝对路径或符号链接，放回不发生、目标外文件不变；`spaces` 本身是符号链接时，Home 外的文件不变，也不取那边的锁；快照目录里搜不到测试密钥的值；mode 检查 |
 | S-144 | 记录被改、外来（Home 身份不符）或指向不存在的单元时拒绝，不照着做 | 改 `home_identity`、改 `relative_path`、改 `to`：不放回，报 `upgrade_failed`，文件不变 |
 | S-145 | 放回前核 sha256，放回时先删旁路文件 | 快照被改一个字节：不放回；目标留旧 `-wal`：放回后 `user_version` 是旧的（这条就是 §1 实测的那个坑） |
 | S-146 | 维护态监听只绑回环，守 Host/Origin；只答 `/health`，其余 503，不泄露库名 | 非回环 Host、跨源 Origin 被拒；未带挑战的 `/health` 不给证明；业务路径在维护态一律 503 |
@@ -661,7 +661,7 @@ U2-d 的 `tooling/gates/schemas/stores.tsv`（基线结构哈希，`scripts/gate
 | U1-a 分类与段 | `SqliteUpgradeStep`、`checkSqliteBaselineVersion` 分类、错误码、拆 `SqliteSchemaVersionError`、单库跑法（无快照） | `packages/storage/src/{sqlite-baseline,sqlite-upgrade,index}.ts`、`README`；消费者约 10 个文件；`docs/system/CONTRACT-CHANGES.md` 一行 | UPG1-01 | Opus | **#1837 合入**（共用 `packages/storage/README.md`、`docs/system/CONTRACT-CHANGES.md` 和 7 个用到 `SqliteSchemaVersionError` 的文件） |
 | U1-b 快照与放回 | 升级快照、放回、磁盘检查 | 新 `packages/storage/src/upgrade-snapshot.ts`；`snapshot-sqlite.ts` 不改语义 | UPG1-02、09；S-143、S-145 | Opus | U1-a |
 | U1-c 过程、记录、戳记、入口 | `runHomeUpgrade`、`ensureHomeUpgraded`、`acquireUpgradedHomeOwner`、记录、戳记及自愈（§3.3）、`upgrade/` 登记；§4.3 四个取锁点和 CLI、MCP `:65` 的包装 | 新 `apps/local-host/src/home-upgrade*.ts`、`home-storage-lifetime.ts`、`project-catalog.ts`、`space-web-server.ts`、`installer/{uninstall-owner,uninstall}.ts`、`cli-project.ts`、`mcp-v1-tool.ts`、`management-action-client.ts`、`home-stores.ts`、`docs/system/HOME-DATA.md`；`packages/storage` 的 `onUpgradePending` | UPG1-03、04、05、08、13（CLI、maintenance、purge、snapshot 部分）、15（`bootstrapSpace` 那一半）、17；S-141、S-142、S-144 | Opus | U1-b；**宿主启动是规则 4 枢纽，认领板预警** |
-| U1-d 平台库接入 | 全部描述符；目录库适配；项目库；Alchemist 不接（用户 2026-11-08 定，§2.3）；收 §2.5 的手写检查；把 `chains` 接进 `initial-versions.mjs` 和 `check-health-gates.mjs` 两处（§11.1）；约 55 行测试改断言 | `scripts/gates/initial-versions.mjs`、`scripts/check-health-gates.mjs`、`apps/local-host/src/{platform-upgrade-stores,catalog-schema,project-catalog-contract,installed-plugin-libraries,home-plugin-store,home-storage-lifetime}.ts`、`packages/storage/src/{catalog-metadata,sqlite-baseline,sqlite-upgrade,upgrade-inspection}.ts`、删 `packages/storage/src/aggregate-copy-store.ts`、`memory-ledger.ts`、`tests/` | UPG1-12、16；§13.2 末段；[SQLite 第二步](../sqlite-driver-switch/spec.md) §4 的两份 SQLite 不变量 | Opus 5.5 high | U1-c；**02 收尾**（#1837 还在改 `home-store-snapshot.ts`） |
+| U1-d 平台库接入 | 全部描述符；目录库适配；项目库；Alchemist 不接（用户 2026-11-08 定，§2.3）；收 §2.5 的手写检查；把 `chains` 接进 `initial-versions.mjs` 和 `check-health-gates.mjs` 两处（§11.1）；约 55 行测试改断言 | `scripts/gates/initial-versions.mjs`、`scripts/check-health-gates.mjs`、`apps/local-host/src/{platform-upgrade-stores,catalog-schema,project-catalog-contract,installed-plugin-libraries,home-plugin-store,home-storage-lifetime}.ts`、`packages/storage/src/{catalog-metadata,sqlite-baseline,sqlite-upgrade,upgrade-inspection}.ts`、删 `packages/storage/src/aggregate-copy-store.ts`、`memory-ledger.ts`、`tests/` | UPG1-12、16；§13.2 末段；[SQLite 第二步](../../sqlite-driver-switch/spec.md) §4 的两份 SQLite 不变量 | Opus 5.5 high | U1-c；**02 收尾**（#1837 还在改 `home-store-snapshot.ts`） |
 | U1-e 带版本文件 | `VersionedFile`、§2.6 的文件；修四个吞错的读路径；密钥段规则与测试；§11.1 那六项列进 CHECKLIST 第 3 节，字面量收成 `*_VERSION` 常量，从 `PERSISTENT_ENTRIES` 搬到 `PERSISTENT_CONSTANTS`，`UPG1-i-initial-11` 的 `CHAIN_FILES` 跟着改 | `packages/storage/src/{versioned-file,upgrade-snapshot}.ts`、`adapters/file-secret-store.ts`、`modules/shelf/src/{catalog-shape,files-catalog,index}.ts`、`apps/local-host/src/{mcp-settings-store,model-configuration,onboarding,project-arrival,versioned-file-read,browser/browser-surfaces,computer/computer-settings,computer/computer-records,home-upgrade,home-upgrade-ledger,home-upgrade-stores,platform-upgrade-stores}.ts`、`installer/{home-contract,home-files}.ts`、`docs/releases/CHECKLIST.md`、`scripts/gates/initial-versions.mjs` 和用例 | UPG1-06、07 | Opus 5.5 high | U1-c；Shelf 属 E 轨，Jelly 文件在宿主；预警 |
 | U1-f 插件表合同与范围检查 | `PluginDatabaseDeclaration.upgrades`、`HomeStoreDeclaration` 的段；§2.4 的三层检查和跑法，对所有插件同一份；装上的插件写了就拒绝（唯一的开关）；记进「2026-10-18 改」清单。**已写**（第 05 批分支，授权版，实际写法见 §2.4 末段） | `packages/contracts/src/platform/plugin-database.ts`；`tooling/gates/api/contracts/platform/plugin.txt`（`plugin-registration.txt`、`plugin-sdk/index.txt` 实际没变）；`packages/plugin-sdk/src/database-declarations.ts`；`packages/storage/src/{sqlite-connection,sqlite-owner-boundary,index}.ts`；`packages/plugin-runtime/src/{project-database,index,public-api}.ts`、新 `plugin-upgrade-steps.ts`；`apps/local-host/src/{project-plugin-databases,home-stores,home-upgrade,home-upgrade-ledger,home-upgrade-stores,platform-upgrade-stores,index}.ts`（`plugin-sync-database.ts` 不用改）；`docs/system/security-invariants/{S-46,S-upgrade-plugin-steps-scope}.md`；`specs/archive/repository-anti-corruption/spec.md` §1 | UPG1-10、14；S-147（`S-upgrade-plugin-steps-scope`） | Opus 5.5 high | U1-c；**公共合同队列**（§15.1）；用户 2026-11-06 已定 |
 | U1-g 维护态 | `planHomeUpgrade`（含枚举账号 Home）、`runUpgradeMaintenance`、Worker、`/health` 新状态、MCP 映射 | `apps/desktop/launchers/web/server.ts`、新 `apps/local-host/src/{upgrade-maintenance,upgrade-maintenance-worker}.ts`、`home-upgrade.ts`、`mcp-resident-health.ts`、`mcp-resident-start.ts`、`installer/{web-service-contract,web-service-platform,web-service-process}.ts` | UPG1-11、13（MCP 生产路径）、15；S-146 | Opus | U1-c |
@@ -676,7 +676,7 @@ U1 的机制代码（U1-a～c）本身不改库的版本；随本批同一次合
 核实过共用文件，不是抄「串行」：
 
 - **C-1（05②）**：只加不删，只改合同、SDK 的 `presentation` 子路径和 api 快照（`contracts/modules/projects`、新 `platform/project-materials`、新 `plugin-sdk/presentation`）。**不碰 `packages/storage`，和 U1-a～e 没有共用文件**，合同片不等 U1。U1-f 碰 `platform/plugin.txt`、`platform/plugin-registration.txt`、`plugin-sdk/index.txt`，和 C-1 也不撞。**动表的部分不随合同片落**：重建不等 C-1（用户 2026-11-06 定），`material_recent_uses` 等挪到 05② 的实现片，走升级段，那一片排在 §14 的条件之后。
-- **08 C-1、05② C-2**：都碰 Manifest 和 `plugin-sdk/index.txt`。U1-f 排队列，共用的快照上不固定先后，同一时间一个 PR，谁先准备好谁先：`index.txt` 和这两片、N22-01 一前一后，`platform/plugin.txt` 和 N22-01、N22-02 一前一后（统筹 11-07 定，见[动作输入类型 §8.4](../action-input-contracts/spec.md)）。它们只共用生成的快照，没有语义依赖；首次改插件表结构才真的需要 U1-f，所以它不抢位，也不让别的片等它。
+- **08 C-1、05② C-2**：都碰 Manifest 和 `plugin-sdk/index.txt`。U1-f 排队列，共用的快照上不固定先后，同一时间一个 PR，谁先准备好谁先：`index.txt` 和这两片、N22-01 一前一后，`platform/plugin.txt` 和 N22-01、N22-02 一前一后（统筹 11-07 定，见[动作输入类型 §8.4](../../action-input-contracts/spec.md)）。它们只共用生成的快照，没有语义依赖；首次改插件表结构才真的需要 U1-f，所以它不抢位，也不让别的片等它。
 - **SQLite 第二步**：真实重叠是 `packages/storage/src/snapshot-sqlite.ts`、`sqlite-baseline.ts`。U1-a、b 先合，理由是第二步要换这两个文件里的驱动类型；反过来先换驱动，U1 要在新接口上重写错误判断。U1 新代码只用 `exec`、`prepare`（`SqliteBaselineDatabase`）和 errcode 判断，第二步几乎不用碰它。**U1-c 之后的片和第二步不共用文件，可以并行。**
 - **U2**：U2-a、b 和 U1 共用同一份 `homeStores()` 枚举，改的文件不重叠（`scripts/`、`tests/`），但都读快照那套。U1-a 之前 U2-a 就能写，见 U2 设计 §8。转储器放 `packages/storage`，要写在窄接口上。
 - **02**：#1790、#1837 已合入，统一起点已登记（#1914），U1 各片不再等 02。

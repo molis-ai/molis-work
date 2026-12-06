@@ -1,5 +1,4 @@
 export { renderMolisWorkArrivalStylesheet, renderMolisWorkPluginBaseStylesheet, workbenchClientSource } from "./page-assets.js";
-export { renderUpgradeOpeningPage } from "./arrival/upgrade-opening.js";
 export type { WorkbenchAppearancePorts } from "./appearance-document.js";
 export type { SideViewDocumentInput } from "./side-view-document.js";
 export { defaultPagePlugins } from "./page-plugin-visibility.js";

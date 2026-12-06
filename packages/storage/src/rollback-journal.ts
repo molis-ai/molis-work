@@ -3,16 +3,21 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { syncPath } from "./adapters/atomic-write.js";
-import { assertStorageOwner } from "./adapters/storage-owner.js";
-import { checkSqliteBaselineVersion, upgradedShapeMatches, type SqliteBaseline } from "./sqlite-baseline.js";
-import { upgradeStepsProblem } from "./sqlite-upgrade.js";
+import { assertStorageOwner, type StorageOwner } from "./adapters/storage-owner.js";
+import { boundBaselineShapeMatches, checkSqliteBaselineVersion, type SqliteBaseline } from "./sqlite-baseline.js";
 import { readDatabaseSpace, type StorageSpace } from "./space.js";
 import { openSqliteConnection, type SqliteDatabase } from "./sqlite-connection.js";
 import {
   assertRollbackFile, checkedRollbackFile, relocatedRollbackFooter, removeUnflushedRollbackJournal, rollbackDatabaseHeader,
   rollbackFooter, rollbackMarkerBytes, rollbackRefused, walModeTransitionJournal, type RollbackFile, type RollbackFooter,
 } from "./sqlite-rollback-files.js";
-import type { UpgradeHomeLock } from "./upgrade-snapshot.js";
+
+/** The Home whose lock the caller holds: recovery checks the lease itself before and after it replays. */
+export interface RecoveryHomeLock {
+  readonly owner: StorageOwner;
+  readonly lockDirectory: string;
+  readonly home: string;
+}
 
 /** A preselected owner database, never a path or a validator read from a journal. */
 export interface RollbackLibrary {
@@ -20,16 +25,17 @@ export interface RollbackLibrary {
   readonly kind: "project" | "home";
   readonly version: number;
   readonly baseline?: SqliteBaseline;
-  readonly before?: SqliteBaseline;
   readonly initialSpace?: StorageSpace;
   inspect(database: SqliteDatabase, peer?: RollbackLibrary): void;
 }
 
 type Child = RollbackFile & { readonly library: RollbackLibrary; readonly footer?: RollbackFooter };
 type Marker = RollbackFile & { readonly project: RollbackLibrary; readonly data: Buffer };
-type Group = { readonly libraries: readonly RollbackLibrary[]; readonly children: readonly Child[]; readonly marker?: Marker; readonly attached?: true };
+type Group = { readonly libraries: readonly RollbackLibrary[]; readonly children: readonly Child[]; readonly marker?: Marker };
 type Sources = { readonly files: readonly RollbackFile[]; readonly uninitialized: ReadonlySet<RollbackLibrary> };
 const stagePrefix = ".rj-";
+/** Where a replay stages its private copies, under the Home. */
+export const RECOVERY_DIRECTORY = "recovery";
 const markerSuffix = /-mj[0-9A-F]{6}9[0-9A-F]{2}$/u;
 
 function inside(root: string, file: string): boolean {
@@ -45,37 +51,6 @@ function markerProject(path: string, projects: ReadonlyMap<string, RollbackLibra
 
 function pathsInMarker(...paths: readonly string[]): Buffer {
   return Buffer.from(paths.map(path => path + "-journal\0").join(""));
-}
-
-/** A confirmed version change already named the whole group, including the main database. The files may only confirm that group. */
-function attachedRecovery(libraries: readonly RollbackLibrary[], sidecars: readonly string[]): Group {
-  const main = libraries[0];
-  if (!main || libraries.length < 2) throw rollbackRefused();
-  const possibleMarkers = new Map([[main.path, main]]);
-  const expected = new Map(libraries.map(library => [library.path + "-journal", library]));
-  const children: Child[] = [];
-  let marker: Marker | undefined, referenced: string | undefined;
-  for (const path of sidecars) {
-    const file = checkedRollbackFile(path), library = expected.get(path);
-    if (library) {
-      const footer = rollbackFooter(file);
-      if (footer) {
-        markerProject(footer.path, possibleMarkers);
-        if (referenced && referenced !== footer.path) throw rollbackRefused();
-        referenced = footer.path;
-      }
-      children.push({ ...file, library, footer });
-    } else {
-      if (marker) throw rollbackRefused();
-      marker = { ...file, project: markerProject(path, possibleMarkers), data: rollbackMarkerBytes(file, libraries.length) };
-    }
-  }
-  if (referenced && marker?.path !== referenced && (marker || lstatSync(referenced, { throwIfNoEntry: false }))) throw rollbackRefused();
-  if (marker) {
-    const names = pathsInMarker(...libraries.map(library => library.path));
-    if (!(referenced ? names : names.subarray(0, marker.data.length)).equals(marker.data)) throw rollbackRefused();
-  }
-  return { libraries, children, marker, attached: true };
 }
 
 function clearedMarkerGroups(children: readonly Child[], projects: ReadonlyMap<string, RollbackLibrary>): Group[] {
@@ -141,7 +116,7 @@ function recoveryGroups(libraries: readonly RollbackLibrary[], sidecars: readonl
 }
 
 function stages(root: string): string {
-  const directory = join(root, "upgrade");
+  const directory = join(root, RECOVERY_DIRECTORY);
   const found = lstatSync(directory, { throwIfNoEntry: false });
   if (found) {
     if (!found.isDirectory() || realpathSync(directory) !== directory) throw rollbackRefused();
@@ -169,9 +144,9 @@ function originalFiles(group: Group): Sources {
     const file = checkedRollbackFile(library.path);
     const { version, wal } = rollbackDatabaseHeader(file);
     if (version > library.version) throw rollbackRefused();
-    if (wal && (!group.attached || group.children.some(child => child.library === library))) {
+    if (wal) {
       const child = group.children.find(item => item.library === library);
-      if (group.marker || (!group.attached && (group.libraries.length !== 1 || group.children.length !== 1)) || !child || child.footer
+      if (group.marker || group.libraries.length !== 1 || group.children.length !== 1 || !child || child.footer
         || !walModeTransitionJournal(child, version)) throw rollbackRefused();
     }
     if (version === 0) uninitialized.add(library);
@@ -183,7 +158,7 @@ function originalFiles(group: Group): Sources {
   return { files, uninitialized };
 }
 
-function replay(group: Group, sources: Sources, at: (path: string) => string, inspectGroup?: () => void): void {
+function replay(group: Group, sources: Sources, at: (path: string) => string): void {
   for (const library of group.libraries) {
     const file = at(library.path), readonly = !group.children.some(child => child.library === library);
     const db = openSqliteConnection(file, { fileMustExist: true, readonly, timeout: 100 });
@@ -192,7 +167,6 @@ function replay(group: Group, sources: Sources, at: (path: string) => string, in
       inspectReplay(db, group, library, sources.uninitialized.has(library));
     } finally { db.close(); }
   }
-  inspectGroup?.();
   for (const child of group.children) {
     const file = at(child.library.path), journal = file + "-journal";
     if (!lstatSync(journal, { throwIfNoEntry: false })) continue;
@@ -209,7 +183,7 @@ function replay(group: Group, sources: Sources, at: (path: string) => string, in
 
 function inspectReplay(db: SqliteDatabase, group: Group, library: RollbackLibrary, rawUninitialized: boolean): void {
   const version = Number(db.pragma("user_version", { simple: true }));
-  if (!group.attached && group.libraries.length > 1 && db.pragma("journal_mode", { simple: true }) !== "delete") throw rollbackRefused();
+  if (group.libraries.length > 1 && db.pragma("journal_mode", { simple: true }) !== "delete") throw rollbackRefused();
   if (version === 0) {
     const child = group.children[0], space = library.initialSpace, baseline = library.baseline;
     if (!space || !baseline || !rawUninitialized || library.kind !== "home" || group.libraries.length !== 1 || group.marker || !child || child.footer) throw rollbackRefused();
@@ -218,17 +192,12 @@ function inspectReplay(db: SqliteDatabase, group: Group, library: RollbackLibrar
     return;
   }
   const baseline = library.baseline;
-  if (version > library.version || version < 1) throw rollbackRefused();
-  if (version === library.version) {
-    if (baseline && !upgradedShapeMatches(db, baseline)) throw rollbackRefused();
-  } else {
-    const before = library.before;
-    if (before ? version !== before.version || !upgradedShapeMatches(db, before) : !baseline || upgradeStepsProblem(baseline, version)) throw rollbackRefused();
-  }
+  // No upgrade exists (zero migration): a journal only ever belongs to a store at this build's version.
+  if (version !== library.version || baseline && !boundBaselineShapeMatches(db, baseline)) throw rollbackRefused();
   library.inspect(db, group.libraries.find(candidate => candidate !== library));
 }
 
-function preflight(root: string, directory: string, group: Group, sources: Sources, inspectGroup?: () => void): void {
+function preflight(root: string, directory: string, group: Group, sources: Sources): void {
   if (group.libraries.length === 0) return;
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const scratch = mkdtempSync(join(directory, stagePrefix));
@@ -254,13 +223,12 @@ function preflight(root: string, directory: string, group: Group, sources: Sourc
       } finally { closeSync(fd); }
     }
     if (group.marker && group.children.length > 0) writeFileSync(at(group.marker.path), pathsInMarker(...group.libraries.map(library => at(library.path))));
-    replay(group, sources, at, inspectGroup);
+    replay(group, sources, at);
   } finally { rmSync(scratch, { recursive: true }); }
 }
 
 /** Recover only after a private native replay proves the expected owner and baseline, while the same Home lease excludes all writers. */
-export function recoverSqliteRollbackJournals(lock: UpgradeHomeLock, libraries: readonly RollbackLibrary[], sidecars: readonly string[],
-  attached?: { readonly inspectGroup: () => void }): void {
+export function recoverSqliteRollbackJournals(lock: RecoveryHomeLock, libraries: readonly RollbackLibrary[], sidecars: readonly string[]): void {
   const root = realpathSync(lock.home);
   const checkOwner = () => {
     assertStorageOwner(lock.lockDirectory, lock.owner);
@@ -271,13 +239,13 @@ export function recoverSqliteRollbackJournals(lock: UpgradeHomeLock, libraries: 
   if (libraries.some(library => !inside(root, library.path)) || sidecars.some(path => !inside(root, path))
     || new Set(libraries.map(library => library.path)).size !== libraries.length || new Set(sidecars).size !== sidecars.length) throw rollbackRefused();
   const directory = stages(root);
-  const groups = (attached ? [attachedRecovery(libraries, sidecars)] : recoveryGroups(libraries, sidecars)).map(group => ({ group, sources: originalFiles(group) }));
-  for (const { group, sources } of groups) preflight(root, directory, group, sources, attached?.inspectGroup);
+  const groups = recoveryGroups(libraries, sidecars).map(group => ({ group, sources: originalFiles(group) }));
+  for (const { group, sources } of groups) preflight(root, directory, group, sources);
   checkOwner();
   for (const { group, sources } of groups) {
     for (const file of sources.files) assertRollbackFile(file);
     assertSidecars(group);
   }
   // Leave all original journals in place until validation of the complete set succeeds. SQLite performs the original replay.
-  for (const { group, sources } of groups) replay(group, sources, path => path, attached?.inspectGroup);
+  for (const { group, sources } of groups) replay(group, sources, path => path);
 }

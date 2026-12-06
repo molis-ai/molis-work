@@ -1,6 +1,6 @@
 # U2 金样 Home 与回放：设计
 
-状态：暂缓至 1.0.0 对外发布前启用（2026-11-26 [决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)：开发前阶段零开发金样、零金样回放——原 `0.1.0` 开发金样夹具、金样脚本、覆盖面／库结构快照门禁与 `golden-replay` CI 作业均已移除；本文保留作为 1.0.0 对外发布前重新建立生产金样回放的设计参考）。行为与验收见[升级后持续可用](spec.md)。
+状态：暂缓至 1.0.0 对外发布前启用（2026-11-26 [决定 69](../../post-anticorruption-roadmap/reference/decisions.md#decision-69)：开发前阶段零开发金样、零金样回放——原 `0.1.0` 开发金样夹具、金样脚本、覆盖面／库结构快照门禁与 `golden-replay` CI 作业均已移除；本文保留作为 1.0.0 对外发布前重新建立生产金样回放的设计参考）。行为与验收见[升级后持续可用](spec.md)。
 
 验收编号沿用 `UPG-01`、`UPG-10`、`UPG-11`、`UPG-14`（§9）；本文新增的检查用 `UPG2-` 前缀，在 §7 列出。
 
@@ -64,7 +64,7 @@ tests/fixtures/golden-homes/<版本>/
 | 设备号（`<命名空间>_replica_state.device`、`replica_state.device`） | 写在建库 SQL 的 `randomblob(16)` 里（`plugin-sync-database.ts:42`），另一处是 `randomUUID()`（`replica.ts:44`）。不该为了测试开注入口 | 转储器把这一列换成 `sha256("golden-device:" + 库的相对路径 + ":" + 表名)` 的前 32 位。值还是合法的十六进制，每个库各不相同，还原后 `initializeReplica` 照常认 |
 
 | 知识卡片的编号（`knowledge_cards` 的 rowid） | 卡片由组织器的定时器写，跨项目，谁先谁后取决于这台机器有多快；无内容 FTS 又记住了这个编号，事后归一不了 | 生成结束时删掉 `knowledge/knowledge.db`，由主人按目录逐项目重建（§3 第 2 步），一轮只有一种顺序。不是注入，是绕开：编号本身在真实 Home 里仍然取决于定时器，只是金样里不再出现这个不确定。重建之后才跑的用例写成 `afterKnowledgeRebuild`（§4 第 6 步） |
-| 工作记录的顺序与编号（`observation.db` 的 `records`：`seq`、`record_id`，以及证据加密取的随机数） | 第 28 批起宿主结算的每次调用都是一条记录，按并发调用结束的先后排号、取编号；搜索在变更 800 毫秒后并行刷新已知来源，结束先后由这台机器决定，同一组调用两次生成顺序不同，还会挪动下一个加密从种子流里取到的值（CI 上 `security/secrets.json` 因此跟着变） | 生成时不写工作记录（`scripts/golden/populate.mjs` 的 `holdObservationRecords`，与知识组织的暂停同一做法）；库照样由主人打开、按现行结构建出，两个 Home 都如此，记在 `imports`。代价是金样里的观测库没有记录行；观测库第一次升结构之前，要有能按确定顺序生成的记录样本（[BL-observation-b28-known-limits](../backlog/BL-observation-b28-known-limits.md) ⑤） |
+| 工作记录的顺序与编号（`observation.db` 的 `records`：`seq`、`record_id`，以及证据加密取的随机数） | 第 28 批起宿主结算的每次调用都是一条记录，按并发调用结束的先后排号、取编号；搜索在变更 800 毫秒后并行刷新已知来源，结束先后由这台机器决定，同一组调用两次生成顺序不同，还会挪动下一个加密从种子流里取到的值（CI 上 `security/secrets.json` 因此跟着变） | 生成时不写工作记录（`scripts/golden/populate.mjs` 的 `holdObservationRecords`，与知识组织的暂停同一做法）；库照样由主人打开、按现行结构建出，两个 Home 都如此，记在 `imports`。代价是金样里的观测库没有记录行；观测库第一次升结构之前，要有能按确定顺序生成的记录样本（[BL-observation-b28-known-limits](../../backlog/BL-observation-b28-known-limits.md) ⑤） |
 
 记忆首次启动会把整理排在一分钟以后。Prologue 的单次定时器按真实时间触发，并直接把预定时刻交给队列，慢机器可能在金样中留下整理标记和更新后的队列记录。生成的固定时钟暂停 Prologue 队列未来到期的唤醒，保留主人写入的待执行记录。即时任务和其他超时仍照常运行。慢机用例同时加速宿主周期任务和这次唤醒。
 
@@ -107,7 +107,7 @@ node scripts/replay-golden-homes.mjs [--latest N | --all] [--json]
 对每一份金样，下面是脚本里的步骤名（失败时输出的就是它）依次是 `restore`、`recorded-versions`、`upgrade`（启动宿主）、`adoption`、`upgrade`（打开每个项目）、`rows-after-upgrade`、`structure`、`versioned-files`、`read`、`rows`、`write`、`third-party`、`home-library`、`restart-structure`、`restart-read`。比下面的编号多的四步：`recorded-versions` 在升级之前，先用生成时同一组读法把清单记下的库版本、插件表版本和持久化格式版本从还原出的 Home 里重读一遍，手改清单骗不过门禁（§5「建库语句与版本」末段）；`rows-after-upgrade` 在任何读取之前数一遍行，因为读取本身会让知识卡片回来（`BL-knowledge-restore-partial-catalog`），读完再数只能证明数字回来了，证明不了升级没丢；`versioned-files` 是第 3 步的后半，文件只对读它的人说错在哪，读者还可能退回默认值不吭声，所以每个带版本的文件要读回生成时写的东西，新的文件没有读者就失败；`home-library` 是第 7 步的第二个样本。
 
 1. **还原**：把转储和文件还原到一个新的临时 Home，路径、权限与原来一致，账号 Home 也还原到 `spaces/` 下。
-1a. **代行维护窗口（`adoption`，第 06 批，用户 2026-11-12 定）**：Files 退役后，旧布局的项目库在宿主打开时被拒，要在用户授权的维护窗口里跑采用程序（同步设置的过程项第三步，[同版本采用设计](../batch-06-shared-tools/current-version-adoption.md)）。回放代行这个窗口：每个 Home 先启动并关掉一次宿主（升级随启动跑，不打开项目；失败仍报在 `upgrade`），再对 Home 登记的项目库里还有东西要采用的逐个跑产品的 `adoptProjectDatabase`，最后跑 Home 一步 `retireFilesConsents`；没有要采用的库不碰，所以当前代码生成的金样不经采用，同步库仍只由第 3 步的结构检查打开（UPG2-06）。拒绝或还有项目在等就失败（`golden.adoption_refused`、`golden.adoption_waiting`）。第 5 步只多放过 Files 独有、在还原后任何步骤之前数出的行：Files 订阅事件的游标、目录里 Files 的项目成员（`project_plugins`、`project_portable_plugins`），以及来源是 Files 的默认连线（资料来源要本人重新同意后才接上，下一次打开就撤掉）。
+1a. **代行维护窗口（`adoption`，第 06 批，用户 2026-11-12 定）**：Files 退役后，旧布局的项目库在宿主打开时被拒，要在用户授权的维护窗口里跑采用程序（同步设置的过程项第三步，[同版本采用设计](../../batch-06-shared-tools/current-version-adoption.md)）。回放代行这个窗口：每个 Home 先启动并关掉一次宿主（升级随启动跑，不打开项目；失败仍报在 `upgrade`），再对 Home 登记的项目库里还有东西要采用的逐个跑产品的 `adoptProjectDatabase`，最后跑 Home 一步 `retireFilesConsents`；没有要采用的库不碰，所以当前代码生成的金样不经采用，同步库仍只由第 3 步的结构检查打开（UPG2-06）。拒绝或还有项目在等就失败（`golden.adoption_refused`、`golden.adoption_waiting`）。第 5 步只多放过 Files 独有、在还原后任何步骤之前数出的行：Files 订阅事件的游标、目录里 Files 的项目成员（`project_plugins`、`project_portable_plugins`），以及来源是 Files 的默认连线（资料来源要本人重新同意后才接上，下一次打开就撤掉）。
 2. **升级**：用当前代码启动常驻宿主。U1 合入以前，各库版本必须与当前代码相同，打开时的结构检查就是唯一的检查；U1 合入以后，启动时的升级过程把每个库升到当前版本（[U1 设计](upgrade-chain-design.md) §3、§4）。还原时不写升级戳记，所以这一步必定全量扫，账号 Home 同样（U1 设计 §4.2）。
 3. **结构**：每个库的结构与当前基线逐表一致，触发器逐字一致（`applySqliteBaseline` 已有的检查）；带版本的文件经各自的读取入口读成功。
 4. **读**：所有不需要参数的读取，在 Home 级和每个项目里各跑一遍，沿用 `probe` 的判断：除了金样里本就没配置的依赖（列在一张带确切错误码的表里），任何错误都算失败。
@@ -125,7 +125,7 @@ node scripts/replay-golden-homes.mjs [--latest N | --all] [--json]
 | 金样回放（挡合并） | 第一份金样入库即开 | 最近 3 份金样有任何一份回放不过。U1 之前这已经能拦住「同版本改了结构」，因为打开时的结构检查会拒绝。平台改同步技术表也归这一条（U1 设计 §2.4） |
 | 金样回放（定时） | 同上 | 全部金样，每天一次；失败开 issue，不挡合并 |
 | 建库语句与版本（UPG-01） | U1 合入后（U2-d 已做） | 每个库的基线结构算一个哈希，入库在 `tooling/gates/schemas/stores.tsv`（与动作合同快照同一种做法，`pnpm schemas:update` 刷新；文件与构建出的产品一致由 `pnpm test:contracts` 的 `tests/store-schema-snapshot.test.ts` 看住，和 merge-base 比的三条在 `pnpm health:check`，`scripts/gates/store-schemas.mjs`）。哈希变了而版本没升，失败；版本升了却没有对应的升级段，失败；升了版本却没有新的中间金样或回放没过，失败。哈希是 SQLite 跑完建库语句后报的结构（`describeSqliteSchema`，加上触发器和视图的语句，空白归一），所以只改排版不算，改触发器算。「中间金样」读金样清单里这个库的版本：要有一份金样存着旧版本；「回放没过」由 `golden-replay` 作业管，`Verify` 要它过，所以它挡合并。金样清单按主人存版本的地方记真实取值（`scripts/golden/formats.mjs`）：大多数库是 `PRAGMA user_version`，目录库读 `catalog_meta`，项目库另记每个插件项目表在 `plugin_project_databases` 账本里的版本（`plugin_tables`），`<库>#<插件>` 那一行读它。带版本的文件没有建库语句，不在这一条里：持久化格式（`initial-versions.mjs` 的名单）按 `tooling/versions.json` 的条目名记在清单的 `formats`（条目、位置、版本），大于 1 时要金样存着从 1 到版本减 1 的每个旧版本，统一起点检查的 `replay_passed` 读的就是它（U1 设计 §11.1）。这比库要的多，是有意的：UPG-01 和 merge-base 比，知道这次从哪个版本升，只要前一个；统一起点检查只读一棵树，看不到这次从哪里升，只有每个都要才漏不掉。两条门禁都只读清单，所以回放还原以后、宿主打开之前，先用生成时的读法把清单里记下的版本（`schema_version`、`plugin_tables`、`formats` 的每一项）从还原出的 Home 重读一遍，不符、读不出来、或者现在的格式表没有这一项的读法，都失败（`golden.recorded_version_mismatch`），手改清单骗不过门禁。只核清单记了的：清单少记一项，门禁只会更严，漏记由生成时的用例和 `check` 拦；格式表是当前版本的，以后给老金样里已有的库或文件加一个条目，老金样没记它，照样回放通过。反过来，格式表里一个条目换了位置或改了名，老金样记的旧位置要留着对应的读法，不然这一步让老金样失败，这是有意的，提醒改表的人想到老金样。`tests/fixtures/home-store-schemas/`（#1877 加的各库冻结结构，配 `tests/home-store-baselines.test.ts`）只比当前结构，没有这三条，不代替它；它的历史样本（`sync-v2`～`v5` 等）可以当 U1 用例的真实输入 |
-| 覆盖面 | 第一份金样入库即开 | `HOME-DATA.md` 里登记的每个「必备份」库和带版本的文件，要么在最新一份金样里，要么在 `tooling/gates/golden-coverage.json` 的 `uncovered` 里带一条说得清的理由并登记在 [BL-golden-coverage-uncovered](../backlog/BL-golden-coverage-uncovered.md)；两边都没有就失败，`uncovered` 里的路径进了金样或不再要求备份也必须删掉（门禁两个方向都查）。新库在登记表里加一行，就要在同一个 PR 里让金样也有它。开工时先把 `HOME-DATA.md` 缺的 `feed-content/feed-content.db`、`computer/` 补上（核账第二节），否则覆盖面本身有洞。登记成不进快照、却是用户数据的（`spaces`、`sync`、`plugin-packages`、`storage-space.json`）也算，不只看「必备份」 |
+| 覆盖面 | 第一份金样入库即开 | `HOME-DATA.md` 里登记的每个「必备份」库和带版本的文件，要么在最新一份金样里，要么在 `tooling/gates/golden-coverage.json` 的 `uncovered` 里带一条说得清的理由并登记在 [BL-golden-coverage-uncovered](../../backlog/BL-golden-coverage-uncovered.md)；两边都没有就失败，`uncovered` 里的路径进了金样或不再要求备份也必须删掉（门禁两个方向都查）。新库在登记表里加一行，就要在同一个 PR 里让金样也有它。开工时先把 `HOME-DATA.md` 缺的 `feed-content/feed-content.db`、`computer/` 补上（核账第二节），否则覆盖面本身有洞。登记成不进快照、却是用户数据的（`spaces`、`sync`、`plugin-packages`、`storage-space.json`）也算，不只看「必备份」 |
 | 换 Prologue 包（UPG-11） | 第一份金样入库即开 | 改了 `vendor/prologue-sdk/` 的 PR 回放全部金样，不只最近 3 份 |
 
 **这张表里的每一项都是改门禁本身，用户 2026-11-06 同意全开**：新的 CI 任务 `golden-replay`、定时作业、覆盖面门禁、`tooling/gates/schemas/` 与 `pnpm schemas:update`。否掉的是「只开回放、不开 schema 门禁」和「只在发版前跑」。升版本这条路要改的另外四份门禁在 [U1 设计](upgrade-chain-design.md) §11，同日同意。U2-c、U2-d、U2-e 开工不用再问，只按各自的前置等。
@@ -152,9 +152,9 @@ node scripts/replay-golden-homes.mjs [--latest N | --all] [--json]
 
 **实测与改正（用户 2026-11-08 定）：** 代码只存一份并压缩后整份 15.3 MB，其中 `stores/` 13.5 MB，`plugin_runtime_release_artifacts` 占 11.18 MB，大头是每行都带的 `manifest`，代码压缩后只有 1.58 MB。重复的 Manifest 也只存一份（统筹定，做法同 `module_source`），整份约 4.47 MB（评审台实做量的，以第一份入库时的数字为准）。
 
-**第一份入库的实际数字（2026-11-08，`0.1.0`，Node 24.15.0，带两个签名样本）：** `0.1.0` 目录 4,459,450 字节，门禁量的金样目录工作树字节是 4,459,745（多出目录根的 `tests/fixtures/golden-homes/.gitattributes` 295 字节），低于上面的 4.47 MB 估算（多了 Home 库样本，少了一点转储）。其中 `stores/` 2,385,791，`files/module-sources/` 24 份 1,582,387，`files/release-manifests/` 21 份 247,245，其余文件 98,448，`manifest.json` 145,037，README 542（第 05 批集成时在 main + SQLite + U1 + U1-f 上重新生成，2026-11-08）。离 50 MiB 还能放十来份。覆盖面的缺口（必须备份、这份金样里没有的路径和原因）列在 `tooling/gates/golden-coverage.json` 的 `uncovered`：第一份入库时 19 条，其中 18 条是 `HOME-DATA.md` 的「必备份」路径（原插件创作台、`computer/`、`security/evidence`、`runtime-integrations`、`spaces/<spaceId>/sync/device.json` 等），各自补齐或降登记的决定与负责人见 [BL-golden-coverage-uncovered](../backlog/BL-golden-coverage-uncovered.md)；`feed-content/feed-content.db` 有结构没有业务行，原因在同一文件的 `writes`。
+**第一份入库的实际数字（2026-11-08，`0.1.0`，Node 24.15.0，带两个签名样本）：** `0.1.0` 目录 4,459,450 字节，门禁量的金样目录工作树字节是 4,459,745（多出目录根的 `tests/fixtures/golden-homes/.gitattributes` 295 字节），低于上面的 4.47 MB 估算（多了 Home 库样本，少了一点转储）。其中 `stores/` 2,385,791，`files/module-sources/` 24 份 1,582,387，`files/release-manifests/` 21 份 247,245，其余文件 98,448，`manifest.json` 145,037，README 542（第 05 批集成时在 main + SQLite + U1 + U1-f 上重新生成，2026-11-08）。离 50 MiB 还能放十来份。覆盖面的缺口（必须备份、这份金样里没有的路径和原因）列在 `tooling/gates/golden-coverage.json` 的 `uncovered`：第一份入库时 19 条，其中 18 条是 `HOME-DATA.md` 的「必备份」路径（原插件创作台、`computer/`、`security/evidence`、`runtime-integrations`、`spaces/<spaceId>/sync/device.json` 等），各自补齐或降登记的决定与负责人见 [BL-golden-coverage-uncovered](../../backlog/BL-golden-coverage-uncovered.md)；`feed-content/feed-content.db` 有结构没有业务行，原因在同一文件的 `writes`。
 
-这里原来还写了一条理由，写错了：当时说不能只留校验值，因为「新版和已安装版本不兼容时，宿主要用存着的旧代码继续跑（`packages/plugin-runtime/src/supervisor.ts:500-532`），这条路回放要测」。用户 2026-10-08 已定内置插件一律跟当前构建（`packages/plugin-runtime/README.md:104`），这条路今天用不上。用户重新定：**回放不测这条路，代码照存**，这样金样才和真实 Home 的库一样。代价：这条路没人测，真要启用时再补。产品是否继续存这些代码曾登在 `BL-plugin-release-module-source`（已由第 103 批 103-1 #2205 结清：`HOST_BUILD_TRUST` 内置插件停写 `module_source`，旧金样行照旧合法，见 [backlog-removed.md](../../docs/backlog-removed.md)）。
+这里原来还写了一条理由，写错了：当时说不能只留校验值，因为「新版和已安装版本不兼容时，宿主要用存着的旧代码继续跑（`packages/plugin-runtime/src/supervisor.ts:500-532`），这条路回放要测」。用户 2026-10-08 已定内置插件一律跟当前构建（`packages/plugin-runtime/README.md:104`），这条路今天用不上。用户重新定：**回放不测这条路，代码照存**，这样金样才和真实 Home 的库一样。代价：这条路没人测，真要启用时再补。产品是否继续存这些代码曾登在 `BL-plugin-release-module-source`（已由第 103 批 103-1 #2205 结清：`HOST_BUILD_TRUST` 内置插件停写 `module_source`，旧金样行照旧合法，见 [backlog-removed.md](../../../docs/backlog-removed.md)）。
 
 ## 7. 本设计新增的检查
 
@@ -163,7 +163,7 @@ node scripts/replay-golden-homes.mjs [--latest N | --all] [--json]
 | UPG2-01 | 金样只经主人的动作和设置入口生成；回放脚本与生成脚本都只用临时 Home，不读写真实 Home（4207／4208、`~/.molis-work`） |
 | UPG2-02 | 同一个提交生成两次，清单和归一之后的转储逐字节相同；归一表外的列出现随机值就失败 |
 | UPG2-03 | 回放失败的输出只有位置和错误码，不含数据内容 |
-| UPG2-04 | 覆盖面门禁：`HOME-DATA.md` 里每个必备份的库和带版本的文件，在最新金样里都有，或在 `tooling/gates/golden-coverage.json` 的 `uncovered` 里带着理由与 [BL-golden-coverage-uncovered](../backlog/BL-golden-coverage-uncovered.md) 的归属（门禁两个方向都查：不在任何一边失败，金样收进来后没删条目也失败） |
+| UPG2-04 | 覆盖面门禁：`HOME-DATA.md` 里每个必备份的库和带版本的文件，在最新金样里都有，或在 `tooling/gates/golden-coverage.json` 的 `uncovered` 里带着理由与 [BL-golden-coverage-uncovered](../../backlog/BL-golden-coverage-uncovered.md) 的归属（门禁两个方向都查：不在任何一边失败，金样收进来后没删条目也失败） |
 | UPG2-05 | 升级后重启一次，结构检查和全部读取再过一遍 |
 | UPG2-07 | Linux 上第三方两段不算通过，结果和 CI 摘要都写明；相关路径改动 macOS 补跑，每天 macOS 跑全部；入库金样带样本、记 Node，默认目的地拒绝别的 Node |
 | UPG2-08 | `tests/fixtures/golden-homes/` 工作树字节不超过 50 MiB（52,428,800 字节），超了门禁点名最老的一份 |
@@ -179,7 +179,7 @@ node scripts/replay-golden-homes.mjs [--latest N | --all] [--json]
 | U2-d 建库语句门禁（已做） | `tooling/gates/schemas/stores.tsv`、`pnpm schemas:update`、UPG-01（§5） | U1 合入；门禁用户已同意 |
 | U2-e 发布步骤（已做） | 发布检查单第 2 节加「生成本版金样并入库」：命令、在 macOS 的隔离临时 Home 里生成、入库后跑门禁、按确切值更新白名单。定时作业随 U2-c 开了（`.github/workflows/golden-replay-nightly.yml`）：每天在 macOS 上 `--all` 回放全部金样，第三方这段在 Linux 上报 `not-run`，所以必须在 macOS | U2-c；定时作业用户已同意；用户 2026-11-08 同意由第 05 批写手做，F 轨事后审 |
 
-按[决定 26](../post-anticorruption-roadmap/reference/decisions.md#decision-26)，本批由主会话派子代理，轨道只管独占文件；`scripts/golden-home.mjs`、`tests/` 不归 C1 独占。U2-a、U2-b 和 U1 串着写，理由是两边读同一份快照枚举、都要往 `packages/storage` 加东西，不是因为同轨；文件不重叠，开工时看 U1 进度，错开也行（[U1 设计](upgrade-chain-design.md) §15.1）。U2-e 是 F 轨。
+按[决定 26](../../post-anticorruption-roadmap/reference/decisions.md#decision-26)，本批由主会话派子代理，轨道只管独占文件；`scripts/golden-home.mjs`、`tests/` 不归 C1 独占。U2-a、U2-b 和 U1 串着写，理由是两边读同一份快照枚举、都要往 `packages/storage` 加东西，不是因为同轨；文件不重叠，开工时看 U1 进度，错开也行（[U1 设计](upgrade-chain-design.md) §15.1）。U2-e 是 F 轨。
 
 ## 9. 不在本设计里
 

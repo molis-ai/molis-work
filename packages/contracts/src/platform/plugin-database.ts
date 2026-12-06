@@ -158,7 +158,7 @@ export interface PluginDatabaseDeclaration {
    * How a library at an older `version` reaches this one: one step from each `from` up to `version - 1`, each once (the oldest may
    * be dropped once no supported library is that old). `schema` is always the complete current statements; the steps only bring an
    * older library there. The platform runs them, in its upgrade process only, by one set of checks for every plugin
-   * (specs/upgrade-continuity/upgrade-chain-design.md §2.4): a step may only add, drop, rename or create this plugin's own tables and
+   * (specs/archive/upgrade-continuity/upgrade-chain-design.md §2.4): a step may only add, drop, rename or create this plugin's own tables and
    * indexes and change their rows, by deterministic SQL; afterwards the tables must be exactly what `schema` makes, or none of it is
    * kept and the plugin stops.
    *
@@ -263,12 +263,10 @@ export interface HomeStoreDeclaration {
 }
 
 /**
- * A library's one baseline: its version, its complete current statements, and how an older library reaches them. A plugin's library has
- * its Manifest's steps (`PluginDatabaseUpgradeStep`, SQL only, run through the plugin's checks); a store of the platform may carry more
- * in each step (storage's `SqliteUpgradeStep`: a function that fills new columns, its own check), which only its owner's code writes.
+ * A library's one baseline: its version and its complete current statements. A library at another version is refused, never converted
+ * (zero migration, decision 70).
  */
 export interface HomeStoreBaseline {
   readonly version: number;
   readonly schema: string;
-  readonly upgrades?: readonly { readonly from: number; readonly sql?: string; readonly reduces_rows?: readonly string[] }[];
 }

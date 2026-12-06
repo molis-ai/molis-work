@@ -78,5 +78,4 @@ const PROJECT_DATABASE_SCHEMA = [
 export const PROJECT_DATABASE_BASELINE: SqliteBaseline = {
   version: 1,
   schema: PROJECT_DATABASE_SCHEMA,
-  upgrades: [],
 };

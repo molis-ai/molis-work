@@ -4,7 +4,7 @@
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
 > 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
+> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
 
 状态：现行（2026-10-08 入库；2026-10-29 定 1.0.0 之前均为开发版本；**2026-11-26 用户定开发前阶段统一零存量、零迁移、零兼容、全量 v1**）。分两个阶段：现在在**阶段一，开发前阶段：不留兼容期、不写数据迁移、全量固定 v1**；**阶段二，读取兼容与升级链**暂缓至 1.0.0 首次对外安装起启用。
 
@@ -40,7 +40,7 @@
 1. **合同与存储读写一律只认现行 v1 取值**（`AGENTS.md` 硬约束，2026-11-26 定）。破坏性变更直接原地改合同与 v1 基线，不留旧版本解析、别名、兼容出口、读取时兜底历史取值，也不写数据迁移步骤或旧 Home 一次性补丁。开发前阶段禁止新增任何兼容读取或数据迁移逻辑。
 2. **同一个 PR 改完所有消费者**：仓库里的调用方、Skill 与手册、测试。PR 描述列出消费者和改了什么。
 3. **动作、Manifest、MCP 工具名和宿主 API 在阶段一按现行 v1 原地改。** 形状改动要在 PR 里说明对调用方的影响。已保存的调用按现行合同校验，版本不存在或输入不合要求时明确失败。阶段二从 1.0.0 首次外部安装开始，届时按第 4 节升版本并设过渡期。
-4. **Home 库与带版本文件在开发前阶段固定为第 1 版，原地修改基线，零升级段、零金样（2026-11-26 定）。** 无论平台库、内置插件库、分区库还是带版本 JSON 文件，改结构一律直接原地更新 v1 基线，版本号保持 `1`、`upgrades` 保持空数组 `[]`，不写 `n → n+1` 升级步骤、不维护开发金样；旧本机开发 Home 直接删除并干净重建。通用升级引擎代码（`home-upgrade.ts`、`sqlite-upgrade.ts`、`versioned-file.ts` 等）仅休眠保留供未来 1.0 对外发布启用（见 [升级连续性](../../specs/upgrade-continuity/spec.md)）。
+4. **Home 库与带版本文件在开发前阶段固定为第 1 版，原地修改基线，零升级段、零金样（2026-11-26 定）。** 无论平台库、内置插件库、分区库还是带版本 JSON 文件，改结构一律直接原地更新 v1 基线，版本号保持 `1`、`upgrades` 保持空数组 `[]`，不写 `n → n+1` 升级步骤、不维护开发金样；旧本机开发 Home 直接删除并干净重建。通用升级引擎代码（`home-upgrade.ts`、`sqlite-upgrade.ts`、`versioned-file.ts` 等）仅休眠保留供未来 1.0 对外发布启用（见 [升级连续性](../../specs/archive/upgrade-continuity/spec.md)）。
 5. **外部已经在用的名字**（Runtime 用的 MCP 工具名）：改动是产品决定，先问用户，PR 里列新旧名，外部插件同步。
 6. **评审守着**（`113-2` 起不再机器核对，决定 70）：源码里不加兼容标记（`legacy`、`compat`、`@deprecated`、`backfill`）；原先按文件计数、只许减少的兼容标记门禁已退役，规则照旧，评审时看。开发前阶段不写 `ALTER TABLE` 或补列，表结构直接原地改 v1 基线（开发规范约定，就地补表计数门禁已随 `113-2` G1 退役）。
 
@@ -60,7 +60,6 @@
 | 机制 | 目的与允许边界 | owner 与生命周期 |
 | --- | --- | --- |
 | 第三方插件升级声明（`upgrade_compatibility`）与发行物留存 | 面向第三方签名包与未来 1.0 发布的现行产品能力；开发前阶段内置库一律固定 v1、不写升级段 | Manifest 合同与 plugin SDK（见 [插件开发手册](../platform/PLUGIN-DEVELOPMENT.md)） |
-| 休眠中的通用升级引擎（Plan A） | `packages/storage` / `apps/local-host` / `packages/plugin-runtime` 中通用的升级编排与校验框架代码保留休眠供未来 1.0 启用；开发前阶段零具体迁移段、零开发金样、零旧 Home 补丁 | `packages/storage`、`apps/local-host`、`packages/plugin-runtime`；1.0 正式发布后按需激活 |
 | pdfjs 的 `legacy/build` 路径 | 第三方包给 Node 的构建入口名，不是本产品的旧格式读取分支 | 引用 pdfjs 的现行功能及该依赖；随上游构建入口调整 |
 | 产品文案中的「回填」说明 | 面向用户的现行产品文案，不是数据迁移代码 | 各功能 owner；随文案修改 |
 | 各库的 v1 基线与版本拒绝 | 一份当前 v1 schema 加版本号 `1`，版本或结构不符直接拒绝；派生搜索索引（`search/search.db`）按自身合同清空重建 | 各库 owner 与 [Home 数据表](HOME-DATA.md) |
@@ -111,7 +110,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
 
 还开着的：
 
-- 1.0.0 对外发布那天把版本号、日期和提交写进本文顶部，把第 3 节标为已结束并启用第 4 节与存储升级链。
+- 1.0.0 对外发布那天把版本号、日期和提交写进本文顶部，把第 3 节标为已结束并启用第 4 节；Home 的休眠升级引擎已在第 113 批 113-8 删除，届时按第 4 节另行建存储升级链。
 - 第 4 节第 5 条与第 5 节里标了「提议」的两处，在 1.0.0 启用前经用户确认。
 
 ## 8. 阶段一已做、对插件作者有影响的合同改动
@@ -776,3 +775,8 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
 - **第 113 批 P1（2026-12-05）**。Agent 审查请求及助理待审卡移除 `expires_at`，回执移除 `expired` 及其对应的宿主错误码。Git 操作结果、插件审查结果和 Coding 变更集同步移除该状态。调用方读取原提案的 `decisions`，原执行方撤回后显示 `cancelled`。模型工具 `find-capabilities` 接受可选的 `cursor` 与 `page_size`，用返回的 `next_cursor` 延续同一查询，末页返回 `null`。插件审查用 `pluginCallSignal` 的分区和授权参数绑定 `ReviewAuthority.signal`，只在该项撤权或原激活结束时撤回。Agent 委托的 `start/follow_up/stop` 和动作建议的 `offer` 接收调用方的停止信号，宿主在写入前核对原轮次。文本材料的标题、标识或来源元数据无效时返回 `actions.input_invalid`（`invalid`）。文本材料的单份、整批和共用容量错误分别为 `agent.material_too_large`、`agent.material_batch_too_large` 和 `agent.material_capacity_full`。[Agent 审查合同](../../packages/contracts/src/services/agent-host-reviews.ts)
 
 - **第 113 批 B1（2026-12-06）：平台对插件的业务上限再删一批**（决定 70「业务限额主权归插件」；开发前阶段原地改，不留兼容）。删 contracts 的 `PLUGIN_EVIDENCE_BATCH`（`platform/plugin-source-pull`）与 `UI_CONNECTION_NEED_REASON_MAX`（`platform/ui`），删 SDK 的 `PLUGIN_REVIEW_KIND_LIMIT`；`PluginDataSectionSnapshot` 与 `PluginDataFileSnapshot` 去掉 `truncated`（插件数据导出不再截断，整份读出）；`SKILL_SCENE_CHOICE_SCHEMA` 的 `name` 不再限 200 字，`scenes` 不再限 200 项。调用方影响：仓库内只有 Feed 用过 `PLUGIN_EVIDENCE_BATCH`，改为 Feed 自己的批量常量；读 `truncated` 的调用方没有。
+- **第 113 批 113-8（2026-12-06）删休眠期 Home 升级、连续性与回滚引擎**（零迁移，决定 70）。对调用方的影响：
+  - **contracts**：`HomeStoreBaseline` 去掉 `upgrades`。
+  - **storage**：`SqliteBaseline`、`VersionedFile` 去掉 `upgrades`；删 `runSqliteUpgrade`、升级快照与文本转储、`readVersionedFileVersion`、`upgradeVersionedFile*`、`onUpgradePending`、`onStorageOwnerRelease`、`storageOwnerHeldHere`、`SECRET_STORE_FILE` 导出；`upgrade-inspection` 改名 `sqlite-read-only`（`readSqliteStore`），新增 `catalogSchemaVersion`、`RECOVERY_DIRECTORY`。`readVersionedFile(file, path)` 不再带 Home，状态为 `absent`／`current`／`other_version`／`unreadable`。错误码 `storage.store_too_new`、`storage.upgrade_pending`、`storage.upgrade_*` 删除：版本不同一律 `storage.schema_version_mismatch`。
+  - **local-host**：删 `home-upgrade*`、`upgrade-maintenance*`、`installer/home-rollback`、`home rollback` CLI、设置 › 更新的回退、`/health` 的 `upgrading`；`acquireUpgradedHomeOwner` 改名 `acquireHomeOwner`；`platform-upgrade-stores` 只留 `projectDatabases`（改名 `project-database-paths`）；`catalogSchemaCompatibilityError` 删除。说明卡去掉「回到上一版」。
+  - **desktop（Tauri）**：删 `rollback_to_previous` 命令与 `main-rollback` 能力（`permissions/rollback.toml`）、`config/rollback-hold.json` 的读取、`/health` 的 `upgrading` 等待（`Answer::Upgrading`、`Started::Upgrading`、`wait_for_upgrading_web`、`UPGRADE_WAIT`）、启动时的升级开场页，以及退出确认里「正在升级数据」那一种（`QuitPromptKind` 收为是否询问）；`ensure_molis_work_web` 并入 `start_molis_work_web`。原生词条 `quit-confirm-upgrading-body` 三语与 Rust 侧同批删除（`deny_unknown_fields`）。

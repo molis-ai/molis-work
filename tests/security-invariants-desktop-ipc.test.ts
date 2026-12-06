@@ -36,8 +36,6 @@ const PERMISSIONS = new Map<string, string[]>([
   ["context-directories", ["allow-context-directories"]],
   // Personal login was added by this branch: fixed loopback account routes only, not a general HTTP bridge.
   ["main-external-links", ["allow-open-external-url", "allow-personal-account-request"]],
-  // Going back a version (U3 §5.4): one command, from 设置 › 更新 in the main window only (S-desktop-rollback-main-only).
-  ["main-rollback", ["allow-rollback-to-previous"]],
   // RES-08: 设置 › 运行 (the main window's page only).
   ["main-running", ["allow-runtime-settings"]],
 ]);
@@ -147,16 +145,6 @@ test("RES-08 RES-11 S-14 the runtime commands: 设置 › 运行与更新 alone 
     [...(/commands\.allow\s*=\s*\[([^\]]*)\]/.exec(block)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map(match => match[1]!).sort()]));
   assert.deepEqual(blocks, { "allow-runtime-settings": ["runtime_settings_get", "runtime_settings_set"] });
   // That each command checks its caller before it does anything is the Rust test runtime.rs「res08_s14_runtime_commands_refuse_every_other_window_and_origin」.
-});
-
-test("S-desktop-rollback-main-only going back a version is granted to the main window's update page alone", () => {
-  const grant = capabilities.filter(capability => (capability.permissions as string[]).includes("allow-rollback-to-previous"));
-  assert.deepEqual(grant.map(capability => capability.identifier), ["main-rollback"], "no other capability carries it");
-  assert.deepEqual(grant[0]!.windows, ["main"], "not any other window");
-  assert.deepEqual(grant[0]!.remote!.urls, ["http://127.0.0.1:{port}/settings/update*"], "only the page with the confirm dialog");
-  const permission = readFileSync(join(SHELL, "permissions", "rollback.toml"), "utf8");
-  assert.match(permission, /commands\.allow = \["rollback_to_previous"\]/u, "the permission allows that one command");
-  // That the command checks the window and its address before it stops anything is the Rust test rollback.rs「s_desktop_rollback_main_only_refuses_every_other_window_and_origin」.
 });
 
 // SYS-14 S-14: the production HTTP server proves this Home's identity over the exact bytes.

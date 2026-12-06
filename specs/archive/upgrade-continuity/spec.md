@@ -1,12 +1,14 @@
 # 升级后持续可用
 
-状态：暂缓至 1.0.0 对外发布前启用（2026-11-26 [决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)：开发前阶段采用方案 A——零现有用户数据、零迁移、零开发金样；通用 U1/U3/U4 升级引擎源码休眠保留在仓内待 1.0 启用，全部具体迁移段、开发期金样夹具、存储结构快照与 `golden-replay` CI 作业已清除）。以下正文保留作为 1.0 对外发布时的设计与验收参考，**开发前阶段不按本文编写任何迁移步骤或维护开发金样**。历史背景：U1 [升级链](upgrade-chain-design.md)、U2 [金样回放](golden-replay-design.md)、U3 [按主人隔离与回退](owner-isolation-and-rollback-design.md) 与 U4 已于 2026-11-08～11-12 实现并合入；U5、U6 的副本演练与接更新器、U7 排进[路线书](../post-anticorruption-roadmap/reference/requirements.md#section-3-5)。
+> 归档（2026-12-06）：判定为**已作废**。休眠期 Home 升级、连续性与回滚引擎连同「回到上一版」已在第 113 批 113-8 整体删除（决定 70 零迁移）；没有剩余事项，原待办 BL-rollback-acceptance、BL-upgrade-snapshot-key-dependency 已删除（见 docs/backlog-removed.md）。
+
+状态：引擎已删除（2026-12-06 第 113 批 113-8，[决定 70](../../post-anticorruption-roadmap/reference/decisions.md#decision-70) 零迁移：休眠期 Home 升级、连续性与回滚引擎连同「回到上一版」整体删除；此前 2026-11-26 [决定 69](../../post-anticorruption-roadmap/reference/decisions.md#decision-69) 已清除全部具体迁移段、开发期金样与 `golden-replay` CI 作业）。以下正文只作历史设计参考，文中的文件、命令与验收编号多已不在；1.0.0 对外发布前如需升级链，另行立项，**开发前阶段不按本文编写任何迁移步骤**。历史背景：U1 [升级链](upgrade-chain-design.md)、U2 [金样回放](golden-replay-design.md)、U3 [按主人隔离与回退](owner-isolation-and-rollback-design.md) 与 U4 已于 2026-11-08～11-12 实现并合入；U5、U6 的副本演练与接更新器、U7 排进[路线书](../../post-anticorruption-roadmap/reference/requirements.md#section-3-5)。
 
 验收编号见 §9，前缀 `UPG`；U1、U2 设计新增的检查前缀 `UPG1`、`UPG2`，在各自设计里。
 
 
 > [!IMPORTANT]
-> **2026-11-26 架构状态（[决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)）**：开发前阶段全仓所有持久化库与带版本文件均锁定为 `v1` 且 `upgrades: []`（原地修改 v1 基线，旧开发 Home 直接删掉干净重建），不再维护开发期 `0.1.0` 金样、临时复位白名单或同版哈希例外；通用 U1/U3/U4 升级引擎源码休眠保留，待 1.0.0 首次对外发布前再启用升级链与金样回放。离线快照、恢复与库升级枚举按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66) 统一经 `partitionRoot()` + `listPartitions()`（含 `<Home>/personal-space/` 与 `<分区根>/libraries/<库名>.db`）。
+> **2026-11-26 架构状态（[决定 69](../../post-anticorruption-roadmap/reference/decisions.md#decision-69)）**：开发前阶段全仓所有持久化库与带版本文件均锁定为 `v1` 且 `upgrades: []`（原地修改 v1 基线，旧开发 Home 直接删掉干净重建），不再维护开发期 `0.1.0` 金样、临时复位白名单或同版哈希例外；通用 U1/U3/U4 升级引擎源码休眠保留，待 1.0.0 首次对外发布前再启用升级链与金样回放。离线快照、恢复与库升级枚举按[决定 66](../../post-anticorruption-roadmap/reference/decisions.md#decision-66) 统一经 `partitionRoot()` + `listPartitions()`（含 `<Home>/personal-space/` 与 `<分区根>/libraries/<库名>.db`）。
 
 ## 1. 要解决的问题
 
@@ -15,7 +17,7 @@
 - **库的版本不对就拒绝。**
   - `packages/storage/src/sqlite-baseline.ts` 的 `applySqliteBaseline` 见到别的版本就抛 `SqliteSchemaVersionError`，提示「不就地升级……备份后移走这个库让它重建」；
   - 生产代码 22 个文件、22 行调用 `applySqliteBaseline` 或 `openBaselineHomeSqlite`，测试约 11 个文件、46 行，全部照此办理（2026-11-06 对 main 复核；原写的「25 个文件 55 处」按同口径复现不出来）；
-  - 目录库、会话库等自管版本的库也一样（[C 端就绪方案](../archive/repository-anti-corruption/c-end-readiness.md) F5）。
+  - 目录库、会话库等自管版本的库也一样（[C 端就绪方案](../../archive/repository-anti-corruption/c-end-readiness.md) F5）。
   - 所以开发期间，任何改了库版本的构建，对旧 Home 都是「打不开」。用户说这种事经常遇到。
 - **合同一改形状，旧引用就失效。**
   - 工作流程步骤、Characters 草稿、MCP 客户端、Skill 里固定的 `capability@version`，在动作改形状后要么找不到，要么报错；
@@ -25,8 +27,8 @@
   - 插件自己的表被拒绝时，只停这个插件在这个项目里的实例，不拖整个项目（`packages/contracts/src/platform/plugin-database.ts:214`）；
   - 有离线快照命令 `molis-work home snapshot`（`apps/cli/README.md`）；
   - 有插件回放工具 `scripts/replay-plugins.mjs`：存量插件样本能加载、按 `upgrade_compatibility` 升级、能调用；
-  - 合同的读取兼容流程已经写进[合同变更流程](../../docs/system/CONTRACT-CHANGES.md)第 4 节，从「阶段二起点」生效；
-  - [C 端就绪方案](../archive/repository-anti-corruption/c-end-readiness.md) C-2 设计了库的升级链，C-3 设计了自动更新。
+  - 合同的读取兼容流程已经写进[合同变更流程](../../../docs/system/CONTRACT-CHANGES.md)第 4 节，从「阶段二起点」生效；
+  - [C 端就绪方案](../../archive/repository-anti-corruption/c-end-readiness.md) C-2 设计了库的升级链，C-3 设计了自动更新。
 
 本书把这些合成一个用户能感觉到的承诺，补上缺的几块，并把库的起点提前。
 
@@ -48,7 +50,7 @@
 
 **用户 2026-11-02 同意。**
 
-- 对抗式审查定了：所有版本收敛到初始，阶段一里动作与 Manifest 改形状时不升版本，直接在原版本上改（[台账](../../docs/reviews/adversarial-review-2026-11-01.md) N35）。
+- 对抗式审查定了：所有版本收敛到初始，阶段一里动作与 Manifest 改形状时不升版本，直接在原版本上改（[台账](../../../docs/reviews/adversarial-review-2026-11-01.md) N35）。
 - 库不走这条：库的结构变了而版本不升，旧库会被当成新库打开，比拒绝更糟。
 
 所以分开：
@@ -62,7 +64,7 @@
 N41 在统一起点核对当前版本。起点后，U1 第一次接手持久化格式的结构版本时，应将该项检查换成主人的连续升级与回放检查，再允许从 1 升到 2；动作、Manifest、提示词和角色继续按阶段一的版本规则核对。
 
 落地时同一批改：
-- [合同变更流程](../../docs/system/CONTRACT-CHANGES.md) §3 第 4 条（「改建库基线并升结构版本，版本不符的库被拒绝……不写迁移链」）；
+- [合同变更流程](../../../docs/system/CONTRACT-CHANGES.md) §3 第 4 条（「改建库基线并升结构版本，版本不符的库被拒绝……不写迁移链」）；
 - `AGENTS.md` 的「存量数据由维护改成现行形状」；
 - c-end-readiness C-2 第 1 条的起点。
 
@@ -251,15 +253,15 @@ N41 在统一起点核对当前版本。起点后，U1 第一次接手持久化�
 | 2026-11-06 | **金样与门禁全开**：第一份金样入库就开 `golden-replay` 和覆盖面，U1 合入后开「改建库语句必须升版本」 | 只开回放；只在发版前跑 | 用户定。CI 多一个约 5 分钟的任务，每份金样约 2～5 MB（估算） |
 | 2026-11-06 | **真实 Home 重建不等 05② C-1**，#1837 合入就按检查单做；`is_default` 改 `roles` 等走升级段，这几段算已同意 | 等全部改表进第 1 版；只等 C-1 的合同片 | 用户定。那一片实现要等 U1 和四份门禁就位，见 U1 设计 §14 |
 | 2026-11-11 | **「回到上一版」提前到第 25 批**（UPG-13，§7）：U6 里「保留上一版程序与升级前快照，一条命令或设置 › 更新里一个按钮恢复两者」随第 25 批做，说明卡上的「回到上一版」是真按钮；副本演练在 REL-4，更新器在 SRV-8。说明卡上的「更新到最新版」「发送诊断」依赖更新器（SRV-8）与诊断导出（REL-3），本批给说明和可复制的诊断号 | 本批只做说明、不做按钮；先放按钮、点了跳到说明版的设置页 | 用户 2026-11-11 弹窗选定。遇到升级失败，用户在说明卡上当场就能退回 |
-| 2026-11-04 | **某块暂不可用就地说明**（UPG-04/05/17）：打开出问题的那一块时，主区换成一张说明卡，写原因，给「回到上一版」「发送诊断」和可复制的诊断号；数据来自更新版本时给「更新到最新版」；插件需要更新时给「更新 <插件>」。其余插件与页面照常，不加全局提示。 | 首页顶部提示条加底栏小点 | 用户 2026-11-04 看预览选定。问题只在用到那一块时出现，不打扰别的工作；动作就在原因旁边。预览：[runtime-and-recovery](../../docs/design/runtime-and-recovery/README.md)「某块暂不可用」。 |
+| 2026-11-04 | **某块暂不可用就地说明**（UPG-04/05/17）：打开出问题的那一块时，主区换成一张说明卡，写原因，给「回到上一版」「发送诊断」和可复制的诊断号；数据来自更新版本时给「更新到最新版」；插件需要更新时给「更新 <插件>」。其余插件与页面照常，不加全局提示。 | 首页顶部提示条加底栏小点 | 用户 2026-11-04 看预览选定。问题只在用到那一块时出现，不打扰别的工作；动作就在原因旁边。预览：[runtime-and-recovery](../../../docs/design/runtime-and-recovery/README.md)「某块暂不可用」。 |
 | 2026-11-04 | **更新放在设置 › 更新**（UPG-12/13，§7）：显示当前版本、新版在副本上演练的结果与更新说明，演练通过后给「重启以更新」；同一页下方是「回到上一版」。不在底栏或首页另出提示。 | 演练通过后底栏右侧出「重启以更新」 | 用户 2026-11-04 选定。新版不静默安装，也不催；用户自己去看时才出现。 |
 | 2026-11-04 | **回到上一版时默认先把现在的数据另存一份**：回退对话框里「先把现在的数据另存一份」默认勾上，写明升级之后写的内容会回到那时的样子。 | 默认不勾 | 用户 2026-11-04 选定。回退会丢掉升级之后写的内容，默认留一份能找回。 |
 | 2026-11-04 | **升级中断后不挡启动、进来后再说**（UPG-06/19）：上次没做完的升级在开场里接着做完，只显示一行进度；进入后首页顶部一张卡说明结果，不先停下来让用户选「接着完成／全部退回」。接着做也失败时按 UPG-03 回到快照，再走就地说明。 | 开场先停一页让用户选 | 用户 2026-11-04 选定，与 UPG-19「需要用户做的决定不挡启动」一致。 |
-| 2026-11-04 | **定样原型按组件板实件重做，用户确认**：五个话题只留选定的方案 A；版面不变，部件换成组件板与产品的实件（产品的到达开场、工作台底栏与设置页，`mw-alert`、`mw-empty`、`mw-dialog`、`mw-check-row`、`mw-bar-status`、`mw-popover` 等），样式取自组件板当前 token。Dock 上的「暂不可用」点与种类色块组件板上没有，标「组件板新增」交 D 轨补标本 | 沿用拷贝的样式表与自画控件 | 用户 11-04 定：已选定方案、有界面的原型都按组件板实件重做；重做后用户确认。原型见 [`docs/design/runtime-and-recovery`](../../docs/design/runtime-and-recovery/README.md) |
+| 2026-11-04 | **定样原型按组件板实件重做，用户确认**：五个话题只留选定的方案 A；版面不变，部件换成组件板与产品的实件（产品的到达开场、工作台底栏与设置页，`mw-alert`、`mw-empty`、`mw-dialog`、`mw-check-row`、`mw-bar-status`、`mw-popover` 等），样式取自组件板当前 token。Dock 上的「暂不可用」点与种类色块组件板上没有，标「组件板新增」交 D 轨补标本 | 沿用拷贝的样式表与自画控件 | 用户 11-04 定：已选定方案、有界面的原型都按组件板实件重做；重做后用户确认。原型见 [`docs/design/runtime-and-recovery`](../../../docs/design/runtime-and-recovery/README.md) |
 
 ## 11. 开工前检查
 
-对 U1、U2 答（[开发流程](../post-anticorruption-roadmap/reference/development-workflow.md)第 4 节）。U3 与 U6 的「回到上一版」的开工前检查答在 [owner-isolation-and-rollback-design.md](owner-isolation-and-rollback-design.md) §9（已随第 25 批实现）；U4、U5、U6 的副本演练与更新器、U7 开工时各自再答。
+对 U1、U2 答（[开发流程](../../post-anticorruption-roadmap/reference/development-workflow.md)第 4 节）。U3 与 U6 的「回到上一版」的开工前检查答在 [owner-isolation-and-rollback-design.md](owner-isolation-and-rollback-design.md) §9（已随第 25 批实现）；U4、U5、U6 的副本演练与更新器、U7 开工时各自再答。
 
 | # | 项 | 回答 |
 | --- | --- | --- |

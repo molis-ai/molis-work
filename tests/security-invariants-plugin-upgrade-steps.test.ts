@@ -1,5 +1,5 @@
 // S-upgrade-plugin-steps-scope (docs/system/security-invariants/; the design's provisional S-147, S-46 carried to a plugin's upgrade
-// steps; specs/upgrade-continuity/upgrade-chain-design.md §2.4, §10): a plugin's steps reach
+// steps; specs/archive/upgrade-continuity/upgrade-chain-design.md §2.4, §10): a plugin's steps reach
 // only that plugin's own tables, by the same checks for a plugin of the Host's own build and an installed one, and an installed plugin
 // may not declare steps at all until U4. Every refusal here is asserted by its result only: the code, and a library left exactly as
 // it was, the platform's tables, every other plugin's and the plugin's own. The libraries are temporary files.

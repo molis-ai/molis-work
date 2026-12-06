@@ -2,9 +2,9 @@
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
 > 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
+> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
 
-**开发前阶段（2026-11-26 定）：** 产品尚未对外发布，零存量外部用户、零旧 Home 保留、零数据迁移、零开发金样。所有持久化 SQLite 库与带版本文件一律固定为干净 v1 基线（见 [CHECKLIST.md 第 3 节](../releases/CHECKLIST.md#3-各库版本表)），改结构直接原地修改 v1 基线、不写 `upgrades` 升级步骤；版本或结构不符时直接拒绝打开（只有派生搜索索引清空重建），不兼容的旧本机开发 Home 直接删除并干净重建。通用升级引擎代码仅休眠保留供未来 1.0 对外发布启用（见 [升级连续性](../../specs/upgrade-continuity/spec.md)）。
+**开发前阶段（2026-11-26 定）：** 产品尚未对外发布，零存量外部用户、零旧 Home 保留、零数据迁移、零开发金样。所有持久化 SQLite 库与带版本文件一律固定为干净 v1 基线（见 [CHECKLIST.md 第 3 节](../releases/CHECKLIST.md#3-各库版本表)），改结构直接原地修改 v1 基线、不写 `upgrades` 升级步骤；版本或结构不符时直接拒绝打开（只有派生搜索索引清空重建），不兼容的旧本机开发 Home 直接删除并干净重建。通用升级引擎代码仅休眠保留供未来 1.0 对外发布启用（见 [升级连续性](../../specs/archive/upgrade-continuity/spec.md)）。
 
 索引 Home 容器门：Memory ledger 基线 1，普通打开只认当前版本。`agent-runtime/records.sqlite` 是 SDK 拥有的 Memory 共享材料，原 `storage.key` 仍是密钥依赖；App 不读写其业务 SQL。SDK 清理回执可以多条记录共用同一 DB 路径，不能据单条回执删除整库。
 
@@ -24,7 +24,7 @@ W5-16 A：Home 的排他使用由 storage 的同一 SQLite owner 提供，锁仍
 | 列 | 含义 |
 | --- | --- |
 | owner | 定义这个库或文件的结构、并且是唯一写者的目录。写“宿主”的，结构定义在 `apps/local-host`，宿主是事实上的 owner，这是否合理见第 11 节。 |
-| 种类 | SQLite 带版本：经 `applySqliteBaseline`（`packages/storage/src/sqlite-baseline.ts`）建库，打开时版本或结构不符即拒绝（通用升级引擎 `apps/local-host/src/home-upgrade.ts` 休眠保留供 1.0 启用，开发前阶段全部固定 v1、零升级段）。SQLite 自带版本：用自己的 meta 表或自己读写 `user_version`。JSON 文件。加密文件。目录。WAL 表示打开时设了 `journal_mode = WAL`，旁边会有 `-wal`、`-shm`；没写 WAL 的是 SQLite 默认回滚日志，旁边可能有 `-journal`。 |
+| 种类 | SQLite 带版本：经 `applySqliteBaseline`（`packages/storage/src/sqlite-baseline.ts`）建库，打开时版本或结构不符即拒绝，不转换（开发前阶段全部固定 v1，零迁移；没有升级过程，决定 70）。SQLite 自带版本：用自己的 meta 表或自己读写 `user_version`。JSON 文件。加密文件。目录。WAL 表示打开时设了 `journal_mode = WAL`，旁边会有 `-wal`、`-shm`；没写 WAL 的是 SQLite 默认回滚日志，旁边可能有 `-journal`。 |
 | 版本 | 版本方案和现行版本。 |
 | 备份 | 必备份：用户事实或配置，丢了不可再得。密钥：密钥或凭据，必须和它加密的数据取同一时点，不进共享位置与日志。可重建：删了代码会重建。日志：不必备份。前四类是路线图的分类；程序（安装器写入，可由安装包重装）和临时（锁、暂存、残留，从不备份）是本表为了把安装物和锁文件放进同一张表加的。 |
 | 卸载 | `purge` 指 `uninstall --purge-user-data`，删除 `apps/local-host/src/installer/uninstall.ts:44-56` 列出的路径。“普通”指不带 purge 的 `uninstall`，只删安装器自有的程序文件（`apps/local-host/src/installer/uninstall-files.ts:15-48`）。“否”表示两者都不碰。 |
@@ -58,7 +58,7 @@ Home 里有 46 种 SQLite 文件。42 种权威库中，30 种按 Home 保存，
 
 
 
-Host 持同一 Home 租约，按实际 Catalog 成员和声明的 Home 库检查主文件与侧车。可信热日志先由 SQLite 恢复，旧发布记录必须为零才读取 U1 戳记或续跑升级。项目模式切换发生在托管打开时。关闭时等已安装项目插件的 SQL 子进程实际退出才归还租约。
+Host 持同一 Home 租约，按实际 Catalog 成员和声明的 Home 库检查主文件与侧车。可信热日志先由 SQLite 恢复，被打断的跨库写由取锁时的恢复收尾（`recovery/`），之后才开业务库。项目模式切换发生在托管打开时。关闭时等已安装项目插件的 SQL 子进程实际退出才归还租约。
 
 ### 3.2 助理与平台服务（Home 级）
 
@@ -270,8 +270,6 @@ Cloud discussion uses the signed-in account's `home/home.db`. The Host registers
 | `logs/action-calls.jsonl` | `apps/local-host/src/action-call-log.ts`：诊断记录，不存输入输出。每个命令一行，读取只在失败时一行，处理器之前就被拒的调用一行（标「未执行」）；被拒的行与失败的读取只存谁、什么动作、结果与错误码，执行过又失败的命令另存前 200 字的错误信息；每行带这次操作的编号 `call_id`；连续相同的结果合并成一行（另存最近 20 个编号）；超过 2000 行时重写，执行过的命令留最近 1000 条、其余留最近 200 条；没有编号的旧行不读，重写时去掉 | JSON Lines | 日志 | purge（`installer/uninstall.ts:48`） |
 | `bin/molis-work`、`molis-work-mcp`、`molis-work-web` | 安装器；`installer/home.ts:24`，名字 `installer/home-contract.ts:26` | 启动脚本 | 程序 | 普通（`installer/uninstall-files.ts:31`，改过的启动脚本算冲突并停止） |
 | `releases/molis-work-<version>/` | 安装器；`installer/home.ts`，清单 `release.json` 的 `schema_version` = 1（`installer/home-release.ts`）；暂存目录 `.staging-*`。只读当前完整 embedded 元数据，旧形状拒绝；当前元数据的程序文件损坏仍可修复 | 目录 | 程序 | 普通（`installer/uninstall-files.ts`，release 元数据不符合当前完整形状则冲突并停止） |
-| `releases/previous/` | 安装器；`apps/local-host/src/installer/home-rollback.ts` 的 `keepPreviousRelease`：换程序时留下的上一版，`installation.json`（换之前的安装记录原样）、`rollback.json`（`format.home.release.rollback` 第 1 版：版本、摘要、程序所在的相对路径、换程序那一刻的升级戳记、留下的时间）和同版本重建时搬进来的 `release/`；不同版本的旧程序留在 `releases/molis-work-<旧版本>/` 原处。只留一个，`home rollback` 用完即删（U3 §5） | 目录 + JSON · `schema_version` = 1 | 程序 | 普通（`installer/uninstall-files.ts`，记录读不了则冲突并停止） |
-| `config/rollback-hold.json` | 安装器；`home rollback` 写、任何真的换了程序的安装删（`installer/home-rollback.ts`）；桌面 `web_service.rs` 读，内置运行时不比 `rolled_back_from` 新就不自动装 | JSON · `format.home.release.rollback_hold` 第 1 版 | 程序 | 普通（同上，读不了则冲突并停止） |
 | `run/presence.json` | `apps/local-host/src/host-presence.ts`：宿主每 60 秒写一次还活着，正常退出写 `stopped_at`；下次启动据此记一段没在运行（`quit`／`crash`），两次之间隔了 3 分钟以上记一段 `sleep`；只留最近 20 段，只有时间、没有内容（resident-runtime-design §3） | JSON · `format.home.run.presence` 第 1 版 | 关于这一次运行的记录，没有业务内容：备份不复制，恢复时原地保留 | purge（`homeStores()` 登记 `run`） |
 | `run/expired-seen.json` | `apps/local-host/src/runs-expired-seen.ts`：人在运行面板上对「7 天没处理、已自动跳过」的汇总点过「知道了」时，按主人（项目＋提供方）记的那一刻；各主人只数之后才到期或才记下的，同一份汇总重启后不再说（BL-missed-runs-never-expire）；只有主人键与时刻，没有内容，超过 1000 个主人时丢最旧的键（不按时间丢） | JSON · `format.home.run.expired-seen` 第 1 版 | 关于这台机器上说过什么，没有业务内容（随 `run`） | purge（`homeStores()` 登记 `run`） |
 | `run/endpoint.json` | `apps/local-host/src/host-endpoint.ts`：宿主开始监听后写端口、进程号、开始时间，不含令牌，退出时只删自己写的那份；只是指路，桌面（`host_port.rs`）、启动器与命令行读了照旧核身份（S-07、S-14），核不过就当没有（§6，BL-108） | JSON · `format.home.run.endpoint` 第 1 版 | 同上 | 同上 |
@@ -280,7 +278,7 @@ Cloud discussion uses the signed-in account's `home/home.db`. The Host registers
 | `runtime-integrations/<runtime>.json` | `installer/runtime-integration-receipt.ts` / `installer/runtime-integration.ts`：Molis Work 往用户 Runtime 配置里写了哪些条目的所有权收据 | JSON · `schema_version` = 1（`format.runtime.integration.receipt`，干净 v1，不含已退役的 `goal-advance` Skill 链接） | 必备份（很小；没有它，卸载无法证明条目是自己写的） | purge（`installer/uninstall.ts:55`）；移除接入时单独删（`installer/runtime-integration.ts:177`） |
 | `runtime-config-backups/<runtime>/<plan>.bak` | `installer/runtime-config-backups.ts`：原 Runtime 配置的 owner 引用，完整正文在现有 SecretStore 中密封；公开 `readRuntimeConfigBackup` 明确恢复读取 `{contents, mode}` | JSON · `schema_version` = 1，owner `molis-work-runtime-config-backup-v1`，含 Runtime/plan 身份、`auth_ref` 与原权限 | 必备份，引用与 vault 同点、依赖同 Home 原 master；非法或旧原文条目拒绝 | purge（`installer/uninstall.ts:54`） |
 | `runtime-integration-attempts/<plan>-<uuid>.json` | `installer/runtime-integration.ts:342`：回滚记录 | JSON · `schema_version` = 1 | 日志 | purge；真实 Home 里还没有 |
-| `upgrade/` | `apps/local-host/src/home-upgrade.ts`、`apps/local-host/src/home-upgrade-ledger.ts`：通用升级引擎目录（`ledger.json`、`state.json`、`notice.json` 与快照）；开发前阶段通用升级引擎休眠保留、零具体迁移段 | JSON · `schema_version` = 1 | 休眠的通用升级引擎目录，属于这台机器：备份不复制，恢复时原地保留 | purge |
+| `recovery/` | `packages/storage/src/rollback-journal.ts` 的 `RECOVERY_DIRECTORY`：取锁时回放被打断的跨库写所用的暂存副本（`.rj-*`），用完即删 | 临时 SQLite 副本 | 属于这台机器：备份不复制，恢复时原地保留 | purge |
 | `backups/` | 没有任何代码写它；只出现在卸载的清除与保留清单里（`installer/uninstall.ts:47`、`:81`） | 保留名，没有内容可分类 | 无 | purge |
 
 MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引用及客户端/范围/权限/启停字段，不在读取时转换旧格式。
@@ -314,7 +312,7 @@ MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引
 
 **不复制、恢复时留在原处（`PRESERVED_PATHS`，每组的理由也写在代码里）：**
 - 不变量禁止进快照的凭据材料（C-02、S-07、S-12）：`security/secrets.key`、`agent-runtime/storage.key`、MCP 客户端凭据、`config/native-session-token`、`config/web-control-token`、残留的 `config/casebook.json`、浏览器登录态 `browser/profile`。恢复后这些就是现在这台机器上的样子；快照里的连接或授权若依赖现在已没有的凭据，表现为要重新登录或重新连接。反过来，快照之后才建立的连接，其记录随恢复消失：快照清单只记下当时已有的 MCP 客户端凭据的**文件名**（`client_credentials`，不含内容），恢复交换完后，Home 里不在这份名单上的客户端凭据移进这次的 `restore-originals-<op>`，不再替一个已不存在的连接应答；对应 Runtime 要重新接入。这一步在恢复日志之下做，`--recover` 也会做完。
-- 可再生、可重装或临时的：`logs`、`agent-runtime/logs`、`run`、`bin`、`releases`、`upgrade`、`backups`、`browser/downloads`、`browser/uploads`，以及与 `bin`/`releases` 配套的安装记录 `config/installation.json`、`config/web-service.json`、`config/uninstall.json`、`config/rollback-hold.json`。
+- 可再生、可重装或临时的：`logs`、`agent-runtime/logs`、`run`、`bin`、`releases`、`recovery`、`backups`、`browser/downloads`、`browser/uploads`，以及与 `bin`/`releases` 配套的安装记录 `config/installation.json`、`config/web-service.json`、`config/uninstall.json`。
 - 这台设备与服务端同步的状态（`sync/`，以及每个账号 Home 里的 `spaces/<id>/sync/`）：这是这台设备与服务端的当前约定，内容回退后的对齐归以后的服务端同步（用户 2026-12-01 定「不退，保持现在的」）。其中 `sync.db` 的 `sync_policy` 与 `sync_payload_modes` 决定哪些内容外发、以什么方式外发，也是外发授权，但不随快照换回，这是「全部按备份」的有意例外：`sync_policy` 只是服务端空间策略的本机缓存（保存时先写服务端，再缓存回执，下次同步还会从服务端刷新），退回旧缓存不会撤回服务端的策略，只会让本机与服务端不一致；`sync_payload_modes` 钉住每个集合已外发正文的本机保护方式，要和已在服务端与队列里的正文一致，退回后会与这些正文对不上（`pinSyncProtection` 会拒绝）。要改外发范围，在恢复后的设置里改，经服务端生效。项目默认输出目录 `outputs/`（SSC-23）：维持现状，不进备份（用户 2026-12-01 定）。
 - 恢复本身用到的：`storage-space.json`（恢复要求空间一致，C-11）、存储锁（C-12）、恢复日志与暂存区、原内容区。
 

@@ -38,8 +38,7 @@ CREATE TABLE character_runs (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
-CREATE INDEX character_runs_by_character ON character_runs (owner_actor_id, project_id, character_id, created_at);`)+CHARACTER_ROLE_TABLES_SQL+replicaSchemaSql('characters') + CHARACTERS_SYNC_TRIGGERS,
-  upgrades: [] };
+CREATE INDEX character_runs_by_character ON character_runs (owner_actor_id, project_id, character_id, created_at);`)+CHARACTER_ROLE_TABLES_SQL+replicaSchemaSql('characters') + CHARACTERS_SYNC_TRIGGERS };
 
 /** The Characters store in the Home's store registry (W4-11): `characters/characters.sqlite`. */
 export const CHARACTERS_HOME_STORE = { path: "characters", library: { baseline: CHARACTERS_STORE_BASELINE, file: "characters.sqlite" }, replication: createCharactersReplicationBinding } as const satisfies HomeStoreDeclaration;

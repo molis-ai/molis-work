@@ -14,9 +14,8 @@ const libraries = homeStores().stores.flatMap(store => store.library ? [[store.p
 const pluginRuntimeBaseline = () => homeStores().stores.find(store => store.path === "plugin-runtime")!.library!.baseline;
 
 for (const [name, baseline] of libraries) {
-  test(`N41-PERSONAL-01 the ${name} store stays at v1 with zero upgrade steps, initializes cleanly and reopens intact`, () => {
+  test(`N41-PERSONAL-01 the ${name} store stays at v1, initializes cleanly and reopens intact`, () => {
     assert.equal(baseline.version, 1, `${name}: pre-release Home store baseline stays at version 1`);
-    assert.deepEqual(baseline.upgrades ?? [], [], `${name}: pre-release Home store baseline declares no upgrade steps`);
     const root = mkdtempSync(join(tmpdir(), `home-baseline-${name.replace(/[^a-z0-9_-]/giu, "_")}-`));
     const file = join(root, "store.db");
     try {
@@ -183,7 +182,7 @@ test("RAR-02 held RO plugin-runtime reads reuse their handle, see live writes, a
   };
   checkTamper(() => { const db = new DatabaseSync(file); try { db.exec("CREATE TABLE unexpected (kept TEXT);"); } finally { db.close(); } }, { code: "actions.execution_failed", message: /结构与当前基线不一致/u });
   checkTamper(() => { const db = new DatabaseSync(file); try { db.exec("DROP TABLE plugin_private_values;"); } finally { db.close(); } }, { code: "actions.execution_failed", message: /结构与当前基线不一致/u });
-  checkTamper(() => { const db = new DatabaseSync(file); try { db.exec("PRAGMA user_version=99;"); } finally { db.close(); } }, { code: "storage.store_too_new", message: /结构版本是 99/u });
+  checkTamper(() => { const db = new DatabaseSync(file); try { db.exec("PRAGMA user_version=99;"); } finally { db.close(); } }, { code: "storage.schema_version_mismatch", message: /结构版本是 99/u });
   checkTamper(() => {
     const other = ensureStorageSpace(join(root, "other-owner"));
     const db = new DatabaseSync(file);
@@ -207,7 +206,7 @@ test("the Characters store refuses tables without a version and a newer version,
     finally { db.close(); }
   };
   const mismatch = (error: unknown) => (error as { code?: string }).code === "storage.schema_version_mismatch";
-  const tooNew = (error: unknown) => (error as { code?: string }).code === "storage.store_too_new";
+  const tooNew = (error: unknown) => (error as { code?: string }).code === "storage.schema_version_mismatch";
   const unversioned = store("unversioned", "CREATE TABLE character_records (id TEXT PRIMARY KEY, body TEXT); INSERT INTO character_records VALUES ('old', '旧草稿');");
   assert.throws(() => openCharacters(unversioned, "actor"), mismatch);
   assert.deepEqual(state(unversioned), { version: 0, rows: 1 }, "the unversioned store keeps its row and is not stamped");

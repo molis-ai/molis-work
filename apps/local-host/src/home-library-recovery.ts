@@ -1,22 +1,19 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
 import {
-  assertStorageOwner, pluginLibraryFile, readDatabaseSpace, readStorageSpace, readUpgradeStore, recoverSqliteRollbackJournals, sqliteRollbackSidecars, upgradeStepsProblem,
+  assertStorageOwner, pluginLibraryFile, readDatabaseSpace, readStorageSpace, recoverSqliteRollbackJournals, sqliteRollbackSidecars,
   type RollbackLibrary, type SqliteDatabase, type StorageOwner, type StorageSpace,
 } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { partitionOfDatabasePath, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { artifactRowLibraryDeclarations, type ArtifactRowLibraryDeclaration } from "./artifact-row-library-declarations.js";
 import { projectRollbackSidecars, assertArtifactProjectIdentity, wrongArtifactSpace } from "./artifact-row-storage-policy.js";
-import { assertSqliteLibraryReady, pendingSqliteRecovery } from "@molis-ai/molis-work-storage";
+import { pendingSqliteRecovery } from "@molis-ai/molis-work-storage";
 import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { projectDatabases } from "./platform-upgrade-stores.js";
+import { projectDatabases } from "./project-database-paths.js";
 import { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
-
-const quoted = (value: string) => `"${value.replaceAll('"', '""')}"`;
 
 /** A partition's own library file that pins artifacts (`databases.partition`), with the partition it belongs to when known. */
 interface PinnedLibraryFile { readonly declaration: ArtifactRowLibraryDeclaration; readonly path: string; readonly partitionId?: string }
@@ -27,7 +24,7 @@ function pinnedLibraryFiles(declarations: readonly ArtifactRowLibraryDeclaration
     ...partition.id === undefined ? {} : { partitionId: partition.id } })));
 }
 
-/** The normal Home owner and U1 share this entry, before checking an upgrade stamp or opening a business database. */
+/** The Home owner's first step after taking the lock, before opening any business database (C-12 crash recovery). */
 export function recoverHomeLibraryTransactions(home: string, owner: StorageOwner, expected?: StorageSpace): void {
   const declarations = artifactRowLibraryDeclarations();
   const root = realpathSync(home), lock = { home: root, lockDirectory: agentRuntimeDirectory(root), owner };
@@ -54,7 +51,7 @@ export function recoverHomeLibraryTransactions(home: string, owner: StorageOwner
     try { return readPluginRuntimeRecords(store); } finally { store.close(); }
   })();
   const libraries: RollbackLibrary[] = files.map(({ declaration: { library }, path }) => {
-    const baseline = { version: library.version, schema: library.schema, ...library.upgrades ? { upgrades: library.upgrades } : {} };
+    const baseline = { version: library.version, schema: library.schema };
     return { path, kind: "home", version: library.version, baseline, initialSpace: space, inspect: inspectSpace };
   });
   const projects: RollbackLibrary[] = projectDatabases(root, space).map(relative => {
@@ -81,32 +78,4 @@ export function assertHomeLibrarySnapshotReady(home: string, owner: StorageOwner
   assertStorageOwner(agentRuntimeDirectory(root), owner);
   const partitionFiles = pinnedLibraryFiles(declarations, partitionRootsOnDisk(root).map(partition => ({ root: partition })));
   if (projectRollbackSidecars(root).length > 0 || partitionFiles.some(file => sqliteRollbackSidecars(file.path).length > 0)) throw pendingSqliteRecovery();
-}
-
-/** Before accepting any new pins, allow the old build's original author to finish outstanding pins under its own authority. */
-export function assertNoPendingArtifactRows(home: string, owner: StorageOwner): void {
-  const declarations = artifactRowLibraryDeclarations();
-  if (declarations.length === 0) return;
-  const root = realpathSync(home), space = readStorageSpace(root);
-  assertStorageOwner(agentRuntimeDirectory(root), owner);
-  for (const { declaration: { manifest, library, pins }, path: file } of pinnedLibraryFiles(declarations, partitionRootsOnDisk(root).map(partition => ({ root: partition })))) {
-    if (!pins.pending_column) continue;
-    if (!lstatSync(file, { throwIfNoEntry: false })) continue;
-    assertSqliteLibraryReady(file);
-    const ids = readUpgradeStore(file, db => {
-      // Retained for third-party signed plugin upgrades (and future 1.0 releases; pre-dev built-in libraries stay at v1 with empty `upgrades`):
-      // an older plugin library whose declared steps reach `library.version` may still hold pending pins from the prior version, read here
-      // before the upgrade below moves the library forward. Too-new, unversioned, or broken-chain libraries are left untouched here so
-      // ensureHomeUpgraded isolates only that plugin instead of crashing the entire Home.
-      const found = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
-      const upgradable = found >= 1 && found < library.version && upgradeStepsProblem(library, found) === undefined;
-      if (!upgradable && found !== library.version) return [];
-      if (!space || JSON.stringify(readDatabaseSpace(db)) !== JSON.stringify(space)) throw wrongArtifactSpace();
-      return db.prepare(`SELECT ${quoted(pins.id_column)} AS id FROM ${quoted(pins.table)} WHERE ${quoted(pins.pending_column!)} IS NOT NULL LIMIT 20`)
-        .all().map(row => String(row.id));
-    });
-    if (ids.length > 0) throw new ActionError("actions.conflict", "发现原发布待处理记录，请由原作者在原版本完成后再启动", {
-      details: { plugin_uuid: manifest.plugin_uuid, pending_ids: ids },
-    });
-  }
 }

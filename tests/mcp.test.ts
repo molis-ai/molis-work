@@ -108,11 +108,9 @@ it("returns structured reader-too-old diagnostics without exposing the catalog p
       }) as { result: { isError: boolean; content: Array<{ text: string }> } };
       const errorText = response.result.content[0]?.text ?? "";
       assert.equal(response.result.isError, true);
-      assert.match(JSON.parse(errorText).error, new RegExp(`Molis Work catalog schema=${futureSchema}`));
-      assert.match(errorText, /"code":"storage\.store_too_new"/);
-      assert.match(errorText, new RegExp(`"actual_schema_version":${futureSchema}`));
-      assert.match(errorText, new RegExp(`"supported_schema_max":${CATALOG_SCHEMA_VERSION}`));
-      assert.match(errorText, /"recovery":"upgrade_then_context_resolve"/);
+      assert.match(errorText, /"code":"storage\.schema_version_mismatch"/);
+      assert.match(errorText, new RegExp(`"found":${futureSchema}`));
+      assert.match(errorText, new RegExp(`"expected":${CATALOG_SCHEMA_VERSION}`));
       assert.doesNotMatch(errorText, new RegExp(databasePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });

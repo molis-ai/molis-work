@@ -625,10 +625,15 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     ["/lease", 500, { error: "STORAGE_UNAVAILABLE: The lease store could not be written.", code: "actions.execution_failed" }, "common.error.storage-unavailable"],
     ["/pool-full", 500, { error: "RESOURCE_CAPACITY_FULL: Publishing these resources would pass the total capacity limit.", code: "actions.execution_failed" }, "common.error.runtime-room-full"],
   ];
+  // A store refused for its version or shape keeps its own Chinese sentence in zh; other languages read the storage words, not 「请检查输入」.
+  const storeRefusals: Array<[string, number, Record<string, unknown>]> = [
+    ["/store-version", 400, { error: "home/home.db 的结构版本是 2，这个版本的 Molis Work 用 1，不能在这里使用。它没有被改动：请备份后移走它让它重建。", code: "storage.schema_version_mismatch" }],
+    ["/store-shape", 400, { error: "home/home.db 里的 notes 与 notes 现在登记的建表语句结构不同。", code: "storage.schema_structure_mismatch" }],
+  ];
   const lookalikes = POOL_FULL_LOOKALIKES.map((error, at) => [`/size-${at}`, { error, code: "actions.execution_failed" }] as const);
   const server = await serveNativeHttp(async (_request, response, url) => {
     const locale = (url.searchParams.get("locale") ?? "zh") as "zh" | "en" | "ja";
-    const entry = runtimeChecks.find(([path]) => path === url.pathname), lookalike = lookalikes.find(([path]) => path === url.pathname);
+    const entry = runtimeChecks.find(([path]) => path === url.pathname) ?? storeRefusals.find(([path]) => path === url.pathname), lookalike = lookalikes.find(([path]) => path === url.pathname);
     if (!entry && !lookalike) return false;
     runWithLocale(locale, () => entry ? sendLocalWebJson(response, entry[1], entry[2]) : sendLocalWebJson(response, 500, lookalike![1]));
     return true;
@@ -637,6 +642,10 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     for (const phase of ["standalone", "installed"] as const) {
       if (phase === "installed") installHostUiText();
       for (const locale of ["zh", "en", "ja"] as const) {
+        for (const [path, , body] of storeRefusals) {
+          const res = await server.post(`${path}?locale=${locale}`, "{}");
+          assert.equal(res.body.error, locale === "zh" ? body.error : packs[locale].messages["common.error.storage-unavailable"], `${phase}:${locale}:${path}`);
+        }
         for (const [path, , , key] of runtimeChecks) {
           const res = await server.post(`${path}?locale=${locale}`, "{}");
           assert.equal(res.body.error, packs[locale].messages[key], `${phase}:${locale}:${key} matches workbench/${locale}.json verbatim`);

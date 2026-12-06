@@ -250,7 +250,7 @@ test("UPP-02 S-personal-partition-reserved service-layer deletion, recycle, sync
     "uninstall receipt preserved_projects excludes personal space and demo");
 }));
 
-test("UPP-01 partition path patterns reject projects/personal/* and Home upgrade diagnostics never match personal-space/", async () => withHome(async home => {
+test("UPP-01 partition path patterns reject projects/personal/* and Home plugin diagnostics never name personal-space/", async () => withHome(async home => {
   assert.equal(matchesPartitionPattern(`${PARTITION_PATTERN}/molis-work.db`, "personal-space/molis-work.db"), true);
   assert.equal(matchesPartitionPattern(`${PARTITION_PATTERN}/molis-work.db`, "projects/proj-1/molis-work.db"), true);
   assert.equal(matchesPartitionPattern(`${PARTITION_PATTERN}/molis-work.db`, "projects/personal-note/molis-work.db"), true);
@@ -261,26 +261,12 @@ test("UPP-01 partition path patterns reject projects/personal/* and Home upgrade
   assert.equal(partitionOfRelativePath("projects/personal/molis-work.db"), null);
   assert.equal(partitionOfRelativePath("projects/.staging-1/molis-work.db"), null);
 
-  // A Home-level plugin table refusal (library === null) must skip `personal-space/` ledger units and match only Home units.
-  const upgradeDir = join(home, "upgrade");
-  mkdirSync(upgradeDir, { recursive: true, mode: 0o700 });
-  writeFileSync(join(upgradeDir, "ledger.json"), `${JSON.stringify({
-    schema_version: 1,
-    home_identity: "unbound",
-    run_id: "run-home-only",
-    from: null,
-    to: "a".repeat(64),
-    started_at: "2026-11-25T00:00:00.000Z",
-    units: [
-      { kind: "plugin_tables", owner: "01690c78-ebe1-41ac-9a8d-5bed907695ab", relative_path: "personal-space/molis-work.db#01690c78-ebe1-41ac-9a8d-5bed907695ab", group: null, from: 1, to: 2, state: "too_new", error: null },
-      { kind: "plugin_tables", owner: "01690c78-ebe1-41ac-9a8d-5bed907695ab", relative_path: "plugin-libraries/6806b778-ba44-4fef-8cc6-3d3ce22dd51a#01690c78-ebe1-41ac-9a8d-5bed907695ab", group: null, from: 1, to: 2, state: "failed", error: null },
-    ],
-  })}\n`, { mode: 0o600 });
+  // A Home-level plugin table refusal (library === null) names the Home, never `personal-space/`.
   const homeRefusal = describePluginTablesRefusal(home, "01690c78-ebe1-41ac-9a8d-5bed907695ab", null, { code: "plugin.home_database.version_mismatch" });
   assert.ok(homeRefusal);
   assert.equal(homeRefusal.project_id, null);
-  assert.equal(homeRefusal.reason, "upgrade_failed", "must match the Home unit, not the personal-space too_new unit");
-  assert.equal(homeRefusal.diagnostic_id, diagnosticId("run-home-only", "plugin-libraries/6806b778-ba44-4fef-8cc6-3d3ce22dd51a#01690c78-ebe1-41ac-9a8d-5bed907695ab"));
+  assert.equal(homeRefusal.reason, "upgrade_failed");
+  assert.equal(homeRefusal.diagnostic_id, diagnosticId("home#01690c78-ebe1-41ac-9a8d-5bed907695ab"));
 }));
 
 /** A genuinely initialized Home with project A, in its own area, the snapshot's destination beside it. */

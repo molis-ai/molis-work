@@ -142,7 +142,7 @@ test("RAC-2361 RAC-496 a noncurrent library is refused by the Host without rewri
   // One above the current library (2 since 05②), which no build of this code can have written.
   const tooNew = PROJECT_DATABASE_BASELINE.version + 1;
   const old = new DatabaseSync(file); old.exec(PROJECT_DATABASE_BASELINE.schema); old.exec(`PRAGMA user_version = ${tooNew}`); old.close();
-  assert.throws(() => new LocalProjectDatabase(file), (error: { code?: string; details?: { found?: number; expected?: number } }) => error.code === "storage.store_too_new" && error.details?.found === tooNew && error.details?.expected === PROJECT_DATABASE_BASELINE.version);
+  assert.throws(() => new LocalProjectDatabase(file), (error: { code?: string; details?: { found?: number; expected?: number } }) => error.code === "storage.schema_version_mismatch" && error.details?.found === tooNew && error.details?.expected === PROJECT_DATABASE_BASELINE.version);
   const after = new DatabaseSync(file, { readOnly: true });
   try { assert.equal((after.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, tooNew, "and left as it was"); } finally { after.close(); }
 });

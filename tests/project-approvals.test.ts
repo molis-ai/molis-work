@@ -491,7 +491,7 @@ test("权限服务：本人开口时助理能抹本人自己空间里的记忆�
   for (const subject of [plugin, { kind: "workflow", workflowId: "w" }, { kind: "mcp_client", clientId: "agent:codex" }, { kind: "mcp", serverId: "srv" },
     { kind: "scheduled_task", taskId: "t1" }, { kind: "system" }] as PermissionSubject[]) {
     library.enable(subject, true);
-    assert.notEqual(erase(subject).verdict, "allow", subject.kind);
+    assert.deepEqual(erase(subject), refused, subject.kind);
   }
   // Disabled (C-09) or explicitly denied this memory: refused before the table is looked at.
   library.enable(assistant, false);

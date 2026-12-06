@@ -8,7 +8,7 @@ import { fromEntryMeta, toEntryMeta } from "./facts.js";
 import { memoryErrors } from "./errors.js";
 import { assertManagedMemorySession } from "./classification.js";
 import { placeOf } from "./places.js";
-import { changeView } from "./shapes.js";
+import { changeView, memoryActor } from "./shapes.js";
 
 interface Ports {
   backend: MemoryBackendPort;
@@ -125,15 +125,20 @@ export class MemoryMoves {
           operations.committed(caller, move, { memory_id: created.entry.memory_id, version: created.entry.version });
           // A reused copy whose first try got as far as this keeps that try's record.
           if (!ledger.revisions(created.entry.memory_id).some(one => one.version === created.entry.version))
-            ledger.addRevision(created.entry.memory_id, { version: created.entry.version, change: "created", by: "person", at: stamp.at });
+            ledger.addRevision(created.entry.memory_id, { version: created.entry.version, change: "created", by: memoryActor(caller), at: stamp.at });
         });
       } catch (error) { unfinished(error); }
     }
     try { await this.ports.purge(caller, source, stamp.expected_version!, target.moved ? to as "personal" | "project" : undefined); }
     catch (error) { unfinished(error); }
-    // The original is gone: an erase is done, and its change is recorded even if the call was stopped meanwhile.
-    if (kind === "move") caller.signal?.throwIfAborted();
-    const change = this.ports.record(caller, destination, kind);
+    let change: MemoryChangeRecord;
+    try { caller.signal?.throwIfAborted(); change = this.ports.record(caller, destination, kind); }
+    catch (error) {
+      if (kind !== "erase") throw error;
+      // The original is gone, so the erase is done; a call stopped or revoked meanwhile writes nothing more (C-09), its change included.
+      throw memoryErrors.unavailable("已经抹掉了：原来那条和它的历史版本已清除，抹掉后的新一条在；只是这次变动没来得及记进最近变动",
+        { operation_id: caller.operation_id, erase: "done-unrecorded", memory_id: destination.entry.memory_id, cause: (error as { code?: unknown } | null)?.code ?? null });
+    }
     return { memory: scopes.item(destination), change: changeView(change) };
   }
 

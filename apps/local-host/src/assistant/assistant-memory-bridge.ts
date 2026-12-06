@@ -75,13 +75,14 @@ export class AssistantMemoryBridge {
   }
 
   /** The round's memory tools (see assistant-memory-tools.ts), or none when forming memories is off. */
-  memoryTools(work: StoredWork): AgentMemoryTools | undefined {
+  /** `hostStarted`: a round the Host started itself, not on the person's words; it is given nothing that rests on their asking (erase). */
+  memoryTools(work: StoredWork, hostStarted = false): AgentMemoryTools | undefined {
     const memory = this.ports.memory?.();
     if (!memory) return undefined;
     const projectId = work.project_ref?.project_id ?? null, recipe = this.chosenMemory.get(work.work_id);
     if (!recipe) return undefined;
     return assistantMemoryTools({ memory, controlled: (control, bindChangeTarget, checked) => checked
-      ? this.ports.memory?.(control, bindChangeTarget, assistantActionContext(work)) : this.ports.memory?.(control, bindChangeTarget), sources: this.ports.memorySources, currentWork: () => this.store.get(this.actorId, work.work_id), currentInput: this.link.continuations.currentInput(work.work_id), actorId: this.actorId, work, projectId, caller: { ...this.memoryCaller(work, projectId),
+      ? this.ports.memory?.(control, bindChangeTarget, assistantActionContext(work)) : this.ports.memory?.(control, bindChangeTarget), sources: this.ports.memorySources, currentWork: () => this.store.get(this.actorId, work.work_id), currentInput: this.link.continuations.currentInput(work.work_id), actorId: this.actorId, work, projectId, hostStarted, caller: { ...this.memoryCaller(work, projectId),
       current_scene: recipe.current_scene, class_restrictions: structuredClone(recipe.class_restrictions) },
       onSourceWithdrawal: listener => { this.memorySourceWithdrawals.add(listener); return () => { this.memorySourceWithdrawals.delete(listener); }; },
       spoken: async () => {

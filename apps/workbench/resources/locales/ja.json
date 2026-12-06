@@ -3658,6 +3658,7 @@
     "workbench.kit.tool-description.find-capabilities": "現在のワーク範囲にある業務機能を検索します。",
     "workbench.kit.tool-description.find-tools": "名前のみ提示されたツールの詳細なパラメータ定義を取得します。",
     "workbench.kit.tool-description.follow-up-delegated-work": "委任済みのワークに補足指示を送ります。",
+    "workbench.kit.tool-description.erase-from-memory": "ユーザーのメモリから一部の内容を消去します。",
     "workbench.kit.tool-description.forget-memory": "ユーザーのメモリを1件忘却します。",
     "workbench.kit.tool-description.list": "このターンのプロジェクトフォルダ内のフォルダとファイルを一覧表示します。",
     "workbench.kit.tool-description.list-mcp-resources": "このターンで利用可能なMCPサーバーのリソースを一覧表示します。",

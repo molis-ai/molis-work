@@ -535,16 +535,21 @@ test("decision 61: erasing a passage keeps the memory without it, and leaves the
   assert.deepEqual(await copies(), [copy], "never a second •••• copy");
   assert.ok((await memory.list(person())).items.every(item => !item.text.includes(other)), "finished: the passage is nowhere");
 
-  // Stopped once the original is gone: the erase is done, said and recorded as done.
+  // Stopped once the original is gone: the erase is done, and the stopped call writes nothing more (C-09), its change included. The ledger
+  // here checks before each write, as the Host's does (memory-effect `controlledMemoryLedger`); the call says it is erased but not recorded.
   const late = new AbortController(), wifi = ["wifi", "7Hq2", "x9"].join("-");
   const home = (await memory.write(person(), { scope: "personal", text: `家里 Wi-Fi ${wifi}` })).memory!;
-  // The purge ends with the ledger's own cleanup of the original: the stop comes right after it.
-  const ledger = env.ledger();
-  const afterPurge = new MemoryService({ backend: env.raw(), timeZone: "Asia/Shanghai", ledger: new Proxy(ledger, { get: (target, key) => key === "forget"
-    ? (...args: Parameters<typeof ledger.forget>) => { target.forget(...args); late.abort(); } : Reflect.get(target, key, target) }) });
-  const done = await afterPurge.change({ ...person(), operation_id: crypto.randomUUID(), signal: late.signal }, { memory_id: home.memory_id, action: "erase", passage: wifi });
-  assert.equal(done.memory!.text, "家里 Wi-Fi ••••");
-  assert.ok((await memory.changes(person())).some(change => change.change_id === done.change.change_id), "its change is recorded");
+  const ledger = env.ledger(), changesBefore = (await memory.changes(person())).length;
+  const checking = new Proxy(ledger, { get: (target, key) => {
+    const value = Reflect.get(target, key, target);
+    if (typeof value !== "function") return value;
+    return (...args: unknown[]) => { late.signal.throwIfAborted(); const result = Reflect.apply(value, target, args); if (key === "forget") late.abort(); return result; };
+  } });
+  const afterPurge = new MemoryService({ backend: env.raw(), timeZone: "Asia/Shanghai", ledger: checking });
+  await assert.rejects(afterPurge.change({ ...person(), operation_id: crypto.randomUUID(), signal: late.signal }, { memory_id: home.memory_id, action: "erase", passage: wifi }),
+    (error: { code?: string; details?: Record<string, unknown> }) => { assert.deepEqual([error.code, error.details?.erase], ["memory.unavailable", "done-unrecorded"]); return true; });
+  assert.ok((await memory.list(person())).items.some(item => item.text === "家里 Wi-Fi ••••") && (await memory.list(person())).items.every(item => !item.text.includes(wifi)), "it is erased");
+  assert.equal((await memory.changes(person())).length, changesBefore, "and nothing was recorded after the stop");
 });
 
 test("moving between personal and project keeps the text and drops project provenance; candidates follow the first version's rules", { timeout: 60_000 }, async t => {

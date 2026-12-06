@@ -56,7 +56,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** The language the person last used, read when a round no page started begins. Absent: such a round is told no language. */
   lastLocale?(): WebLocale;
   /** `namedSkills` and `autoSkills` are the round's own (`skill_round`): the Skills the person named, and false for 「这次不用技能」. */
-  authority(work: StoredWork, origin?: { source: "card" }, locale?: WebLocale, namedSkills?: readonly SkillRef[], autoSkills?: boolean, categories?: ReadonlySet<string>): Promise<AgentStartAuthority>;
+  /** `origin`: a card the person pressed, or a round the Host started itself (`byHost`), which is not the person asking for anything. */
+  authority(work: StoredWork, origin?: { source: "card" | "host" }, locale?: WebLocale, namedSkills?: readonly SkillRef[], autoSkills?: boolean, categories?: ReadonlySet<string>): Promise<AgentStartAuthority>;
   /** How the person names a project, for the round's own description of where it runs. */
   projectTitle?(projectId: string): Promise<string | null>;
   /** IANA zone the person works in, so "tomorrow" means their tomorrow. */

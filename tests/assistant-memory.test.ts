@@ -8,7 +8,7 @@ import { LocalHost, MolisWorkLocalHost, AssistantService, installHostUiText } fr
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_STORE_NAME, homeAgentDefinitions, memoryRuntimePolicy, memorySources } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import type { AgentMemoryExecutionControl, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -113,7 +113,7 @@ function platformMemory(host: AgentHost, home: string, t: { after(fn: () => void
       && ["project-a", "project-b", ASSISTANT_PERSONAL_OWNER].includes(owner.project_id)
       && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
   })), promotion: memory.promotion };
-  const memoryForCall = (...execution: [] | [AgentMemoryExecutionControl, NonNullable<MemoryServicePorts["bindChangeTarget"]>]) => execution.length ? registered.withExecution(...execution) : memory;
+  const memoryForCall = (...execution: [] | [AgentMemoryExecutionControl, NonNullable<MemoryServicePorts["bindChangeTarget"]>, ActionCallContext?]) => execution.length ? registered.withExecution(...execution) : memory;
   return { memory, memoryPolicy, store, memoryForCall, storageOwner, actions: localHost.homeActionClient() };
 }
 
@@ -577,6 +577,21 @@ test("remember takes 'you said' only from the person's own messages in this work
     assert.deepEqual(await tools.list(memoryToolControl()), [], "the Run selection excludes disabled bodies; the person still sees the disabled record above");
     const [change] = (await memory.changes(person, { scope: "project" }));
     assert.deepEqual([change!.kind, change!.by, change!.undoable, change!.work?.work_id], ["disabled", "assistant", true, work.work_id]);
+
+    // Decision 61, the person's answer of 2026-12-05 「助理直接抹」: in a round the person started, their asking is the consent. The Assistant erases
+    // through the Host's own edit check (memoryEditCheck → the permission service) and says which memory it was.
+    const door = (await memory.write(person, { scope: "project", text: "机房门禁密码 5521-7730" })).memory!;
+    const erased = await tools.erase!({ memory_id: door.memory_id, passage: "5521-7730" }, memoryToolControl());
+    assert.deepEqual([erased.erased, erased.text], [true, "机房门禁密码 ••••"]);
+    assert.ok((await memory.list(person)).items.every(item => !item.text.includes("5521-7730")));
+    // Another project's memory is not this round's to find: nothing erased, nothing changed.
+    const elsewhere = { ...person, project_id: "project-b" };
+    const other = (await memory.write(elsewhere, { scope: "project", text: "项目乙的口令 9001-4417" })).memory!;
+    assert.deepEqual(await tools.erase!({ memory_id: other.memory_id, passage: "9001-4417" }, memoryToolControl()), { erased: false });
+    assert.ok((await memory.list(elsewhere)).items.some(item => item.text === "项目乙的口令 9001-4417"));
+    // A round the Host started itself (a continuation, a report, a sub-task's next step) is not the person asking: it has no erase.
+    assert.equal(service.memory.memoryTools(work, true)!.erase, undefined);
+    assert.ok(service.memory.memoryTools(work, true)!.forget, "only the erase rests on the person's asking");
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -732,7 +747,7 @@ test("remember cannot turn a memory the gate kept itself into the person's words
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("a delegated sub-task is given neither remember nor forget: its words are the delegating work's brief, not the person's", { timeout: 90_000 }, async t => {
+test("a delegated sub-task is given neither remember, forget nor erase, and a round the Host starts itself has no erase: neither is the person asking", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-memory-delegated-"));
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "project-a", storage_key: "memory:a" };
@@ -764,15 +779,26 @@ test("a delegated sub-task is given neither remember nor forget: its words are t
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => ({ ...assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work), undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task) }),
+    // As the Host composes it (assistant-http): a round the Host started itself is given no erase.
+    authority: async (work, origin) => { origins.push(origin);
+      return { ...assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work), undefined, service.memory.memoryTools(work, origin?.source === "host")),
+        memory: (task: string) => service.memory.memoryForRound(work, task) }; },
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
+  const origins: unknown[] = [];
   try {
     const sent = await sendAsPerson(service, { text: "把抄送规则整理一下，分给子任务做", request_id: "req-memory-delegated-1" }, { project_ref: project });
     const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" && view.delegated?.length ? view : undefined; }, "parent completion");
     const child = await until(async () => { const view = await service.read(done.delegated![0]!.work_id); return view.work.state === "completed" ? view : undefined; }, "child completion");
-    assert.ok(parentTools[0]!.includes("remember") && parentTools[0]!.includes("forget-memory"), "the person's own work may keep and forget");
-    assert.ok(childTools[0]!.includes("list-memories") && !childTools[0]!.includes("remember") && !childTools[0]!.includes("forget-memory"), "a delegated work may only read what is kept");
+    assert.ok(parentTools[0]!.includes("remember") && parentTools[0]!.includes("forget-memory") && parentTools[0]!.includes("erase-from-memory"), "the person's own work may keep, forget and erase");
+    assert.ok(childTools[0]!.includes("list-memories") && !childTools[0]!.includes("remember") && !childTools[0]!.includes("forget-memory") && !childTools[0]!.includes("erase-from-memory"),
+      "a delegated work may only read what is kept");
+    assert.equal((await toolsFor(service, store.get(LOCAL_PERSON_ACTOR_ID, child.work.work_id)))!.erase, undefined);
+    // A round the Host starts itself on the person's work gets no erase either: the dispatch says so to the round's authority.
+    const hostRound = parentTools.length;
+    await service.dispatcher.dispatch(store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id), "（按定时安排）再整理一下抄送规则", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true });
+    await until(async () => parentTools.length > hostRound ? true : undefined, "the host-started round");
+    assert.ok(!parentTools[hostRound]!.includes("erase-from-memory") && parentTools[hostRound]!.includes("forget-memory"), "no erase in a round the Host started");
+    assert.deepEqual(origins.at(-1), { source: "host" });
     assert.equal(store.rounds(child.work.work_id)[0]!.written_by, "assistant", "the brief is the Assistant's words, marked when the round is written");
     assert.equal((await toolsFor(service, store.get(LOCAL_PERSON_ACTOR_ID, child.work.work_id)))!.remember, undefined);
     assert.equal((await toolsFor(service, store.get(LOCAL_PERSON_ACTOR_ID, child.work.work_id)))!.forget, undefined);

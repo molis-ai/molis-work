@@ -21,6 +21,8 @@ interface AssistantMemoryToolsInput {
   work: StoredWork;
   /** The work's project, when it has one. */
   projectId: string | null;
+  /** The round was started by the Host itself (a continuation, a follow-up, a report, a sub-task's next step), not by the person's input. */
+  hostStarted?: boolean;
   caller: MemoryCaller;
   /** What the person typed in this work, one message each: the Runtime-owned originals and the supplements they sent them (`typedWords`), including the accepted Run before its display round exists. Words the Host, the Assistant or a page wrote are not among them. */
   spoken(): Promise<readonly AgentMemorySourceSnapshot[]>;
@@ -173,17 +175,22 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
       try { await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: memoryId, action: "disable" }); return { forgotten: true, note: "已停用：以后不会再用到这条；它还在用户的记忆设置里，用户可以重新启用或彻底删除。" }; }
       catch (error) { if (error instanceof ActionError && error.code === "memory.not_found") return { forgotten: false }; throw error; }
       finally { invocation.dispose(); }
-    },
-    // The person asking is the consent (user decision 61, their answer of 2026-12-05 「助理直接抹」). The same erase as the directory's
+    } }),
+    // The person asking is the consent (user decision 61, their answer of 2026-12-05 「助理直接抹」), so only a round their own input started
+    // has it: not a delegated work, and not one the Host started itself, whose words may be anyone's. The same erase as the directory's
     // memory.erase, and the same one permission check (`memoryEditCheck` for the Assistant's own call): only their own space, nothing else.
-    erase: async (request: { memory_id: string; passage: string }, call: ToolControl) => {
+    ...(work.delegated_by || !mayRead || input.hostStarted ? {} : { erase: async (request: { memory_id: string; passage: string }, call: ToolControl) => {
       const invocation = await memoryInvocation(input, call, undefined, undefined, false, true);
       try {
         const result = await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: request.memory_id, action: "erase", passage: request.passage });
         return { erased: true, ...(result.memory ? { memory_id: result.memory.memory_id, text: result.memory.text } : {}),
           note: "已抹掉：这段换成了 ••••，原来那条和它的历史版本都已清除。告诉用户抹的是哪一条。" };
-      } catch (error) { if (error instanceof ActionError && error.code === "memory.not_found") return { erased: false }; throw error; }
-      finally { invocation.dispose(); }
+      } catch (error) {
+        if (error instanceof ActionError && error.code === "memory.not_found") return { erased: false };
+        if (error instanceof ActionError && error.details?.erase === "done-unrecorded")
+          return { erased: true, memory_id: String(error.details.memory_id), note: "已抹掉，但记录这次变动时被打断了：最近变动里可能看不到。告诉用户抹的是哪一条。" };
+        throw error;
+      } finally { invocation.dispose(); }
     } }),
   };
 }

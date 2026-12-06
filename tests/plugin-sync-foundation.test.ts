@@ -42,9 +42,7 @@ test("sync declarations are optional, validated, immutable and dependency-aware"
     { ...declaration, collections: [declaration.collections[0]] },
     { ...declaration, collections: [declaration.collections[1], declaration.collections[1]] },
     { ...declaration, collections: [{ ...declaration.collections[0], requires: ["documents"] }] },
-    { ...declaration, collections: [{ ...declaration.collections[1], schema_version: 0 }] },
-    // BLIND-11: only the Host declares which collection cascades its purges; a plugin manifest cannot.
-    { ...declaration, collections: [{ ...declaration.collections[1], cascade_children: true }] }]) {
+    { ...declaration, collections: [{ ...declaration.collections[1], schema_version: 0 }] }]) {
     assert.throws(() => parsePluginManifest({ ...legacy, sync }), /同步/);
   }
 });

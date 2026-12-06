@@ -14,7 +14,7 @@ JSON owner 可使用公共 `createSyncDocument`：把业务数据与技术日志
 
 Manifest 可选 `sync: { protocol_version: 1, collections: [{ id, title, schema_version, requires }] }`。集合是用户能理解的业务资产，不是数据库表。`requires` 引用本插件内其他集合，不能缺失、重复或成环。文件夹如果只是正文的结构依赖，和文档放在同一个集合，不制造可取消的半份资产。
 
-云端同步命名空间只由 `[plugin_uuid, collection_id]` 构成：`schema_version` 是插件自己解释负载用的格式号，不进命名空间、不进同步选择；要换不兼容的格式，按决定 70 发一个新 UUID 的插件。同步配置按已知字段读取，其他字段忽略。集合上不能声明 `cascade_children`（写了 Manifest 校验直接拒绝）：「删项目时连同项目下的内容一起清」只由宿主给项目目录声明。
+云端同步命名空间只由 `[plugin_uuid, collection_id]` 构成：`schema_version` 是插件自己解释负载用的格式号，不进命名空间、不进同步选择；要换不兼容的格式，按决定 70 发一个新 UUID 的插件。同步配置按已知字段读取，其他字段忽略。`cascade_children` 不是 Manifest 集合的字段，写进 Manifest 也不会进同步选择、不起作用：「删项目时连同项目下的内容一起清」只由宿主给项目目录声明。
 
 SDK 导出 `PluginSyncSnapshotAdapter`、`PluginSyncSnapshot`、`parsePluginSyncDeclaration`、`expandPluginSyncSelection`。依赖展开不会授予权限，不会自动选中新版本加入的可选集合。
 

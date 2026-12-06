@@ -13,6 +13,18 @@ test('every registered browser factory parses after composing its shared helpers
  }
 });
 
+test('BLIND-11 a cascade written into a plugin manifest has no effect: selections carry only the plugin UUID and collection id',()=>{
+ const entry=BUILTIN_PLUGIN_CATALOG.find(row=>row.project_plugin_id==='pages')!;
+ const factory={scope:'home' as const,open(){return {close(){},replica():never{throw new Error('not opened');}};}};
+ // Only the Host's project-catalog selection declares cascade_children; a manifest field is never copied into a selection.
+ const projects={id:'projects',title:'Projects',schema_version:1,requires:[],cascade_children:true};
+ const items={id:'items',title:'Items',schema_version:1,requires:['projects'],cascade_children:true};
+ const custom:BuiltinPluginEntry={...entry,manifest:{...entry.manifest,sync:{protocol_version:1,collections:[projects,items]}},sync:{projects:factory,items:factory}};
+ const bindings=builtinSyncBindings([custom]);
+ assert.deepEqual(bindings.map(row=>row.selection),[{plugin_uuid:custom.manifest.plugin_uuid,collection_id:'projects'},{plugin_uuid:custom.manifest.plugin_uuid,collection_id:'items'}]);
+ assert.deepEqual(bindings[1]!.dependencies,[{plugin_uuid:custom.manifest.plugin_uuid,collection_id:'projects'}]);
+});
+
 test('PCSYNC-03/25 each declared collection resolves its own explicit factory, independent of order',()=>{
  const entry=BUILTIN_PLUGIN_CATALOG.find(row=>row.project_plugin_id==='pages')!;
  const calls:string[]=[];

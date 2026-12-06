@@ -35,6 +35,3 @@ export type UiConnectionNeedTarget =
 export type UiConnectionNeedOutcome =
   | { readonly status: "connected"; readonly account: { readonly label: string } }
   | { readonly status: "cancelled" };
-
-/** The card quotes a slot's Manifest `reason` as the plugin's words, cut to this many characters. */
-export const UI_CONNECTION_NEED_REASON_MAX = 80;

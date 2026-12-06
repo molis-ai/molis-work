@@ -146,6 +146,6 @@ export const kitCatalogActions = {
     kind: "query", scope: "home", effect: "read", scheduling: "concurrent", audiences: ["user"], permissions: [KIT_READ_PERMISSION], subject_kinds: [],
     input_schema: inputSchemaFor<KitCatalogListRequest>()(object({})),
     output_schema: object({ packs: { type: "array", items: KIT_PACK_SCHEMA }, entries: { type: "array", items: KIT_ENTRY_SCHEMA },
-      scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA },
+      scenes: { type: "array", items: SKILL_SCENE_CHOICE_SCHEMA },
       issues: { type: "array", items: object({ provider_id: id, title: { ...id, maxLength: KIT_LIMITS.nameChars }, message: text }) } }, ["packs", "entries", "issues"]) } } as ActionDefinition<KitCatalogListRequest, KitCatalog>,
 };

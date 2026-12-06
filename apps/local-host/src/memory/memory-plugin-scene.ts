@@ -5,7 +5,6 @@ import type { MemoryPluginScene } from "@molis-ai/molis-work-contracts/services/
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { builtinPluginByManifestId, shippedParts } from "../plugin-registry.js";
 import { BUNDLE_FILE } from "../plugin-package-store.js";
@@ -216,15 +215,11 @@ export function activeSkillScenePlugins(
   return scenes;
 }
 
-/** Upper bound matching the closed output schemas for `scenes` / `skill_scenes`. */
-export const SKILL_SCENES_MAX = 200;
-const SKILL_SCENE_NAME_MAX = 200;
-
 /** Serialized active scenes for Skill settings, capability pack reports, and install/import previews. */
 export function skillSceneChoicesOf(scenes: ReadonlyMap<string, ActiveSkillScene>): SkillSceneChoice[] {
-  return [...scenes.entries()].slice(0, SKILL_SCENES_MAX).map(([scene, info]) => ({
+  return [...scenes.entries()].map(([scene, info]) => ({
     scene,
-    name: cutHead(info.name.trim(), SKILL_SCENE_NAME_MAX) || scene,
+    name: info.name.trim() || scene,
     scope: info.scope,
   }));
 }

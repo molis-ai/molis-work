@@ -746,7 +746,7 @@ test("S-98: a partition instance is given services.evidence, and a body another 
   // Reclaiming gives back only the named holds of one holder; then nothing holds the shared body and it goes.
   assert.deepEqual(await run("command", services => services.evidence!.reclaim("source-b", [shared])), { outcome: "ok", value: { holds_released: 1, bodies_deleted: 1, bodies_kept: 0 } });
   assert.equal(bodies.has(shared), false);
-  // The request is closed: a holder key of 1 to 200 characters and a bounded list of references.
+  // The request is closed: a holder key of 1 to 200 characters and a list of the store's own references (however many, each well formed).
   assert.equal((await run("command", services => services.evidence!.release("", []))).outcome, "actions.input_invalid");
   assert.equal((await run("command", services => services.evidence!.hold("x".repeat(201), []))).outcome, "actions.input_invalid");
   assert.equal((await run("command", services => services.evidence!.release("source-a", Array.from({ length: 5_001 }, (_, index) => `x${index}`)))).outcome, "actions.input_invalid");

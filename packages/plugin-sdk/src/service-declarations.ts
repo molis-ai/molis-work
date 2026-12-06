@@ -110,8 +110,6 @@ export function vcsDeclarationProblems(value: unknown, permissions: ReadonlySet<
 
 const REVIEW_KIND = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 const REVIEW_KIND_FIELDS = new Set(["kind", "document", "title_text", "writes_workspace", "reconcile_action"]);
-/** The most review kinds one plugin declares. */
-export const PLUGIN_REVIEW_KIND_LIMIT = 16;
 
 /**
  * Manifest `reviews.kinds` (batch 109-2): each kind is the plugin's own, declared once, with its permission `review:<kind>`; a `review:`
@@ -122,7 +120,7 @@ export function reviewsDeclarationProblems(value: unknown, permissions: Readonly
   if (value === undefined) return asked.length ? [`permissions 里的 ${asked.map(kind => PLUGIN_REVIEW_PERMISSION_PREFIX + kind).join("、")} 要在 reviews.kinds 里申报`] : [];
   if (!isRecord(value) || Object.keys(value).some(field => field !== "kinds")) return ["reviews 只能写 kinds"];
   const kinds = value.kinds;
-  if (!Array.isArray(kinds) || kinds.length === 0 || kinds.length > PLUGIN_REVIEW_KIND_LIMIT) return [`reviews.kinds 必须是 1 到 ${PLUGIN_REVIEW_KIND_LIMIT} 项`];
+  if (!Array.isArray(kinds) || kinds.length === 0) return ["reviews.kinds 至少要有一项"];
   const problems: string[] = [], declared = new Set<string>();
   for (const entry of kinds as unknown[]) {
     if (!isRecord(entry) || Object.keys(entry).some(field => !REVIEW_KIND_FIELDS.has(field)) || typeof entry.kind !== "string" || !REVIEW_KIND.test(entry.kind) || entry.kind.length > 64) {

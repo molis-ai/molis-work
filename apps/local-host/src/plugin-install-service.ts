@@ -1,8 +1,7 @@
 import { isPersonalSkillPack, type InstalledPackageRepair } from './installed-plugin-common.js';
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
-import { builtinActiveSkillScenes, SKILL_SCENES_MAX, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';
+import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';
 import { directoryWordResolver, manifestWordResolver, registeredInstallationText } from './ui-text-provider.js';
 import { activeLocale } from './web-locale.js';
 /**
@@ -278,8 +277,8 @@ export class PluginInstallService {
       if (skills.length > 0) {
         skill_scenes = skillSceneChoicesOf(activeScenes);
         if (isPluginSceneName(manifest.memory_scene) && !activeScenes.has(manifest.memory_scene)) {
-          const ownChoice: SkillSceneChoice = { scene: manifest.memory_scene, name: cutHead(name.trim(), 200) || manifest.memory_scene, scope: runtime_scope };
-          skill_scenes = [...skill_scenes.slice(0, SKILL_SCENES_MAX - 1), ownChoice];
+          const ownChoice: SkillSceneChoice = { scene: manifest.memory_scene, name: name.trim() || manifest.memory_scene, scope: runtime_scope };
+          skill_scenes = [...skill_scenes, ownChoice];
         }
       }
     }

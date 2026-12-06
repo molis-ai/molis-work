@@ -10,7 +10,7 @@ const HEADS: &str = include_str!("round_heads.sql");
 pub(super) fn wants_quota(url: &Url) -> ApiResult<bool> {
     let mut quota = None;
     for (_, value) in url.query_pairs().filter(|(key, _)| key == "quota") {
-        require(quota.is_none(), 400, "INVALID_ROUND_QUOTA");
+        require(quota.is_none(), 400, "INVALID_ROUND_QUOTA")?;
         quota = Some(match value.as_ref() {
             "1" => true,
             "0" => false,

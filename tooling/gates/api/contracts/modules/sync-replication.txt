@@ -35,7 +35,7 @@ export interface SyncQuotaStatus {
 export interface SyncRoundSummary {
     readonly format: 1;
     readonly policy: SpaceSyncPolicy;
-    readonly quota: SyncQuotaStatus;
+    readonly quota: SyncQuotaStatus | null;
     readonly heads: readonly {
         readonly namespace: string;
         readonly revision: number;

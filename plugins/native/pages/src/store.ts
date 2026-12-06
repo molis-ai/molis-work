@@ -3,14 +3,13 @@ import { extractFromPagesBody, unpublishedKnowledgePages } from "./extract.js";
 import { ActionError, sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord } from "./contract.js";
 import { EMPTY_PAGES_BODY, parsePagesBody } from "./document.js";
-import { mergeBody, parseBlockStamps, stampBody, type StampedBody } from "./block-merge.js";
+import { mergeBody, parseBlockStamps, sameBody, stampBody, type StampedBody } from "./block-merge.js";
 import { pagesErrors } from "./error.js";
 import { PagesGenerationStore } from "./store-generations.js";
 import { pagesTemplateById } from "./templates.js";
 import { PAGES_DATABASE } from "./database.js";
 import { PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, readPagesPresentation } from "./presentation.js";
 import { createHash } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { allItems, pageSize, readPage } from "./pagination.js";
 import type { RecordChange } from "./refresh.js";
@@ -222,7 +221,7 @@ export class PagesStore extends PagesGenerationStore {
     };
     if (next.title === current.title && next.folder_id === current.folder_id && next.starred === current.starred
       && next.goal_id === current.goal_id && next.artifact_id === current.artifact_id && next.artifact_version === current.artifact_version
-      && (patch.body === undefined || isDeepStrictEqual(next.body, current.body))) return current;
+      && (patch.body === undefined || sameBody(next.body, current.body))) return current;
     const result = this.db.run(
       "UPDATE pages SET title = ?, body_json = ?, block_stamps_json = ?, folder_id = ?, starred = ?, goal_id = ?, artifact_id = ?, artifact_version = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
       [next.title, JSON.stringify(next.body), JSON.stringify(body.stamps), next.folder_id, next.starred ? 1 : 0,

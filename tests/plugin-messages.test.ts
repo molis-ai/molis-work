@@ -20,7 +20,7 @@ const checked = (locale: string, messages: unknown): UiLocalePack => {
 };
 const manifest = (extra: Record<string, unknown>) => ({
   plugin_uuid: OWNER, version: "1.0.0", name: "Notes", kind: "app",
-  publisher: { publisher_id: "acme", signature: "acme-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  publisher: { publisher_id: "acme" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
   ui: { contributions: [], ...extra }, actions: [],
 });

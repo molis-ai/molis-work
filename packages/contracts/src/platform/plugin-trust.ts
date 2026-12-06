@@ -1,56 +1,4 @@
-import { inputSchemaFor, type ActionDefinition } from "./actions.js";
-import { objectSchema } from "./object-schema.js";
-import type { PluginPackageFile } from "./plugin-package.js";
-
-// Install trust and consent (ac-trust T1, specs/archive/repository-anti-corruption/slices/ac-trust-install.md). Trust says who gave the evidence for
-// an install, never how important the plugin is; consent is one recorded row per declaration that changes a plugin's effect elsewhere.
-
 export const PLUGIN_INSTALL_WRITE = "plugin-install:write";
-
-/** The declaration and files the person wants to sign. The Host supplies the publisher and the package's manifest.json. */
-export interface LocalPackageSignInput {
-  readonly manifest: Record<string, unknown>;
-  readonly files: readonly PluginPackageFile[];
-}
-
-export interface LocalPackageSignResult {
-  readonly preview_id: string;
-}
-
-/** The Host's plugin-install provider signs a content package and holds an ordinary installation preview. */
-export const localPackageSignAction: ActionDefinition<LocalPackageSignInput, LocalPackageSignResult> = {
-  capability_id: "plugins.local_packages.sign",
-  version: 1,
-  operation: "command",
-  action: {
-    title: "签名内容包",
-    description: "本人明确发布时，以这个 Home 的发布身份签名内容包，返回待确认的安装预览",
-    kind: "operation",
-    effect: "local_write",
-    audiences: ["user"],
-    scope: "home",
-    subject_kinds: [],
-    permissions: [PLUGIN_INSTALL_WRITE],
-    input_schema: inputSchemaFor<LocalPackageSignInput>()(objectSchema({
-      manifest: { type: "object" },
-      files: { type: "array", items: objectSchema({ path: { type: "string" }, content_base64: { type: "string" } }) },
-    })),
-    output_schema: objectSchema({ preview_id: { type: "string", minLength: 1, maxLength: 80 } }),
-  },
-};
-
-/** Who vouches for an installation: the Host's own build, a signature a person pinned, or nobody. */
-export type PluginTrustLevel = "host" | "pinned" | "unsigned";
-
-/**
- * The evidence an install is made with. Only the Host builds one of these: a Manifest, a package field or a caller's input never
- * names its own level. `host` is a definition object of the Host's start list; `pinned` is a verified signature of a publisher the
- * person pinned (`publisher_key_id` is the key's fingerprint, the `ed25519:sha256:…` form).
- */
-export type PluginTrust =
-  | { readonly level: "host" }
-  | { readonly level: "pinned"; readonly publisher_key_id: string }
-  | { readonly level: "unsigned" };
 
 /** The declarations of a Manifest that change what the plugin does elsewhere; each is agreed to, or not, on its own. */
 export type PluginConsentKind = "default_wiring" | "default_group" | "local_directory";
@@ -77,8 +25,6 @@ export interface PluginConsentGrant {
 interface PluginConsentRecordFields {
   readonly consent_id: string;
   readonly plugin_id: string;
-  /** The publisher signature of the Manifest the consent was given for: a plugin of another publisher under the same id has none. */
-  readonly publisher_signature: string;
   readonly subject: string;
   readonly manifest_digest: string;
   readonly granted_at: string;
@@ -87,24 +33,10 @@ interface PluginConsentRecordFields {
 
 export type PluginConsentRecord = PluginConsentRecordFields & { readonly kind: PluginConsentKind; readonly granted_by: PluginConsentGranter };
 
-/** A publisher a person pinned: the key fingerprint, its public key, and when and by whom it was pinned or revoked. */
-export interface PluginPublisherPin {
-  readonly key_id: string;
-  readonly public_key_spki_base64: string;
-  readonly label: string;
-  readonly pinned_at: string;
-  readonly pinned_by: string;
-  readonly revoked_at: string | null;
-}
-
 /** What a person sees before an install is confirmed. */
 export interface PluginInstallPreview {
   readonly plugin_id: string;
   readonly version: string;
-  readonly trust: PluginTrustLevel;
-  readonly publisher_signature: string;
-  /** Whether the publisher is already pinned; a `pinned` install of a new publisher asks the person to pin it first. */
-  readonly publisher_pinned: boolean;
   readonly permissions: readonly PluginPermissionView[];
   readonly declarations: readonly PluginDeclarationNeedingConsent[];
   /** The background jobs the Manifest declares: what the plugin keeps doing without being opened, and on which permissions. */
@@ -121,11 +53,6 @@ export interface PluginPermissionView {
   readonly reason: string;
 }
 
-/**
- * One plugin installed in a project, as the plugin's detail page shows it (ac-trust T7): who signed it and how far that is trusted, what it
- * asked for and why, what it keeps doing in the background, and the agreements the person gave it. `manifest_available` is false when the
- * Manifest it was installed with cannot be read; its permissions and jobs are then empty because they are unknown, not because there are none.
- */
 /** One input port whose declared default reads one of the platform's producers, with no current agreement of the person's. */
 export interface PluginPendingDefaultSource {
   readonly port: string;
@@ -141,10 +68,6 @@ export interface PluginInstalledView {
   readonly name: string;
   readonly version: string;
   readonly state: string;
-  readonly trust: PluginTrustLevel;
-  readonly publisher_signature: string;
-  /** The name the person gave the publisher when pinning it; null for a publisher that is not pinned. */
-  readonly publisher_label: string | null;
   readonly manifest_available: boolean;
   readonly permissions: readonly PluginPermissionView[];
   readonly jobs: readonly PluginJobView[];
@@ -156,7 +79,7 @@ export interface PluginInstalledView {
   readonly pending_defaults: readonly PluginPendingDefaultSource[];
   /** Why the Host's plugin host could not start this installation when it last tried (its kept package missing, its start failing); null when nothing is wrong with it. The `state` is the record's own. */
   readonly recovery_error: string | null;
-  /** A signed sandbox installation the person can take off in the settings (BL-915), even when its package is gone or altered: the exact installation
+  /** An installed package's installation the person can take off in the settings (BL-915), even when its package is gone or altered: the exact installation
    * an uninstall made from this row names, so it reaches this generation and version and nothing installed after it. Absent on every other row. */
   readonly uninstall_target?: PluginUninstallTarget;
   /** Present while an uninstall of this installation has not finished its cleanup (`plugin.uninstall_cleanup_pending`): the data choice it was

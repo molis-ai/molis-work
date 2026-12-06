@@ -29,7 +29,7 @@ export const gmailIntegrationManifest = {
   version: "1.3.0",
   name: "Gmail",
   kind: "integration",
-  publisher: { publisher_id: "io.adeptify", signature: "adeptify-official-signature-v1" },
+  publisher: { publisher_id: "io.adeptify" },
   source_presentations: ["gmail-scope"],
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [

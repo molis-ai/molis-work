@@ -11,7 +11,6 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { completeApiOAuth, connectorProtocolSecrets, createPluginConnectionsPort, homeIntegrationRegistry, listConnectorConnectionViews, pluginPageRequest, pluginPagesFor,
   pluginSlotScope, readConnectorAccount, sourceAccountRequests, startApiOAuth, startSharedRefresh, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration } from "@molis-ai/molis-work-app-local-host";
 import { createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
-import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createPluginConnectionsClient, createSourceAccountClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -34,7 +33,7 @@ import { alternateAsanaIntegration } from "./fixtures/alternate-asana.js";
 //   not a cancellation: `outcome()` says `discard` and nothing of the answer is written. It runs on every platform.
 //   Covered by the RAC-1085 case below ("a call that lost its authority while its refresh was out keeps nothing of the answer, even
 //   with another caller cancelled"), whose `alone` subcase walks the same path; its own duplicate case was removed (T-342).
-// - RAC-1087: a connection bound to another plugin, publisher or token endpoint, or to none, is marked for reauthorization before its
+// - RAC-1087: a connection bound to another plugin or token endpoint, or to none, is marked for reauthorization before its
 //   refresh token or client secret is sent anywhere.
 // - RAC-1088: while the declaring plugin is disabled, the connection sends nothing and refreshes nothing; enabled again, it works.
 
@@ -382,9 +381,13 @@ test("RAC-1085 the declaring plugin disabled, or replaced by another plugin, whi
   });
 });
 
-test("RAC-1085 the declaring plugin reinstalled, the same plugin and publisher as another install, while the refresh is out: nothing of the answer is written", { timeout: 30_000 }, async t => {
+test("RAC-1085 a different plugin claims the same service, while the refresh is out: nothing of the answer is written", { timeout: 30_000 }, async t => {
   const { home, stored, protocol } = await connected(t), net = network(t), port = createPluginConnectionsPort(home);
-  const registry = await homeIntegrationRegistry(home), owner = registry.oauthOwner("asana")!;
+  const registry = await homeIntegrationRegistry(home), originalId = registry.oauthOwner("asana")!.plugin_id;
+  const replacement = alternateAsanaIntegration();
+  await registry.disable(originalId);
+  await registry.enable({ ...replacement, manifest: { ...replacement.manifest, plugin_uuid: originalId } });
+  const owner = registry.oauthOwner("asana")!;
   const before = { stored: stored(), protocol: protocol() };
   try {
     const sent = net.next();
@@ -392,11 +395,11 @@ test("RAC-1085 the declaring plugin reinstalled, the same plugin and publisher a
     await sent;
     const refused = assert.rejects(pending, unavailable);
     await registry.disable(owner.plugin_id);
-    // Another signature of the same publisher's plugin is another install; plugin, publisher and token endpoint stay the same.
-    const again = createCatalogIntegrationPlugin({ connectorId: "asana", providerFor: () => { throw new Error("the test reads no integration records"); } });
-    await registry.enable({ ...again, manifest: { ...again.manifest, publisher: { ...again.manifest.publisher, signature: `${again.manifest.publisher.signature}-reinstalled` } } });
+    // A different UUID offering the same method cannot finish a refresh started for the previous owner.
+    await registry.enable(replacement);
     const reinstalled = registry.oauthOwner("asana")!;
-    assert.deepEqual([reinstalled.plugin_id, reinstalled.publisher_id, JSON.stringify(reinstalled.method)], [owner.plugin_id, owner.publisher_id, JSON.stringify(owner.method)]);
+    assert.equal(reinstalled.plugin_id, replacement.manifest.plugin_uuid);
+    assert.deepEqual(reinstalled.method, owner.method);
     assert.notEqual(reinstalled.install_id, owner.install_id);
     net.refreshes[0]!.release();
     await refused;
@@ -431,12 +434,11 @@ test("RAC-1085 two calls the service refuses with 401 at once share one forced r
   } finally { net.releaseAll(); }
 });
 
-test("RAC-1087 a connection bound to another plugin, publisher or token endpoint, or to none, is marked for reauthorization and sends nothing", { timeout: 30_000 }, async t => {
+test("RAC-1087 a connection bound to another plugin or token endpoint, or to none, is marked for reauthorization and sends nothing", { timeout: 30_000 }, async t => {
   type Bound = ConnectorProtocolConfiguration & { binding?: Record<string, string> };
   const changes: Record<string, (binding: Record<string, string>) => Record<string, string> | undefined> = {
     "no binding (authorized before slice 5)": () => undefined,
     "another plugin": binding => ({ ...binding, plugin_id: "296d2525-b2bf-43fb-bdc6-a908599c22b8" }),
-    "another publisher": binding => ({ ...binding, publisher_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc" }),
     "another token endpoint": binding => ({ ...binding, endpoint: "0".repeat(64) }),
   };
   for (const expired of [true, false]) for (const [why, change] of Object.entries(changes)) await t.test(`${why}, ${expired ? "expired" : "usable"} access token`, async t => {
@@ -484,7 +486,7 @@ const codeOf = (reason: unknown) => reason instanceof ActionError ? reason.code 
 function pageRequest(t: TestContext, home: string) {
   let lost = false;
   const manifest = { plugin_uuid: target.plugin_id, version: "1.0.0", name: "Shared refresh", kind: "app",
-    publisher: { publisher_id: "example", signature: "shared-refresh-page" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } } as PluginManifest;
   const pages = pluginPagesFor(home);
   const withdraw = pages.connect({ manifest, install_id: target.install_id, project_id: null, actor_id: "web-user",

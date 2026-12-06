@@ -13,7 +13,7 @@ import {
   defineKitReportAction, KIT_KINDS, KIT_LIMITS, KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, KIT_TOOL_ORIGINS, type KitEntry, type KitReportedEntry,
 } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { defineInstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { agentDefinitionErrors, type SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { agentDefinitionErrors, type SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KIT_PROVIDER_ID, KIT_READ_PERMISSION, kitCatalogActions, kitErrors, type KitCatalog, type KitPack } from "@molis-ai/molis-work-contracts/services/kit";
 import { SKILL_BODY_READ_MAX_REFS, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 
@@ -35,17 +35,17 @@ function serving(definitions: ActionDefinition[], answer: () => unknown) {
   return { service, calls };
 }
 
-const ref: SkillRef = {
-  source: { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", plugin_version: "1.0.0", publisher_signature: "ed25519:sha256:abc" },
-  skill_id: "meeting-notes", version: 2, install_id: "inst-1", installation_generation: "gen-1",
+const ref: SkillSelection = {
+  source: { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945" },
+  skill_id: "meeting-notes", install_id: "inst-1",
 };
 const catalogEntry: SkillCatalogEntry = {
   ref, name: "会议纪要", description: "用户要整理会议时使用。", applies_to: "both", user_invocable: true, tools: ["find-capabilities"], resources: [],
   connector_categories: [], runs_scripts: false, excerpt: "# 会议纪要",
-  pack: { plugin_id: ref.source.plugin_id, title: "会议技能", version: "1.0.0", publisher_label: "示例", trust: "pinned", scope: "project" },
+  pack: { plugin_id: ref.source.plugin_id, title: "会议技能", version: "1.0.0", publisher_label: "示例", scope: "project" },
   state: "manual", settings_revision: 1, enabled: { at: "2026-11-09T00:00:00.000Z", by: "user:someone", scope: "project" }, availability: { available: true },
 };
-const PACK_SOURCE = { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", title: "会议技能", version: "1.0.0", install_id: "inst-1", publisher_label: "示例", trust: "pinned" } as const;
+const PACK_SOURCE = { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", title: "会议技能", version: "1.0.0", install_id: "inst-1", publisher_label: "示例" } as const;
 const common = { name: "会议纪要", description: "把一次会议整理成纪要", version: { label: "第 1 版" }, declares: { tools: [], permissions: [], connector_categories: [] },
   scope: "project", where: ["会议"], availability: { available: true }, usage: { kind: "none" }, export: "reference" } as const;
 const entries: KitReportedEntry[] = [
@@ -88,7 +88,7 @@ test("CPK-12: a reporter is one query found by its two types: the person's at le
   assert.deepEqual([...KIT_TOOL_ORIGINS], ["runtime", "gateway", "business", "subagent", "plan-step", "builder"]);
 });
 
-test("CPK-03 CPK-04 CPK-09: a report is checked against a closed schema, each kind with its own fields", async () => {
+test("XD-01 CPK-03 CPK-04 CPK-09: a report is checked against a closed schema, each kind with its own fields", async () => {
   const reporter = defineKitReportAction("notes.kit.report", 1, "笔记的能力包条目", ["notes:read"]);
   let answer: unknown = { entries };
   const { service, calls } = serving([reporter], () => answer);
@@ -151,7 +151,7 @@ test("CPK-09: kit.catalog.list is the person's alone, reads only, and gathers co
 test("CPK-03 CPK-14: a pack has no switch; its state is one of five, read from what it holds", async () => {
   const list = kitCatalogActions.list as ActionDefinition;
   const gathered: KitEntry = { ...(entries[1] as Extract<KitReportedEntry, { kind: "prompt" }>), key: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c/prompt",
-    source: { kind: "plugin", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", title: "笔记", version: "0.1.0", install_id: "inst-1", publisher_label: "Molis", trust: "host" },
+    source: { kind: "plugin", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", title: "笔记", version: "0.1.0", install_id: "inst-1", publisher_label: "Molis" },
     reporter: { provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", title: "笔记" }, pack: "plugin:inst-1" };
   const pack: KitPack = { pack_id: "plugin:inst-1", kind: "plugin", name: "笔记", description: "", source: gathered.source as KitPack["source"], state: { kind: "active" },
     roles: [{ role: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c/writer", prompts: [gathered.key] }], skills: [], mcp: [], tools: [], export: { package: false, prompt_overrides: true, references: true } };

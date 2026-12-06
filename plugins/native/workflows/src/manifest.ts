@@ -19,7 +19,7 @@ export const workflowsManifest: PluginManifest = {
   name_text: { key: "workflows.directory.name" },
   summary: "把插件串成流程，一步步做完。", summary_text: { key: "workflows.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-workflows-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "storage:private", reason: "在本机保存工作流程和每次运行的进度", reason_text: { key: "workflows.permission.storage-private.reason" } },

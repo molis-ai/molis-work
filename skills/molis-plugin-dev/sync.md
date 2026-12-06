@@ -8,7 +8,7 @@
 
 ## 作者提供什么
 
-个人 Home 的可信 Host 激活在 `context.sync` 提供 `spaceId/assertActive`，本地空间或裸执行器没有；作者不能从业务输入替代它。app 在 `start()` 返回 `sync: [{collection_id, replica, content?}]` 兑现 Manifest 中的集合。没有实现就保持不可用；未声明或重复实现拒绝启动。Runtime 的 `bindRuntimeSyncCollection` 只查已启用安装，旧句柄在停用、重启、重装或授权/格式变化后失效，附件等待前后也检查。实际 Web 空间复用自己的唯一 Host，经 `runtime-sync-discovery.ts` 发现 Home 与项目中的现有实现，再交给共同协调器；不另建 Host、不恢复外部 MCP、不执行草稿。运行实例的本机键由可信 Host 按 Home/项目分区，网络内容必须匹配当前空间和该分区。当前样例和证据见 `examples/personal-sync-plugin/README.md`。
+个人 Home 的可信 Host 激活在 `context.sync` 提供 `spaceId/assertActive`，本地空间或裸执行器没有；作者不能从业务输入替代它。app 在 `start()` 返回 `sync: [{collection_id, replica, content?}]` 兑现 Manifest 中的集合。没有实现就保持不可用；未声明或重复实现拒绝启动。Runtime 的 `bindRuntimeSyncCollection` 只查已启用安装，旧句柄在已确认包内容变化、停用、重启、重装或授权/格式变化后失效，附件等待前后也检查。实际 Web 空间复用自己的唯一 Host，经 `runtime-sync-discovery.ts` 发现 Home 与项目中的现有实现，再交给共同协调器；不另建 Host、不恢复外部 MCP、不执行草稿。运行实例的本机键由可信 Host 按 Home/项目分区，网络内容必须匹配当前空间和该分区。当前样例和证据见 `examples/personal-sync-plugin/README.md`。
 
 JSON owner 可使用公共 `createSyncDocument`：把业务数据与技术日志放入同一个条件替换文档，明确 `validate/observe/read/apply`。`observe` 返回稳定键和当前完整内容令牌；只在 previews 外修改的内容也必须改变令牌。`read` 返回已冻结的可携带内容，不保留指向可被修改/删除文件的唯一引用；`apply` 校验并分阶段保存不可变字节，再更新目录，不能执行任务。所有写入都经 `update`，不能另写 sidecar 日志。底层必须原子 CAS（如实际 Runtime 私有 KV 的 compareAndSet）；CAS 冲突明确拒绝，不自动重跑含副作用的业务回调。工具不授予安装或同步权限，作者仍需在运行 contribution 兑现集合，由用户明确选择。
 
@@ -48,7 +48,7 @@ SQLite 的比较指纹通过 contracts 的 `SyncConflictState` 端口由可信�
 
 外部 AI 会话由 `horizontal/sessions` 管理。读取范围、项目 AI 许可、索引与归属记录保存在本机；有权的调用方从工具的原始记录按需读取正文。正文不写入会话库或全文索引，外部 AI 会话也不在个人空间同步目录中。 [外部 AI 会话手册](../../docs/horizontal/sessions.md)
 
-快照用完整的 `spaceId + projectId + plugin_id + publisher_id + publisher_signature + collection_id + schema_version` 定位，`source_revision` 只在源设备上有效。`apply(snapshot, expectedRevision)` 的前提须来自目标设备的 `read`，不能传源版本代替。插件自己解释 payload，不导出 SQL、Home 路径、密钥或运行中任务。
+快照用完整的 `spaceId + projectId + plugin_id + collection_id + schema_version` 定位，`source_revision` 只在源设备上有效。`apply(snapshot, expectedRevision)` 的前提须来自目标设备的 `read`，不能传源版本代替。插件自己解释 payload，不导出 SQL、Home 路径、密钥或运行中任务。
 
 **同步的表与列只增不改**：要同步的表与列只新增，不改名、不删除；新增的列要么可为空，要么带 `DEFAULT`。版本不同的设备会把自己不认识的列原样留着、回传时带回；对方副本里没有的列沿用本机的值，新行取列默认值——`NOT NULL` 又没有默认值的列会让这一行成为冲突，交给用户处理。要改一列的含义，就加一列新的、停写旧的。非改不可的不兼容变化，发成一个新插件。
 
@@ -58,9 +58,9 @@ SQLite 的比较指纹通过 contracts 的 `SyncConflictState` 端口由可信�
 
 Storage 的 `createLocalPayloadProtection` 使用可信组合根给出的固定 SecretStore、密钥引用、作用域和完整已存数据检查，复用既有 AEAD 字节实现。密钥与独立身份指纹通过 `createIfAbsent` 初始化；读操作不生成密钥，密钥身份指纹仍在，或仍有受保护数据时，丢失或替换密钥均拒绝读写、不降级或覆盖原数据。仅当密钥和指纹均不存在且没有任何受保护数据时，才可作为全新状态初始化。可信 Host 可在 `SyncRegistration.protection` 提供相同的本机保护端口：共同协调器按集合固定模式，下载分块与延迟事件同时密封；撤掉端口或更换模式拒绝，下载缓存按集合分区、仅在对应 owner 接收后释放。`hasProtectedSyncPayloads` 供密钥 owner 检查共同库中是否仍有受保护数据，不创建缺失的库。业务 owner 自己的正文、队列和历史仍须固定同样的保护。
 
-Host 从同一 Manifest 派生 `SyncRegistration.dependencies` 的完整发布者/集合/格式身份。保存配置前验证所选依赖闭包，缺失或未接入时拒绝，不替用户自动勾选。接收的共享策略即使缺失依赖也只阻止对应消费者，其他集合继续；不能用同名但不同发布者或格式的选择冒充依赖。
+Host 从同一 Manifest 派生 `SyncRegistration.dependencies` 的插件 UUID、集合及格式版本。保存配置前验证所选依赖闭包，缺失或未接入时拒绝，不替用户自动勾选。接收的共享策略即使缺失依赖也只阻止对应消费者，其他集合继续；不能用同名但不同插件 UUID 或格式的选择冒充依赖。
 
-`SpaceSyncPolicy` 属于 spaceId，而不是某一台设备或直接属于 userId。选择固定发布者、签名、集合与数据格式版本；升级改变依赖/格式时需要明确复核，不借旧配置自动扩大同步范围。未知但合法的旧选择保留供修复，不静默删除。本地空间不允许上传；个人空间由本人配置，团队权限仍未实现。
+`SpaceSyncPolicy` 属于 spaceId，而不是某一台设备或直接属于 userId。选择固定插件 UUID、集合与数据格式版本；升级改变依赖/格式时需要明确复核，不借旧配置自动扩大同步范围。未知但合法的旧选择保留供修复，不静默删除。本地空间不允许上传；个人空间由本人配置，团队权限仍未实现。
 
 设备是否自动同步独立保存在该账号 Home 的 `sync/device.json`，不上传为共享策略。首次进入个人空间由 Host 确认；未选择或暂不开启时不后台传输。立即同步是一轮有界操作，不启动计时器；保存集合不改变设备选择。已开启设备在个人空间激活、重启或重新登录后恢复循环，退出或切回本地空间取消在途同步。插件无须也不得各自维护设备开关。
 
@@ -145,7 +145,7 @@ SQL 内容 owner 可声明 `ProjectReplicaTable.journalUpdateCondition`，仅决
 
 可选 `SyncReplicaAdapter.maintain()` 仅执行 owner 有界垃圾清理；正常轮次只调用已选集合，Runtime/分区包装保持同一激活授权。文件 owner 需同时拥有 `SyncDocumentStorage.withReadLock` 和 `compareAndSetChecked`，且共用同一跨进程锁；清理按锁内事实保留当前路径，提交在相同锁内再次验证复用的暂存字节。缺少这些端口只保留文件，不能靠 mtime 猜安全。不得用此端口执行任务或丢弃唯一未上传原件。
 
-本地空间复制使用独立 `ProjectCopyOwner` 数据端口，不放宽个人 `replica()` 准入。`snapshot(projectId)` 仅选定项目，`read(reference)` 仅明确依赖，`fork` 使用可信回执中的稳定新身份及项目映射，owner 明确重映射已校验的引用；正文不是 ID 查找表。kind 由绑定 owner 命名（owner ID 加冒号），未来 Runtime 接线须检查发布者/格式/激活，不允许占用别人的 kind。目标 `apply` 创建一次或验证已有相同结果，拒绝覆盖编辑后内容，最终撤权同事务回滚。当前 Form/Dataset/PPT/Lingguang/Images 已有本地端口，整项目入口、其余 owner 与公共 Runtime 复制装配尚在实现。Images 完整字节与终态记录经同一纯校验，连接和 runner 不入复制；已有删除技术历史时不能重新创建副本。
+本地空间复制使用独立 `ProjectCopyOwner` 数据端口，不放宽个人 `replica()` 准入。`snapshot(projectId)` 仅选定项目，`read(reference)` 仅明确依赖，`fork` 使用可信回执中的稳定新身份及项目映射，owner 明确重映射已校验的引用；正文不是 ID 查找表。kind 由绑定 owner 命名（owner ID 加冒号），未来 Runtime 接线须核对插件 UUID、格式与激活状态，不允许占用别人的 kind。目标 `apply` 创建一次或验证已有相同结果，拒绝覆盖编辑后内容，最终撤权同事务回滚。当前 Form/Dataset/PPT/Lingguang/Images 已有本地端口，整项目入口、其余 owner 与公共 Runtime 复制装配尚在实现。Images 完整字节与终态记录经同一纯校验，连接和 runner 不入复制；已有删除技术历史时不能重新创建副本。
 
 放置服务的 `previewProjectCopy` 从已检查 owner 端口求明确依赖闭包，原项目新增、删除、修改或依赖变更使旧确认指纹失效；缺失/不可用依赖和未勾选项目会阻止确认。预览视图不含正文，JSON 字节估计不能冒充附件或云端容量。`projectCopyIdentities` 从可信空间和持久操作身份生成稳定新 ID，但不替代持久回执、目标提交编排或完整 owner 覆盖。离线或容量不足允许完整本机副本，显示待同步；复制不改变设备同步开关或集合选择。
 

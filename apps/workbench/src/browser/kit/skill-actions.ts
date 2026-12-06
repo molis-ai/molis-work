@@ -38,7 +38,7 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
     if (name === "au-auto") { await setState(project, entry.skill, "auto"); await c.reload(); return say(written("now-auto", { n: entry.name })); }
     if (name === "skill-delete") {
       const source = await readSource(project, entry.skill);
-      await removeSkill(project, entry.skill);
+      await removeSkill(project, entry.skill, source.version);
       removed = { source, state: entry.skill.state };
       view.item = undefined;
       await c.reload();

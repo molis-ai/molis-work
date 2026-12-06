@@ -31,17 +31,13 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   kept_data_incompatible: "invalid",
   manifest_invalid: "invalid",
   package_invalid: "invalid",
-  /** The signed package an installation names is not in the package store: no bundle, or no entry file (BL-915). Not the same as one there and not valid. */
+  /** The package an installation names is not in the package store: no bundle, or no entry file (BL-915). Not the same as one there and not valid. */
   package_missing: "not_found",
   permission_invalid: "invalid",
   preview_unknown: "not_found",
-  publisher_revoked: "invalid",
-  publisher_untrusted: "invalid",
   quarantined: "invalid",
   rule_key_reserved: "invalid",
   scene_not_declared: "forbidden",
-  signature_invalid: "invalid",
-  signer_mismatch: "invalid",
   state_invalid: "invalid",
   /** An in-process stop hook still pending when the Host stopped waiting (BL-367); a local diagnostic, never a lifecycle failure. */
   stop_timeout: "timeout",

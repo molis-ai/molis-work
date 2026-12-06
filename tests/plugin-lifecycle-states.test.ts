@@ -10,6 +10,7 @@ import {
   PluginEventBus,
   PluginRuntime,
   PluginSupervisor,
+  pluginManifestDigest,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 
@@ -203,7 +204,7 @@ function probe(version: string, options: ProbeOptions = {}): PluginDefinition {
   return {
     manifest: {
       plugin_uuid: ID, version, name: ID, kind: "app",
-      publisher: { publisher_id: "molis", signature: "lifecycle-probe-binding" },
+      publisher: { publisher_id: "molis" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [ID + ".main"], views: [{ view_id: "main", slot: "stage", title: "Main" }] },
@@ -575,7 +576,6 @@ test("a reinstall of sandboxed code may use an older release unless it keeps a d
   // A signed package follows the same rule as generated code (batch 113 X-1a: no trust tiers): with no database it rolls back over kept data,
   // and one that keeps a database is refused unless the person discards that data.
   const signedRuntime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
-  const fp = `ed25519:sha256:${"a".repeat(64)}`;
   const signedIdName = "363d6c2c-77cf-407d-8915-40ef2de981c9";
   const signedDef = (ver: string, keepsDatabase = false): PluginDefinition => {
     const base = probe(ver, { sandbox: true });
@@ -584,7 +584,7 @@ test("a reinstall of sandboxed code may use an older release unless it keeps a d
       manifest: {
         ...base.manifest,
         plugin_uuid: signedIdName,
-        publisher: { publisher_id: "ext", signature: fp },
+        publisher: { publisher_id: "ext" },
         ui: { contributions: [`${signedIdName}.main`], views: [{ view_id: "main", slot: "stage", title: "Main" }] },
         ...keepsDatabase ? {
           permissions: [{ permission: "fixture:read", reason: "Read" }, { permission: "fixture:write", reason: "Write" }],
@@ -603,13 +603,16 @@ test("a reinstall of sandboxed code may use an older release unless it keeps a d
   assert.equal(storeRuntime.install({ definition: signedDef("1.0.0", true), deployment: "local", grants: [], discard_kept_data: true }).install.version, "1.0.0");
 });
 
-test("a reinstall at the same version with a different manifest is still refused", async () => {
+test("after an uninstall, other content under the same UUID installs as that UUID's installation again (decision 70)", async () => {
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const original = probe("1.0.0");
   const id = runtime.install({ definition: original, deployment: "local" }).install.install_id;
   await runtime.uninstall(id);
   const changed = probe("1.0.0", { publishes: ["extra"] });
-  assert.equal(await code(() => runtime.install({ definition: changed, deployment: "local" })), "plugin.definition_conflict");
+  // The version string says nothing: the person confirmed this content at the install service, which tells them what the uninstall kept.
+  assert.equal(await code(() => runtime.install({ definition: changed, deployment: "local" })), undefined);
+  assert.equal(runtime.get(id).state, "installed");
+  assert.equal(runtime.get(id).manifest_digest, pluginManifestDigest(changed.manifest));
 });
 
 test("a Host start follows a bundled upgrade and holds every permission its Manifest declares", async () => {

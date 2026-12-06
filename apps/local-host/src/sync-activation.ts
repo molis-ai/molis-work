@@ -14,8 +14,7 @@ export function syncActivation(home: string | undefined, manifest: PluginManifes
   assertActive();
   const documents: Record<string, SyncDocumentStorage> = Object.create(null);
   for (const {entry, collection, binding} of builtinSyncBindings()) {
-    if (binding.scope !== 'home-document' || entry.manifest.plugin_uuid !== manifest.plugin_uuid
-      || entry.manifest.publisher.publisher_id !== manifest.publisher.publisher_id || entry.manifest.publisher.signature !== manifest.publisher.signature) continue;
+    if (binding.scope !== 'home-document' || entry.manifest.plugin_uuid !== manifest.plugin_uuid) continue;
     const declaration = entry.manifest.owner_files;
     if (!declaration || !declaration.entries.some(file => file.kind === 'file' && binding.path === file.name)) throw new Error('SYNC_DOCUMENT_OWNER_MISMATCH');
     const check = () => { assertActive(); assertPersonalSpaceAuthority(home, space.spaceId); };

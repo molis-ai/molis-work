@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MolisWorkServer, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, MolisWorkLocalHost, createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { GOALS_PLUGIN_ID, goalsActions, renderWorkEventBody } from "@molis-ai/molis-work-plugin-goals";
+import { goalsActions, renderWorkEventBody } from "@molis-ai/molis-work-plugin-goals";
 import { withGoalLocale } from "./goals-page-mount.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { GoalWorkEventRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { managementCaller, managementGoals, mcpRuntimeCaller } from "./goal-management-caller.js";
+import { managementGoals, mcpRuntimeCaller } from "./goal-management-caller.js";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { mcpGoalReviews } from "./fixtures/project-review-entry.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -44,7 +44,7 @@ const PROBE: ActionDefinition<Record<string, never>, null> = { capability_id: "g
 function goalsPlugin() {
   const contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = { manifest: { plugin_uuid: "aa5b6bc8-9e04-4d5d-8b08-c0a5fffabbc2", version: "1.0.0",
-    name: "Goals ack", kind: "app", publisher: { publisher_id: "example", signature: "goals-ack" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    name: "Goals ack", kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "读写目标" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start(context) { contexts.push(context); return { kind: "app" }; } };

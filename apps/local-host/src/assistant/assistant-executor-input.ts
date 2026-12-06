@@ -1,6 +1,6 @@
 import { ActionError, bindActionClient, exactActionView, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { localWebActionContext } from "../local-web-actions.js";
 import type { MolisWorkLocalHost } from "../project-host.js";
@@ -9,7 +9,7 @@ import type { MolisWorkLocalHost } from "../project-host.js";
 export interface ExecutorHanded {
   original?: Omit<HostOfferedOriginalInput, "action">;
   /** The delegating round's frozen named list (specs/capability-pack/contract-design.md §2.3, `from: "host"`). */
-  skills?: readonly SkillRef[];
+  skills?: readonly SkillSelection[];
 }
 
 /**

@@ -21,7 +21,6 @@ test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration 
 
   assert.equal(PLATFORM_PLUGIN_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === probe.id), false, "not on the start list");
   assert.equal(install.plugin_id, probe.id, "installed under its own plugin id, not the key it carries");
-  assert.notEqual(install.publisher_trust, "host", "not vouched for as part of the build");
 
   const actions = (await host.inspectActions({ actor_id: "local:person", project_id: one.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, one.reference))
     .filter(view => view.provider.plugin_id === probe.id);
@@ -48,6 +47,6 @@ test("RAC-565 S-08 S-15 a plugin off the start list under a built-in's plugin id
   assert.equal(probe.contexts.length, 0, "the fixture never started");
   const { platform } = await partitionInstallation(host, space, todo.manifest.plugin_uuid);
   assert.equal(platform.supervisor.manifest(todo.manifest.plugin_uuid)?.name, todo.manifest.name, "the running plugin is the built-in");
-  assert.deepEqual(platform.runtime.list().filter(record => record.plugin_id === todo.manifest.plugin_uuid).map(record => record.publisher_trust), ["host"],
+  assert.deepEqual(platform.runtime.list().filter(record => record.plugin_id === todo.manifest.plugin_uuid).map(record => record.install_id), [todo.manifest.plugin_uuid],
     "one installation under the id, the built-in's");
 });

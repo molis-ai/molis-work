@@ -4,7 +4,7 @@
  */
 import type { PluginAgentBody, PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { AgentPromptText } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import type { PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
+import { UNINSTALL_PENDING, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
 
 /** Trusted Host completion inside the existing install/upgrade compensation window. */
@@ -18,22 +18,18 @@ export interface InstalledPackageControl {
   refresh?(): Promise<void>;
   /** The owning service's synchronous commit, after every asynchronous preparation and authority check. */
   complete?(): void;
-  /**
-   * The Skill pack's package kept at this version is another one (user decision 2026-11-28: only the latest stays): the installed pack is
-   * replaced, never kept or enabled elsewhere as the same version, and this writes the new package over the kept one once the installed
-   * pack has come off (or before the install when none is installed).
-   */
-  replaceSkillPack?: () => void;
+
 }
 
 /** One key the person typed for a package: the reference the package names, the request header it goes in, and its value. */
 /** What the person chose in the confirmation besides agreeing (`PluginInstallService.confirm`). */
-export type PackageInstallChoices = Pick<InstalledPackageControl, 'expectedKeptGeneration' | 'afterInstall' | 'replaceSkillPack'>;
+export type PackageInstallChoices = Pick<InstalledPackageControl, 'expectedKeptGeneration' | 'afterInstall'>;
 
 /** A kept package: it runs under the Manifest it declared, which is the one the package was read and checked with. */
 export interface InstalledRelease {
   /** The plugin's UUID (`manifest.plugin_uuid`). */
   readonly pluginId: string;
+  readonly digest: string;
   /** Where the package is kept. */
   readonly directory: string;
   /** When the package was kept. */
@@ -50,10 +46,12 @@ export interface InstalledRelease {
   };
 }
 
-/** The version the plugin's installation record carries. */
-export const installedVersion = (release: InstalledRelease): string => release.packaged.manifest.version;
-
 type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_generation' | 'version' | 'manifest_digest'>;
+
+/** A package with unfinished Host cleanup or an executor that still owns folders marked for deletion. */
+export const isPendingUninstall = (record: PluginInstanceRecord): boolean =>
+  record.execution === 'sandbox' && record.state === 'uninstalled'
+    && (record.last_error_code === UNINSTALL_PENDING || (!record.retain_private_data && record.holds_owner_files === true));
 
 export function sameInstalledRelease(expected: InstalledEdition, actual: InstalledEdition | null | undefined): boolean {
   return actual?.install_id === expected.install_id && actual.installation_generation === expected.installation_generation

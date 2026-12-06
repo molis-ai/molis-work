@@ -25,7 +25,7 @@ export const scheduleManifest: PluginManifest = {
   name: "Schedule",
   summary: "定时跑对话任务，也替插件准时提醒。", summary_text: { key: "schedule.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-schedule-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "storage:private", reason: "保存这个项目里的定时任务与提醒排期", reason_text: { key: "schedule.permission.storage-private.reason" } },

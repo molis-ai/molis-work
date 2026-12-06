@@ -23,7 +23,7 @@ export const isInstalledDefinition = (definition: PluginDefinition): boolean => 
 /** The words an installed package ships, for its pages and its Manifest's texts; none for any other definition. */
 export const installedLocalePacks = (definition: PluginDefinition): PluginLocaleReader | null => installedWords.get(definitionOrigin(definition)) ?? null;
 
-const keyOf = (release: InstalledRelease) => JSON.stringify([release.pluginId, release.packaged.manifest.publisher.signature, release.packaged.manifest.version]);
+const keyOf = (release: InstalledRelease) => JSON.stringify([release.pluginId, release.digest]);
 
 /**
  * The definition of each release, built once: Plugin Runtime keeps the implementation of a release across version switches, so the return
@@ -62,6 +62,7 @@ function contentPackageDefinition(release: InstalledRelease, hold: InstalledDefi
   const definition: PluginDefinition = {
     manifest: release.packaged.manifest,
     execution: 'sandbox',
+    package_digest: release.digest,
     ...packageAgentBodies(release),
     async start(context) {
       held.get(keyOf(context))?.();

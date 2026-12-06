@@ -1,5 +1,8 @@
 # Plugin 作者接口
 
+Author a package with `plugin_uuid` and `publisher.publisher_id`. The latter is an author label. The package may omit its display version. Supply the same authored manifest in the payload and in `manifest.json`.
+
+
 帮助 Plugin 作者声明 Manifest、生命周期和 UI/Artifact 接口，用公共协议对接 Molis Work。
 
 包名：`@molis-ai/molis-work-plugin-sdk`。工作区内部包，通过仓库构建和 Host 装配使用。
@@ -7,6 +10,8 @@
 动作和权限的清单文案由插件提供。多个动作一起声明时，`localizeManifestActions(definitions, keys)` 按能力 ID 填入标题键与说明键。`localizeManifestPermissions(permissions, reasons)` 按权限名填入默认说明和语言键。对应表中使用完整的键名，供翻译检查找到它们；缺少对应项时沿用原声明。参见[实现](src/manifest-text.ts)和 [Feed 的动作对应表](../../plugins/native/feed/src/manifest-action-text.ts)。
 
 For an authoring tool, `manifestAdvisories(authoredManifest, files?)` returns localized author hints with file and field locations: refresh declarations, and fields in the `agent` block that the SDK does not know and therefore ignores. Pass the JSON as authored so the tool can point out topics that the effective manifest drops. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
+
+The `/skill-ref` entry point provides `skillRefKey` for a plugin UUID and skill ID, and `skillSelectionKey` for the exact installation chosen for a round.
 
 ## Home 插件服务
 

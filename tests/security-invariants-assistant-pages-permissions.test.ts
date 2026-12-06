@@ -441,7 +441,7 @@ test("APR-11: an empty target needs a label from its own provider before it can 
   } };
   const plugin: PluginDefinition = {
     manifest: { plugin_uuid: pluginId, name: "Note location", kind: "app", version: "1.0.0",
-      publisher: { publisher_id: "fixture", signature: "fixture-permission-location" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+      publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, permissions: [], ui: { contributions: [] }, actions: [action] },
     async start() { return { kind: "app", actions: [{ ...action, handle: () => assert.fail("declaring a scope does not run the action") }] }; },
   };

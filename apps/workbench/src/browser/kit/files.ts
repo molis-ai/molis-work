@@ -7,7 +7,7 @@ import { icon, renderAlert, renderStatusMark } from "@molis-ai/molis-work-plugin
 import { act, badge, button, esc, goTo, itemsOf, KIND_GLYPH, KIND_WORD, readText, note, post, section, sourceTitle, type Kit } from "./common.js";
 
 // 「导出这个包」 and 「导入」 (contract-design §4.9, §5): a pack leaves as one file whose parts each go back their own owner's way — a
-// content package as signed, to the plugin install review; the person's prompt edits, previewed and applied row by row; and
+// content package as kept, to the plugin install review; the person's prompt edits, previewed and applied row by row; and
 // references, checked one by one against what is here. Nothing is installed or applied without the person's own click.
 
 /** The hand-over to the plugin settings page's install review (settings-plugins.ts reads it once when it opens). */

@@ -15,7 +15,7 @@ type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 // runs is `partition_plugins` (`partitions.plugins.set@1`); which are installed is the Home's one install table (`plugin-runtime.db`).
 //
 // Since batch 109 it is the only plugin assembly (`partition-plugin-host.ts` builds one for each Home). Its start/stop unit is an instance:
-// a plugin whose Manifest declares `databases.partition` (built-in or a signed package) is one instance per (plugin, partition); every other
+// a plugin whose Manifest declares `databases.partition` (built-in or a package) is one instance per (plugin, partition); every other
 // plugin of a partition, its main-library plugins and the library-less ones (Git, Diff) among them, runs in that partition's one main-library
 // group instance (`PARTITION_MAIN_GROUP`, user 2026-11-28): one platform over the partition's main library, so same-connection transactions
 // (C7) hold among them. A partition's instances work together as one platform's plugins do (the `PartitionPeers` the partition plugin host

@@ -127,7 +127,7 @@
 | 种类 | 谁装配 | 项目里「添加或移除」怎样生效 |
 | --- | --- | --- |
 | Runtime 内置插件（20 个内置插件全部经 Plugin Runtime 装配，包括 Coding、Diff、Git、Goals、Feed、Inbox、Todo、Pages、Risk 等；Shelf 已于第 44B 批收归纯平台部件 `modules/shelf`，创作台已于第 47 批收归 `horizontal/plugin-studio`，均不再是插件） | `apps/local-host/src/project-plugins.ts` 按各包登记统一装配（Home 级由 `apps/local-host/src/home-plugins.ts` 装配）；对该项目第一次发现或调用动作时（`prepareProjectPlugins`）一起启动；Host 自己调纯平台系统动作（`actionClient(reference, false)`）不触发这一步，不会因此启动插件 | 成员关系在目录库维护（`projects.plugins.set@1`）；Runtime 管安装与启停状态机 |
-| 创作台生成与签名安装的插件 | `apps/local-host/src/installed-plugin-host.ts`（`lifecycle`）管安装记录与批准，插件跑在项目监督器（`project-plugins.ts`）那同一套平台上，代码在 ExtensionHost 里运行（第 113 批 X-2a）；已安装的在同一时机恢复 | Molis Work 安装单或设置调用安装动作。设置负责启停、卸载与恢复已安装版，升级失败时由 Runtime 和宿主恢复原版 |
+| 创作台生成与从包安装的插件 | `apps/local-host/src/installed-plugin-host.ts`（`lifecycle`）管安装记录与批准，插件跑在项目监督器（`project-plugins.ts`）那同一套平台上，代码在 ExtensionHost 里运行（第 113 批 X-2a）；已安装的在同一时机恢复 | Molis Work 安装单或设置调用安装动作。设置负责启停、卸载与恢复已安装版，升级失败时由 Runtime 和宿主恢复原版 |
 
 下表是 Plugin Runtime 管理这两类插件的链路：
 
@@ -157,7 +157,7 @@
 
 **守住它的用例**：`tests/plugin-upgrades.test.ts`、`tests/plugin-platform-composition.test.ts`、`tests/plugin-events.test.ts`、`tests/plugin-release-artifact.test.ts`、`tests/installed-plugin-host.test.ts`、`tests/system-search-lifecycle.test.ts`、`tests/side-panel-platform.test.ts`、`tests/plugin-model-service.test.ts`、`tests/home-plugin-platform.test.ts`、`tests/home-plugin-private-store.test.ts`、`tests/home-plugin-model-lifecycle.test.ts`。
 
-本人从项目发起 `skills.import.confirm@1` 后，`apps/local-host/src/plugin-trust-actions.ts` 经当前项目的动作客户端调用确切的 `plugin-install` 提供方和 `plugins.local_packages.sign@1`。签名在预检和授权检查通过后使用 Home 发布身份。返回的预览由 `apps/local-host/src/plugin-install-service.ts` 按原项目和操作者回取，再消费一次完成确认。安装到 Home 的包也保留发起项目。详见 [场景与页面合同 §6.6](../../specs/scene-and-page-contract/spec.md#66-平台签名入口只给内容包)。
+本人从项目发起 `skills.import.confirm@1` 后，`apps/local-host/src/plugin-trust-actions.ts` 使用当前项目、操作人和授权构造普通内容包并申请安装预览。返回的预览由 `apps/local-host/src/plugin-install-service.ts` 按原项目和操作者回取，再消费一次完成确认。安装到 Home 的包也保留发起项目。详见 [场景与页面合同 §6.6](../../specs/scene-and-page-contract/spec.md#66-内容包的安装预览)。
 
 **现状与缺口**
 
@@ -265,7 +265,7 @@
 | 6 | 启动 Web 宿主 | `apps/desktop/launchers/web/server.ts`，`molis-work-web`（`apps/local-host/src/web-server.ts`） | Home → 常驻服务；本机内部控制令牌写进 Home（供 CLI、MCP、桌面壳等非浏览器通道使用；浏览器页面使用独立页面会话 cookie + `x-molis-work-page-session`） | 控制令牌（内部通道）／页面会话（浏览器）；回环地址 | 不再支持 `--db`、`--project-id`、`--demo`，直接报错 | 令牌文件 `{home}/config/web-control-token` |
 | 7 | 数据库版本 | `packages/storage/src/sqlite-baseline.ts`（`openBaselineHomeSqlite` 的只读预检、`applySqliteBaseline`） | `openBaselineHomeSqlite` 打开一个 Home 库时先只读核对版本与结构（热日志库交给可写打开做 SQLite 崩溃恢复后核对）→ 空库建当前基线；同版本且基线表齐全才放行。先只读预检再开可写连接是**这个 wrapper 的行为**；直接 `openHomeSqliteDatabase` 之后再 `applySqliteBaseline` 的八处直接打开路径没有全部调整成这个顺序（例如 `apps/local-host/src/agent-definitions/agent-declarations.ts:25-26`），它们的保证只是 apply 在已有连接上核对版本与基线表 | 无 | 低版本：`storage.upgrade_pending`；高版本：`storage.store_too_new`；有表无版本：`storage.schema_version_mismatch`；同版本但基线表缺失或形状不同：`storage.schema_structure_mismatch`；打开路径都只拒绝、不升级 | 无 |
 | 8 | 项目命令 | `apps/local-host/src/cli-host.ts` → `cli-project.ts`（`runV1CliScoped`）→ `apps/cli/src/command-dispatch.ts` | 仅保留平台通用审阅命令 `v1 review-request`、`v1 review-decide` → 平台审批动作（`project.approvals.request.read@1`、`project.approvals.request.decide@1`）；原写死的 7 个 Goals 命令（`init`、`snapshot`、`active-goal`、`goal-tree-*`）已随第 44 批删除（PEQ-15，D6b），不留旧名 | 进程内的 `LocalHost`（已登记且常驻宿主在线时转发），直接打开 `--db` 指的项目库，以受保护审阅管理调用者（本机这个人，出处 `management`）调用；命令的 JSON 必须带这条命令绑定的 `project_id`；`--db` 必须给，没有默认路径（W2-04，不再按当前目录猜）；一条命令是一次操作，`runV1CliScoped` 给它一个调用编号，命令里的调用同号 | 没给 `--db`（缺值、空白，或后面紧跟另一个以 `--` 开头的旗标，都算没给）：`Molis Work 命令需要 --db PATH …`；路径下没有库：`Molis Work 数据库不存在` | 平台项目审批与对应动作主人的事件 |
-| 9 | 插件开发 | `tooling/plugin-cli/src/main.ts` → `apps/local-host/src/local-plugin-development.ts` 的 `developInPrivateHost` | 插件目录 → 在隔离的开发库里安装、启动、渲染、卸载 | 显式 `allow_unsigned_development`；状态目录必须是带标记的空目录 | 非空普通目录拒绝 | 开发库不进用户项目 |
+| 9 | 插件开发 | `tooling/plugin-cli/src/main.ts` → `apps/local-host/src/local-plugin-development.ts` 的 `developInPrivateHost` | 插件目录 → 在隔离的开发库里安装、启动、渲染、卸载 | 只在为开发门造的宿主里跑；状态目录必须是带标记的空目录 | 非空普通目录拒绝 | 开发库不进用户项目 |
 | 10 | 卸载 | `apps/local-host/src/installer/uninstall.ts`（`MolisWorkUninstallService`），命令 `molis-work uninstall` | 预览 → 确认 | 普通卸载保留用户项目、目录库、备份与日志；清除用户数据是另一次确认，要求完全相同的目录和项目数 | `installer.uninstall.conflict`、`installer.uninstall.plan_missing` | `{home}/config/uninstall.json` 回执 |
 
 **守住它的用例**：`tests/install.test.ts`、`tests/uninstall.test.ts`、`tests/uninstall-catalog.test.ts`、`tests/runtime-integration.test.ts`、`tests/plugin-runtime-integration.test.ts`、`tests/release-assets.test.ts`、`tests/installer-symlink-dependencies.test.ts`、`tests/cli-protocol.test.ts`（一条命令一个调用编号）。
@@ -277,7 +277,7 @@
 - 插件本身的升级是链 4 的第 10 行。随 Host 带来的 Runtime 内置插件（宿主构建拥有的代码）在 Host 启动时把安装记录改成 Host 带来的构建的清单（版本更高、更低或同版本改了内容都一样，不恢复旧发行物），授权与其他插件同一规则：安装即授权，授权是新 Manifest 声明的全部（[POLICY.md](../releases/POLICY.md) 第 7.8 节）；其余的升级要在插件市场确认（`PluginSupervisor.upgradeCandidates`，它不列内置插件）。
 - `installMolisWorkHome` 不清理旧版本的发行目录；新版本只是另起 `{home}/releases/<版本>` 并改写启动器。
 - 整个 Home 的备份与恢复（决定 20）已实现：`molis-work home snapshot`（Host 运行时经 Host 在线、否则在 Home 写锁下离线）与 `home restore`（只离线、要求写锁，`--recover` 向前完成）在 `apps/local-host/src/home-backup.ts`，按目录整体复制，不读 `homeStores()`；步骤 10 的 `uninstall --purge-user-data` 亦按同一登记表覆盖所有已登记库与目录，并按目录与项目数确认。
-- 本地签名插件安装（决定 11）已实现：`molis-work plugin` 支持 `validate`、`create`、`pack`、`pack-content`、`pack-bundled`、`identity`、`sign`、`verify`、`dev` 与 `install`（`tooling/plugin-cli/src/cli.ts`），设置页亦经 `plugins.install.preview@1` 与 `plugins.install.confirm@1` 验签（只证明包没被改过、同一插件出自同一把钥匙，不固定发布者）并在隔离沙箱进程运行。
+- 本地插件包安装（决定 70）已实现：`molis-work plugin` 支持 `validate`、`create`、`pack`、`pack-content`、`pack-bundled`、`dev` 与 `install`（`tooling/plugin-cli/src/cli.ts`），设置页亦经 `plugins.install.preview@1` 与 `plugins.install.confirm@1` 按插件 UUID 和整包摘要识别内容。有变化时由本人确认替换，代码在隔离的扩展进程中运行。
 
 ## 10. 例外登记
 
@@ -346,10 +346,10 @@
 | --- | --- | --- |
 | `POST /settings` | 创作台的项目私有存储保存已配置模型的提供方与模型标识 | 选择须匹配现有模型目录 |
 | `POST /builds` | 创作台创建构建记录并启动设计作业 | 固定项目、现有模型检查与任务归属 |
-| `POST /builds/<id>/action` | 创作台处理范围、选择、意见、组件、检查、暂停、续跑、撤销和删除。启用依赖插件交项目目录，发布交创作台发布流程，生成签名包 | 保持所见 revision 和同一构建的执行令牌 |
+| `POST /builds/<id>/action` | 创作台处理范围、选择、意见、组件、检查、暂停、续跑、撤销和删除。启用依赖插件交项目目录，发布交创作台发布流程，生成插件包 | 保持所见 revision 和同一构建的执行令牌 |
 | `POST /builds/<id>/call` | 按界面组件的 `read` 或 `submit` 绑定，把操作交给创作台试用或验收沙箱 | 构建、试用身份、操作声明与取消沿现行核对 |
-| `POST /api/host/plugin-page-install` | 外壳安装单以本人身份调用 `plugins.install.preview@1` 与 `plugins.install.confirm@1`。安装提供方验签、核对签名发布者和范围，监督器按所选权限启动，由 Runtime 记安装状态 | 外壳收密钥，宿主封存；关页或换版检查原授权 |
-| `POST …/installed/repair` | 损坏卡经项目的受保护入口调用 `plugins.installed.repair@1`（个人空间的 `plugins.home.installed.repair@1` 已于第 109-3 批删除）。宿主核对原安装、发布者和 Manifest 摘要，重读签名包并按原批准恢复 | 目标固定到安装身份、版本、摘要与范围。卸载沿用设置中的保留或删除数据选择 |
+| `POST /api/host/plugin-page-install` | 外壳安装单以本人身份调用 `plugins.install.preview@1` 与 `plugins.install.confirm@1`。安装提供方核对包内容、UUID 和分区，监督器按所选权限启动，由 Runtime 记安装状态 | 外壳收密钥，宿主封存；关页或换版检查原授权 |
+| `POST …/installed/repair` | 损坏卡经项目的受保护入口调用 `plugins.installed.repair@1`（个人空间的 `plugins.home.installed.repair@1` 已于第 109-3 批删除）。宿主核对原安装、发布者和 Manifest 摘要，重读插件包并按原批准恢复 | 目标固定到安装身份、版本、摘要与范围。卸载沿用设置中的保留或删除数据选择 |
 | `POST /api/plugins/<id>/call` | 已装页面由 `installed-plugin-http.ts` 或 `home-plugin-http.ts` 转给对应 Runtime，执行插件已声明的操作 | 页面授权绑定确切安装与范围。同编号的 Home 和项目安装各自读写自己的数据 |
 | 首次读取创作台 | `ensureStudio` 初次打开时，创作台初始化会恢复已持久化的构建，先把旧活动阶段标记暂停，再从原检查点续跑 | 把初始化恢复与普通状态、预览、下载及事件流分开盘点，避免一次读取另起一轮恢复 |
 
@@ -426,7 +426,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 | 1 | 页面请求 | `apps/workbench/src/side-panel-files.ts`、`materials-reader-client.ts`、`browser/knowledge/picker.ts`、Coding 的 `browser/main/files-face.ts` | 打开来源／条目／正文、按引用读、固定全文或选区、把前后两版交给 Diff → `GET /api/side/files/sources?first_pages=1`、`/api/side/files/entries|content|raw`、`POST /api/materials/open|read|capture|pinned`、`GET /api/materials/content|position` | 页面会话凭据；项目由宿主按路径给，页面不带身份；本人调用的写动作仍走页面自己的权限 | 404 来源不在、400 预览参数缺失、`actions.subject_unavailable|subject_changed|forbidden|input_too_large` 按操作给；一个来源失败不遮住其余来源 | 无（读取）；调用记录按动作规则留行 |
 | 2 | Host 资料服务 | `apps/local-host/src/materials-http.ts`、`system-materials-actions.ts`、`materials.files.entries/content` | 上面的请求 → 调 `projects.directories.get`、`projects.workspace.files.read`；打开/固定走同一项目连接的事务 | 调用者由 `localWebActionContext` 造，资料服务只拿 `workspace:read` 加 open/capture 的 `artifact:read|write`、`storage:private`；文件读取按调用者当前可读的文件夹解析，个人固定版本还比 `owner_actor_id` | 文件夹不在、路径越界、指纹不符、选区失效、内容超过内联上限都拒绝；拒绝不写过程项/端口/事件 | 打开写阅读位置和 `files` 输出；固定写过程项、端口和两库复制日志，同事务提交 |
 | 3 | 知识来源 | `horizontal/knowledge` 的 `workspace_file` 来源与 `workspace.ts`；选择器用 `knowledge.glob` 列目录、`materials.read` 读 revision | 项目文件夹的相对路径 → `workspace_file` 引用；只存引用，不存正文 | 由调用者的目录权限决定可见条目；来源不借调用拿到别的目录 | 目录不在、引用脱钩、越权读取按 knowledge 与资料服务的拒绝 | 无第二份正文；`materials.recent`／`origins` 只记引用与现读出处处 |
-| 4 | 消费方 | Diff 的默认来源、Coding 的「打开资料」、Goal 的固定版本 | `{ plugin_id: "system.materials", port }` → 当前输出；或 `MaterialRef` → 固定快照/选区 | 默认绑定按当前完整 subject 的同意；旧 Files 同意撤销后不生效；`resolvePortInput` 核来源、类型/schema、输出引用、producer id/signature 与个人 owner | 来源不在、同意撤回、类型不符、版本不可读都拒绝，不交旧内容 | 端口投递与消费沿 Runtime；固定成果版本仍归成果库 |
+| 4 | 消费方 | Diff 的默认来源、Coding 的「打开资料」、Goal 的固定版本 | `{ plugin_id: "system.materials", port }` → 当前输出；或 `MaterialRef` → 固定快照/选区 | 默认绑定按当前完整 subject 的同意；旧 Files 同意撤销后不生效；`resolvePortInput` 核来源、类型/schema、输出引用、producer UUID 与个人 owner | 来源不在、同意撤回、类型不符、版本不可读都拒绝，不交旧内容 | 端口投递与消费沿 Runtime；固定成果版本仍归成果库 |
 
 **守住它的用例**：`tests/system-materials-actions.test.ts`、`tests/side-panel-platform.test.ts`、`tests/side-materials-reader.e2e.test.ts`、`tests/coding-workbench.e2e.test.ts`。
 
@@ -477,7 +477,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 | 1 | 打开表单 | 设置 › 能力包页（`apps/workbench/src/browser/kit/`）读 `skills.authored.read@1`、`skills.sources.read@1`、`skills.cases.list@1` | 自己的技能 / 别的技能的一份 / 来源的新版 → 表单字段；什么都不写 | 本人 | 读不到如实提示 | 无 |
 | 2 | 改与预览 | 页面本地改字段；`skills.authored.revise@1`、`skills.trials.run@1` → `HostCompleteText`（`apps/local-host/src/agent-definitions/skill-workshop.ts`） | 一句话改 → 改后的字段交回表单；一个已知答案 × 入口（助理/插件场景）× 两边（现在生效的或原来的/正在改的）→ 结果与判定；都不保存 | 本人；只调模型、无工具；试用的动作记录来源 `trial` | 无模型 `actions.connection_required`；回答不是技能 `skills.draft_unreadable` | 该动作的 `action.call` 标 `trial` |
 | 3 | 已知答案 | `skills.cases.{put,remove}@1`（`skill-cases.ts`） | 已保存技能的已知答案；新技能的先留在页面，保存后一起记下 | 本人；技能要是这个范围里自己的 | 超过 `SKILL_CASES_MAX` 在写入事务里拒绝 | `skill_cases` |
-| 4 | 保存 | `/api/plugin-trust/skills/authored/save` → 安装提供方（`skill-authoring.ts` 的 `saveOwnSkill`） | 字段 → 签名安装「我的技能」包的下一版，立即生效；新技能保存后就在用（本人随时可以关掉）；`lineage` 在安装的同一次提交里记下 | 只给本人；助理/MCP/工作流/插件页面都拒绝 | 字段/重名/场景不可用拒绝；来源记不下整次保存不生效 | 已签名发布；来源 `skill_lineage` |
+| 4 | 保存 | `/api/plugin-trust/skills/authored/save` → 安装提供方（`skill-authoring.ts` 的 `saveOwnSkill`） | 字段 → 安装「我的技能」包（只留这一版），立即生效；新技能保存后就在用（本人随时可以关掉）；`lineage` 在安装的同一次提交里记下 | 只给本人；助理/MCP/工作流/插件页面都拒绝 | 字段/重名/场景不可用拒绝；来源记不下整次保存不生效 | 已生成分发包；来源 `skill_lineage` |
 | 5 | 收尾 | 页面调 `skills.settings.set@1`（`turnOffSource`） | 保存改的一份后关掉原来的（按使用的地方） | 本人；关不掉如实提示 | 关不上不影响保存，页面说清 | `skill_settings` |
 
 **守住它的用例**：`tests/skill-workshop.test.ts`、`tests/skill-save-lifecycle.test.ts`、`tests/security-invariants-skill-authoring.test.ts`、`tests/security-invariants-skill-authoring-ownership.test.ts`、`tests/security-invariants-plugin-pages.test.ts`、`tests/skill-authoring.e2e.test.ts`、`tests/skill-editor-recovery.e2e.test.ts`、`tests/capability-pack-board.test.ts`；观测来源见 `tests/skill-workshop.test.ts` 的「the try's own action call is recorded as a trial」。

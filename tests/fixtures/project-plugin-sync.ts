@@ -58,7 +58,7 @@ function syncOwner<C>(input: SyncFixtureInput, home: string, open: (check: (perm
     hasArtifact:()=>false, hasReference:()=>false};
   const run = <T>(operation:()=>T):T => withPluginSyncAuthority({home, context:scope, assertCollection(identity) {
     check(); const declaration=input.manifest.sync!.collections.find(row=>row.id===input.collectionId)!;
-    if(identity.plugin_id!==input.manifest.plugin_uuid || identity.publisher_id!==input.manifest.publisher.publisher_id || identity.publisher_signature!==input.manifest.publisher.signature || identity.collection_id!==input.collectionId || identity.schema_version!==declaration.schema_version)throw new Error('TEST_COLLECTION_SCOPE');
+    if(identity.plugin_id!==input.manifest.plugin_uuid || identity.collection_id!==input.collectionId || identity.schema_version!==declaration.schema_version)throw new Error('TEST_COLLECTION_SCOPE');
   }}, operation);
   const guarded=<T extends object>(value:T):T=>new Proxy(value,{get(target,key){const method=Reflect.get(target,key);return typeof method==='function'?(...args:unknown[])=>run(()=>Reflect.apply(method,target,args)):method;}});
   return {home,client:opened.library.client,replica:guarded(binding.replica),content:binding.content?guarded(binding.content):undefined,run,

@@ -7,11 +7,10 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
+import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseContentPackage } from "@molis-ai/molis-work-plugin-sdk";
 import { BUNDLED_PACK_OPTIONS_FILE, packBundledContent } from "@molis-ai/molis-work-plugin-cli";
-import { newPublisher } from "./fixtures/code-package.js";
 
 // The design and accessibility pack (BL-165, batch 08 slice 08-10): five Skills in a plugin with only declarations, shipped with the
 // installer uninstalled. Its source is `plugins/content/design-accessibility/` (`skills/` plus the publishing choices in
@@ -29,11 +28,9 @@ const temporary = () => mkdtemp(join(tmpdir(), "molis-work-bundled-pack-"));
 test("08-10 BL-165 SKP-01 the design and accessibility pack builds with a test publisher key into a signed content package the Host's own reading takes", async () => {
   const out = await temporary();
   try {
-    const publisher = newPublisher();
-    const { file } = await packBundledContent(PACK, out, publisher.signer);
+    const { file } = await packBundledContent(PACK, out);
     assert.equal(file, join(out, `${PLUGIN_ID}.json`), "named by its plugin id, as the Host's bundled folder wants");
-    const { bundle, key_id } = verifyPluginPackageSignature(JSON.parse(await readFile(file, "utf8")));
-    assert.equal(key_id, publisher.identity, "signed by the key the step was given, and named in the Manifest");
+    const bundle = parsePluginPackage(JSON.parse(await readFile(file, "utf8")));
     const { manifest, skills } = parseContentPackage(bundle.payload);
     assert.deepEqual([manifest.kind, manifest.runtime?.scope, manifest.publisher.publisher_id, manifest.name, manifest.name_text],
       ["content", undefined, "molis-work", "设计与无障碍", { key: "design-accessibility.directory.name" }], "installed in a partition like every signed package (batch 109-3): no Home scope");
@@ -88,7 +85,7 @@ test("08-10 BL-165 SKP-01 the design and accessibility pack builds with a test p
 test("08-10 BL-165 the signed pack carries only its own matching Chinese and English display words", async () => {
   const out = await temporary();
   try {
-    const { bundle } = await packBundledContent(PACK, out, newPublisher().signer);
+    const { bundle } = await packBundledContent(PACK, out);
     const { manifest, locale_files: files } = parseContentPackage(bundle.payload);
     assert.deepEqual(Object.keys(files ?? {}).sort(), ["locales/en.json", "locales/ja.json", "locales/zh.json"]);
     const expected = new Map([["design-accessibility.directory.name", manifest.name], ["design-accessibility.directory.summary", manifest.summary]]);
@@ -118,12 +115,12 @@ test("08-10 pack-content.json is read strictly: a key it does not take refuses t
     await cp(PACK, copy, { recursive: true });
     const options = JSON.parse(await readFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), "utf8")) as Record<string, unknown>;
     await writeFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...options, trust: "host" }));
-    await assert.rejects(packBundledContent(copy, join(out, "bundled"), newPublisher().signer), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /trust/u.test(error.message));
+    await assert.rejects(packBundledContent(copy, join(out, "bundled")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /trust/u.test(error.message));
     assert.equal(existsSync(join(out, "bundled")), false);
     // No scope to choose (batch 109-3): a signed package is installed into a project's partition only, so `scope` is a key it does not take.
     for (const scope of ["home", "project"]) {
       await writeFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...options, scope }));
-      await assert.rejects(packBundledContent(copy, join(out, "bundled"), newPublisher().signer), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /scope/u.test(error.message));
+      await assert.rejects(packBundledContent(copy, join(out, "bundled")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /scope/u.test(error.message));
       assert.equal(existsSync(join(out, "bundled")), false);
     }
   } finally { await rm(out, { recursive: true, force: true }); }

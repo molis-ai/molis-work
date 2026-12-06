@@ -14,11 +14,11 @@ import { homeSqlitePath } from '@molis-ai/molis-work-storage';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from '@molis-ai/molis-work-app-local-host';
 import { goalPluginActions } from '@molis-ai/molis-work-plugin-goals/contract';
-import { newPublisher, signedPackage } from './fixtures/code-package.js';
+import { packageAuthor, codeBundle } from './fixtures/code-package.js';
 import { servicesCode } from './fixtures/code-package-services.js';
 import { goalApplicationOf, seedBoard } from './fixtures/goal-application.js';
 import { mac, operationsOf, person, ref } from './fixtures/home-sandbox.js';
-import { projectInstallation } from './fixtures/signed-package-host.js';
+import { projectInstallation } from './fixtures/installed-package-host.js';
 
 // Installed code packages (manifest.json + index.mjs) running in the one ExtensionHost of a real Host, reaching other actions only through
 // `context.services.actions.invoke`, as the installation itself, as the Host's permission service decides (113 P 0a).
@@ -45,7 +45,7 @@ async function hostWith(t: TestContext, projects: string[]) {
   const host = new MolisWorkLocalHost({ homeDirectory: directory, membersWithoutCatalog: "every shipped plugin", completeText: null });
   t.after(async () => { try { await host.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
   for (const [index, reference] of refs.entries()) await host.inspectActions(person(projects[index]!), reference);
-  const install = async (bundle: ReturnType<typeof signedPackage>, index = 0) => {
+  const install = async (bundle: ReturnType<typeof codeBundle>, index = 0) => {
     const client = host.actionClient(refs[index]!), caller = person(projects[index]!);
     const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
     await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
@@ -59,7 +59,7 @@ interface PackageAction { body: string; operation?: 'query' | 'command'; permiss
 
 /** A signed code package `pluginId` whose actions are `actions` (capability id → handler body, see `servicesCode`) */
 function codePackage(pluginId: string, options: { permissions: string[]; actions: Record<string, PackageAction>; databases?: PluginManifest['databases']; overview?: PluginManifest['overview_projection']; scope?: 'home'; code?: string }) {
-  return signedPackage(newPublisher(), (files, manifest) => {
+  return codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode(Object.fromEntries(Object.entries(options.actions).map(([id, action]) => [id, action.body])), options.code);
     const common = { scope: 'project', audiences: ['user', 'agent', 'workflow', 'mcp'], subject_kinds: [] } as const;
     return { ...manifest, name: pluginId.slice(0, 8),

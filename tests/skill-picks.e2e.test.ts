@@ -9,8 +9,8 @@ import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/
 import { PLUGIN_INSTALL_PERMISSIONS, homeAgentDefinitions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { newPublisher } from "./fixtures/code-package.js";
-import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/content-package.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { issueModel } from "./fixtures/issue-model.js";
 
@@ -27,7 +27,7 @@ test("SKL-11 SKL-12 SKP-10: the shell's panel says why a Skill was used, changes
     user_action: { source: "management" as const, conversation_ref: "b41:install", message_ref: "b41:confirm" } };
   const client = f.host.actionClient(project.reference);
   const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version },
-    { bundle: signedContentPackage(newPublisher(), { skills: [{ ...MEETING_NOTES, name: "会议纪要" }, { id: "weekly-report", name: "周报" }] }) }) as { preview_id: string };
+    { bundle: contentBundle(packageAuthor(), { skills: [{ ...MEETING_NOTES, name: "会议纪要" }, { id: "weekly-report", name: "周报" }] }) }) as { preview_id: string };
   await client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true });
   const api = async <T>(path: string, body: unknown) => {
     const response = await f.request(`/projects/${project.project_id}/api/skills/${path}`, { method: "POST", body });

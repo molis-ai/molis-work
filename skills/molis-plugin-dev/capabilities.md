@@ -2,6 +2,8 @@
 
 平台里所有能力（系统能力、每个已安装插件对外提供的动作、以后接入的 MCP 与连接器）只有一个目录：统一动作服务（`ActionService`）。不要为插件另建能力表或工具清单。
 
+[Package identity and replacement consent](authoring.md#package-and-install)
+
 ## 每个动作说清三件事
 
 状态转换照常走写动作、授权和写前检查。状态机里的动作引用是静态说明。见[状态与转换](state-machine.md)。

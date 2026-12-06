@@ -12,7 +12,7 @@ import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { openTestHome } from "./fixtures/test-home.js";
 import { person } from "./fixtures/home-sandbox.js";
-import { newPublisher, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/code-package.js";
+import { packageAuthor, PACKAGE_PLUGIN_ID, codeBundle } from "./fixtures/code-package.js";
 import { servicesCode } from "./fixtures/code-package-services.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
@@ -59,7 +59,7 @@ function notePlugin() {
     return mapOffer ? mapOffer(offer) : offer;
   });
   const manifest: PluginManifest = { plugin_uuid: pluginId, version: "1.0.0",
-    name: "Approval notes", kind: "app", publisher: { publisher_id: "example", signature: "approval-notes-fixture" },
+    name: "Approval notes", kind: "app", publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission, reason: "Read and update the original note" }],
     capabilities: { provides: [] }, actions: [apply.definition, reader.definition], ui: { contributions: [] }, artifacts: { produces: [], consumes: [] },
     databases: { project: { version: 1, schema: "CREATE TABLE review_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, revision INTEGER NOT NULL, accepted TEXT)",
@@ -233,7 +233,7 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   assert.equal(await env.host.withProject(ref, runtime => projectReviewDecisions(runtime.store.db, pid).forRequest(stale.reference.id)), null);
   await env.host.withProject(ref, runtime => {
     const { db } = runtime.store, rule = projectApprovalRules(db, pid);
-    const owner = { kind: "plugin", plugin_id: fixture.pluginId, publisher_signature: "approval-notes-fixture" } as const;
+    const owner = { kind: "plugin", plugin_id: fixture.pluginId } as const;
     for (let index = 0; index < 51; index++) db.transaction(() => rule.commit({
       kind: "set", scope: { kind: "object", owner, subject: { kind: "note", id: String(index) } },
       expected_revision: rule.read(false).revision, requires_person: true, reason: "Original rule",
@@ -275,7 +275,7 @@ const offer = { target: { subject: { kind: "note", id: "a" }, version: "1" },
 function signedNotesReview() {
   const review = { capability_id: "fixture.notes.review", version: 1 } as const;
   const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: ["storage:private"], subject_kinds: ["note"] } as const;
-  return signedPackage(newPublisher(), (files, manifest) => {
+  return codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({
       [review.capability_id]: `const row = services.project_database.get("SELECT id, body, revision FROM fixture_review_notes WHERE id=?", [input.request_id]);
   const view = ${JSON.stringify(offer)};

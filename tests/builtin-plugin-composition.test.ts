@@ -18,7 +18,7 @@ function futurePlugin(): PluginRegistration {
   const id = '760f271d-1119-4e07-ad4c-bf38070f77d8', contribution = id + '.panel';
   return { project_plugin_id: 'future', catalog_order: 1, summary: 'Future plugin',
     manifest: { plugin_uuid: id, version: '1.0.0', name: 'Future', kind: 'native',
-      publisher: { publisher_id: 'fixture', signature: 'fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
+      publisher: { publisher_id: 'fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
       permissions: [{ permission: 'fixture:read', reason: 'read fixture' }], actions: [action],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [contribution], views: [{ view_id: 'panel', slot: 'stage', title: 'Future', contribution_id: contribution }] } },

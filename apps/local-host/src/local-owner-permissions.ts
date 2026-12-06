@@ -66,7 +66,7 @@ function ownerProviders(): ReadonlyMap<string, readonly string[]> {
     [CONNECTOR_PROVIDER_ID, [...CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, ...connectorRecordActions.read.action.permissions, ...webSearchActions.query.action.permissions, WEB_SEARCH_MANAGE, KIT_READ_PERMISSION]],
     [PLUGIN_CONSENT_PROVIDER_ID, PLUGIN_CONSENT_PERMISSIONS],
     // Importing Skills is installing the package the import makes: the same provider, the person's own (batch 08, 08-8).
-    // Writing a Skill of one's own is the same: the package of own Skills is signed and installed here (batch 41).
+    // Writing a Skill of one's own is the same: the package of own Skills is installed here (batch 41).
     [PLUGIN_INSTALL_PROVIDER_ID, [...PLUGIN_INSTALL_PERMISSIONS, ...asks([...Object.values(skillImportActions), skillAuthoringActions.save, skillAuthoringActions.remove, skillAuthoringActions.draft])]],
     // Known answers, trying and sources: trying and 「告诉助理怎么改」 call the text model as well.
     [SKILLS_PROVIDER_ID, [...new Set([...SKILLS_PERMISSIONS, ...asks(Object.values(skillWorkshopActions))])]],

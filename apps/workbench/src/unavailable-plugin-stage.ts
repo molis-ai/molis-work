@@ -23,7 +23,7 @@ export interface UnavailablePluginStage {
    * no restart (starting again cannot upgrade a store).
    */
   upgrade?: OwnerUnavailableCard | null;
-  /** Same release of a signed package, recoverable under the existing approval. */
+  /** Same release of an installed package, recoverable under the existing approval. */
   packageRepair?: { plugin_id: string; target: PluginUninstallTarget; needsFile: boolean; uninstallHref: string };
 }
 

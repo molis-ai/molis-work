@@ -9,7 +9,7 @@ import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
 import { contentDraftFromFolder, readBundledPackOptions } from "@molis-ai/molis-work-plugin-cli";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { caller, mac } from "./fixtures/signed-package-host.js";
+import { caller, mac } from "./fixtures/installed-package-host.js";
 
 // Batch 41, 41-2 (用户 2026-11-14 定, specs/prologue-strategies/skill.md §10): the planning and breakdown methods are a Skill pack
 // that comes with the system — `packages/system-skills/planning-methods`, whose pack-content.json writes `system` — not a library of the
@@ -21,7 +21,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const PACK = join(root, "packages/system-skills/planning-methods");
 const PLUGIN_ID = "475194e3-663f-4855-87af-a64ff4b4b3d0";
 const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
-const publisher = { publisher_id: "molis-work", signature: "ed25519:sha256:" + "0".repeat(64) };
+const publisher = { publisher_id: "molis-work" };
 
 test("SKL-41-2 the planning and breakdown pack: 37 Skills, each for the Assistant, each with an English body, none carrying a Goals-only section", () => {
   const skills = readdirSync(join(PACK, "skills")).sort();
@@ -63,7 +63,7 @@ test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no instal
     const ours = async (locale: string) => (await client.invoke({ ...person, locale }, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === PLUGIN_ID);
     const zh = await ours("zh"), en = await ours("en");
     assert.equal(zh.length, 37);
-    assert.ok(zh.every(skill => skill.state === "auto" && skill.settings_revision === 0 && skill.pack.trust === "host" && skill.availability.available && skill.applies_to === "assistant" && !skill.enabled));
+    assert.ok(zh.every(skill => skill.state === "auto" && skill.settings_revision === 0 && skill.pack.plugin_id === PLUGIN_ID && !skill.pack.authored_here && skill.availability.available && skill.applies_to === "assistant" && !skill.enabled));
     const pick = (list: SkillCatalogEntry[]) => list.find(skill => skill.ref.skill_id === "work-analyze-decide")!;
     assert.deepEqual([pick(zh).pack.title, pick(zh).name, pick(en).pack.title, pick(en).name], ["规划与拆解", "分析与决策", "Planning and breakdown", "Analyze and decide"]);
     const body = async (locale: string) => ((await client.invoke({ ...person, locale }, ref(skillCatalogActions.readBodies), { refs: [pick(zh).ref] }) as { results: SkillBodyReadResult[] }).results[0]!);

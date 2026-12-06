@@ -22,7 +22,6 @@ export const githubIntegrationManifest = {
   kind: "integration",
   publisher: {
     publisher_id: "io.adeptify",
-    signature: "adeptify-official-signature-v1",
   },
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [

@@ -41,7 +41,7 @@ function currentManifest(): Record<string, unknown> {
     version: "0.1.0",
     name: "Coding",
     kind: "app",
-    publisher: { publisher_id: "molis", signature: "official-coding-binding" },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
       { permission: "artifact:write", reason: "保存修改集与报告" },
@@ -299,7 +299,7 @@ test("V16 a plugin_uuid is a lowercase UUID: a reverse-domain name, capitals and
     version: "1.0.0",
     name: "Notes",
     kind: "integration",
-    publisher: { publisher_id: "local-developer", signature: "local-development-identity" },
+    publisher: { publisher_id: "local-developer" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:write", reason: "share notes" }],
     capabilities: { provides: [] },

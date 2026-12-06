@@ -41,7 +41,7 @@ export function attentionOwnerPlugin(name = "attnowner") {
       ["owner_plugin_uuid", "entry_id", "status", "seen_revision"]), true);
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
-      publisher: { publisher_id: "example", signature: `attention-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: permissions.map(permission => ({ permission, reason: "注意事项所有者夹具的声明授权" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [raise, reraise, forge, drop, list, settle], attention,

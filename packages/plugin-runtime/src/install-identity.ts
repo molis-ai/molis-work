@@ -34,19 +34,17 @@ export interface PluginOwners {
 export interface InProcessAdmission { readonly admit: { has(definition: PluginDefinition): boolean } }
 
 /**
- * The packages the release carries in its bundled folder (S-reserved-host-prefix, 44C P-13, kept under decision 70 until the official-UUID
- * list of X-6 replaces it): which UUIDs, and which signer each comes from there. Such a UUID is the folder's package's: code from anywhere
- * else does not take it, at install and at every start, so a package that skipped the preview cannot borrow a release id either.
+ * The release lists the UUID and content digest of each package in its bundled directory.
  */
 export interface ReleasePackages {
   /** Whether the release's bundled folder carries a package with this id. */
   has(pluginId: string): boolean;
-  /** Whether `signature` is the one that package installs under: the key that signed it in the folder, or this Home's own publisher key for one the release ships unsigned. */
-  signedBy(pluginId: string, signature: string): boolean;
+  /** Whether the release ships these exact package bytes for this UUID. */
+  matches(pluginId: string, digest: string): boolean;
 }
 
 /** No package of the release (a Runtime that installs no bundled package). */
-const NO_RELEASE_PACKAGES: ReleasePackages = { has: () => false, signedBy: () => false };
+const NO_RELEASE_PACKAGES: ReleasePackages = { has: () => false, matches: () => false };
 
 /** Whether the Host's build owns this definition: asked of the object the Host registered, not of the platform's view of it. */
 export const ownsDefinition = (owners: PluginOwners, definition: PluginDefinition): boolean => owners.owns(definitionOrigin(definition));
@@ -60,10 +58,13 @@ export const ownsDefinition = (owners: PluginOwners, definition: PluginDefinitio
  */
 export function assertInstallIdentity(
   input: { readonly definition: PluginDefinition; readonly consents?: readonly PluginConsentGrant[] },
-  owners: PluginOwners, runtimeScope?: "home" | "project", inProcess?: InProcessAdmission, release: ReleasePackages = NO_RELEASE_PACKAGES,
+  owners: PluginOwners, runtimeScope?: "home" | "project", inProcess?: InProcessAdmission, release: ReleasePackages = NO_RELEASE_PACKAGES, approvedDigest?: string,
 ): boolean {
   const { definition } = input, manifest = definition.manifest, id = manifest.plugin_uuid;
   assertConsentsDeclared(manifest, input.consents ?? []);
+  if (definition.package_digest !== undefined && definition.execution !== "sandbox") {
+    throw pluginErrors.in_process_denied("安装包只能在隔离的扩展进程里运行");
+  }
   if (ownsDefinition(owners, definition)) {
     // The Host agrees to an owned definition's declarations on its build's behalf: that holds only for code the build runs itself, so a
     // sandboxed definition is never one the Host's code may own (a wiring slip would otherwise agree to a package's default wirings).
@@ -71,9 +72,8 @@ export function assertInstallIdentity(
     return true;
   }
   assertIdUnowned(id, owners);
-  // A UUID the release's folder carries comes only from that folder: the folder's packages are sandboxed packages, signed there (or by
-  // this Home when the release ships them unsigned), so code in the Host's process or a package signed by anyone else does not take it.
-  if (release.has(id) && (definition.execution !== "sandbox" || !release.signedBy(id, manifest.publisher.signature))) {
+  // A bundled UUID is first installed from the release directory. Later starts select the bytes in its approved install row.
+  if (release.has(id) && (definition.execution !== "sandbox" || !definition.package_digest || (definition.package_digest !== approvedDigest && !release.matches(id, definition.package_digest)))) {
     throw pluginErrors.id_namespace_conflict(`插件 ${id} 是本次发布随包带的，只能从随包的那一份安装`);
   }
   if ((definition.execution ?? "host") === "host" && inProcess && !inProcess.admit.has(definitionOrigin(definition))) {
@@ -133,8 +133,8 @@ function assertScopeFitsRuntime(manifest: PluginManifest, execution: "host" | "s
 }
 
 /** Rechecked before every activation and version change, with the definition that is about to run. */
-export function assertStartIdentity(definition: PluginDefinition, owners: PluginOwners, runtimeScope?: "home" | "project", inProcess?: InProcessAdmission, release?: ReleasePackages): void {
-  assertInstallIdentity({ definition }, owners, runtimeScope, inProcess, release);
+export function assertStartIdentity(definition: PluginDefinition, owners: PluginOwners, runtimeScope?: "home" | "project", inProcess?: InProcessAdmission, release?: ReleasePackages, approvedDigest?: string): void {
+  assertInstallIdentity({ definition }, owners, runtimeScope, inProcess, release, approvedDigest);
 }
 
 /** An identity conflict (or code that may not run in the Host's process, S-75 ⑥) needs changed installation facts, not repeated executor recovery attempts. */

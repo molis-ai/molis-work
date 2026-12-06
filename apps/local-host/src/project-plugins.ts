@@ -297,7 +297,7 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
   Object.defineProperty(record, "platform", { enumerable: true, configurable: true, get: () => released.has(record) ? null : live()?.groupPlatform(partitionId) ?? null });
   const ids = new Set(partitioned.map(entry => entry.definition.manifest.plugin_uuid));
   record.partitions = {
-    runs: pluginId => ids.has(pluginId) || !!live()?.signedPlatform(pluginId, partitionId),
+    runs: pluginId => ids.has(pluginId) || !!live()?.packagedPlatform(pluginId, partitionId),
     platform: pluginId => live()?.platform(pluginId, partitionId),
     platforms: () => live()?.platforms(partitionId) ?? [],
     failure: pluginId => live()?.failure(pluginId, partitionId),
@@ -352,7 +352,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     if (entries.some(entry => assembledPerPartition(entry.definition.manifest))) throw new Error("分区独立库插件不进分区主库组");
     return startGroupInstance(ports, entries, installDatabase, peers);
   }
-  // A signed package that keeps a library in each partition (ruling (b), batch 109-3) is its own (package, partition) instance, started bare:
+  // A package that keeps a library in each partition (ruling (b), batch 109-3) is its own (package, partition) instance, started bare:
   // its installed-plugin host installs, restores and upgrades the package on it as on any platform, and nothing else runs there.
   if (entries.length === 0) {
     const platform = instancePlatform(ports, scope, installDatabase), observers = instanceObservers(platform, ports, peers);

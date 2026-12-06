@@ -1,4 +1,4 @@
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
@@ -26,7 +26,7 @@ const pickConsumer = (value: unknown): value is string => value === "assistant" 
 export function pageSkillPicks(port: MessagePort, scope: FrameScope, frame: HTMLElement, pageId: string) {
   const asked = new Map<string, string>(); let sequence = 0;
   scope.listen(document, "molis:skill-redo", event => {
-    const detail = (event as CustomEvent<{ reply?: string; named?: Array<{ ref: SkillRef; name: string }> }>).detail, reply = detail?.reply === undefined ? undefined : asked.get(detail.reply);
+    const detail = (event as CustomEvent<{ reply?: string; named?: Array<{ ref: SkillSelection; name: string }> }>).detail, reply = detail?.reply === undefined ? undefined : asked.get(detail.reply);
     if (reply === undefined || !scope.alive) return;
     asked.delete(detail.reply!);
     port.postMessage({ type: "skill-redo", reply, named: Array.isArray(detail.named) ? detail.named : [] } satisfies FrameDown);

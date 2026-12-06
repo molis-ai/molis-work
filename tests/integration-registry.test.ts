@@ -14,9 +14,9 @@ import type {
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { MemoryPluginConsentLedger, pluginLocaleReader, signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, pluginLocaleReader, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
-import { newPublisher } from "./fixtures/code-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 import { integrationKeyOf } from "@molis-ai/molis-work-plugin-feed";
 import { pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definePollingIntegrationPlugin, parsePluginManifest, pollingIntegrationBinding } from "@molis-ai/molis-work-plugin-sdk";
@@ -118,14 +118,14 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 
 test("RAC2880 signed data-MCP is refused by the real preview and attach, including an existing attachment", async () => {
   const home = mkdtempSync(join(tmpdir(), "t068-mcp-preview-")), registry = new IntegrationRegistry();
-  const publisher = newPublisher(), original = integrationPackage(publisher);
+  const publisher = packageAuthor(), original = integrationPackage(publisher);
   const base = original.payload.manifest as PluginManifest;
   const manifest: PluginManifest = { ...base, connection_services: base.connection_services!.map(service => ({
     ...service, auth: { methods: [...service.auth.methods, { kind: "mcp" as const, endpoint: "https://api.example-feed.com/mcp", auth: "oauth" as const }] },
   })) };
   const payload: PluginPackagePayload = { ...original.payload, manifest, files: original.payload.files.map(file => file.path === "manifest.json"
     ? { ...file, content_base64: Buffer.from(JSON.stringify(manifest)).toString("base64") } : file) };
-  const bundle = signPluginPackage({ payload, signature: null, publisher_key: null }, publisher.signer);
+  const bundle = { payload };
   const ledger = new MemoryPluginConsentLedger(), installs: string[] = [];
   const install = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger, packages: new PluginPackageStore(home),
     assertIntegrationsFree: async value => registry.assertFree(value),
@@ -186,7 +186,7 @@ const service = (id: string, extra: Partial<PluginConnectionServiceDeclaration> 
 function manifestOf(pluginId: string, services: readonly PluginConnectionServiceDeclaration[], integrations: readonly PluginIntegrationDeclaration[]): PluginManifest {
   return {
     plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "integration",
-    publisher: { publisher_id: "io.example", signature: "example-signature-v1" },
+    publisher: { publisher_id: "io.example" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [{ permission: "network:api.example.com", reason: "read the fixture service" }],
     capabilities: { provides: [`connector.driver.${pluginId}.v1`] },
@@ -463,7 +463,7 @@ test("RAC-892 the SDK refuses connection_methods missing, empty, repeated or unk
 // W5-11 slice 3 §2.8 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md): until installs are trusted by
 // signature, an OAuth flow as data is the Host's build's alone. A signed sandbox package that carries one is refused before anything of
 // its install or its ids is held. Since slice 4 a bare kind is refused by the Manifest checks.
-test("RAC-1081 a signed package's data-bearing oauth method is refused at attach and at the install preview, and holds nothing", async () => {
+test("RAC-1081 a package's data-bearing oauth method is refused at attach and at the install preview, and holds nothing", async () => {
   // A flow the SDK's own checks pass (asana's identity address is in the platform's table), so what refuses it is the registry.
   const flow = { kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize", token_url: "https://app.asana.com/-/oauth_token",
     scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] } } as const;
@@ -482,11 +482,10 @@ test("RAC-1081 a signed package's data-bearing oauth method is refused at attach
   const bare = manifestOf("d18e1e0a-c270-474b-867d-7b3895deae40", [service("oauth-bare", { auth: { methods: [{ kind: "oauth" } as never] } })], [{ integration_id: "oauth-bare", kind: "source", service_id: "oauth-bare" }]);
   assert.throws(() => parsePluginManifest(bare), { code: "plugin.declaration_invalid", message: /要把授权流程写成数据/u });
   assert.equal(registry.oauthOwner("oauth-bare"), undefined);
-  // The Host's own build may carry the flow: it is enabled, and is the owner with its install, publisher and method.
+  // The Host's own build may carry the flow: it is enabled, and is the owner with its install and declared method.
   await registry.enable(fixturePlugin("6b2b9268-7a31-459a-9d93-0f721e4c96d6", [service("asana", { auth: { methods: [flow] } })], []));
   const owner = registry.oauthOwner("asana");
   assert.equal(owner?.plugin_id, "6b2b9268-7a31-459a-9d93-0f721e4c96d6");
-  assert.equal(owner?.publisher_id, "io.example");
   assert.ok(owner?.install_id);
   assert.deepEqual(owner?.method, flow);
 });
@@ -638,7 +637,7 @@ test("RAC-2615-HELD a binding retains its provider before waiting; replacement c
 
 
 test("FSS-36 a signed connection service projects only its exact Home and current release words", async () => {
-  const publisher = newPublisher(), original = integrationPackage(publisher);
+  const publisher = packageAuthor(), original = integrationPackage(publisher);
   const manifest = original.payload.manifest as PluginManifest;
   const service = manifest.connection_services![0]!, prefix = pluginTextOwner(manifest).prefix, key = prefix + ".card.title";
   const localized = (version: string, words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }) => {
@@ -647,8 +646,8 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
     const file = (path: string, body: unknown) => ({ path, content_base64: Buffer.from(JSON.stringify(body)).toString("base64") });
     const files = original.payload.files.map(entry => entry.path === "manifest.json" ? file(entry.path, changed) : entry);
     for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_uuid, locale, messages: words[locale] }));
-    const bundle = signPluginPackage({ payload: { ...original.payload, manifest: changed, files }, signature: null, publisher_key: null }, publisher.signer);
-    return readCodePackage(verifyPluginPackageSignature(bundle).bundle.payload);
+    const bundle = { payload: { ...original.payload, manifest: changed, files } };
+    return readCodePackage(parsePluginPackage(bundle).payload);
   };
   const words = (zh: string, en: string) => ({ zh: { [key]: zh }, en: { [key]: en } });
   const homeA = new IntegrationRegistry(), homeB = new IntegrationRegistry();

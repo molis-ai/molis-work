@@ -22,9 +22,9 @@ export const PLUGIN_CONSENT_PERMISSIONS = [PLUGIN_CONSENT_READ, PLUGIN_CONSENT_W
 const metadata = { scope: "home", audiences: ["user"], subject_kinds: [] } as const;
 const consentView = {
   type: "object",
-  required: ["consent_id", "plugin_id", "publisher_signature", "kind", "subject", "manifest_digest", "granted_at", "granted_by", "revoked_at"],
+  required: ["consent_id", "plugin_id", "kind", "subject", "manifest_digest", "granted_at", "granted_by", "revoked_at"],
   properties: {
-    consent_id: { type: "string" }, plugin_id: { type: "string" }, publisher_signature: { type: "string" }, kind: { enum: ["default_wiring", "default_group", "local_directory"] },
+    consent_id: { type: "string" }, plugin_id: { type: "string" }, kind: { enum: ["default_wiring", "default_group", "local_directory"] },
     subject: { type: "string" }, manifest_digest: { type: "string" }, granted_at: { type: "string" }, granted_by: { enum: ["user", "host_build"] }, revoked_at: { type: ["string", "null"] },
   },
 };
@@ -73,13 +73,13 @@ export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => st
       const source = manifest?.ports?.inputs?.find(port => port.port === input.port)?.default_source;
       const system = source ? systemOutputSource(source.plugin_id) : undefined;
       if (!manifest || !source || !system) throw new ActionError("actions.target_invalid", "只能同意宿主随带的插件声明、从平台资料服务读取的默认来源");
-      const subject = consentSubject.defaultWiring(input.port, source, system.signature);
+      const subject = consentSubject.defaultWiring(input.port, source);
       await caller.beforeEffect();
       assertPluginConsentSettingsEntry(caller);
-      ledger.record({ plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, manifest_digest: pluginManifestDigest(manifest), granted_by: "user",
+      ledger.record({ plugin_id: manifest.plugin_uuid, manifest_digest: pluginManifestDigest(manifest), granted_by: "user",
         grants: [{ kind: "default_wiring", subject }], at: now() });
       const consent = ledger.consents(manifest.plugin_uuid).find(row => row.kind === "default_wiring" && row.subject === subject && row.revoked_at === null
-        && row.publisher_signature === manifest.publisher.signature);
+       );
       if (!consent) throw pluginErrors.consent_unknown("同意没有记下");
       consentsChanged();
       return { consent };

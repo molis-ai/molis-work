@@ -6,9 +6,9 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { automationRecommendationActions, type AutomationPreferences, type AutomationReport } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { newPublisher } from "./fixtures/code-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
-import { signedContentPackage } from "./fixtures/content-package.js";
+import { contentBundle } from "./fixtures/content-package.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 
 const pathFor = (project: TestProject) => `/projects/${project.project_id}/api/automation/recommendations`;
@@ -125,7 +125,7 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   await mkdir(join(workspace, ".claude", "skills", "coverage-tests"));
   await writeFile(join(workspace, "package.json"), JSON.stringify({ scripts: { test: "local fixture" }, devDependencies: { vitest: "*" } }));
   await attachAutomationWorkspace(fixture, project, workspace);
-  const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "coverage-tests" }, { id: "review-tests" }] });
+  const bundle = contentBundle(packageAuthor(), { skills: [{ id: "coverage-tests" }, { id: "review-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base + "/api/plugin-trust/install/preview", { bundle });
   await fixture.web.post(base + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
   const first = await scan(fixture, project);

@@ -42,7 +42,7 @@ const scenesForScope = (scenes: ReadonlyMap<string, ActiveSkillScene> | undefine
   return new Map([...active.entries()].filter(([, info]) => info.scope !== "project"));
 };
 const sourceOf = (skill: CatalogSkill): SkillSourceRef => ({ install_id: skill.ref.install_id, plugin_id: skill.pack.plugin_id, skill_id: skill.ref.skill_id,
-  version: skill.ref.version, name: (skill.display ?? skill.declaration).name });
+  version: skill.declaration.version, name: (skill.display ?? skill.declaration).name });
 const sameSkill = (skill: CatalogSkill, source: Pick<SkillSourceRef, "install_id" | "skill_id">) => skill.ref.install_id === source.install_id && skill.ref.skill_id === source.skill_id;
 /** Each placeholder the person replaced, replaced again in a text that has it. */
 const replaced = (text: string, replacements: Record<string, string>) =>
@@ -236,7 +236,7 @@ export class SkillWorkshop {
       if (!skill || !isOwnSkill(skill)) return entry;
       const scopeRef = skill.pack.scope === "home" || !caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID ? "home" : caller.project_id;
       const row = lineage.get(`${scopeRef}\0${skill.ref.skill_id}`), source = row && skills.find(item => sameSkill(item, row.source));
-      const newer = source && source.ref.version > Math.max(row!.source.version, row!.seen_version) ? source.ref.version : undefined;
+      const newer = source && source.declaration.version > Math.max(row!.source.version, row!.seen_version) ? source.declaration.version : undefined;
       return row ? { ...entry, based_on: { source: row.source, ...(newer ? { newer_version: newer } : {}) } } : entry;
     });
   }

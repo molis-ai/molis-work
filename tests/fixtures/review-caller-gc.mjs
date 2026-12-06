@@ -49,7 +49,7 @@ const ask = { capability_id: "review-caller.ask", version: 1, operation: "comman
 let services;
 const { install } = runtime.install({ deployment: "local", grants: [permission, askPermission], definition: {
   manifest: { plugin_uuid: "20f66572-7fe5-4c33-a494-978bb1746dca", version: "1.0.0", name: "Review caller", kind: "app",
-    publisher: { publisher_id: "example", signature: "review-caller" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.js" }],
     permissions: [{ permission: askPermission, reason: "Ask" }, { permission, reason: "Write one file a person reviews first" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask],
     reviews: { kinds: [{ kind, document: "operation", title_text: { key: "20f66572-7fe5-4c33-a494-978bb1746dca.review.title" }, writes_workspace: true }] } },

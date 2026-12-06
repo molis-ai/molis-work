@@ -1,7 +1,7 @@
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import type { ActionSubject, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantMaterial, AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_MAX_CHARS, knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { CONVERSATION_ATTACHMENT_LIMITS, CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { assistantErrors } from "./assistant-errors.js";
@@ -31,20 +31,19 @@ function pickedReference(value: unknown): AssistantMaterial["reference"] | null 
 }
 
 const text = (item: unknown, max = 200): item is string => typeof item === "string" && item.length > 0 && item.length <= max;
-const version = (item: unknown): item is number => Number.isSafeInteger(item) && (item as number) >= 1;
-const skillSource = (source: SkillRef["source"] | undefined): SkillRef["source"] | null => source?.kind === "plugin" && text(source.plugin_id)
-  && text(source.plugin_version) && text(source.publisher_signature) ? { kind: "plugin", plugin_id: source.plugin_id, plugin_version: source.plugin_version, publisher_signature: source.publisher_signature } : null;
+const skillSource = (source: SkillSelection["source"] | undefined): SkillSelection["source"] | null => source?.kind === "plugin" && text(source.plugin_id)
+  ? { kind: "plugin", plugin_id: source.plugin_id } : null;
 
 /**
- * What the person chose with “/”, kept to bounded locator fields: a Skill's exact `SkillRef`, or a role's Plugin id and role id.
+ * What the person chose with “/”, kept to bounded locator fields: a Skill's exact `SkillSelection`, or a role's Plugin id and role id.
  * Their authority is established later against the catalog and the Plugins running in the scope.
  */
 export function checkedMethodSelection(value: unknown): AssistantMethodSelection {
   const row = value as AssistantMethodSelection | undefined;
   if (row?.kind === "role") return checkedRoleSelection(row);
   const ref = row?.kind === "skill" ? row.ref : undefined, source = skillSource(ref?.source);
-  if (!ref || !source || !text(ref.skill_id) || !version(ref.version) || !text(ref.install_id) || !text(ref.installation_generation)) throw assistantErrors.invalid("技能引用无效");
-  return { kind: "skill", ref: { source, skill_id: ref.skill_id, version: ref.version, install_id: ref.install_id, installation_generation: ref.installation_generation } };
+  if (!ref || !source || !text(ref.skill_id) || !text(ref.install_id)) throw assistantErrors.invalid("技能引用无效");
+  return { kind: "skill", ref: { source, skill_id: ref.skill_id, install_id: ref.install_id } };
 }
 
 /** A role's material by its Plugin id (the Plugin's `plugin_uuid`) and role id; nothing else names one. */

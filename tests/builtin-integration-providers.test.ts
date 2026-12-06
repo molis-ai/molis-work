@@ -332,7 +332,7 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
       version: "1.0.0",
       name: pluginId,
       kind: "integration",
-      publisher: { publisher_id: "test", signature: "sig" },
+      publisher: { publisher_id: "test" },
       entrypoints: [{ deployment: "local", entrypoint: "./e.mjs" }],
       permissions: [],
       capabilities: { provides: [] },

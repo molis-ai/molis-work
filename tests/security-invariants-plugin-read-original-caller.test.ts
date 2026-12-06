@@ -46,7 +46,7 @@ async function probeHome(t: TestContext) {
   const definition: PluginDefinition = {
     manifest: {
       plugin_uuid: "b65bc32d-15bc-49fa-9027-6f4d8f544a51", version: "1.0.0", name: "Original caller probe", kind: "app",
-      publisher: { publisher_id: "fixture", signature: "fixture-bl943" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: grants.map(permission => ({ permission, reason: "Probe the library" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [origin, peer, journalRead, command, reread],

@@ -1,4 +1,5 @@
-import type { PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginManifestDigest, type PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { directoryWordResolver, drawRegisteredText } from "./ui-text-provider.js";
 import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
@@ -12,7 +13,7 @@ export interface DirectorySource {
   enabledPluginIds(): readonly string[];
   activeInstance?(pluginId: string): PluginActiveInstance | undefined;
   state(pluginId: string): { readonly status: string } | null;
-  manifest(pluginId: string): (DirectoryWordSource & { readonly publisher: { readonly signature: string } }) | undefined;
+  manifest(pluginId: string): DirectoryWordSource | undefined;
 }
 
 /**
@@ -21,7 +22,7 @@ export interface DirectorySource {
  * refuses to run (blocked) are not in it; one that failed to start still is, because its place in the project stays until it is
  * restarted. Read per page, so the next read after any of those has no entry for it.
  *
- * A built-in is the one the catalog names with the same id and publisher; its entry carries the catalog's project key and is
+ * A built-in is the one the catalog names with the same id and the build's own Manifest (S-75 ①); its entry carries the catalog's project key and is
  * chosen by the project's plugin list. Any other plugin is keyed by its Manifest id and is in the project because it runs there.
  * The key is the Host's to give, never read from the Manifest, and so are a built-in's marks (W5-02 B1): `companions`
  * from the platform's own registration, `home` from that registration's own Manifest (its Runtime is the Home's).
@@ -33,15 +34,21 @@ export function runningPluginDirectory(source: DirectorySource): PluginDirectory
     const producer = running?.manifest.plugin_uuid === pluginId ? running : null;
     const manifest = producer ? producer.manifest : source.manifest(pluginId);
     if (!manifest || !state || state.status === "blocked" || hostedPart(manifest)) return [];
-    const registration = builtinPluginByManifestId(manifest.plugin_uuid);
-    const builtin = registration?.manifest.publisher.signature === manifest.publisher.signature ? registration : undefined;
+    const builtin = buildRegistration(manifest);
     return [{ id: builtin?.project_plugin_id ?? manifest.plugin_uuid, plugin_id: manifest.plugin_uuid,
       chosen: builtin !== undefined, ...(builtin ? builtinMarks(builtin) : {}), ...projectDirectoryWords(manifest, directoryWordResolver(producer ? pluginTextReader(producer.activation) : null)) }];
   });
 }
 
-function hostedPart(manifest: { readonly plugin_uuid: string; readonly publisher: { readonly signature: string } }): boolean {
-  return HOSTED_SURFACES.some(surface => surface.manifest.plugin_uuid === manifest.plugin_uuid && surface.manifest.publisher.signature === manifest.publisher.signature);
+/** The build's registration for this Manifest: its UUID, and the build's own Manifest; another Manifest that takes the UUID is not the built-in. */
+function buildRegistration(manifest: DirectoryWordSource): PluginRegistration | undefined {
+  const registration = builtinPluginByManifestId(manifest.plugin_uuid);
+  return registration && (registration.manifest === manifest
+    || pluginManifestDigest(registration.manifest) === pluginManifestDigest(manifest as PluginManifest)) ? registration : undefined;
+}
+
+function hostedPart(manifest: { readonly plugin_uuid: string }): boolean {
+  return HOSTED_SURFACES.some(surface => surface.manifest.plugin_uuid === manifest.plugin_uuid);
 }
 
 function builtinMarks(builtin: PluginRegistration): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {
@@ -67,7 +74,7 @@ export function builtinMarketDirectory(): PluginDirectoryEntry[] {
 export async function homePluginDirectory(host?: HomePluginHost): Promise<PluginDirectoryEntry[]> {
   if (!host) return [];
   try {
-    // Every signed package and fixture runs in a partition (batch 109-3): the Home lists only the surfaces its own platform runs.
+    // Every package and fixture runs in a partition (batch 109-3): the Home lists only the surfaces its own platform runs.
     return runningPluginDirectory((await host.ready()).supervisor)
       .map(entry => entry.chosen ? entry : { ...entry, home: true as const });
   }

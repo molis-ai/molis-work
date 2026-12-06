@@ -129,7 +129,7 @@ function startInput(roleId: string): AgentStartInput {
 
 const authority = { manifest, authorizedDirectories: [DIRECTORY] };
 const pluginManifest: PluginManifest = { plugin_uuid: PLUGIN, version: "1.0.0", name: "Fixture", kind: "app",
-  publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, agent: manifest };
 
 function prologueRig() {
@@ -700,11 +700,11 @@ test("review replay preserves consumed approval and refuses changed content unde
   assert.equal(queue.get(request.review_id)?.project_id, request.project_id);
 });
 
-test("selected own Skills freeze only declared exact bodies and reject stale, duplicate, wider or ignored selections", async () => {
+test("selected own Skills freeze only declared bodies and reject undeclared, duplicate, wider or ignored selections", async () => {
   const host = new AgentHost();
   const definition = { skill_id: "read-method", version: 1, name: "Read", summary: "Read evidence", tools: ["read-file"], body: "Use actual source evidence." };
-  const source = { source: { kind: "plugin" as const, plugin_id: PLUGIN, plugin_version: "1.0.0", publisher_signature: "fixture" }, install_id: "install-1", installation_generation: "g1" };
-  const own = { ...source, skill_id: definition.skill_id, version: 1 };
+  const source = { source: { kind: "plugin" as const, plugin_id: PLUGIN }, install_id: "install-1" };
+  const own = { ...source, skill_id: definition.skill_id };
   const granted = { ...authority, skill_source: source, manifest: { ...manifest, roles: [{role_id: "reader", name: "Reader", host_tools: ["read-file"]}], skills: [definition] }, skills: [definition] };
   let received: AgentStartRequest | undefined;
   let starts = 0;
@@ -719,8 +719,8 @@ test("selected own Skills freeze only declared exact bodies and reject stale, du
   assert.deepEqual(run.frozen.skills[0], { ref: own, origin: "own", name: "Read", tools: ["read-file"], named: false });
   definition.body = "changed after start";
   assert.equal(received?.role?.skills?.[0]?.body, "Use actual source evidence.");
-  // Version 2 is not this plugin's declared Skill, so it is no own Skill; with no catalog bound, nothing else can resolve it.
-  await assert.rejects(host.start("prologue", {...request,skills:[{...own,version:2}]},granted),{ code: "agent.capability_unavailable" });
+  // A Skill this plugin does not declare is no own Skill; with no catalog bound, nothing else can resolve it.
+  await assert.rejects(host.start("prologue", {...request,skills:[{...own,skill_id:"other-method"}]},granted),{ code: "agent.capability_unavailable" });
   await assert.rejects(host.start("prologue", {...request,skills:[...request.skills,...request.skills]},granted),/重复/);
   const wider = {...definition,tools:["run-command"]};
   await assert.rejects(host.start("prologue",request,{...granted,manifest:{...granted.manifest,skills:[wider]},skills:[wider]}),/未开放的工具/);

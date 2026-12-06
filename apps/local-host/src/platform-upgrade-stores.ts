@@ -9,8 +9,7 @@ import {
   CATALOG_VERSION_ACCESS, catalogOwner, entryAt, openHomeSqliteFile, openSqliteConnection, readDatabaseSpace, readUpgradeStore, SECRET_STORE_FILE,
   upgradeFailedRefusal, upgradeStepsProblem, USER_VERSION_ACCESS, type HomeStore, type StorageSpace,
 } from "@molis-ai/molis-work-storage";
-import { SHELF_CATALOG_FILE } from "@molis-ai/molis-work-module-shelf";
-import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
+import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { BROWSER_SITES_FILE } from "./browser/browser-surfaces.js";
 import { RUNTIME_INTEGRATION_RECEIPT_FILE } from "./installer/runtime-integration-receipt.js";
 import { isSupportedRuntimeId } from "./installer/runtime-integration-contract.js";
@@ -178,7 +177,9 @@ const platformFiles = (): readonly HomeUpgradeDescriptor[] => [
   { owner: "apps/local-host", block: { kind: "setting", page: "assistant" }, pattern: join("browser", "sites.json"), file: BROWSER_SITES_FILE },
   { owner: "apps/local-host", block: { kind: "setting", page: "assistant" }, pattern: join("computer", "settings.json"), file: COMPUTER_SETTINGS_FILE },
   { owner: "apps/local-host", block: { kind: "setting", page: "assistant" }, pattern: join("computer", "records", "*", "record.json"), file: COMPUTER_RECORD_FILE, paths: computerRecords },
-  { owner: "modules/shelf", block: { kind: "shelf" }, pattern: join(OWNER_FILES_DIRECTORY, SHELF_PLUGIN_ID, "catalog.json"), file: SHELF_CATALOG_FILE },
+  // A platform surface's own files, as its registration declares them (`HostSurface.homeFiles`), in its folder named for its UUID.
+  ...HOST_SURFACE_REGISTRATIONS.flatMap(surface => (surface.homeFiles ?? []).map(({ name, ...file }) =>
+    ({ ...file, pattern: join(OWNER_FILES_DIRECTORY, surface.manifest.plugin_uuid, name) }))),
   { owner: "packages/storage", block: HOME_BLOCK, pattern: join(HOME_SECURITY_DIRNAME, "secrets.json"), file: SECRET_STORE_FILE },
   { owner: "apps/local-host", block: { kind: "setting", page: "runtimes" }, pattern: join("runtime-integrations", "*.json"), file: RUNTIME_INTEGRATION_RECEIPT_FILE, paths: runtimeReceipts },
 ];

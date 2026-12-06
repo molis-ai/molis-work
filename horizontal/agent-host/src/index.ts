@@ -236,7 +236,7 @@ export interface AgentStartAuthority {
   prompts?: readonly AgentPromptText[];
   /** The Plugin's own `agent.skills` bodies, registered with its installation; a round reads them without any I/O. */
   skills?: readonly AgentSkillDefinition[];
-  /** The Plugin's own installation as a `SkillRef` names it: a reference with these parts and a declared `agent.skills` entry is its own. */
+  /** The Plugin's own installation as a `SkillSelection` names it: a reference with these parts and a declared `agent.skills` entry is its own. */
   skill_source?: AgentSkillSource;
   /** The shared Skill catalog for this round, bound by the Host (`system.skills`); absent, only the Plugin's own Skills can be frozen. */
   skillCatalog?: AgentRoundSkillCatalog;

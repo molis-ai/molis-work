@@ -168,7 +168,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
   } finally { store.close(); privateDb.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("compatible Host execution and crash recovery use the implementation version without upgrading the installation", async () => {
+test("a confirmed replacement keeps the installation's private data and Artifact history, and crash recovery runs the replaced content", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-compatible-host-"));
   const file = join(directory, "board.db");
   seedDemoBoard(file);
@@ -217,7 +217,9 @@ test("compatible Host execution and crash recovery use the implementation versio
     await first.stop(installed.install_id);
     const runtime = new PluginRuntime(repository, executor(), { owners: ISOLATED_OWNERS, actions: pluginActions(store, DEMO_PROJECT_ID) });
     const next = make("2.0.0");
-    runtime.install({ definition: next, deployment: "local", grants: installed.grants });
+    // Decision 70: other content is a replacement the person confirms (`upgrade`), on the same installation; install refuses it.
+    assert.throws(() => runtime.install({ definition: next, deployment: "local", grants: installed.grants }), { code: "plugin.upgrade_required" });
+    await runtime.upgrade({ install_id: installed.install_id, definition: next });
     await runtime.start(installed.install_id);
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "2");
     assert.deepEqual(contexts.at(-1)!.services!.artifacts.read({ artifact_id: "compatible-note", version: 1 })!.payload, { count: 1 });
@@ -229,8 +231,8 @@ test("compatible Host execution and crash recovery use the implementation versio
     await runtime.recover(installed.install_id);
     assert.equal(contexts.at(-1)!.version, "2.0.0");
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "3");
-    assert.equal(runtime.get(installed.install_id).version, "1.0.0");
-    assert.equal(runtime.get(installed.install_id).manifest_digest, installed.manifest_digest);
+    assert.equal(runtime.get(installed.install_id).version, "2.0.0");
+    assert.equal(runtime.get(installed.install_id).installation_generation, installed.installation_generation, "the same installation");
     assert.deepEqual(runtime.get(installed.install_id).grants, installed.grants);
     failStart = true;
     await runtime.reportCrash(installed.install_id);
@@ -244,7 +246,7 @@ test("compatible Host execution and crash recovery use the implementation versio
     failStart = false;
     await runtime.recover(installed.install_id, { release_quarantine: true });
     assert.equal(runtime.get(installed.install_id).state, "running");
-    assert.equal(runtime.get(installed.install_id).version, "1.0.0");
+    assert.equal(runtime.get(installed.install_id).version, "2.0.0");
     assert.equal(runtime.get(installed.install_id).recovery_count, 0);
     assert.deepEqual(runtime.get(installed.install_id).grants, installed.grants);
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "4");

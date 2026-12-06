@@ -9,18 +9,57 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
-import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installHostUiText, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
-import { PACKAGE_PLUGIN_ID, newPublisher, packageManifest, signedPackage } from "./fixtures/code-package.js";
+import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installHostUiText, runWithLocale, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
+import { PACKAGE_PLUGIN_ID, packageAuthor, packageManifest, codeBundle } from "./fixtures/code-package.js";
+
+import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench";
 
 // ac-trust T7: what the install preview and the plugin's detail page tell the person. RAC-405 the platform says what a permission is
-// (BL-353); RAC-406 the detail page lists what each installed plugin asked for and why, the jobs it keeps (BL-362), who signed it and the
+// (BL-353); RAC-406 the detail page lists what each installed plugin asked for and why, the jobs it keeps (BL-362), its listed author and the
 // agreements given, as a read only the person's own surfaces make.
 
 const AT = "2026-10-25T00:00:00.000Z";
 const record = (patch: Partial<PluginInstanceRecord>): PluginInstanceRecord => ({
-  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_id: "example", publisher_signature: "ed25519:sha256:aa",
-  manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants: [], execution: "sandbox", publisher_trust: "pinned", state: "running",
+  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants: [], execution: "sandbox", state: "running",
   recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false, ...patch });
+
+test("UUID-10 a replacement sheet shows the named author change, inherited access and uninstall option", () => {
+  installHostUiText();
+  for (const [lang, change, access, uninstall] of [
+    ["zh", "包里写的作者由Calendar Studio变为molis-samples", "包括已登录的外部账号", "撤回原插件的同意，再选「卸载并删除数据」"],
+    ["en", "from Calendar Studio to molis-samples", "data, permissions and connections, including signed-in external accounts", "revoke the current plugin’s agreements in plugin settings, then choose “Uninstall and delete data”"],
+    ["ja", "作者がCalendar Studioからmolis-samplesに変わります", "ログイン済みの外部アカウントも含まれます", "同意を取り消し、「アンインストールしてデータ削除」を選んで"],
+  ] as const) {
+    const board = runWithLocale(lang, () => renderMolisWorkPrimitiveCatalog(undefined, lang, "", undefined, undefined, { section: "install-sheet" }));
+    const reviews = board.split(/(?=<div class="mw-platform-area install-sheet" data-install-sheet-specimen=)/u)
+      .filter(card => card.startsWith('<div class="mw-platform-area install-sheet" data-install-sheet-specimen="review"'));
+    assert.ok(reviews.some(card => !card.includes('class="install-sheet__replacement"')), lang + " first install");
+    const replacements = reviews.flatMap(card => card.match(/<div class="install-sheet__replacement">([\s\S]*?)<\/div>/u)?.[1] ?? []);
+    assert.ok(replacements.length > 0, lang + " replacement review");
+    const upgrades = replacements.filter(text => text.includes(access));
+    assert.ok(upgrades.length > 0, lang + " replacement of an installed plugin");
+    for (const text of upgrades) for (const expected of [change, uninstall]) assert.ok(text.includes(expected), expected);
+  }
+});
+
+test("UUID-10 other content for an uninstalled UUID says it takes over the kept data and agreements; the same bytes elsewhere join without asking", () => {
+  installHostUiText();
+  for (const [lang, data, agreements, joined] of [
+    ["zh", "它会接手这些数据", "同意仍然有效，也会交给它", "已装过，直接加入本项目"],
+    ["en", "this package takes over that data", "still in force and pass to it", "joins this project as is"],
+    ["ja", "そのデータを引き継ぎます", "このパッケージにも引き継がれます", "そのままこのプロジェクトに追加します"],
+  ] as const) {
+    const board = runWithLocale(lang, () => renderMolisWorkPrimitiveCatalog(undefined, lang, "", undefined, undefined, { section: "install-sheet" }));
+    const reviews = board.split(/(?=<div class="mw-platform-area install-sheet" data-install-sheet-specimen=)/u)
+      .filter(card => card.startsWith('<div class="mw-platform-area install-sheet" data-install-sheet-specimen="review"'));
+    const left = reviews.flatMap(card => card.match(/<div class="install-sheet__replacement">([\s\S]*?)<\/div>/u)?.[1] ?? []).filter(text => text.includes(data));
+    assert.ok(left.length > 0, lang + " uninstalled takeover");
+    for (const text of left) assert.ok(text.includes(agreements) && text.includes("Calendar Studio"), lang + " agreements and author");
+    const elsewhere = reviews.filter(card => card.includes(joined));
+    assert.ok(elsewhere.length > 0, lang + " installed elsewhere");
+    for (const card of elsewhere) assert.ok(!card.includes("install-tile"), lang + " nothing asked again");
+  }
+});
 
 // Batch 113 X-3: the platform's words for a permission live in the workbench (its one table, read by the install sheet and the 插件
 // settings page in the person's language); the Host's views carry only the permission and the plugin's reason.
@@ -65,25 +104,25 @@ test("RAC-405 the platform names a platform permission and what it lets a plugin
 
 test("RAC-405 an install preview lists each permission with the plugin's reason", async () => {
   const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) });
-  const shown = await service.preview({ bundle: signedPackage(newPublisher()) }, { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID });
+  const shown = await service.preview({ bundle: codeBundle(packageAuthor()) }, { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID });
   assert.deepEqual(shown.preview.permissions, [{ permission: "storage:private", reason: "Keep the notes" }]);
   assert.deepEqual(shown.preview.jobs, [], "a package that declares no background job keeps none");
 });
 
 test("RAC-406 an installed plugin's detail has where it runs, each permission with its reason, its background jobs, and every agreement given including a revoked one", () => {
   const ledger = new MemoryPluginConsentLedger();
-  const [given] = ledger.record({ plugin_id: PACKAGE_PLUGIN_ID, publisher_signature: "ed25519:sha256:aa", manifest_digest: "digest", granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: AT });
+  const [given] = ledger.record({ plugin_id: PACKAGE_PLUGIN_ID, manifest_digest: "digest", granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: AT });
   ledger.revoke(given!.consent_id, AT);
   const manifest = packageManifest("ed25519:sha256:aa");
   manifest.permissions = [...manifest.permissions, { permission: "network:api.example.com", reason: "查询天气" }, { permission: "issues:write", reason: "记录问题" }];
   manifest.background = { jobs: [{ job_id: "refresh", reason: "每天更新一次天气", permissions: ["network:api.example.com"] }] } as typeof manifest.background;
-  const [view, unreadable] = installedPluginViews([{ record: record({}), manifest }, { record: record({ install_id: "install-2", plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", publisher_trust: "host", publisher_signature: "host" }), manifest: undefined }], ledger);
-  assert.deepEqual([view!.name, view!.publisher_label, view!.manifest_available], ["Example notes", null, true]);
+  const [view, unreadable] = installedPluginViews([{ record: record({}), manifest }, { record: record({ install_id: "install-2", plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }), manifest: undefined }], ledger);
+  assert.deepEqual([view!.name, view!.manifest_available], ["Example notes", true]);
   assert.deepEqual(view!.permissions, [
     { permission: "storage:private", reason: "Keep the notes" }, { permission: "network:api.example.com", reason: "查询天气" }, { permission: "issues:write", reason: "记录问题" }]);
   assert.deepEqual(view!.jobs, [{ job_id: "refresh", reason: "每天更新一次天气", permissions: ["network:api.example.com"] }]);
   assert.deepEqual(view!.consents.map(item => [item.kind, item.revoked_at]), [["default_group", AT]]);
-  assert.deepEqual([unreadable!.name, unreadable!.manifest_available, unreadable!.permissions, unreadable!.publisher_label], ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", false, [], null],
+  assert.deepEqual([unreadable!.name, unreadable!.manifest_available, unreadable!.permissions], ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", false, []],
     "a Manifest that cannot be read is said so, not shown as asking for nothing");
 });
 
@@ -113,7 +152,7 @@ test("RAC-2600 the installed list says why an installation is not running when i
   assert.equal(unread!.recovery_error, "plugin.process_crashed", "a reason without a code of its own gives way to the record's");
   assert.equal(broken!.state, "running", "the state is the record's own; the reason is said beside it");
   assert.equal(fine!.recovery_error, null);
-  assert.deepEqual([fine!.name, fine!.trust, fine!.manifest_available, fine!.permissions.length], ["Example notes", "pinned", true, 1], "the other fields are what they were");
+  assert.deepEqual([fine!.name, fine!.manifest_available, fine!.permissions.length], ["Example notes", true, 1], "the other fields are what they were");
 });
 
 
@@ -171,10 +210,10 @@ test("install preview and installedPluginViews localize manifest name_text and p
     ["issues:read", "读取问题"],
   ]);
 
-  const publisher = newPublisher();
+  const publisher = packageAuthor();
   const locales = { default: "en", available: ["en", "zh"], text_prefix: "notes" } as const;
   // S-93: the site it connects to is a permission the Manifest declares for the plugin, with a reason in its own words like any other.
-  const bundle = signedPackage(publisher, (files, baseManifest) => {
+  const bundle = codeBundle(publisher, (files, baseManifest) => {
     files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, locale: "en", messages: {
       "notes.perm.storage": "Save notes privately",
       "notes.perm.network": "Connect to api.example.com",

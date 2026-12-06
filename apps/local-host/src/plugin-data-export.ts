@@ -41,8 +41,6 @@ interface DiscoveredScopeRecord {
   readonly manifest: PluginManifest;
   /** The UUID the install record holds: a Home library is this installation's only when it is named for it. */
   readonly pluginId: string;
-  /** The publisher the install record holds: a Home library is this installation's only when the ledger records the same one. */
-  readonly publisherSignature: string;
   readonly sandboxInstallId?: string;
   readonly active: boolean;
   readonly updatedAt: string;
@@ -94,11 +92,11 @@ export function loadVerifiedManifest(
   row: ReturnType<SqlitePluginRuntimeRepository["list"]>[number],
 ): PluginManifest | undefined {
   let manifest: PluginManifest | undefined = row.state === "uninstalled"
-    ? new SqlitePluginRuntimeReleaseArtifactRepository(db).get(row.plugin_id, row.publisher_signature, row.version, row.manifest_digest)?.manifest
+    ? new SqlitePluginRuntimeReleaseArtifactRepository(db).get(row.plugin_id, row.manifest_digest)?.manifest
     : installedPluginManifest(db, row.install_id)?.manifest;
   if (!manifest && row.execution === "sandbox") {
     try {
-      const candidate = packages.load(row.plugin_id, row.publisher_signature, row.version).packaged.manifest;
+      const candidate = packages.load(row.plugin_id, row.package_digest).packaged.manifest;
       if (candidate && pluginManifestDigest(candidate) === row.manifest_digest) {
         manifest = candidate;
       }
@@ -131,7 +129,6 @@ function collectManifests(homeDirectory: string, projectDb?: SqliteDatabase): Ma
       const candidate: DiscoveredScopeRecord = {
         manifest,
         pluginId: row.plugin_id,
-        publisherSignature: row.publisher_signature,
         ...(row.execution === "sandbox" ? { sandboxInstallId: row.install_id } : {}),
         active: row.state !== "uninstalled",
         updatedAt: row.updated_at,
@@ -298,8 +295,8 @@ function verifyInstalledHomeLibrary(
   manifest: PluginManifest,
   dbDecl: HomePluginDatabaseDeclaration,
 ): VerifiedInstalledHomeLibrary | null {
-  const owner = discovered.home?.pluginId, publisherSignature = discovered.home?.publisherSignature;
-  if (!owner || owner !== manifest.plugin_uuid || !publisherSignature) {
+  const owner = discovered.home?.pluginId;
+  if (!owner || owner !== manifest.plugin_uuid) {
     throw new ActionError("actions.forbidden", "缺少插件的 Home 安装记录，拒绝导出 Home 库");
   }
   const row = installedLibrarySnapshots(realHome).find(entry => entry.plugin_id === owner);
@@ -310,7 +307,7 @@ function verifyInstalledHomeLibrary(
     return null;
   }
   const digest = createHash("sha256").update(dbDecl.schema).digest("hex");
-  if (row.publisher_signature !== publisherSignature || row.version !== dbDecl.version || row.schema_digest !== digest) {
+  if (row.version !== dbDecl.version || row.schema_digest !== digest) {
     throw new ActionError("actions.forbidden", "Home 库账本记下的归属或结构与当前插件不符，拒绝导出");
   }
   if (!present) return null;

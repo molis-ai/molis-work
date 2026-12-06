@@ -23,7 +23,7 @@ export const rssIntegrationManifest = {
   summary: "读取你订阅的公开 RSS 与 Atom 源更新。",
   summary_text: { key: "rss.directory.summary" },
   kind: "integration",
-  publisher: { publisher_id: "io.adeptify", signature: "adeptify-official-signature-v1" },
+  publisher: { publisher_id: "io.adeptify" },
   source_presentations: ["rss-http"],
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [

@@ -11,7 +11,7 @@ type LocatedDecisionRow = DecisionRow & { readonly row_ref: string };
 type Owner = Extract<ApprovalRuleOwner, { kind: "plugin" }>;
 
 export function decisionOwnerMatches(record: ProjectTrustedDecision, owner: Owner): boolean {
-  return "plugin_id" in record.reference.owner && record.reference.owner.plugin_id === owner.plugin_id && record.publisher_signature === owner.publisher_signature;
+  return "plugin_id" in record.reference.owner && record.reference.owner.plugin_id === owner.plugin_id;
 }
 
 function fingerprint(input: TrustedReviewCommand, actorId: string, frozenChoice: unknown) {
@@ -83,14 +83,13 @@ export function projectReviewDecisions(db: SqliteDatabase, projectId: string) {
       return db.prepare<[string], { count: number }>("SELECT count(*) AS count FROM project_review_decisions WHERE project_id = ?").get(projectId)?.count ?? 0;
     },
     sameRequest,
-    commit(input: TrustedReviewCommand, person: Person, frozenChoice: unknown, review: Pick<ProjectTrustedDecision, "publisher_signature" | "review" | "presentation">,
+    commit(input: TrustedReviewCommand, person: Person, frozenChoice: unknown, review: Pick<ProjectTrustedDecision, "review" | "presentation">,
       at: string, assertCurrent: () => void, originalId: string = randomUUID()) {
       if (!db.inTransaction || person.source.kind !== "person" || person.actor_id !== person.source.actor_id
         || !person.actor_id.trim() || !person.source.entry.conversation_ref.trim() || !person.source.entry.message_ref.trim()
         || !["web", "management"].includes(person.source.entry.source)) {
         throw new ActionError("actions.forbidden", "需要原用户决定和正在提交的项目事务");
       }
-      if (!review.publisher_signature.trim()) throw new ActionError("actions.input_invalid", "原决定缺少提供方身份");
       const coverage = assertProjectReviewCoverage(review.review, input.reference.owner);
       assertFrozenProjectReview(review.presentation, coverage, input.choice_id, person.actor_id);
       requireSynchronous(assertCurrent());
@@ -99,7 +98,7 @@ export function projectReviewDecisions(db: SqliteDatabase, projectId: string) {
       const record: ProjectTrustedDecision = {
         decision_id: originalId, reference: input.reference, decision: input.choice_id, note: input.note ?? null,
         decided_at: at, actor_id: person.actor_id, source: person.source, request_key: input.request_key,
-        choice_fingerprint: fingerprint(input, person.actor_id, frozenChoice), publisher_signature: review.publisher_signature, review: review.review,
+        choice_fingerprint: fingerprint(input, person.actor_id, frozenChoice), review: review.review,
         ...(review.presentation ? { presentation: review.presentation } : {}),
       };
       db.prepare(`INSERT INTO project_review_decisions
@@ -113,7 +112,7 @@ export function projectReviewDecisions(db: SqliteDatabase, projectId: string) {
       if (!db.inTransaction || record.reference.owner.project_id !== projectId || !record.reference.id.trim() || !record.decision_id.trim() || !record.request_key.trim()
         || !record.actor_id.trim() || !record.decided_at.trim() || record.source.kind !== "person" || record.source.actor_id !== record.actor_id
         || !record.source.entry.conversation_ref.trim() || !record.source.entry.message_ref.trim()
-        || !["web", "management"].includes(record.source.entry.source) || !record.publisher_signature.trim()) {
+        || !["web", "management"].includes(record.source.entry.source)) {
         throw new ActionError("actions.forbidden", "恢复的项目决定缺少原项目、本人或入口凭据");
       }
       const coverage = assertProjectReviewCoverage(record.review, record.reference.owner);
@@ -137,10 +136,9 @@ export function projectReviewDecisions(db: SqliteDatabase, projectId: string) {
 }
 
 export function readProjectReviewDecision(db: { prepare(sql: string): { get(...params: string[]): unknown } }, projectId: string, id: string, owner?: Owner): ProjectTrustedDecision | null {
-  const filter = owner ? `AND json_extract(record_json, '$.reference.owner.plugin_id') = ?
-    AND json_extract(record_json, '$.publisher_signature') = ?` : "";
+  const filter = owner ? `AND json_extract(record_json, '$.reference.owner.plugin_id') = ?` : "";
   const row = db.prepare(`SELECT record_json, CAST(rowid AS TEXT) AS row_ref
     FROM project_review_decisions WHERE project_id = ? AND decision_id = ? ${filter}`)
-    .get(projectId, id, ...(owner ? [owner.plugin_id, owner.publisher_signature] : [])) as LocatedDecisionRow | undefined;
+    .get(projectId, id, ...(owner ? [owner.plugin_id] : [])) as LocatedDecisionRow | undefined;
   return row ? readLocatedDecision(row) : null;
 }

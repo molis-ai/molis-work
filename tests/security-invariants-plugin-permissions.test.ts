@@ -15,16 +15,14 @@ import { PACKAGE_PLUGIN_ID, packageManifest } from "./fixtures/code-package.js";
 const AT = "2026-10-25T00:00:00.000Z";
 const NETWORK = "network:api.example.com";
 const record = (grants: string[]): PluginInstanceRecord => ({
-  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_id: "example", publisher_signature: "ed25519:sha256:aa",
-  manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants, execution: "sandbox", publisher_trust: "pinned", state: "running",
+  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants, execution: "sandbox", state: "running",
   recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false });
 
 function fixture() {
   const manifest = packageManifest("ed25519:sha256:aa");
   manifest.permissions = [...manifest.permissions, { permission: NETWORK, reason: "查询天气" }];
   // An ordinary Host plugin declaring a permission of its own. The installed code package has its real-package tests.
-  const ordinary: PluginInstanceRecord = { ...record(["storage:private"]), execution: "host", publisher_trust: "host", publisher_signature: "host" };
-  manifest.publisher.signature = "host";
+  const ordinary: PluginInstanceRecord = { ...record(["storage:private"]), execution: "host" };
   const calls: unknown[][] = [];
   const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
     installed: async () => [{ record: ordinary, manifest }],

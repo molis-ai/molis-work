@@ -1,5 +1,6 @@
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { capability, permissionSubjectOf, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionSubjectOf, type CallPrincipal, type EditableAssetKind, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { spaceOf } from "./personal-space.js";
 
 /** Whose conversation is calling (its session owner, from the runtime's own index) and whose board it reaches. */
@@ -30,6 +31,25 @@ export function hostBoardPermission(service: UnifiedPermissionService | undefine
         caller: { principal, project_id: spaceOf(caller.project_id) },
         capability: BOARD_CAPABILITY,
         effect: action === "read" ? "read" : "local_write",
+      }).verdict === "allow";
+    } catch {
+      return false;
+    }
+  };
+}
+
+/** Who may change one asset of `kind` (`asset:edit:<kind>:<id>`), as the Home's permission service answers it; only an allow lets it through. */
+export function hostAssetEditPermission(service: UnifiedPermissionService | undefined, kind: EditableAssetKind): (id: string, caller: ActionCallContext) => boolean {
+  return (id, { principal, project_id, delegated_by, scene_binding, user_action, call_id }) => {
+    if (!service) return false;
+    try {
+      return service.check({
+        // The asset is the Home's, but the caller is enabled (C-09) in the space it calls from: a project plugin is enabled in its project.
+        scope: project_id ? { kind: "partition", partitionId: project_id } : { kind: "home" },
+        subject: permissionSubjectOf(principal),
+        caller: { principal, project_id, delegated_by, scene_binding, user_action, call_id },
+        capability: capability.assetEdit(kind, id),
+        effect: "local_write",
       }).verdict === "allow";
     } catch {
       return false;

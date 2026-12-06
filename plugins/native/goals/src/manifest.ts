@@ -56,7 +56,7 @@ export const goalsManifest: PluginManifest = {
   name: "Goals",
   summary: "确定目标，推进工作，留下结果。", summary_text: { key: "goals.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-goals-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Every permission is required and written out here. The first four are what its actions ask of the caller
   // (`actionPermissionDeclarations` over `GOALS_ACTIONS`, which `tests/goals-project-database.test.ts` holds

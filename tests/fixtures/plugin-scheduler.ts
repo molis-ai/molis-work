@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext } from "node:test";
-import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabaseTransaction, PluginDefinition, PluginHostServices, PluginScheduleWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { createScheduleService } from "@molis-ai/molis-work-service-scheduler";
@@ -39,7 +39,7 @@ export async function pluginSchedulerFixture(t: TestContext, options: { director
     const wake: ActionDefinition = { capability_id: wakeupId, version: 1, operation: "command", action: { ...command.action, audiences: ["plugin"], scheduling: "concurrent",
       input_schema: { type: "object" }, output_schema: { type: "object" } } };
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
-      publisher: { publisher_id: "probe", signature: "probe-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: ["storage:private", "schedule:read", "schedule:write"].map(permission => ({ permission, reason: "保存任务与闹钟" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, wake], background: { jobs: [], wakeups: [{ action: { capability_id: wakeupId, version: 1 }, reason: "Execute a scheduled task" }] },
       databases: { project: { version: 1, read_permission: "schedule:read", write_permission: "schedule:write",

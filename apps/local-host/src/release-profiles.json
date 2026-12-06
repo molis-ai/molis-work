@@ -46,7 +46,6 @@
         "applicationRefs": {},
         "applications": "test"
       },
-      "publisherKeyRef": "MOLIS_WORK_DEV_PUBLISHER_KEY_FILE",
       "updateChannel": null,
       "symbolUploadTarget": null,
       "crashReporting": false
@@ -66,7 +65,6 @@
         "applicationRefs": {},
         "applications": "test"
       },
-      "publisherKeyRef": "MOLIS_WORK_TEST_PUBLISHER_KEY_FILE",
       "updateChannel": null,
       "symbolUploadTarget": null,
       "crashReporting": false
@@ -82,7 +80,6 @@
         "applicationRefs": {},
         "applications": null
       },
-      "publisherKeyRef": null,
       "updateChannel": null,
       "symbolUploadTarget": null,
       "crashReporting": false

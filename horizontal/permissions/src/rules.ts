@@ -31,7 +31,7 @@ export function isApprovalRuleScope(scope: unknown): scope is ProjectApprovalRul
   const owner = scope.owner, subject = scope.subject;
   if (owner !== undefined && (!isRecord(owner) || (owner.kind === "system"
     ? !fieldsMatch(owner, ["kind", "provider_id"]) || !named(owner.provider_id)
-    : owner.kind !== "plugin" || !fieldsMatch(owner, ["kind", "plugin_id", "publisher_signature"]) || !named(owner.plugin_id) || !named(owner.publisher_signature)))) return false;
+    : owner.kind !== "plugin" || !fieldsMatch(owner, ["kind", "plugin_id"]) || !named(owner.plugin_id)))) return false;
   if (scope.kind === "project_default") return fieldsMatch(scope, owner === undefined ? ["kind"] : ["kind", "owner"]);
   return (scope.kind === "object" || scope.kind === "ancestor_minimum") && owner !== undefined
     && fieldsMatch(scope, ["kind", "owner", "subject"]) && isRecord(subject) && fieldsMatch(subject, ["kind", "id"])

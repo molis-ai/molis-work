@@ -42,7 +42,7 @@ function stopProbe(name: string) {
   const view = { contribution_id: `${id}.list`, kind: "embedded" as const, label: "列表", slots: [] };
   const contexts: PluginStartContext[] = [], ran: number[] = [], atStop: unknown[] = [];
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `stopped-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: write, reason: "改动自己的内容" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [view.contribution_id], views: [{ view_id: "list", slot: "navigator", title: "列表" }] }, actions: [touch] },

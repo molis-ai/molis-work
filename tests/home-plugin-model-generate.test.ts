@@ -8,9 +8,9 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
-import { mac, projectInstallation } from "./fixtures/signed-package-host.js";
+import { mac, projectInstallation } from "./fixtures/installed-package-host.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // BL-714 (PG-011, S-66, S-91; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §2): a signed code package reaches
@@ -87,7 +87,7 @@ function askingPackage(pluginId: string, prompts = [{ id: "summary", body: "Summ
   const ask = { capability_id: "fixture.notes.ask", version: 1, operation: "command", action: { title: "Ask", description: "Ask the model about the notes.", scope: "project", kind: "operation",
     effect: "local_write", scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private", "model:invoke"], subject_kinds: [],
     input_schema: { type: "object", properties: { prompt: { type: "string", maxLength: 40 }, owner: { type: "string" } }, required: ["prompt"] }, output_schema: { type: "string" } } };
-  return signedPackage(newPublisher(), (files, manifest) => {
+  return codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!
       .replace("export default {", `const INSTRUCTIONS = ${JSON.stringify(instructions)};
 export default {

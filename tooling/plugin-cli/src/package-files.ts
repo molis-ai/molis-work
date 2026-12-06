@@ -98,7 +98,7 @@ export async function packPluginProject(directory: string, output: string, repor
   }
   // The Manifest already says which language files ship; nothing has to repeat them.
   await packDeclaredLocales(manifest, files, read);
-  const bundle = parsePluginPackage({ payload: { manifest, files }, signature: null, publisher_key: null });
+  const bundle = parsePluginPackage({ payload: { manifest, files } });
   await writePluginPackageFile(output, bundle);
   if (report) {
     const sources = new Map<string, string>();

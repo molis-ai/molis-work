@@ -42,7 +42,7 @@ test("W3-09-AUTH-03 the SDK owner binder retains the real old invocation instead
   } };
   const definition: PluginDefinition = { manifest: {
     plugin_uuid: "77388620-6029-41ed-8a33-83a8a57e83d2", version: "1.0.0", name: "Owner fence", kind: "app",
-    publisher: { publisher_id: "example", signature: "example-owner-fence" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "storage:private", reason: "Keep this installation's own fact" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
   }, async start(context) {

@@ -153,7 +153,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const behavior = { ask: async (context: PluginStartContext) => (await context.services!.model!.complete(instructed(instruction, "  原始材料\n"))).text,
     stop: async (_context: PluginStartContext) => {} };
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version, name, kind: "app",
-    publisher: { publisher_id: "example", signature: `home-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Home 探针的声明授权" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [state, save, project, ask, serial], action_scenes: scenes,

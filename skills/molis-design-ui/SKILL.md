@@ -5,6 +5,9 @@ description: Complete UI, visual design, color/skin, Sans+Chinese typography, co
 
 # Molis Work 设计与前端工程 Skill（写完即过线）
 
+Plugin installation reviews show the author label and requested permissions. An identical installed package closes the review. Changed content opens the replacement review, including when the display version is unchanged.
+
+
 本 Skill 是 Molis Work **所有界面表面**（工作台外壳、到达/引导、设置全集、[内置插件](../../apps/local-host/src/plugin-registry.generated.ts)、创作台与外部插件、侧栏、IM、独立/导出页、桌面壳、组件板 `/__ui/catalog` 与 `docs/design/` 原型）的**统一执行手册**。所有插件（官方、创作台与外部安装）共用同一按需懒加载 `srcdoc` iframe 容器（无限分屏仅挂载当前可见 N 格，仅展示层可带可选官方标签，无官方同源 vs 第三方双轨）。
 完整规范见根目录 [`DESIGN.md`](../../DESIGN.md)，生产标本见组件板 `/__ui/catalog`；插件平台协议另读 [`molis-plugin-dev`](../molis-plugin-dev/SKILL.md)，模型与 Agent 另读 [`molis-prologue-ai`](../molis-prologue-ai/SKILL.md)。
 
@@ -17,6 +20,8 @@ For document link imports, use the workbench paste field (`host.pickMaterialText
 > **平台-插件界面与刷新彻底解耦（2026-11-29 硬性要求）**：工作台外壳、首页、总览、侧栏、标签条与全局搜索在全量 `S01..S22` 多插件协作场景中只提供统一容器与原语（单条复用 SSE、统一 `refresh` 按钮与事件、精准作用域 `invalidate(target)`、前端 `onRefresh`、游标分页、`BlobHandle` 与 CSS 溢出裁剪），**严禁**硬编码具体插件名、SSR 静态插件图标/路由表、1-of-20 私有注册钩子、固定业务轮询周期、`location.reload()` 或静默截断业务数据；所有插件通过可序列化 Manifest 按需（Opt-In）声明刷新策略、图标、顶栏动作、徽标与卡片（完整契约见 [`molis-plugin-dev/elements.md`](../molis-plugin-dev/elements.md#manifest-scenarios)），视觉溢出 100% 交给 CSS 裁剪与展开/分页处理。
 
 ---
+
+For package replacements, show any change of author label, the existing data, permissions and connected accounts the new package takes over, and the uninstall-first option on the existing confirmation surface. Include the explanatory rows in its narrow-screen height.
 
 ## 按任务读哪章（渐进披露，不要一次硬背 150 KB）
 

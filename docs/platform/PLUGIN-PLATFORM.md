@@ -2,12 +2,12 @@
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
 > 核心收口：100% 删除运行期发布者签名/信任分级/吊销与插件版本号，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程 `ExtensionHost`（`A1`）与按需懒加载 `srcdoc` iframe（`A2`），以 `S01..S22` Opt-In Manifest 接入平台协作，合并 Artifact/ProcessItem，取消 `capabilities.consumes` 二次白名单改为同域 `via: "scope_default"` 默认放行（`UnifiedPermissionService`）。
-> 本文中涉及发布者签名绑定、内置 vs 生成插件双标、`process_items.produces` 与 `artifact_type_id + schema_version` 的条款仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步删改。
+> 本文中涉及内置 vs 生成插件双标、`process_items.produces` 与 `artifact_type_id + schema_version` 的条款仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步删改。
 
 ## 1. 三个组成部分
 
 - `packages/kernel`：Capability 注册、选择、权限判定和生命周期骨架。
-- `packages/plugin-runtime`：Plugin 身份、Manifest、签名、安装、grant、隔离、升级/回滚与 Local/Server entrypoint 生命周期。
+- `packages/plugin-runtime`：Plugin 身份、Manifest、包内容校验、安装、grant、隔离、升级/回滚与 Local/Server entrypoint 生命周期。
 - `packages/plugin-sdk`：Plugin 作者可使用的稳定 Contract、UI Extension API、测试 fixture 和开发工具接线。
 
 ## 2. 身份与安装
@@ -15,7 +15,7 @@
 - 官方可安装生态由官方发布并审核；第三方源码由用户自行构建和安装。
 - 本地 Plugin 默认个人安装、个人数据、不同步。Team 共享是后续方向（Team/Server 目前没有正式实现，见 [SSOT](../SSOT-MATRIX.md)），届时也须用户在 Plugin 内明确选择 Team Project。
 - Team Plugin 将由 Team 决定在 Server 上安装和授权；它不能远程安装用户本地 Plugin 或取得个人权限。
-- Plugin 身份由发布者签名绑定。签名变化视为新 Plugin，旧 grant、Store 和 Provider Binding 不继承。
+- 每个插件以 UUID 识别。同一 UUID 的不同内容经本人预览确认后替换，继续使用同一安装。
 
 ## 3. 能力与内容交换
 
@@ -80,7 +80,7 @@ Manifest 内部的一致性由解析器保证，而不是留到运行时才炸�
 
 ## 5. Native 与 Integration Plugin
 
-Native Plugin 是一级产品入口，组合 Module API 和 UI；它不吸收 Module implementation。所有内置插件都由 molis 发布、带官方签名；没有常开插件（Shelf 是平台部件），Goals 与其余项目插件同等地位（新项目不默认装、可按项目添加或移除，移除后数据保留）。本机偏好用 `settings-page` 挂到 `workbench.settings`，由全局设置目录列出；Feed/Inbox 里的来源和账号仍是插件内容功能，不进全局设置。Functions 事件去向只收录该对象画面上已接线的下一步处置，录取标准与判例见 [Plugin 开发 · 事件去向的动作名单](PLUGIN-DEVELOPMENT.md#事件去向的动作名单)。完整写插件（含 Host 装配、CLI、接入）： [molis-plugin-dev Skill](../../skills/molis-plugin-dev/SKILL.md)。
+Native Plugin 是一级产品入口，组合 Module API 和 UI；它不吸收 Module implementation。所有内置插件都由应用清单登记；没有常开插件（Shelf 是平台部件），Goals 与其余项目插件同等地位（新项目不默认装、可按项目添加或移除，移除后数据保留）。本机偏好用 `settings-page` 挂到 `workbench.settings`，由全局设置目录列出；Feed/Inbox 里的来源和账号仍是插件内容功能，不进全局设置。Functions 事件去向只收录该对象画面上已接线的下一步处置，录取标准与判例见 [Plugin 开发 · 事件去向的动作名单](PLUGIN-DEVELOPMENT.md#事件去向的动作名单)。完整写插件（含 Host 装配、CLI、接入）： [molis-plugin-dev Skill](../../skills/molis-plugin-dev/SKILL.md)。
 
 Integration Plugin 把 Provider 的 Manifest、Local/Server entry、设置 UI、Connector/Listener/Signal/Action Adapter 放在一起。Host 只看 Contract 和 Receipt，不包含 GitHub/Gmail 等 provider 条件分支。
 
@@ -97,19 +97,19 @@ Plugin 只能在 Manifest 上限和用户实际 grant 的交集内调用；Secre
 v2 已在全部 20 个内置插件的正式宿主装配中运行（名单见 `apps/workbench/src/builtin-plugins.ts` 与 `tests/builtin-plugin-assembly-gate.test.ts`），复用 `createPluginPlatform` 的生命周期、Artifact、连线、事件及能力合同；真实 SQLite 重启路径有工程验证。构建期组合自第 44B 批起已清零（`APPROVED_BUILD_TIME_EXCEPTIONS` 为空），新的内置插件只走 Plugin Runtime。
 每个插件的具体产品完成度以自身需求书和正式运行证据为准。
 
-Runtime 以稳定 `install_id` 关联安装记录和私有数据。启动只恢复已安装版本，不会因 Host 提供了较新 Manifest 就改写版本或授权。Manifest 可用 `upgrade_compatibility.compatible_from_versions` 声明新实现可直接兼容的精确来源版本，或用 `migratable_from_versions` 声明仅可经用户手动升级的数据来源；可迁移升级要求插件提供只能读 `storage:private.get` 的 `validateUpgrade` 预检。Host 不做数据迁移；预检通过后目标实现必须直接使用原数据。项目插件市场展示当前项目的候选版本与新旧版本，用户触发升级后 Runtime 校验来源声明、权限保留和数据预检，再切换版本。更高版本升级仍需提高版本号；同版本 Manifest 变更仅在声明兼容当前精确版本时允许继续运行，安装记录指纹保持不变，也不会产生市场候选。内置插件是例外（随 Host 发布，是宿主构建拥有的代码：`HOST_CODE_OWNERS` 认出的定义对象）：启动时安装记录改成 Host 这个构建的清单，版本更高、更低或同版本摘要不同都一样，保留 `install_id` 与私有数据，不恢复旧发行物，也不进市场候选（[发布策略](../releases/POLICY.md)第 7 节）。
+Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有数据。安装与替换只按插件 UUID 加内容摘要认：装好的包看整包摘要 `package_digest`，没有包的定义看 Manifest 摘要 `manifest_digest`；内容相同就是同一份安装（重复安装原样返回），内容不同就是替换，只能经本人确认的替换（Runtime 的 `upgrade`）进行，启动和重复安装都不会静默换上别的内容。没有版本号顺序：替换不分升级、降级，也不看 `compatible_from_versions`；`version` 只是显示文字。替换时执行边界（`execution`）不能变（S-75 ⑥），已有授权必须被目标 Manifest 保留；目标 Manifest 用 `migratable_from_versions` 点名当前安装时，必须提供只能读 `storage:private.get` 的 `validateUpgrade` 预检，Host 不做数据迁移。内置插件是例外（随 Host 发布，是宿主构建拥有的代码：`HOST_CODE_OWNERS` 认出的定义对象）：启动时安装记录改成 Host 这个构建的清单，保留 `install_id` 与私有数据，不恢复旧发行物，也不进市场候选（[发布策略](../releases/POLICY.md)第 7 节）。
 
-Runtime 管理的首方 Native 插件会把其工厂实现打成单文件模块，保存在该项目现有 SQLite 的 `plugin_runtime_release_artifacts` 表中，以插件 ID、发布者签名、版本和 Manifest 指纹绑定。内置插件（宿主构建拥有的代码）在 Host 启动时跟随当前构建，不从该表恢复旧版：当前构建的发行物照旧写入，但恢复只对宿主构建不拥有的条目生效（`apps/local-host/src/project-plugins.ts` 里带发行物的监督器条目都是宿主构建拥有的代码，所以这条恢复路径在正式装配里不会触发），此外只有 Schedule 提醒读这张表，按安装记录的版本与摘要取插件显示名。宿主构建不拥有的条目在 Host 重启后若当前候选不兼容已安装版本，就从该表恢复精确旧版，或恢复明确声明兼容该安装版本的已留存实现；兼容候选可以直接运行，但安装记录不变。首次安装、首次运行兼容实现和用户手动升级前都会保存对应发行物。除内置插件外，项目关闭、Host 启动和发布新版本都不会升级安装记录；用户手动升级才调用 Runtime 的预检、切换和回滚路径。发行物不进入插件私有数据，也不另建目录。Plugin Builder 本体也保留 Native 实现；Builder 创建的每个不可变插件发布仍随 Builder 私有数据保存，Host 重启时按 Runtime 安装记录恢复对应发布；发布新版只登记候选，库页手动升级才调用相同的 Runtime 路径。作者约定见 [插件版本升级](PLUGIN-DEVELOPMENT.md#插件版本升级)。
+Runtime 管理的首方 Native 插件会把其工厂实现打成单文件模块，保存在该项目现有 SQLite 的 `plugin_runtime_release_artifacts` 表中，以插件 UUID 和 Manifest 摘要绑定。内置插件（宿主构建拥有的代码）在 Host 启动时跟随当前构建，不从该表恢复旧版：当前构建的发行物照旧写入，但恢复只对宿主构建不拥有的条目生效（`apps/local-host/src/project-plugins.ts` 里带发行物的监督器条目都是宿主构建拥有的代码，所以这条恢复路径在正式装配里不会触发），此外只有 Schedule 提醒读这张表，按安装记录的版本与摘要取插件显示名。宿主构建不拥有的条目在 Host 重启后若当前候选的内容与安装记录不同，就从该表恢复内容相同的那份实现；找不到就保持停用并报告，不运行内容不同的候选。首次安装、首次运行兼容实现和用户手动升级前都会保存对应发行物。除内置插件外，项目关闭、Host 启动和发布新版本都不会升级安装记录；用户手动升级才调用 Runtime 的预检、切换和回滚路径。发行物不进入插件私有数据，也不另建目录。Plugin Builder 本体也保留 Native 实现；Builder 创建的每个不可变插件发布仍随 Builder 私有数据保存，Host 重启时按 Runtime 安装记录恢复对应发布；发布新版只登记候选，库页手动升级才调用相同的 Runtime 路径。作者约定见 [插件版本升级](PLUGIN-DEVELOPMENT.md#插件版本升级)。
 
 ## 8. FD3 历史实现边界
 
 当前参考链路是：Host 安装官方 Manifest → 用户/官方安装流程授予 Manifest 范围内的 grant → Runtime 启动 Plugin → Plugin 返回 Connector Driver 和 Signal Adapter → Listener Host 可靠投递 → Signals Module 保存正式 Signal。
 
-- 安装身份使用 `plugin_id + publisher signature`；记录和引用始终保留 `plugin_id + version`。签名变化产生新安装身份，不继承旧 grant。
-- 同一 `plugin_id + version + signature` 的 Manifest 内容不能静默变化；代码变化必须由 Plugin 自己递增 version。
+- 安装以插件 UUID 寻址，安装记录的整包摘要选择当前运行的内容。
+- 按 UUID 加内容摘要认安装：同一 UUID 内容不同由本人确认替换，不会静默变化。
 - Runtime 不理解 GitHub/Gmail payload，也不拥有 Source、Signal、Feed 或 Attention 数据。
 - Plugin crash 会撤销当前 contribution，可在上限内恢复；uninstall 撤销代码 contribution，但不删除已经形成的 Signal。
-- 项目 Runtime SQLite 保留 Runtime 管理的首方 Native 发行物；宿主构建不拥有的条目靠它在 Host 重启后恢复当前安装实现，内置插件（宿主构建拥有的代码）则在启动时跟随当前构建，不靠它恢复（见第 7 节）。其他仍由构建期组合装配的 Native 插件不因此获得版本恢复。宿主构建不拥有的条目若已有安装从未保存过精确发行物，Host 只能在当前候选明确兼容该安装版本时安全接续并归档当前实现；不兼容且没有历史发行物时会保留安装记录并报告不可恢复，不会执行候选代码。Native 插件仍是可信 Host 进程内代码（第 113 批 X-2b 搬进 ExtensionHost）；装好的代码包，包括插件创作台生成的，跑在唯一的 ExtensionHost 进程里，每个插件一个 worker（`apps/local-host/src/extension-host/`，S-extension-host-isolation）。Server entrypoint 仍是后续实现。
+- 项目 Runtime SQLite 保留 Runtime 管理的首方 Native 发行物；宿主构建不拥有的条目靠它在 Host 重启后恢复当前安装实现，内置插件（宿主构建拥有的代码）则在启动时跟随当前构建，不靠它恢复（见第 7 节）。其他仍由构建期组合装配的 Native 插件不因此获得版本恢复。宿主构建不拥有的条目若已有安装从未保存过内容相同的发行物，Host 会保留安装记录并报告不可恢复，不会执行内容不同的候选代码。Native 插件仍是可信 Host 进程内代码（第 113 批 X-2b 搬进 ExtensionHost）；装好的代码包，包括插件创作台生成的，跑在唯一的 ExtensionHost 进程里，每个插件一个 worker（`apps/local-host/src/extension-host/`，S-extension-host-isolation）。Server entrypoint 仍是后续实现。
 
 当前项目目录通过按项声明的 [项目设置能力](PROJECT-SETTINGS.md) 读取；Workspace 已退出产品导航和运行图。设置槽、项目说明和私有存储保持各自边界。
 

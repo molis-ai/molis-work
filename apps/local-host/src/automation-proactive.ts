@@ -41,8 +41,7 @@ function choiceOf(row: AutomationSuggestion): AssistantCardChoice {
 }
 
 function offered(row: AutomationSuggestion): OfferedItem | null {
-  if (row.next.kind === "skill") return { id: row.id, title: row.title, kind: "skill", install_id: row.next.ref.install_id, skill_id: row.next.ref.skill_id,
-    installation_generation: row.next.ref.installation_generation };
+  if (row.next.kind === "skill") return { id: row.id, title: row.title, kind: "skill", install_id: row.next.ref.install_id, skill_id: row.next.ref.skill_id };
   if (row.next.kind === "connection") return { id: row.id, title: row.title, kind: "connection", service_id: row.next.service_id };
   return null;
 }

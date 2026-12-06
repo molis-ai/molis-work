@@ -30,7 +30,7 @@ export const imagesManifest: PluginManifest = {
   name_text: { key: "images.directory.name" },
   summary: "连接生图服务，按描述生成图片。", summary_text: { key: "images.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-images-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   actions: localizeManifestActions(Object.values(imagesActions), ACTION_TEXT),
   // Each partition's own jobs and pictures (specs/unified-partition-plugins §4.2, batch 108); the image services are the person's.

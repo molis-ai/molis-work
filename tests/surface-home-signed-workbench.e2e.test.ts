@@ -9,7 +9,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { presentingPackage } from "./fixtures/surface-home-sandbox.js";
 
-test("SCS-11: an ordinary signed plugin opens its exact original record from the real homepage", { skip: process.platform !== "darwin", timeout: 90_000 }, async t => {
+test("SCS-11: an installed plugin opens its exact original record from the real homepage", { skip: process.platform !== "darwin", timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "empty", undefined, null);
   if (!b) return;
   const project = await createProject(b.web, "Signed home form"), path = "/projects/" + project.project_id + "/";

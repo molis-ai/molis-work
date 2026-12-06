@@ -33,7 +33,8 @@ export const PACKAGE_INSTALL_AREA_STYLES = `
 .install-sheet__author{flex:0 0 auto;max-width:50%;min-width:0;overflow:hidden;color:var(--muted);font-size:12px;line-height:22px;text-overflow:ellipsis;white-space:nowrap}
 .install-chip{display:inline-flex;align-items:center;gap:5px;min-width:0;height:22px;padding:0 8px 0 6px;border-radius:999px;background:var(--rail);color:var(--ink-soft);font-size:12px;white-space:nowrap}
 .install-chip svg{flex:none;width:12px;height:12px}.install-chip>span{overflow:hidden;text-overflow:ellipsis}
-.install-chip[data-tone=green]{background:var(--green-soft);color:var(--green)}.install-chip[data-tone=amber]{background:var(--amber-soft);color:var(--amber)}
+.install-sheet__replacement{margin:0 20px 8px;color:var(--ink-soft);font-size:13px;line-height:18px;overflow-wrap:anywhere}
+.install-sheet__replacement p{margin:0}
 .install-sheet__news{display:flex;align-items:center;gap:8px;height:32px;margin:0 20px 12px;padding:0 12px;border-radius:10px;background:color-mix(in srgb,var(--accent-soft) 60%,transparent);white-space:nowrap;overflow:hidden}
 .install-sheet__news svg{flex:none;width:14px;height:14px;color:var(--accent-strong)}.install-sheet__news span{overflow:hidden;text-overflow:ellipsis}
 .install-sheet__grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:4px 20px 16px}
@@ -99,9 +100,10 @@ li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-sheet__line p{flex:1;min-width:0;margin:0;overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap}.install-sheet__line p:focus{outline:none}
 @container (max-width:479.98px){
 .install-sheet__guard{display:none}
-.install-sheet__head{gap:10px;height:70px;padding:12px 12px 8px}.install-sheet__head:not([data-rows="1"]){align-items:flex-start}.install-sheet__head[data-rows="2"]{height:98px}.install-sheet__head[data-rows="3"]{height:126px}
-.install-sheet__meta{flex-wrap:wrap;height:auto}.install-sheet__meta>*{flex:1 0 100%;max-width:none}.install-sheet__head[data-upgrade] .install-sheet__chips{flex-wrap:wrap;height:50px}
+.install-sheet__head{gap:10px;height:70px;padding:12px 12px 8px}.install-sheet__head:not([data-rows="1"]){align-items:flex-start}.install-sheet__head[data-rows="2"]{height:98px}
+.install-sheet__meta{flex-wrap:wrap;height:auto}.install-sheet__meta>*{flex:1 0 100%;max-width:none}
 .install-sheet__app{width:36px;height:36px;border-radius:10px}.install-sheet__app svg{width:18px;height:18px}
+.install-sheet__replacement{margin:0 12px 6px}
 .install-sheet__news{margin:0 12px 8px}
 .install-sheet__grid{gap:10px;padding:4px 12px 8px}.install-sheet__grid section,.install-sheet__tiles{gap:6px}
 .install-tile{height:48px}.install-tile[data-addresses]{height:auto;padding-top:6px;padding-bottom:6px}.install-sheet__strip{height:22px}

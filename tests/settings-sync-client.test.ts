@@ -23,7 +23,7 @@ class Element {
 
 test('T6 a count-only poll keeps the inputs and history; changing project discards a late conflict page', async () => {
   const root = new Element();
-  const selection = { plugin_id:'notes', publisher_id:'example', publisher_signature:'signed', collection_id:'items', schema_version:1 };
+  const selection = { plugin_id:'notes', collection_id:'items', schema_version:1 };
   const conflict = (key: string) => ({key,reason:'changed'});
   const collection = {selection, title:'Notes', pending:1, decisionCount:101, waitingCount:0, conflicts:[conflict('first')],
     nextConflict:{key:'first',waiting:false,snapshot:'snap'}, partitions:[{id:'a',title:'A'},{id:'b',title:'B'}]};

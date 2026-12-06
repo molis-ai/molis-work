@@ -56,7 +56,7 @@ async function fixture(t: TestContext, hold = false, interaction = false) {
   runsOutsideSupervisors(f.host, project.project_id, platform.runtime);
   let context: PluginStartContext, borrowed: PluginAgentClient | undefined;
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Awaited Agent", version: "1.0.0", kind: "app",
-    publisher: { publisher_id: "example", signature: "awaited-agent" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [grant, "storage:private"].map(permission => ({ permission, reason: "Run the declared role and store its answer" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, denied, query],
     agent: { roles: [{ role_id: "reader", name: "Reader", workspace: interaction ? "business" : "none", execution: interaction ? "operate" : "read-only", host_tools: interaction ? ["ask-user"] : [], prompts: ["reader"] }], prompts: [{ prompt_id: "reader", version: 1 }] },

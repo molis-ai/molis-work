@@ -66,7 +66,7 @@ async function fixture(t: TestContext, distinctForms = false, objectCard = false
   return { ...f, project, prefix, post, description, card, click, open, notes, keep, install };
 }
 
-test("S-surface-composition SCS-08 a signed owner answers a joint field batch, but each row delivers only its own form fields", mac, async t => {
+test("S-surface-composition SCS-08 an installed owner answers a joint field batch, but each row delivers only its own form fields", mac, async t => {
   const f = await fixture(t, true);
   assert.equal(await f.keep("Stored note"), true);
   const log = f.host.callLog!, record = log.record;
@@ -132,7 +132,7 @@ async function interleavedGet(f: Awaited<ReturnType<typeof fixture>>, path: stri
   } finally { release.resolve(); restore(); }
 }
 
-test("S-surface-composition SCS-11 a project signed stage opens only its exact installation, and its document writes nothing", mac, async t => {
+test("S-surface-composition SCS-11 a project package stage opens only its exact installation, and its document writes nothing", mac, async t => {
   const f = await fixture(t);
   const first = await f.card(), open = first.open;
   assert.ok(open, JSON.stringify(first));
@@ -182,7 +182,7 @@ test("S-surface-composition SCS-11 a project signed stage opens only its exact i
 // A signed package is installed into a project's partition and runs there (batch 109-3): the Home's own host never runs one, so its card and
 // lazy document are the project installation's and neither takes the Home's scope. A reinstall written to the Home's one install table
 // during the GET is not adopted.
-test("S-surface-composition SCS-11 a signed lazy document never takes the Home's scope or adopts a reinstall during the GET", mac, async t => {
+test("S-surface-composition SCS-11 an installed package’s lazy document never takes the Home's scope or adopts a reinstall during the GET", mac, async t => {
   const f = await fixture(t), card = await f.card();
   assert.ok(card.open, JSON.stringify(card));
   assert.equal(card.open.installation.scope, "project");
@@ -205,7 +205,7 @@ test("S-surface-composition SCS-11 a signed lazy document never takes the Home's
 
 // A signed package is installed into a project's partition (batch 109-3): its card is the project's, and using it in another project is
 // the same protected placement a Home card had.
-test("S-protected-position-commands IUI-08: preparing and cancelling a real signed card's placement does not write title or belonging", mac, async t => {
+test("S-protected-position-commands IUI-08: preparing and cancelling a real installed card's placement does not write title or belonging", mac, async t => {
   const f = await fixture(t, false, true);
   await createProject(f.web, "Another project");
   assert.equal(await f.keep("Real signed Home note"), true);

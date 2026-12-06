@@ -146,7 +146,7 @@ test("the default wiring leaves a 成果 version the person gave an input in pla
     const { artifacts } = instances;
     assert.equal(changeset().source?.source_plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8", "an input that reads nothing follows the default source");
     artifacts.commands.registerVersion({ ...pinnedArtifact("固定的修改"), project_id: DEMO_PROJECT_ID, actor_id: "tester", artifact_id: "changes-1", version: 2,
-      artifact_type_id: "coding.changeset.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.50.0", binding_signature: "official-coding-binding" },
+      artifact_type_id: "coding.changeset.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.50.0", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
       content: { kind: "inline", payload: { scope: "run-frozen", run_id: "run", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "a.ts", kind: "modified", diff: "", added_lines: 1, removed_lines: 1,
         review: { review_id: "review", before_text: "original\r\n", after_text: "fixed\n", decision: "approved", execution: "applied" } }] } } });
     instances.platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "changeset", artifact_id: "changes-1", version: 2, actor_id: "tester" });

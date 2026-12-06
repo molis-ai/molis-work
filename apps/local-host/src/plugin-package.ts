@@ -2,7 +2,7 @@
  * Reads a verified package into what the Host keeps and installs, by its Manifest's kind: a content package through the SDK's
  * `parseContentPackage` (every declared file there, nothing else, each path inside the package, each resource's size and digest as
  * declared), any other as a code package (`code-package.ts`; an integration is a code package like any other). One install path for both:
- * the same signature check before, the same preview and confirmation after. It writes nothing; a package that does not fit stops here
+ * the same package checks before, the same preview and confirmation after. It writes nothing; a package that does not fit stops here
  * with `plugin.declaration_invalid`.
  */
 import { pluginErrors, type PluginManifest, type PluginAgentBody, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';

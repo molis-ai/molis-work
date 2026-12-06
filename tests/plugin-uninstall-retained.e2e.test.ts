@@ -18,7 +18,7 @@ import { chooseWithKeyboard, checkDiscardChoice, retainedSheetNotes } from "./fi
 import { captureHostLog, molisWorkHostProjectReference, withConnectorConnections, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { fixture, mac } from "./fixtures/home-sandbox.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
-import { newPublisher, signedPackage, withOwnerFiles } from "./fixtures/code-package.js";
+import { packageAuthor, codeBundle, withOwnerFiles } from "./fixtures/code-package.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 // BL-915 (specs/visual-ui-experience/work-items/batch27-sandbox-recovery/spec.md, option A chosen by the user 2026-11-11): on the 插件 page, an
@@ -47,7 +47,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   // cannot be read to tell; then it is kept, and said so (RAC-863).
   const connection = withConnectorConnections(h.home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: randomUUID() }));
   const keep = async (pluginId: string) => {
-    const bundle = signedPackage(newPublisher(), undefined, { pluginId });
+    const bundle = codeBundle(packageAuthor(), undefined, { pluginId });
     const installId = await installHere(bundle);
     withConnectorConnections(h.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: installId }), pluginId, slotId: "account", serviceId: "github", connectionId: connection.connection_id }));
     return { name: bundle.payload.manifest.name, version: bundle.payload.manifest.version, bound: () => withConnectorConnections(h.home, store => store.binding(pluginBindingScope({ install_id: installId }), pluginId, "account")) !== null };
@@ -109,7 +109,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   const signed = plugins.find(row => row.plugin_id === "c1903a2b-8bf7-4fc1-bea1-d584042b9fe5");
   assert.ok(shipped && signed);
   assert.ok(signed.uninstall_target);
-  assert.deepEqual([signed.name, signed.version, signed.state, signed.publisher_label], [kept.name, kept.version, "running", null]);
+  assert.deepEqual([signed.name, signed.version, signed.state], [kept.name, kept.version, "running"]);
   const projectStatus = `document.getElementById(${JSON.stringify("plugin-trust-description-project-" + shipped.install_id)})?.querySelector("span")`;
   const keptSummary = `document.getElementById(${JSON.stringify("plugin-trust-description-project-" + signed.install_id)})?.closest('summary')`;
   for (const [lang, host, fromPackage, running, installed] of [
@@ -205,7 +205,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
   // B27-UN-05: a package installed in this project whose clean-up stops part way is said and retried in the project's list, and once nothing is
   // left it goes with the usual short note, nothing listed in its place. It declares its own files, so its clean-up is the one that removes
   // their folder and stops at a link (S-64).
-  const projectPackage = signedPackage(newPublisher(), withOwnerFiles, { pluginId: "a7b8dc2f-542d-40b1-81eb-c1e7d6cfd761" }), projectName = projectPackage.payload.manifest.name;
+  const projectPackage = codeBundle(packageAuthor(), withOwnerFiles, { pluginId: "a7b8dc2f-542d-40b1-81eb-c1e7d6cfd761" }), projectName = projectPackage.payload.manifest.name;
   const projectInstall = await installHere(projectPackage);
   const projectFiles = join(h.home, "projects", project.project_id, "plugin-files"), projectHeld = projectFiles + "-held", projectOutside = mkdtempSync(join(tmpdir(), "b27-outside-project-"));
   t.after(() => rmSync(projectOutside, { recursive: true, force: true }));

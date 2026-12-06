@@ -20,7 +20,7 @@ export const todoManifest: PluginManifest = {
   name_text: { key: "todo.directory.name" },
   summary: "记下要做的事，分清今天、在等谁。", summary_text: { key: "todo.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-todo-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "storage:private", reason: "在本机保存待办事项和修改记录", reason_text: { key: "todo.permission.storage-private.reason" } },

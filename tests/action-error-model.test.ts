@@ -313,7 +313,7 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
     action: { title: "失败", description: "按编号抛出一种失败", scope: "project", permissions: ["failing:write"], kind: "operation", effect: "local_write", audiences: ["user"], subject_kinds: [],
       input_schema: { type: "object", required: ["case"], properties: { case: { type: "integer" } } } } };
   const failing: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "failing", kind: "app",
-    publisher: { publisher_id: "example", signature: "home-failing" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "探针" }, { permission: "failing:write", reason: "探针" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [fail],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "failing:write" }] },
@@ -357,7 +357,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
       action: { title: "拒绝", description: "按给定的词拒绝", scope: "project", permissions: [`${prefix}:write`], kind: "operation", effect: "local_write", audiences: ["user", "mcp"], subject_kinds: [],
         input_schema: { type: "object", required: ["key"], properties: { key: { type: "string" }, owner: { type: "string" } } } } };
     const manifest = { plugin_uuid: id, version: "1.0.0", name: prefix, kind: "app" as const,
-      publisher: { publisher_id: "example", signature: `home-${prefix}` }, entrypoints: [{ deployment: "local" as const, entrypoint: "./entry.mjs" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./entry.mjs" }],
       permissions: [{ permission: "storage:private", reason: "探针" }, { permission: `${prefix}:write`, reason: "探针" }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: prefix } }, actions: [run],

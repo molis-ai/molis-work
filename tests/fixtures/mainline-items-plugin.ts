@@ -48,7 +48,7 @@ export function notesPlugin() {
     item: { create: "notes.items.create@1", related: "notes.items.related@1", next: "notes.items.next@1" },
   }] } as const satisfies PresentationDeclaration;
   const definition: PluginDefinition = { manifest: { plugin_uuid: NOTES_PLUGIN_ID, version: "1.0.0", name: "notes", kind: "app",
-    publisher: { publisher_id: "example", signature: "notes" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: READ, reason: "读笔记" }, { permission: WRITE, reason: "写笔记" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [reader, memoReader, values, create, related, next], presentation },

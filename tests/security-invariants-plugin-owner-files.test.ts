@@ -17,7 +17,6 @@ import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partit
 const LEDGER_BASELINE = { version: 1, schema: `
     CREATE TABLE IF NOT EXISTS plugin_home_libraries (
       plugin_id TEXT PRIMARY KEY,
-      publisher_signature TEXT NOT NULL,
       version INTEGER NOT NULL CHECK (version >= 1),
       schema_digest TEXT NOT NULL,
       created_at TEXT NOT NULL
@@ -31,12 +30,12 @@ function homeLibrary(home: string, pluginUuid: string, declaration: HomePluginDa
   return file;
 }
 /** The same library and the ledger's row for it, naming the publisher of the install record (`openInstalledPluginLibrary`). */
-function ledgerLibrary(home: string, owner: { plugin_id: string; publisher_signature: string }, declaration: HomePluginDatabaseDeclaration): string {
+function ledgerLibrary(home: string, owner: { plugin_id: string }, declaration: HomePluginDatabaseDeclaration): string {
   const file = homeLibrary(home, owner.plugin_id, declaration);
   const ledger = openBaselineHomeSqlite(home, "plugin-libraries", LEDGER_BASELINE);
   try {
-    ledger.prepare("INSERT INTO plugin_home_libraries (plugin_id, publisher_signature, version, schema_digest, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(owner.plugin_id, owner.publisher_signature, declaration.version, createHash("sha256").update(declaration.schema).digest("hex"), new Date().toISOString());
+    ledger.prepare("INSERT INTO plugin_home_libraries (plugin_id, version, schema_digest, created_at) VALUES (?, ?, ?, ?)")
+      .run(owner.plugin_id, declaration.version, createHash("sha256").update(declaration.schema).digest("hex"), new Date().toISOString());
   } finally { ledger.close(); }
   return file;
 }
@@ -205,12 +204,12 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     schema: "CREATE TABLE q_rows (id INTEGER PRIMARY KEY, body TEXT NOT NULL);",
   };
 
-  const makeManifest = (pluginId: string, signature: string, homeDb: HomePluginDatabaseDeclaration): PluginManifest => ({
+  const makeManifest = (pluginId: string, author: string, homeDb: HomePluginDatabaseDeclaration): PluginManifest => ({
     plugin_uuid: pluginId,
     version: "1.0.0",
     name: pluginId,
     kind: "app",
-    publisher: { publisher_id: "third-party", signature },
+    publisher: { publisher_id: author },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [
       { permission: "storage:private", reason: "private storage" },
@@ -250,7 +249,6 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
         const digest = pluginManifestDigest(manifest);
         releases.save({
           plugin_id: manifest.plugin_uuid,
-          publisher_signature: manifest.publisher.signature,
           version: manifest.version,
           manifest_digest: digest,
           manifest,
@@ -262,8 +260,6 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
           plugin_id: manifest.plugin_uuid,
           version: manifest.version,
           publisher_id: manifest.publisher.publisher_id,
-          publisher_signature: manifest.publisher.signature,
-          publisher_trust: "pinned",
           manifest_digest: digest,
           deployment: "local",
           selected_entrypoint: "./index.js",
@@ -368,7 +364,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   );
 
   // 4. Ledger-owned non-partitioned Home DB without project_id column: refused under project scope, deterministic under Home scope.
-  const ownedDbPath = ledgerLibrary(f.home, { plugin_id: ownedId, publisher_signature: ownedManifest.publisher.signature }, ownedDecl);
+  const ownedDbPath = ledgerLibrary(f.home, { plugin_id: ownedId }, ownedDecl);
   {
     const db = new DatabaseSync(ownedDbPath);
     try {
@@ -394,13 +390,13 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     const ledgerDb = new DatabaseSync(homeSqlitePath(f.home, "plugin-libraries"));
     try { ledgerDb.prepare(sql).run(...values); } finally { ledgerDb.close(); }
   };
-  editLedger("UPDATE plugin_home_libraries SET publisher_signature = 'other-publisher' WHERE plugin_id = ?", ownedId);
+  editLedger("UPDATE plugin_home_libraries SET plugin_id = ? WHERE plugin_id = ?", "4d5587e9-8f38-4cfb-bfa1-3115dbacea8c", ownedId);
   await assert.rejects(
     homeClient.invoke(homePerson, exportRef, { plugin_id: ownedId }),
     (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
-    "cross-publisher Home DB ledger mismatch is refused",
+    "a different UUID cannot own this library",
   );
-  editLedger("UPDATE plugin_home_libraries SET publisher_signature = ?, schema_digest = ? WHERE plugin_id = ?", ownedManifest.publisher.signature, "0".repeat(64), ownedId);
+  editLedger("UPDATE plugin_home_libraries SET plugin_id = ?, schema_digest = ? WHERE plugin_id = ?", ownedId, "0".repeat(64), "4d5587e9-8f38-4cfb-bfa1-3115dbacea8c");
   await assert.rejects(
     homeClient.invoke(homePerson, exportRef, { plugin_id: ownedId }),
     (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
@@ -436,7 +432,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
 
   const homeSandboxFilesManifest: PluginManifest = {
     plugin_uuid: homeSandboxFilesId, version: "1.0.0", name: "Home Sandbox Files",
-    kind: "app", publisher: { publisher_id: "third-party", signature: "sig-home-sandbox-files" },
+    kind: "app", publisher: { publisher_id: "third-party" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [
       { permission: "storage:private", reason: "storage" },
@@ -450,7 +446,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   const hostExecFilesManifest: PluginManifest = {
     ...homeSandboxFilesManifest,
     plugin_uuid: hostExecFilesId, name: "Host Exec Forged",
-    publisher: { publisher_id: "third-party", signature: "sig-host-exec-forged" },
+    publisher: { publisher_id: "third-party" },
     owner_files: { entries: [{ name: "catalog.json", kind: "file" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
   };
   const multiActiveManifest: PluginManifest = {
@@ -475,13 +471,12 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
       ) => {
         const digest = pluginManifestDigest(manifest);
         releases.save({
-          plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, version: manifest.version,
+          plugin_id: manifest.plugin_uuid, version: manifest.version,
           manifest_digest: digest, manifest, module_source: "export default {};",
         });
         installs.save({
           install_id: opts.installId, installation_generation: "1", plugin_id: manifest.plugin_uuid, version: manifest.version,
-          publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, publisher_trust: "pinned",
-          manifest_digest: digest, deployment: "local", selected_entrypoint: "./index.js", execution: opts.execution,
+          publisher_id: manifest.publisher.publisher_id, manifest_digest: digest, deployment: "local", selected_entrypoint: "./index.js", execution: opts.execution,
           state: opts.state, recovery_count: 0, last_error_code: null, grants: ["storage:private"],
           installed_at: now, updated_at: opts.updatedAt ?? now,
           uninstalled_at: opts.state === "uninstalled" ? now : null, retain_private_data: opts.retain === true,
@@ -523,7 +518,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
 
   // 7. P2-3: multi-install selection prefers active over uninstalled-retained regardless of install_id order,
   //    (A project library keeps no install rows since batch 109-3, so there is no project-only install to borrow a publisher from.)
-  const multiDbFile = ledgerLibrary(f.home, { plugin_id: multiInstallId, publisher_signature: "sig-multi-active" }, hardenedDbDecl);
+  const multiDbFile = ledgerLibrary(f.home, { plugin_id: multiInstallId }, hardenedDbDecl);
   {
     const mdb = new DatabaseSync(multiDbFile);
     try { mdb.prepare("INSERT INTO m_items(id, label) VALUES (1, 'active-row')").run(); } finally { mdb.close(); }

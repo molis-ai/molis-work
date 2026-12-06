@@ -9,9 +9,9 @@ import { HOME_PAGE_CONTENT_TYPE, HOME_PAGE_DRAFT_SCHEMA, homePageActions } from 
 import { PluginPackageStore, homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 
 import { parseContentPackage, parsePluginManifest, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { CONTENT_PLUGIN_ID, contentPackageParts, contentPayload, signedContentPackage } from "./fixtures/content-package.js";
-import { newPublisher } from "./fixtures/code-package.js";
-import { installedPackageHost } from "./fixtures/signed-package-host.js";
+import { CONTENT_PLUGIN_ID, contentPackageParts, contentPayload, contentBundle } from "./fixtures/content-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { installedPackageHost } from "./fixtures/installed-package-host.js";
 
 const titleKey = "meeting-skills.pack.title", alternateKey = "meeting-skills.pack.alternate";
 const title = { key: titleKey };
@@ -167,9 +167,9 @@ test("SPC-C07: public Manifest parsing validates the content adopter's exact loc
 test("SPC-C04/SPC-C05: a real signed Blueprint-only package installs with unavailable proposals, while a signed bad translation writes nothing", { timeout: 90_000 }, async t => {
   const h = await installedPackageHost();
   t.after(() => h.close());
-  const publisher = newPublisher();
+  const publisher = packageAuthor();
   const options = { skills: [] };
-  const bad = signedContentPackage(publisher, options, (files, manifest) => {
+  const bad = contentBundle(publisher, options, (files, manifest) => {
     fillPack(files, manifest);
     files["blueprint.en.json"] = JSON.stringify({ ...blueprint("en"), steps: [] });
   });
@@ -180,14 +180,14 @@ test("SPC-C04/SPC-C05: a real signed Blueprint-only package installs with unavai
   assert.equal(existsSync(join(h.home, "plugin-packages")), false);
   assert.deepEqual(await records(), []);
 
-  const good = signedContentPackage(publisher, options, (files, manifest) => { delete manifest.methods; fillPack(files, manifest); });
+  const good = contentBundle(publisher, options, (files, manifest) => { delete manifest.methods; fillPack(files, manifest); });
   const preview = await invokePreview(good) as { preview_id: string; skills?: unknown; requires?: unknown };
   assert.equal(preview.skills, undefined);
   assert.equal(preview.requires, undefined, "proposal dependencies are not package requirements");
   await h.client.invoke(h.person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const [installed] = await records();
-  assert.deepEqual([installed?.state, installed?.selected_entrypoint, installed?.execution, installed?.publisher_signature, installed?.grants], ["running", "", "sandbox", publisher.identity, []]);
+  assert.deepEqual([installed?.state, installed?.selected_entrypoint, installed?.execution, installed?.plugin_id, installed?.grants], ["running", "", "sandbox", CONTENT_PLUGIN_ID, []]);
   assert.deepEqual(homeAgentDefinitions(h.home).methods().filter(method => method.owner_id === CONTENT_PLUGIN_ID), []);
-  const { packaged } = new PluginPackageStore(h.home).load(CONTENT_PLUGIN_ID, publisher.identity, "1.0.0");
+  const { packaged } = new PluginPackageStore(h.home).load(CONTENT_PLUGIN_ID);
   assert.deepEqual(packaged?.blueprint, { default: blueprint(), others: [{ locale: "en", blueprint: blueprint("en") }] });
 });

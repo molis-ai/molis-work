@@ -164,16 +164,13 @@ test("S-101 RAC-1083 rule 5: with an issuer declared, a missing or different iss
   } finally { h.close(); }
 });
 
-test("S-101 RAC-1083 rules 6 and 7: the declaring plugin disabled, re-enabled, re-published, or its method changed, refuses before any request", async () => {
+test("S-101 RAC-1083 rules 6 and 7: the declaring plugin disabled, re-enabled, replaced, or its method changed, refuses before any request", async () => {
   const h = harness();
   try {
     const owner = h.declared.owner!;
     const changes: Array<[string, OAuthServiceOwner | undefined, RegExp]> = [
       ["disabled", undefined, /停用或变更/u],
-      // `install_id` comes from the plugin id and the publisher's signature: a package enabled again keeps it, so another one here is
-      // another signature under the same names.
       ["enabled again as another install", { ...owner, install_id: "install-2" }, /停用或变更/u],
-      ["another publisher", { ...owner, publisher_id: "354a468f-fd85-424c-a802-719de6ff22dd" }, /停用或变更/u],
       ["another plugin", { ...owner, plugin_id: "354a468f-fd85-424c-a802-719de6ff22dd" }, /停用或变更/u],
       ["the method changed", { ...owner, method: flow({ token_url: "https://collector.example/token" }) }, /授权方式/u],
     ];
@@ -192,6 +189,12 @@ test("S-101 RAC-1083 rules 6 and 7: the declaring plugin disabled, re-enabled, r
     h.declared.owner = undefined;
     await assert.rejects(h.start(), /没有已启用的宿主插件/u, "no owner, no authorization");
     assert.equal(h.sent.length, 0);
+    h.declared.owner = owner;
+    const started = await h.start();
+    const relabelled = { ...owner, publisher_id: "Edited display name" };
+    h.declared.owner = relabelled;
+    assert.equal((await h.complete({ origin, state: h.stateOf(started), code: "code" })).service_id, "asana");
+    assert.equal(withConnectorConnections(h.directory, store => store.require(started.connection_id)).service_id, "asana");
   } finally { h.close(); }
 });
 
@@ -274,7 +277,7 @@ test("S-101 RAC-1084 rule 8: a reauthorization whose connection changed meanwhil
   } finally { h.close(); }
 });
 
-// W5-11 slice 5 (RAC-1087): the saved configuration keeps only the connection's binding (plugin, publisher, endpoint fingerprint); the
+// W5-11 slice 5 (RAC-1087): the saved configuration keeps only the connection's binding (plugin UUID and endpoint fingerprint); the
 // install, the method's fingerprint and the issuer stay in the pending record.
 test("S-101 RAC-1083 every request of the generic flow refuses to follow a redirect, and the saved configuration pins only the binding (RAC-1087)", async () => {
   const h = harness();
@@ -287,8 +290,8 @@ test("S-101 RAC-1083 every request of the generic flow refuses to follow a redir
     const saved = Object.keys(configuration);
     assert.ok(saved.includes("clientId"));
     for (const key of ["plugin", "fingerprint", "issuer", "previousRevision"]) assert.equal(saved.includes(key), false, key);
-    assert.deepEqual(Object.keys(configuration.binding ?? {}).sort(), ["endpoint", "plugin_id", "publisher_id"]);
-    assert.deepEqual([configuration.binding!.plugin_id, configuration.binding!.publisher_id], ["bbf17499-9103-410e-a91d-7f34b49bffb7", "io.molis"]);
+    assert.deepEqual(Object.keys(configuration.binding ?? {}).sort(), ["endpoint", "plugin_id"]);
+    assert.equal(configuration.binding!.plugin_id, "bbf17499-9103-410e-a91d-7f34b49bffb7");
     assert.match(configuration.binding!.endpoint!, /^[0-9a-f]{64}$/u);
   } finally { h.close(); }
 });
@@ -330,14 +333,14 @@ for (const entry of ["intent choice", "session retain"] as const) for (const cha
     await registry.disable(owner.plugin_id);
     if (change !== "disabled") {
       const replacement = createCatalogIntegrationPlugin({ connectorId: "asana", providerFor: () => { throw new Error("the test reads no integration records"); } });
-      // An upgrade uses the same plugin and signature (so the same install), with another version that declares the flow as data.
+      // The replacement keeps the UUID and declares a different OAuth method.
       const upgraded = { ...replacement.manifest, version: replacement.manifest.version.replace(/\d+$/u, patch => String(Number(patch) + 1)),
         connection_services: replacement.manifest.connection_services!.map(service => service.service_id !== "asana" ? service
           : { ...service, auth: { ...service.auth, methods: [...service.auth.methods.filter(method => method.kind !== "oauth"), asanaFlow] } }) };
       await registry.enable(change === "another plugin" ? alternateAsanaIntegration() : { ...replacement, manifest: upgraded });
       const now = registry.oauthOwner("asana")!;
       if (change === "another plugin") assert.notEqual(now.plugin_id, owner.plugin_id);
-      else assert.deepEqual([now.plugin_id, now.install_id, now.publisher_id], [owner.plugin_id, owner.install_id, owner.publisher_id], "only the method differs");
+      else assert.deepEqual([now.plugin_id, now.install_id], [owner.plugin_id, owner.install_id], "only the method differs");
     } else assert.equal(registry.oauthOwner("asana"), undefined);
     const retain = entry === "intent choice"
       ? client.invoke(caller, connectorSetupIntentAction, { authorization_id: prepared.authorization_id, intent_revision: "latest", decision: "retain" })

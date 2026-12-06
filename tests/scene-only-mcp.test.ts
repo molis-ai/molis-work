@@ -40,7 +40,7 @@ test("scene-only plugin receives exact MCP configuration grants through existing
   };
   let onTargets: (() => Promise<void>) | undefined;
   const plugin = definePlugin({ manifest: { plugin_uuid: "403d81da-a79d-4e39-a93e-98a18e73cd02", version: "1.0.0", name: scene.title,
-    kind: "app", publisher: { publisher_id: "example", signature: "only-scene-mcp" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, reason: "管理或运行原场景" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene] },
     async start() { return { kind: "app", action_scenes: [{ ...scene,

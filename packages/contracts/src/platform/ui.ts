@@ -592,7 +592,7 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    */
   connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: { signal?: AbortSignal }): Promise<UiConnectionNeedOutcome>;
   /**
-   * The platform's install sheet at `place`, an empty element the page leaves where a signed package it holds is to be installed
+   * The platform's install sheet at `place`, an empty element the page leaves where a package it holds is to be installed
    * or upgraded. The shell draws the sheet outside the page: what the package may do, the switches for what is optional, the keys
    * it needs and the button that installs are the person's own in the trusted sheet; asking installs nothing. Resolves once the
    * person is done: `installed`, `cancelled`, or `failed` when they leave a refused install. `signal` is the page's only way out.

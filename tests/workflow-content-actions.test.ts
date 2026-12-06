@@ -34,7 +34,7 @@ async function fixture(run: (f: {
     const plugin = definePlugin({ manifest: {
       upgrade_compatibility: { compatible_from_versions: ["1.0.0"] },
       plugin_uuid: "ea45cdae-7498-4460-a999-81e0c3d1b998", version: `${version ?? 1}.0.0`, name: "未知草稿",
-      kind: "app", publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: caller.permissions.map(permission => ({ permission, reason: "读取和保存草稿" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions),
     }, async start() {

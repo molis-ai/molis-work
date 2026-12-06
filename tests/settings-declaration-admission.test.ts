@@ -20,7 +20,7 @@ function definition(name: string, key: string, options: {
   const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: { ...action("write"), effect: "local_write" } });
   return {
     manifest: { kind: "app", plugin_uuid: plugin_id, name, version: options.next ? "2.0.0" : "1.0.0",
-      publisher: { publisher_id: "admission", signature: "settings-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "index.js" }],
+      publisher: { publisher_id: "admission" }, entrypoints: [{ deployment: "local", entrypoint: "index.js" }],
       permissions: [], capabilities: { provides: [] }, ui: { contributions: [] },
       artifacts: { produces: [], consumes: [], ...(options.link ? { links: [{ kind: options.link, role: "output" as const }] } : {}) },
       actions: [read, write], settings_entries: { entries: [{ key, title: { key: `${plugin_id}.settings.title` }, layers: ["project"], schema: { type: "string" } }],

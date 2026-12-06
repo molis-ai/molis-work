@@ -4,7 +4,7 @@ import { PACKAGE_INSTALL_AREA_STYLES } from "./styles/package-install-area.js";
 
 /**
  * The component board's 原处的安装单 · 平台区域版 (specs/plugin-builder-upgrade/spec.md §7.0; design in docs/design/studio-package-install):
- * the sheet the shell draws outside a plugin page's frame when the page offers a signed package, in every stage, at 720px, 560px and
+ * the sheet the shell draws outside a plugin page's frame when the page offers a package, in every stage, at 720px, 560px and
  * the narrow step (375px). Drawn with the sheet's own markup (`packageInstallHtml`) at the height
  * the shell gives it (`packageInstallHeight`), so the specimens are what a page shows. Four board parts are new with it: the sheet, the
  * permission tile, the chip and the three steps. The plugin, its publisher and its reasons are sample data; nothing is installed.
@@ -16,8 +16,8 @@ const row = (permission: string, reason: string, more: Partial<PackageInstallPer
 
 function sample(more: Partial<PackageInstallSheet> = {}): PackageInstallSheet {
   const s = uiText.text;
-  return { preview_id: "specimen", kept_data_incompatible: false, plugin_id: "ac5bc63a-9ccd-4c70-a340-730fbb917e5a", name: s("workbench.package-install-specimens.meeting-check-in"), version: "1.0.0", from_version: null,
-    runtime_scope: "project", publisher: { label: "molis-samples", local: true },
+  return { preview_id: "specimen", already_installed: false, kept_data_incompatible: false, plugin_id: "ac5bc63a-9ccd-4c70-a340-730fbb917e5a", name: s("workbench.package-install-specimens.meeting-check-in"), version: "1.0.0", from_version: null,
+    runtime_scope: "project", publisher: { label: "molis-samples" },
     permissions: [row("storage:private", ""), row("network:calendar.example.com", "")],
     jobs: [{ reason: s("workbench.package-install-specimens.monday-reminder-to-import-the-list") }], ...more };
 }
@@ -35,7 +35,7 @@ const figure = (caption: string, body: string) => `<figure class="mw-catalog__sp
 /** The section the board places after 原处的连接卡. */
 export function renderPackageInstallSection(readText: Say): string {
   const s = uiText.text, first = sample();
-  const upgrade = sample({ version: "1.1.0", from_version: "1.0.0", permissions: [row("storage:private", ""), row("network:calendar.example.com", ""),
+  const upgrade = sample({ version: "1.1.0", from_version: "1.0.0", replacing_author: "Calendar Studio", permissions: [row("storage:private", ""), row("network:calendar.example.com", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
   // The most a package asks for that a sheet shows today: its own data, a site with its reason, any public page, a saved key, the model.
   const most = sample({ permissions: [row("storage:private", ""), row("network:calendar.example.com", s("workbench.package-install-specimens.read-meetings-in-your-calendar")),
@@ -51,12 +51,17 @@ export function renderPackageInstallSection(readText: Say): string {
     origins: [{ title: s("workbench.package-install-specimens.meeting-check-in"), origins: ["https://mail.example.com", "https://files.example.com"], added: ["https://files.example.com"] }] });
   const nothing = sample({ permissions: [], jobs: [] });
   // A package from someone else (its author is the package's own words, after the chips) with a permission of its own (「它说：」).
-  const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples"), local: false },
+  const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples") },
     permissions: [row("storage:private", ""), row("meetings:write", s("workbench.package-install-specimens.save-check-ins-to-meeting-notes"))] });
+  // Nothing of this UUID installed, but an earlier uninstall kept its data and agreements: other content takes them over.
+  const leftBehind = sample({ replacing_author: "Calendar Studio", takes_over_uninstalled: { data_kept: true, agreements_kept: true }, permissions: [row("storage:private", "")] });
+  const elsewhere = sample({ installed_elsewhere: true, permissions: [row("storage:private", "")] });
   const stages: Array<[string, PackageInstallView, number[]]> = [
     [s("workbench.package-install-specimens.first-install-into-the-project"), view("review", first), [720, 560, 375]],
     [s("workbench.package-install-specimens.upgrade-one-more-permission-asked"), view("review", upgrade), [720, 375]],
     [s("workbench.package-install-specimens.into-the-personal-space"), view("review", home), [720, 375]],
+    [s("workbench.package-install-specimens.takes-over-uninstalled"), view("review", leftBehind), [720, 375]],
+    [s("workbench.package-install-specimens.already-installed-elsewhere"), view("review", elsewhere), [720, 375]],
     [s("workbench.package-install-specimens.asks-for-the-most"), view("review", most), [720, 375]],
     [s("workbench.package-install-specimens.reaches-sites-and-an-account"), view("review", sites), [720, 375]],
     [s("workbench.package-install-specimens.asks-for-nothing"), view("review", nothing), [720, 375]],

@@ -9,7 +9,7 @@ import { openBoardBrowser } from "./fixtures/board-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { PACKAGE_ACTIONS, newPublisher, signedPackage, withStage } from "./fixtures/code-package.js";
+import { PACKAGE_ACTIONS, packageAuthor, codeBundle, withStage } from "./fixtures/code-package.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 test("FSS-33 FSS-35 the first Settings HTML marks the actual language preference", { timeout: 90_000 }, async t => {
@@ -273,7 +273,7 @@ const literalExcerpt = "  原文 {{reference}} <保留>  ";
  * `locales/<tag>.json` under its `text_prefix`, except the region's label and the heading's description, which keep a literal text. Its
  * list opens a record detail; a record carries the visibility the form chose.
  */
-function readingNotesPackage(publisher: ReturnType<typeof newPublisher>, pluginId: string) {
+function readingNotesPackage(publisher: ReturnType<typeof packageAuthor>, pluginId: string) {
   const P = "reading-notes", add = { capability_id: PACKAGE_ACTIONS.add, version: 1 }, list = { capability_id: PACKAGE_ACTIONS.list, version: 1 };
   const client = `const P = ${JSON.stringify(P)}, ADD = ${JSON.stringify(add)}, LIST = ${JSON.stringify(list)}, LITERAL = ${JSON.stringify(literalExcerpt)};
 export default host => {
@@ -302,7 +302,7 @@ export default host => {
     en: { name: "Reading notes", title: "Reading notes", submit: "Save excerpt", "text-label": "Excerpt text", "text-hint": "Keep the quotation", "access-personal": "Personal",
       "access-team": "Team", "visibility-personal": "Visibility · Personal", "visibility-team": "Visibility · Team" },
   };
-  return signedPackage(publisher, (files, manifest) => {
+  return codeBundle(publisher, (files, manifest) => {
     withStage(files, manifest);
     files[PLUGIN_PACKAGE_FILES.client] = client;
     for (const [locale, messages] of Object.entries(words)) files[PLUGIN_PACKAGE_FILES.locales + "/" + locale + ".json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale,
@@ -321,7 +321,7 @@ export default host => {
 
 test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen language and keeps its record data", { timeout: 120_000, skip: process.platform !== "darwin" }, async t => {
   const problemsBefore = new Set(hostTextProblems());
-  const plugin = (await import("node:crypto")).randomUUID(), bundle = readingNotesPackage(newPublisher(), plugin);
+  const plugin = (await import("node:crypto")).randomUUID(), bundle = readingNotesPackage(packageAuthor(), plugin);
   // The workbench opens an installed package's stage under its plugin UUID.
   const surface = plugin;
   const b = await openGoalBrowser(t, "user", undefined, null); if (!b) return;

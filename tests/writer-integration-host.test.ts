@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile, readFile, rm, access } from "node:fs/promises";
 import path from "node:path";
@@ -7,9 +7,10 @@ import { homeAgentDefinitions, pluginAgentRegistration, type AgentHostCompositio
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { codingAgentManifest, codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { registration as codingRegistration } from "@molis-ai/molis-work-plugin-coding/registration";
 import { reviewPlugins } from "./fixtures/review-plugins.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -48,6 +49,25 @@ function registerCodingAgent(home:string,install_id:string){
  const registration=pluginAgentRegistration({manifest:{...codingManifest,agent:codingAgentManifest},agent_prompts:codingPrompts,async start(){return{kind:"app"};}});
  assert.ok(registration);homeAgentDefinitions(home).register(registration,install_id);
 }
+/**
+ * The Coding installation enabled in the project calls as itself: the Host starts the definition its build makes, and the test only keeps
+ * the context the Host started it with, to call Git through that installation's own SDK. Decision 70: a plugin UUID is one installation,
+ * so no stand-in of Coding's UUID can run beside it in the same project.
+ */
+function keepCodingStarts(t:TestContext){
+ const started=new Map<string,PluginStartContext>(),runtime=codingRegistration.project_runtime!,create=runtime.create;
+ t.mock.method(runtime,"create",()=>{
+  const definition=create();
+  return {...definition,start(context:PluginStartContext){started.set(context.project_id??"",context);return definition.start.call(definition,context);}};
+ });
+ return started;
+}
+async function enabledCoding(f:Awaited<ReturnType<typeof gitHomeHost>>,started:ReadonlyMap<string,PluginStartContext>){
+ await f.host.actionClient(f.reference).discover(f.person);
+ const context=started.get(f.projectId),actions=context?.services?.actions;
+ assert.ok(context&&actions,"Coding runs in the project");
+ return {install_id:context.install_id,actions};
+}
 /** A worktree Git makes beside the output for `caller`, once the person approves: its id and folder. */
 async function gitWorktree(composition:AgentHostComposition,caller:ReturnType<ReturnType<typeof reviewPlugins>["actions"]>,workspace_id:string){
  const prepared=await caller.invoke(gitActions.writersPrepare,{workspace_id,operation_id:randomUUID()});
@@ -61,8 +81,8 @@ async function gitWorktree(composition:AgentHostComposition,caller:ReturnType<Re
 
 for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrates an owned completed child after parent ${parentOutcome}, preserving rejection, stale proposal and restart evidence`,{timeout:60000},async t=>{
  // Coding is on in the project, as the person adds it: dispatching a child writes its step on the conversation's board, which the Host
- // allows only a plugin enabled there (C-09). The stand-in below calls as that plugin.
- const f=await gitHomeHost(t,{plugins:["git","coding"]}),root=f.repo;
+ // allows only a plugin enabled there (C-09). The calls below are that installation's own, through its SDK.
+ const started=keepCodingStarts(t),f=await gitHomeHost(t,{plugins:["git","coding"]}),root=f.repo;
  await writeFile(path.join(root,"note.txt"),"base\n");await writeFile(path.join(root,"z-legacy.cfg"),"legacy=1\n");f.git("add",".");f.git("commit","-qm","base");
  let parentCalls=0,childCalls=0;
  const modelEndpoint=await loopbackModel(t,async(_url,init)=>{
@@ -76,9 +96,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
  let composition=f.agent;await composition.ready;
  // The caller holds only what Git's writer actions declare (the folder read); Git holds review:git-worktree and review:git-integration.
  const plugins=reviewPlugins(f.host,f.reference,path.join(f.root,"plugins.sqlite"),{reviewPorts:()=>composition.pluginReviews});
- const install_id=await plugins.start(CODING,reader,[READ,VCS]);
- registerCodingAgent(f.home,install_id);
- const reads=plugins.actions(CODING);
+ const {install_id,actions:reads}=await enabledCoding(f,started);
  let closed=false;
  const other=await f.project("other"),elsewhere=reviewPlugins(f.host,other.reference,path.join(f.root,"other-plugins.sqlite"),{reviewPorts:()=>composition.pluginReviews});
  try{

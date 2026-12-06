@@ -4,8 +4,8 @@ import { PERMISSION_WORDS_SOURCE } from "./permission-words.js";
 /**
  * 插件 in a project's settings (ac-trust T7, specs/archive/repository-anti-corruption/slices/ac-trust-install.md): what is installed in the project
  * with where each came from, what it asked for and why (each permission by the platform's plain name, permission-words.ts), what it keeps doing in the
- * background and the agreements the person gave it; installing a package (preview, then confirm; a newer package of an installed plugin is its
- * upgrade) and switching a plugin off and on or taking it off (BL-623); taking an agreement back. What it shows and installs goes through
+ * background and the agreements the person gave it; installing a package (preview, then confirm; changed content under the same UUID replaces
+ * it) and switching a plugin off and on or taking it off (BL-623); taking an agreement back. What it shows and installs goes through
  * `/projects/<id>/api/plugin-trust/*`, which invokes the shared `plugins.*` actions as the person; an agreement is taken back through the
  * Host's one settings door for it, `/api/settings/plugin-consents/revoke` (S-77), never through a route of the plugin page's own.
  * Installing is the one consent for every permission a plugin declares (install means grant, user decision 2026-11-28): the page lists what each
@@ -243,16 +243,26 @@ if (outcome) result();
 };
 const preview = $("preview");
 const close = () => { preview.replaceChildren(); preview.hidden = true; $("choose").focus(); };
-// Where the package came from is the platform's word: one of this release's own (the list above), made on this computer, or a package the
-// person chose. The author a package names is only what it says, a plain second line, whatever the name.
-const review = (shown, fromRelease) => {
+// Where the package came from is the platform's word: one of this release's own (the list above), or a package the person chose. The author a package names is only what it says, a plain second line, whatever the name.
+const review = async (shown, { fromRelease = false, picked = true } = {}) => {
+// The same bytes again (decision 70): nothing is asked. Installed in another space, it joins this one, and the person is told so.
+if (shown.already_installed) {
+const here = current.some(plugin => plugin.plugin_id === shown.preview.plugin_id);
+if (picked || !here) await api("/install/confirm", { preview_id: shown.preview_id, consent: false });
+close(); await load(); toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join")); return;
+}
 const view = shown.preview, panel = el("div", "plugin-trust-review"); panel.style.overflowWrap = "anywhere";
-const origin = fromRelease ? "workbench.package-install-card.ships-with-molis-work" : shown.publisher.local ? "workbench.package-install-card.made-by-you-this-computer" : "workbench.package-install-card.installed-from-package";
-panel.append(el("h3", "", shown.name + " · " + view.version), el("span", "settings-muted", view.plugin_id + " · " + readText(origin)));
-if (!fromRelease && !shown.publisher.local && shown.publisher.publisher_id) { const author = el("span", "settings-muted", readText("workbench.package-install-card.package-author", { author: shown.publisher.publisher_id })); panel.append(author); }
+const origin = fromRelease ? "workbench.package-install-card.ships-with-molis-work" : "workbench.package-install-card.installed-from-package";
+panel.append(el("h3", "", [shown.name, view.version].filter(Boolean).join(" · ")), el("span", "settings-muted", view.plugin_id + " · " + readText(origin)));
+if (!fromRelease && shown.publisher.publisher_id) { const author = el("span", "settings-muted", readText("workbench.package-install-card.package-author", { author: shown.publisher.publisher_id })); panel.append(author); }
 panel.append(el("p", "settings-muted", readText(shown.runtime_scope === "home" ? "workbench.settings-plugins.install-personal-space" : "workbench.settings-plugins.install-project")));
-const was = (shown.runtime_scope === "home" ? personal : current).find((plugin) => plugin.plugin_id === view.plugin_id);
-if (was) panel.append(el("span", "", readText("workbench.settings-plugins.installed-installing-upgrades-its-data-kept", { from: was.version, to: view.version })));
+if (shown.replacing_author !== undefined) panel.append(el("p", "", readText("workbench.settings-plugins.author-change", { previous: shown.replacing_author, current: shown.publisher.publisher_id })));
+if (shown.replacing_version !== null) panel.append(el("p", "", readText("workbench.settings-plugins.replacement-access")), el("p", "settings-muted", readText("workbench.settings-plugins.uninstall-first")));
+// Nothing of this UUID is installed, but an earlier uninstall left what this other content takes over.
+else if (shown.takes_over_uninstalled) {
+if (shown.takes_over_uninstalled.data_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-kept-data")));
+if (shown.takes_over_uninstalled.agreements_kept) panel.append(el("p", "", readText("workbench.settings-plugins.takes-over-agreements")));
+}
 panel.append(permissions(view.permissions), jobs(view.jobs));
 // The package's own code reads and writes this computer's files or goes online by itself (Manifest local_access, spec §3.4): agreed with the rest, each kept as lasting.
 if (shown.local_access) { const local = shown.local_access; panel.append(group(readText("workbench.settings-plugins.uses-this-computer"), "", [...(local.files ? [row(readText("workbench.settings-plugins.local-files"), local.reason)] : []), ...(local.network ? [row(readText("workbench.settings-plugins.local-network"), local.reason)] : [])])); }
@@ -304,20 +314,20 @@ error.hidden = true; close();
 try {
 let bundle;
 try { bundle = JSON.parse(await file.text()); } catch { throw new Error(readText("workbench.settings-plugins.file-not-plugin-package")); }
-review(await api("/install/preview", { bundle }));
+await review(await api("/install/preview", { bundle }));
 } catch (failure) { showFailure(failure, badPackage(failure)); }
 });
 api("/bundled/list", {}).then(data => {
 const box = $("bundled"); if (!data.plugins.length && !data.refused.length) return; box.hidden = false;
 box.append(el("h3", "", readText("workbench.settings-plugins.included-with-this-release")));
 for (const item of data.plugins) { const pick = button(item.name + " · " + item.version, "mw-btn--secondary");
-pick.addEventListener("click", async () => { pick.disabled = true; try { review(await api("/install/preview", { bundled: { plugin_id: item.plugin_id, version: item.version } }), true); } catch (cause) { fail(cause, badPackage(cause)); } finally { pick.disabled = false; } }); box.append(pick); }
+pick.addEventListener("click", async () => { pick.disabled = true; try { await review(await api("/install/preview", { bundled: { plugin_id: item.plugin_id, package_digest: item.package_digest } }), { fromRelease: true }); } catch (cause) { fail(cause, badPackage(cause)); } finally { pick.disabled = false; } }); box.append(pick); }
 for (const item of data.refused) box.append(el("p", "settings-form-error", item.file + " · " + item.message));
 }).catch(fail);
 load().catch(fail);
 // A content package 「能力包」's import handed over (browser/kit/files.ts): it goes through this same install review, read once.
 let handed = null; try { handed = sessionStorage.getItem("molis-work:kit-package"); sessionStorage.removeItem("molis-work:kit-package"); } catch { /* no storage here: nothing was handed */ }
-if (handed) (async () => { try { review(await api("/install/preview", { bundle: JSON.parse(handed) })); } catch (failure) { fail(failure, badPackage(failure)); } })();
+if (handed) (async () => { try { await review(await api("/install/preview", { bundle: JSON.parse(handed) }), { picked: false }); } catch (failure) { fail(failure, badPackage(failure)); } })();
 };
 globalThis.molisWorkBindPluginTrustSettings = (container = document) => {
 if (container.matches?.("[data-plugin-trust-settings]")) bind(container);

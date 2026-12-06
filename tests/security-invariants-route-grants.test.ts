@@ -14,7 +14,7 @@ const OWNER_PERMISSION = "home:write";
 function ownerNamedRoute() {
   const id = "8933c5f3-fc07-4d2e-8758-a3308673d58b", reached: string[] = [];
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Owner route",
-    kind: "app", publisher: { publisher_id: "example", signature: "owner-route" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: OWNER_PERMISSION, reason: "A route that names one of the person's own permissions" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     routes: [{ route_id: "open", method: "GET", path: "/open" }, { route_id: "owned", method: "POST", path: "/owned", permission: OWNER_PERMISSION }] },

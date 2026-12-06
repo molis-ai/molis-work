@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginManifest, PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { isFrozenRegisteredManifest } from "./platform-definitions.js";
 
@@ -13,6 +13,11 @@ export function pluginManifestDigest(manifest: PluginManifest): string {
   const digest = createHash("sha256").update(canonicalJson(manifest)).digest("hex");
   if (frozen) manifestDigests.set(manifest, digest);
   return digest;
+}
+
+/** Digest of the parsed payload, including all code and resource bytes. */
+export function pluginPackageDigest(payload: PluginPackagePayload): string {
+  return createHash("sha256").update(canonicalJson(payload)).digest("hex");
 }
 
 /** Shared by Manifest identity and the Runtime's sync declaration comparison. */

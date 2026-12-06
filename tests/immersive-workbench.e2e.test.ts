@@ -4,7 +4,7 @@ import test from "node:test";
 import { DEMO_PROJECT_ID, molisWorkHostProjectReference, openProjectVersionStores, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { newPublisher, NOTES_CLIENT, signedPackage, withStage } from "./fixtures/code-package.js";
+import { codeBundle, NOTES_CLIENT, packageAuthor, withStage } from "./fixtures/code-package.js";
 import { mac, person, ref } from "./fixtures/home-sandbox.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
@@ -16,7 +16,7 @@ test("BL-912 U1 opening an installed package draws its stage icon on the tab", m
   if (!browser) return;
   const { projectId, localHost, databasePath, origin, navigate, command, sessionId, waitFor, evaluate } = browser;
   assert.ok(projectId && localHost);
-  const bundle = signedPackage(newPublisher(), (files, manifest) => {
+  const bundle = codeBundle(packageAuthor(), (files, manifest) => {
     withStage(files, manifest);
     files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT;
     const stage = manifest.ui.views![0]!;

@@ -7,8 +7,7 @@
   },
   "kind": "integration",
   "publisher": {
-    "publisher_id": "local-developer",
-    "signature": "local-development-binding"
+    "publisher_id": "local-developer"
   },
   "entrypoints": [
     {

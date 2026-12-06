@@ -130,7 +130,7 @@ const status = { program: "git", args: ["status", "--porcelain=v1", "-z"], direc
 test("S-git-plugin-command-scope ① an installed package may declare vcs; a call without vcs:run, or once the person took the allow back, is refused, and nothing starts", async () => {
   const f = await fixture();
   const manifest: PluginManifest = { plugin_uuid: "6a9860a3-0147-470a-b12d-2e70e7902a7a", version: "1.0.0", name: "probe", kind: "app",
-    publisher: { publisher_id: "example", signature: "probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "vcs:run", reason: "probe" }], vcs: { programs: ["git"] },
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
   // Any package may use Git (user decision 130): the install preview reads it, and the person agrees to it there as its own line. Was: refused.

@@ -1,4 +1,3 @@
-import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import test from "node:test";
@@ -15,7 +14,7 @@ import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js"
 
 // A person's agreement to a plugin's default input group: the row the settings entry lists and takes back.
 const SHELF = "97761a74-dcee-471d-a48b-0dd52bcde386";
-const agreed = (home: string) => new HomeConsentLedger(home).record({ plugin_id: SHELF, publisher_signature: "agreed-fixture", manifest_digest: "digest",
+const agreed = (home: string) => new HomeConsentLedger(home).record({ plugin_id: SHELF, manifest_digest: "digest",
   granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: "2026-11-23T00:00:00.000Z" })[0]!;
 const SETTINGS = "/api/settings/plugin-consents/";
 type Host = Awaited<ReturnType<typeof serveHomeRuntime>>;
@@ -54,7 +53,7 @@ function consentProbe() {
       properties: { mode: { enum: ["own", "invoke", "query", "delegate"] }, action: { enum: ["list", "revoke"] }, input: { type: "object" } } },
   } };
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Consent entry probe", kind: "app",
-    publisher: { publisher_id: "example", signature: "consent-entry-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Exercise an authorized plugin's clients" })),
     capabilities: { provides: []},
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
@@ -103,9 +102,9 @@ test("RAC-393-PAGE RAC-393-DELEGATE S-77 a real plugin page with user_action and
 
 test("RAC-390-LIVE S-77 a running Host reconciles a revoked default on the next project request and never rebinds it", async t => {
   // The default it reads is the platform's materials source, which every project has (the retired Files plugin was the one before).
-  const id = "65771f2f-fbf1-4e38-8a07-a8403f0f8cea", signature = "consent-reader", source = { plugin_id: SYSTEM_MATERIALS_SOURCE.plugin_id, port: "before" };
+  const id = "65771f2f-fbf1-4e38-8a07-a8403f0f8cea", source = { plugin_id: SYSTEM_MATERIALS_SOURCE.plugin_id, port: "before" };
   const reader: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Consent reader", kind: "app",
-    publisher: { publisher_id: "example", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:read", reason: "Read the explicitly agreed snapshot input" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },
     ui: { contributions: [] }, ports: { outputs: [], inputs: [{ port: "text", artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION, optional: true, default_source: source }] },
@@ -113,8 +112,8 @@ test("RAC-390-LIVE S-77 a running Host reconciles a revoked default on the next 
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [reader] } });
   await f.host.homePlugins!.ready();
   const ledger = new HomeConsentLedger(f.home);
-  const row = ledger.record({ plugin_id: id, publisher_signature: signature, manifest_digest: "reader-digest", granted_by: "user", at: "2026-10-25T00:00:00.000Z",
-    grants: [{ kind: "default_wiring", subject: consentSubject.defaultWiring("text", source, SYSTEM_MATERIALS_SOURCE.signature) }] })[0]!;
+  const row = ledger.record({ plugin_id: id, manifest_digest: "reader-digest", granted_by: "user", at: "2026-10-25T00:00:00.000Z",
+    grants: [{ kind: "default_wiring", subject: consentSubject.defaultWiring("text", source) }] })[0]!;
   const project = await f.project("Consent live reconciliation"), path = `/projects/${project.project_id}/api/board`;
   assert.equal((await f.request(path)).status, 200);
   const state = await f.host.withProject(project.reference, runtime => ensureProjectPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems,

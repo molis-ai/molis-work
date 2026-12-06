@@ -95,8 +95,8 @@ test('PCSYNC-OPT-16 expired project cascades cloud child heads and R2 attachment
   const cloud=await cloudFixture(t),root=mkdtempSync(join(tmpdir(),'project-cascade-'));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(root,space);
-  const projectSelection={plugin_id:'io.molis.work.module.projects.v1',publisher_id:'molis',publisher_signature:'official-project-catalog-binding',collection_id:'projects',schema_version:1};
-  const childSelection={plugin_id:'847a42b1-7b1e-446f-b4cb-032d145f1208',publisher_id:'example',publisher_signature:'synthetic',collection_id:'docs',schema_version:1};
+  const projectSelection={plugin_id:'io.molis.work.module.projects.v1',collection_id:'projects',schema_version:1};
+  const childSelection={plugin_id:'847a42b1-7b1e-446f-b4cb-032d145f1208',collection_id:'docs',schema_version:1};
   const projectNs=syncNamespace(projectSelection),childNs=syncNamespace(childSelection);
   assert.equal((await cloud.call('/v1/policy','alice',{spaceId:cloud.space('alice'),revision:0,selections:[projectSelection,childSelection]},'PUT')).status,200);
   // Upload child R2 blob + child record + project record
@@ -156,8 +156,8 @@ test('PCSYNC-OPT-16 cascading expired project cleanup never regresses /v1/round 
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');
   ensureStorageSpace(root,space);
-  const projectSelection={plugin_id:'io.molis.work.module.projects.v1',publisher_id:'molis',publisher_signature:'official-project-catalog-binding',collection_id:'projects',schema_version:1};
-  const childSelection={plugin_id:'847a42b1-7b1e-446f-b4cb-032d145f1208',publisher_id:'example',publisher_signature:'synthetic',collection_id:'docs',schema_version:1};
+  const projectSelection={plugin_id:'io.molis.work.module.projects.v1',collection_id:'projects',schema_version:1};
+  const childSelection={plugin_id:'847a42b1-7b1e-446f-b4cb-032d145f1208',collection_id:'docs',schema_version:1};
   const projectNs=syncNamespace(projectSelection),childNs=syncNamespace(childSelection);
   assert.equal((await cloud.call('/v1/policy','alice',{spaceId:cloud.space('alice'),revision:0,selections:[projectSelection,childSelection]},'PUT')).status,200);
   // Seed two projects A and B; project B holds the highest child revision in childNs.

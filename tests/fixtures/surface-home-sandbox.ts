@@ -1,7 +1,7 @@
 import { defineSubjectContextAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { newPublisher, PACKAGE_ACTIONS, signedPackage } from "./code-package.js";
+import { packageAuthor, PACKAGE_ACTIONS, codeBundle } from "./code-package.js";
 
 /**
  * A signed code package that presents its notes: an overview on the project's first page, and with `editorDialog` the subject context and
@@ -15,7 +15,7 @@ export function presentingPackage(scope: "project" | "home", options: { editorDi
   const prefix = "fixture.notes";
   const start = { capability_id: PACKAGE_ACTIONS.add, version: 1 };
   const output = { summary: { literal: "Add your first note" }, subjects: [], start: [start] };
-  return signedPackage(newPublisher(), (files, manifest) => {
+  return codeBundle(packageAuthor(), (files, manifest) => {
     const [list, add] = manifest.actions!;
     const overview = definePresentationOverviewAction(prefix + ".overview", 1, "Notes overview", [], scope);
     // The overview's starting point is the add action: its intake says the stage opens to write one (the stage's own page decides how).

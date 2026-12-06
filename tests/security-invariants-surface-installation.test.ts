@@ -11,7 +11,7 @@ import { definePresentationValuesAction } from "@molis-ai/molis-work-contracts/p
 import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { presentationCatalog, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { fixture, mac, person, ref } from "./fixtures/home-sandbox.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
 
@@ -42,12 +42,12 @@ export default {
 
 function surfaceManifest(options: SurfaceOptions = {}): PluginManifest {
   let manifest: PluginManifest | undefined;
-  signedPackage(newPublisher(), (files, declared) => { presentNotes(files, declared, options); manifest = declared; }, options);
+  codeBundle(packageAuthor(), (files, declared) => { presentNotes(files, declared, options); manifest = declared; }, options);
   return manifest!;
 }
 
-function surfacePackage(publisher = newPublisher(), options: SurfaceOptions = {}): PluginPackageBundle {
-  return signedPackage(publisher, (files, manifest) => presentNotes(files, manifest, options), options);
+function surfacePackage(publisher = packageAuthor(), options: SurfaceOptions = {}): PluginPackageBundle {
+  return codeBundle(publisher, (files, manifest) => presentNotes(files, manifest, options), options);
 }
 
 const previewOf = async (client: ActionClient, caller: ActionCallContext, bundle: PluginPackageBundle) =>
@@ -64,9 +64,9 @@ function watchConfirmation() {
   } };
 }
 
-function assertAbsent(home: string, pluginId: string, publisher: string, record: () => unknown) {
+function assertAbsent(home: string, pluginId: string, record: () => unknown) {
   assert.equal(record(), null);
-  assert.equal(new PluginPackageStore(home).scopeOf(pluginId, publisher), undefined);
+  assert.equal(new PluginPackageStore(home).record(pluginId), null);
 }
 
 // Batch 109-3 retired the Home package runtime: a signed package is installed and run in a partition, and a Home-scope one is refused at
@@ -76,7 +76,7 @@ function assertAbsent(home: string, pluginId: string, publisher: string, record:
 test("S-surface-composition SCS-16 Placement can call into the project while its signed confirmation owns that project's line", mac, async t => {
   const h = await openTestHome(t), project = await h.createProject("Concurrent placement", ["pages"]);
   const client = h.host.actionClient(project.reference), caller = person(project.project_id);
-  const pendingPreview = await previewOf(client, caller, surfacePackage(newPublisher(), { scope: "project" }));
+  const pendingPreview = await previewOf(client, caller, surfacePackage(packageAuthor(), { scope: "project" }));
   const homeEntered = Promise.withResolvers<void>(), releasePlacement = Promise.withResolvers<void>();
   const placement = h.host.homeActionClient().invoke({ ...person(null), permissions: [PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION],
     validate_authority: async () => { homeEntered.resolve(); await releasePlacement.promise; },
@@ -96,7 +96,7 @@ test("S-surface-composition SCS-16 Placement can call into the project while its
 });
 
 test("S-surface-composition SCS-16 the Runtime refuses a presented definition without its trusted catalog hook", async t => {
-  const bundle = surfacePackage(newPublisher());
+  const bundle = surfacePackage(packageAuthor());
   const definition: PluginDefinition = { manifest: surfaceManifest(), execution: "sandbox", start: async () => ({ kind: "app" }) };
   // A signed package is installed into a partition (batch 109-3): the refusal is asked of a partition's Runtime, which takes a package that names no scope.
   const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { scope: "project", owners: ISOLATED_OWNERS });
@@ -113,7 +113,7 @@ test("S-surface-composition SCS-16 the Runtime refuses a presented definition wi
 
 test("S-surface-composition SCS-16 following the same host edition to repair required grants must recheck its references", () => {
   const dependency = { capability_id: "surface.retained-source", version: 1 };
-  const manifest = { ...surfaceManifest({ dependency: dependency.capability_id + "@1" }), publisher: { publisher_id: "build", signature: "surface-follow-fixture" } };
+  const manifest = { ...surfaceManifest({ dependency: dependency.capability_id + "@1" }), publisher: { publisher_id: "build" } };
   const definition: PluginDefinition = { manifest, start: async () => ({ kind: "app" }) };
   const repository = new MemoryPluginRuntimeRepository();
   let sources = [dependency];
@@ -135,7 +135,7 @@ test("S-surface-composition SCS-16 following the same host edition to repair req
 });
 
 // QEA-82: absence is not a wildcard; an installed edition also shadows a pending declaration of the same plugin.
-test("QEA-82 SCS-16 an unreadable unsigned installation only refuses its actual references, before durable confirmation", mac, async t => {
+test("QEA-82 SCS-16 an unreadable package installation only refuses its actual references, before durable confirmation", mac, async t => {
   const pending: PluginDefinition[] = [];
   const h = await fixture(t, { pluginFixtures: { project: pending } }), client = h.projectClient(), caller = person();
   await client.discover(caller);
@@ -144,17 +144,17 @@ test("QEA-82 SCS-16 an unreadable unsigned installation only refuses its actual 
   const recordOf = (id: string) => platform.runtime.list().find(record => record.plugin_id === id && record.state !== "uninstalled") ?? null;
   const missingId = "2cf38870-fe33-45a0-9f4a-2754e44cdeb7";
   const missing = surfaceManifest({ pluginId: missingId, scope: "project", prefix: "missing.notes" });
-  const unsigned = { ...missing, presentation: undefined, publisher: { publisher_id: "fixture", signature: "fixture-surface-restoring" } };
+  const unsigned = { ...missing, presentation: undefined, publisher: { publisher_id: "fixture" } };
   const definition: PluginDefinition = { manifest: unsigned, execution: "sandbox", start: async () => assert.fail("the retained installation is awaiting its declaration owner") };
   const retained = platform.runtime.install({ definition, deployment: "local", grants: ["storage:private"] }).install;
-  const candidate = surfacePackage(newPublisher(), { scope: "project" });
+  const candidate = surfacePackage(packageAuthor(), { scope: "project" });
   await confirm(client, caller, await previewOf(client, caller, candidate));
   assert.equal(recordOf(PACKAGE_PLUGIN_ID)?.state, "running", "unrelated self-contained presentation is valid");
   const reference = "missing.notes.list@1";
-  const deniedOwner = newPublisher(), deniedId = "b608e1c2-3a1d-476a-a137-41ac79e07ebf";
+  const deniedOwner = packageAuthor(), deniedId = "b608e1c2-3a1d-476a-a137-41ac79e07ebf";
   const denied = surfacePackage(deniedOwner, { pluginId: deniedId, dependency: reference, scope: "project", prefix: "denied.notes" });
   await assert.rejects(previewOf(client, caller, denied), { code: "plugin.declaration_invalid" });
-  assertAbsent(h.home, deniedId, deniedOwner.identity, () => recordOf(deniedId));
+  assertAbsent(h.home, deniedId, () => recordOf(deniedId));
   assert.deepEqual(platform.runtime.get(retained.install_id), retained, "validation does not rewrite the retained installation");
 
   const pendingAction: ActionDefinition = { capability_id: reference.slice(0, -2), version: 1, operation: "query", action: {
@@ -164,5 +164,5 @@ test("QEA-82 SCS-16 an unreadable unsigned installation only refuses its actual 
   pending.push({ manifest: { ...unsigned, version: "1.1.0", actions: [pendingAction] },
     start: async () => assert.fail("the next edition has only been declared, not activated") });
   await assert.rejects(previewOf(client, caller, denied), { code: "plugin.declaration_invalid" }, "a future declaration cannot supply a missing installed edition");
-  assertAbsent(h.home, deniedId, deniedOwner.identity, () => recordOf(deniedId));
+  assertAbsent(h.home, deniedId, () => recordOf(deniedId));
 });

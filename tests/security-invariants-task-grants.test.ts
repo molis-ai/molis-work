@@ -25,7 +25,7 @@ import { addProjectPlugin, isLocalHostHttpError, readMcpActionAccess } from "@mo
 import { JELLY_ACTION_PERMISSIONS, JELLY_PLUGIN_ID, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
 import { TODO_ACTION_PERMISSIONS, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { mac, person as installer, ref } from "./fixtures/home-sandbox.js";
-import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { openTestHome, serveTestHost, type TestHostServer, type TestProject } from "./fixtures/test-home.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
@@ -48,7 +48,7 @@ function taskReader() {
   const contexts: PluginStartContext[] = [];
   const handled: Array<{ capability_id: string; actor_id: string; audit_actor_id: string | undefined }> = [];
   const definition: PluginDefinition = { manifest: { plugin_uuid: READER, version: "1.0.0", name: "Task reader", kind: "app",
-    publisher: { publisher_id: "example", signature: "taskreader" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     // `projects:settings` is held so that a plugin's set is refused for its audience, not for a permission it lacks.
     permissions: [{ permission: "agent:run", reason: "Run its background tasks" },
       { permission: "projects:settings", reason: "Reach the person's settings action, to be refused it" }],
@@ -84,7 +84,7 @@ const changesChange: ActionDefinition = { ...shelfChange, capability_id: "taskch
 /** A plugin with a Manifest and no read groups, offering these actions as declared; each answers `{}`. */
 function plainPlugin(plugin_id: string, name: string, actions: readonly ActionDefinition[]): PluginDefinition {
   return { manifest: { plugin_uuid: plugin_id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: name.toLowerCase() }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [...actions] },
     async start() { return { kind: "app", actions: actions.map(action => ({ ...action, handle: () => ({}) })) }; } };
 }
@@ -683,7 +683,7 @@ test("S-task-grant-subjects uninstalling a plugin takes its tasks' grants with i
   const home = await openTestHome(t), project = await home.createProject("Uninstalled");
   const client = home.host.actionClient(project.reference);
   // A signed package is installed in a project (batch 109-3: a Home-scope package is refused), its row in the Home's one install table.
-  const preview = await client.invoke(installer(project.project_id), ref(pluginInstallActions.preview), { bundle: signedPackage(newPublisher()) }) as { preview_id: string };
+  const preview = await client.invoke(installer(project.project_id), ref(pluginInstallActions.preview), { bundle: codeBundle(packageAuthor()) }) as { preview_id: string };
   await client.invoke(installer(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const installed = await client.invoke(installer(project.project_id), ref(pluginInstallActions.installed), {}) as
     { plugins: Array<{ plugin_id: string; install_id: string; uninstall_target: unknown }> };
@@ -705,9 +705,9 @@ test("agent.task_grants.list localizes read_groups title_text and description_te
   installHostUiText();
   const home = await openTestHome(t), project = await home.createProject("Localized task grants");
   const client = home.host.actionClient(project.reference);
-  const publisher = newPublisher();
+  const publisher = packageAuthor();
   const locales = { default: "en", available: ["en", "zh"], text_prefix: "notes" } as const;
-  const bundle = signedPackage(publisher, (files, manifest) => {
+  const bundle = codeBundle(publisher, (files, manifest) => {
     manifest.ui = { ...manifest.ui, locales };
     manifest.read_groups = [{
       group_id: "notes",

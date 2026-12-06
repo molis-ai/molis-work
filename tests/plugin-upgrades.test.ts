@@ -47,7 +47,7 @@ async function homeProject(directory: string) {
     close: () => { store.close(); installs.db.close(); } };
 }
 
-test("compatible code can restore an older install without changing its version until manual upgrade", async () => {
+test("other content does not start over an installation, declared compatible or not; the person's confirmed replacement switches the same installation", async () => {
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
   const repository = new MemoryPluginRuntimeRepository();
   let v1Starts = 0, v2Starts = 0;
@@ -73,8 +73,10 @@ test("compatible code can restore an older install without changing its version 
   const reopenedRuntime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const reopenedSupervisor = new PluginSupervisor(reopenedRuntime);
   const reopened = await reopenedSupervisor.start([{ definition: next }]);
-  assert.deepEqual(reopened.running, [next.manifest.plugin_uuid]);
-  assert.equal(v2Starts, 1, "the declared compatible implementation can serve the existing installation");
+  // Decision 70: other content is a replacement to confirm; a declared compatible source opens no way round it.
+  assert.deepEqual(reopened.running, []);
+  assert.equal(reopened.failed[0]?.code, "plugin.upgrade_required");
+  assert.equal(v2Starts, 0, "the other content's code does not run before the person confirms it");
   assert.equal(reopenedRuntime.get(installId).version, "1.0.0", "opening a project does not replace its install record");
   assert.deepEqual(reopenedRuntime.get(installId).grants, firstRuntime.get(installId).grants);
   assert.deepEqual(reopenedSupervisor.upgradeCandidates(), [{
@@ -110,41 +112,9 @@ test("an undeclared newer Manifest cannot start or alter the older installation"
   assert.equal(report.failed[0]?.code, "plugin.upgrade_required");
   assert.equal(reopened.get(installed.install.install_id).version, "1.0.0");
   assert.equal(reopened.get(installed.install.install_id).state, "running");
-  assert.equal(supervisor.upgradeCandidates()[0]?.mode, "unsupported");
-  assert.equal(supervisor.upgradeCandidates()[0]?.can_upgrade, false);
-});
-
-test("a same-version Manifest change is usable only with an exact compatibility declaration and never becomes an upgrade candidate", async () => {
-  const original = createGithubIntegrationPlugin({ providerFor: () => provider });
-  const repository = new MemoryPluginRuntimeRepository();
-  const old: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "1.0.0" } };
-  const initialRuntime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
-  const installed = initialRuntime.install({ definition: old, deployment: "local", grants: ["network:github.com", "secret:github"] });
-  await initialRuntime.start(installed.install.install_id);
-
-  const changed: PluginDefinition = {
-    ...original,
-    manifest: {
-      ...original.manifest,
-      version: "1.0.0",
-      name: "Updated same-release instructions",
-      upgrade_compatibility: { compatible_from_versions: ["1.0.0"] },
-    },
-  };
-  const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
-  const supervisor = new PluginSupervisor(runtime);
-  const report = await supervisor.start([{ definition: changed }]);
-  assert.deepEqual(report.running, [changed.manifest.plugin_uuid]);
-  assert.equal(runtime.get(installed.install.install_id).version, "1.0.0");
-  assert.equal(runtime.get(installed.install.install_id).manifest_digest, installed.install.manifest_digest);
-  assert.deepEqual(supervisor.upgradeCandidates(), []);
-
-  const deniedRuntime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
-  const denied = new PluginSupervisor(deniedRuntime);
-  const undeclared = { ...changed, manifest: { ...changed.manifest, upgrade_compatibility: undefined } };
-  const rejected = await denied.start([{ definition: undeclared }]);
-  assert.equal(rejected.failed[0]?.code, "plugin.definition_conflict");
-  assert.equal(deniedRuntime.get(installed.install.install_id).manifest_digest, installed.install.manifest_digest);
+  // Decision 70: it is offered as a replacement the person may confirm.
+  assert.equal(supervisor.upgradeCandidates()[0]?.mode, "compatible");
+  assert.equal(supervisor.upgradeCandidates()[0]?.can_upgrade, true);
 });
 
 test("a bundled plugin's older install moves up when the project starts, so the market has no update pending for it", async () => {

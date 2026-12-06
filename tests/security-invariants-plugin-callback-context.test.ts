@@ -31,7 +31,7 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
   const capture = (view: ActionCallContext): true => { seen.push(view); return true; };
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Callback context", kind: "app",
-      publisher: { publisher_id: "callbackcontext", signature: "test-callbackcontext" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+      publisher: { publisher_id: "callbackcontext" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [] }, actions: [action], action_scenes: [scene] },
     start: async () => ({ kind: "app", views: [], actions: [{ ...action, handle: capture, availability: caller => ({ available: capture(caller) }) }],
@@ -126,7 +126,7 @@ async function waitingPlugin(t: TestContext, pluginUuid: string) {
   let written = 0;
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: pluginUuid, version: "1.0.0", name: "Waiting", kind: "app",
-      publisher: { publisher_id: "callbackcontext", signature: "test-callbackcontext" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+      publisher: { publisher_id: "callbackcontext" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [] }, actions: [action] },
     start: async () => ({ kind: "app", views: [], actions: [{ ...action, handle: view => new Promise<true>((resolve, reject) => {
@@ -208,7 +208,7 @@ test("113 N C-09 S-18 switching off a plugin that delegated a call through its a
     const id = testPluginUuid(`com.example.nested-${name}`);
     const action: ActionDefinition = { capability_id: `nested${name}.run`, version: 1, operation: "command", action: { title: name, description: "Wait for the nested call",
       kind: "operation", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
-    const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app", publisher: { publisher_id: "example", signature: `nested-${name}` },
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app", publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "Delegate the call" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] },
     async start(context) { return { kind: "app", actions: [{ ...action, handle: (caller: ActionExecutionContext) => handle(context, caller) }] }; } };

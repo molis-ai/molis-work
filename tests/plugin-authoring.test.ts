@@ -14,7 +14,7 @@ import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 function manifest() {
   return {
     plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", version: "1.0.0", name: "Notes", kind: "integration",
-    publisher: { publisher_id: "local-developer", signature: "local-development-identity" },
+    publisher: { publisher_id: "local-developer" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:write", reason: "分享用户选择的笔记" }],
     capabilities: { provides: [] },
@@ -123,7 +123,7 @@ test("Manifest upgrade declarations use exact older source versions with one dis
   assert.throws(() => parsePluginManifest({ ...manifest(), upgrade_compatibility: {
     migratable_from_versions: ["1.0.0"],
   } }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
-  assert.throws(() => parsePluginManifest({ ...manifest(), version: "01.0.0" }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
+  assert.equal(parsePluginManifest({ ...manifest(), version: "01.0.0" }).version, "01.0.0");
 });
 
 test("wire Manifest rejects missing shapes, invalid permissions and incompatible Artifact declarations", () => {
@@ -156,7 +156,7 @@ test("SMP-12 real Plugin CLI validates in a clean directory without executing en
       state_machine_notes: ["此 Manifest 未声明状态机；有状态的插件可填写 state_machines。"] });
     assert.equal(readFileSync(manifestPath, "utf8"), bytes);
     assert.equal(existsSync(join(directory, "executed")), false);
-    writeFileSync(manifestPath, JSON.stringify({ ...manifest(), version: "1.0" }));
+    writeFileSync(manifestPath, JSON.stringify({ ...manifest(), version: 17 }));
     const incompatible = invoke("validate", manifestPath);
     assert.equal(incompatible.status, 1);
     assert.equal(JSON.parse(incompatible.stderr).code, "plugin.manifest_invalid");
@@ -176,7 +176,7 @@ test("standalone Plugin CLI refuses dev and install with plugin.host_required an
     const cli = fileURLToPath(new URL("../tooling/plugin-cli/bin/molis-work-plugin.mjs", import.meta.url));
     const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd: directory, encoding: "utf8" });
     const state = join(directory, "state");
-    for (const run of [invoke("dev", directory, state, "ui:register", "--allow-unsigned-development"), invoke("dev", directory, state, "ui:register", "--allow-unsigned-development", "--locale", "en"), invoke("dev", directory, state, "ui:register", "--no-flag")]) {
+    for (const run of [invoke("dev", directory, state, "ui:register"), invoke("dev", directory, state, "ui:register", "--locale", "en")]) {
       assert.equal(run.status, 1, run.stderr);
       const refusal = JSON.parse(run.stderr) as { code: string; message: string };
       assert.equal(refusal.code, "plugin.host_required");

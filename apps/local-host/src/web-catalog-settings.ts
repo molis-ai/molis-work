@@ -64,7 +64,7 @@ function updateView(home: string) {
   return { point: readRollbackPoint(home), held: held ? { held_version: held.held_version, rolled_back_from: held.rolled_back_from.version } : null };
 }
 
-/** Every platform an open project's plugins run on now, its signed packages' included; starts none. */
+/** Every platform an open project's plugins run on now, its packages' included; starts none. */
 async function projectPlatforms(store: Parameters<typeof runningProjectPluginPlatforms>[0], projectId: string) {
   const installed = currentInstalledPluginHost(store, projectId)?.platform;
   return [...await runningProjectPluginPlatforms(store, projectId), ...installed ? [installed] : []];
@@ -74,7 +74,7 @@ async function projectPlatforms(store: Parameters<typeof runningProjectPluginPla
 async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsProject | null) {
   if (!project) return [];
   return host.withProject(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), async runtime => {
-    // Every platform the project's plugins run on: its main library group and each per-partition instance (batch 109-3), and its signed packages'.
+    // Every platform the project's plugins run on: its main library group and each per-partition instance (batch 109-3), and its packages'.
     const entries = (await projectPlatforms(runtime.store, runtime.project_id)).flatMap(platform => runningPluginDirectory(platform.supervisor));
     return [...new Map(entries.map(entry => [entry.id, entry] as const)).values()];
   }).catch(() => []);   // a project that cannot be read now adds no plugin; the Home's and the market's stay
@@ -141,7 +141,7 @@ interface DiscoveredDynamicSettingsPlugin extends DynamicPluginSettingsNavItem {
 
 /**
  * Discover running plugins declaring general `settings_entries` (without a custom `settings-page` UI view),
- * covering both built-in, fixture, and signed third-party sandbox packages uniformly (PEQ-05, P1-1).
+ * covering both built-in, fixture, and installed third-party packages uniformly (PEQ-05, P1-1).
  */
 async function discoverDynamicSettingsPlugins(
   localHost: MolisWorkLocalHost,

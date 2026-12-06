@@ -116,10 +116,10 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
 }
 
 /**
- * What follows a partition's members changing, wherever the write was made (the membership actions, a signed package installed with its
+ * What follows a partition's members changing, wherever the write was made (the membership actions, a package installed with its
  * `enable_with` companions): a member taken out ends the terminals it opened in this project (a Home instance keeps running, so nothing else
  * ends them), and each member that moved tells the partition assembly.
- * Answers which kinds moved: built-in plugins, which the open project's plugin platform re-reads, and signed packages (members that are no
+ * Answers which kinds moved: built-in plugins, which the open project's plugin platform re-reads, and packages (members that are no
  * built-in plugin), which only its installed plugins re-read.
  */
 export function partitionMembersMoved(home: string, projectId: string, before: readonly string[], after: readonly string[]): { builtins: boolean; packages: boolean } {
@@ -142,7 +142,7 @@ export function partitionMembersMoved(home: string, projectId: string, before: r
 /** The Catalog owns membership even when the project's runtime has never been opened. */
 export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatalogOwner,
   refreshOpenProjectPlugins: (projectId: string) => Promise<ProjectPluginRefreshResult | null>,
-  /** The open project's signed packages re-read its members: one taken out stops there and its actions, methods and roles go with it. */
+  /** The open project's packages re-read its members: one taken out stops there and its actions, methods and roles go with it. */
   refreshOpenInstalledPlugins: (projectId: string) => Promise<void>,
   /**
    * The person's agreement to what the plugins they just turned on in the space use only on a stored allow (`recordInstallConsent`, batch 113

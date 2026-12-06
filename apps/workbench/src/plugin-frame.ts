@@ -14,7 +14,7 @@ import { COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, FEEDBACK_CLIEN
  * its document already links and before any rule of the page itself. The frame's policy allows sheets from /assets/.
  */
 function sheetLinks(bundle: string): string {
-  // An installed signed package's page is the platform's: its one sheet (installed-plugin/client-asset.ts).
+  // An installed package's page is the platform's: its one sheet (installed-plugin/client-asset.ts).
   const styles = bundle === INSTALLED_PLUGIN_BUNDLE ? [INSTALLED_PLUGIN_BUNDLE] : pluginSurfaceClients().find((client) => client.id === bundle)?.styles ?? [];
   return styles.map((name) => `<link rel="stylesheet" href="/assets/molis-work-plugins/${encodeURIComponent(name)}.css">`).join("");
 }

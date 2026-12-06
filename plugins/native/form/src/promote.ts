@@ -45,7 +45,7 @@ function ownLine<T>(read: () => T): T {
 function checkPreviousPin(artifact: ReturnType<PluginArtifactClient["readOwn"]>, id: string): void {
   if (!artifact) return;
   if (artifact.artifact_type_id !== FORM_ARTIFACT_TYPE_ID || artifact.schema_version !== FORM_ARTIFACT_SCHEMA_VERSION
-    || artifact.producer_binding_signature !== formManifest.publisher.signature || artifact.content_kind !== "inline"
+    || artifact.producer_binding_signature !== formManifest.plugin_uuid || artifact.content_kind !== "inline"
     || artifact.origin.kind !== "pinned" || artifact.origin.subject.kind !== "form" || artifact.origin.subject.id !== id)
     throw formErrors.publication_conflict("成果来源或类型不一致，原记录已保留");
   const snapshot = artifact.payload as Record<string, unknown> | null;

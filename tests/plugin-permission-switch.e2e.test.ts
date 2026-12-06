@@ -16,8 +16,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 // security-invariants-plugin-permissions-http.test.ts and security-invariants-plugin-permissions.test.ts.
 
 const viewOf = (name: string, installId: string, permissions: Array<{ permission: string }>) => ({
-  install_id: installId, plugin_id: testPluginUuid(`io.molis.work.${name}`), name, version: "1.0.0", trust: "pinned", publisher_label: "example", publisher_signature: "ed25519:sha256:aa",
-  state: "running", manifest_available: true, jobs: [], consents: [],
+  install_id: installId, plugin_id: testPluginUuid(`io.molis.work.${name}`), name, version: "1.0.0", trust: "pinned", publisher_label: "example", state: "running", manifest_available: true, jobs: [], consents: [],
   // A sandboxed installation's row names the installation an uninstall acts on; the page draws its switch and uninstall steps from it.
   uninstall_target: { install_id: installId, installation_generation: "shown-generation", version: "1.0.0", manifest_digest: "a".repeat(64) },
   permissions: permissions.map(item => ({ ...item, reason: `${name} 要用它` })),

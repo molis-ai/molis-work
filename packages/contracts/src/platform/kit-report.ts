@@ -22,7 +22,7 @@ function closedThroughout(schema: unknown): ActionSchema {
 import type { ExternalToolId } from "./external-tools.js";
 import type { AgentRoleExecution } from "./plugin-agent.js";
 import type { PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/character-role-scope.js";
-import { SKILL_CATALOG_ENTRY_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, type SkillCatalogEntry, type SkillPackTrust, type SkillSceneChoice } from "../services/skills.js";
+import { SKILL_CATALOG_ENTRY_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, type SkillCatalogEntry, type SkillSceneChoice } from "../services/skills.js";
 
 // What each owner reports of its own AI kit entries — Skills, prompts, roles, tools, MCP — for the kit page (`kit.catalog.list@1`,
 // `services/kit`) to gather into packs (specs/capability-pack/contract-design.md §4.5, §4.6). The Host finds reporters by these two
@@ -42,7 +42,7 @@ export type KitEntryKey = string;
 
 /** Where an entry comes from. Never a credential, an endpoint with a secret or a raw local path. */
 export type KitSource =
-  | { kind: "plugin"; plugin_id: string; title: string; version: string; install_id: string; publisher_label: string; trust: SkillPackTrust }
+  | { kind: "plugin"; plugin_id: string; title: string; version: string; install_id: string; publisher_label: string }
   | { kind: "system"; module: string; title: string }
   /** The Agent runtime's own tools. */
   | { kind: "runtime"; package: string; version: string }
@@ -161,13 +161,13 @@ export const KIT_REPORT_OUTPUT_TYPE = "molis.kit-report.output.v1";
 export type KitReportInput = Record<string, never>;
 /**
  * A pack header the plugin install service gives for a plugin installation (§4.4), from its own install record: who it is (name,
- * version, publisher, trust) and its state. Never from a plugin reporter.
+ * version and publisher label) and its state. Never from a plugin reporter.
  */
 export interface KitReportedPack {
   source: Extract<KitSource, { kind: "plugin" }>;
   description: string;
   status: "enabled" | "disabled" | "uninstalled";
-  /** Its signed content package is kept as installed, so 「导出这个包」 can carry it (`plugins.package.export@1`). */
+  /** Its content package is kept as installed, so 「导出这个包」 can carry it (`plugins.package.export@1`). */
   exportable?: true;
   upgraded?: { from: string; to: string; at: string };
 }
@@ -181,7 +181,6 @@ const text = (maxLength: number) => ({ type: "string", maxLength } as const);
 const count = { type: "integer", minimum: 0 } as const;
 const words = (maxLength: number) => ({ type: "array", maxItems: maxLength, items: id } as const);
 const executions = { "read-only": true, "text-edit": true, "workspace-write": true, operate: true } satisfies Record<AgentRoleExecution, true>;
-const trusts = { host: true, pinned: true, home_local: true } satisfies Record<SkillPackTrust, true>;
 
 /** A pack id (§4.1): the only three forms there are. */
 export const KIT_PACK_ID_SCHEMA: ActionSchema = { type: "string", maxLength: 220, pattern: "^(?:plugin:[^\\s]{1,200}|system:builtin|system:characters)$" };
@@ -193,7 +192,7 @@ export const KIT_VERSION_SCHEMA: ActionSchema = object({ label: text(KIT_LIMITS.
 ] } }, ["label"]);
 const characterRef = { oneOf: [object({ kind: { const: "personal" }, character_id: id }), object({ kind: { const: "project" }, member_id: id })] };
 const pluginSource = object({ kind: { const: "plugin" }, plugin_id: id, title: text(KIT_LIMITS.nameChars), version: id, install_id: id,
-  publisher_label: text(KIT_LIMITS.nameChars), trust: { enum: Object.keys(trusts) } });
+  publisher_label: text(KIT_LIMITS.nameChars) });
 /** The plugin form of `KitSource`: a plugin pack's installation. */
 export const KIT_PLUGIN_SOURCE_SCHEMA: ActionSchema = pluginSource;
 export const KIT_SOURCE_SCHEMA: ActionSchema = { oneOf: [pluginSource,

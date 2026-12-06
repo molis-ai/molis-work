@@ -14,7 +14,6 @@ import { assertConnectorText, builtinConnectorText, type ConnectorWordReader } f
 export interface OAuthServiceOwner {
   readonly plugin_id: string;
   readonly install_id: string;
-  readonly publisher_id: string;
   readonly method: PluginAuthMethodDeclaration | null;
   readonly word?: ConnectorWordReader;
 }
@@ -24,8 +23,6 @@ export interface McpServiceOwner {
   readonly plugin_id: string;
   readonly install_id: string;
   readonly installation_generation: string;
-  readonly publisher_id: string;
-  readonly publisher_signature: string;
   readonly state: "running";
   readonly method: PluginMcpMethodDeclaration;
 }
@@ -34,7 +31,6 @@ export interface McpServiceOwner {
 interface BuiltinDriver {
   readonly install_id: string;
   readonly installation_generation: string;
-  readonly publisher: PluginManifest["publisher"];
   readonly contribution: PluginIntegrationContribution;
   /** Whether the driver holds `permission` while it is enabled: the permissions its Manifest declares (install means grant). */
   granted(permission: string): boolean;
@@ -209,12 +205,12 @@ export class IntegrationRegistry {
     // An `oauth` or `mcp` method with its flow as data is declared only by code the Host's build owns (W5-11 §2.8, S-101):
     // a package's would send the product client, the person's secret and refresh tokens to endpoints it chose.
     const carried = parsed.connection_services?.find(service => service.auth.methods.some(method => (method.kind === "oauth" || method.kind === "mcp") && Object.keys(method).length > 1));
-    if (carried) throw pluginErrors.declaration_invalid(`签名安装包不能写带数据的 OAuth 或 MCP 方法：${carried.service_id} 的授权流程只由宿主构建的插件声明`);
+    if (carried) throw pluginErrors.declaration_invalid(`插件安装包不能写带数据的 OAuth 或 MCP 方法：${carried.service_id} 的授权流程只由宿主构建的插件声明`);
     this.declarations.assertFree(parsed);
   }
 
   /**
-   * The Host-built plugin that declares a service now, the installation it runs as, its publisher and its `oauth` method if it
+   * The Host-built plugin that declares a service now, the installation it runs as and its `oauth` method if it
    * declares one (W5-11 §3.2). An authorization is pinned to this when it starts and refused at its callback once any of it changed.
    * A package's or the platform's service has none: the OAuth flow is the Host's build's only (§2.8).
    */
@@ -222,7 +218,7 @@ export class IntegrationRegistry {
     const service = this.declaredService(serviceId), builtin = service && this.drivers.get(service.owner)?.builtin;
     if (!service || !builtin) return undefined;
     const method = service.declaration.auth.methods.find(entry => entry.kind === "oauth" && entry.grant === grant) ?? null;
-    return { plugin_id: service.owner, install_id: builtin.install_id, publisher_id: builtin.publisher.publisher_id, method, word: service.word };
+    return { plugin_id: service.owner, install_id: builtin.install_id, method, word: service.word };
   }
 
   mcpOwner(serviceId: string): McpServiceOwner | undefined {
@@ -230,7 +226,7 @@ export class IntegrationRegistry {
     const method = service?.declaration.auth.methods.find((entry): entry is PluginMcpMethodDeclaration => entry.kind === "mcp" && "endpoint" in entry);
     if (!service || !builtin || !method) return undefined;
     return { plugin_id: service.owner, install_id: builtin.install_id, installation_generation: builtin.installation_generation,
-      publisher_id: builtin.publisher.publisher_id, publisher_signature: builtin.publisher.signature, state: "running", method };
+      state: "running", method };
   }
 
   /**
@@ -379,7 +375,7 @@ async function startBuiltinDriver(definition: PluginDefinition, manifest: Plugin
     const contribution = await definition.start(context);
     assertContributionMatchesManifest(manifest, contribution);
     if (contribution.kind !== "integration") throw pluginErrors.contribution_kind_invalid("Integration Plugin 必须返回 Integration contribution");
-    return { install_id, installation_generation, publisher: manifest.publisher, contribution, end, granted: permission => live && grants.includes(permission) };
+    return { install_id, installation_generation, contribution, end, granted: permission => live && grants.includes(permission) };
   } catch (error) {
     await end().catch(cleanup => hostLog.warn("connections", "builtin_driver_stop_failed", cleanup, { plugin_id: manifest.plugin_uuid }));
     throw error;

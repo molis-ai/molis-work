@@ -15,7 +15,7 @@ import { SHEET_PLUGIN_ID, checkDiscardChoice, chooseWithKeyboard, retainedSheetN
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { STEADY_MS } from "./fixtures/steady-press.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 
 const SHEET = "[data-install-sheet]";
 
@@ -91,7 +91,8 @@ async function open(t: TestContext) {
 
 test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet lists every permission with no switch, and only the person's own press puts the install off", { timeout: 180_000 }, async t => {
   const p = await open(t); if (!p) return;
-  const { browser, child } = p, publisher = newPublisher(), bundle = sheetPackage(publisher);
+  // The Manifest names its author "example" (as before decision 70): the chip must show exactly what the package wrote.
+  const { browser, child } = p, publisher = packageAuthor("example"), bundle = sheetPackage(publisher);
 
   // Made-up opens from the frame: a target with a name more, a message with a field more, no package, a bad id.
   await child.evaluate(`(() => { const port = window.isPort, bundle = ${JSON.stringify(bundle)};
@@ -145,7 +146,7 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
 
 test("S-package-install-sheet PBU-47-7 the person's press installs once, with every permission the package asks for, and the page hears only the plugin and its version; the room a page reports does not change the sheet, and a window too small for it installs nothing", mac, async t => {
   const p = await open(t); if (!p) return;
-  const { browser, child } = p, publisher = newPublisher();
+  const { browser, child } = p, publisher = packageAuthor();
   // What a hostile page can do: rewrite the room of every layout it reports, and report again each frame (`undefined` stops).
   await child.evaluate(`(() => {
     const send = MessagePort.prototype.postMessage, forge = window.__forge = { room: undefined, port: null, last: null };
@@ -211,21 +212,21 @@ test("S-package-install-sheet PBU-47-7 the person's press installs once, with ev
   assert.equal(await browser.evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(SHEET + " input")})].some(input => input.value.length > 0)`), false, "the result holds nothing typed");
 });
 
-test("B47-F6 PBU-47-5 the sheet localizes a bad signature and an actual startup refusal in both languages", { ...mac, timeout: 180_000 }, async t => {
+test("B47-F6 PBU-47-5 the sheet localizes an invalid package path and an actual startup refusal in both languages", { ...mac, timeout: 180_000 }, async t => {
   const p = await open(t);
   if (!p) return;
-  const { browser } = p, publisher = newPublisher();
-  const broken = signedPackage(publisher, files => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('controlled startup failure');"; }, { pluginId: SHEET_PLUGIN_ID });
-  const badSignature = structuredClone(broken);
-  badSignature.signature!.value_base64 = Buffer.alloc(64).toString("base64");
+  const { browser } = p, publisher = packageAuthor();
+  const broken = codeBundle(publisher, files => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('controlled startup failure');"; }, { pluginId: SHEET_PLUGIN_ID });
+  const invalidPath = structuredClone(broken);
+  invalidPath.payload.files[0]!.path = "../outside";
   for (const [language, bad, start] of [
-    ["zh", "签名未通过校验", "插件没能启动"],
-    ["en", "The signature could not be verified", "The plugin could not start"],
+    ["zh", "这个包读不出来", "插件没能启动"],
+    ["en", "This package could not be read", "The plugin could not start"],
   ] as const) {
     await browser.command("Network.setCookie", { name: "molis_work_locale", value: language, url: browser.origin }, browser.sessionId);
     await browser.reloadPage();
     await p.child.waitFor("window.pageHost", WAIT_MS);
-    for (const [name, bundle, copy, phase] of [["signature", badSignature, bad, 0], ["start", broken, start, 2]] as const) {
+    for (const [name, bundle, copy, phase] of [["invalid-path", invalidPath, bad, 0], ["start", broken, start, 2]] as const) {
       await p.ask(name, "left:24px;top:24px;width:720px", bundle);
       if (phase === 2) {
         await p.staged("review");

@@ -29,8 +29,8 @@ export const pluginRequestErrors = defineErrorCodes("connector.plugin_requests",
 
 /**
  * The scope an installation slot's bindings live under (connector-host `pluginBindingScope` writes every plugin scope). `install_id` is
- * the installation identity (`installIdentity`: the plugin id and the publisher's signature), the same in every project and after a
- * reinstall, so a binding follows the plugin until it is unbound (the uninstall gap is listed under S-57); another publisher's build of
+ * the installation identity (`installIdentity`: the plugin UUID), the same in every project and after a
+ * reinstall, so a binding follows the plugin until it is unbound (the uninstall gap is listed under S-57); another plugin's claim to
  * the same plugin id never reads it.
  */
 export function pluginSlotScope(install_id: string): string {
@@ -299,11 +299,7 @@ function boundConnection(home: string, target: PluginConnectionTarget, service: 
   }, true) ?? null;
 }
 
-/**
- * Whether a connection was made for a signed package and `install_id` is not that package's installation (T-134): the plugin id and the
- * publisher's verified signature. A package of another publisher that declares the same service later is another installation, so
- * it never gets the account the first one was given. A built-in or platform service's connection has no pin and is judged as before.
- */
+/** A connection bound to a plugin UUID may be used only by that installation. */
 export function pinnedToAnother(store: ConnectorConnectionStore, connection_id: string, install_id: string): boolean {
   const pin = store.declarers.get(connection_id);
   return pin !== null && pin.install_id !== install_id;

@@ -44,7 +44,7 @@ try {
   replica.conflicts = () => { scans++; return conflicts(); };
   const manifest = createPersonalNotesSample().definition.manifest, installed = {
     plugin_id: manifest.plugin_uuid, install_id: 'fixture', installation_generation: 1, version: manifest.version,
-    state: 'running', publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, grants: ['storage:private'],
+    state: 'running', grants: ['storage:private'],
   };
   const instance = { install_id: installed.install_id, active: () => true, contribution: { sync: [{ collection_id: 'notes', replica }] } };
   const binding = await bindRuntimeSyncCollection({ manifest: () => manifest, enabledPluginIds: () => [manifest.plugin_uuid], activeInstance: () => instance },

@@ -32,7 +32,7 @@ const diffPrimitives = (locale: ActionLocale) => ({ ...pagePrimitives(locale), t
 const source: PluginDefinition & { outputs?: PluginOutputsClient } = {
   manifest: {
     plugin_uuid: SOURCE, version: "1.0.0", name: SOURCE, kind: "app",
-    publisher: { publisher_id: "molis", signature: `${SOURCE}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:write", reason: "Hand on a snapshot" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },

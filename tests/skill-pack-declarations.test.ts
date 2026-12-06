@@ -33,7 +33,7 @@ function skill(over: Json = {}): Json {
 function contentManifest(over: Json = {}): Json {
   return {
     plugin_uuid: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", version: "1.0.0", name: "会议技能", kind: "content",
-    publisher: { publisher_id: "example", signature: "example-signature" },
+    publisher: { publisher_id: "example" },
     entrypoints: [], permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     methods: [skill()],
     ...over,

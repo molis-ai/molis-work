@@ -85,7 +85,7 @@ export const trustedReviewActions = {
 /** A historical rule follows the object owner's publisher, across reinstall by that same publisher. */
 export type ApprovalRuleOwner =
   | { readonly kind: "system"; readonly provider_id: string }
-  | { readonly kind: "plugin"; readonly plugin_id: string; readonly publisher_signature: string };
+  | { readonly kind: "plugin"; readonly plugin_id: string };
 
 export type ProjectApprovalRuleScope = { readonly kind: "project_default"; readonly owner?: ApprovalRuleOwner } | {
   readonly kind: "ancestor_minimum" | "object";
@@ -153,7 +153,6 @@ export type ProjectTrustedDecision = TrustedReviewDecisionRecord & {
   readonly choice_fingerprint: string;
   /** Digest of the original owner's applied facts, when its sync stream carries them separately. */
   readonly outcome_digest?: string;
-  readonly publisher_signature: string;
   readonly review: ProjectReviewCoverage;
   /** The reviewed facts and labels the person saw, for reopening the exact decision after the owner's current state moves. */
   readonly presentation?: TrustedReviewOffer["request"];

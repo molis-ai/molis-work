@@ -9,7 +9,7 @@ import type {SyncMutation} from '@molis-ai/molis-work-contracts/platform/sync-tr
 import {syncTransport, syncTransportBackoff} from '@molis-ai/molis-work-module-sync-replication/testing';
 import {syncRoundResponse} from './fixtures/sync-round.js';
 
-const selection={plugin_id:'58428a6b-851a-40e2-93d3-8aae2772b3fd',publisher_id:'example',publisher_signature:'synthetic',collection_id:'notes',schema_version:1};
+const selection={plugin_id:'58428a6b-851a-40e2-93d3-8aae2772b3fd',collection_id:'notes',schema_version:1};
 const item=(i:number,value:string)=>({namespace:syncNamespace(selection),policyRevision:1,attachments:[],mutation:{operationId:String(i),key:String(i),base:0,value}});
 
 function setup(t:TestContext,values:string[], reject?:(items:SyncMutation[])=>Response|undefined){

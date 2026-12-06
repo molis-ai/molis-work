@@ -5,9 +5,9 @@ import { ActionError, bindActionClient, defineSubjectContextAction } from "@moli
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
-import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, newPublisher, packageFiles, payloadOf, type PackageFiles } from "./fixtures/code-package.js";
-import { caller as visitor, installedPackageHost, mac } from "./fixtures/signed-package-host.js";
+import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, packageFiles, payloadOf, type PackageFiles } from "./fixtures/code-package.js";
+import { caller as visitor, installedPackageHost, mac } from "./fixtures/installed-package-host.js";
 
 // S-sandbox-presentation: an installed code package declares the platform's fixed read protocols in its Manifest like any plugin, and
 // `parsePluginManifest` holds every one of them to the platform's shape; the same package installs, composes and keeps corrections.
@@ -53,19 +53,19 @@ export default {
   },
 };\n`;
 
-function presentationPackage(publisher = newPublisher()) {
-  const built = packageFiles(publisher.identity, (files: PackageFiles, manifest) => {
+function presentationPackage(publisher = packageAuthor()) {
+  const built = packageFiles(publisher.label, (files: PackageFiles, manifest) => {
     files["index.mjs"] = code;
     return presentationManifest(manifest);
   });
-  const signed = signPluginPackage({ payload: payloadOf(built.manifest, built.files), signature: null, publisher_key: null }, publisher.signer);
-  return { ...built, publisher, bundle: verifyPluginPackageSignature(signed).bundle };
+  const signed = { payload: payloadOf(built.manifest, built.files) };
+  return { ...built, publisher, bundle: parsePluginPackage(signed) };
 }
 
 const refusedDeclaration = (pattern: RegExp) => (error: unknown) =>
   error instanceof ActionError && error.code === "plugin.declaration_invalid" && pattern.test(error.message);
 
-test("SCS-15 a code package action's external flag survives signature verification and Host reading, and anything but true is refused", () => {
+test("SCS-15 a code package action's external flag survives package validation and Host reading, and anything but true is refused", () => {
   const { bundle, manifest, files } = presentationPackage();
   const kept = readKeptPackage(bundle.payload);
   assert.equal(kept.manifest.actions?.find(action => action.capability_id === PACKAGE_ACTIONS.add)?.action.external, true);
@@ -95,7 +95,7 @@ test("SCS-11 the fixed presentation protocol refuses a values action that writes
   assert.doesNotThrow(() => readKeptPackage(payloadOf(wider, files)), "a values action whose output may carry more fields still reads");
 });
 
-test("SCS-11 one signed code package installs, answers its fixed read protocols, then composes and keeps corrections across Host restart", mac, async t => {
+test("SCS-11 one installed code package installs, answers its fixed read protocols, then composes and keeps corrections across Host restart", mac, async t => {
   const { bundle, manifest } = presentationPackage();
   assert.deepEqual(readKeptPackage(bundle.payload).manifest.presentation, manifest.presentation);
   const host = await installedPackageHost();

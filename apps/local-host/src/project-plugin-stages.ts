@@ -232,8 +232,6 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
   if (!platform) return undefined;
   const pluginId = entry.manifest.plugin_uuid, active = platform.supervisor.state(pluginId), manifest = platform.supervisor.manifest(pluginId);
   if (active?.status !== "running" || !active.install_id || !manifest) return undefined;
-  // Another publisher's plugin under the same id is another plugin (BL-586): a Home plugin's stage is not drawn by the project's namesake.
-  if (manifest.publisher.signature !== entry.manifest.publisher.signature) return undefined;
   const record = platform.runtime.get(active.install_id), contribution = platform.supervisor.contribution(pluginId);
   if (record.state !== "running" || contribution?.kind !== "app") return undefined;
   const id = stageContributionId(manifest), view = contribution.views?.find(item => item.descriptor.contribution_id === id);
@@ -246,7 +244,7 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
   const assertCurrent = () => {
     const now = platform.supervisor.state(pluginId), installed = platform.runtime.get(record.install_id);
     if (now?.status !== "running" || now.install_id !== identity.install_id || installed.state !== "running"
-      || installed.installation_generation !== identity.installation_generation || installed.version !== identity.version || installed.manifest_digest !== identity.manifest_digest
+      || installed.installation_generation !== identity.installation_generation || installed.manifest_digest !== identity.manifest_digest
       || [...installed.grants].sort().join("\0") !== grants || platform.supervisor.manifest(pluginId) !== manifest
       || !(frozen && isFrozenRegisteredManifest(manifest)) && JSON.stringify(manifest) !== declaration
       || platform.supervisor.contribution(pluginId) !== contribution || !contribution.views?.includes(view) || view.render !== render

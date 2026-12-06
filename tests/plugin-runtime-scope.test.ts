@@ -17,7 +17,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 
 const manifest = (runtime: unknown, extra: Partial<PluginManifest> = {}): PluginManifest => ({
   plugin_uuid: "c31b50fa-ea2f-488e-83f9-dc50b38ab9bc", version: "1.0.0", name: "Scope fixture", kind: "app",
-  publisher: { publisher_id: "someone", signature: "scope-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  publisher: { publisher_id: "someone" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   ...(runtime === undefined ? {} : { runtime }), ...extra,
 } as PluginManifest);
@@ -68,14 +68,14 @@ test("RAC-741 runtime.scope home is installed only for the Host's own build: cod
   // A copy of an owned definition is not the owned one.
   const owners = ownersOf([home]);
   assert.throws(() => new PluginRuntime(undefined, undefined, { owners }).install({ definition: { ...home }, deployment: "local", grants: [] }), code("plugin.id_namespace_conflict"));
-  assert.equal(new PluginRuntime(undefined, undefined, { owners }).install({ definition: home, deployment: "local" }).install.publisher_trust, "host");
+  assert.equal(new PluginRuntime(undefined, undefined, { owners }).install({ definition: home, deployment: "local" }).install.state, "installed");
   // A project plugin is not asked: it writes no runtime.
-  assert.equal(runtimeOf().install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.publisher_trust, "unsigned");
+  assert.equal(runtimeOf().install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.state, "installed");
 });
 
 test("RAC-960 a sandboxed package may write runtime.scope home, and code the Host owns never goes with the sandbox", () => {
   const home = sandboxed(manifest({ scope: "home" }));
-  assert.equal(runtimeOf("home").install({ definition: home, deployment: "local", grants: [] }).install.publisher_trust, "unsigned");
+  assert.equal(runtimeOf("home").install({ definition: home, deployment: "local", grants: [] }).install.state, "installed");
   // Owned code and the sandbox are still two things that do not go together (S-34), and the refusal leaves no record.
   const owned = new PluginRuntime(undefined, undefined, { owners: ownersOf([home]), scope: "home" });
   assert.throws(() => owned.install({ definition: home, deployment: "local", grants: [] }), code("plugin.grant_denied"));
@@ -95,8 +95,8 @@ test("RAC-961 the Runtime a package is installed into is the one its Manifest na
   assert.equal(runtimeOf("project").install({ definition: content, deployment: "local", grants: [] }).install.plugin_id, content.manifest.plugin_uuid);
   // The Host's own build is placed by the Host and not asked; the Host's in-process fixtures are not asked about the Home's Runtime.
   const ownedHome = definition(manifest({ scope: "home" }));
-  assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([ownedHome]), scope: "project" }).install({ definition: ownedHome, deployment: "local" }).install.publisher_trust, "host");
-  assert.equal(runtimeOf("home").install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.publisher_trust, "unsigned");
+  assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([ownedHome]), scope: "project" }).install({ definition: ownedHome, deployment: "local" }).install.state, "installed");
+  assert.equal(runtimeOf("home").install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.state, "installed");
   // A Runtime that says nothing about where it is (the Host's own tests) asks nothing.
   assert.equal(runtimeOf().install({ definition: project, deployment: "local", grants: [] }).install.plugin_id, project.manifest.plugin_uuid);
 });
@@ -110,6 +110,6 @@ test("RAC-742 local_tools installs the same way whoever built the plugin: the Ho
     assert.deepEqual([install.plugin_id, install.grants], [declared.manifest.plugin_uuid, ["local-tools:read"]], declared.execution ?? "host");
   }
   // The Host's own build is asked nothing, and a plugin that declares none is not asked either.
-  assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([inHost]) }).install({ definition: inHost, deployment: "local" }).install.publisher_trust, "host");
-  assert.equal(runtimeOf().install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.publisher_trust, "unsigned");
+  assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([inHost]) }).install({ definition: inHost, deployment: "local" }).install.state, "installed");
+  assert.equal(runtimeOf().install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.state, "installed");
 });

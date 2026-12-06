@@ -10,8 +10,8 @@ import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/serv
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import { pluginInstallActions } from '@molis-ai/molis-work-app-local-host';
 import { fixture, person, ref } from './home-sandbox.js';
-import { newPublisher, signedPackage } from './code-package.js';
-import { projectInstallation } from './signed-package-host.js';
+import { packageAuthor, codeBundle } from './code-package.js';
+import { projectInstallation } from './installed-package-host.js';
 import { serveTestHost, type TestProject } from './test-home.js';
 import { partitionInstallation } from './home-runtime.js';
 import { setInstallGrant } from './runtime-grants.js';
@@ -118,8 +118,8 @@ export default {
 `;
 
 /** The signed code package: a partition library for its jobs, a `data` directory of owner files, and one launcher that keeps background runs. */
-export function signedBackgroundPackage(publisher = newPublisher(), options: { version?: string; id?: string } = {}): PluginPackageBundle {
-  return signedPackage(publisher, (files, manifest) => {
+export function signedBackgroundPackage(publisher = packageAuthor(), options: { version?: string; id?: string } = {}): PluginPackageBundle {
+  return codeBundle(publisher, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = CODE;
     return { ...manifest, name: 'Background jobs',
       permissions: BACKGROUND_PERMISSIONS.map(permission => ({ permission, reason: 'Keep and run background jobs' })),

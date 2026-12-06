@@ -25,9 +25,8 @@ const declared = (manifest: PluginManifest, permission: string) => manifest.perm
  * records nothing, not even a failure. The scene must be one the Manifest declares (`plugin.scene_not_declared`), the subject must be of
  * this project and of a kind the scene declares, and the function key is made from the function the plugin names, never passed.
  * The ledger is the Home's Functions library: a row commits there by itself and is not part of the plugin's project transaction.
- * A row is keyed by the installation that recorded it, not by the scene id (a scene id only says who declared it first): the installation id
- * is made from the plugin id and the publisher's signature (`installIdentity`), so another plugin that later declares the same scene id,
- * or the same id signed by someone else, reads none of it, and it goes with the installation's data (`forgetInstallationRecords`).
+ * The plugin UUID owns its recorded judgments. Another plugin declaring the same scene gets its own records.
+ * Removing the installation data also removes its judgments (`forgetInstallationRecords`).
  */
 export function pluginJudgmentsFor(manifest: PluginManifest, context: PluginStartContext, ports: PluginJudgmentsServicePorts): PluginJudgmentsClient | undefined {
   const scenes = manifest.action_scenes ?? [];

@@ -85,8 +85,7 @@ function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:Sy
 export function createPluginSectionsBinding(port:Port,collectionId:string,definition:SyncSectionsDefinition,adapter:Adapter):PluginSyncBinding{
   const parts=definitions(port.manifest,definition);
   const collection = port.manifest.sync!.collections.find(row => row.id === collectionId)!;
-  const identity = { plugin_id: port.manifest.plugin_uuid, publisher_id: port.manifest.publisher.publisher_id,
-    publisher_signature: port.manifest.publisher.signature, collection_id: collectionId, schema_version: collection.schema_version };
+  const identity = { plugin_id: port.manifest.plugin_uuid, collection_id: collectionId, schema_version: collection.schema_version };
   const grants=()=>{
     port.assertActive();
     if(definition.journal)port.authorize('journal:project');

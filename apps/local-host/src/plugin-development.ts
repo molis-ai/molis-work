@@ -22,7 +22,6 @@ export async function runPluginDevelopment(input: PluginDevelopmentInput, option
    */
   bindInstallation?: (view: InstalledArtifactView, grants: () => readonly string[] | undefined) => () => void;
 }): Promise<PluginDevelopmentResult> {
-  if (input.allow_unsigned_development !== true) throw new Error("需要明确授权运行未签名本地开发代码");
   const definition = await loadDevelopmentPlugin(input.directory);
   const { locale, words } = await developmentLanguages(input.directory, definition.manifest, input.locale);
   // A developer's run: the page renders in the chosen language, and a sentence anywhere with no language throws, so the mistake shows here (§5.2).
@@ -99,7 +98,7 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
     // A personal 成果 belongs to the Home's person, so the run's own versions are told apart by who produced them, not by owner.
     result = { health, poll, rendered_ui, artifacts: options.artifacts.query.listArtifacts(options.project_id)
       .filter(value => value.producer_plugin_id === definition.manifest.plugin_uuid
-        && value.producer_binding_signature === definition.manifest.publisher.signature && value.created_by === options.actor_id) };
+        && value.producer_binding_signature === definition.manifest.plugin_uuid && value.created_by === options.actor_id) };
   } finally {
     ended.abort();
     try { await runtime.uninstall(id, { retain_private_data: true }); }

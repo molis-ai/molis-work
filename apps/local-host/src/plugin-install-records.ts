@@ -221,7 +221,7 @@ export function installDatabaseOf(db: PluginRuntimeDatabase): PluginRuntimeDatab
  * The Manifest an installation was installed with, from the release archive beside the install table its record is in: the Home's for a
  * partition (opened read-only for this read when the partition is not running), a homeless library's own.
  */
-export function installedReleaseManifest(db: PluginRuntimeDatabase, record: Pick<PluginInstanceRecord, "plugin_id" | "publisher_signature" | "version" | "manifest_digest">) {
+export function installedReleaseManifest(db: PluginRuntimeDatabase, record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest">) {
   const archive = installDatabaseOf(db);
   if (archive) return readPluginReleaseManifest(archive, record);
   const home = partitionHomeOf(db);

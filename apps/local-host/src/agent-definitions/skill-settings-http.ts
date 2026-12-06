@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, skillWorkshopActions } from "@molis-ai/molis-work-contracts/services/skills";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
 import { localWebActionContext } from "../local-web-actions.js";
@@ -40,7 +40,7 @@ export async function handleSkillSettingsHttp(request: IncomingMessage, response
       if (definition === skillCatalogActions.readBodies && Array.isArray(body.refs) && body.refs.length === 1) {
         // The person's protected click names exactly this Skill, so the Host freezes it as the named list of this one read (§2.3): a
         // `manual` Skill's body can be shown in one catalog snapshot without listing first. It is not a round: nothing is enabled and no use is recorded.
-        return { status: 200, body: await invoke({ ...caller, skill_round: { named: [body.refs[0] as SkillRef] } }) };
+        return { status: 200, body: await invoke({ ...caller, skill_round: { named: [body.refs[0] as SkillSelection] } }) };
       }
       return { status: 200, body: await invoke() };
     } });

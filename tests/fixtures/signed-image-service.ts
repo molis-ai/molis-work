@@ -1,6 +1,6 @@
 import { IMAGE_GENERATION_PROTOCOL, IMAGE_GENERATION_ROLES, IMAGE_GENERATION_SCHEMAS, type ImageGenerationRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { fixturePublisher, signedPackage } from "./code-package.js";
+import { packageAuthor, codeBundle } from "./code-package.js";
 import { testPluginUuid } from "./plugin-uuids.js";
 
 /**
@@ -9,7 +9,7 @@ import { testPluginUuid } from "./plugin-uuids.js";
  * out `image.read`, so the four are not all there.
  */
 export function signedImageService(key: string, incomplete: boolean, reply?: { mime_type: string; base64: string }) {
-  const publisher = fixturePublisher('44c-images-' + key);
+  const publisher = packageAuthor('44c-images-' + key);
   const pluginId = testPluginUuid('com.example.image-' + key);
   const connection = key.padEnd(222, 'x');
   const png = key === 'cobalt' ? 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMwTF0NAAIMAUINYmEuAAAAAElFTkSuQmCC'
@@ -41,9 +41,9 @@ ${roles.map(role => `      { capability_id: ${JSON.stringify(capability(role))},
   },
 };
 `;
-  const bundle = signedPackage(publisher, (files, manifest) => {
+  const bundle = codeBundle(publisher, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = code;
     return { ...manifest, name: key, runtime: { scope: 'home' }, actions };
   }, { pluginId, scope: 'home' });
-  return { key, publisher: publisher.identity, pluginId, connection, png, bundle };
+  return { key, publisher: publisher.label, pluginId, connection, png, bundle };
 }

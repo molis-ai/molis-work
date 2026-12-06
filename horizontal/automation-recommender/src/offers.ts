@@ -17,7 +17,7 @@ const MAX_TOLD = 500, MAX_ADOPTIONS = 20, MAX_ROWS = 10_000;
 
 interface Subject { readonly actor: string; readonly project: string; readonly incarnation: string }
 export type OfferedItem =
-  | { readonly id: string; readonly title: string; readonly kind: "skill"; readonly install_id: string; readonly skill_id: string; readonly installation_generation: string }
+  | { readonly id: string; readonly title: string; readonly kind: "skill"; readonly install_id: string; readonly skill_id: string }
   | { readonly id: string; readonly title: string; readonly kind: "connection"; readonly service_id: string };
 export interface AdoptedSkill { readonly install_id: string; readonly skill_id: string; readonly title: string; readonly revision: number }
 export interface Adoption { readonly adoption_id: string; readonly at: string; readonly skills: readonly AdoptedSkill[]; readonly undone: boolean }
@@ -39,8 +39,8 @@ const EMPTY_OFFER_RECORD: OfferRecord = { told: [], offered: [], looked_at: null
 
 function item(value: unknown): OfferedItem {
   if (!isRecord(value) || !text(value.id, 64) || !ID.test(value.id) || !text(value.title)) throw unavailable();
-  if (value.kind === "skill" && text(value.install_id, 200) && NAME.test(value.install_id) && text(value.skill_id, 200) && NAME.test(value.skill_id)
-    && text(value.installation_generation, 200)) return { id: value.id, title: value.title, kind: "skill", install_id: value.install_id, skill_id: value.skill_id, installation_generation: value.installation_generation };
+  if (value.kind === "skill" && text(value.install_id, 200) && NAME.test(value.install_id) && text(value.skill_id, 200) && NAME.test(value.skill_id))
+    return { id: value.id, title: value.title, kind: "skill", install_id: value.install_id, skill_id: value.skill_id };
   if (value.kind === "connection" && text(value.service_id, 100) && /^[a-z0-9-]+$/.test(value.service_id)) return { id: value.id, title: value.title, kind: "connection", service_id: value.service_id };
   throw unavailable();
 }

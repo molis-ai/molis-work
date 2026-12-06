@@ -6,10 +6,10 @@ import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/b
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { NOTES_CLIENT, PACKAGE_CODE, PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withActionNamespace, withStage } from "./fixtures/code-package.js";
+import { NOTES_CLIENT, PACKAGE_CODE, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withActionNamespace, withStage } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID, mac, person, ref } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
-import { projectInstallation } from "./fixtures/signed-package-host.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
@@ -32,7 +32,7 @@ async function navHome(t: TestContext) {
   const client = home.host.actionClient(project.reference);
   /** `code`, when given, is the package's code in place of the fixture's. */
   const install = async (pluginId = PACKAGE_PLUGIN_ID, glyph?: string, code?: string) => {
-    const bundle = signedPackage(newPublisher(), (files, manifest) => {
+    const bundle = codeBundle(packageAuthor(), (files, manifest) => {
       if (code !== undefined) files[PLUGIN_PACKAGE_FILES.entry] = code;
       withStage(files, manifest);
       files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT;

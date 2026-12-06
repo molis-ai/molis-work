@@ -23,7 +23,7 @@ export function materialsProbe(name = "materialsprobe", options: { permissions?:
   };
   const definition: PluginDefinition = { execution: options.execution, manifest: {
     plugin_uuid: id, version: options.version ?? "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `materials-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "材料服务测试声明" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, source, serial, plain],
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] },

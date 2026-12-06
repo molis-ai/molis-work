@@ -25,7 +25,7 @@ function dependent(name: string, declare = true, write = true) {
   const contexts = new Map<string, PluginStartContext>(), borrowed = new Map<string, PluginActionDirectory>();
   const state: { work: (directory: PluginActionDirectory) => Promise<unknown> } = { work: async () => null };
   const definition: PluginDefinition = registerHostCode({ manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
-    publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: grants.map(permission => ({ permission, reason: "Call a public dependency" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, read] },
     async start(value) {

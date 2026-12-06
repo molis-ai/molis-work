@@ -7,7 +7,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { newPublisher, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/code-package.js";
+import { packageAuthor, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, codeBundle } from "./fixtures/code-package.js";
 import { servicesCode } from "./fixtures/code-package-services.js";
 import { homeSqlitePath, openOverviewIndex } from "@molis-ai/molis-work-storage";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
@@ -26,13 +26,13 @@ type Scope = "project" | "partition";
  * (`compatible`) or by migrating it (`migratable`). Every migration here is refused before a check of the package's would run. A `listOnly`
  * edition offers no `add` and names itself in every row it lists, so a call can tell which edition answered it.
  */
-function packageAt(publisher: ReturnType<typeof newPublisher>, scope: Scope, version: string, options: {
+function packageAt(publisher: ReturnType<typeof packageAuthor>, scope: Scope, version: string, options: {
   database?: { version: number; schema: string; upgrades?: Array<{ from: number; sql: string }> };
   from?: "compatible" | "migratable";
   listOnly?: boolean;
 } = {}): PluginPackageBundle {
   const handle = scope === "partition" ? "database" : "project_database";
-  return signedPackage(publisher, (files, manifest) => {
+  return codeBundle(publisher, (files, manifest) => {
     const edition = options.listOnly ? `, edition: ${JSON.stringify(version)}` : "";
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({
       [PACKAGE_ACTIONS.list]: `return services.${handle}.all("SELECT id, text FROM upgrade_notes ORDER BY id").map(row => ({ id: String(row.id), text: String(row.text)${edition} }));`,
@@ -126,7 +126,7 @@ async function call(home: TestHome, project: TestProject, id: string, input: Rec
 for (const scope of ["project", "partition"] as const) {
   test(`UPG-02 an installed ${scope} library kept as it is moves to the new edition with its data`, mac, async t => {
     const home = await openTestHome(t), project = await home.createProject("Upgrade notes");
-    const publisher = newPublisher();
+    const publisher = packageAuthor();
     await install(home, project, packageAt(publisher, scope, "1.0.0"));
     assert.equal(await call(home, project, PACKAGE_ACTIONS.add, { text: "kept" }), true);
     // AVC-6: listings warmed on the old edition keep nothing past the switch. The new edition offers one action fewer and names itself in
@@ -146,7 +146,7 @@ for (const scope of ["project", "partition"] as const) {
   // the running edition stops, and the library, its rows and the installation stay exactly as they were.
   test(`UPG-04 UPG-09 an installed ${scope} library is never changed by a new edition: every structural change is refused before anything moves`, mac, async t => {
     const home = await openTestHome(t), project = await home.createProject("Refused upgrade");
-    const publisher = newPublisher();
+    const publisher = packageAuthor();
     await install(home, project, packageAt(publisher, scope, "1.0.0"));
     assert.equal(await call(home, project, PACKAGE_ACTIONS.add, { text: "kept" }), true);
     // Each refusal is its own edition: the Host keeps a verified package once per version, refused or not, and refuses other content under it.

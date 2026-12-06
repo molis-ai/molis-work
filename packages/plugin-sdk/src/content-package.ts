@@ -3,10 +3,11 @@ import { isDeepStrictEqual } from "node:util";
 import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { CONTENT_PACKAGE_FILES, type PluginDeclarationProblem, type PluginManifest, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { LocalPackageSignInput } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { ContentPackageDraft } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { blueprintFilePath, inspectBlueprintLocales } from "./blueprints.js";
 import { refuseDeclarations } from "./declaration-problems.js";
 import { isRecord } from "./json-value.js";
+import { parsePluginPackageManifest } from "./package-manifest.js";
 import { parsePluginManifest } from "./manifest.js";
 import { packagePathProblem } from "./skill-declarations.js";
 import { readPackagedSkills, type PackagedSkillBody } from "./skill-files.js";
@@ -29,15 +30,16 @@ export interface ContentPackage {
 }
 
 /** Complete a content declaration with the publishing identity and its single manifest mirror, then check the result. */
-export function completeContentPackagePayload(input: LocalPackageSignInput, publisher: PluginManifest["publisher"]): PluginPackagePayload {
-  if (Object.hasOwn(input.manifest, "publisher")) refuseDeclarations([{ path: "publisher", reason: "待签声明的发布者由签名方填写" }]);
+export function completeContentPackagePayload(input: ContentPackageDraft, publisher: PluginManifest["publisher"]): PluginPackagePayload {
+  if (Object.hasOwn(input.manifest, "publisher")) refuseDeclarations([{ path: "publisher", reason: "草稿的作者信息在组包时填写" }]);
   if (input.files.some(file => file.path === CONTENT_PACKAGE_FILES.manifest)) {
-    refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.manifest, reason: "待签包的 Manifest 文件由签名方生成" }]);
+    refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.manifest, reason: "组包时会生成 manifest.json，请移除草稿里的重复文件" }]);
   }
   const manifest = { ...input.manifest, publisher };
   const files = [{ path: CONTENT_PACKAGE_FILES.manifest, content_base64: Buffer.from(JSON.stringify(manifest)).toString("base64") }, ...input.files];
   const payload = { manifest, files } as const;
-  return { ...payload, manifest: parseContentPackage(payload).manifest };
+  parseContentPackage(payload);
+  return { manifest: parsePluginPackageManifest(manifest), files };
 }
 
 /**

@@ -234,7 +234,7 @@ export class ConnectorConnectionStore {
     return this.db.prepare("SELECT 1 FROM connector_bindings WHERE connection_id = ? LIMIT 1").get(connectionId) !== undefined;
   }
 
-  /** `declarer`: the signed package the service belongs to, when it is a package's (T-134); the connection and its pin are written together. */
+  /** `declarer`: the installed package the service belongs to, when it is a package's (T-134); the connection and its pin are written together. */
   createToken(input: ConnectorTokenInput, declarer?: ConnectorConnectionDeclarer): ConnectorConnectionRecord {
     const { serviceId, displayName, token } = normalizeConnectorTokenInput(input);
     const pin = declarer && normalizeConnectorDeclarer(declarer);

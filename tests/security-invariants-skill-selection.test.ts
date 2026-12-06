@@ -12,9 +12,9 @@ import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@mo
 // Skill selection (specs/prologue-strategies/skill.md): the AI picks by the task, the catalog keeps the limit and the person's choices.
 
 const skillOf = (id: string): CatalogSkill => ({
-  ref: { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", plugin_version: "1.0.0", publisher_signature: "signature" }, install_id: "install", installation_generation: "generation-1", skill_id: id, version: 1 },
+  ref: { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, install_id: "install", skill_id: id },
   declaration: { skill_id: id, version: 1, name: `Skill ${id}`, summary: id, description: `Does ${id}`, applies_to: "both", tools: [] }, body: `Body of ${id}`,
-  pack: { plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", title: "Examples", version: "1.0.0", publisher_label: "Example", trust: "pinned", scope: "project" }, availability: { available: true },
+  pack: { plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", title: "Examples", version: "1.0.0", publisher_label: "Example", scope: "project" }, availability: { available: true },
   assertCurrent: () => undefined });
 
 async function withCatalog(run: (catalog: SkillCatalog, skills: CatalogSkill[], definitions: ReturnType<typeof homeAgentDefinitions>) => Promise<void>): Promise<void> {
@@ -31,8 +31,8 @@ const outcome = async (catalog: SkillCatalog, caller: ActionCallContext, ...skil
 
 test("S-skill-catalog: readSource strips frontmatter only from an installed package, not from a system pack or a Skill written in settings", async () => {
   await withCatalog(async (catalog, [system, mine, installed]) => {
-    system!.pack.trust = "host"; system!.body = "---\n\n# system body";
-    mine!.pack.plugin_id = SKILL_AUTHORED_PLUGIN_UUIDS.project; mine!.pack.trust = "home_local"; mine!.body = "---\n\n# written body";
+    system!.body = "---\n\n# system body";
+    mine!.pack.plugin_id = SKILL_AUTHORED_PLUGIN_UUIDS.project; mine!.pack.authored_here = true; mine!.body = "---\n\n# written body";
     installed!.body = "---\nversion: 1\n---\n\n# imported body";
     const caller = agent({ consumer: "assistant", named: [], round: "source-round" });
     assert.equal((await catalog.readSource(caller, system!.ref)).body, "---\n\n# system body");

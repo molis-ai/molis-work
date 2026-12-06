@@ -117,7 +117,7 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
       // there (taken out of the project), the installation is what the Home's one install table records.
       const record = (await own())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id)
         ?? (await platform())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id);
-      return record ? { install_id: record.install_id, state: record.state, version: record.version, trust: record.publisher_trust, grants: [...record.grants] } : null;
+      return record ? { install_id: record.install_id, state: record.state, version: record.version, execution: record.execution, grants: [...record.grants] } : null;
     },
   };
 }
@@ -142,7 +142,7 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
     assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept);
     const first = await at.installation();
     assert.ok(first);
-    assert.deepEqual({ state: first.state, version: first.version, trust: first.trust }, { state: "running", version: build, trust: "host" });
+    assert.deepEqual({ state: first.state, version: first.version, execution: first.execution }, { state: "running", version: build, execution: "host" });
 
     // Taken out of the project: its routes and actions there are refused; a personal plugin's installation keeps running, a project plugin's stops.
     assert.equal(await answer(served.web.delete(settings, { plugin_id: plugin.removed_by ?? plugin.key, expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);

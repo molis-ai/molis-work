@@ -33,5 +33,8 @@ export function drawList(page: WorkflowsPage) {
     const live = flow.active_count ? `<i class="wf-row__live" title="${esc(uiText.text("workflows.list.active-count", { count: flow.active_count }))}"></i>` : "";
     return `<button type="button" class="wf-row directory-list-row${selected ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}"${selected ? ' aria-current="page"' : ""}>`
       + `<span class="wf-row__title"><span>${esc(flow.title)}</span>${live}</span><span class="wf-row__chain" data-overflow-fade>${chainText(page, flow)}</span><span class="wf-row__meta">${esc(runs)}</span></button>`;
-  }).join("") + "</nav>";
+  }).join("") + "</nav>" + (ui.listCursor ? moreHtml("more-flows") : "");
 }
+
+/** The button that reads the next page of a list. */
+export const moreHtml = (action: string) => `<button class="mw-btn mw-btn--ghost" type="button" data-wf-action="${action}">${esc(uiText.text("workflows.page.load-more"))}</button>`;

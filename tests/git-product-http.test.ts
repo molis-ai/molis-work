@@ -50,7 +50,13 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     const web = directoriesWebOf(request);
     const ws = (await setProjectOutputFolder(web, projects[0], directory)).workspace_id;
     const state = await request(api("git", "/state")); assert.equal(state.status, 200, JSON.stringify(state));
-    assert.equal(state.body.view.phase, "ready"); assert.equal(state.body.view.staged.length, 1); assert.equal(state.body.view.changes.length, 1);
+    assert.equal(state.body.view.phase, "ready"); assert.deepEqual(state.body.items.map((row: { kind: string; path: string[] }) => [row.kind, row.path]), [["staged", ["note"]], ["changes", ["note"]]]);
+    const firstChange = (await request(api("git", "/state?page_size=1"))).body;
+    assert.deepEqual(firstChange.items, state.body.items.slice(0, 1));
+    assert.equal(typeof firstChange.next_cursor, "string");
+    const lastChange = (await request(api("git", "/state?page_size=1&cursor=" + encodeURIComponent(firstChange.next_cursor)))).body;
+    assert.deepEqual(lastChange.items, state.body.items.slice(1));
+    assert.equal(lastChange.next_cursor, null);
     assert.ok(!JSON.stringify(state.body).includes(directory));
     const input = { workspace_id: ws, path: ["note"], side: "index" };
     assert.equal((await request(api("git", "/diff"), "POST", input, false)).status, 403);
@@ -94,7 +100,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     assert.equal((await request(reviews("/recovery"), "POST", { review_id: staleReview, action: "not-happened", confirmed: true, revision: observation.body.view.observation.revision, reason: "cannot confirm an active wait" })).status, 409);
     const saveResult = (review_id: string, extra = {}) => request(api("git", "/results"), "POST", { workspace_id: ws, review_id, ...extra });
     refused(await saveResult(staleReview), "git.invalid", "pending is not a fixed execution result");
-    assert.equal((await request(api("git", "/results"))).body.results.length, 0);
+    assert.equal((await request(api("git", "/results"))).body.items.length, 0);
     const pendingRows = await request(reviews("?workspace_id=" + ws));
     assert.equal(pendingRows.body.reviews.length, 1); assert.equal(pendingRows.body.reviews[0].request.run, null); assert.match(pendingRows.body.html, /批准后的暂存内容/);
     assert.equal((await request(reviews("/decide", projects[1]), "POST", { review_id: staleReview, version: versions.get(staleReview)!, decision: "approve" })).status, 404);
@@ -112,9 +118,19 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     await rm(indexLock);
     const rejected = await prepare("stage"); assert.equal((await decide(rejected, "reject")).body.receipt.status, "rejected");
     assert.equal((await git("show", ":note")).stdout, "staged\n");
+    const firstResults = (await request(api("git", "/results?page_size=1"))).body;
+    assert.equal(firstResults.items[0].result.review.review_id, rejected);
+    assert.equal(typeof firstResults.next_cursor, "string");
     const approved = await prepare("stage"); const applied = await decide(approved);
     assert.equal(applied.status, 200, JSON.stringify(applied)); assert.equal(applied.body.receipt.effect_settled, true, JSON.stringify(applied));
     assert.equal((await git("show", ":note")).stdout, "changed after review\n");
+    const olderResults = (await request(api("git", "/results?cursor=" + encodeURIComponent(firstResults.next_cursor)))).body;
+    assert.deepEqual(olderResults.items.map((row: { result: { review: { review_id: string } } }) => row.result.review.review_id), [lockedReview, staleReview],
+      "a new settlement ahead of the cursor neither repeats the previous result nor skips one");
+    assert.equal(olderResults.next_cursor, null);
+    const oldest = (await request(api("git", "/results?review_id=" + encodeURIComponent(staleReview)))).body;
+    assert.deepEqual(oldest.items, olderResults.items.slice(-1));
+    assert.equal(oldest.next_cursor, null);
     assert.equal((await decide(approved)).status, 409, "one decision cannot stage twice");
     assert.equal((await request(api("git", "/results"), "POST", { workspace_id: ws, review_id: approved }, false)).status, 403);
     leftProject(await request(api("git", "/results", projects[1]), "POST", { workspace_id: ws, review_id: approved }));
@@ -137,7 +153,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     assert.equal((await git("show", ":note")).stdout, "changed after review\n", "saving results never executes Git");
     const interrupted = await prepare("unstage"); await close(); await start();
     assert.deepEqual((await saveResult(approved)).body, savedResult.body, "fixed result survives restart and another output publication");
-    const restoredResults = (await request(api("git", "/results"))).body.results;
+    const restoredResults = (await request(api("git", "/results"))).body.items;
     assert.deepEqual(restoredResults.find((item: any) => item.result.review.review_id === approved).saved, savedResult.body);
     const history = (await request(reviews("?workspace_id=" + ws))).body.reviews;
     assert.equal(history.find((row: any) => row.request.review_id === staleReview).receipt.effect_error, staleResult.body.receipt.effect_error, "restart preserves the original refusal reason, not only its failed classification");

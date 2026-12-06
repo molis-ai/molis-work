@@ -768,8 +768,9 @@
     "type": "application/json",
     "keys": [
       "ai_available",
-      "stations",
-      "workflows"
+      "items",
+      "next_cursor",
+      "stations"
     ]
   },
   "GET <project>/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/no-such": {
@@ -809,7 +810,9 @@
     "status": 200,
     "type": "application/json",
     "keys": [
+      "alarm_total",
       "jobs",
+      "next_cursor",
       "operations",
       "tasks"
     ]

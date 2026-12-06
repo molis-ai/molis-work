@@ -1,6 +1,7 @@
 export const ACTION_TEXT = {
   "workflows.list": ["workflows.actions.list.title", "workflows.actions.list.description"],
   "workflows.get": ["workflows.actions.get.title", "workflows.actions.get.description"],
+  "workflows.instances.list": ["workflows.actions.instances-list.title", "workflows.actions.instances-list.description"],
   "workflows.create": ["workflows.actions.create.title", "workflows.actions.create.description"],
   "workflows.update": ["workflows.actions.update.title", "workflows.actions.update.description"],
   "workflows.delete": ["workflows.actions.delete.title", "workflows.actions.delete.description"],

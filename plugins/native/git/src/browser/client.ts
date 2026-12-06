@@ -1,7 +1,7 @@
 import { clearResultSelection } from "./result-selection.js";
 import { installFormDrafts, offerCommitDraft, resetEditors } from "./form-drafts.js";
 import { installDiff } from "./diff.js";
-import { refresh } from "./list.js";
+import { moreChanges, refresh } from "./list.js";
 import { createPage, reading } from "./page.js";
 import { installResults } from "./results.js";
 import { afterDecision, installSource, refreshPrepared } from "./source.js";
@@ -22,6 +22,7 @@ export function gitClient(host: GitHost): GitBrowser | null {
   installDiff(page);
   installFormDrafts(page);
   installSource(page);
+  lifetime.listen(page.changesMore, "click", () => void moreChanges(page));
   lifetime.listen(refreshButton, "click", () => void (host.refreshWorkspace ? host.refreshWorkspace() : refresh(page)));
   let pending = false;
   const apply = () => {

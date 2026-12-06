@@ -11,7 +11,7 @@ import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 
 import { ActionError, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assertHumanReview, reviewProjectFor, type ComputerRoundHolder } from "./computer/computer-policy.js";
+import { reviewProjectFor, type ComputerRoundHolder } from "./computer/computer-policy.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import { localizeActionErrorResponse, localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
@@ -98,7 +98,6 @@ export const agentReviewActions = {
       caller.signal?.throwIfAborted();
       requireSynchronous(caller.assert_authority_current?.()); entry.page?.assertCurrent(); held.assertPending();
       if (input.mode === "automatic") held.assertCurrent();
-      assertHumanReview(entry.ports.computerHolder?.() ?? null, held.session, entry.ports.now?.());
     };
     const beforeEffect = async () => {
       await caller.beforeEffect(); await entry.page?.beforeEffect();
@@ -122,7 +121,6 @@ export const agentReviewActions = {
       const holder = ports.computerHolder?.() ?? null;
       const projectId = page ? ports.projectId : reviewProjectFor(ports.projectId, review?.run?.session_id ?? null, holder);
       if (!review || review.project_id !== projectId) throw missing(uiText.text("workbench.agent-review.review-missing"));
-      assertHumanReview(holder, review.run?.session_id, ports.now?.());
     };
     assertCurrent();
     await ports.agentHost.reviews.refresh(review!.project_id);

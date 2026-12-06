@@ -23,7 +23,7 @@ import { hostTextForCommit, textModelAvailability, type HostCompleteText } from 
 import { observeHostTextUsage } from "./host-text-observation.js";
 import type { SkillAuthoring } from "./plugin-install-actions.js";
 import { bundledPackagesDirectory } from "./bundled-packages.js";
-import { recordInstallConsent } from "./permission-host.js";
+import { activePermissionService, recordInstallConsent } from "./permission-host.js";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 const LOCAL_PUBLISHER_ID = "molis-home";
@@ -58,7 +58,7 @@ function skillPackagePorts(home: string, source: ProjectPluginHost, install: Plu
  * person's configured model).
  */
 export function skillAuthoringFor(home: string, source: ProjectPluginHost, install: PluginInstallService,
-  completion?: HostCompleteText | null): SkillAuthoring {
+  completion?: HostCompleteText | null, permissions?: UnifiedPermissionService): SkillAuthoring {
   const model = () => hostTextForCommit(home, completion);
   return {
     service: new SkillAuthoringService({ ...skillPackagePorts(home, source, install),
@@ -67,7 +67,7 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
       uninstall: async (scope, who, caller) => {
         await install.control({ action: "uninstall", plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS[scope], keep_data: false }, who, caller);
       },
-      mayEdit: (skillId, caller) => hostAssetEditPermission(homePermissionServiceNow(home), "skill")(skillId, caller),
+      mayEdit: (skillId, caller) => hostAssetEditPermission(permissions ?? activePermissionService(home) ?? homePermissionServiceNow(home), "skill")(skillId, caller),
       }),
     cases: homeAgentDefinitions(home).skillCases,
     draft: async (intent, caller) => {
@@ -84,7 +84,7 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
   completion: HostCompleteText | null | undefined, systemSkillsDirectory: string | undefined,
   permissions: UnifiedPermissionService): ActionProviderRegistration {
   const service = pluginInstallServiceFor(home, source, permissions);
-  const provider = pluginInstallProvider(service, skillImportFor(home, source, service), skillAuthoringFor(home, source, service, completion));
+  const provider = pluginInstallProvider(service, skillImportFor(home, source, service), skillAuthoringFor(home, source, service, completion, permissions));
   // The AI kit's pack headers and a content package's export come from the install records and packages this provider owns (§4.6, §4.9).
   return { ...provider, definitions: [...provider.definitions, pluginsKitReport, pluginPackageExport],
     handlers: [...provider.handlers, bindActionHandler(pluginsKitReport, (_input, caller) => pluginKitHeaders(home, source, caller, systemSkillsDirectory)), pluginPackageExportHandler(home, source)] };

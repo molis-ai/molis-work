@@ -153,12 +153,12 @@ test("APR-11: an accepted desktop input returns no picture or tree from a replac
   assert.equal(f.records.get(f.desk.state().record_id!)?.steps.at(-1)?.kind, "act");
 });
 
-for (const barrier of ["title", "capture"] as const) test(`APR-11: accepted desktop input stays complete when its ${barrier} makes the follow-up view unsafe`, { timeout: 15_000 }, async t => {
+for (const barrier of ["forbidden", "capture"] as const) test(`APR-11: accepted desktop input stays complete when its ${barrier} makes the follow-up view unsafe`, { timeout: 15_000 }, async t => {
   const f = await desktop(t), original = await surfaceTarget(f.surface, f.control);
-  const held = f.holdNext(barrier === "title" ? "input.key" : "observe.screenshot");
+  const held = f.holdNext(barrier === "forbidden" ? "input.key" : "observe.screenshot");
   const operation = f.surface.perform({ what: "key", keys: ["Enter"] }, f.control, original);
   await held.reached;
-  if (barrier === "title") { f.renameWindow("Molis Work"); held.release({ done: true }); }
+  if (barrier === "forbidden") { f.settings.forbid({ bundle_id: f.original.bundle_id, name: f.original.name }); held.release({ done: true }); }
   else held.reject("capture.password", "sensitive screenshot");
   const receipt = await operation;
   assert.deepEqual(receipt, { tree: "操作已完成，请重新观察窗口。" });

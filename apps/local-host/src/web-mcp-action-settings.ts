@@ -9,7 +9,7 @@ import { renderMcpAccessRows } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readText } from "./web-locale.js";
 import { readMcpActionAccess, settingsReader } from "./mcp-action-access.js";
-import { actionClientAudience, actionClientPrincipal, clientActionScope, clientCheck, clientSubjectKey, isHostAgentClient, settingsPerson } from "./mcp-client-calls.js";
+import { actionClientAudience, actionClientPrincipal, clientActionScope, clientCheck, clientSubjectKey, isHostAgentClient, openByDefault, settingsPerson } from "./mcp-client-calls.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { recordGrantChanges } from "./observation-grants.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -47,6 +47,8 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
   const view = all.find(row => row.capability_id === input.capability_id && row.version === input.version && row.provider.provider_id === input.provider_id
     && row.action.scope === (caller.project_id ? "project" : "home"));
   if (!view) throw new ActionError("actions.missing", "能力、版本或提供方已失效，请刷新目录");
+  // User 12-06 §5.6: permission-free reversible system actions stay open for every client and cannot be toggled off per external tool.
+  if (openByDefault(view)) throw mcpErrors.grant_invalid("免权限的可撤回系统动作对每个客户端都开放，不能单独开关");
   const targets: ActionView[] = [view];
   // An outside client's Home-wide action is allowed or turned off at the Home; it runs from any space whose switch is on.
   if (input.enabled) {

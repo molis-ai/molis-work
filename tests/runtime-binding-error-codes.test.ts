@@ -4,7 +4,7 @@ import type { MolisWorkProjectCatalog, RuntimeWorkContext } from "@molis-ai/moli
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import assert from "node:assert/strict";
-import { realpathSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -88,27 +88,51 @@ test("RAC-1521 rejecting a candidate project is refused for a not-candidate and 
   });
 });
 
-test("RAC-1522 a workspace-default binding is refused before any effect, from both the bind and the create-and-bind entry", async () => {
-  await withCatalog(async (catalog) => {
+test("RAC-1522 BLIND-14 workspace_default requires a workspace before any effect, and with one binds future sessions while respecting session override and unbind", async () => {
+  await withCatalog(async (catalog, directory) => {
     const alpha = await catalog.createProject({ display_name: "Alpha", actor_id: "owner" });
+    const beta = await catalog.createProject({ display_name: "Beta", actor_id: "owner" });
     let effects = 0;
-    // (a)(b) binding a workspace default: refused, nothing recorded.
+    // (a)(b) workspace_default without a workspace: refused before any write.
     assert.throws(() => catalog.bindRuntimeContext({ context: session("workspace-default-bind"), project_id: alpha.project_id,
-      actor_id: "runtime-codex", binding_scope: "workspace_default" }), refused("work.context.workspace_default_unsupported"));
+      actor_id: "runtime-codex", binding_scope: "workspace_default" }), refused("work.context.workspace_required"));
     assert.deepEqual(catalog.listRuntimeContextBindings(), []);
-    // (c)(d)(e) creating and binding one: refused before the project files' beforeEffect ever runs.
-    await assert.rejects(catalog.createProjectAndBindRuntimeContext({ context: session("workspace-default-create"), display_name: "Beta",
+    // (c)(d)(e) create-and-bind workspace_default without a workspace: refused before provision runs.
+    await assert.rejects(catalog.createProjectAndBindRuntimeContext({ context: session("workspace-default-create"), display_name: "BetaNew",
       actor_id: "runtime-codex", binding_scope: "workspace_default", idempotency_key: "workspace-default" }, () => { effects += 1; }),
-    refused("work.context.workspace_default_unsupported"));
+    refused("work.context.workspace_required"));
     assert.equal(effects, 0, "refused before creating or registering anything");
-    assert.equal(catalog.listProjects().length, 1);
-    assert.deepEqual(catalog.listRuntimeContextBindings(), []);
-    // (f) control: a session-scoped create-and-bind succeeds and does run beforeEffect.
-    const bound = await catalog.createProjectAndBindRuntimeContext({ context: session("session-scope-create"), display_name: "Gamma",
-      actor_id: "runtime-codex", binding_scope: "session", idempotency_key: "session-scope" }, () => { effects += 1; });
-    assert.equal(bound.status, "bound");
-    assert.ok(effects > 0);
     assert.equal(catalog.listProjects().length, 2);
+    assert.deepEqual(catalog.listRuntimeContextBindings(), []);
+    // (f) with a real workspace directory, workspace_default persists across sessions and is overridden per session.
+    const repo = join(directory, "repo-default");
+    mkdirSync(repo, { recursive: true });
+    const inRepo = (id: string | null): RuntimeWorkContext => ({
+      runtime_id: "codex", stable_work_context_id: id, host_declares_stable: id !== null, workspace: { canonical_path: repo, realpath_verified: false },
+    });
+    const bound = catalog.bindRuntimeContext({ context: inRepo("s-1"), project_id: alpha.project_id, actor_id: "runtime-codex", binding_scope: "workspace_default" });
+    assert.equal(bound.status, "bound");
+    assert.equal(bound.project?.project_id, alpha.project_id);
+    // New session in same cwd hits workspace_default automatically.
+    assert.equal(catalog.resolveRuntimeContext(inRepo("s-2")).status, "bound");
+    assert.equal(catalog.resolveRuntimeContext(inRepo("s-2")).project?.project_id, alpha.project_id);
+    // Explicit session override wins for that session alone.
+    catalog.bindRuntimeContext({ context: inRepo("s-override"), project_id: beta.project_id, actor_id: "runtime-codex", binding_scope: "session" });
+    assert.equal(catalog.resolveRuntimeContext(inRepo("s-override")).project?.project_id, beta.project_id);
+    assert.equal(catalog.resolveRuntimeContext(inRepo("s-3")).project?.project_id, alpha.project_id);
+    // Explicit session unbind stays unbound (does not fall back to workspace_default).
+    catalog.unbindRuntimeContext({ context: inRepo("s-override"), actor_id: "runtime-codex", binding_scope: "session" });
+    assert.notEqual(catalog.resolveRuntimeContext(inRepo("s-override")).status, "bound");
+    // Unbinding workspace removes workspace_default cleanly.
+    const unbound = catalog.unbindRuntimeContext({ context: inRepo("s-3"), actor_id: "runtime-codex", binding_scope: "workspace", project_id: alpha.project_id });
+    assert.equal(unbound.changed, true);
+    assert.notEqual(catalog.resolveRuntimeContext(inRepo("s-4")).status, "bound");
+    // Create-and-bind with workspace_default creates project and sets directory default.
+    const created = await catalog.createProjectAndBindRuntimeContext({ context: inRepo("s-create"), display_name: "Gamma",
+      actor_id: "runtime-codex", binding_scope: "workspace_default", idempotency_key: "ws-default-create" }, () => { effects += 1; });
+    assert.equal(created.status, "bound");
+    assert.ok(effects > 0);
+    assert.equal(catalog.resolveRuntimeContext(inRepo("s-after-create")).project?.project_id, created.project?.project_id);
   });
 });
 

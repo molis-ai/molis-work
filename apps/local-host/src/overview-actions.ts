@@ -1,18 +1,22 @@
-import { ActionError, bindActionHandler, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_KINDS, OVERVIEW_PROVIDER_ID, overviewReadAction, type OverviewKind, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ActionError, bindActionHandler, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionScopeKey, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { OVERVIEW_KINDS, OVERVIEW_PROVIDER_ID, OVERVIEW_SUMMARY_FIELDS, overviewReadAction, type OverviewKind, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { overviewReaderKind, type OverviewGrant } from "@molis-ai/molis-work-service-search";
 import { overviewRowsFor, type HomeOverviewPartition, type HomeOverviewSource } from "./home-overview.js";
+import { activePermissionService } from "./permission-host.js";
 
-/** Where the overview read looks: the Home and its partitions now, and the person's grants to the assistant, read again on every call. */
+/** Where the overview read looks: the Home and its partitions now, with Personal Space cross-space permissions read live on every call. */
 export interface OverviewReadPorts {
   delivered?(caller: ActionCallContext, rows: OverviewReadResult["items"]): void;
   source(): HomeOverviewSource | undefined;
   partitions(): Promise<readonly HomeOverviewPartition[]>;
-  /** The person's grants to the assistant (`assistant.overview_grants`), as saved now; none when the assistant's store is not there. */
+  /** @deprecated Legacy fallback only when no Home `UnifiedPermissionService` is registered. */
   grants(): readonly OverviewGrant[];
 }
 
 const refusal = () => new ActionError("actions.forbidden", "只有本人和本人授权的个人助理能读跨项目总览");
+const PERSONAL_SCOPE_KEY = permissionScopeKey({ kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID });
+const PERSONAL_SUBJECT_KEY = `space:${PERSONAL_SPACE_PROJECT_ID}`;
 
 /** Who may read: the person, or the assistant acting for them; a project Agent, MCP client, workflow, plugin or delegated call may not. */
 function availability(caller: ActionCallContext) {
@@ -22,10 +26,35 @@ function availability(caller: ActionCallContext) {
 }
 
 /**
- * `overview.read@1` (specs/unified-partition-plugins §6.1, `overview-readers`, batch 108): the person reads every partition's overview; the
- * assistant only what the person granted it, intersected with the partitions there are now. The grants are read again before the rows are
- * handed over (`OverviewService.read`), so a project or field withdrawn while the read ran is not delivered. Dormant partitions stay closed:
- * only libraries marked dirty are read again, on a read-only connection, and no plugin runs.
+ * Computes the partitions the personal assistant may read right now from `UnifiedPermissionService` (D-13, C-11):
+ * - Personal space's own partition is same-space.
+ * - Any other project requires `space:cross` AND (`space:use:<projectId>` OR `space:use:all`) on `partition:personal`.
+ * - Tick grants all summary fields permanently until the person revokes it (`C-09`).
+ */
+function assistantCrossSpaceGrants(
+  permissions: UnifiedPermissionService,
+  caller: ActionCallContext,
+  partitions: readonly HomeOverviewPartition[],
+): readonly OverviewGrant[] {
+  const grants: OverviewGrant[] = [];
+  for (const partition of partitions) {
+    const decision = permissions.check({
+      scope: { kind: "partition", partitionId: partition.project_id },
+      subject: { kind: "assistant" },
+      caller: { principal: { kind: "assistant" }, project_id: PERSONAL_SPACE_PROJECT_ID, call_id: caller.call_id },
+      capability: capability.action(overviewReadAction.capability_id),
+      effect: "read",
+    });
+    if (decision.verdict === "allow") grants.push({ partition_id: partition.project_id, fields: OVERVIEW_SUMMARY_FIELDS });
+  }
+  return grants;
+}
+
+/**
+ * `overview.read@1` (specs/unified-partition-plugins §6.1, D-13): the person reads every partition's overview; the personal
+ * assistant only what the person ticked under Personal Space › Space Settings (`space:cross` + `space:use:<id|all>` in
+ * `UnifiedPermissionService`), intersected with the partitions readable now. Checked before the read and again before delivery,
+ * and turning off the cross-space switch aborts an in-flight read immediately (C-09). Dormant partitions stay closed.
  */
 export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRegistration {
   return {
@@ -37,14 +66,39 @@ export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRe
       const source = ports.source();
       if (!source) return { items: [], next_cursor: null };
       const kinds = (input.kinds?.length ? input.kinds : [...OVERVIEW_KINDS]).filter((kind): kind is OverviewKind => (OVERVIEW_KINDS as readonly string[]).includes(kind));
-      caller.signal?.throwIfAborted();
-      const read = await overviewRowsFor(source, caller, await ports.partitions(), () => reader === "assistant" ? ports.grants() : [], { cursor: input.cursor, page_size: input.page_size, kinds }, {
-        recheckPartitions: () => ports.partitions(),
-      });
-      caller.signal?.throwIfAborted();
-      const items = read?.items ?? [];
-      if (reader === "assistant") ports.delivered?.(caller, items);
-      return { items, next_cursor: read?.next_cursor ?? null, ...(read?.updating && { updating: true }), ...(read?.unavailable?.length && { incomplete: true }) };
+      const permissions = activePermissionService(source.home);
+      const revocation = reader === "assistant" && permissions ? new AbortController() : undefined;
+      const stopRevoked = reader === "assistant" && permissions
+        ? permissions.onRevoked(event => {
+          if (event.scopeKey === PERSONAL_SCOPE_KEY && event.subjectKey === PERSONAL_SUBJECT_KEY && event.capability === capability.spaceCross) {
+            revocation?.abort(new ActionError("actions.forbidden", "个人空间跨空间使用已关闭"));
+          }
+        })
+        : undefined;
+      const effectiveSignal = revocation
+        ? (caller.signal ? AbortSignal.any([caller.signal, revocation.signal]) : revocation.signal)
+        : caller.signal;
+      const effectiveCaller: ActionCallContext = effectiveSignal ? { ...caller, signal: effectiveSignal } : caller;
+      try {
+        effectiveCaller.signal?.throwIfAborted();
+        const partitions = await ports.partitions();
+        effectiveCaller.signal?.throwIfAborted();
+        const read = await overviewRowsFor(
+          source,
+          effectiveCaller,
+          partitions,
+          () => reader === "assistant"
+            ? (permissions ? assistantCrossSpaceGrants(permissions, effectiveCaller, partitions) : ports.grants())
+            : [],
+          { cursor: input.cursor, page_size: input.page_size, kinds },
+          { recheckPartitions: () => ports.partitions() },
+        );
+        effectiveCaller.signal?.throwIfAborted();
+        const items = read?.items ?? [];
+        return { items, next_cursor: read?.next_cursor ?? null, ...(read?.updating && { updating: true }), ...(read?.unavailable?.length && { incomplete: true }) };
+      } finally {
+        stopRevoked?.();
+      }
     }), availability }],
   };
 }

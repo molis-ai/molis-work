@@ -1,3 +1,6 @@
+import path from "node:path";
+import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { activePermissionService } from "../permission-host.js";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies } from "./assistant-action-policies.js";
 import { AssistantPermissionTransitions } from "./assistant-permission-transitions.js";
@@ -7,7 +10,7 @@ import type { AssistantThreadRound } from "./assistant-thread-types.js";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import { AssistantFollowUpRecords } from "./assistant-followups.js";
-import { applySqliteBaseline, openBaselineHomeSqlite, type openHomeSqliteDatabase, type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, openBaselineHomeSqlite, withHomeDatabase, type openHomeSqliteDatabase, type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
@@ -230,11 +233,12 @@ export class AssistantStore {
   /** Who hears that a work's stored facts changed (record, rounds, cards, follow-ups, jobs, undos, usage): the page's wait. */
   readonly #changes = new Set<(workId: string) => void>();
   #closed = false;
+  #ownedPermissions: { service: LocalPermissionService; close(): void } | undefined;
   readonly preferences: AssistantSettingRecords;
   readonly policies: AssistantActionPolicies;
   readonly permissionTransitions = new AssistantPermissionTransitions();
 
-  constructor(private readonly db: DatabaseSync, private readonly now = () => new Date()) {
+  constructor(private readonly db: DatabaseSync, private readonly now = () => new Date(), permissions?: () => LocalPermissionService | undefined) {
     applySqliteBaseline(db, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE);
     this.relations = new AssistantRelations(db, now, workId => this.#changed(workId));
     this.requests = new AssistantRequests(db, now);
@@ -243,7 +247,24 @@ export class AssistantStore {
     this.observed = new AssistantObservedStates(db);
     this.noticeReceipts = assistantNoticeReceipts(db);
     this.preferences = new AssistantSettingRecords(db);
-    this.policies = new AssistantActionPolicies(db, (actorId, key, value) => this.setSetting(actorId, key, value));
+    const dbLocation = typeof (db as { location?: () => string | null }).location === "function" ? (db as { location: () => string | null }).location() : null;
+    const dbHome = dbLocation && dbLocation !== "" && dbLocation !== ":memory:"
+      ? (path.basename(path.dirname(dbLocation)) === ASSISTANT_STORE_NAME ? path.dirname(path.dirname(dbLocation)) : path.dirname(dbLocation))
+      : undefined;
+    const fallbackPermissions = (): LocalPermissionService => {
+      if (this.#ownedPermissions) return this.#ownedPermissions.service;
+      const host = { enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false };
+      if (dbHome) {
+        const service = createPermissionService({ database: work => withHomeDatabase(dbHome, PERMISSIONS_HOME_TABLES, library => work(library.writer)), host });
+        this.#ownedPermissions = { service, close() {} };
+        return service;
+      }
+      const memory = memoryPermissionDatabase();
+      const service = createPermissionService({ database: memory.database, host });
+      this.#ownedPermissions = { service, close: () => memory.close() };
+      return service;
+    };
+    this.policies = new AssistantActionPolicies(() => permissions?.() ?? (dbHome ? activePermissionService(dbHome) : undefined) ?? fallbackPermissions());
   }
 
   onChange(listener: (workId: string) => void): () => void {
@@ -352,18 +373,13 @@ export class AssistantStore {
     return next;
   }
 
-  /** Actions the person switched off for the Assistant, by exact capability, version and provider. */
+  /** Actions the person switched off for the Assistant, backed by `UnifiedPermissionService`. */
   disabledActions(actorId: string): Set<string> {
-    return new Set(JSON.parse(this.setting(actorId, "disabled_actions") ?? "[]") as string[]);
+    return this.policies.read(actorId).disabled;
   }
 
-  setActionEnabled(actorId: string, key: string, enabled: boolean): Set<string> {
-    const current = this.disabledActions(actorId);
-    if (enabled === !current.has(key)) return current;
-    if (enabled) current.delete(key); else current.add(key);
-    this.setSetting(actorId, "disabled_actions", JSON.stringify([...current].sort()));
-    this.policies.recordChange(actorId, key, "access");
-    return current;
+  setActionEnabled(_actorId: string, key: string, enabled: boolean): Set<string> {
+    return this.policies.setEnabled(key, enabled);
   }
 
   /** Raise a notice once: the same dedupe key never raises a second (a repeated or retried event stays one notice). */
@@ -449,17 +465,13 @@ export class AssistantStore {
     if (writeUndo(this.db, actorId, undo)) this.#changed(undo.work_id);
   }
 
-  /** Capabilities (action keys) the person wants confirmed each time even though they could be undone. */
+  /** Capabilities (action keys) the person wants confirmed each time, backed by `UnifiedPermissionService`. */
   confirmAlways(actorId: string): Set<string> {
-    return new Set(JSON.parse(this.setting(actorId, "confirm_always") ?? "[]") as string[]);
+    return this.policies.read(actorId).confirmation;
   }
 
-  setConfirmAlways(actorId: string, key: string, on: boolean): void {
-    const keys = this.confirmAlways(actorId);
-    if (on === keys.has(key)) return;
-    if (on) keys.add(key); else keys.delete(key);
-    this.setSetting(actorId, "confirm_always", JSON.stringify([...keys]));
-    this.policies.recordChange(actorId, key, "confirmation");
+  setConfirmAlways(_actorId: string, key: string, on: boolean): void {
+    this.policies.setConfirmAlways(key, on);
   }
 
   /** What a round that has started was told: those undone changes and settled changes are not told again. */
@@ -512,6 +524,9 @@ export class AssistantStore {
     if (this.#closed) return;
     this.#closed = true;
     this.#changes.clear();
+    this.policies.close();
+    this.#ownedPermissions?.close();
+    this.#ownedPermissions = undefined;
     this.db.close();
   }
 }
@@ -530,7 +545,7 @@ export function assistantStoreFor(home: string): SharedAssistantStore {
   let closed = false;
   const open = (() => {
     if (closed) throw new Error("Assistant store is closed");
-    return store ??= new AssistantStore(openBaselineHomeSqlite(home, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE));
+    return store ??= new AssistantStore(openBaselineHomeSqlite(home, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE), undefined, () => activePermissionService(home));
   }) as SharedAssistantStore;
   open.close = () => {
     closed = true;

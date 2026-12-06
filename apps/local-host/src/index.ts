@@ -389,8 +389,6 @@ export {
   recordsOwnedBy,
 } from "./computer/computer-record-source.js";
 export {
-  SELF_APPROVAL_QUIET_MS,
-  confirmArrivedTooSoon,
   refuseCapture,
   refuseDespiteWindowText,
   refuseLanding,

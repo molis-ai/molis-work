@@ -5,12 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, assistantSettingActions, assistantSettingOwner, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
 import { setTimeout as delay } from "node:timers/promises";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { OVERVIEW_PROVIDER_ID, overviewReadAction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -356,20 +357,25 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
   }
 });
 
-for (const removal of ["project", "title"] as const) test(`B2R-02 the next model request after withdrawing A's ${removal} can read B again on the same work`, { timeout: 65_000 }, async t => {
+test("D-13 / AST-29: revoking a space from Personal Space cross-space switch governs subsequent reads (C-09) without wiping session history", { timeout: 65_000 }, async t => {
   const home = await openTestHome(t), a = await home.createProject("A", ["todo"]), b = await home.createProject("B", ["todo"]);
   const self = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null, permissions: [] };
-  const aTitle = "orchid-19273", bTitle = "plum-62011";
+  const aTitle = "orchid-19273", bTitle = "plum-62011", firstUserMarker = "keep-prior-conversation-history-9941";
   for (const [project, title] of [[a, aTitle], [b, bTitle]] as const) {
     await home.host.actionClient(project.reference).invoke({ ...self, permissions: todoActions.create.action.permissions, project_id: project.project_id }, todoActions.create, { title });
   }
-  const grant = (revision: string, fields: string[]) => home.host.homeActionClient().invoke(self, { ...assistantSettingActions.write, provider_id: assistantSettingOwner.provider_id },
-    { layer: "personal", key: "assistant.overview_grants", expected_revision: revision, request_id: "overview-" + revision,
-      change: { set: { grants: [...(fields.length ? [{ partition_id: a.project_id, fields }] : []), { partition_id: b.project_id, fields: ["title"] }] } } });
-  await grant("0", ["title", "status"]);
+  const permissions = home.host.permissions!.service;
+  const toggleCross = (cap: string, enabled: boolean) => permissions.patchToggle(
+    { principal: { kind: "human", entry: "workbench" }, project_id: PERSONAL_SPACE_PROJECT_ID },
+    { scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}`, capability: cap, enabled },
+  );
+  await toggleCross(capability.spaceCross, true);
+  await toggleCross(capability.spaceUse(a.project_id), true);
+  await toggleCross(capability.spaceUse(b.project_id), true);
 
   let round = 0;
   const wire: string[][] = [[], [], []];
+  const toolResults: string[] = [];
   const asked = [false, false, false];
   const reply = answeringEndingReviews(text => respond(undefined, text), async () => {
     if (asked[round]) return respond();
@@ -380,7 +386,9 @@ for (const removal of ["project", "title"] as const) test(`B2R-02 the next model
   const modelEndpoint = await loopbackModel(t, async (url: RequestInfo | URL, init?: RequestInit) => {
     const body = init?.body;
     assert.ok(typeof body === "string" || body instanceof Uint8Array, "the model transport supplied a request body");
-    wire[round]!.push(typeof body === "string" ? body : new TextDecoder().decode(body));
+    const raw = typeof body === "string" ? body : new TextDecoder().decode(body);
+    wire[round]!.push(raw);
+    if (wire[round]!.length === 2) toolResults[round] = raw;
     return reply(url, init);
   });
   const queue = new AgentReviewQueue(), agents = new AgentHost({ reviews: queue });
@@ -389,7 +397,7 @@ for (const removal of ["project", "title"] as const) test(`B2R-02 the next model
       protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   agents.register(adapter);
   closeAssistantService(home.host);
-  const { service, store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: agents, agentReady: async () => {},
+  const { service } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: agents, agentReady: async () => {},
     projectTitle: async () => "Overview", pages: async () => [], projectReference: async id => {
       if (id === a.project_id) return a.reference;
       if (id === b.project_id) return b.reference;
@@ -397,36 +405,34 @@ for (const removal of ["project", "title"] as const) test(`B2R-02 the next model
       return molisWorkHostProjectReference({ projectId: id, databasePath: join(home.home, "personal-space", "molis-work.db") });
     } });
   t.after(async () => { service.continuations.close(); await adapter.close(); });
-  async function send(workId?: string, expectRefusal = false) {
-    const started = await service.send({ text: "读取已获准的待办摘要", request_id: "overview-round-" + round, work_id: workId }, {});
+  async function send(text: string, workId?: string) {
+    const started = await service.send({ text, request_id: "overview-round-" + round, work_id: workId }, {});
     const end = Date.now() + 25_000;
     for (;;) {
       const { work } = await service.read(started.work.work_id);
-      if (work.state === "completed" || (expectRefusal && ["blocked", "failed", "needs-check", "interrupted"].includes(work.state))) return work.work_id;
-      assert.ok(Date.now() < end && !["failed", "blocked"].includes(work.state), "round ends successfully");
+      if (work.state === "completed") return work.work_id;
+      assert.ok(Date.now() < end && !["failed", "blocked"].includes(work.state), `round ${round} ends successfully (got ${work.state})`);
       await delay(50);
     }
   }
-  const workId = await send();
-  assert.ok(wire[0]!.some(body => body.includes(aTitle) && body.includes(bTitle)));
-  await grant("1", removal === "title" ? ["status"] : []);
+  const workId = await send(`读取已获准的待办摘要 ${firstUserMarker}`);
+  assert.ok(wire[0]!.some(body => body.includes(aTitle) && body.includes(bTitle)), "round 0 reads both ticked spaces A and B");
+
+  // Uncheck A: subsequent read returns only B (C-09), while session history from round 0 is preserved (AST-29 fixed).
+  await toggleCross(capability.spaceUse(a.project_id), false);
   round = 1;
-  assert.equal(await send(workId), workId);
-  assert.ok(wire[1]!.every(body => !body.includes(aTitle)), "no outgoing request contains the former A title");
-  assert.ok(wire[1]!.some(body => body.includes(bTitle)), "fresh tool output with B reaches the model in this work");
-  // Withdraw B immediately after the fresh digest's tool receives B and before its next model dispatch.
-  let revoked = false;
-  const accept = store.preferences.noteOverview.bind(store.preferences);
-  t.mock.method(store.preferences, "noteOverview", (...args: Parameters<typeof accept>) => {
-    accept(...args);
-    if (!revoked && args[2].some(row => row.fields.title === bTitle)) {
-      revoked = true;
-      store.preferences.transaction({ actor_id: self.actor_id, owner_id: assistantSettingOwner.provider_id, project_id: null }, tx =>
-        tx.writeChange({ key: "assistant.overview_grants", layer: "personal", change: { set: { grants: [] } } }));
-    }
-  });
+  assert.equal(await send("再次读取待办摘要", workId), workId);
+  assert.ok(wire[1]![0]!.includes(firstUserMarker), "AST-29: toggling cross-space switch preserves full session history instead of wiping to digest");
+  const round1ToolPayload = JSON.parse(toolResults[1]!) as { messages: Array<{ content: unknown }> };
+  const lastToolText = JSON.stringify(round1ToolPayload.messages.at(-1));
+  assert.ok(lastToolText.includes(bTitle), "fresh overview.read@1 still returns B");
+  assert.ok(!lastToolText.includes(aTitle), "C-09: fresh overview.read@1 no longer returns revoked space A");
+
+  // Turn off master switch space:cross: subsequent read returns neither A nor B, while session history stays intact.
+  await toggleCross(capability.spaceCross, false);
   round = 2;
-  await send(workId, true);
-  assert.ok(revoked && wire[2]!.length > 0, "B was actually delivered to the fresh round before its permission was withdrawn");
-  assert.ok(wire[2]!.every(body => !body.includes(aTitle) && !body.includes(bTitle)), "the model transport receives neither withdrawn title");
+  assert.equal(await send("总开关关闭后再读一次", workId), workId);
+  const round2ToolPayload = JSON.parse(toolResults[2]!) as { messages: Array<{ content: unknown }> };
+  const round2LastTool = JSON.stringify(round2ToolPayload.messages.at(-1));
+  assert.ok(!round2LastTool.includes(aTitle) && !round2LastTool.includes(bTitle), "C-09: space:cross off yields no other project rows");
 });

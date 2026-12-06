@@ -32,7 +32,8 @@ export class ComputerSettings {
   private saved: Saved;
 
   constructor(homeDirectory: string) {
-    this.file = path.join(homeDirectory, "computer", "settings.json");
+    const resolvedHome = fs.existsSync(homeDirectory) ? fs.realpathSync(homeDirectory) : homeDirectory;
+    this.file = path.join(resolvedHome, "computer", "settings.json");
     this.saved = this.read();
   }
 

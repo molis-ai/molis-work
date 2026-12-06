@@ -4,7 +4,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { scopedDeskContext } from "./computer-round.js";
 import { computerWindowTarget, expectedComputerWindow, NO_APP_SCOPE, sameComputerWindow, type ComputerWindowTarget } from "./computer-target.js";
 import type { ComputerActivity } from "@molis-ai/molis-work-contracts/services/computer";
-import { showsMolis, tierOf, type AppTierVerdict } from "./app-tiers.js";
+import { defaultSelfPids, isSelfProcess, showsMolis, tierOf, type AppTierVerdict } from "./app-tiers.js";
 import { isUnnamedContainer, modelImageReason, nodeIsClickable, observationExpired, pointerFromNode, roleName } from "./computer-act.js";
 import { isHelperFailure, isRefused, refused } from "./computer-errors.js";
 import { injectDesktopAction } from "./computer-inject.js";
@@ -142,6 +142,8 @@ export interface DeskContext {
   release(context: HostSurfaceContext, ended?: HostSurfaceRoundEnd): void;
   /** Clock for an observation's age. Tests pass one; a real desk uses the wall clock. */
   now?(): number;
+  /** Real OS PIDs belonging to Molis Work itself (C-07); defaults to `defaultSelfPids()`. */
+  selfPids?(): readonly number[];
 }
 
 /**
@@ -161,6 +163,7 @@ export class ComputerDriver {
     private readonly useWindow?: (expected: ComputerWindowTarget | null) => void) {}
 
   private now(): number { return this.ctx.now?.() ?? Date.now(); }
+  private selfPids(): readonly number[] { return this.ctx.selfPids?.() ?? defaultSelfPids(); }
 
   private surfaceDriver: HostSurfaceDriver | undefined;
 
@@ -278,7 +281,15 @@ export class ComputerDriver {
 
   private forbidCheck(state: AppState, action?: string): void {
     const title = state.window?.title ?? "";
-    const why = refuseDespiteWindowText({ app: { bundle_id: state.bundle_id, name: state.name }, windowTitle: title, windowText: title, ...(action ? { action } : {}), userForbidden: this.ctx.settings.forbiddenIds() });
+    const why = refuseDespiteWindowText({
+      app: { bundle_id: state.bundle_id, name: state.name },
+      pid: state.pid,
+      selfPids: this.selfPids(),
+      windowTitle: title,
+      windowText: title,
+      ...(action ? { action } : {}),
+      userForbidden: this.ctx.settings.forbiddenIds(),
+    });
     if (why) throw refused("outside-target", why);
   }
 
@@ -288,7 +299,7 @@ export class ComputerDriver {
       { pid: state.pid, rect: expected_window.frame, scale: 1, expected_window }, undefined, assertCurrent)
       .catch(error => { requireSynchronous(assertCurrent?.()); throw windowChanged(error) ? error : this.translate(error); });
     requireSynchronous(assertCurrent?.());
-    const why = refuseCapture({ targetPid: state.pid, includedPids: shot.included_pids, passwordFields: shot.password_fields, coveredFields: shot.masked });
+    const why = refuseCapture({ targetPid: state.pid, includedPids: shot.included_pids, passwordFields: shot.password_fields, coveredFields: shot.masked, selfPids: this.selfPids() });
     if (why) throw refused("outside-target", why);
     const png = Buffer.from(shot.png, "base64");
     this.ctx.emitFrame(png);
@@ -393,6 +404,7 @@ export class ComputerDriver {
       await injectDesktopAction(aimed, target, at, target.pid, {
         helper: this.ctx.helper, ctx: this.ctx, assertCurrent: () => this.ctx.assertReady(context), settled: () => this.settled(), landsOnTarget: point => this.landsOnTarget(point, originalWindow.window_id),
         pointerTarget: (x, y) => this.pointerTarget(x, y, state, expected.assessed_pointer !== undefined), focusedField: () => this.focusedField(),
+        selfPids: this.selfPids(),
         ...(originalWindow.document_hash ? { documentHash: originalWindow.document_hash } : {}),
         ...(expected.assessed_pointer ? { assessedPointer: expected.assessed_pointer } : {}),
       });
@@ -468,16 +480,19 @@ export class ComputerDriver {
     catch (error) { throw this.translate(error); }
     // Prologue judged the switch by exactly this identity: an app that answers to another one is not the app approved.
     if (state.bundle_id !== bundleId) throw refused("outside-target", `打开的应用是「${state.bundle_id}」，不是要求的「${bundleId}」`);
+    if (isSelfProcess(state.pid, this.selfPids())) {
+      rememberRefusal(this.ctx, { bundle_id: known.bundle_id, name: known.name }, refused("outside-target", "禁区：Molis Work 自己的进程窗口：助理不能操作自己的确认卡"));
+    }
     this.ctx.setTarget(state.window && state.target ? { bundle_id: bundleId, name: state.name || known.name, pid: state.pid, verdict } : null);
     this.ctx.changed();
     this.progress.reset();
     return state;
   }
 
-  /** The point is on the target app and not on a window that shows Molis Work. The helper checks again at the last moment. */
+  /** The point is on the target app and not on Molis Work's own OS process. The helper checks again at the last moment. */
   private async landsOnTarget(point: [number, number], windowId: number): Promise<void> {
     const probe = await this.ctx.helper.call<LandingProbe>("probe.point", { point });
-    const why = refuseLanding(probe, this.ctx.target()?.pid ?? -1);
+    const why = refuseLanding(probe, this.ctx.target()?.pid ?? -1, this.selfPids());
     if (why || probe.window?.id !== windowId) throw refused("outside-target", why ?? "落点不在原应用窗口");
   }
 
@@ -486,9 +501,11 @@ export class ComputerDriver {
     if (!target || !state?.window || !state.target) throw refused("outside-target", "无法核对原点击位置");
     const probe = await this.ctx.helper.call<LandingProbe & { element?: { name?: string; fingerprint?: string; name_truncated?: boolean } }>(
       "probe.point", { point: [state.window.frame[0] + x, state.window.frame[1] + y] });
-    const why = refuseLanding(probe, target.pid);
+    const selfPids = this.selfPids();
+    const why = refuseLanding(probe, target.pid, selfPids);
     if (why || probe.window?.id !== state.target.window_id) {
-      if (requireUncovered || showsMolis(probe.window?.title ?? "") || showsMolis(probe.element?.window_title ?? "")) {
+      if (requireUncovered || isSelfProcess(probe.window?.pid, selfPids) || isSelfProcess(probe.element?.pid, selfPids)
+        || showsMolis(probe.window?.title ?? "") || showsMolis(probe.element?.window_title ?? "")) {
         throw refused("outside-target", why ?? "原坐标不再落在原应用窗口");
       }
       return { label: "", fingerprint: "", truncated: true };

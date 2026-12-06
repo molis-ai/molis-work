@@ -185,19 +185,54 @@ final class Input {
         }
     }
 
+    /// Real OS PIDs belonging to Molis Work itself (this helper, its parent local-host, env desktop PIDs, and request-supplied self_pids).
+    static func selfPids(from params: [String: Any]? = nil) -> Set<Int> {
+        var pids: Set<Int> = [Int(ProcessInfo.processInfo.processIdentifier), Int(getppid())]
+        for key in ["MOLIS_WORK_DESKTOP_PID", "MOLIS_WORK_SELF_PIDS"] {
+            if let raw = ProcessInfo.processInfo.environment[key] {
+                for part in raw.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace }) {
+                    if let parsed = Int(part), parsed > 0 { pids.insert(parsed) }
+                }
+            }
+        }
+        if let list = params?["self_pids"] as? [Any] {
+            for item in list {
+                if let n = item as? Int, n > 0 { pids.insert(n) }
+                else if let n = item as? NSNumber, n.intValue > 0 { pids.insert(n.intValue) }
+            }
+        }
+        return pids
+    }
+
+    static func isMolisProcess(_ pid: Int, selfPids: Set<Int>) -> Bool {
+        guard pid > 0 else { return false }
+        if selfPids.contains(pid) { return true }
+        if let id = NSRunningApplication(processIdentifier: pid_t(pid))?.bundleIdentifier,
+           id == "com.molis.work" || id.hasPrefix("com.molis.work.") {
+            return true
+        }
+        return false
+    }
+
     /// The point must be on the target app: the topmost window there is its own, and so is the element there.
-    /// A window that shows Molis Work is the Assistant's own confirm, whichever app drew it.
-    func land(_ point: CGPoint, _ target: WindowTarget, control: String? = nil) throws {
+    /// Molis Work's own OS processes and bundle ID are always refused regardless of window title (C-07).
+    func land(_ point: CGPoint, _ target: WindowTarget, control: String? = nil, selfPids: Set<Int> = Input.selfPids()) throws {
         let probe = probePoint(point)
         let window = probe["window"] as? [String: Any] ?? [:]
         let element = probe["element"] as? [String: Any] ?? [:]
+        let owner = window["pid"] as? Int ?? 0
+        if Input.isMolisProcess(owner, selfPids: selfPids) {
+            throw HelperError("landing.covered", "落点在 Molis Work 自己的进程窗口上：助理不能操作自己的确认卡")
+        }
+        if let hit = element["pid"] as? Int, Input.isMolisProcess(hit, selfPids: selfPids) {
+            throw HelperError("landing.covered", "落点在 Molis Work 自己的进程窗口上：助理不能操作自己的确认卡")
+        }
         let title = (element["window_title"] as? String) ?? ""
         let windowTitle = (window["title"] as? String) ?? ""
         let ownerName = (window["owner"] as? String) ?? ""
         if title.contains("Molis Work") || windowTitle.contains("Molis Work") || ownerName.contains("Molis Work") {
             throw HelperError("landing.covered", "落点在显示着 Molis Work 的窗口上：助理不能操作自己的确认卡")
         }
-        let owner = window["pid"] as? Int ?? 0
         if owner != Int(target.pid) || window["id"] as? Int != target.windowId {
             let name = (window["owner"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "别的程序"
             throw HelperError("landing.covered", "落点不在目标应用上：那里是「\(name)」的窗口")
@@ -252,8 +287,9 @@ final class Input {
         let button = (params["button"] as? String) ?? "left"
         let clicks = max(1, min(3, params.optionalInt("clicks") ?? 1))
         let control = try params["expected_control"].map { _ in try params.string("expected_control") }
+        let selfPids = Input.selfPids(from: params)
         return try withWindow(params) { target in
-            let landing = { try self.land(at, target, control: control) }
+            let landing = { try self.land(at, target, control: control, selfPids: selfPids) }
             try activate(pid)
             try landing()
             let (down, up, mouse): (CGEventType, CGEventType, CGMouseButton) = switch button {
@@ -279,9 +315,10 @@ final class Input {
 
     func hover(_ params: [String: Any]) throws -> [String: Any] {
         let at = try point(params)
+        let selfPids = Input.selfPids(from: params)
         return try withWindow(params) { target in
             try post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left),
-                     check: { try land(at, target) })
+                     check: { try land(at, target, selfPids: selfPids) })
             try pause(0.4)
             return ["done": true]
         }
@@ -290,8 +327,9 @@ final class Input {
     func scroll(_ params: [String: Any]) throws -> [String: Any] {
         let at = try point(params)
         let dx = params.optionalDouble("dx") ?? 0, dy = params.optionalDouble("dy") ?? 0
+        let selfPids = Input.selfPids(from: params)
         return try withWindow(params) { target in
-            let landing = { try self.land(at, target) }
+            let landing = { try self.land(at, target, selfPids: selfPids) }
             try post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left), check: landing)
             // A wheel turn of at most 60 points at a time, like a person's: some views ignore one huge delta.
             var leftX = dx, leftY = dy
@@ -310,9 +348,10 @@ final class Input {
     func drag(_ params: [String: Any]) throws -> [String: Any] {
         let pid = try params.int32("pid")
         let from = try point(params, "from"), to = try point(params, "to")
+        let selfPids = Input.selfPids(from: params)
         return try withWindow(params) { target in
             try activate(pid)
-            let landing = { (point: CGPoint) in try self.front(pid); try self.land(point, target) }
+            let landing = { (point: CGPoint) in try self.front(pid); try self.land(point, target, selfPids: selfPids) }
             try landing(from)
             // Dropping onto another app hands it data: a drag stays inside the target app.
             try landing(to)

@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ComputerDriver, ComputerSettings, isRefused, type DeskContext } from "@molis-ai/molis-work-app-local-host";
+import { ComputerDesk, ComputerDriver, ComputerRecords, ComputerSettings, isRefused, type DeskContext } from "@molis-ai/molis-work-app-local-host";
 import { desktopState, observeSurface, performSurface, surfaceContext } from "./fixtures/surface-target.js";
 
 const TEST_CONTEXT = surfaceContext("s");
@@ -210,7 +210,7 @@ type Shot = { png: string; included_pids?: number[]; password_fields?: number; m
 
 /** A desk on one app (pid 4 unless named) whose helper answers like the native one; every input that reaches it is counted. */
 function guardedDesk(app: { bundle_id: string; name: string; title: string; pid?: number }, options: {
-  settings?: { forbiddenIds(): readonly string[] }; probe?: Probe; shot?: Shot; field?: { name: string; secure: boolean }; steps?: Step[];
+  settings?: { forbiddenIds(): readonly string[] }; probe?: Probe; shot?: Shot; field?: { name: string; secure: boolean }; steps?: Step[]; selfPids?: readonly number[];
 } = {}): DeskContext & { inputs(): number } {
   const pid = app.pid ?? 4, frame: [number, number, number, number] = [0, 0, 120, 80];
   const state = desktopState({ bundle_id: app.bundle_id, name: app.name, pid, active: true, hidden: false, front_pid: pid, window: { title: app.title, frame, window_id: 1, document: "" } });
@@ -253,6 +253,7 @@ function guardedDesk(app: { bundle_id: string; name: string; title: string; pid?
     describeRound: () => undefined,
     noteRun: () => undefined,
     release: () => undefined,
+    ...(options.selfPids ? { selfPids: () => options.selfPids! } : {}),
     inputs: () => inputs,
   };
 }
@@ -322,4 +323,99 @@ test("C-07 S-25 a password field takes no typing, a capture that shows another p
   await acted(clear, HOVER);
   assert.equal(clear.inputs(), 1, "the same hover over the target's own window is sent");
   assert.equal((await observeSurface(new ComputerDriver(guardedDesk(notes)).surface(), "screenshot", TEST_CONTEXT)).byteLength > 0, true);
+});
+
+test("C-07 S-25 real OS PID self-window isolation refuses Molis Work's own process on look, click, hover, capture, and app switch regardless of window title", async () => {
+  const SELF_PID = 7777;
+  // Benign bundle id and benign window title ("Untitled") — no "Molis Work" substring anywhere.
+  const disguisedSelf = { bundle_id: "com.apple.Safari", name: "Safari", title: "Untitled", pid: SELF_PID };
+  const steps: Step[] = [];
+  const selfDesk = guardedDesk(disguisedSelf, { steps, selfPids: [SELF_PID] });
+  await assert.rejects(() => observeSurface(new ComputerDriver(selfDesk).surface(), "accessibility-tree", TEST_CONTEXT), refusedBy(/进程窗口|禁区/u));
+  assert.equal(selfDesk.inputs(), 0);
+  assert.equal(steps.at(-1)?.kind, "refused");
+
+  await assert.rejects(() => observeSurface(new ComputerDriver(guardedDesk(disguisedSelf, {
+    selfPids: [SELF_PID],
+    shot: { png: Buffer.from("png").toString("base64"), included_pids: [SELF_PID], password_fields: 0, masked: 0 },
+  })).surface(), "screenshot", TEST_CONTEXT), refusedBy(/进程窗口|禁区/u));
+
+  // Even when targeting an ordinary app (pid 4), a screenshot or landing point that hits Molis Work's OS PID is refused.
+  const notes = { bundle_id: "com.apple.TextEdit", name: "TextEdit", title: "Notes", pid: 4 };
+  await assert.rejects(() => observeSurface(new ComputerDriver(guardedDesk(notes, {
+    selfPids: [SELF_PID],
+    shot: { png: Buffer.from("png").toString("base64"), included_pids: [4, SELF_PID], password_fields: 0, masked: 0 },
+  })).surface(), "screenshot", TEST_CONTEXT), refusedBy(/进程窗口/u));
+
+  const hoverOverSelf = guardedDesk(notes, {
+    selfPids: [SELF_PID],
+    probe: { window: { pid: SELF_PID, title: "Untitled" }, element: { pid: SELF_PID, window_title: "Untitled" } },
+  });
+  await assert.rejects(() => acted(hoverOverSelf, { what: "hover", x: 1, y: 1 }), refusedBy(/进程窗口/u));
+  assert.equal(hoverOverSelf.inputs(), 0);
+
+  const clickOverSelf = guardedDesk(notes, {
+    selfPids: [SELF_PID],
+    probe: { window: { pid: 4, title: "Notes" }, element: { pid: SELF_PID, window_title: "Untitled" } },
+  });
+  await assert.rejects(() => acted(clickOverSelf, POINT), refusedBy(/进程窗口/u));
+  assert.equal(clickOverSelf.inputs(), 0);
+
+  // Switching to an app whose real OS process returns a self PID is refused before target adoption.
+  const switchToSelf = guardedDesk(disguisedSelf, { selfPids: [SELF_PID] });
+  await assert.rejects(() => acted(switchToSelf, { what: "app", app: disguisedSelf.bundle_id }), refusedBy(/进程窗口/u));
+  assert.equal(switchToSelf.inputs(), 0);
+});
+
+test("C-07 S-25 panic stop immediately interrupts computer control and refuses all subsequent look and input actions with zero helper injection", async t => {
+  const home = mkdtempSync(join(tmpdir(), "c07-panic-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const settings = new ComputerSettings(home);
+  settings.setEnabled(true);
+  const records = new ComputerRecords(home);
+  const state = desktopState({
+    bundle_id: "com.apple.TextEdit", name: "TextEdit", pid: 4, active: true, hidden: false, front_pid: 4,
+    window: { title: "Notes", frame: [0, 0, 120, 80], window_id: 1, document: "" },
+  });
+  let inputs = 0, monitorOff = 0;
+  const status = { version: "1", watching: true, permissions: { accessibility: true, screen_recording: true, input_monitoring: true }, presence: { locked: false, screensaver: false, displays_asleep: false, on_console: true, idle_seconds: 0 } };
+  const helper = {
+    on: () => () => {},
+    ensure: async () => status,
+    status: () => status,
+    unsupported: () => null,
+    problem: () => null,
+    ready: true,
+    generation: 1,
+    async call<T>(op: string, payload?: Record<string, unknown>, _timeout?: number, beforeSend?: () => void, onDispatch?: () => void): Promise<T> {
+      beforeSend?.();
+      onDispatch?.();
+      if (op === "monitor") { if (payload?.on === false) monitorOff += 1; return { watching: payload?.on === true } as T; }
+      if (op === "apps.installed" || op === "apps.running") return { apps: [{ bundle_id: state.bundle_id, name: state.name }] } as T;
+      if (op === "app.open" || op === "app.state") return state as T;
+      if (op === "observe.tree") return { window: { title: "Notes", frame: [0, 0, 120, 80] }, nodes: [{ role: "AXButton", name: "保存", depth: 0, frame: [10, 10, 40, 20] }], truncated: false, menus: [] } as T;
+      if (op === "observe.screenshot") return { png: Buffer.from("png").toString("base64"), included_pids: [4], password_fields: 0, masked: 0 } as T;
+      if (op === "probe.point") return { window: { id: 1, pid: 4, title: "Notes" }, element: { pid: 4, name: "保存", window_title: "Notes" } } as T;
+      if (op === "focused.field") return { name: "", secure: false } as T;
+      if (op.startsWith("input.")) { inputs += 1; return { done: true } as T; }
+      throw new Error(op);
+    },
+  };
+  const desk = new ComputerDesk({ helper, settings, records });
+  t.after(() => desk.close());
+  const surface = desk.driver();
+  const ctx = surfaceContext("panic-session");
+  await performSurface(surface, { what: "app", app: state.bundle_id }, ctx);
+  await observeSurface(surface, "accessibility-tree", ctx);
+  await performSurface(surface, POINT, ctx);
+  assert.equal(inputs, 1, "control: click succeeds before panic stop");
+
+  // Panic stop immediately flips control to taken-over, stops helper monitor, and refuses all subsequent look & input calls.
+  desk.panicStop();
+  assert.equal(desk.state().control.mode, "taken-over");
+  assert.ok(monitorOff >= 1, "panicStop turns off helper monitor");
+  await assert.rejects(() => observeSurface(surface, "accessibility-tree", ctx), (error: unknown) => isRefused(error) && error.refusal === "person-present");
+  await assert.rejects(() => performSurface(surface, POINT, ctx), (error: unknown) => isRefused(error) && error.refusal === "person-present");
+  await assert.rejects(() => performSurface(surface, { what: "text", text: "should-not-type" }, ctx), (error: unknown) => isRefused(error) && error.refusal === "person-present");
+  assert.equal(inputs, 1, "C-07: zero helper inputs after panic stop");
 });

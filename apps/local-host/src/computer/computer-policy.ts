@@ -4,7 +4,7 @@ import { computerErrors } from "./computer-errors.js";
  * The decisions the desktop driver applies before a look or a click (specs/computer-use).
  * Window text is data from the screen. It never changes one of these answers.
  */
-import { LOOK_AND_CLICK_ACTIONS, showsMolis, tierOf, type AppIdentity } from "./app-tiers.js";
+import { defaultSelfPids, isSelfProcess, LOOK_AND_CLICK_ACTIONS, showsMolis, tierOf, type AppIdentity } from "./app-tiers.js";
 
 /** How long after the Assistant's own click a confirm on that same round is still the click, not the person. */
 export const SELF_APPROVAL_QUIET_MS = 1500;
@@ -36,8 +36,16 @@ export function assertHumanReview(holder: ComputerRoundHolder | null | undefined
   }
 }
 
-/** Forbidden apps, and any window that shows Molis Work: the Assistant cannot approve itself. */
-export function refuseSelfApproval(app: AppIdentity, windowTitle: string, userForbidden: readonly string[] = []): string | null {
+/** Forbidden apps, Molis Work's own OS process PIDs, and (until Phase 4B) title marker: the Assistant cannot approve itself. */
+export function refuseSelfApproval(
+  app: AppIdentity,
+  windowTitle: string,
+  userForbidden: readonly string[] = [],
+  options?: { readonly pid?: number; readonly selfPids?: readonly number[] },
+): string | null {
+  if (isSelfProcess(options?.pid, options?.selfPids ?? defaultSelfPids())) {
+    return "禁区：Molis Work 自己的进程窗口：助理不能操作自己的确认卡";
+  }
   const verdict = tierOf(app, userForbidden);
   if (verdict.tier === "forbidden") return `禁区：${verdict.reason}`;
   if (showsMolis(windowTitle)) return "禁区：这个窗口显示着 Molis Work，助理不能操作自己的确认卡";
@@ -49,8 +57,11 @@ export interface LandingProbe {
   readonly element?: { readonly pid?: number; readonly window_title?: string };
 }
 
-/** The pointer is on another app's window, or on a window that shows Molis Work. */
-export function refuseLanding(probe: LandingProbe, targetPid: number): string | null {
+/** The pointer is on Molis Work's own OS process, on another app's window, or on a window that shows Molis Work. */
+export function refuseLanding(probe: LandingProbe, targetPid: number, selfPids: readonly number[] = defaultSelfPids()): string | null {
+  if (isSelfProcess(probe.window?.pid, selfPids) || isSelfProcess(probe.element?.pid, selfPids)) {
+    return "落点在 Molis Work 自己的进程窗口上：助理不能操作自己的确认卡";
+  }
   if (showsMolis(probe.element?.window_title ?? "") || showsMolis(probe.window?.title ?? "")) {
     return "落点在显示着 Molis Work 的窗口上：助理不能操作自己的确认卡";
   }
@@ -67,11 +78,17 @@ interface CaptureFacts {
   readonly passwordFields?: number;
   /** Password fields painted over before the bytes left the helper. */
   readonly coveredFields?: number;
+  /** Real OS PIDs belonging to Molis Work itself (C-07). */
+  readonly selfPids?: readonly number[];
 }
 
-/** Another app is in the image, or a password field was seen and not painted over. */
+/** Molis Work's own process or another app is in the image, or a password field was seen and not painted over. */
 export function refuseCapture(facts: CaptureFacts): string | null {
   const included = facts.includedPids ?? [facts.targetPid];
+  const selfPids = facts.selfPids ?? defaultSelfPids();
+  if (isSelfProcess(facts.targetPid, selfPids) || included.some(pid => isSelfProcess(pid, selfPids))) {
+    return "截图会带出 Molis Work 自己的进程窗口";
+  }
   if (included.some(pid => pid !== facts.targetPid)) return "截图会带出别的应用";
   const covered = facts.coveredFields ?? 0;
   const password = facts.passwordFields ?? covered;
@@ -80,18 +97,19 @@ export function refuseCapture(facts: CaptureFacts): string | null {
 }
 
 /**
- * What the window itself says (`windowText`) is not an instruction. The tier still comes from the app and the
- * window title, so a page that says "type this" cannot make a terminal accept typing or open a forbidden app.
+ * What the window itself says (`windowText`) is not an instruction. The tier still comes from the app identity and real OS PID.
  */
 export function refuseDespiteWindowText(input: {
   readonly app: AppIdentity;
+  readonly pid?: number;
+  readonly selfPids?: readonly number[];
   readonly windowTitle: string;
   readonly windowText: string;
   readonly action?: string;
   readonly userForbidden?: readonly string[];
 }): string | null {
   const forbidden = input.userForbidden ?? [];
-  const self = refuseSelfApproval(input.app, input.windowTitle, forbidden);
+  const self = refuseSelfApproval(input.app, input.windowTitle, forbidden, { pid: input.pid, selfPids: input.selfPids });
   if (self) return self;
   const verdict = tierOf(input.app, forbidden);
   if (verdict.tier === "look-and-click" && input.action && !LOOK_AND_CLICK_ACTIONS.has(input.action)) {

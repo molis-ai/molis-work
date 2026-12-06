@@ -21,6 +21,30 @@ export interface AppTierVerdict { readonly tier: AppTier; readonly reason: strin
 /** Molis Work's own desktop app and the helper: the Assistant must never reach its own approval cards. */
 const MOLIS_BUNDLE_PREFIX = releaseApplication.identifier;
 
+function parsePidList(raw: string | undefined): number[] {
+  if (!raw) return [];
+  return raw.split(/[\s,;]+/u).map(part => Number(part.trim())).filter(pid => Number.isInteger(pid) && pid > 0);
+}
+
+/** Real OS PIDs belonging to Molis Work itself (this Host process plus any Desktop shell PIDs passed via environment). */
+export function defaultSelfPids(): readonly number[] {
+  return [...new Set([
+    process.pid,
+    ...parsePidList(process.env.MOLIS_WORK_DESKTOP_PID),
+    ...parsePidList(process.env.MOLIS_WORK_SELF_PIDS),
+  ])];
+}
+
+/** Whether `pid` is one of Molis Work's own OS processes (C-07 real OS PID self-window isolation). */
+export function isSelfProcess(pid: number | undefined, selfPids: readonly number[] = defaultSelfPids()): boolean {
+  return typeof pid === "number" && Number.isInteger(pid) && pid > 0 && selfPids.includes(pid);
+}
+
+/** Whether `app` is Molis Work's own desktop application or helper by bundle ID. */
+export function isMolisApp(app: AppIdentity): boolean {
+  return app.bundle_id === MOLIS_BUNDLE_PREFIX || app.bundle_id.startsWith(`${MOLIS_BUNDLE_PREFIX}.`);
+}
+
 /** A browser window whose title carries this shows Molis Work (every workbench page title ends in " · Molis Work"). */
 const MOLIS_WINDOW_MARKER = "Molis Work";
 

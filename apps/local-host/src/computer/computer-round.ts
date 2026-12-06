@@ -68,6 +68,7 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
     noteRun: (_context, runId) => use(() => desk.noteRun(context, runId)),
     release: (_context, ended) => desk.release(context, ended),
     ...(desk.now ? { now: () => use(() => desk.now!()) } : {}),
+    ...(desk.selfPids ? { selfPids: () => use(() => desk.selfPids!()) } : {}),
   };
   return { ctx, assertCurrent, dispatches: () => dispatches, acknowledged: () => acknowledged,
     useWindow(expected: ComputerWindowTarget | null) { assertCurrent(); window = expected; },

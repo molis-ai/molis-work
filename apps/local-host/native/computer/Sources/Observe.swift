@@ -268,7 +268,9 @@ enum Observe {
               let focused, let frame = AX.frame(focused), let windowId = windowId(frame: frame, among: windows) else { return nil }
         let title = AX.string(focused, kAXTitleAttribute) ?? ""
         let owner = app.localizedName ?? ""
-        let forbidden = title.localizedCaseInsensitiveContains("Molis Work") || owner.localizedCaseInsensitiveContains("Molis Work")
+        let selfPids = Input.selfPids()
+        let forbidden = Input.isMolisProcess(Int(app.processIdentifier), selfPids: selfPids)
+            || title.localizedCaseInsensitiveContains("Molis Work") || owner.localizedCaseInsensitiveContains("Molis Work")
         let points = rectArray(frame)
         let rounded = CGRect(x: points[0], y: points[1], width: points[2], height: points[3])
         return WindowTarget(bundleId: bundleId, pid: app.processIdentifier, launchTime: launchTime, windowId: windowId,

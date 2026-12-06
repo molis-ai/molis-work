@@ -52,15 +52,18 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       if (recent.length >= policy.max_calls_per_minute) throw new ActionError("actions.rate_limited", "这项能力一分钟内调用次数太多，请稍后再试");
       recent.push(now); callWindows.set(key, recent);
     }
-    const lifetime = policy?.timeout_ms === undefined ? undefined : createExecutionLifetime({ signal: context.signal,
-      timeout: { milliseconds: policy.timeout_ms, reason: new ActionError("actions.timeout", "这项能力执行超时，已停止本机等待；请检查结果后决定是否重试") } });
-    const callerSignal = lifetime?.signal ?? context.signal;
+    // The declared deadline ends only the caller's wait. The work goes on and what it commits after is kept: a result that arrives late is
+    // still the work's, maybe paid for (decision 70, D-34). Cancelling, revoking and stopping still end it and fence its writes (C-09).
+    const clock = policy?.timeout_ms === undefined ? undefined : createExecutionLifetime({ signal: context.signal,
+      timeout: { milliseconds: policy.timeout_ms, reason: new ActionError("actions.timeout", "这项能力没有在声明的时限内答完，已停止等待；它稍后完成的结果仍会保存，请稍后查看") } });
+    // The work's own signal ends when the work settles or is cancelled, never on the clock.
+    const run = clock ? createExecutionLifetime({ ...(context.signal ? { signal: context.signal } : {}) }) : undefined;
+    const callerSignal = context.signal;
     const executionSignal = callerSignal ? AbortSignal.any([callerSignal, providerSignal]) : providerSignal;
     const registration = registry.registrationToken(registeredDefinition);
     let executing = true;
     const assertCurrent = () => outsideDirectoryPass(() => {
       if (!executing) throw new ActionError("actions.expired", "原调用已经结束，不能继续产生副作用");
-      lifetime?.assertActive();
       context.signal?.throwIfAborted();
       checkDecision?.check();
       if (registry.registrationToken(registeredDefinition) !== registration) throw new ActionError("actions.provider_changed", "能力已重新加载，不能继续原副作用");
@@ -73,7 +76,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       const execution: ActionExecutionContext = { ...actionExecutionContext(context, reference,
         definition.action.permissions, assertCurrent, checkDecision?.beforeEffect ? async (caller, target) => {
           await checkDecision.beforeEffect!(); await effects.beforeEffect?.(caller, target);
-        } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent), ...(lifetime ? { signal: lifetime.signal } : {}), execution_signal: executionSignal };
+        } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent), ...(run ? { signal: run.signal } : {}), execution_signal: executionSignal };
       checkDecision?.attach(execution);
       const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(context, definition, validateOutput, value), () => outsideDirectoryPass(() => {
         assertCurrent();
@@ -83,7 +86,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       const result = runActionHandler(context, execution, () => executing, () => handler.handle(execution, checkDecision ? checkDecision.input : input));
       if (handler.execution === "sync") {
         try { return checked(requireSynchronous(result)); }
-        finally { executing = false; lifetime?.dispose(); }
+        finally { executing = false; run?.dispose(); clock?.dispose(); }
       }
       const pending = Promise.resolve(result);
       const deliver = async (value: unknown) => {
@@ -96,9 +99,12 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
         }
         return checked(value);
       };
-      const settled = pending.then(deliver);
-      return (lifetime ? lifetime.wait(settled) : settled).finally(() => { executing = false; lifetime?.dispose(); });
-    } catch (error) { executing = false; lifetime?.dispose(); throw error; }
+      // The call stays current until its work settles, whether or not the caller is still waiting for it.
+      const settled = pending.then(deliver).finally(() => { executing = false; run?.dispose(); });
+      if (!clock) return settled;
+      void settled.catch(() => {});
+      return clock.wait(settled).finally(() => clock.dispose());
+    } catch (error) { executing = false; run?.dispose(); clock?.dispose(); throw error; }
   };
 }
 

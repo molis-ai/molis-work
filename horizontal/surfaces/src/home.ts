@@ -38,8 +38,8 @@ function ledeOf(answer: PresentationOverview, owner: TextOwner): SurfaceLede | u
 }
 
 const installation = (plugin: HomePlugin): SurfaceInstallationRef => {
-  const { scope, install_id, home: { installation_generation, version, manifest_digest } } = plugin;
-  return { scope, install_id, installation_generation, version, manifest_digest };
+  const { scope, install_id, home: { installation_generation, manifest_digest } } = plugin;
+  return { scope, install_id, installation_generation, manifest_digest };
 };
 const refOf = (target: { capability_id: string; version: number }) => target.capability_id + "@" + target.version;
 const matchesReference = (target: ExactActionReference, view: ActionView) =>

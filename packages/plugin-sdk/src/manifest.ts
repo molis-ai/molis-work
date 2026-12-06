@@ -41,9 +41,6 @@ import { uiHelpDeclarationProblems } from "./ui/on-demand-help.js";
 
 
 const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
-const NUMERIC = "(?:0|[1-9]\\d*)";
-const PRERELEASE_IDENTIFIER = "(?:0|[1-9]\\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)";
-const SEMVER = new RegExp(`^${NUMERIC}\\.${NUMERIC}\\.${NUMERIC}(?:-${PRERELEASE_IDENTIFIER}(?:\\.${PRERELEASE_IDENTIFIER})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`, "u");
 
 /**
  * Validate the public wire shape before authors or tools use any Manifest fields. Reading a Manifest records nothing: each of its declarations
@@ -55,17 +52,15 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   const publisher = record(manifest.publisher, "publisher");
   // A plugin's UUID, or a platform part's `system.<name>` (lower-case letters, digits and hyphens): the id stands in routes and file names.
   if (!text(manifest.plugin_uuid) || !isPluginOrPlatformId(manifest.plugin_uuid)
-    || (manifest.version !== undefined && typeof manifest.version !== "string")
     || !text(manifest.name) || !text(publisher.publisher_id)
     || (manifest.kind !== "native" && manifest.kind !== "integration" && manifest.kind !== "app" && manifest.kind !== "content")) {
-    throw pluginErrors.manifest_invalid("Plugin Manifest 身份、名称、类型或版本不合法");
+    throw pluginErrors.manifest_invalid("Plugin Manifest 身份、名称或类型不合法");
   }
   // A text reference names its owner by this id and refuses a longer one, so a longer id would fail every page that draws the plugin's words.
   // A plugin with only declarations is held to its own list of keys first, so a key it may not write is refused by name.
   if (manifest.kind === "content") { const problems = inspectContentPlugin(manifest); if (problems.length) refuseDeclarations(problems); }
   inspectOptionalDeclarations(manifest);
   inspectStateMachineDeclarations(manifest.state_machines, manifest.plugin_uuid);
-  inspectUpgradeCompatibility(manifest);
   inspectPresentation(manifest);
   if (manifest.memory_scene !== undefined && !isMemoryPluginScene(manifest.memory_scene)) {
     invalid('memory_scene 只能是 "common"，或这个插件自己的场景名：小写字母开头、只用小写字母、数字和连字符、至多 40 字，且不是 assistant、agent、both');
@@ -159,8 +154,8 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   const directory = directoryWordProblems(parsed);
   if (directory.length) throw pluginErrors.declaration_invalid(directory.join("；"));
   const effective = readManifestRefreshFields(manifest) as PluginManifest;
-  if (effective.version !== undefined && Object.keys(effective.publisher).length === 1) return effective;
-  return { ...effective, publisher: { publisher_id: effective.publisher.publisher_id }, version: effective.version ?? "" };
+  if (Object.keys(effective.publisher).length === 1) return effective;
+  return { ...effective, publisher: { publisher_id: effective.publisher.publisher_id } };
 }
 
 function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {
@@ -175,60 +170,6 @@ function inspectPresentation(manifest: Record<string, unknown>): void {
   const summary = typeof manifest.summary === "string" ? manifest.summary.trim() : null;
   if (manifest.summary !== undefined && !summary) invalid(`summary 必须是非空文字`);
   if (Object.hasOwn(manifest, "name_en")) invalid("Manifest 不接收 name_en：请声明 name_text 并在语言文件中写词");
-}
-
-function inspectUpgradeCompatibility(manifest: Record<string, unknown>): void {
-  const value = manifest.upgrade_compatibility;
-  if (value === undefined) return;
-  const compatibility = record(value, "upgrade_compatibility");
-  const fields = ["compatible_from_versions", "migratable_from_versions"] as const;
-  const seen = new Set<string>();
-  let count = 0;
-  for (const field of fields) {
-    const versions = compatibility[field];
-    if (versions === undefined) continue;
-    if (!Array.isArray(versions)) invalid(`upgrade_compatibility.${field} 必须为数组`);
-    count += versions.length;
-    for (const version of versions) {
-      if (typeof version !== "string" || !SEMVER.test(version) || seen.has(version)) {
-        invalid("升级来源必须是不重复的精确 SemVer；每个来源只能声明为兼容或可迁移之一");
-      }
-      const isSameVersion = version === manifest.version;
-      if (isSameVersion && field !== "compatible_from_versions") {
-        invalid("同版本 Manifest 只能声明为直接兼容，不能声明为可迁移");
-      }
-      if (!isSameVersion && comparePluginVersions(version, String(manifest.version)) >= 0) {
-        invalid("升级来源版本必须早于当前 Manifest 版本");
-      }
-      seen.add(version);
-    }
-  }
-  if (count === 0) invalid("upgrade_compatibility 至少要声明一个兼容或可迁移来源版本");
-}
-
-export function comparePluginVersions(left: string, right: string): number {
-  const parse = (value: string) => {
-    const withoutBuild = value.split("+", 1)[0]!;
-    const separator = withoutBuild.indexOf("-");
-    const core = separator < 0 ? withoutBuild : withoutBuild.slice(0, separator);
-    return { core: core.split(".").map(BigInt), prerelease: separator < 0 ? null : withoutBuild.slice(separator + 1).split(".") };
-  };
-  const a = parse(left), b = parse(right);
-  for (let index = 0; index < 3; index += 1) {
-    if (a.core[index] !== b.core[index]) return a.core[index]! < b.core[index]! ? -1 : 1;
-  }
-  if (a.prerelease === null || b.prerelease === null) {
-    return a.prerelease === b.prerelease ? 0 : a.prerelease === null ? 1 : -1;
-  }
-  for (let index = 0; index < Math.min(a.prerelease.length, b.prerelease.length); index += 1) {
-    const leftPart = a.prerelease[index]!, rightPart = b.prerelease[index]!;
-    if (leftPart === rightPart) continue;
-    const leftNumeric = /^\d+$/u.test(leftPart), rightNumeric = /^\d+$/u.test(rightPart);
-    if (leftNumeric && rightNumeric) return BigInt(leftPart) < BigInt(rightPart) ? -1 : 1;
-    if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1;
-    return leftPart < rightPart ? -1 : 1;
-  }
-  return a.prerelease.length === b.prerelease.length ? 0 : a.prerelease.length < b.prerelease.length ? -1 : 1;
 }
 
 function blueprintDeclarationProblems(manifest: PluginManifest, ui: Record<string, unknown>): PluginDeclarationProblem[] {

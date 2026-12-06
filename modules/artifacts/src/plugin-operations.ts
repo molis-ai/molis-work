@@ -52,7 +52,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     if (other.query.latestArtifactVersion(project_id, artifactId)) throw pluginArtifactErrors.plugin_incompatible(`这个 ID 已用于${what}`);
   };
   const fixed = <T extends PluginArtifactActionInput<"record">>(value: T, author = input.author?.() ?? actor_id) => ({ ...value, project_id, actor_id: author,
-    producer: { plugin_id: manifest.plugin_uuid, plugin_version: manifest.version, binding_signature: manifest.plugin_uuid },
+    producer: { plugin_id: manifest.plugin_uuid, binding_signature: manifest.plugin_uuid },
     scope: "personal" as const });
   const ownProcess = (value: ProcessItemRecord | null) => {
     if (value && !ownsRecord(value, manifest, actor_id)) throw pluginArtifactErrors.plugin_denied("这条过程项不是这个插件和用户的");

@@ -196,26 +196,34 @@ molis-work-mcp
 
 ## 开发验证
 
-按改动影响面选择命令，下面不是逐项全跑的清单。构建的增量与强制重建、机器排队见[并行开发第 5 节](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)；定向与全量的选择、运行位置和基线比对见该文档第 6–8 节，本次执行范围以第 5.1 节覆盖说明为准。
+遵循决定 85 的 **Mode S/L/P/C 分模式开工**与 **T0 / T1 / T2 三档精准验证纪律**（按改动影响面选命令，不要每改几行就全仓构建重测；完整规则见[并行开发第 1、5–8 节](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)）：
+
+- **预热工作树**：`pnpm worktree:new <lane>`（支持 `--from <ref>` 栈式分支、`--filter <pkg>` 首轮预构建与离线依赖/安全构建缓存复用）。
+- **T0 · 编码循环（2–10 s，免全局 `machine-slot`）**：单包构建 `pnpm --filter <包> run build`（或 `tsc --noEmit`）+ 单文件单测 `node --test <文件>`（或 `node scripts/run-tests.mjs` 跑 1–3 个显式非浏览器单测文件）。新插件/模块单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件）。
+- **T1 · 定稿提 PR 前（仅跑 1 次，2–3 min）**：`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`。
+- **效率自检（`pnpm dev:efficiency`）**：会话中段（每 ~30 分钟 / 25 次工具调用或连续 2 次失败后）跑 `--hours 4` 查 6 项红灯并即时纠偏；T1 交接跑 `--hours 24`；每周或阶段关口跑 `--hours 168` 保持非开发空转 `< 30%`。
+- **T2 · 全量 `full-suite`（仅 CI，日常 PR 不跑）**：仅在夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）于 CI 运行，**本机不跑全量**。
 
 ### 命令速查
 
 ```bash
-# 全部 workspace 包
+# T0 · 单包构建与单文件单测（编码循环，免全局槽）
+pnpm --filter @molis-ai/molis-work-plugin-goals run build
+node --test tests/goals-example.test.ts
+
+# T1 · 定稿交接（PR 前仅跑 1 次）
+pnpm build
+node scripts/affected-tests.mjs --run
+pnpm health:check
+pnpm boundary:check
+pnpm secrets:check
+pnpm dev:efficiency --hours 24
+
+# 按需全量 workspace / 发布检查（非编码循环命令）
 pnpm workspace:check
 pnpm boundary:test
-pnpm boundary:check
 pnpm workspace:verify
-pnpm workspace:typecheck
-pnpm workspace:build
-
-# 根启动器 + 全部 workspace 包
 pnpm typecheck:all
-pnpm build:all
-
-# 产品回归与发布内容
-pnpm typecheck
-pnpm test
 pnpm package:npm
 ```
 
@@ -223,7 +231,7 @@ pnpm package:npm
 
 ```bash
 pnpm --filter @molis-ai/molis-work-plugin-goals typecheck
-pnpm --filter @molis-ai/molis-work-plugin-goals build
+pnpm --filter @molis-ai/molis-work-plugin-goals run build
 pnpm --filter @molis-ai/molis-work-plugin-runtime typecheck
 pnpm --filter @molis-ai/molis-work-integration-catalog typecheck
 ```
@@ -244,7 +252,7 @@ pnpm --filter @molis-ai/molis-work-integration-catalog typecheck
 
 按需工具，不卡 CI（`113-2`）。`pnpm build` 后运行 `node scripts/gates/first-screen.mjs --base origin/main`：它用首屏 HTTP 采样器启动真实临时 Home 与固定项目种子，按[首屏清单](../tooling/gates/first-screen.json)实测到达页（`arrival-empty`）、项目选择（`chooser`）、默认工作台（`workbench-default`）与全部插件工作台（`workbench-all-plugins`）的中英文冷、热真实字节，并与 [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json) 的 `firstScreen` 冷/热上限比对（示例项目 `workbench-demo` 只报告）。任何登记路径返回错误、响应截断或 SSE 首事件超时均报失败；调高上限在 PR 里写明原因、评审时看。
 
-每批开工前由本批主会话通过独立浏览器做一次防漏核对。构建后运行：
+当改动触及首屏路由、静态资源清单或壳层加载顺序时，按需通过独立浏览器做一次防漏核对（不再要求每批开工前无条件必跑）。构建后运行：
 
 ```sh
 node scripts/machine-slot.mjs run browser --label 'first-screen audit' -- node scripts/first-screen-report.mjs --runs 1 --pages arrival-empty,chooser,workbench-default,workbench-all-plugins,workbench-demo

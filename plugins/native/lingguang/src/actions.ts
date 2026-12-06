@@ -144,12 +144,13 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       const prompt = conversationPrompt(snapshot, input.body);
       caller.signal?.throwIfAborted();
       caller.on_progress?.({ stage: "waiting", progress: 0 });
-      // What the model writes reaches the page as a preview; only the checked reply below is saved.
+      // What the model writes reaches the page as a preview; the whole reply is saved once it is back, after whatever the
+      // conversation holds by then. Cancelling (the signal, or `beforeEffect` in `ports.write`) still saves nothing (C-09).
       const reply = (await ports.completeText(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect,
         ...(caller.on_progress ? { onText: (delta: string) => caller.on_progress!({ stage: "writing", progress: 0, text_delta: delta }) } : {}) })).trim();
       caller.signal?.throwIfAborted();
       if (!reply) throw lingguangErrors.empty_reply("模型没有返回正文，输入已保留，可重试");
-      return ports.write(caller, store => store.addReply(input.id, input.body, reply, snapshot));
+      return ports.write(caller, store => store.addReply(input.id, input.body, reply));
     }, () => ports.modelAvailability()),
     ...createLingguangSearchHandlers(ports.read),
   ];

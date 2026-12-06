@@ -20,7 +20,6 @@ CREATE TABLE library_artifact_versions (
     version INTEGER NOT NULL CHECK (version > 0),
     artifact_type_id TEXT NOT NULL,
     schema_version INTEGER NOT NULL CHECK (schema_version > 0),
-    producer_plugin_version TEXT NOT NULL,
     content_kind TEXT NOT NULL CHECK (content_kind IN ('inline', 'reference')),
     payload_json TEXT,
     content_ref TEXT,
@@ -62,7 +61,6 @@ CREATE TABLE process_item_versions (
     version INTEGER NOT NULL CHECK (version > 0),
     artifact_type_id TEXT NOT NULL,
     schema_version INTEGER NOT NULL CHECK (schema_version > 0),
-    producer_plugin_version TEXT NOT NULL,
     content_kind TEXT NOT NULL CHECK (content_kind IN ('inline', 'reference')),
     payload_json TEXT,
     content_ref TEXT,
@@ -537,6 +535,18 @@ CREATE TABLE guidance_revisions (
   reason TEXT NOT NULL,
   created_at TEXT NOT NULL,
   UNIQUE(guidance_id, revision)
+);
+CREATE TABLE guidance_proposals (
+  proposal_id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK (action IN ('add', 'edit', 'deactivate', 'restore')),
+  guidance_id TEXT,
+  kind TEXT CHECK (kind IS NULL OR kind IN ('context', 'requirement', 'constraint', 'convention', 'workflow', 'quality_bar')),
+  content TEXT,
+  source_refs_json TEXT NOT NULL DEFAULT '[]',
+  reason TEXT NOT NULL,
+  proposed_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
 );
 CREATE TABLE project_guidance_replica_state (id INTEGER PRIMARY KEY CHECK(id=1), device TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0, applying INTEGER NOT NULL DEFAULT 0);
 INSERT INTO project_guidance_replica_state VALUES(1,'6466ec07c79e0c3949bb5b50b4783291',0,0);
@@ -1637,6 +1647,7 @@ CREATE INDEX project_approval_rules_order ON project_approval_rules(project_id, 
 CREATE INDEX project_approvals_replica_changes_key ON project_approvals_replica_changes(key);
 CREATE INDEX guidance_entries_project_idx ON guidance_entries(project_id, position, guidance_id);
 CREATE INDEX guidance_revisions_project_idx ON guidance_revisions(project_id, guidance_id, revision DESC);
+CREATE INDEX guidance_proposals_project_idx ON guidance_proposals(project_id, created_at, proposal_id);
 CREATE INDEX project_guidance_replica_changes_key ON project_guidance_replica_changes(key);
 CREATE INDEX acceptance_checks_by_subject ON acceptance_checks (subject_no, requirement_id, clock);
 CREATE INDEX acceptance_decisions_by_subject ON acceptance_decisions (subject_no, requirement_id, clock);

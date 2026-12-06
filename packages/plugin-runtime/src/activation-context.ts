@@ -39,8 +39,6 @@ export function createActivationContext(record: PluginInstanceRecord, definition
     installation_generation: record.installation_generation,
     provider_id: providerId,
     plugin_id: record.plugin_id,
-    // Authenticate the running implementation; the stored version changes only on explicit upgrade.
-    version: definition.manifest.version,
     deployment: record.deployment,
     ...(hostStartedAt ? { host_started_at: hostStartedAt } : {}),
     grants,

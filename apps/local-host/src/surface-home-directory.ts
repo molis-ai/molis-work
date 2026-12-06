@@ -116,7 +116,7 @@ export const UNSTARTED_GENERATION = "unstarted";
  * user 2026-11-29): its 「加回」 card is drawn from the build's own Manifest, switched off, as the row it would have had.
  */
 function unstartedBuiltinRecord(manifest: PluginManifest): PluginInstanceRecord {
-  return { install_id: installIdentity(manifest), installation_generation: UNSTARTED_GENERATION, plugin_id: manifest.plugin_uuid, version: manifest.version,
+  return { install_id: installIdentity(manifest), installation_generation: UNSTARTED_GENERATION, plugin_id: manifest.plugin_uuid,
     publisher_id: manifest.publisher.publisher_id, manifest_digest: pluginManifestDigest(manifest),
     deployment: "local", selected_entrypoint: "", grants: [], execution: "host", state: "disabled", recovery_count: 0,
     last_error_code: null, installed_at: "", updated_at: "", uninstalled_at: null, retain_private_data: true };
@@ -191,7 +191,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     plugin: { plugin_id: record.plugin_id, text_owner: words, install_id: record.install_id, scope: installation.scope,
       revision: JSON.stringify([installation, record.execution]), state: record.state, presentation, slots,
       home: { order: ordered.get(entry.id) ?? ordered.size, installation_generation: installation.installation_generation,
-        version: installation.version, manifest_digest: installation.manifest_digest, ...(route ? { stage_view_id: route.view_id } : {}),
+        manifest_digest: installation.manifest_digest, ...(route ? { stage_view_id: route.view_id } : {}),
         ...(forms.length ? { forms } : {}), ...(enable ? { enable } : {}), ...(unavailable ? { unavailable: true } : {}) } },
   }));
 }

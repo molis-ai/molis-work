@@ -11,10 +11,10 @@ export interface UiPackageInstallTarget {
 }
 
 /**
- * What the page learns: which plugin and version is installed now, that the person put it off, or that it could not be installed
+ * What the page learns: which plugin is installed now, that the person put it off, or that it could not be installed
  * (with the refusal's code; the sheet has already said why). Never which permissions the person chose, or a key.
  */
 export type UiPackageInstallOutcome =
-  | { readonly status: "installed"; readonly plugin_id: string; readonly version: string }
+  | { readonly status: "installed"; readonly plugin_id: string }
   | { readonly status: "cancelled" }
   | { readonly status: "failed"; readonly code: string };

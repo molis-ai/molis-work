@@ -119,7 +119,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
           ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: record.plugin_id },
             skill_id: declaration.skill_id, install_id: record.install_id },
-          pack: { plugin_id: record.plugin_id, title, version: record.version, publisher_label: manifest.publisher.publisher_id,
+          pack: { plugin_id: record.plugin_id, title, publisher_label: manifest.publisher.publisher_id,
             ...(authoredHere ? { authored_here: true } : {}), scope }, ...(authoredAt && method ? { authoredAt } : {}),
           assertCurrent: assertInstallation });
       }
@@ -137,7 +137,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
           default_state: pack.default_state, ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: manifest.plugin_uuid },
             skill_id: declaration.skill_id, install_id: systemPackInstallId(manifest.plugin_uuid) },
-          pack: { plugin_id: manifest.plugin_uuid, title, version: manifest.version, publisher_label: "Molis Work", scope: "home" },
+          pack: { plugin_id: manifest.plugin_uuid, title, publisher_label: "Molis Work", scope: "home" },
           assertCurrent: () => {} });
       }
     }

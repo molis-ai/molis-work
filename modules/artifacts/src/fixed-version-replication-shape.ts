@@ -20,7 +20,7 @@ export interface PortableVersionBundle<R extends FixedVersionRecord> {
 const errors = defineErrorCodes('artifacts', { sync_invalid: 'invalid' });
 export function fixedVersionInvalid(message: string): never { throw errors.sync_invalid(message); }
 const IDENTITY_FIELDS = ['artifact_id', 'owner_actor_id', 'producer_plugin_id', 'producer_binding_signature', 'created_at'];
-const VERSION_FIELDS = ['artifact_id', 'version', 'artifact_type_id', 'schema_version', 'producer_plugin_id', 'producer_plugin_version', 'producer_binding_signature', 'owner_actor_id', 'content_kind', 'payload', 'content_ref', 'content_digest', 'size_bytes', 'metadata', 'scope', 'availability', 'unavailable_reason', 'lifecycle_state', 'supersedes_version', 'created_by', 'created_at', 'archived_at', 'archived_by'];
+const VERSION_FIELDS = ['artifact_id', 'version', 'artifact_type_id', 'schema_version', 'producer_plugin_id', 'producer_binding_signature', 'owner_actor_id', 'content_kind', 'payload', 'content_ref', 'content_digest', 'size_bytes', 'metadata', 'scope', 'availability', 'unavailable_reason', 'lifecycle_state', 'supersedes_version', 'created_by', 'created_at', 'archived_at', 'archived_by'];
 function object(value: unknown, fields: readonly string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fixedVersionInvalid('固定版本同步格式错误');
   const row = value as Record<string, unknown>;
@@ -46,7 +46,7 @@ export function validateFixedVersionBundle<R extends FixedVersionRecord>(input: 
   for (const value of row.versions) {
     const record = object(value, library ? [...VERSION_FIELDS, 'origin', 'title', 'media_type', 'trace'] : VERSION_FIELDS);
     for (const field of ['artifact_id', 'owner_actor_id', 'producer_plugin_id', 'producer_binding_signature']) if (record[field] !== identity[field]) fixedVersionInvalid('固定版本身份不一致');
-    for (const field of ['artifact_type_id', 'producer_plugin_version', 'created_by']) text(record[field]);
+    for (const field of ['artifact_type_id', 'created_by']) text(record[field]);
     if (typeof record.version !== 'number' || !Number.isSafeInteger(record.version) || record.version <= previous
       || typeof record.schema_version !== 'number' || !Number.isSafeInteger(record.schema_version) || record.schema_version < 1) fixedVersionInvalid('固定版本顺序不合法');
     if (record.supersedes_version !== null && (typeof record.supersedes_version !== 'number' || !versions.has(record.supersedes_version))) fixedVersionInvalid('被替代版本缺失');
@@ -82,7 +82,7 @@ export function fixedVersionRegistration(version: Omit<FixedVersionRecord, 'proj
     project_id: projectId, artifact_id: version.artifact_id, version: version.version,
     actor_id: version.created_by, owner_actor_id: version.owner_actor_id,
     artifact_type_id: version.artifact_type_id, schema_version: version.schema_version,
-    producer: { plugin_id: version.producer_plugin_id, plugin_version: version.producer_plugin_version, binding_signature: version.producer_binding_signature },
+    producer: { plugin_id: version.producer_plugin_id, binding_signature: version.producer_binding_signature },
     content: { kind: 'inline' as const, payload: version.payload }, metadata: version.metadata,
     scope: 'personal' as const, expected_digest: version.content_digest, supersedes_version: version.supersedes_version,
     ...(library ? { origin: presentation.origin, title: presentation.title, media_type: presentation.media_type, trace: presentation.trace } : {}),

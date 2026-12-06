@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { lstatSync, mkdirSync, rmSync, statSync, type BigIntStats } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWriteFileSync, readSnapshotFile, resolveHomeDirectory } from '@molis-ai/molis-work-storage';
 import { pluginErrors, PLUGIN_PACKAGE_FILES, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -27,6 +27,31 @@ export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt
       ...(isContentPackage(pkg) && pkg.blueprint ? { blueprint: pkg.blueprint } : {}),
       ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}) } } : {}) },
   };
+}
+
+/**
+ * A kept package as last read and checked, by its bundle file's path, while that file stays the same file (B-03 ③): every read still
+ * looks at the files themselves (`lstat`) and reads, parses and checks them again only when one changed. A package is only ever written
+ * by rename (a new file) or removed, so a replacement, a repair or a removal is seen by the very next read (C-09); a file that fails a
+ * check is never kept. `code` is the identity of the code files the last full check compared against the bundle.
+ */
+interface CheckedPackage { readonly identity: string; readonly bundle: PluginPackageBundle; readonly pkg: KeptPackage; code?: string }
+const checkedPackages = new Map<string, CheckedPackage>();
+const fileIdentity = (stats: BigIntStats) => [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join(':');
+/** A regular file's identity, before it is read: a change after this read is seen by the next one. */
+function identityOf(file: string, message: string): { identity: string; stats: BigIntStats } {
+  let stats: BigIntStats;
+  try { stats = lstatSync(file, { bigint: true }); } catch (error) { throw missingOr(error, message); }
+  if (!stats.isFile()) throw pluginErrors.package_invalid(message);
+  return { identity: fileIdentity(stats), stats };
+}
+/** Shared by every reader of the same file, so nobody may change it. Code bytes are compared, never handed out to be changed. */
+function frozen<T>(value: T): T {
+  if (value && typeof value === 'object' && !ArrayBuffer.isView(value) && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) frozen(child);
+  }
+  return value;
 }
 
 /** One UUID owns a directory. Its installation row selects the approved bytes.
@@ -76,7 +101,9 @@ export class PluginPackageStore {
   }
 
   discard(id: string, digest: string): void {
-    rmSync(this.directory(id, digest), { recursive: true, force: true });
+    const directory = this.directory(id, digest);
+    checkedPackages.delete(join(directory, BUNDLE_FILE));
+    rmSync(directory, { recursive: true, force: true });
   }
 
   private envelope(value: unknown, id: string, digest: string) {
@@ -86,26 +113,43 @@ export class PluginPackageStore {
   }
 
   private read(id: string, digest: string, checkCode = true) {
-    const directory = this.directory(id, digest);
-    let bytes: Buffer;
-    try { bytes = readSnapshotFile(join(directory, BUNDLE_FILE), 64 * 1024 * 1024); }
-    catch (error) { throw missingOr(error, '找不到已安装的插件包'); }
-    let raw: unknown;
-    try { raw = JSON.parse(bytes.toString('utf8')); } catch { throw pluginErrors.package_invalid('留存包无法解析'); }
-    const { bundle, pkg } = this.envelope(raw, id, digest);
-    if (checkCode) for (const [name, expected] of keptCode(pkg)) {
-      let actual: Buffer;
-      try { actual = readSnapshotFile(join(directory, name), expected.length + 1); }
-      catch (error) { throw missingOr(error, '无法读取已安装插件的代码'); }
-      if (!actual.equals(Buffer.from(expected))) throw pluginErrors.package_invalid('留存代码与安装包不符');
+    const directory = this.directory(id, digest), file = join(directory, BUNDLE_FILE);
+    let checked = checkedPackages.get(file), current: ReturnType<typeof identityOf>;
+    try { current = identityOf(file, '找不到已安装的插件包'); } catch (error) { checkedPackages.delete(file); throw error; }
+    const { identity, stats } = current;
+    if (checked?.identity !== identity) {
+      checkedPackages.delete(file);
+      let bytes: Buffer;
+      try { bytes = readSnapshotFile(file, 64 * 1024 * 1024); }
+      catch (error) { throw missingOr(error, '找不到已安装的插件包'); }
+      let raw: unknown;
+      try { raw = JSON.parse(bytes.toString('utf8')); } catch { throw pluginErrors.package_invalid('留存包无法解析'); }
+      const { bundle, pkg } = this.envelope(raw, id, digest);
+      checked = { identity, bundle: frozen(bundle), pkg: frozen(pkg) };
+      checkedPackages.set(file, checked);
     }
-    return { pkg, bundle, directory };
+    const { bundle, pkg } = checked;
+    if (checkCode) {
+      const files = keptCode(pkg).map(([name, expected]) => ({ path: join(directory, name), expected, ...identityOf(join(directory, name), '无法读取已安装插件的代码') }));
+      const code = files.map(item => item.identity).join('|');
+      if (checked.code !== code) {
+        checked.code = undefined;
+        for (const { path, expected } of files) {
+          let actual: Buffer;
+          try { actual = readSnapshotFile(path, expected.length + 1); }
+          catch (error) { throw missingOr(error, '无法读取已安装插件的代码'); }
+          if (!actual.equals(Buffer.from(expected))) throw pluginErrors.package_invalid('留存代码与安装包不符');
+        }
+        checked.code = code;
+      }
+    }
+    return { pkg, bundle, directory, publishedAt: stats.mtime.toISOString() };
   }
 
   load(id: string, digest = this.record(id)?.package_digest): InstalledRelease {
     if (!digest) throw pluginErrors.package_missing('找不到已安装的插件包');
-    const { pkg, directory } = this.read(id, digest);
-    return packagedRelease(pkg, directory, statSync(join(directory, BUNDLE_FILE)).mtime.toISOString(), digest);
+    const { pkg, directory, publishedAt } = this.read(id, digest);
+    return packagedRelease(pkg, directory, publishedAt, digest);
   }
 
   releasesOf(id: string): NonNullable<InstalledRelease['packaged']>[] {

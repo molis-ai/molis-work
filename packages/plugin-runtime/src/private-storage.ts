@@ -1,5 +1,5 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginManifest, PluginPrivateStorage, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginManifest, PluginPrivateStorage, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {compareAndSetPrivateValue} from './private-value.js';
 import { qualifyRuntimeTable } from "./repository.js";
 import { assertPluginActionCurrent } from "./action-scope.js";
@@ -32,8 +32,8 @@ export class SqlitePluginPrivateStorage {
   private readonly table: string;
   constructor(private readonly db: PluginPrivateStorageDatabase, schema = "") { this.table = qualifyRuntimeTable(schema, "plugin_private_values"); }
 
-  forPlugin(context: PluginUpgradeContext, manifest: PluginManifest): PluginPrivateStorage {
-    if (manifest.plugin_uuid !== context.plugin_id || manifest.version !== context.version) {
+  forPlugin(context: Omit<PluginStartContext, "services">, manifest: PluginManifest): PluginPrivateStorage {
+    if (manifest.plugin_uuid !== context.plugin_id) {
       throw pluginErrors.storage_denied("私有存储只给当前 Plugin 自己");
     }
     const installId = context.install_id;

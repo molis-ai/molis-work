@@ -19,7 +19,6 @@ export { DATASET_PLUGIN_ID, DATASET_PROJECT_PLUGIN_ID };
 export const datasetManifest: PluginManifest = {
   plugin_uuid: DATASET_PLUGIN_ID,
   sync: datasetSync,
-  version: "0.1.0",
   name: "Dataset",
   summary: "做表格，导入 CSV，可回到旧版。", summary_text: { key: "dataset.directory.summary" },
   kind: "native",

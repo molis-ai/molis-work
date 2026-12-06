@@ -61,12 +61,12 @@ The two versions serve different purposes: the configuration version identifies 
 ```text
 goals.state.read → review current agreement, requirements, dependencies, and decisions
   → goals.closure.submit(kind=complete or cancel)
-  → to continue completed or cancelled work: goals.work.resume(reason=a concrete reason)
+  → to continue completed or cancelled work: goals.work.resume(reason=optional)
 ```
 
-Saving a record does not establish completion. Only `completion_applied=true` on a completion receipt means formal completion took effect. With current versions but unresolved acceptance gaps, a closure report may be saved without completing the Goal. Address the specific returned gaps. Invalid inputs such as missing or stale versions are rejected without saving that closure.
+Saving a record does not establish completion. Only `completion_applied=true` on a completion receipt means formal completion took effect. With current versions but unresolved acceptance gaps, a closure report may be saved without completing the Goal. Address the specific returned gaps. Versions may be left out (the later write wins); a stale version that is given is rejected without saving that closure.
 
-A substantive outcome change or valid counterevidence may remove the effect of an earlier completion while preserving its history and basis. An unrelated note or report does not automatically reopen a Goal. Both `completed` and `cancelled` use the same `goals.work.resume` entry with a required reason. A new resume request on open work is rejected, and retries do not create extra rounds.
+A substantive outcome change or valid counterevidence may remove the effect of an earlier completion while preserving its history and basis. An unrelated note or report does not automatically reopen a Goal. Both `completed` and `cancelled` use the same `goals.work.resume` entry; a reason is optional. A new resume request on open work is rejected, and retries do not create extra rounds.
 
 ## Change structure when needed
 

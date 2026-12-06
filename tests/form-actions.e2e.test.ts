@@ -66,8 +66,8 @@ test("FSS-35 an open Form response and a question kept from elsewhere are shown 
     await browser.navigate(() => browser.evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';
       link.href = '/locale?lang=${tag}'; document.body.append(link); link.click(); link.remove(); })()`));
     await child.waitFor(`document.documentElement.lang === '${locale}'`);
-    // The reloaded workbench reopens the form that was open, quietly and a moment later, by choosing its row (tab-workspace-plugins.ts
-    // reopenRecord); a form chosen before that lands would be swapped for it, so the reopened form is awaited first.
+    // The reloaded workbench reopens the form that was open, quietly, by asking Form's frame for it once the page is ready (tab-workspace-plugins.ts
+    // reopenRecord, `open-record`); a form chosen before that lands would be swapped for it, so the reopened form is awaited first.
     await child.waitFor(opened(reopens));
     const [heading, shown] = await response();
     if (tag === "en") assert.equal(heading, english);

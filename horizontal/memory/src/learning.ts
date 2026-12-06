@@ -9,7 +9,7 @@ import { memoryErrors } from "./errors.js";
 import { callerClassAllowed, callerClassReadPossible } from "./class-restrictions.js";
 import { newMemoryClassification } from "./classification.js";
 import { consumerAccess, formationAllowed } from "./prefs.js";
-import { sameText } from "./text.js";
+import { looksLikeInstruction, sameText } from "./text.js";
 import { CANDIDATE_TTL_MS } from "./policy.js";
 
 export interface MemoryProposal {
@@ -42,6 +42,9 @@ interface LearningPorts {
   isForgotten: MemoryService["isForgotten"];
 }
 const TWIN_WAITING = "同样的建议已经在等你认可";
+const CONTEXT_CHANGED = "提炼期间这里的记忆或建议有变化，请核对后再认可";
+const CHANGED_MEANWHILE = "这份建议在登记前已有变化，以现在的为准";
+const placeKey = (where: { scope: string; owner: string }) => JSON.stringify([where.scope, where.owner]);
 const DO_NOT_REMEMBER = /(?:不要|别|不用|无需|不必)(?:帮我)?(?:记|记住|记下|记录)(?!得)|(?:don['’]?t|do not|never) (?:remember|save|store)/i;
 const STANDING_WISH = /以后|今后|往后|每次|每回|总是|一律|一直|都要|都用|都别|都不|别再|不要再|下次|下回|记住|习惯|偏好|喜欢|讨厌|统一|规范|约定|规定|改成|应该|不对|always|never|from now on|every time|prefer|going forward|next time/i;
 
@@ -93,23 +96,39 @@ export class MemoryLearning {
 
   async context(caller: MemoryCaller) { return formationContext(caller, await this.snapshot(caller)); }
 
-  private async validateContext(caller: MemoryCaller, snapshot: FormationSnapshot): Promise<void> {
+  /**
+   * The context this formation was planned under, read again before the model is asked, once it has answered, and at each proposal.
+   * A memory or suggestion the person changed or decided on before the model is asked refuses the dispatch, which costs nothing. Once
+   * the answer has arrived it is not thrown away for that (decision 70): its place is noted in `changed`, and the suggestions formed
+   * there wait for the person with a note to check them. What was withdrawn from this caller (a memory no longer
+   * readable here, a suggestion reclassified out of reach, a class or forming switch closed, something forgotten) still refuses (C-09).
+   */
+  private async validateContext(caller: MemoryCaller, snapshot: FormationSnapshot, changed: Set<string>, answered: boolean): Promise<void> {
     caller.signal?.throwIfAborted();
     for (const where of snapshot.places) {
       const expected = snapshot.existing.filter(row => row.scope === where.scope && row.owner === where.owner);
       if (expected.length) {
         const current = await this.ports.scopes.located({ ...caller, purpose: "task" }, where.scope, where.owner);
-        if (expected.some(row => !current.some(next => next.entry.memory_id === row.entry.memory_id && next.entry.version === row.entry.version))) {
-          throw memoryErrors.conflict("提炼所参考的记忆已改变或不再允许读取");
+        // `located` leaves out what this caller may no longer read, so a memory missing here cannot be told from a withdrawn one.
+        if (expected.some(row => !current.some(next => next.entry.memory_id === row.entry.memory_id))) throw memoryErrors.conflict("提炼所参考的记忆已删除或不再允许读取");
+        if (expected.some(row => current.some(next => next.entry.memory_id === row.entry.memory_id && next.entry.version !== row.entry.version))) {
+          if (!answered) throw memoryErrors.conflict("提炼所参考的记忆已改变，没有发给模型");
+          changed.add(placeKey(where));
         }
       }
       const pending = snapshot.pending.filter(row => row.note.scope === where.scope && row.note.owner === where.owner);
       if (pending.length) {
+        const prefs = this.ports.scopes.prefsAt(caller.actor_id, where);
         const current = await this.ports.backend.withCaller({ ...caller, purpose: "management", source_use: undefined }).candidates.list(where.scope, where.owner);
-        if (pending.some(row => !current.some(next => next.candidate_id === row.entry.candidate_id && next.version === row.entry.version && formationPending(caller, next)
-          && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, next.meta, "formation")
-          && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, next.meta, "task")))) {
-          throw memoryErrors.conflict("提炼所参考的候选已改变或不再允许读取");
+        for (const row of pending) {
+          const next = current.find(one => one.candidate_id === row.entry.candidate_id);
+          // A suggestion the person decided on is no longer listed: that is their change, not a withdrawal.
+          if (next && (!callerClassAllowed(prefs, caller, where.scope, next.meta, "formation") || !callerClassAllowed(prefs, caller, where.scope, next.meta, "task")
+            || !formationPending(caller, { ...next, meta: { ...next.meta, expires_at_ms: undefined } }))) throw memoryErrors.off("提炼所参考的候选不再允许读取");
+          if (!next || next.version !== row.entry.version || !formationPending(caller, next)) {
+            if (!answered) throw memoryErrors.conflict("提炼所参考的候选已改变，没有发给模型");
+            changed.add(placeKey(where));
+          }
         }
       }
     }
@@ -150,8 +169,9 @@ export class MemoryLearning {
         && (!before || callerClassAllowed(prefs, caller, before.scope, before.entry.meta, "formation"));
     });
     if (!slots.length) return skipped();
+    const changed = new Set<string>();
     const formation = await backend.candidates.form({ operation_id: mark.operation_id, trigger: "run-end", sources: sources.refs,
-      slots, context: formationContext(caller, snapshot, !!retrying), validate_context: () => this.validateContext(caller, snapshot),
+      slots, context: formationContext(caller, snapshot, !!retrying), validate_context: answered => this.validateContext(caller, snapshot, changed, answered === true),
       ...(caller.signal ? { signal: caller.signal } : {}) });
     const learned: MemoryLearned[] = [];
     try {
@@ -183,18 +203,23 @@ export class MemoryLearning {
         }
         if (entry?.sources?.some(source => !sources.refs.some(ref => ref.event_id === source.event_id && ref.version === source.version)))
           throw memoryErrors.conflict("形成回执含本次实际来源之外的引用");
-        if (!entry || entry.version !== item.candidate.version) throw memoryErrors.conflict("形成候选已改变，不能登记另一版本");
+        // A suggestion the person changed or decided on before it was registered stays as they left it; only that one is passed over.
+        const changedMeanwhile = () => learned.push({ text: entry?.text ?? saved?.text ?? "", outcome: "skipped", reason: CHANGED_MEANWHILE,
+          candidate_id: lookup.candidate_id, memory_id: saved?.memory_id ?? null });
+        if (!entry || entry.version !== item.candidate.version) { changedMeanwhile(); continue; }
         if (this.ports.beforeEffect) {
           await this.ports.beforeEffect();
           const current = await receiptBackend.candidates.get(lookup);
-          if (!current || current.version !== entry.version)
-            throw memoryErrors.conflict("来源核验期间候选已改变，不能登记旧版本");
+          if (!current || current.version !== entry.version) { changedMeanwhile(); continue; }
         }
         caller.signal?.throwIfAborted();
         if (!this.places(caller).some(place => place.scope === slot.scope && place.owner === slot.owner)
           || !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, { ...slot, project: caller.project_id }), caller, slot.scope, entry.meta, "formation")) throw memoryErrors.off("登记期间记忆形成已关闭");
-        if (saved && saved.version !== entry.version) throw memoryErrors.conflict("原候选版本已改变，不能追随新版本晋升");
-        const record = saved ?? formedRecord(caller, slot, entry, snapshot, sources, input.said);
+        if (saved && saved.version !== entry.version) { changedMeanwhile(); continue; }
+        // What this formation read in the suggestion's place changed meanwhile: it is kept, and waits for the person with a note.
+        const stale = !saved && changed.has(placeKey(slot));
+        const planned = saved ?? formedRecord(caller, slot, entry, snapshot, sources, input.said);
+        const record = stale ? { ...planned, hold_reason: looksLikeInstruction(entry.text) ?? CONTEXT_CHANGED } : planned;
         // Another work already suggested the same thing and it is still waiting: unless this one adds an independent original (repeated), one suggestion is enough.
         const twin = !saved && record.basis !== "repeated" ? this.ports.ledger.candidates(caller.actor_id).find(note => note.scope === slot.scope && note.owner === slot.owner
           && note.state === "pending" && note.kind === record.kind && sameText(note.text, entry.text) && Date.parse(note.created_at) > Date.now() - CANDIDATE_TTL_MS
@@ -206,7 +231,7 @@ export class MemoryLearning {
         }
         if (!saved) this.ports.ledger.saveCandidate(record);
         // Preserve every confirmed candidate even when the same extraction later stopped; do not add a new write after cancellation/unknown.
-        if (formation.outcome !== "completed" || record.basis !== "repeated") {
+        if (formation.outcome !== "completed" || record.basis !== "repeated" || stale) {
           learned.push({ text: entry.text, outcome: "candidate", reason: record.hold_reason ?? "等你认可", candidate_id: entry.candidate_id, memory_id: null });
           continue;
         }

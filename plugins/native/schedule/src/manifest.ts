@@ -21,7 +21,6 @@ export const SCHEDULE_PROJECT_PLUGIN_ID = "schedule";
 
 export const scheduleManifest: PluginManifest = {
   plugin_uuid: SCHEDULE_PLUGIN_ID,
-  version: "0.1.0",
   name: "Schedule",
   summary: "定时跑对话任务，也替插件准时提醒。", summary_text: { key: "schedule.directory.summary" },
   kind: "native",

@@ -29,7 +29,8 @@ import type { SearchService } from "@molis-ai/molis-work-service-search";
 import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
 import { KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "./agent-definitions/instructions.js";
-import { hostTextGeneration } from "./host-complete-text.js";
+import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
+import { readKeptJson } from "@molis-ai/molis-work-service-agent-host";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
 import { matchingActions, selectedActionClient, type HostActionClient } from "./local-host-types.js";
@@ -77,8 +78,7 @@ const CARD_SCHEMA = { type: "object", properties: { title: { type: "string" }, b
   required: ["title", "brief"] } as const;
 
 /** The Home's text model writing one card with the registered instruction; null when no text model is configured. */
-export function knowledgeModelWriter(homeDirectory: string): KnowledgeWriter | null {
-  const generate = hostTextGeneration({ homeDirectory });
+export function knowledgeModelWriter(homeDirectory: string, generate: HostTextGeneration | undefined = hostTextGeneration({ homeDirectory })): KnowledgeWriter | null {
   if (!generate) return null;
   return async (input, signal, beforeDispatch) => {
     let recordUse: (() => void) | undefined;
@@ -86,13 +86,25 @@ export function knowledgeModelWriter(homeDirectory: string): KnowledgeWriter | n
       { onDispatch: record => { recordUse = record; } });
     // The use is recorded when the call is dispatched, not when its text is read: a call refused first (the generation log's
     // `actions.forbidden`) is no use of the prompt, and counting it made two generations over the same Home differ.
+    // The Host's clock ends only the wait for an answer; the card is sized by the model's window, not by a number of ours (D-30).
     const result = await generate(prompt, {
       structured: { mode: "local", name: "knowledge_card", schema: CARD_SCHEMA as never }, signal,
-      beforeDispatch: async () => { await beforeDispatch?.(); recordUse?.(); }, timeoutMs: 120_000, maxOutputTokens: 4000 });
-    const draft = result.structured as KnowledgeDraft | undefined;
-    if (!draft || typeof draft !== "object") throw new Error("模型没有给出合格式的卡片");
-    return draft;
+      beforeDispatch: async () => { await beforeDispatch?.(); recordUse?.(); }, maxOutputTokens: "model-window" });
+    return keptCard(result);
   };
+}
+
+/**
+ * The card as the model wrote it, kept although it may not be all it was asked to be (decision 70): a structure that did not check out
+ * or a reply cut off is read as far as it goes, and what organizing cannot use is left out where the card is made (`cardOrganized`). An
+ * answer with no card fields at all (prose) is kept as the card's brief, under the title the card has: the person reads it and edits it.
+ */
+function keptCard(result: { structured?: unknown; value: string }): KnowledgeDraft {
+  const read = result.structured === undefined ? readKeptJson(result.value) : { value: result.structured };
+  const value = read?.value as Partial<Record<keyof KnowledgeDraft, unknown>> | undefined;
+  const written = (field: unknown) => typeof field === "string" && field.trim().length > 0;
+  if (value && typeof value === "object" && !Array.isArray(value) && (written(value.title) || written(value.brief))) return value as KnowledgeDraft;
+  return { title: "", brief: result.value.trim() };
 }
 
 const LOCATE_SCHEMA = { type: "object", properties: { sections: { type: "array", items: { type: "object",
@@ -108,8 +120,9 @@ export function knowledgeModelLocator(homeDirectory: string): KnowledgeLocator |
       { onDispatch: record => { recordUse = record; } });
     // Dispatched like a card's call: recorded at dispatch, so a refused locate call is no use of the prompt either.
     const result = await generate(prompt, { structured: { mode: "local", name: "knowledge_sections", schema: LOCATE_SCHEMA as never },
-      beforeDispatch: async () => { recordUse?.(); }, timeoutMs: 120_000, maxOutputTokens: 2000 });
-    const draft = result.structured as KnowledgeLocateDraft | undefined;
+      beforeDispatch: async () => { recordUse?.(); }, maxOutputTokens: "model-window" });
+    // An answer that is not all it was asked to be is read as far as it goes (decision 70); `locateSections` keeps the picks that are real.
+    const draft = (result.structured ?? readKeptJson(result.value)?.value) as KnowledgeLocateDraft | undefined;
     if (!draft || typeof draft !== "object") throw new Error("模型没有给出合格式的选节结果");
     return draft;
   };

@@ -24,7 +24,6 @@ const routes: PluginRouteDeclaration[] = [
 ];
 export const imagesManifest: PluginManifest = {
   plugin_uuid: IMAGES_PLUGIN_ID,
-  version: "0.1.0",
   name: "图片",
   sync: imagesSync,
   name_text: { key: "images.directory.name" },

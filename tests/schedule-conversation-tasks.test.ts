@@ -82,6 +82,31 @@ test("LOGIC-04 a failed round still leaves 这一轮没跑成 when the task text
   } finally { gate.resolve(); await running; db.close(); }
 });
 
+// 113-6 ③ C3: an edit made while the round ran is not a pause; the paid answer is kept, and the edit applies from the next round.
+test("C3 an answer is saved when the task's title and instructions were edited while its round ran", async () => {
+  const db = scheduleDatabase(), clock = { now: new Date(2026, 8, 20, 8, 50) };
+  const gate = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
+  const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
+  const schedule = installation.scheduler(db, { now: () => clock.now });
+  const ports = createScheduleActionPorts({ db, schedule, now: () => clock.now });
+  installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, (input, control) => handleScheduleTaskWakeup(db, input.object_ref, {
+    async run() { entered.resolve(); await gate.promise; return { text: "这一轮的回答", important: false }; },
+  }, () => clock.now, control));
+  const task = ports.createTask({ title: "slow", instructions: "wait", hour: 9, minute: 0, notify_important: false });
+  clock.now = new Date(2026, 8, 20, 9, 1);
+  const running = schedule.tick();
+  try {
+    await entered.promise;
+    db.prepare("UPDATE schedule_conversation_tasks SET title = ?, instructions = ? WHERE task_id = ?").run("改过的标题", "改过的要求", task.task_id);
+    gate.resolve();
+    await running;
+    const stored = getScheduleConversationTask(db, task.task_id)!;
+    assert.deepEqual([stored.turns.at(-1)?.kind, stored.turns.at(-1)?.text], ["assistant", "这一轮的回答"]);
+    assert.equal(stored.title, "改过的标题", "the edit stands");
+    assert.equal(stored.enabled, true);
+  } finally { gate.resolve(); await running; db.close(); }
+});
+
 test("LOGIC-04 a lost lease writes no failure sentence", async () => {
   const db = scheduleDatabase();
   const task = createScheduleConversationTask(db, { title: "租约", instructions: "看一眼", hour: 9, minute: 0, notify_important: false }, () => new Date("2026-09-20T01:00:00.000Z"));
@@ -371,8 +396,11 @@ test("BP schedule archive restore: archiving keeps a task as it was and restore 
   const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: directScheduleActions(ports) }));
   const call = async (pathname: string, body: Record<string, unknown> = {}) => (await routes.handle({ method: "POST", pathname: `/api/plugins/${SCHEDULE_PLUGIN_ID}${pathname}`, query: new URLSearchParams(), body }))?.body;
   type Task = { task_id: string; enabled: boolean; archived: boolean; job_id: string | null; next_due_at: string | null; turns: unknown[] };
-  const make = async (title: string, extra: Record<string, unknown> = { time: "09:00" }) => ((await call("/tasks", { title, instructions: "读", ...extra })) as { task: Task }).task;
-  const on = await make("开着的"), paused = await make("暂停的"), once = await make("一次性", { repeat: "none", at: "2026-09-20T03:00:00.000Z" });
+  const make = async (title: string) => ((await call("/tasks", { title, instructions: "读", time: "09:00" })) as { task: Task }).task;
+  const on = await make("开着的"), paused = await make("暂停的");
+  // The page's route makes daily tasks only; a one-off comes from the action (the assistant's path).
+  const at = new Date("2026-09-20T03:00:00.000Z");
+  const once = ports.createTask({ title: "一次性", instructions: "读", notify_important: true, hour: at.getHours(), minute: at.getMinutes(), repeat: "none", run_at: at.toISOString() });
   await call(`/tasks/${paused.task_id}/enabled`, { enabled: false });
   for (const task of [on, paused, once]) assert.deepEqual(await call(`/tasks/${task.task_id}/archive`), { archived: true });
   assert.deepEqual(ports.listTasks(), [], "archived tasks leave the list");

@@ -34,7 +34,6 @@ export function passivePartitionSync(
       !current ||
       !["installed", "running", "stopped"].includes(current.state) ||
       current.installation_generation !== installed.installation_generation ||
-      current.version !== manifest.version ||
       current.manifest_digest !== digest ||
       !current.grants.includes(permission)
     )

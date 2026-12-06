@@ -124,12 +124,13 @@ export function selectConfiguredTextModel(home: string, store: ModelProviderStor
   return undefined;
 }
 
-/** Trusted Host snapshot for dispatch and final commit guards; never returned to a plugin or UI. */
-export function configuredTextModelSnapshot(home: string, selection: TextModelSelection) {
-  const catalog = openConfiguredModels(home);
-  try {
-    const selected = catalog && selectConfiguredTextModel(home, catalog.store, selection);
-    return selected && { ...selected, credential_snapshot: selected.provider.auth_mode === "none" ? null
-      : runWithMolisWorkHome(home, () => peekSealedEntry(selected.provider.credential_ref)) };
-  } finally { catalog?.storage.close(); }
+/**
+ * Trusted Host snapshot for dispatch and final commit guards; never returned to a plugin or UI. Read through a catalog the caller holds
+ * open (`store`, none when the catalog is gone), so one model call reads its current settings as often as it checks them yet opens
+ * the catalog once.
+ */
+export function configuredTextModelSnapshot(home: string, store: ModelProviderStore | undefined, selection: TextModelSelection) {
+  const selected = store && selectConfiguredTextModel(home, store, selection);
+  return selected && { ...selected, credential_snapshot: selected.provider.auth_mode === "none" ? null
+    : runWithMolisWorkHome(home, () => peekSealedEntry(selected.provider.credential_ref)) };
 }

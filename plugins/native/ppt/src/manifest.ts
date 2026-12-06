@@ -21,7 +21,6 @@ const PPT_BODY_BYTES = 1_000_000;
 export const pptManifest: PluginManifest = {
   plugin_uuid: PPT_PLUGIN_ID,
   sync: pptSync,
-  version: "0.1.0",
   name: "PPT",
   summary: "写大纲，放映或导出 PowerPoint。", summary_text: { key: "ppt.directory.summary" },
   kind: "native",

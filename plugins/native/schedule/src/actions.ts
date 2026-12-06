@@ -20,7 +20,7 @@ const task = object({ task_id: id, title: text, instructions: text, hour: { type
   repeat: { enum: ["daily", "none"] }, run_at: nullableText, subject: { anyOf: [{ type: "null" }, object({ kind: id, id })] } });
 const subject = object({ kind: { type: "string", minLength: 1, maxLength: 100 }, id: { type: "string", minLength: 1, maxLength: 400 } });
 const reminder = object({ text, plugin_id: id, plugin_title: text, needs_confirmation: { type: "boolean" }, skipped: { type: "boolean" },
-  installation: { anyOf: [{ type: "null" }, object({ installation_id: id, generation: id, title: text, version: text, publisher: text })] } });
+  installation: { anyOf: [{ type: "null" }, object({ installation_id: id, generation: id, title: text, publisher: text })] } });
 // Jobs belong to other plugins' wakeups; their recurrence and last result stay owned by the scheduler service.
 const job = { type: "object", properties: { job_id: id, plugin_id: id, capability_id: id, object_ref: text, title: text, next_due_at: text, enabled: { type: "boolean" },
   created_at: text, updated_at: text, reminder }, required: ["job_id", "plugin_id", "capability_id", "object_ref", "title", "next_due_at", "enabled"] };
@@ -34,7 +34,7 @@ const occurrence = object({ projectId: id, operationId: id, dueAt: text, state: 
 const operationView = object({ id, projectId: id, pluginId: id, installationId: nullableText, installationGeneration: nullableText, pluginTitle: text,
   operationId: id, operationTitle: text, input: {}, inbox: { type: "boolean" }, link: text, jobId: id, jobOwner: id, repeat: { enum: ["none", "daily", "weekly"] }, at: text,
   state: { enum: ["enabled", "paused", "needs_confirmation", "needs_review", "completed"] }, detail: nullableText,
-  job: { anyOf: [{ type: "null" }, job] }, installation: { anyOf: [{ type: "null" }, object({ installationId: id, generation: id, title: text, version: text, publisher: text,
+  job: { anyOf: [{ type: "null" }, job] }, installation: { anyOf: [{ type: "null" }, object({ installationId: id, generation: id, title: text, publisher: text,
     operations: { type: "array", items: { type: "object", properties: { id, description: text }, required: ["id"] } } })] },
   occurrences: { type: "array", items: occurrence } });
 // Blank or malformed values reach the task owner, whose validation explains what to fix.

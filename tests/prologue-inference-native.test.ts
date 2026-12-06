@@ -39,6 +39,59 @@ test("SLIM-20-L1q collection returns every part of a large model reply and close
   } finally { await inference.close(); }
 });
 
+test("#2693 a model check's temporary key is destroyed after success, a refusal and a timeout; refusals keep their own codes", async () => {
+  const written: string[] = [], destroyed: string[] = [];
+  let answer: (signal: AbortSignal) => Promise<{ reachable: boolean; why?: string }> = async () => ({ reachable: true });
+  const runtime = {
+    models: { register: () => ({ ref: { kind: "model", id: "probe" } }), setDisabled: () => {} },
+    credentials: { write: async () => { const ref = `key-${written.length}`; written.push(ref); return { ref }; }, destroy: async (ref: string) => { destroyed.push(ref); } },
+    probeModel: (input: { signal: AbortSignal }) => answer(input.signal),
+  };
+  const inference = createPrologueInference(runtime as never, async () => ({ ref: undefined, assertCurrent: async () => {} }), (_guard, work) => work());
+  const probe = (timeout_ms = 10_000) => inference.probeModel({ protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions", model: "m",
+    credential_ref: "pending-check", resolveCredential: () => "sk-check", timeout_ms });
+  try {
+    await probe();
+    answer = async () => ({ reachable: false, why: "Provider refused the request (401, auth)." });
+    await assert.rejects(probe(), (error: { code?: string; status?: number }) => error.code === "MODEL_HTTP_ERROR" && error.status === 401);
+    answer = async () => ({ reachable: false, why: 'Egress on the "model" channel needs a credential.' });
+    await assert.rejects(probe(), (error: { code?: string }) => error.code === "MODEL_KEYLESS_REMOTE");
+    answer = signal => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    await assert.rejects(probe(50), (error: Error) => error.name === "TimeoutError");
+  } finally { await inference.close(); }
+  assert.equal(written.length, 4);
+  assert.deepEqual([...destroyed].sort(), [...written].sort(), "every key written for a check is destroyed, whatever the outcome");
+});
+
+test("#2693 a keyless model is refused past this machine with its own reason, and reached on loopback", { timeout: 20_000 }, async () => {
+  const { modelCheckReason } = await import("../apps/local-host/src/model-provider-checks.js");
+  const home = await mkdtemp(join(tmpdir(), "prologue-keyless-probe-"));
+  let requests = 0, authorization: string | undefined;
+  const server = createServer((request, response) => {
+    requests++; authorization = request.headers.authorization;
+    request.resume().on("end", () => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.keyless.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime") });
+  const probe = (endpoint: string) => adapter.inference.probeModel({ protocol: "openai-compatible", endpoint, model: "local", credential_ref: "",
+    resolveCredential: () => null, timeout_ms: 10_000 });
+  try {
+    await probe(`http://127.0.0.1:${address.port}/v1/chat/completions`);
+    assert.equal(requests, 1); assert.equal(authorization, undefined, "a keyless check sends no key");
+    const refused = await probe("https://models.example.com/v1/chat/completions").then(() => undefined, (error: { code?: string; message?: string }) => error);
+    assert.equal(refused?.code, "MODEL_KEYLESS_REMOTE");
+    assert.equal(modelCheckReason(`${refused?.code}: ${refused?.message}`), "keyless_remote");
+    assert.equal(requests, 1, "nothing is sent for a refused keyless check");
+  } finally {
+    await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 test("Host structured generation exposes real Run progress and receipts; an answer that fails the structure is kept as text, never as structured, and never retried", { timeout: 20_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "prologue-structured-host-"));
   let text = '{"title":"valid"}', requests = 0;

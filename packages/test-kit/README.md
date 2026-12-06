@@ -1,10 +1,12 @@
 # 工作区测试工具
 
-三件与业务无关的事：帮助维护者发现深层导入、跨 owner 实现依赖和依赖环，保护重组后的模块边界；给浏览器用例一套找 Chrome、启动、驱动 DevTools 的公共代码；给宿主用例一个访问本机 Host HTTP 管理接口的客户端，用例像人在设置页那样建项目、给 MCP 客户端授权，而不是直接改授权文件。
+四件与业务无关的事：提供决定 85 **默认零内置插件内存假宿主** `createIsolatedPluginHarness`（`<5 ms` 启动，单插件/模块单测物理隔离、默认不加载任何无关内置插件，防「改 A 崩 B」）；帮助维护者发现深层导入、跨 owner 实现依赖和依赖环，保护重组后的模块边界；给浏览器用例一套找 Chrome、启动、驱动 DevTools 的公共代码；给宿主用例一个访问本机 Host HTTP 管理接口的客户端，用例像人在设置页那样建项目、给 MCP 客户端授权，而不是直接改授权文件。
 
 包名：`@molis-ai/molis-work-test-kit`。工作区内部包，只给测试和仓库脚本用，生产代码不依赖它（`production-test-kit-dependency` 规则会拦）。
 
 ## 一次典型调用
+
+零内置插件内存假宿主（决定 85 单插件/模块单测默认夹具）：从根入口导入 `createIsolatedPluginHarness` 与 `IsolatedHostBoundaryError`。`createIsolatedPluginHarness({ plugins, stubs, defaultCaller })` 仅挂载显式传入的 `plugins`（默认空数组，**永不自动启动 `local-host` 或其他内置插件**），为每个插件提供隔离的内存 `storage`、`emit` 与 `actions`；任何调用未挂载插件或未声明 `stubs` 的动作都会立刻抛出 `IsolatedHostBoundaryError`（错误码 `ISOLATED_HOST_CROSS_PLUGIN_DENIED`）；子测试间调 `harness.reset()` 清空内存与事件。只有真正的跨插件集成或黄金路径浏览器 E2E 才经 `tests/fixtures/test-home.ts` 启动 `MolisWorkLocalHost`。
 
 边界规则：脚本收集源码 import 与包清单，交给 evaluateImportBoundary；extractImportSpecifiers 提取导入，findDependencyCycles 查找依赖环。仓库级扫描入口是 scripts/check-package-boundaries.mjs。
 
@@ -19,7 +21,8 @@
 | 文件 | 用途 |
 | --- | --- |
 | [src/boundaries.ts](src/boundaries.ts) | 导入边界与依赖环规则（含层与层之间的方向：Module 不向上依赖 Horizontal、Plugin、App；Plugin 不依赖 App、Horizontal、Module 实现包（合同包不算）；App 之间只有登记的边；例外名单按包路径记，只删不加（评审时看），`unusedLayerExceptions` 找出仓库里已经没有的边） |
-| [src/index.ts](src/index.ts) | 公开检查 API |
+| [src/isolated-plugin-host.ts](src/isolated-plugin-host.ts) | 决定 85 零内置插件内存假宿主 `createIsolatedPluginHarness` 与 `IsolatedHostBoundaryError`（`ISOLATED_HOST_CROSS_PLUGIN_DENIED`），默认不加载任何无关内置插件，支持显式 `stubs` 模拟跨边界调用 |
+| [src/index.ts](src/index.ts) | 公开检查 API 与 `createIsolatedPluginHarness` / `fakeActionClient` / `loopbackModel` 入口 |
 | [src/browser/locate.ts](src/browser/locate.ts) | `locateTestChrome`：环境变量与固定位置的查找顺序 |
 | [src/browser/launch.ts](src/browser/launch.ts) | `launchHeadlessChrome`：标准启动参数（全部列在下面「开发要求」的不变量里）、读调试地址、等 `exit` 的关闭（超时 SIGKILL） |
 | [src/browser/cdp.ts](src/browser/cdp.ts) | `ChromeHarness`：命令、持续监听与一次性事件、超时信息 |
@@ -64,7 +67,7 @@ pnpm boundary:test
 
 ## 开发要求
 
-- 负责：导入边界规则；与业务无关的无头 Chrome 启动与 DevTools 驱动（子路径 `/browser`）；访问本机 Host HTTP 管理接口的客户端与授权、项目的调用（子路径 `/local-host-http`）。确定性时钟、假能力、临时业务表与种子数据仍在各测试里。`/sqlite` 提供原始连接的测试入口，由 storage 打开，建表、只读参数与关闭都由用例决定。
+- 负责：零内置插件内存假宿主 `createIsolatedPluginHarness`（决定 85 单插件/模块单测默认物理隔离夹具，位于根入口）；导入边界规则；与业务无关的无头 Chrome 启动与 DevTools 驱动（子路径 `/browser`）；访问本机 Host HTTP 管理接口的客户端与授权、项目的调用（子路径 `/local-host-http`）。确定性时钟、假能力、临时业务表与种子数据仍在各测试里。`/sqlite` 提供原始连接的测试入口，由 storage 打开，建表、只读参数与关闭都由用例决定。
 - 不负责：属于某个 Module 的业务夹具、规则或断言；任何产品选择器；宿主、授权与项目的装配（那在 `tests/fixtures/`）；决定一项授权该不该被接受（那是 Host 的检查，这里只发请求、转述拒绝）。
 - 公开入口：`@molis-ai/molis-work-test-kit`（`src/index.ts`）、`@molis-ai/molis-work-test-kit/browser`（`src/browser/index.ts`）与 `@molis-ai/molis-work-test-kit/local-host-http`（`src/local-host-http/index.ts`），都经 `dist` 导出，不深入 `src/` 导入；合同 `@molis-ai/molis-work-contracts/platform/testing`。
 - 依赖：`@molis-ai/molis-work-contracts`；只有 `/sqlite` 使用 `@molis-ai/molis-work-storage` 打开项目库连接。方向：平台包只依赖 contracts/platform 与更低层平台包（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。

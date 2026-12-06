@@ -72,7 +72,7 @@ jobs:
         shell: bash
         run: |
           {
-            find . \( -name node_modules -o -name .git \) -prune -o -name dist -type d -prune -print
+            find . \( -name node_modules -o -name .git \) -prune -o \( -name dist -o -name dist-board \) -type d -prune -print
             for d in apps/local-host/native/materials/bin apps/local-host/native/computer/bin; do
               if [ -d "$d" ]; then printf './%s\n' "$d"; fi
             done

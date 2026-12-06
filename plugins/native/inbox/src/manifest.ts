@@ -37,7 +37,6 @@ const PLATFORM_PERMISSIONS = [
  */
 export const inboxManifest: PluginManifest = {
   plugin_uuid: INBOX_PLUGIN_ID,
-  version: "0.1.0",
   name: "Inbox",
   summary: "只看需要你介入的事项。", summary_text: { key: "inbox.directory.summary" },
   kind: "native",

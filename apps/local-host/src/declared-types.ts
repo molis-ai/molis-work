@@ -76,7 +76,7 @@ export function projectTypeDeclared(db: PluginRuntimeDatabase, restoring = false
         const record = records.find(record => record.state !== "uninstalled");
         if (record) {
           installed = installedReleaseManifest(db, record) ?? undefined;
-          if (!installed) throw new Error(`读不到已装插件 ${producer.plugin_id}@${record.version} 的 Manifest`);
+          if (!installed) throw new Error(`读不到已装插件 ${producer.plugin_id} 的 Manifest`);
         }
       } else {
         installed = views.flatMap(view => view.effectiveManifests()).find(manifest => manifest.plugin_uuid === producer.plugin_id);

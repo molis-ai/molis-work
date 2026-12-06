@@ -1313,3 +1313,59 @@ test("X1-10 P1-1 a follower whose first attention read races tab restore paints 
   pending.shift()!.resolve({ line: { events: ["feed:done", "another:done"] } }); await settle();
   assert.deepEqual(drawn, [["feed:done"], ["feed:done", "another:done"]]);
 });
+
+test("B-10 a record asked of a page opens through its handler, or else through its selection, and answers whether it was shown", async () => {
+  const bundle = (entry: string, name: string) => buildSync({ entryPoints: [fileURLToPath(new URL(`../apps/workbench/src/browser/plugin-frame/${entry}`, import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: name }).outputFiles[0]!.text;
+  type Ask = { type: "open-record"; id: number; request: { id?: string; reason: "search" | "restore" | "link" } };
+  const records: (port: { postMessage(message: unknown): void }, scope: { signal: AbortSignal }, select: (detail: { itemId: string; quiet: boolean }) => Promise<boolean>) => {
+    onOpenRecord(handler: () => boolean): () => void; receive(message: Ask): void;
+  } = runInNewContext(bundle("open-record.ts", "OpenRecords") + "; OpenRecords.childOpenRecords", { AbortController });
+  const posted: unknown[] = [], selected: unknown[] = [];
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+  const page = records({ postMessage: message => posted.push(message) }, { signal: new AbortController().signal }, async detail => { selected.push(JSON.parse(JSON.stringify(detail))); return true; });
+  page.receive({ type: "open-record", id: 1, request: { id: "r1", reason: "restore" } });
+  await settle();
+  assert.deepEqual(selected, [{ itemId: "r1", quiet: true }], "a page with no handler is given the record as its selection, quietly on a reopen");
+  const off = page.onOpenRecord(() => false);
+  page.receive({ type: "open-record", id: 2, request: { id: "r2", reason: "link" } });
+  await settle();
+  assert.equal(selected.length, 1, "a page's own handler answers in place of the selection");
+  off();
+  page.receive({ type: "open-record", id: 3, request: { id: "r3", reason: "link" } });
+  await settle();
+  assert.deepEqual(selected.at(-1), { itemId: "r3", quiet: false }, "once the handler is gone the selection answers again");
+  assert.deepEqual(JSON.parse(JSON.stringify(posted)), [{ type: "open-record-result", id: 1, shown: true }, { type: "open-record-result", id: 2, shown: false },
+    { type: "open-record-result", id: 3, shown: true }]);
+
+  // The selection: the page's declared row is chosen once it is drawn; a page that takes the selection itself counts once it names the record.
+  const observers = new Set<() => void>();
+  class Observer { constructor(readonly callback: () => void) {} observe() { observers.add(this.callback); } disconnect() { observers.delete(this.callback); } }
+  const rows: Array<{ dataset: Record<string, string>; click(): void }> = [], clicks: string[] = [];
+  const attributes = new Map<string, string>();
+  const root = Object.assign(new EventTarget(), { getAttribute: (name: string) => attributes.get(name) ?? null, querySelectorAll: () => rows });
+  const pageSelection: (root: unknown, scope: unknown, row: { selector: string; idDataset: string }) => (detail: unknown) => Promise<boolean> =
+    runInNewContext(bundle("view.ts", "View") + "; View.pageSelection", { MutationObserver: Observer, CustomEvent, queueMicrotask, setTimeout, clearTimeout });
+  const select = pageSelection(root, { alive: true, own() {} }, { selector: "[data-row]", idDataset: "rowId" });
+  const changed = async () => { await settle(); for (const callback of [...observers]) callback(); await settle(); };
+  let answered: boolean | undefined;
+  const drawn = select({ itemId: "a" });
+  void drawn.then(value => { answered = value; });
+  await settle();
+  assert.equal(answered, undefined, "no row yet: nothing is answered");
+  rows.push({ dataset: { rowId: "a" }, click: () => clicks.push("a") });
+  await changed();
+  assert.equal(await drawn, true);
+  assert.deepEqual(clicks, ["a"]);
+  const claim = (event: Event) => event.preventDefault();
+  root.addEventListener("molis-work:select-item", claim);
+  const taken = select({ itemId: "b" });
+  attributes.set("data-assistant-context", JSON.stringify({ object: { id: "b" } }));
+  await changed();
+  assert.equal(await taken, true, "the page that took the selection names the record");
+  assert.deepEqual(clicks, ["a"], "a page that took the selection gets no row click");
+  const replaced = select({ itemId: "c" });
+  assert.equal(await select({ itemId: null }), true, "a selection without a record answers whether the page took it");
+  assert.equal(await replaced, false, "a later selection answers the earlier one: not shown");
+  assert.equal(observers.size, 0, "nothing is left watching the page");
+});

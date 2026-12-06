@@ -10,31 +10,41 @@ import type { UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FrameDown, FramePack, FrameScope, FrameUp } from "./types.js";
 import { renderedFrameText } from "./document.js";
 
-/** Existing row-based clients and clients that open directly by id share the shell's selection intent. */
+/**
+ * Existing row-based clients and clients that open directly by id share the shell's selection intent. The answer says whether the
+ * record asked for (`itemId`) was shown: the page names it as its current object, or its declared row was chosen. A page that takes
+ * the selection itself (preventDefault) answers once it names the record; a later selection, the page closing or ten seconds without
+ * it answer `false`. A selection without a record answers whether the page took it.
+ */
 export function pageSelection(root: HTMLElement, scope: FrameScope, row: FramePack["searchRow"]) {
   let stop = () => {};
   scope.own(() => stop());
-  return (detail: unknown) => {
+  return (detail: unknown) => new Promise<boolean>(resolve => {
     const selection = detail && typeof detail === "object" ? detail : null;
     const itemId = selection && "itemId" in selection ? selection.itemId : undefined;
     stop();
     const request = new CustomEvent("molis-work:select-item", { detail, cancelable: true });
     root.dispatchEvent(request);
-    if (request.defaultPrevented) return;
-    if (!row || typeof itemId !== "string" || !itemId) return;
+    const claimed = request.defaultPrevented;
+    if (typeof itemId !== "string" || !itemId) { resolve(claimed); return; }
+    if (!claimed && !row) { resolve(false); return; }
     const observer = new MutationObserver(check), deadline = setTimeout(() => stop(), 10000);
-    stop = () => { observer.disconnect(); clearTimeout(deadline); };
+    let answered = false;
+    const answer = (shown: boolean) => { if (!answered) { answered = true; resolve(shown); } };
+    stop = () => { observer.disconnect(); clearTimeout(deadline); answer(false); };
     function check() {
+      if (answered) return;
       if (!scope.alive) { stop(); return; }
       try {
-        if (JSON.parse(root.getAttribute("data-assistant-context") || "{}").object?.id === itemId) { stop(); return; }
+        if (JSON.parse(root.getAttribute("data-assistant-context") || "{}").object?.id === itemId) { answer(true); stop(); return; }
       } catch { /* Only a valid object identity marks the requested record open. */ }
+      if (claimed) return;
       const element = [...root.querySelectorAll<HTMLElement>(row!.selector)].find(element => element.dataset[row!.idDataset] === itemId);
-      if (element) { stop(); element.click(); }
+      if (element) { answer(true); stop(); element.click(); }
     }
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-assistant-context"] });
     queueMicrotask(check);
-  };
+  });
 }
 
 /** The shell's return-to-list intent applies inside the isolated document as it does to Host surfaces. */

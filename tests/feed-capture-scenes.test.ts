@@ -129,16 +129,20 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
       assert.deepEqual(entry().map(value => [value.entry_id, value.status]), settled);
       assert.ok(settled.every(([, status]) => status !== "open" && status !== "in_progress"), "the change itself handled the entry");
     };
-    // Renaming the rule moves its binding revision, and the platform's own scene recheck still refuses that (a platform-side discard,
-    // handed to the C line); Feed itself no longer throws the answer away.
-    await race(() => { rule = feed.outRules.update(runtime.project_id, rule.rule_id, { name: "新规则名" }); }, "actions.binding_changed");
+    // Renaming the rule moves its binding revision; the rule is still on and still the same judgment, so the platform keeps the answer too
+    // (decision 70, D-34).
+    const beforeRename = f.history().length;
+    delayed = true; const renaming = new Promise<void>(resolve => { started = resolve; }); const renamed = run();
+    await renaming; rule = feed.outRules.update(runtime.project_id, rule.rule_id, { name: "新规则名" }); release(); await renamed;
+    assert.equal(f.history().length, beforeRename + 1, "a judgment made while the rule was renamed is kept");
     await kept(() => feed.setDisposition(runtime.project_id, item.item_id, "saved"));
     delayed = true;
     let revoked = false;
     const ready = new Promise<void>(resolve => { started = resolve; });
     const pending = run({ ...f.caller, validate_authority: () => { if (revoked) throw Object.assign(new Error("revoked"), { code: "fixture.revoked" }); } });
+    const beforeRevoke = f.history().length;
     await ready; revoked = true; release(); await assert.rejects(pending, { code: "fixture.revoked" });
-    assert.equal(f.history().length, 2, "revocation while an unknown judgment runs must prevent history and admission");
+    assert.equal(f.history().length, beforeRevoke, "revocation while an unknown judgment runs must prevent history and admission");
     const manualReady = new Promise<void>(resolve => { started = resolve; });
     const manualPending = actions.invoke(feedRuleActions.evaluate, { item_ids: [item.item_id] });
     await manualReady;
@@ -148,8 +152,8 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
         new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Feed judgment blocked the project queue")), 2000); })]);
       rule = changed.rule;
     } finally { clearTimeout(timer); release(); }
-    await assert.rejects(manualPending, { code: "actions.binding_changed" });
-    assert.equal(f.history().length, 2, "manual processing must report invalidated work, not claim it was applied");
+    await manualPending;
+    assert.equal(f.history().length, beforeRevoke + 1, "a manual judgment made while the rule was renamed is kept (decision 70, D-34)");
     await race(() => stop(), "actions.binding_invalid");
     assert.equal((await scenes.usages(f.caller)).find(use => use.binding_id === feedSceneBindingId(rule.rule_id))!.availability.available, false);
     await actions.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: { name: "失效后仍能编辑", enabled: false } });

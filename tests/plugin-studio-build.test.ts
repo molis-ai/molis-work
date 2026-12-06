@@ -10,6 +10,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { packageManifest } from "./fixtures/code-package.js";
 import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
 
 // The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
@@ -92,6 +93,44 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     writeFileSync(join(folders.draft, "manifest.json"), "{");
     assert.equal((await drafts.build(build_uuid, {})).ok, true);
   } finally { restore(); rmSync(home, { recursive: true, force: true }); }
+});
+
+test("3b one-click install: the latest build packages as a standard code package under the draft's own UUID; nothing built is refused", async () => {
+  const { readCodePackage } = await import("../apps/local-host/src/code-package.js");
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-package-"));
+  const partition = () => join(realpathSync(home), "personal-space");
+  try {
+    const drafts = new StudioDrafts(home, partition);
+    const service = new ActionService();
+    service.registerProvider(pluginStudioActionProvider(home, partition));
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+    const pack = (build_uuid: string) => service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.package", version: 1 }, { build_uuid }) as
+      Promise<{ bundle: { payload: { manifest: { plugin_uuid: string }; files: { path: string; content_base64: string }[] } }; build_ok: boolean }>;
+    const draft = await drafts.create("Notes"), folders = drafts.folders(draft.build_uuid);
+    await assert.rejects(pack(draft.build_uuid), { code: "plugin_builder.package_unbuilt" });
+    // A finished Manifest, where the author typed another UUID: the package still carries the draft's, so installing the draft again
+    // replaces the same plugin (decision 71).
+    writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...packageManifest("studio-author"), actions: [], plugin_uuid: "00000000-0000-4000-8000-0000000000aa" }));
+    rmSync(join(folders.draft, "locales"), { recursive: true });
+    assert.equal((await drafts.build(draft.build_uuid, {})).ok, true);
+    const first = await pack(draft.build_uuid);
+    assert.equal(first.build_ok, true);
+    assert.equal(first.bundle.payload.manifest.plugin_uuid, draft.plugin_uuid);
+    const files = new Map(first.bundle.payload.files.map(file => [file.path, Buffer.from(file.content_base64, "base64").toString("utf8")]));
+    assert.deepEqual([...files.keys()].sort(), ["index.mjs", "manifest.json"]);
+    assert.equal(JSON.parse(files.get("manifest.json")!).plugin_uuid, draft.plugin_uuid);
+    assert.equal(files.has("build-result.json"), false, "the build's report is not part of the package");
+    // The same reader every installed package goes through takes it as it is.
+    const read = readCodePackage(first.bundle.payload as never);
+    assert.equal(read.manifest.plugin_uuid, draft.plugin_uuid);
+    // A build with errors is still packaged when it has a Manifest and an entry; the person's install sheet decides, the Studio says how the build went.
+    writeFileSync(join(folders.draft, "src/client.ts"), "this is not typescript(");
+    const broken = await drafts.build(draft.build_uuid, {});
+    assert.equal(broken.ok, false);
+    const again = await pack(draft.build_uuid);
+    assert.equal(again.build_ok, false);
+    assert.equal(again.bundle.payload.manifest.plugin_uuid, draft.plugin_uuid);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
 test("C-10: scripts a draft declares are never run and never reach the built output; the build only points them out", async () => {

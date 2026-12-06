@@ -597,13 +597,26 @@ export interface ActionSceneMismatch {
 export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => `common.scene-mismatch.${mismatch.code}`;
 
 /**
+ * Which rule of its contract an action's input broke, as the person reads it (batch 113 B-14): the action service names the first field
+ * that does not fit with the shared key `common.input-mismatch.<rule>` (`inputMismatchTextKey`) and the arguments `field` (the field's
+ * path in the input, ` › ` between levels) and, for a rule with a bound, `limit`. Only the schema's own names and bounds, never a value.
+ */
+export const ACTION_INPUT_MISMATCHES = [
+  "required", "type", "too_long", "too_short", "too_many", "too_few", "at_most", "at_least", "below", "above", "not_allowed", "format", "other",
+] as const;
+export type ActionInputMismatch = (typeof ACTION_INPUT_MISMATCHES)[number];
+export const inputMismatchTextKey = (rule: ActionInputMismatch): string => `common.input-mismatch.${rule}`;
+
+/**
  * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure
- * (`common.error.<kind>`) and the scene-mismatch words. Every other key belongs to its owner; the Host reads a plugin's refusal words only
- * from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or another owner's sentences.
+ * (`common.error.<kind>`), the scene-mismatch words and the input-mismatch words. Every other key belongs to its owner; the Host reads a
+ * plugin's refusal words only from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or
+ * another owner's sentences.
  */
 const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
   ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),
   ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
+  ...ACTION_INPUT_MISMATCHES.map(inputMismatchTextKey),
 ]);
 export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
 

@@ -67,6 +67,7 @@
     "workflows.handoff.judgment-hold-choice": "判定結果「{choice}」は引き継ぎ対象外のため、引き継ぎませんでした",
     "workflows.handoff.judgment-hold-no-choice": "判定結果「なし」は引き継ぎ対象外のため、引き継ぎませんでした",
     "workflows.handoff.judgment-hold-review": "判定に人の確認が必要なため、今回は引き継ぎませんでした",
+    "workflows.handoff.kept": "このステップには引き継がれなかったAIの整理結果もあります",
     "workflows.handoff.retry-station": "このステップをやり直す",
     "workflows.handoff.retry-station-hint": "内容を直したら、もう一度判定できます。通れば次のステップへ引き継ぎます。",
     "workflows.handoff.last-station": "ここが最後のステップです。今回の実行は完了しました。",

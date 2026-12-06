@@ -23,7 +23,9 @@ export async function testConfiguredModel(selection: ResolvedModelSelection, opt
     return { ok: true, model_id: selection.model.model_id, message: "模型已实际响应" };
   } catch (error) {
     // The check reads a failure by its code and status (`model-provider-checks.ts`): a probe's comes first, as a Run's stop reason did.
+    // The check's own clock running out is a timeout too, whatever words the runtime put on it.
     const safe = error instanceof PrologueInferenceError && error.code.startsWith("MODEL_") ? `${error.code}: ${error.message}`
+      : error instanceof Error && error.name === "TimeoutError" ? `MODEL_TIMEOUT: ${error.message}`
       : error instanceof Error ? error.message : "模型测试失败";
     // An empty key hides nothing; replacing "" would put the marker between every character of the message (BLIND-18).
     throw new Error(selection.api_key ? safe.replaceAll(selection.api_key, "[凭据已隐藏]") : safe);

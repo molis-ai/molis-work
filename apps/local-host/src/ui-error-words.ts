@@ -303,7 +303,8 @@ function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   if (/\bLOGIN_REQUIRED\b/u.test(trimmed)) return "common.error.account-session-expired";
   if (/\bLOGIN_CANCELLED\b/u.test(trimmed)) return "common.error.cancelled";
 
-  // AJV JSON schema validation leaks
+  // AJV JSON schema validation leaks. The action service's own refusal names which field and why in shared words
+  // (`common.input-mismatch.*`, read before this); a bare sentence that lost them keeps only the kind's sentence.
   if (
     trimmed.startsWith("输入不符合能力合同：")
     || /(?:^|[\s;,])\/[A-Za-z0-9_/-]+\s+(?:must|minLength|maxLength|minimum|maximum|additionalProperties|required|type|enum|format|pattern|const|oneOf|anyOf|items)\b/u.test(trimmed)

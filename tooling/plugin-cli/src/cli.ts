@@ -13,7 +13,7 @@ const COMMANDS: readonly { line: string; host?: true }[] = [
   { line: "validate <manifest.json>" },
   { line: "create <directory> <plugin-id> <publisher-id>" },
   { line: "pack <directory> <output.json>" },
-  { line: "pack-content <skills-directory> <output.json> --plugin-id <id> --name <name> [--version <version>] --publisher-id <id> [--scope project|home] [--compatible-from <versions>]" },
+  { line: "pack-content <skills-directory> <output.json> --plugin-id <id> --name <name> --publisher-id <id> [--scope project|home]" },
   { line: "pack-bundled <pack-directory> <output-directory>" },
   { line: "dev <source-directory> <isolated-state-directory> <comma-separated-grants> [--locale <language>]", host: true },
   { line: "install <package.json> <project-id> [--confirm]", host: true },
@@ -77,7 +77,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     try {
       if (args.length !== 3 || !args[1] || !args[2]) throw new Error("pack-bundled 需要包目录和输出目录");
       const { bundle, file } = await packBundledContent(args[1], args[2]);
-      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_uuid, version: bundle.payload.manifest.version, output: file })}\n`);
+      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_uuid, output: file })}\n`);
       return 0;
     } catch (error) {
       output.stderr(`${JSON.stringify({ packed: false, code: error && typeof error === "object" && "code" in error ? error.code : "plugin.package_invalid",
@@ -117,7 +117,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     const sites = browserSiteDeclarations(manifest);
     // A language short of a word does not stop anything, and shows the default's word until someone adds it.
     const localeNotes = await validatePluginLocaleFiles(args[1]!, manifest);
-    output.stdout(`${JSON.stringify({ valid: true, plugin_id: manifest.plugin_uuid, version: manifest.version, ...(sites.length ? { browser_sites: sites } : {}), ...(localeNotes.length ? { locale_notes: localeNotes } : {}), ...authorNotes(advisories),
+    output.stdout(`${JSON.stringify({ valid: true, plugin_id: manifest.plugin_uuid, ...(sites.length ? { browser_sites: sites } : {}), ...(localeNotes.length ? { locale_notes: localeNotes } : {}), ...authorNotes(advisories),
       ...(manifest.state_machines?.length ? { state_machines: manifest.state_machines }
         : { state_machine_notes: ['此 Manifest 未声明状态机；有状态的插件可填写 state_machines。'] }) })}\n`);
     return 0;

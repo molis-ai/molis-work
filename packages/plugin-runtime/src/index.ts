@@ -6,7 +6,7 @@ import { lifecycleGuarded } from "./lifecycle-machine.js";
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
-import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
+import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, assertDeclarationsFree, assertStartable, holdsInstalledEdition, replacementRecord, assertInstalledDatabasesUnchanged, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
 import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, ownsDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
@@ -21,14 +21,12 @@ import { assertRecoverableState, cloneRecord, declaresOnly, definitionKey, insta
 import { captureStartControl, createActivationContext, releaseRejectedActivation, releaseUnrecorded, type PluginServicePermits } from "./activation-context.js";
 export type { PluginServicePermits, PluginServiceUse } from "./activation-context.js";
 export { requirePluginReadGrant } from "./activation-context.js";
-import { assertPluginUpgradeSteps } from "./plugin-upgrade-steps.js";
-import { commitInstalledVersion, installedDatabaseChange, validateUpgradeFor, recordUpgradeActivationFailure } from "./plugin-database-version.js";
 import type { PluginContributionSource } from "./lifecycle.js";
 
 export * from "./public-api.js";
 /** A plugin's installation id in a Home, derived from its Manifest: the per-partition assembly gives each instance this id's files. */
 export { installIdentity } from "./runtime-rules.js";
-export { keptDataRefusal, holdsInstalledEdition, UNINSTALL_PENDING, type DeclarationOwner, type DeclarationOwners, type UninstallOptions } from "./install-rules.js";
+export { holdsInstalledEdition, UNINSTALL_PENDING, type DeclarationOwner, type DeclarationOwners, type UninstallOptions } from "./install-rules.js";
 
 import type { PluginConsentGrant } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type {
@@ -49,13 +47,11 @@ import type {
 export interface PluginInstallInput {
   definition: PluginDefinition;
   deployment: PluginDeployment;
-  /** Install means grant: left out, the install holds every permission the Manifest declares (an existing install at a compatible version replays what it holds). */
+  /** Install means grant: left out, the install holds every permission the Manifest declares (an existing install of the same content replays what it holds). */
   grants?: string[];
   retain_private_data?: boolean;
   /** Consents to the declarations of the Manifest that ask for them (a default wiring, a default input group). An install of code the Host's build owns is recorded as agreeing to all of them by the Host. */
   consents?: readonly PluginConsentGrant[];
-  /** The person agreed to drop the private data an uninstall kept, which this version cannot read; the Host deletes it. */
-  discard_kept_data?: boolean;
 }
 
 export class PluginRuntime implements PluginRuntimeApi {
@@ -141,20 +137,19 @@ export class PluginRuntime implements PluginRuntimeApi {
     return claimed;
   }
 
-  install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => void): PluginLifecycleReceipt {
+  install(given: PluginInstallInput): PluginLifecycleReceipt {
     const input = { ...given, definition: platformDefinition(given.definition) }, owner = assertInstallIdentity(input, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds, this.repository.get(input.definition.manifest.plugin_uuid)?.package_digest);
     assertOwnedNames(input.definition.manifest, this.options.owners);
-    const receipt = this.installRecord(input, owner, stageDiscard);
+    const receipt = this.installRecord(input, owner);
     recordInstallConsents(this.options.consents, receipt.install, owner, input.consents ?? [], this.now());
     return receipt;
   }
 
-  private installRecord(input: PluginInstallInput, owner: boolean, stageDiscard?: (previous: PluginInstanceRecord, cleanup: PluginInstallationCleanup) => void): PluginLifecycleReceipt {
+  private installRecord(input: PluginInstallInput, owner: boolean): PluginLifecycleReceipt {
     const manifest = input.definition.manifest;
     validateManifest(manifest);
     const installId = installIdentity(manifest);
     assertDeclarationsFree(manifest, installId, this.options.declarationOwners);
-    assertPluginUpgradeSteps(manifest);
     const entrypoint = selectedEntrypoint(manifest, input.deployment);
     const current = this.repository.get(installId);
     if (current?.state === "uninstalled" && (current.last_error_code === UNINSTALL_PENDING || pendingOwnerFiles(current))) {
@@ -179,7 +174,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       return this.receipt("install", moved, false);
     }
     const grants = installationGrants(owner ? manifest : input.definition.manifest, owner, input.grants);
-    prepareInstallationData(this.executor, installId, current, manifest, owner, input.discard_kept_data === true, record => this.installationCleanup(record));
+    prepareInstallationData(this.executor, installId, current, record => this.installationCleanup(record));
     this.register(input.definition);
     if (current && current.state !== "uninstalled") {
       if (current.deployment === input.deployment && sameStrings(current.grants, grants)) {
@@ -192,7 +187,6 @@ export class PluginRuntime implements PluginRuntimeApi {
       install_id: installId,
       installation_generation: randomUUID(),
       plugin_id: manifest.plugin_uuid,
-      version: manifest.version,
       publisher_id: manifest.publisher.publisher_id,
       ...(input.definition.package_digest ? { package_digest: input.definition.package_digest } : {}),
       manifest_digest: digest,
@@ -207,12 +201,12 @@ export class PluginRuntime implements PluginRuntimeApi {
       updated_at: now,
       uninstalled_at: null,
       retain_private_data: input.retain_private_data ?? current?.retain_private_data ?? true,
-      // The folder stays this installation's through a reinstall over the data it kept; one that discards it, or follows an uninstall that kept
-      // nothing, owns it again only by declaring owner files.
-      ...manifest.owner_files !== undefined || (current?.state === "uninstalled" && current.retain_private_data && current.holds_owner_files === true
-        && input.discard_kept_data !== true) ? { holds_owner_files: true } : {},
+      // The folder stays this installation's through a reinstall over the data it kept; one that follows an uninstall that kept nothing owns
+      // it again only by declaring owner files.
+      ...manifest.owner_files !== undefined || (current?.state === "uninstalled" && current.retain_private_data && current.holds_owner_files === true)
+        ? { holds_owner_files: true } : {},
     };
-    saveInstalled(this.repository, this.executor, record, current, input.discard_kept_data === true, kept => this.installationCleanup(kept), stageDiscard);
+    this.repository.save(record);
     return this.receipt("install", record, false);
   }
 
@@ -222,7 +216,6 @@ export class PluginRuntime implements PluginRuntimeApi {
     deployment?: PluginDeployment;
     grants?: string[];
     assertCurrent?: () => void;
-    assertCommitted?: () => void;
     previousManifest?: PluginManifest;
   }): Promise<PluginLifecycleReceipt> {
     return this.changeVersion(input, false);
@@ -238,7 +231,6 @@ export class PluginRuntime implements PluginRuntimeApi {
       validateManifest(target);
       const current = requireInstall(this.repository, input.install_id);
       assertDeclarationsFree(target, current.install_id, this.options.declarationOwners);
-      assertPluginUpgradeSteps(target);
       if (current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("不能在升级时改变执行信任边界");
       if (rollbackCode && current.execution !== "sandbox") throw pluginErrors.state_invalid("代码回滚只适用于隔离的生成插件");
       if (current.state === "uninstalled" || current.state === "quarantined") {
@@ -250,73 +242,48 @@ export class PluginRuntime implements PluginRuntimeApi {
       assertStartIdentity(input.definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds, current.package_digest ? input.definition.package_digest : undefined);
       const restoration = assertPresentationAdmitted(target, this.options.assertPresentation, { rollback: rollbackCode });
       // Decision 70: a replacement is the same UUID with other content, in either direction; there is no version order to keep.
-      // A target that asks to check the earlier data before it runs on it (`migratable_from_versions`) is held to that check below.
-      const migratable = (target.upgrade_compatibility?.migratable_from_versions ?? []).includes(current.version);
       const ceiling = input.definition.manifest, declaredPermissions = new Set(ceiling.permissions.map(permission => permission.permission));
       // Every grant the installation holds has to be kept by the target's Manifest.
       const before = this.definitions.get(definitionKey(current));
       if (input.grants === undefined && !rollbackCode && current.grants.some(permission => !declaredPermissions.has(permission))) {
         throw pluginErrors.grant_denied("升级会丢失已有授权，目标 Manifest 未保留全部 grant");
       }
-      // Install means grant: the version the person confirmed holds every permission it declares.
+      // Install means grant: the content the person confirmed holds every permission it declares.
       const targetGrants = normalizeGrants(ceiling, input.grants ?? [...declaredPermissions]);
       const deployment = input.deployment ?? current.deployment;
       const entrypoint = selectedEntrypoint(target, deployment);
-      if (migratable && !input.definition.validateUpgrade) {
-        throw pluginErrors.upgrade_validation_missing("此升级需要插件提供旧私有数据校验");
-      }
+      // A plugin's tables have one baseline and no upgrade steps: content whose libraries differ from the installed ones is another plugin.
+      assertInstalledDatabasesUnchanged(current, target, input.previousManifest ?? before?.manifest);
 
-      const originalManifest = input.previousManifest ?? before?.manifest;
-      const databaseChange = installedDatabaseChange(current, target, originalManifest, rollbackCode, migratable);
-      if (databaseChange && !this.executor.commitDatabaseUpgrade) throw pluginErrors.upgrade_required("此宿主未装配已安装插件库的升级过程");
-
-      if (current.state === "running") await this.stopOnce(input.install_id, databaseChange !== undefined);
+      if (current.state === "running") await this.stopOnce(input.install_id);
       restoration?.beforeCommit();
       const stopped = requireInstall(this.repository, input.install_id);
       const oldDefinition = this.definitions.get(definitionKey(stopped));
       let privateDataSnapshot: unknown;
       let hasPrivateDataSnapshot = false, recoverable = stopped;
-      let committedDatabase: PluginInstanceRecord | undefined;
       try {
         input.assertCurrent?.();
         if (current.execution !== "sandbox" && this.executor.capturePrivateData && this.executor.restorePrivateData) {
           privateDataSnapshot = await this.executor.capturePrivateData(input.install_id);
           hasPrivateDataSnapshot = privateDataSnapshot !== undefined;
         }
-        input.assertCurrent?.();
-        await validateUpgradeFor(this.executor, input.definition, stopped, deployment, targetGrants, input.assertCurrent);
-
         restoration?.beforeCommit();
         input.assertCurrent?.();
-        const at = this.now();
-        const nextRecord = versionChangeRecord(stopped, target, {
-          deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at,
-        });
         const upgraded = this.claimingOwnerFiles({
-          ...nextRecord, package_digest: input.definition.package_digest,
-          ...(input.definition.package_digest ? { last_package_change: { from: current.version, to: target.version, at } } : {}),
+          ...replacementRecord(stopped, target, { deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at: this.now() }),
+          package_digest: input.definition.package_digest,
         }, target);
         this.register(input.definition);
-        if (databaseChange) {
-          await commitInstalledVersion(this.executor, this.repository, input.definition, {
-            previous: databaseChange, current: stopped, next: upgraded, assertCurrent: () => { input.assertCurrent?.(); },
-          }, stored => { committedDatabase = stored; });
-        } else this.repository.save(upgraded);
+        this.repository.save(upgraded);
         recoverable = upgraded;
         const receipt = current.state === "disabled" ? this.receipt("start", upgraded, false)
-          : await this.startOnce(input.install_id, { assertCurrent: restoration?.assertRestored ?? (databaseChange && input.assertCommitted || input.assertCurrent) });
+          : await this.startOnce(input.install_id, { assertCurrent: restoration?.assertRestored ?? input.assertCurrent });
         return { ...receipt, operation: rollbackCode ? "rollback" : "upgrade", replayed: false };
       } catch (error) {
         const currentInstall = () => this.repository.get(input.install_id);
-        if (committedDatabase) {
-          (input.assertCommitted ?? input.assertCurrent)?.();
-          const failure = pluginErrors.upgrade_activation_failed("插件库已升级，新版本暂时无法启动");
-          recordUpgradeActivationFailure(this.repository, committedDatabase, this.now());
-          throw failure;
-        }
         if (restoration && error instanceof ActionError && error.code === "actions.provider_replaced") throw error;
         const failed = currentInstall();
-        if (!holdsInstalledEdition(failed, databaseChange ? stopped : recoverable)) throw error;
+        if (!holdsInstalledEdition(failed, recoverable)) throw error;
         let dataRollbackError: unknown;
         if (hasPrivateDataSnapshot) {
           try { await this.executor.restorePrivateData!(input.install_id, privateDataSnapshot); }
@@ -324,24 +291,18 @@ export class PluginRuntime implements PluginRuntimeApi {
         }
         let interruption: { error: unknown } | undefined;
         try { input.assertCurrent?.(); } catch (error) { interruption = { error }; }
-        const revoked = databaseChange && interruption?.error instanceof ActionError &&
-          (interruption.error.code === "actions.provider_replaced" || interruption.error.code === "actions.host_closed");
-        if (revoked) throw interruption?.error;
-        // A partition library switch refused before its commit point changed no library: the executor tries every library on a copy and puts
-        // back any it moved before refusing (ruling (a), batch 109-3). The earlier release runs on, as after any refused switch.
-        const unchanged = databaseChange?.databases?.partition !== undefined && error instanceof ActionError && error.code === "plugin.upgrade_validation_failed";
         const reverted: PluginInstanceRecord = interruption && !dataRollbackError ? current : {
           ...stopped,
-          state: dataRollbackError ? "disabled" : databaseChange && !unchanged && current.state !== "disabled" ? "crashed" : stopped.state,
+          state: dataRollbackError ? "disabled" : stopped.state,
           last_error_code: dataRollbackError ? "plugin.upgrade_rollback_failed" : safeErrorCode(error),
           updated_at: this.now(),
         };
-        // A version that claimed the folder may have written to it before failing: the installation stays its owner.
+        // Content that claimed the folder may have written to it before failing: the installation stays its owner.
         const rollback = recoverable.holds_owner_files === true && reverted.holds_owner_files !== true ? { ...reverted, holds_owner_files: true } : reverted;
-        if (!holdsInstalledEdition(currentInstall(), databaseChange ? stopped : recoverable)) throw error;
+        if (!holdsInstalledEdition(currentInstall(), recoverable)) throw error;
         this.repository.save(rollback);
-        if (oldDefinition && !dataRollbackError && (!databaseChange || interruption || unchanged) && current.state !== "disabled") {
-          // Restore the pre-upgrade implementation after a failed candidate start (a switched-off install stays off).
+        if (oldDefinition && !dataRollbackError && current.state !== "disabled") {
+          // Restore the earlier implementation after a failed candidate start (a switched-off install stays off).
           // Its stable install id keeps access to the same private data.
           try { await this.startOnce(input.install_id); } catch { /* the original upgrade error remains authoritative */ }
         }
@@ -391,17 +352,6 @@ export class PluginRuntime implements PluginRuntimeApi {
   stop(installId: string, options: { preserve_enabled?: boolean } = {}): Promise<PluginLifecycleReceipt> {
     this.revokeContext(installId, true); // Withdraw authority now; retain the context for the queued cleanup hook.
     return this.locks.run(installId, () => this.stopOnce(installId, options.preserve_enabled === true));
-  }
-
-  pauseAfterUpgrade(installId: string, manifestDigest: string, assertCurrent: () => void): Promise<void> {
-    return this.locks.run(installId, async () => {
-      assertCurrent();
-      const original = this.repository.get(installId);
-      if (original?.manifest_digest !== manifestDigest || original.state !== "running") return;
-      try { await this.stopOnce(installId); }
-      catch (error) { if (!(error instanceof ActionError) || error.code !== "plugin.executor_failed") throw error; }
-      finally { assertCurrent(); recordUpgradeActivationFailure(this.repository, original, this.now()); }
-    });
   }
 
   reportCrash(installId: string, errorCode = "plugin.process_crashed"): Promise<PluginLifecycleReceipt> {

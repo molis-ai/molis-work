@@ -6,7 +6,7 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 
 - **唯一 UUID 身份（决定 70）**：每个插件只有唯一 UUID 身份（官方内置插件保留固定 UUID，仅在展示层带可选 `official` 标签；创作台与外部插件发布即生成新 UUID）。彻底取消反向域名命名空间锁（不再按 `io.molis.work.` 前缀或发布者信任等级拒装），取消 `install_id` SHA-256 哈希与随机 `installation_generation`。`provider_id`、独立分区库名与权限主体键全部统一为插件唯一 UUID。声明了 `ui.locales` 时，文字键第一段避免与 `common`、`workbench` 冲突（[text-and-appearance.md](text-and-appearance.md)）。
 - **`name`（允许同名）**：给人看的显示名称，**显式允许多个插件同名**（如官方「文档」与自定义「文档」并行安装运行、零冲突）。助理/AI 发现或调用遇到同名插件或同名能力时，平台一并返回全部候选（含唯一 UUID、显示名、官方标签、摘要与能力）交由 AI 结合上下文判断。
-- **零插件版本号、零运行期签名、宽容字段解析**：取消插件 SemVer `version`、`publisher.signature`、`manifest_digest` 逐字比对与严格的 `schema_version` / `host_api_version` / `additionalProperties: false` 硬锁。作者/发布者信息仅作展示用途，不参与任何身份哈希、验签或授权绑定（签名留待未来插件市场独立服务）。
+- **No plugin version, no runtime signing, lenient field parsing**: the Manifest has no `version` field and no `upgrade_compatibility`; a plugin is its UUID plus its content digest (the package digest, or the Manifest digest when there is no package). There is no `publisher.signature`, no `manifest_digest` byte-for-byte lock, and no strict `schema_version` / `host_api_version` / `additionalProperties: false` lock. Author and publisher fields are display only and take part in no identity hash, signature check or grant binding (signing is left to a future plugin market service).
 - **对象一律开放（第 113 批 W1-b）**：动作输入里没在 schema 写出来的字段，平台在交给处理器之前就丢掉，不报错，所以处理器拿不到调用方夹带的身份或主人字段。
   - **查写错的字段名：** 丢掉不报错，但调用记录里会记下来。Home 下 `logs/action-calls.jsonl` 里那次调用的那一行，会有 `undeclared_fields`，列出被丢掉的字段名（例如 `["ids", "item.owner"]`），只有名字，不记值，也不在界面上显示。调用方字段名写错、调用「没生效」时，先查这里。
   - **缩小范围的字段都可选、缺省就是「全部」的写动作，要自己封闭输入：** 在那层对象上写 `additionalProperties: false`。这样字段名写错时会被拒绝，而不是丢掉后按「全部」执行，删得或发得比本意多（C-08）。真删除或往外发的动作，选择对象的字段应当必填。平台自己的例子是工作记录清理和释放评测留存。
@@ -19,15 +19,17 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 - `kind`：所有插件逻辑完全一致，不再区分 `native` 与 `app` 的运行期特权或信任分级，按实际声明的能力块（views / actions / integrations / methods）统一装配到同一单扩展进程。
 
 <a id="版本升级"></a>
-## 升级与可选迁移（无插件版本号）
+## Upgrades without plugin versions
 
-Use the plugin UUID as identity. A display version can be omitted. The full digest selects the package the person approved. An unchanged digest reuses the installation and a changed one requires confirmation.
+A plugin has no version number. Its identity is the plugin UUID; its content is the package digest (or the Manifest digest when there is no package). An unchanged digest reuses the installation. Changed content under the same UUID is a replacement the person confirms; there is no version order, no upgrade declaration and no `validateUpgrade` hook.
 
-- A separate plugin has a new UUID and a new partition library. Changed content under the same UUID uses the existing installation and requires the person’s approval. [Package and install](authoring.md#package-and-install)
-- **轻量可选迁移工具**：仅当新插件确有数据迁移需求时，由新插件在 Manifest 主动声明所替代的旧插件 UUID（`supersedes`），并调用平台提供的轻量可选迁移工具——受控只读读取旧插件的独立分区库与文件，并可选引导用户一键继承旧权限；旧插件与旧库保持原样不动，作为天然备份。
-- **同插件卸载与重装绝不清理权限**：卸载（无论是否清除业务数据）、停用与重新安装同一个插件 UUID，均**绝不清理 `UnifiedPermissionService` 中已授予的长期权限**；若卸载时选择保留业务数据，重装同一 UUID 直接无缝重连原有独立分区库，零版本比对、零重复弹窗。卸载后留下的同意，本人可在设置「权限与放行」里一次撤回（`C-09`）。
+- **Upgrading means installing a new plugin.** A separate plugin has a new UUID and a new partition library. [Package and install](authoring.md#package-and-install)
+- **Database changes need a new UUID.** A plugin library keeps one idempotent baseline (`CREATE TABLE IF NOT EXISTS`); there are no `databases.*.upgrades` steps. A same-UUID replacement of an installed package whose `databases` declaration differs is refused (`plugin.upgrade_validation_failed`).
+- **Taking over an older plugin's data comes later.** A way for a new plugin to name the UUID it replaces and migrate that data is not built yet; do not declare fields for it.
+- **Kept data belongs to the UUID.** If the person kept the data when uninstalling, reinstalling the same UUID (with any content) takes it over. To start fresh, the person deletes the data when uninstalling.
+- **Uninstalling and reinstalling never clears permissions.** Uninstalling (with or without the data), disabling and reinstalling the same plugin UUID never clears the long-lived grants in `UnifiedPermissionService`. The person can revoke the agreements an uninstalled plugin left, all at once, in Settings › 权限与放行 (`C-09`).
 
-完整流程见[本地 Plugin 开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件版本升级)。
+See the [local plugin development guide](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件版本升级) for the whole flow.
 
 ## 权限与能力
 
@@ -137,7 +139,7 @@ The checker also points to an unsubscribed, non-host event in `refresh.triggers`
 **外壳与你的页面（S02、S11）。** 页签图标、视图、深链别名、能就地打开的记录种类、新建入口，都从你的 Manifest 现算进外壳的目录投影；外壳不进你页面的文档。视图上：
 
 - `deep_link_aliases`：别的深链名也打开这个视图。
-- `record_kinds`：这个视图就地打开哪些种类的记录。外壳打开这类记录（搜索命中、恢复页签、链接）时打开该视图并发 `open-record { kind?, id?, text?, reason }`；页面用 `host.onOpenRecord((request, signal) => …)` 接，显示出来就返回 `true`，有 `text` 时可调 SDK 的 `markRecordText(root, text)` 标出命中文字（`@molis-ai/molis-work-plugin-sdk/open-record`）。返回 `false`、抛错或没注册，外壳给一句轻提示。`reason: "restore"` 可以不理。
+- `record_kinds`：这个视图就地打开哪些种类的记录。外壳打开这类记录（搜索命中、恢复页签、链接）时打开该视图并发 `open-record { kind?, id?, text?, reason }`；页面用 `host.onOpenRecord((request, signal) => …)` 接，显示出来就返回 `true`，有 `text` 时可调 SDK 的 `markRecordText(root, text)` 标出命中文字（`@molis-ai/molis-work-plugin-sdk/open-record`）。返回 `false` 或抛错，外壳给一句轻提示。没注册时，平台把 id 当作页面的选择交给它（页面自己的 `molis-work:select-item` 处理，或声明的行），页面以当前对象报出这条记录才算显示。`reason: "restore"`（重新载入后恢复上次开着的记录）可以不理。
 - `embeddable: true`：允许别的插件按你的 UUID 在 `ui.embedded_plugins` 里嵌这个视图。
 - `keys`（只用于 `side` 视图）：从任何分区打开它的全局快捷键，宿主分配并处理冲突。
 - `keep_alive`：隐藏时尽量保留，是偏好、不保证常驻。

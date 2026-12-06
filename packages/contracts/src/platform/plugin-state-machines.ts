@@ -20,7 +20,6 @@ export interface StateMachineRegistryEntry {
   readonly owner: "platform" | "plugin";
   /** The declaring plugin; the owning package for a platform machine. */
   readonly owner_id: string;
-  readonly version: string | null;
   readonly scope: "platform" | "home" | "project";
   readonly source: "platform" | "builtin" | "installed";
   /** The installation the entry was read for; null for a platform machine and for a built-in plugin not installed in the caller's scope. */
@@ -54,11 +53,10 @@ const MACHINE_SCHEMA = {
 } as const;
 
 const ENTRY_SCHEMA = {
-  type: "object", required: ["owner", "owner_id", "version", "scope", "source", "install_id", "installation_state", "machines"],
+  type: "object", required: ["owner", "owner_id", "scope", "source", "install_id", "installation_state", "machines"],
   properties: {
     owner: { type: "string", enum: ["platform", "plugin"] },
     owner_id: { type: "string", minLength: 1, maxLength: 200 },
-    version: { type: ["string", "null"], maxLength: 64 },
     scope: { type: "string", enum: ["platform", "home", "project"] },
     source: { type: "string", enum: ["platform", "builtin", "installed"] },
     install_id: { type: ["string", "null"], maxLength: 200 },

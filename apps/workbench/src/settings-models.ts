@@ -102,6 +102,7 @@ const CHECK_FAILURES: Readonly<Record<string, readonly [string, StateRingState, 
   "model_provider.request_refused": ["workbench.settings-models.check-request-refused", "failed", "attention"],
   "model_provider.provider_failed": ["workbench.settings-models.check-provider-failed", "failed", "attention"],
   "model_provider.unreachable": ["workbench.settings-models.check-unreachable", "unavailable", "attention"],
+  "model_provider.keyless_remote": ["workbench.settings-models.check-keyless-remote", "failed", "attention"],
   "model_provider.timed_out": ["workbench.settings-models.check-timed-out", "unavailable", "attention"],
   "model_provider.response_invalid": ["workbench.settings-models.check-response-invalid", "failed", "attention"],
 };

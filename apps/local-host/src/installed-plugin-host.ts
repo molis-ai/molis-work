@@ -11,8 +11,7 @@ import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { homeIntegrationRegistry } from './builtin-integrations.js';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { openProjectVersionStores } from './project-version-stores.js';
-import { projectPluginPlatformExtension, projectPluginSchemaInspector } from "./project-plugin-databases.js";
-import { stageProjectDatabaseDiscard, SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
+import { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import type { LocalProjectDatabase } from './project-database.js';
 import type { PartitionMembershipRead } from './project-plugin-enablement.js';
 import type { PluginPlatform, PluginPlatformOptions } from './plugin-platform.js';
@@ -209,10 +208,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       for (const other of [...live]) if (other.home === resolve(homeDirectory) && other.projectId !== projectId) await other.reload(pluginId);
     },
     home: homeDirectory, library: store.path, project_id: projectId, privateStorage, recoveryErrors, closed: () => closed, recordFor, releaseFor, definition, expose, withdraw, registerPrompts,
-    discardDatabase(previous, next) {
-      const schema = (manifest?: PluginManifest) => manifest?.databases?.project && { declaration: manifest.databases.project, ...projectPluginPlatformExtension(manifest) };
-      return stageProjectDatabaseDiscard(store.db, previous, schema(packages.installedManifest(previous)), schema(next), projectPluginSchemaInspector, store.path);
-    },
     async forget(pluginId, installId) {
       declared.release(pluginId);
       forgetInstalledMemoryScene(projectId, pluginId);
@@ -393,7 +388,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         if (off) switchedOff.add(pluginId);
         else switchedOff.delete(pluginId);
       },
-      installations: () => records().map(item => ({ record: item, pluginId: item.plugin_id, version: Number(item.version.split('.')[0]),
+      installations: () => records().map(item => ({ record: item, pluginId: item.plugin_id,
         state: recoveryErrors.has(item.plugin_id) ? 'failed' : item.state, ...(recoveryErrors.has(item.plugin_id) ? { error: recoveryErrors.get(item.plugin_id) } : {}) })) };
   } catch (error) { await close(); throw error; }
 }

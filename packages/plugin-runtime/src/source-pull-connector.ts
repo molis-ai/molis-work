@@ -71,7 +71,7 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       const slot = slotOf(slot_id), id = integration(integration_id), scope = enter(both, false);
       currentFor(scope, both, scope.signal)();
       const adapter = await port.open(slot.service_id, id);
-      return { adapter: { plugin_id: String(adapter.plugin_id), version: String(adapter.version) } };
+      return { adapter: { plugin_id: String(adapter.plugin_id) } };
     },
     async pull(request, options) {
       const checked = checkedPull(request), slot = slotOf(checked.slot_id), scope = enter(both, true);

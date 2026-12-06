@@ -38,8 +38,7 @@ function formatSkills(run: EvaluationRunView): string {
 }
 
 function formatPlugins(run: EvaluationRunView): string {
-  const entries = Object.entries(run.observed_conditions.plugins).sort(([a], [b]) => a.localeCompare(b));
-  return entries.map(([id, ver]) => `${id}@${ver}`).join(",") || "none";
+  return run.observed_conditions.plugins.map((p) => p.id).sort().join(",") || "none";
 }
 
 /**

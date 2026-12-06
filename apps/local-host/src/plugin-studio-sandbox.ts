@@ -256,7 +256,7 @@ class StudioSandbox implements StudioSandboxPort {
     const grants = [...new Set(manifest.permissions.map(item => item.permission))];
     const releases: Array<() => void> = [];
     let running: Running | undefined;
-    const context: PluginStartContext = { install_id, installation_generation, provider_id: manifest.plugin_uuid, plugin_id: manifest.plugin_uuid, version: manifest.version,
+    const context: PluginStartContext = { install_id, installation_generation, provider_id: manifest.plugin_uuid, plugin_id: manifest.plugin_uuid,
       deployment: "local", grants, project_id: STUDIO_SANDBOX_PARTITION, actor_id: LOCAL_PERSON_ACTOR_ID, requireGrant: (permission: string) => {
         if (!running?.active) throw stopped();
         if (!grants.includes(permission)) throw pluginErrors.grant_denied(`沙箱里的插件没有申报 ${permission}`);

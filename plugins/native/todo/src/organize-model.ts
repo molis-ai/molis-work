@@ -186,7 +186,8 @@ const text = (value: unknown, max: number): string => typeof value === "string" 
 export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganizeMaterial[], existing: ReadonlyMap<string, TodoItem>, today: string = localDate()): TodoOrganizeParse {
   const parsed = organizeJson(raw);
   const candidates: TodoCandidateDraft[] = [];
-  const rows = Array.isArray(parsed.candidates) ? parsed.candidates.slice(0, 80) : [];
+  // Every candidate, piece of evidence and note the model gave is kept: none is silently dropped for count (113-6 ③ C13).
+  const rows = Array.isArray(parsed.candidates) ? parsed.candidates : [];
   const refs = new Set<string>();
   for (const [position, row] of rows.entries()) {
     if (!row || typeof row !== "object") continue;
@@ -202,8 +203,8 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
     // BP todo unverified candidates: a passage not found word for word does not drop the candidate. It is listed with what
     // the model quoted, marked unverified, and the person judges it.
     const unverified = !cited.some((entry: { found: boolean }) => entry.found);
-    const evidence = cited.filter((entry: { found: boolean }) => unverified || entry.found).map(({ material, excerpt }: { material: number; excerpt: string }) => ({ material, excerpt })).slice(0, 5);
-    const uncertain = (Array.isArray(value.uncertain) ? value.uncertain : []).map((entry: unknown) => text(entry, 200)).filter(Boolean).slice(0, 6);
+    const evidence = cited.filter((entry: { found: boolean }) => unverified || entry.found).map(({ material, excerpt }: { material: number; excerpt: string }) => ({ material, excerpt }));
+    const uncertain = (Array.isArray(value.uncertain) ? value.uncertain : []).map((entry: unknown) => text(entry, 200)).filter(Boolean);
     const due = value.due && typeof value.due === "object" ? value.due : {};
     const phrase = text(due.phrase, 60) || null;
     const quoted = phrase !== null && evidence.some((entry: { material: number }) => normalizeForMatch(materials[entry.material - 1]!.text).includes(normalizeForMatch(phrase)));
@@ -297,7 +298,7 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
     // Unverified only while neither side has a passage found in the material.
     const { unverified: strongerUnverified, ...strongerRest } = stronger;
     const combined: TodoCandidateDraft = { ...strongerRest, ...(strongerUnverified && weaker.unverified ? { unverified: true } : {}),
-      evidence: [...stronger.evidence, ...weaker.evidence.filter(entry => !stronger.evidence.some(own => own.material === entry.material && own.excerpt === entry.excerpt))].slice(0, 5),
+      evidence: [...stronger.evidence, ...weaker.evidence.filter(entry => !stronger.evidence.some(own => own.material === entry.material && own.excerpt === entry.excerpt))],
       uncertain: [...new Set([...stronger.uncertain, ...weaker.uncertain])] };
     folded[folded.indexOf(kept)] = combined;
     keptFor.set(itemId, combined);
@@ -309,6 +310,6 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
   const reference_only = (Array.isArray(parsed.reference_only) ? parsed.reference_only : []).flatMap((entry: any) => {
     const summary = text(entry?.summary, 200), index = Number(entry?.material);
     return summary && Number.isInteger(index) && index >= 1 && index <= materials.length ? [{ summary, material: index }] : [];
-  }).slice(0, 40);
+  });
   return { candidates: cleaned, reference_only };
 }

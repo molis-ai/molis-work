@@ -157,9 +157,13 @@ export function createPrologueInference(runtime: Runtime,
         signal.throwIfAborted();
         const outcome = await runtime.probeModel({ ref, ...(credentialRef ? { credentialRef } : {}), signal, timeoutMs: input.timeout_ms });
         // The probe hands back only its reason: a provider's refusal names its status as `(401` / `(429,`, anything else did not get through.
+        // Two reasons the person can act on get their own code: the runtime refusing to send a keyless request past this machine, and a wait
+        // that ran out.
         if (!outcome.reachable) {
           const why = outcome.why ?? "模型没有响应", status = Number(/\((\d{3})[,)]/.exec(why)?.[1] ?? 0) || undefined;
-          throw new PrologueInferenceError(status ? "MODEL_HTTP_ERROR" : "MODEL_NETWORK_FAILED", why, status);
+          const code = status ? "MODEL_HTTP_ERROR" : /needs a credential/u.test(why) ? "MODEL_KEYLESS_REMOTE"
+            : /timed?[ -]?out|aborted due to timeout|UND_ERR_(?:HEADERS|BODY)_TIMEOUT/iu.test(why) ? "MODEL_TIMEOUT" : "MODEL_NETWORK_FAILED";
+          throw new PrologueInferenceError(code, why, status);
         }
       } finally { if (credentialRef) await runtime.credentials.destroy(credentialRef).catch(() => undefined); }
     }),

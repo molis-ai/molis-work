@@ -48,7 +48,6 @@ function pendingLedger() {
     why: "要把 src/login.ts 的重试次数从 0 改成 3",
     effectRef: { kind: "effect", id: "effect-1", revision: 1 },
     origin: { session: "session-1", run: "run-1" },
-    expiresAtWallMs: Date.parse("2026-09-19T01:00:00.000Z"),
   };
   const port: ProloguePendingPort = {
     reference: async () => REFERENCE, approvalAuthority: async () => APPROVAL,

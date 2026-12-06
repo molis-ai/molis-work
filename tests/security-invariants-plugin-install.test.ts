@@ -80,7 +80,7 @@ const localDraft = (scope: "home" | "project" = "project") => contentPackageDraf
 const draftBundle = (scope: "project" | "home" = "project"): PluginPackageBundle =>
   ({ payload: completeContentPackagePayload(localDraft(scope), { publisher_id: "Example" }) });
 
-test("SPC-15 S-84 an ordinary held preview is readable only by its owner, stays single-use, and reading does not extend expiry", async t => {
+test("SPC-15 S-84 an ordinary held preview is readable only by its owner, stays single-use, and does not expire on wall-clock delay (Decision 70)", async t => {
   const h = await harness(undefined, true);
   t.after(h.done);
   let now = Date.now();
@@ -99,12 +99,13 @@ test("SPC-15 S-84 an ordinary held preview is readable only by its owner, stays 
   assert.throws(() => h.service.readPreview(previewId, who), refused("plugin.preview_unknown"));
   await assert.rejects(h.service.confirm({ preview_id: previewId, consent: true }, who), refused("plugin.preview_unknown"));
 
-  const expiring = await preview();
-  now += 14 * 60_000;
-  assert.equal(h.service.readPreview(expiring, who).preview_id, expiring);
-  now += 60_000;
-  assert.throws(() => h.service.readPreview(expiring, who), refused("plugin.preview_unknown"));
-  await assert.rejects(h.service.confirm({ preview_id: expiring, consent: true }, who), refused("plugin.preview_unknown"));
+  // Decision 70: no artificial 15m wall-clock TTL; preview remains valid for its owner until confirmed once (or evicted by MAX_PREVIEWS).
+  const lasting = await preview();
+  now += 2 * 60 * 60_000;
+  assert.equal(h.service.readPreview(lasting, who).preview_id, lasting);
+  await h.service.confirm({ preview_id: lasting, consent: true }, who);
+  assert.throws(() => h.service.readPreview(lasting, who), refused("plugin.preview_unknown"));
+  await assert.rejects(h.service.confirm({ preview_id: lasting, consent: true }, who), refused("plugin.preview_unknown"));
   assert.equal(h.installed.length, 1);
 });
 

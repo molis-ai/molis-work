@@ -48,13 +48,9 @@ test("W5-15-03 the registry rejects any maturity word outside the vocabulary, wi
   // 44B retires the slice plugins/native/alchemist, folds the production integration-youtube into rss, and moves the slice
   // plugins/native/shelf into the platform part modules/shelf; batch 37 adds the horizontal/home slice. Batch 106 adds the slices
   // horizontal/evidence and horizontal/person-settings. Batch 113 X-2a retires the production packages/plugin-sandbox (every plugin runs
-  // in the one ExtensionHost). D5-07 folds the production integration-github, -gmail and -rss into the production integration-catalog.
-  assert.deepEqual(counts, { production: 41, experimental: 3, slice: 27 });
-  assert.deepEqual(
-    WORKSPACE_PACKAGES.filter((item: { path: string; maturity: string }) => item.path === "horizontal/home")
-      .map((item: { path: string; maturity: string }) => item.maturity),
-    ["slice"],
-  );
+  // in the one ExtensionHost), BLIND-25 retires production packages/im-ui, and 4B-X2a retires slice horizontal/home (folded into
+  // horizontal/surfaces). D5-07 folds the production integration-github, -gmail and -rss into the production integration-catalog.
+  assert.deepEqual(counts, { production: 40, experimental: 3, slice: 26 });
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/automation-recommender").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/permissions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/sessions").map(item => item.maturity), ["slice"]);

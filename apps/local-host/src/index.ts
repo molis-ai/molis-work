@@ -499,7 +499,6 @@ export { createSourcePullPort, type SourcePullPortOptions } from "./plugin-sourc
 export { offerProjectAutomation } from "./automation-proactive.js";
 // A project's installed packages as pages and calls (47-1: the platform's).
 export { handleInstalledPluginHttp, installedPluginStages, type InstalledPluginHttpOptions } from "./installed-plugin-http.js";
-export { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry } from "./home-page-authority.js";
 export { overviewReadProvider, type OverviewReadPorts } from "./overview-actions.js";
 export { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary } from "./partition-platform-services.js";
 export { assistantSettingActions, assistantSettingOwner } from "./assistant/assistant-settings-actions.js";

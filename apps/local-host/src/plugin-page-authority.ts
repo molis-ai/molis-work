@@ -2,7 +2,7 @@ import { runRefreshAction } from "./refresh-action.js";
 import { refreshCapability } from "./plugin-refresh.js";
 import { ShellEvents, type RefreshOwner } from "./shell-events.js";
 import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/shell-events";
-import { capturePageTransport, webPageToken } from "./web-sessions.js";
+import { capturePageTransport, pageSessionForbidden, WEB_PAGE_SESSION_HEADER, webPageToken, webSurfaceSession } from "./web-sessions.js";
 import { matchPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -18,8 +18,45 @@ import type { PageActionRequest } from "./plugin-page-actions.js";
 import { installedPageRelease, sameInstalledRelease } from "./installed-stage-identity.js";
 import { pageSurfaceSlotState, type SurfaceSlotSource } from "./surface-slot-state.js";
 import type { RuntimeStageOwner } from "./project-plugin-stages.js";
-import { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry, type PageOwner, PageOwnerSlots } from "./home-page-authority.js";
 export { installedPageRelease };
+
+interface PageOwner {
+  assertCurrent(reader?: IncomingMessage): void;
+  assertCaller(): void;
+  detach(): void;
+}
+
+/** A WebSession or control-credential scope gets its own slots. Direct Host calls share the registry's in-process slots. */
+class PageOwnerSlots {
+  private readonly byCaller = new WeakMap<object, Set<PageOwner>>();
+  constructor(private readonly limit: number) {}
+
+  capture(onEnd: () => void): PageOwner | undefined {
+    const transport = capturePageTransport();
+    const caller = transport?.signal ?? this;
+    const slots = this.byCaller.get(caller) ?? new Set<PageOwner>();
+    if (slots.size >= this.limit) return undefined;
+    const signal = transport?.signal;
+    if (signal?.aborted) throw pageSessionForbidden();
+    const owner: PageOwner = {
+      assertCurrent(reader) {
+        if (signal?.aborted) throw pageSessionForbidden();
+        if (transport) transport.assertCurrent(reader);
+        else if (reader && (webPageToken(reader) || reader.headers[WEB_PAGE_SESSION_HEADER] !== undefined)) throw pageSessionForbidden();
+      },
+      assertCaller() {
+        if (signal?.aborted) throw pageSessionForbidden();
+        if (transport) transport.assertCaller();
+        else if (webSurfaceSession()) throw pageSessionForbidden();
+      },
+      detach() { signal?.removeEventListener("abort", onEnd); slots.delete(owner); },
+    };
+    slots.add(owner);
+    this.byCaller.set(caller, slots);
+    signal?.addEventListener("abort", onEnd, { once: true });
+    return owner;
+  }
+}
 
 type PageRelease = ReturnType<typeof installedPageRelease>;
 
@@ -174,7 +211,6 @@ export class PluginPageAuthority {
   private readonly pages = new Map<string, Page>();
   private readonly texts = new Map<string, TextGrant>();
   private readonly slots = new PageOwnerSlots(OPEN_LIMIT);
-  readonly homePages = new HomePageSessionRegistry();
   constructor(private readonly storageScope: string = randomUUID()) {}
 
   private bindOwner(activation: Activation) {
@@ -309,7 +345,6 @@ export class PluginPageAuthority {
   clearProject(projectId: string): void {
     for (const [id, page] of this.pages) if (page.project_id === projectId) this.close(id);
     for (const [id, grant] of this.texts) if (grant.project_id === projectId) this.closeText(id);
-    this.homePages.clearProject(projectId);
   }
 
   /**
@@ -397,10 +432,6 @@ export class PluginPageAuthority {
   /** The shared transport guard calls this before any route, including management and static resources. */
   async bind(request: IncomingMessage, url: URL, response?: ServerResponse): Promise<(() => void) | undefined> {
     const contextual = request.headers["x-molis-context-page"], id = contextual ?? request.headers["x-molis-plugin-page"];
-    if (request.headers[HOME_PAGE_SESSION_HEADER] !== undefined) {
-      if (id !== undefined) throw refused();
-      return this.homePages.bind(request, url, response);
-    }
     if (id === undefined) return;
     const page = typeof id === "string" ? this.pages.get(id) : undefined;
     if (!page || page.closing) throw refused();

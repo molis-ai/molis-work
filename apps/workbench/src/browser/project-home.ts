@@ -9,17 +9,14 @@ import { homeButton, homeReadAt, homeWord, isPlacementControl, renderHome, rende
 import { createPositionCorrections } from "./project-position-corrections.js";
 import { positionMenuKey } from "./project-position-menu.js";
 import { createPositionPeek } from "./project-position-peek.js";
-import type { mountHomePages } from "./project-home-pages.js";
 import type { HomeLayout, HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { editLayout, homeBlocks, layoutWord, rowOverridesOf, type LayoutEdit } from "./project-home-layout.js";
 
-import { renderCheckSummary, renderCompareAdoptBar, renderEditConflict } from "@molis-ai/molis-work-design-system/home-page-adoption";
 import type { installRenderers } from "./mainline-ui.js";
 
 (globalThis as { molisWorkMainline?: { installRenderers: typeof installRenderers } }).molisWorkMainline?.installRenderers({
   escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t,
-  renderCheckSummary, renderCompareAdoptBar, renderEditConflict,
 });
 
 interface HomeHost {
@@ -303,7 +300,6 @@ export function mountHome(host: HomeHost) {
   };
   const onHomeRefresh = (event: Event) => {
     const { trigger } = (event as CustomEvent).detail;
-    homePages?.refresh({ trigger: String(trigger || "manual") });
     if (trigger === "manual") void sync(true);
     else void applySlices();
   };
@@ -323,7 +319,6 @@ export function mountHome(host: HomeHost) {
     }
     if (frame.kind !== "invalidate" || !frame.topics.includes("home") || (frame.partition_id !== null && frame.partition_id !== host.projectKey)) return;
     if (frame.reader_partition_id !== undefined && frame.reader_partition_id !== host.projectKey) return;
-    homePages?.refresh({ trigger: "invalidate", plugin_uuid: frame.plugin_uuid });
     if (display && !display.slice_partitions?.[frame.plugin_uuid]?.includes(frame.partition_id)) return;
     const key = JSON.stringify([frame.plugin_uuid, frame.partition_id]);
     pendingSlices.set(key, frame);
@@ -552,7 +547,6 @@ export function mountHome(host: HomeHost) {
 
   /** The visit ends: when it ended is kept for 「自你上次来」, and the page is taken off. */
   const leave = () => {
-    homePages?.suspend();
     needsRead = true;
     visit.end();
     showAll = false;
@@ -569,29 +563,12 @@ export function mountHome(host: HomeHost) {
     else if (!shown) leave();
   };
   const primary = yieldPrimary(root);
-  const mountPages = (globalThis as { molisWorkMainline?: { mountHomePages?: typeof mountHomePages } }).molisWorkMainline?.mountHomePages;
-  const homePages =
-    host.projectKey && host.projectKey !== "personal" && mountPages
-      ? mountPages({
-          root,
-          projectKey: host.projectKey,
-          routePrefix: host.routePrefix ?? `/projects/${encodeURIComponent(host.projectKey)}`,
-          api: <T>(path: string, method: "POST" | "DELETE", body?: unknown, signal?: AbortSignal) =>
-            host.offerApi(path, method, body, signal ?? new AbortController().signal) as Promise<T>,
-          headers: () => host.headers?.() ?? {},
-          receipt: host.receipt,
-          onModeChange: (active) => {
-            if (active) root.dataset.homeGeneratedActive = "true";
-            else delete root.dataset.homeGeneratedActive;
-          },
-        })
-      : null;
   const syncAll = async (invalidate = false) => {
     if (!visible()) {
       needsRead = true;
       return;
     }
-    await Promise.all([sync(invalidate), homePages?.sync()]);
+    await sync(invalidate);
   };
   const unwatch = watchHome(root, holder, visibility, () => {
     cancel(true);
@@ -608,7 +585,6 @@ export function mountHome(host: HomeHost) {
       releasePersonalTasks();
       unwatch();
       primary.stop();
-      homePages?.dispose();
       shown = false;
       cancel(true);
     },

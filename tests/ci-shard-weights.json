@@ -823,7 +823,6 @@
  "tests/home-mcp-actions.test.ts": 23,
  "tests/home-offer-actions.test.ts": 2,
  "tests/home-offers.e2e.test.ts": 46,
- "tests/home-page-contract.test.ts": 2,
  "tests/home-plugin-close.test.ts": 19,
  "tests/home-plugin-locale.test.ts": 6,
  "tests/home-plugin-model-lifecycle.test.ts": 21,

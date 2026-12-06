@@ -57,10 +57,6 @@
       "count": 1,
       "remove_by": "S 线（Home 存储与总览/到期底座）；113-8 收官前清零"
     },
-    "apps/local-host/src/home-pages-http.ts": {
-      "count": 2,
-      "remove_by": "X 线（插件宿主）；113-8 收官前清零"
-    },
     "apps/local-host/src/material-pdf-worker.ts": {
       "count": 1,
       "remove_by": "N 线（连接、搜索、知识）；113-8 收官前清零"

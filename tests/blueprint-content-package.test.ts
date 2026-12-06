@@ -3,10 +3,31 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { contentAdoptionInputSchema, contentAdoptionReadInputSchema, contentAdoptionReadOutputSchema, CONTENT_ADOPTION_RESULT_SCHEMA, type Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { HOME_PAGE_CONTENT_TYPE, HOME_PAGE_DRAFT_SCHEMA, homePageActions } from "@molis-ai/molis-work-contracts/services/home";
 import { PluginPackageStore, homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+
+const SAMPLE_CONTENT_TYPE = "molis.sample-content.v1";
+const SAMPLE_CONTENT_SCHEMA = { type: "object", properties: { title: { type: "string" } }, required: ["title"] } as const;
+const sampleAdopterActions = {
+  saveDraft: {
+    capability_id: "sample.content.adopt", version: 1, operation: "command",
+    action: {
+      title: "保存示例内容", description: "示例内容采用动作", kind: "operation", scope: "project", effect: "local_write",
+      audiences: ["user", "agent"], permissions: ["sample:write"], subject_kinds: [],
+      input_schema: contentAdoptionInputSchema(SAMPLE_CONTENT_SCHEMA), output_schema: CONTENT_ADOPTION_RESULT_SCHEMA,
+    },
+  } as ActionDefinition,
+  read: {
+    capability_id: "sample.content.read", version: 1, operation: "query",
+    action: {
+      title: "读取示例内容", description: "示例内容回读动作", kind: "query", scope: "project", effect: "read",
+      audiences: ["user", "agent"], permissions: ["sample:read"], subject_kinds: [],
+      input_schema: contentAdoptionReadInputSchema(SAMPLE_CONTENT_SCHEMA),
+      output_schema: contentAdoptionReadOutputSchema(),
+    },
+  } as ActionDefinition,
+};
 
 import { parseContentPackage, parsePluginManifest, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { CONTENT_PLUGIN_ID, contentPackageParts, contentPayload, contentBundle } from "./fixtures/content-package.js";
@@ -22,7 +43,7 @@ function blueprint(language: "zh" | "en" = "zh"): Blueprint {
     title: translated ? { key: alternateKey } : title,
     purpose: { audience: title, work: title, inputs: title, outputs: title, first_result: title },
     parts: [
-      { part_id: "home", required: true, layer: "project", proposal: { kind: "content", type: HOME_PAGE_CONTENT_TYPE, body: translated ? "Outline" : "提纲" } },
+      { part_id: "home", required: true, layer: "project", proposal: { kind: "content", type: SAMPLE_CONTENT_TYPE, body: translated ? "Outline" : "提纲" } },
       { part_id: "policy", required: true, layer: "project", proposal: { kind: "setting", key: "unknown.settings", value: false } },
       { part_id: "provider", required: false, layer: "project", proposal: { kind: "capability", requires: { capability_id: "future.calendar.read", version: 1, optional: true, reason: "查询空闲" } } },
       { part_id: "writer", required: true, layer: "project", proposal: { kind: "role", template: {
@@ -150,11 +171,11 @@ test("SPC-C07: public Manifest parsing validates the content adopter's exact loc
   manifest.kind = "app";
   delete manifest.methods;
   manifest.entrypoints = [{ deployment: "local", entrypoint: "app.js" }];
-  const { saveDraft, read } = homePageActions;
+  const { saveDraft, read } = sampleAdopterActions;
   const ref = ({ capability_id, version }: ActionDefinition) => ({ capability_id, version });
   manifest.actions = [saveDraft, read];
-  manifest.permissions = ["home:read", "home:write"].map(permission => ({ permission, reason: "首页内容" }));
-  manifest.adopts = [{ type: HOME_PAGE_CONTENT_TYPE, title: { key: "common.home" }, schema: HOME_PAGE_DRAFT_SCHEMA, adopt: ref(saveDraft), read: ref(read) }];
+  manifest.permissions = ["sample:read", "sample:write"].map(permission => ({ permission, reason: "示例内容" }));
+  manifest.adopts = [{ type: SAMPLE_CONTENT_TYPE, title: { key: "common.home" }, schema: SAMPLE_CONTENT_SCHEMA, adopt: ref(saveDraft), read: ref(read) }];
   assert.equal(parsePluginManifest(manifest), manifest);
   assert.equal(readProblems(() => parsePluginPackageManifest(manifest))[0]?.path, "adopts");
   const [adopter] = manifest.adopts;

@@ -12,7 +12,6 @@ import { APPEARANCE_HOME_TABLES, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis
 import { ARTIFACTS_HOME_STORE } from "@molis-ai/molis-work-module-artifacts";
 import { CHARACTERS_HOME_STORE } from "@molis-ai/molis-work-module-characters";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
-import { HOME_PAGES_HOME_TABLES } from "@molis-ai/molis-work-service-home";
 import { FUNCTIONS_HOME_STORE } from "@molis-ai/molis-work-module-judgment-rules";
 import { HOME_BLOCKS, KNOWLEDGE_HOME_TABLES, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_STORE, TEXT_SEARCH_HOME_STORE,
   homeStoreRegistry, registerHomeTables, type HomeStoreDeclaration, type HomeTables } from "@molis-ai/molis-work-storage";
@@ -47,7 +46,7 @@ const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeS
  * Registered when this module loads, before any request reaches a package: `openHomeDatabase` refuses tables not listed here, a backup or
  * restore knows them even in a process that never opened a block, and a project deletion runs each owner's `forgetProject` from here.
  */
-export const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES, MAINLINE_HOME_TABLES, HOME_PAGES_HOME_TABLES, CONTEXT_ONBOARDING_HOME_TABLES,
+export const HOME_DATABASE_TABLES: readonly HomeTables[] = [PERMISSIONS_HOME_TABLES, MAINLINE_HOME_TABLES, CONTEXT_ONBOARDING_HOME_TABLES,
   PLUGIN_STUDIO_HOME_TABLES, KNOWLEDGE_HOME_TABLES, CLOUD_IM_TABLES, OBSERVATION_HOME_TABLES, EVALUATION_HOME_TABLES, APPEARANCE_HOME_TABLES];
 for (const tables of HOME_DATABASE_TABLES) registerHomeTables(tables);
 const at = (...paths: string[]): HomeStoreDeclaration[] => paths.map(path => ({ path }));

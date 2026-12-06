@@ -159,7 +159,7 @@ const PAGE_PRODUCERS: Record<string, string> = {
   "apps/workbench/src/board/assistant-board-frame.ts": "开发规格板：助理信息与任务的框架页",
   "apps/workbench/src/board/navigation-specimens.ts": "开发规格板：工作台导航的框架页",
   "apps/workbench/src/browser/plugin-frame/files.ts": "打印：宿主插件沙箱打印隔离框（严格 CSP，无脚本 srcdoc）",
-  "apps/workbench/src/browser/plugin-frame/home-page-document.ts": "生成首页隔离框：给已校验的生成首页组装 strict hash-only CSP 的 srcdoc 文档",
+  "apps/workbench/src/browser/project-home-custom-block.ts": "首页自定义块隔离框：给 actor 拥有的 home_custom_pages 资产组装 strict hash-only CSP 的 srcdoc 文档",
   "plugins/native/form/src/fillpage.ts": "导出：问卷填写页文件",
   "plugins/native/pages/src/browser/document.ts": "导出：Pages 的 HTML 文件",
   "plugins/native/ppt/src/browser/present.ts": "打印：PPT 打印框",

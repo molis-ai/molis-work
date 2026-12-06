@@ -522,22 +522,6 @@ test("X1-02 a cursor from a previous Host start resets even when its sequence is
   assert.deepEqual(seen, [{ kind: "reset", seq: 1 }, { kind: "attention", partition_id: "p", seq: 2 }]);
 });
 
-test("S-home-page-authority generated home-page session header is refused with 403 on GET /api/events", async t => {
-  const server = createServer((request, response) => {
-    serveShellEvents(request, response, { subscribe: () => () => {} }, () => true);
-  });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
-  const address = server.address();
-  assert.ok(address && typeof address === "object");
-  const res = await fetch(`http://127.0.0.1:${address.port}/api/events`, {
-    headers: { "x-molis-home-page": "hp-session-forbidden" },
-  });
-  assert.equal(res.status, 403, "GET /api/events with x-molis-home-page must be refused with 403");
-  const body = (await res.json()) as { error?: string };
-  assert.equal(body.error, "当前没有这项操作的权限，可以在设置里检查授权。", "the refusal is said in the person's words, not as a code");
-});
-
 test("X1-02 Last-Event-ID replays retained frames and a missed window produces one reset followed by live frames", async t => {
   const home = await mkdtemp(join(tmpdir(), "events-ring-"));
   t.after(() => rm(home, { recursive: true, force: true }));

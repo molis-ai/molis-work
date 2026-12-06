@@ -181,9 +181,6 @@ importers:
       '@molis-ai/molis-work-service-evidence':
         specifier: workspace:*
         version: link:horizontal/evidence
-      '@molis-ai/molis-work-service-home':
-        specifier: workspace:*
-        version: link:horizontal/home
       '@molis-ai/molis-work-service-kit':
         specifier: workspace:*
         version: link:horizontal/kit
@@ -459,9 +456,6 @@ importers:
       '@molis-ai/molis-work-service-evidence':
         specifier: workspace:*
         version: link:../../horizontal/evidence
-      '@molis-ai/molis-work-service-home':
-        specifier: workspace:*
-        version: link:../../horizontal/home
       '@molis-ai/molis-work-service-kit':
         specifier: workspace:*
         version: link:../../horizontal/kit
@@ -737,30 +731,6 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
-
-  horizontal/home:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sdk
-      '@molis-ai/molis-work-storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-      css-select:
-        specifier: 6.0.0
-        version: 6.0.0
-      css-what:
-        specifier: 7.0.0
-        version: 7.0.0
-      htmlparser2:
-        specifier: 10.1.0
-        version: 10.1.0
-      postcss:
-        specifier: 8.5.26
-        version: 8.5.26
 
   horizontal/kit:
     dependencies:

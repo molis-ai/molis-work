@@ -10,7 +10,6 @@ import {
 } from "@molis-ai/molis-work-contracts/services/mainline";
 import { placementActions, type PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
 import { actionErrorResponse, readPages } from "@molis-ai/molis-work-plugin-sdk";
-import { homePageRequestBound } from "./home-page-authority.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
@@ -326,7 +325,7 @@ export async function handleMainlineViewHttp(
     sendLocalWebJson(response, 405, { error: readErrorWord("common.error.method-not-allowed"), code: "actions.input_invalid" });
     return true;
   }
-  if (pluginPageRequest(request) || homePageRequestBound(request)) {
+  if (pluginPageRequest(request)) {
     sendLocalWebJson(response, 403, { error: readErrorWord("common.error.forbidden"), code: "actions.forbidden" });
     return true;
   }

@@ -1,4 +1,5 @@
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { notePageCommand } from "./plugin-page-commands.js";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { bindActionClient, ActionError, requireSynchronous, type ActionNamedSkills, type ActionAvailability, type ActionAudience, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionInvokeTransport, type HostOfferedOriginalFile, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectClient } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -19,19 +20,7 @@ import { matchingActions, type HostActionClient } from "./local-host-types.js";
  * The controls this Host made for a route it dispatched inside a project, each with that project's action client and whether its request
  * has ended; a plugin cannot make one, so it cannot name a project.
  */
-/**
- * The plugin whose own open page sent the request a call acts for, by the act the route's entry made (`user_action.message_ref`, one per
- * request, carried into every call the route makes), while that route runs. Host-only, never read from input or written anywhere.
- */
-const pageCommands = new Map<string, string>();
-
-/**
- * The plugin whose own page sent this call's request, if one did. A page refreshes itself after a write of its own (BL-131), so the Host's
- * refresh after a command (batch 109) leaves that plugin's pages out: it would only read the page that asked a second time.
- */
-export function commandFromPluginPage(caller: Pick<ActionCallContext, "user_action">): string | undefined {
-  return caller.user_action ? pageCommands.get(caller.user_action.message_ref) : undefined;
-}
+export { commandFromPluginPage } from "./plugin-page-commands.js";
 
 const routedControls = new WeakMap<PluginExecutionControl, { readonly client: ActionClient; readonly caller?: ActionCallContext; ended: boolean; original_file?: HostOfferedOriginalFile; original_input?: Omit<HostOfferedOriginalInput, "action">; named_skills?: readonly SkillRef[]; original_action?: ActionReference }>();
 const ended = () => new ActionError("actions.cancelled", "这次请求已经结束，不能再在这个项目里调用");
@@ -87,7 +76,7 @@ export function projectRouteControl(control: Omit<PluginExecutionControl, "proje
   const state = { client, caller: caller && { ...caller, actor_kind: "user" as const, user_action: entryUserAction("web", projectId ?? "home", message) },
     ended: false };
   const asked = page && state.caller?.user_action?.message_ref;
-  if (asked) pageCommands.set(asked, page.plugin_id);
+  const unnote = asked ? notePageCommand(asked, page.plugin_id) : undefined;
   const routed: PluginExecutionControl = Object.freeze({ ...control, ...(projectId ? { project_id: projectId } : {}),
     beforeEffect: async () => {
       if (state.ended) throw ended();
@@ -108,7 +97,7 @@ export function projectRouteControl(control: Omit<PluginExecutionControl, "proje
   const end = () => {
     state.ended = true;
     if (state.caller) routedMaterialLinks.delete(state.caller.user_action);
-    if (asked) pageCommands.delete(asked);
+    unnote?.();
   };
   return { control: routed, end };
 }

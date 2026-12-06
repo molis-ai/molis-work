@@ -2,13 +2,13 @@ import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { WorkflowVerdict } from "../model.js";
 import { MOD, ico, kindName, when } from "./dom.js";
-import { drawList } from "./list.js";
-import { openRun, remember } from "./nav.js";
+import { adoptList, adoptRuns, openRun, readList, readRuns, remember } from "./nav.js";
+import { settle } from "./refresh.js";
 import type { WorkflowsPage } from "./page.js";
 import { drawRun } from "./run.js";
 import { label, readyState } from "./state.js";
 import { toast } from "./toast.js";
-import type { FlowAnswer, InstanceAnswer, ListAnswer, PreviewAnswer, Run, WorkflowPayload } from "./types.js";
+import type { InstanceAnswer, PreviewAnswer, Run, WorkflowPayload } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -137,6 +137,7 @@ export async function resumeRun(page: WorkflowsPage, index: number, manual?: { t
       remember(page); drawRun(page);
       if (previewing) view.querySelector<HTMLElement>("[data-wf-manual] input[name=title]")?.focus();
     } else if (ownedBusy && page.root.dataset.wfMode === "instance") drawRun(page);
+    void settle(page);
   }
 }
 
@@ -145,8 +146,8 @@ export function refreshFlow(page: WorkflowsPage) {
   const { ui } = page;
   if (!ui.workflow) return;
   const id = ui.workflow.workflow_id, revision = page.navId;
-  page.api<FlowAnswer>("/" + id).then((answer) => { if (page.navId === revision && ui.workflow?.workflow_id === id) ui.instances = answer.instances; }).catch(() => undefined);
-  page.api<ListAnswer>("").then((answer) => { if (page.navId === revision) { ui.workflows = answer.workflows; drawList(page); } }).catch(() => undefined);
+  readRuns(page, id).then((answer) => { if (page.navId === revision && ui.workflow?.workflow_id === id) adoptRuns(ui, answer); }).catch(() => undefined);
+  readList(page).then((answer) => { if (page.navId === revision) adoptList(page, answer); }).catch(() => undefined);
 }
 
 export function selectStep(page: WorkflowsPage, index: number) {
@@ -154,10 +155,12 @@ export function selectStep(page: WorkflowsPage, index: number) {
   if (!ui.instance || index === ui.step) return;
   page.navId++; ui.busy = null; ui.step = index; ui.handoff = null;
   remember(page); drawRun(page);
+  void settle(page);
 }
 
 export function cancelHand(page: WorkflowsPage) {
   if (page.ui.busy) return;
   page.ui.handoff = null; drawRun(page);
   page.view.querySelector<HTMLElement>("[data-wf-action=continue]")?.focus({ preventScroll: true });
+  void settle(page);
 }

@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_ROW_LIMIT, OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -138,23 +138,59 @@ test("W5-01-CODING-22: 写入等 beforeEffect 的时候会话开始了一轮，�
   database.close();
 });
 
-test("AP-14 CodingSessionStore.summed bounds its overview rows to OVERVIEW_ROW_LIMIT without throwing on the 501st session", async () => {
+test("B113-R5 every committed change to a session row is told once with that session; a refused write tells nothing", async () => {
+  const database = memoryPluginDatabase(CODING_DATABASE.schema, [BOARD]), told: Array<[string, boolean]> = [];
+  const store = new CodingSessionStore(database, (id, indexed) => told.push([id, indexed]));
+  await store.create(noEffect, { project_id: BOARD, session_id: "s1", title: "会话", runtime_id: "prologue", at: "2026-09-19T14:00:00Z" });
+  await store.setState(noEffect, BOARD, "s1", "running", "2026-09-19T14:01:00Z");
+  await store.setSteps(noEffect, "s1", { mine: 1, subtasks: 0, unowned: 0 });
+  await store.setBackground(noEffect, "s1", null);
+  await store.rename(noEffect, BOARD, "s1", "新名字", "2026-09-19T14:02:00Z");
+  // Steps and background commands are not in what search holds (its revision is the row's time and state).
+  assert.deepEqual(told, [["s1", true], ["s1", true], ["s1", false], ["s1", false], ["s1", true]]);
+  told.length = 0;
+  await assert.rejects(store.setGoal(noEffect, BOARD, "s1", "g1", "2026-09-19T14:03:00Z", () => { throw new Error("拒绝"); }), /拒绝/);
+  await assert.rejects(store.archive(async () => { throw new Error("撤权"); }, BOARD, "s1", "2026-09-19T14:04:00Z"), /撤权/);
+  assert.deepEqual(told, [], "nothing committed, nothing told");
+  database.close();
+});
+
+test("B113-R5 the session directory pages by cursor with the size the caller asks for, past any fixed ceiling", async () => {
+  const { database, store } = open();
+  for (let i = 0; i < 120; i++) {
+    await store.create(noEffect, { project_id: BOARD, session_id: "s" + String(i).padStart(3, "0"), title: "会话 " + i, runtime_id: "prologue", at: "2026-09-19T14:00:00Z" });
+  }
+  const first = store.page(BOARD, false, { page_size: 110 });
+  assert.equal(first.items.length, 110);
+  assert.ok(first.next_cursor);
+  const rest = store.page(BOARD, false, { cursor: first.next_cursor, page_size: 110 });
+  assert.equal(rest.items.length, 10);
+  assert.equal(rest.next_cursor, null);
+  assert.equal(new Set([...first.items, ...rest.items].map(item => item.session_id)).size, 120, "every session once");
+  assert.equal(store.page(BOARD, false, { cursor: null }).items.length, 50, "Coding's own default page");
+  assert.deepEqual(store.page(BOARD, false, { page_size: Number.MAX_SAFE_INTEGER }), { items: [...first.items, ...rest.items], next_cursor: null }, "the largest size reads them all");
+  assert.throws(() => store.page(BOARD, false, { page_size: 0 }), { code: "coding.session_unknown" });
+  assert.throws(() => store.page(BOARD, true, { cursor: first.next_cursor }), { code: "coding.session_unknown" }, "a cursor of the active directory is not the archived one's");
+  database.close();
+});
+
+test("AP-14 CodingSessionStore.summed bounds its overview rows to its newest 500 active sessions when the 501st arrives", async () => {
   const directory = await mkdtemp(join(tmpdir(), "coding-store-cap-"));
   try {
     const local = codingLibrary(directory, DEMO_PROJECT_ID);
     try {
       const store = local.sessions;
       const baseMs = Date.parse("2026-11-26T00:00:00.000Z");
-      for (let i = 0; i <= OVERVIEW_ROW_LIMIT; i += 1) {
+      for (let i = 0; i <= 500; i += 1) {
         const id = `s-${String(i).padStart(4, "0")}`;
         const at = new Date(baseMs + i * 1_000).toISOString();
         await store.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: `会话 ${i}`, runtime_id: "prologue", at });
         await store.setState(noEffect, DEMO_PROJECT_ID, id, "running", at);
       }
       const rows = local.database.all(`SELECT row_id FROM ${OVERVIEW_TABLE} WHERE kind = 'background_task' ORDER BY row_id`) as Array<{ row_id: string }>;
-      assert.equal(rows.length, OVERVIEW_ROW_LIMIT, "overview rows stay bounded at OVERVIEW_ROW_LIMIT");
+      assert.equal(rows.length, 500, "Coding retains 500 summaries");
       assert.equal(rows.some(row => row.row_id === "s-0000"), false, "oldest overflow session is evicted");
-      assert.equal(rows.some(row => row.row_id === `s-${String(OVERVIEW_ROW_LIMIT).padStart(4, "0")}`), true, "newest session is retained");
+      assert.equal(rows.some(row => row.row_id === "s-0500"), true, "newest session is retained");
     } finally {
       local.close();
     }

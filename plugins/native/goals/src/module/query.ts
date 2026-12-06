@@ -1,3 +1,4 @@
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { DEFAULT_GOAL_POLICY } from "./default-policy.js";
 import { goalErrors } from "./errors.js";
 import type {
@@ -76,10 +77,31 @@ export class GoalsQueryService implements GoalsQueryApi {
     );
   }
 
+  searchHeaders(projectId: string) {
+    this.context.requireGoalsLibrary(projectId);
+    return this.#repository.searchHeaders(projectId);
+  }
+
+  directoryWindow(projectId: string, after: Pick<GoalRecord, "updated_at" | "goal_id"> | null, size: number) {
+    this.context.requireGoalsLibrary(projectId);
+    return this.#repository.directoryWindow(projectId, after, size);
+  }
+
   listRelations(projectId: string, goalId?: string): GoalRelationRecord[] {
     this.context.requireGoalsLibrary(projectId);
     if (goalId != null) this.requireGoal(projectId, goalId);
     return this.#repository.listRelations(projectId, goalId);
+  }
+
+  relationPage(projectId: string, goalId: string | undefined, request: PageRequest) {
+    this.context.requireGoalsLibrary(projectId);
+    if (goalId != null) this.requireGoal(projectId, goalId);
+    return this.#repository.relationPage(projectId, goalId, request);
+  }
+
+  trashedPage(projectId: string, request: PageRequest) {
+    this.context.requireGoalsLibrary(projectId);
+    return this.#repository.trashedPage(projectId, request);
   }
 
   listTrashedGoals(projectId: string): GoalRecord[] {

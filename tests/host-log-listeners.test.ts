@@ -64,11 +64,14 @@ test("RAC-1110 W5-13-12 a listener that throws does not stop the others or what 
   const changed: string[] = [];
   store.onChange(() => { throw failure("fixture.store_listener"); });
   store.onChange(id => changed.push(id));
-  const work = store.create({ actor_id: "web-user", title: "整理", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project });
+  // A new work tells the listeners too, so the failing one is written when it starts failing there, and not again on the next write.
+  const created = await captured(() => store.create({ actor_id: "web-user", title: "整理", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project }));
+  const work = created.value;
+  assert.deepEqual(created.entries.map(entry => [entry.area, entry.fields?.of]), [["assistant", "work_changes"]]);
   const written = await captured(() => store.update("web-user", work.work_id, null, { title: "整理周报" }));
   assert.equal(written.value.title, "整理周报", "the write went through");
-  assert.ok(changed.includes(work.work_id), "the other listener heard it");
-  assert.deepEqual(written.entries.map(entry => [entry.area, entry.fields?.of]), [["assistant", "work_changes"]]);
+  assert.deepEqual(changed, [work.work_id, work.work_id], "the other listener heard both");
+  assert.deepEqual(written.entries, []);
 
   // The computer desk's state and frames.
   const { computer, close } = desk();

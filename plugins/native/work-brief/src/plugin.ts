@@ -1,8 +1,10 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createBriefHandlers, type BriefPorts } from "./briefs.js";
 import { workBriefErrors } from "./error.js";
 import { createFixHandlers } from "./fix.js";
+import { BRIEF_KIND } from "./identity.js";
 import { workBriefManifest } from "./manifest.js";
 import { createNextHandlers } from "./next.js";
 import { createPresentationHandlers } from "./presentation.js";
@@ -32,7 +34,16 @@ export function createWorkBriefPlugin(): PluginDefinition {
     const missing = (): never => { throw workBriefErrors.unavailable("这里没有个人 Home，简报暂时不可用"); };
     const stores: Pick<BriefPorts, "read" | "write"> = database ? briefStores(database, projectId) : { read: missing, write: missing };
     const ports: BriefPorts = { ...stores, now: () => new Date().toISOString(), newId: newBriefId,
-      directory: () => directory ?? missing() };
+      directory: () => directory ?? missing(),
+      invalidate(brief, change) {
+        const topics: InvalidateTopic[] = ["self"];
+        if (change !== "proposal") {
+          topics.push("search"); // A version or pin changes the indexed revision and modification time.
+          if (change === "version" || brief.scope === "topic") topics.push("home"); // Lede, topic ordering or waiting count.
+          if (change === "version" && brief.scope === "home") topics.push("overview");
+        }
+        context.services?.ui?.invalidate({ topics, subjects: [{ kind: BRIEF_KIND, id: brief.brief_id }] });
+      } };
     return { kind: "app", views: [workBriefUiContribution], sync: workBriefSyncBindings(context), actions: [...createBriefHandlers(ports), ...createNextHandlers(ports), ...createPresentationHandlers(ports.read),
       ...(database ? createFixHandlers(ports, database, context.services?.artifacts, workBriefManifest.publisher.signature) : [])] };
   } };

@@ -9,7 +9,7 @@ import { titlesOf, walk, type Shipped } from "./fixtures/shipped-lifecycle.js";
 const CONTENT: Record<string, Shipped> = {
   dataset: { key: "dataset", plugin_id: "2c190cf4-acdf-4090-b805-ddfbc6327da3", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/datasets`, { title }),
-    titles: async (web, routes) => titlesOf((await web.get<{ datasets: Array<{ title: string }> }>(`${routes}/datasets`)).datasets) },
+    titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/datasets`)).items) },
   ppt: { key: "ppt", plugin_id: "a1be8c16-c50b-45ea-9235-3bc9a4df9e89", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/ppt`, { title }),
     titles: async (web, routes) => titlesOf((await web.get<{ presentations: Array<{ title: string }> }>(`${routes}/ppt`)).presentations) },
@@ -18,7 +18,7 @@ const CONTENT: Record<string, Shipped> = {
     titles: async (web, routes) => titlesOf((await web.get<{ forms: Array<{ title: string }> }>(`${routes}/forms`)).forms) },
   workflows: { key: "workflows", plugin_id: "738c293f-f4f6-4752-9526-2580d65c2ae4", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/workflows`, { title }),
-    titles: async (web, routes) => titlesOf((await web.get<{ workflows: Array<{ title: string }> }>(`${routes}/workflows`)).workflows) },
+    titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/workflows`)).items) },
   // In every new project by its plugin list; a daily task is what the person writes here.
   schedule: { key: "schedule", plugin_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", scope: "project", stops_when_removed: true,
     write: (web, routes, title) => web.post(`${routes}/tasks`, { title, instructions: "每天看一遍", time: "09:00" }),

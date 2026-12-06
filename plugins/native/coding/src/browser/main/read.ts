@@ -185,12 +185,16 @@ function failRead(page: Page, id: string, error: unknown) {
   taskboard.fail(id, errorMessage(error));
 }
 
-/** Reads the open session again and draws it; `fresh` is the first read after the session was chosen. */
+/**
+ * Reads the open session again and draws it; `fresh` is the first read after the session was chosen. Asked while a read is under way,
+ * it reads once more after that one, so a change told during it is not lost.
+ */
 export async function readCurrent(page: Page, fresh = false) {
   const { lifetime, s } = page;
-  if (!s.current || s.loading && !fresh) return;
+  if (!s.current) return;
+  if (s.loading && !fresh) { s.readAgain = true; return; }
   const id = s.current, ticket = s.generation;
-  s.loading = true;
+  s.loading = true; s.readAgain = false;
   try {
     const data = await readSession(page, id, ticket, fresh);
     if (!data) return;
@@ -206,4 +210,5 @@ export async function readCurrent(page: Page, fresh = false) {
   } finally {
     if (ticket === s.generation) s.loading = false;
   }
+  if (s.readAgain && lifetime.alive && s.current === id && ticket === s.generation) await readCurrent(page);
 }

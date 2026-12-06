@@ -11,6 +11,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { IMAGE_PNG, imageReply, pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { httpsImageProvider } from "./fixtures/https-image-provider.js";
 import type { ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { builtinMarketDirectory, installHostUiText, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
@@ -18,6 +19,7 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 test("图片插件通过Manifest进入导航和市场（分区插件），客户端可解析", () => {
   assert.equal(parsePluginManifest(imagesManifest).plugin_uuid, "9be7b865-e8f0-45b5-9a69-56d79237ad94");
   assert.equal(typeof imagesManifest.databases?.partition?.schema, "string");
+  assert.deepEqual(imagesManifest.ui?.views?.find(view => view.view_id === "directory")?.refresh, { revalidate_on_visible: true }, "SLIM-20: job changes arrive by push");
   installHostUiText();
   runWithLocale("zh", () => {
     assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.id === "images")?.runtime_id, imagesManifest.plugin_uuid);
@@ -49,6 +51,16 @@ test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and save
   const accepted = await post(first + "/jobs", { request_id: "real", connection_id: connection.id, prompt: "HTTP image" });
   assert.equal(accepted.status, 202, await accepted.clone().text());
   let job: ImageJob = (await accepted.json()).job;
+  // S11: the HTTP edge forwards the caller's page size and the opaque continuation to the same action as MCP.
+  const history = await f.request(first + "/jobs?page_size=1");
+  assert.equal(history.status, 200);
+  const head: Page<ImageJob> = await history.json();
+  assert.equal(head.items.length, 1);
+  assert.ok(head.next_cursor);
+  const tail: Page<ImageJob> = await (await f.request(first + "/jobs?" + new URLSearchParams({ page_size: "1", cursor: head.next_cursor }))).json();
+  assert.deepEqual(new Set([...head.items, ...tail.items].map(item => item.id)), new Set([job.id, forgedJob.id]));
+  assert.equal(tail.next_cursor, null);
+  assert.deepEqual(await (await f.request(second + "/jobs?page_size=1")).json(), { items: [], next_cursor: null });
   for (let attempt = 0; attempt < 100 && job.status === "running"; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 20)); job = (await (await f.request(first + `/jobs/${job.id}`)).json()).job;
   }

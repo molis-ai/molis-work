@@ -137,6 +137,8 @@
     "issues.actions.discard.description": "保存後にまだ編集されていない直前の記録だけを取り消します。すでに編集されている場合は残して理由を伝えます。",
     "issues.actions.list.title": "課題一覧を表示",
     "issues.actions.list.description": "現在のスペースで記録した課題の一覧を表示します。",
+    "issues.actions.subject-read.title": "課題の本文を読む",
+    "issues.actions.subject-read.description": "ひとつの課題のタイトル、説明、現在のバージョンを読み取ります。",
     "issues.actions.read.title": "課題の詳細を表示",
     "issues.actions.read.description": "個人の課題の詳しい説明、追加回答、スクリーンショット、現在のバージョンを読み取ります。",
     "issues.actions.create.title": "課題を記録",

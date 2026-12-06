@@ -8,7 +8,7 @@ import { SchedulePluginRouteTable } from "../schedule-direct-actions.js";
 export async function handleScheduleTestHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: BoundActionClient) {
   try {
     const body = request.method === 'GET' ? {} : await readLocalWebBody(request);
-    const result = await new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions, changed() {} })).handle({
+    const result = await new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions })).handle({
       method: request.method as 'GET' | 'POST', pathname: url.pathname, query: url.searchParams, body,
     });
     if (!result) return false;

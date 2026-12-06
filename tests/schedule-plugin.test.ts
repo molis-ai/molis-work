@@ -160,6 +160,13 @@ test("Workbench registers the Schedule UI Contribution through the generic UI Ho
   assert.match(conversation, /data-schedule-kind="task"/);
   assert.match(conversation, /把未读收成三条/);
   assert.doesNotMatch(conversation, /其他插件的提醒/);
+  assert.doesNotMatch(conversation, /data-schedule-more/, "the last page offers no more");
+  // A page with more after it ends with 显示更多 carrying the cursor; the fold counts every alarm, also those on later pages.
+  const paged = render({ contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, surface: "workbench",
+    model: model({ tasks: [task()], jobs: [job()], next_cursor: '["job","1","x","job-1"]', alarm_total: 7 }) });
+  assert.match(paged, /<button[^>]*data-schedule-more="\[&quot;job&quot;,&quot;1&quot;,&quot;x&quot;,&quot;job-1&quot;\]"[^>]*>显示更多<\/button>/);
+  assert.match(paged, /<details[^>]*data-schedule-alarms[^>]*>.*<small>7<\/small>/s);
+  assert.doesNotMatch(paged, /data-schedule-empty/);
   assert.match(readFileSync("plugins/native/schedule/src/browser/client.ts", "utf8"), /queueMicrotask\(\(\) => select\(page, pending, "task"\)\)/);
 });
 
@@ -177,6 +184,7 @@ test("Schedule HTTP 能列出任务并暂停", async () => {
         return next;
       },
       listTasks: () => [],
+      pageTasks: () => [],
       getTask: () => null,
       recoverReminder: unused,
       createTask: unused,
@@ -185,7 +193,6 @@ test("Schedule HTTP 能列出任务并暂停", async () => {
       setTaskEnabled: unused,
       openTask: unused,
     }),
-    changed: () => undefined,
   }));
   const listed = await routes.handle({
     method: "GET",
@@ -212,7 +219,7 @@ test("读一条定时任务：先说每天几点跑、是否已停用，再是�
   const task: ScheduleConversationTaskView = { task_id: "sct-1", title: "每天早上汇总 Inbox 未读", instructions: "把未读按来源归类", hour: 9, minute: 0,
     notify_important: true, enabled: false, archived: false, unread: false, job_id: null, last_run_at: null, last_error: null,
     created_at: "2026-09-29T00:00:00.000Z", updated_at: "2026-09-29T00:00:00.000Z", turns: [], clock_label: "09:00", next_due_at: null };
-  const handlers = createScheduleActionHandlers("schedule-project", { listJobs: () => [], setEnabled: unused, listTasks: () => [task], getTask: unused, recoverReminder: unused,
+  const handlers = createScheduleActionHandlers("schedule-project", { listJobs: () => [], setEnabled: unused, listTasks: () => [task], pageTasks: unused, getTask: unused, recoverReminder: unused,
     createTask: unused, updateTask: unused, archiveTask: unused, setTaskEnabled: unused, openTask: unused });
   const read = handlers.find(row => row.capability_id === "schedule.subject.read");
   assert.ok(read);

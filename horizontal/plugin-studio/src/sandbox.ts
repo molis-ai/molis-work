@@ -1,0 +1,45 @@
+// Pillar three (spec §5.5): the Isolated Test Sandbox. A draft's build runs there the way an installed plugin runs (the Home's one
+// ExtensionHost, a worker of its own, the same start contract and the same library client), but on its own: an empty library in a temporary
+// partition of its own, its permissions granted in memory only, and nothing of the person's (no real partition, no connection, no secret,
+// no sync). What it reports is feedback for the builder and the person; nothing it reports ever stops a trial install or an install.
+//
+// The Host implements the port (apps/local-host/src/plugin-studio-sandbox.ts); this package keeps only the shapes and the actions.
+
+/** Something the sandbox could not do, with the plugin's own message and stack when the plugin's code threw. */
+export interface StudioSandboxProblem {
+  readonly code: string;
+  readonly text: string;
+  readonly stack?: string;
+}
+
+/** What starting a build in the sandbox showed. */
+export interface StudioSandboxReport {
+  /** The build was loaded and its `start` returned. */
+  readonly ok: boolean;
+  readonly problems: readonly StudioSandboxProblem[];
+  /** The actions its start contributed, which `sandbox.invoke` can call. */
+  readonly actions: readonly { readonly capability_id: string; readonly version: number }[];
+  /** The views its start registered. */
+  readonly views: readonly string[];
+}
+
+/** One call into the sandboxed plugin. `invalidated` lists the refresh targets the plugin sent during the call. */
+export interface StudioSandboxCall {
+  readonly ok: boolean;
+  readonly output?: unknown;
+  readonly error?: StudioSandboxProblem;
+  readonly invalidated: readonly unknown[];
+}
+
+export interface StudioSandboxPort {
+  /** Stops what ran before for this draft, empties its sandbox and starts the current build in it. `signal` ends the caller's wait at once. */
+  start(draft: { readonly build_uuid: string; readonly plugin_uuid: string; readonly build: string; readonly locale: string | null }, signal?: AbortSignal): Promise<StudioSandboxReport>;
+  /** Calls one of the running build's actions; a build not started yet is started first. `signal` ends the caller's wait at once. */
+  invoke(draft: { readonly build_uuid: string; readonly plugin_uuid: string; readonly build: string; readonly locale: string | null },
+    call: { readonly capability_id: string; readonly version?: number; readonly input: unknown }, signal?: AbortSignal): Promise<StudioSandboxCall>;
+  /**
+   * Stops the draft's sandbox and removes its data and staged code; the next start begins empty. It never waits behind a start or a call
+   * that does not return: those are cut off.
+   */
+  reset(buildUuid: string): Promise<void>;
+}

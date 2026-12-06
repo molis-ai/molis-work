@@ -370,6 +370,18 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **库结构**：判断库 `functions` 表删 `status`、`version`、`published_at`；`function_judgments` 表 `function_version` 改为 `function_config_hash`；不加新表。开发前阶段干净 v1 基线，不写迁移。
   - 快照：API 快照（`pnpm api:update`）、动作快照与库结构快照（`pnpm schemas:update`）随本批刷新。
 
+- **第 113 批波 4 U 线：卸载插件留下的同意可撤回、技能不再列历史版、技能保存即生效**（决定 70，2026-12-05）：
+  - **授权管理新增一类**：`services/agent-host` 的 `AUTHORIZATION_OWNERS` 加 `uninstalled-plugin`，`agent.authorizations.change@1` 的 `revoke` 接受它。一行是一个已卸载（Home 里没有任何非卸载安装、也不是随应用自带）却仍有同意的插件 UUID：统一权限服务里 `plugin:<uuid>` 的 `allow` 授权，加 Home 同意账本里未撤回的行。撤回一次全撤，权限服务的部分经 `revoke` 立即通知 `onRevoked`（C-09）。不新增表：账本以只读方式打开读取（`readPluginConsents`），撤回仍走 `HomeConsentLedger.revoke`。
+  - **删掉的动作**：`skills.versions.list@1`（及 `/api/skills/versions`）；类型 `SkillVersion`、`SkillVersionsListRequest` 删除；`SkillDraftCreateTarget` 的 `own` 去掉 `from_version`（只留最新版，不从旧版恢复）。
+  - **技能去掉「草稿 → 采用为新版」双轨，保存即生效**：依据决定 70 原文「Skill 与 Character 永远只留用最新版、保存即生效……判断规则同样去掉草稿/发布双轨，保存即生效」与统筹 12-05 裁定（试用、比较、已知答案保留为保存前可选预览，不落第二份）。
+    - 删掉的动作：`skills.drafts.{list,read,create,update,revise,discard}@1`（`system.skills`）、`skills.drafts.adopt@1`（`plugin-install`）；HTTP `/api/skills/drafts/*` 与 `/api/plugin-trust/skills/drafts/adopt`。`skills.cases.put@1`、`skills.cases.remove@1`、`skills.trials.run@1` 原地改形（见下）。
+    - 新增的动作：`skills.authored.save@1`（`plugin-install`，本人；`{ scope, skill_id?, fields, lineage? }`，没有 `skill_id` 是新建、保存后就在用（用户 12-05 决定「保存就打开」），有就把这个技能改成这次的内容，后保存的为准；`lineage` 记下复制来源与换掉的占位符，与安装同一次提交，记不下整次保存不生效；HTTP `/api/plugin-trust/skills/authored/save`）；`system.skills` 的 `skills.cases.list@1`、`skills.authored.revise@1`（只返回改后的字段）、`skills.sources.read@1`（复制时按 `ref` 读一个目录技能，或按 `skill_id` 读自己那份的来源现在的版本并套上替换）。HTTP 在 `/api/skills/{cases/list,cases/put,cases/remove,trial,revise,sources/read,lineage/dismiss}`。
+    - 改形：已知答案挂在已保存的技能上（`{ scope, skill_id, … }`，每个技能至多 `SKILL_CASES_MAX` 个，数量在写入事务里核）；`skills.trials.run@1` 对着传入的 `fields` 与一个已知答案试跑，`skill_id` 时并排跑现在生效的那个、`source` 时并排跑被复制的那个，什么都不存；`SkillTrial` 只剩 `cells` 与 `verdict`，`side` 由 `base|draft` 改为 `live|editing`；`SkillCase` 去掉 `origin`。`skills.trials.run@1` 与 `skills.authored.revise@1` 是查询（`effect: read`，`concurrent`，计量）。
+    - 删掉的类型与常量：`SkillDraftTarget`、`SkillDraftOrigin`、`SkillDraft`、`SkillDraftSummary`、`SkillDraftListRequest`、`SkillDraftCreateTarget`、`SkillDraftCreateRequest`、`SkillDraftReadRequest`、`SkillDraftUpdateRequest/Result`、`SkillDraftReviseRequest`、`SkillDraftDiscardRequest/Result`、`SkillDraftAdoptRequest/Result`、`SKILL_DISCARDED_KEPT_DAYS`、整组 `skillDraftActions`（换成 `skillWorkshopActions`）、`SkillCatalogEntry.draft`、权限 `SKILLS_DRAFT_PERMISSION`（`skills:draft`；工作台动作都用 `skills:manage`）。
+    - 删掉的错误码：`skills.draft_unknown`、`skills.draft_conflict`、`skills.draft_adopting`、`skills.draft_refused`、`skills.trial_required`、`skills.trial_differs`；`skills.draft_unreadable` 留给「一句话起草」与「告诉助理怎么改」。
+    - 库结构：`agent-definitions` 基线删 `skill_drafts`、`skill_trials`，`skill_cases` 删 `origin` 列（开发前阶段原地改，零迁移）。
+    - 对调用方的影响：不再有草稿 id、修订号与采用动作；助理对技能与已知答案没有任何写入动作（S-skill-authoring 收窄）；`?draft=` 设置地址参数删除；设计系统 `renderAdoptBar` 改为 `renderSaveBar`（去掉 `confirm` 与 `owed`/`failed` 状态），`renderLeaveBar` 去掉 `tone`。
+
 ### 8.1 近期阶段一合同变更记录（从文首及正文归拢）
 
 - **2026-11-04 Memory C2**：新增只收引用的 plugin-only `memory.learning.enqueue/run/form@1`，沿原 memory.learn 队列进入当前来源安装；既有 memory.* 形状不变。公开执行控制增加仅收紧的同步 `assert_memory_sources_current`，bound client 保留原限制并求交；callback view 不包含此字段。schedule.enqueue 第二参转交已采用 SDK 的 signal/beforeCommit。队列只增加 refs-only plugin-run payload 分支及固定 installation_generation，Assistant 原任务格式和 key 不变；不增加库格式、迁移或旧值兜底。

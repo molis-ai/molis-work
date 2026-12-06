@@ -10,8 +10,8 @@ import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
  * The Chinese walk (specs/visual-ui-experience VUX-40 in Chinese, with VUX-04 and VUX-05): what a person writes in Chinese
  * is long from the start — a project name, Goal titles, to-dos, pages, issues, decks, forms and workflows, with Latin words,
  * numbers and full-width punctuation mixed in — and each screen is read by the layout, wrap and truncation audits and by
- * `CHINESE_AUDIT`. Used by tests/chinese-walkthrough (the project page, every plugin and the detail views) and
- * tests/chinese-layers (dialogs, menus and popovers, Settings and the Goal canvas and kanban).
+ * `CHINESE_AUDIT`. Used by the Chinese layout tests that remain (tests/chinese-completion-layout); the full-screen crawls that
+ * also used it were retired in 113-2 (user 2026-12-06: tests that only check looks are not kept).
  */
 
 export const WIDTHS = [{ width: 1440, height: 900, touch: false }, { width: 820, height: 900, touch: false }, { width: 390, height: 844, touch: true }];

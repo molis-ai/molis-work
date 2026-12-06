@@ -8,11 +8,9 @@ import { seedDemoBoard} from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import type { Issue } from "@molis-ai/molis-work-plugin-issues";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { ISSUES_PAGE, issueView, personalIssues } from "./fixtures/issue-browser.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { ISSUES_API, ISSUES_PAGE, issueView } from "./fixtures/issue-browser.js";
 import { issueModel } from "./fixtures/issue-model.js";
 
 const create = (title: string, type: "bug" | "experience" | "feature", description: string) => ({ title, type, description });
@@ -53,7 +51,7 @@ test("ISSUE-06 ISSUE-18 a record opens read-only; edits save or cancel; a confli
   await v.viewport(1440, 940); await v.go("/projects/personal/?openPlugin=issues"); await v.until("$('[data-issues=workbench]')?.dataset.ready === 'true'");
   const first = await v.api<Issue>("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/create", create("切换项目后记录应保留", "bug", "切换项目，原来的记录还在。"));
   await v.api("/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/create", create("列表需要按类型筛选", "feature", "希望列表可以只看 Bug。"));
-  await v.go("/projects/personal/?openPlugin=issues"); await v.until("d.querySelectorAll('.issues-row').length === 2");
+  await v.until("d.querySelectorAll('.issues-row').length === 2");
   assert.match(await v.ask<string>("$('.issues-row').textContent"), /列表需要按类型筛选功能需求 · 刚刚/, "newest first, with its type and age");
   await v.shot("list-light-1440");
   await v.press(`[data-issue-id="${first.id}"]`);
@@ -188,32 +186,106 @@ test("ISSUE-10 ISSUE-43 dropped screenshots preview, save and reopen; a late imp
   assert.equal((await v.read(saved.id)).images.length, 0);
 });
 
-test("ISSUE-06 hidden and removed Issue views stop refreshing; one remount keeps one listener", { timeout: 60_000 }, async t => {
+test("ISSUE-06 SLIM-20 hidden Issue views catch up when shown, targeted reads and late replies respect the mount", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, "empty"); if (!browser) return;
-  await personalIssues(browser);
-  const { origin, sessionId, command, navigate } = browser;
-  const { evaluate, waitFor } = await pluginFrameBrowser(t, browser, "issues");
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/personal/?openPlugin=issues` }, sessionId));
-  await waitFor("document.querySelector('[data-issue-list]').textContent.includes('还没有记录')");
-  await evaluate(`window.issueChecks = { reads: 0, root: document.querySelector('[data-issues=workbench]') };
-    const originalFetch = window.fetch.bind(window);
-    window.fetch = (...args) => { if (String(args[0]).includes('/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973/list')) window.issueChecks.reads++; return originalFetch(...args); };
-    window.issueChecks.parent = window.issueChecks.root.parentElement;
-    window.issueChecks.refresh = () => dispatchEvent(new CustomEvent('molis:assistant-effect', { detail: { capability_id: 'issues.create' } }));`);
-  const nextFrame = "await new Promise(resolve => requestAnimationFrame(resolve));";
-  assert.equal(await evaluate(`(async()=>{issueChecks.root.hidden=true;${nextFrame}issueChecks.reads=0;issueChecks.refresh();${nextFrame}return issueChecks.reads;})()`), 0,
-    "a hidden view must not read on assistant notifications");
-  await evaluate("issueChecks.root.hidden=false");
-  await waitFor("issueChecks.reads === 1");
-  assert.equal(await evaluate(`(async()=>{issueChecks.root.remove();${nextFrame}issueChecks.reads=0;issueChecks.refresh();${nextFrame}return issueChecks.reads;})()`), 0,
-    "removing the view must release its global listener");
-  await evaluate(`issueChecks.parent.append(issueChecks.root);
-    const mount = (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();
-    const host = { root: issueChecks.root, mountPluginClient: mount, translate: text => text, route: path => path,
-      pluginId: '1af96624-4c5a-46a1-a53e-e5e5c6fdb973', pluginRoute: path => '/projects/personal/api/plugins/1af96624-4c5a-46a1-a53e-e5e5c6fdb973' + path, readRefusal: () => '' };
-    globalThis.molisWorkbenchPluginFactories.issues(host);globalThis.molisWorkbenchPluginFactories.issues(host);`);
-  await waitFor("issueChecks.reads === 1");
-  assert.equal(await evaluate(`(async()=>{issueChecks.reads=0;issueChecks.refresh();${nextFrame}return issueChecks.reads;})()`), 1,
-    "mounting the same node twice must keep exactly one active listener");
-  assert.equal(await evaluate("issueChecks.root.querySelectorAll('style').length"), 1);
+  const v = await issueView(t, browser);
+  const first = await browser.web.post<Issue>(ISSUES_API + "/create", create("第一条", "bug", "查看详情"));
+  const second = await browser.web.post<Issue>(ISSUES_API + "/create", create("第二条", "feature", "更新列表"));
+  browser.setFrameInitScript(`window.molisWorkbenchPluginFactories = new Proxy({}, { set(factories, key, mount) {
+    factories[key] = key !== 'issues' ? mount : host => {
+      const handlers = new Set(), traces = new WeakMap(), subscribe = host.onRefresh.bind(host), request = window.molisWorkRequest;
+      const probe = window.issueRefresh = { handlers, root: host.root, parent: host.root.parentElement, hiddenReads: [],
+        mount: () => mount(host),
+        send: (target, signal = new AbortController().signal) => Promise.all([...handlers].map(handler =>
+          handler({ trigger: target ? 'invalidated' : 'manual', target, signal }))),
+        async reads(target) {
+          const { signal } = new AbortController(), paths = [];
+          traces.set(signal, paths);
+          await probe.send(target, signal);
+          return paths;
+        } };
+      host.onRefresh = handler => {
+        handlers.add(handler);
+        const off = subscribe(handler);
+        return () => { handlers.delete(handler); off(); };
+      };
+      window.molisWorkRequest = Object.assign((path, init) => {
+        const tail = path.split('/').at(-1);
+        traces.get(init?.signal)?.push(tail);
+        if (document.body.hidden) probe.hiddenReads.push(tail);
+        if (tail === 'list' && probe.hold) {
+          probe.hold.entered.resolve(init.signal);
+          return probe.hold.reply.promise;
+        }
+        // Use real one-row pages so two records exercise the page's Load more control.
+        if (tail === 'list' || tail.startsWith('list?cursor=')) path += (tail === 'list' ? '?' : '&') + 'page_size=1';
+        return request(path, init);
+      }, request);
+      mount(host);
+    };
+    return true;
+  } });`);
+  await v.go(ISSUES_PAGE);
+  const row = (id: string) => `[data-issue-id="${id}"]`;
+  const loadRest = async () => {
+    await v.until("!$('[data-issue-more]').hidden");
+    await v.press("[data-issue-more]");
+    await v.until(`$('[data-issue-more]').hidden && $(${JSON.stringify(row(first.id))}) && $(${JSON.stringify(row(second.id))})`);
+    assert.deepEqual(await v.ask("[...d.querySelectorAll('[data-issue-list] [data-issue-id]')].map(button => button.dataset.issueId).sort()"), [first.id, second.id].sort());
+  };
+  await loadRest();
+
+  await browser.evaluate("document.querySelector('[data-work-surface=issues]').hidden = true");
+  await v.until("d.body.hidden");
+  await browser.web.post(ISSUES_API + "/update", { id: second.id, expected_version: 1, title: "隐藏期间已改" });
+  assert.equal(await v.ask(`$(${JSON.stringify(row(second.id) + " b")}).textContent`), "第二条");
+  await browser.evaluate("document.querySelector('[data-work-surface=issues]').hidden = false");
+  await v.until(`$(${JSON.stringify(row(second.id) + " b")}).textContent === "隐藏期间已改"`);
+  assert.deepEqual(await v.ask("issueRefresh.hiddenReads"), []);
+
+  const target = (id: string) => JSON.stringify({ topics: ["self"], subjects: [{ kind: "issue", id }] });
+  const reads = (id: string) => v.ask(`issueRefresh.reads(${target(id)})`);
+  await v.press(row(first.id));
+  await v.until("!$('[data-issue-detail]').hidden");
+  assert.deepEqual(await reads(second.id), [], "another issue does not reread the open detail");
+  assert.deepEqual(await reads(first.id), ["read?id=" + first.id]);
+  await browser.web.post(ISSUES_API + "/update", { id: first.id, expected_version: 1, title: "详情也已改" });
+  await v.until("$('[data-issue-title]').textContent === '详情也已改'");
+  await v.press("[data-issue-back]");
+  await v.until(`$(${JSON.stringify(row(first.id) + " b")}).textContent === "详情也已改"`);
+
+  await v.ask("(issueRefresh.root.remove(), true)");
+  await v.until("issueRefresh.handlers.size === 0");
+  assert.deepEqual(await reads(first.id), [], "unmount releases the refresh subscription");
+  await v.ask(`(issueRefresh.root.querySelector('[data-issue-list]').replaceChildren(), issueRefresh.parent.append(issueRefresh.root),
+    issueRefresh.mount(), issueRefresh.mount(), true)`);
+  await loadRest();
+  assert.deepEqual(await reads(first.id), ["list?id=" + first.id], "one mounted listener reads just the affected summary");
+
+  assert.deepEqual(await v.ask(`(async () => {
+    const before = $('[data-issue-list]').innerHTML, controller = new AbortController();
+    const hold = issueRefresh.hold = { entered: Promise.withResolvers(), reply: Promise.withResolvers() };
+    const done = issueRefresh.send(undefined, controller.signal);
+    const forwarded = await hold.entered.promise;
+    controller.abort();
+    hold.reply.resolve({ items: [], next_cursor: null });
+    await done;
+    delete issueRefresh.hold;
+    return [forwarded === controller.signal, $('[data-issue-list]').innerHTML === before];
+  })()`), [true, true], "an aborted read cannot replace the visible rows even if its reply arrives");
+
+  await v.press(row(first.id));
+  await v.press("[data-issue-edit]");
+  await v.press("[data-issue-editor] [name=description]");
+  await v.type(" 留在编辑器");
+  const draft = await v.ask<string>("$('[data-issue-editor] [name=description]').value");
+  assert.ok(draft.includes("留在编辑器"));
+  await browser.web.post(ISSUES_API + "/update", { id: first.id, expected_version: 2, title: "编辑期间已改" });
+  assert.deepEqual(await reads(first.id), []);
+  assert.equal(await v.ask("$('[data-issue-editor] [name=description]').value"), draft);
+  await v.press("[data-issue-cancel]");
+  await v.until("$('[data-issue-title]').textContent === '编辑期间已改'");
+  await browser.web.post(ISSUES_API + "/delete", { id: first.id, expected_version: 3 });
+  await v.until("$('[data-issue-detail]').hidden && !$('[data-issue-gone]').hidden");
+  assert.equal(await v.ask(`$(${JSON.stringify(row(first.id))}) === null && Boolean($(${JSON.stringify(row(second.id))}))`), true);
 });

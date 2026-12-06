@@ -241,8 +241,9 @@ test("07-2a N53 request counts: loading the chooser and a project page, switchin
     const frameWords = reads.filter(one => one.method === "GET" && one.path === "/api/ui/locales");
     const appearance = reads.filter(one => one.method === "GET" && one.path === "/api/ui/appearance/events");
     const registrations = reads.filter(one => one.method === "POST" && one.path === "/api/host/plugin-pages");
-    // The chooser and the inline Goals board use only the shell. Both Todo visits and the opened side each mount one plugin document.
-    const expectedRegistrations = name === "chooser" || name === "project" ? 0 : 1;
+    // The chooser uses only the shell. Each project document registers the inline Goals board once, so it hears Goals' change notices;
+    // the first Todo visit also mounts Todo's own document, and the tab switch and the opened side each mount one plugin document.
+    const expectedRegistrations = name === "chooser" ? 0 : name === "todo" ? 2 : 1;
     assert.equal(registrations.length, expectedRegistrations, `${name}: register each opened plugin document exactly once`);
     assert.equal(words.length, new Set(words.map(one => one.frame)).size, `${name}: at most one language script per document`);
     assert.ok(frameWords.length <= registrations.length, `${name}: no repeated frame word reads`);

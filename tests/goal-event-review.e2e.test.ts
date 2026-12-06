@@ -19,7 +19,7 @@ test("event document pointer path covers the requirement review entry, concern b
   const goalId = created.goal.goal_id;
   const base = { ...actor, goal_id: goalId };
   app.goalEvents.configure({
-    ...base, expected_version: 0, idempotency_key: "review-ui-config",
+    ...base, idempotency_key: "review-ui-config",
     types: [{
       type_id: "delivery", version: 1, name: "交付记录", purpose: "说明做成了什么", semantic_family: "delivery",
       fields: [
@@ -30,7 +30,7 @@ test("event document pointer path covers the requirement review entry, concern b
   });
   // The requirement is the platform's (contract-design §10); Goals binds its delivery type to it.
   app.setRequirements(DEMO_PROJECT_ID, goalId, [{ requirement_id: "restart", statement: "重启后仍能接续同一个目标" }]);
-  app.goalEvents.configure({ ...base, idempotency_key: "review-ui-binding", expected_version: app.goalEvents.readState(DEMO_PROJECT_ID, goalId).config.version,
+  app.goalEvents.configure({ ...base, idempotency_key: "review-ui-binding",
     requirement_bindings: [{ type_id: "delivery", requirement_id: "restart" }] });
   app.goalEvents.report({
     ...base, idempotency_key: "review-ui-reports", events: [

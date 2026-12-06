@@ -268,10 +268,13 @@ export const codingManifest: PluginManifest = {
     embedded_plugins: ["920e5488-c8d1-41dc-a336-5bcfd3581a69", "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"],
     contributions: [CODING_UI_CONTRIBUTION_ID, CODING_SETTINGS_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "conversation", slot: "stage", title: "Coding", contribution_id: CODING_UI_CONTRIBUTION_ID, accepts_objects: true },
+      // Session changes arrive as notices (the store tells them, plugin.ts). The page reads again itself each time it is shown; on focus
+      // it also takes models, directories and tools changed elsewhere, which send Coding no notice.
+      { view_id: "conversation", slot: "stage", title: "Coding", contribution_id: CODING_UI_CONTRIBUTION_ID, accepts_objects: true, refresh: { revalidate_on_focus: true } },
       {
         view_id: "directory",
         slot: "navigator",
+        refresh: { revalidate_on_visible: true },
         title: "Coding",
         contribution_id: CODING_UI_CONTRIBUTION_ID,
         icon: "code",

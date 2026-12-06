@@ -88,7 +88,7 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
       this.db.run("DELETE FROM todo_requests WHERE item_id = ?", [id]);
       const removed = this.db.run("DELETE FROM todo_items WHERE id = ? AND revision = ?", [id, current.revision]);
       if (removed.changes !== 1) throw conflict();
-      this.overviewGone(id);
+      this.overviewGone(current);
     });
   }
 

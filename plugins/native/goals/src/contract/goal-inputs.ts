@@ -14,7 +14,7 @@ export interface GoalInputBindingRecord {
 }
 
 export interface GoalInputBindingsApi {
-  list(): GoalInputBindingRecord[];
+  list(page?: { goal_id?: string | null; after?: readonly [string, string]; limit: number }): GoalInputBindingRecord[];
   register(input: GoalInputBindingRecord): void;
   /** Ends a binding; the receipt stays in history as `inactive`. Returns false when it was already inactive. */
   deactivate?(bindingId: string): boolean;

@@ -2,17 +2,6 @@ import type { BoundedInferenceReceipt } from "../services/agent-host.js";
 import type { ActionAvailability, ActionError } from "./actions.js";
 import type { InstructedPrompt, InstructionPrompt } from "./model-prompts.js";
 
-/**
- * What one call of the model service may ask for. The defaults are what the Host's text completion has always used
- * (120 seconds, 5000 tokens); the ceilings are the largest any built-in use asks for today (Shelf: 600 seconds, 12000 tokens).
- */
-export const PLUGIN_MODEL_LIMITS = {
-  default_timeout_ms: 120_000,
-  max_timeout_ms: 600_000,
-  default_output_tokens: 5_000,
-  max_output_tokens: 12_000,
-} as const;
-
 /** A model already configured by the person in this Home; never an endpoint or a credential. */
 export interface PluginModelSelection {
   readonly provider_id: string;
@@ -33,7 +22,7 @@ export interface PluginModelImage {
 }
 
 export interface PluginModelRequest {
-  /** Copied before the first wait; at most 50 images, 32 MiB each and 128 MiB total. */
+  /** Copied before the first wait. How many and how large is the plugin's call; the selected model and its provider answer for what they accept. */
   readonly images?: readonly PluginModelImage[];
   /** Exact selection for this call; absent uses the Host default. An unavailable selection is refused, never replaced. */
   readonly selection?: PluginModelSelection;
@@ -45,9 +34,12 @@ export interface PluginModelRequest {
   readonly system?: InstructionPrompt;
   /** "json": the answer is decoded (a code fence around it is allowed) and handed over as `value`. The default is "text". */
   readonly output?: "text" | "json";
-  /** Up to `PLUGIN_MODEL_LIMITS.max_timeout_ms`. */
+  /**
+   * A positive integer, used as given; above the longest a JavaScript timer can wait (2^31-1 ms) it is that. Absent: no clock of the
+   * call's own, so the reply, the action's signal or `signal` ends the wait.
+   */
   readonly timeout_ms?: number;
-  /** Up to `PLUGIN_MODEL_LIMITS.max_output_tokens`. */
+  /** A positive integer, used as given. Absent: sized from the selected model's context window. */
   readonly max_output_tokens?: number;
 }
 

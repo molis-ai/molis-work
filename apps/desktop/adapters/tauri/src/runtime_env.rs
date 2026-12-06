@@ -1,21 +1,47 @@
-//! The environment the desktop hands the local service it starts (BLIND-02).
+//! The environment the desktop hands the local service it starts (BLIND-02, C-06).
+//!
+//! The desktop clears the environment it starts the service with and sets only the names in
+//! `ALLOWED`: what the Host needs to run and to start the person's terminals, the proxy and CA
+//! settings D-19 follows, where the external AI tools keep their data, and two of Molis Work's
+//! own switches. Nothing else the App was started with reaches the service: no key (`*_API_KEY`,
+//! `*_SECRET`, `*_TOKEN`), nothing that makes a runtime load code (`NODE_OPTIONS`, `DYLD_*`,
+//! `LD_*`), no other `MOLIS_WORK_*`.
 //!
 //! An App opened from the Finder or the Dock gets launchd's bare environment: no login `PATH`, no
-//! proxy, no company CA, no `OLLAMA_HOST`. The desktop reads a fixed list of names from the
-//! person's login shell, then from its own environment, and when no proxy is set anywhere it
-//! takes the system proxy (`scutil --proxy`). Only the names in `CARRIED` are read from the login
-//! shell and set this way: nothing that makes a runtime load code (`LD_*`, `DYLD_*`,
-//! `NODE_OPTIONS`) and no secret (`*_SECRET`) is taken from the login shell (`C-06`).
-//!
-//! These names are set on top of the environment the service inherits from the desktop process
-//! itself; the desktop does not clear that environment, so whatever the App was started with
-//! (`NODE_OPTIONS`, `DYLD_*`, keys) still reaches the service as it did before this list existed.
+//! proxy, no company CA, no `OLLAMA_HOST`. For the names in `CARRIED` the desktop reads the
+//! person's login shell first, then its own environment, and when no proxy is set anywhere it
+//! takes the system proxy (`scutil --proxy`). Only those names are read from the login shell.
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::process::Command;
 
-/// The names carried to the service, and only these.
-pub(crate) const CARRIED: [&str; 13] = [
+/// Every name the service's environment may hold, in one place; an entry ending in `*` takes
+/// every name with that prefix. A name that looks like a credential (`*_API_KEY`, `*_SECRET`,
+/// `*_TOKEN`) is never one of them, even under a prefix.
+pub(crate) const ALLOWED: [&str; 29] = [
     "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
+    "LANG",
+    "LC_*",
+    // The person's ssh-agent, which the terminals the Host starts hand on (`git` over ssh).
+    "SSH_AUTH_SOCK",
+    // Where the person's Node toolchains are, for the search path of terminals and local tools.
+    "NVM_DIR",
+    "NVM_BIN",
+    // The two switches the person turns on for the Host themselves (developer mode, debug lines).
+    // `MOLIS_WORK_HOME` is set by the desktop; no other `MOLIS_WORK_*` is passed on: some are keys
+    // (`MOLIS_WORK_TEXT_API_KEY`), some choose a program the Host runs (`MOLIS_WORK_BROWSER_PATH`).
+    "MOLIS_WORK_DEVELOPER_MODE",
+    "MOLIS_WORK_DEBUG",
+    // Where the external AI tools keep their data, for finding their sessions.
+    "CODEX_HOME",
+    "XDG_CONFIG_HOME",
+    "GH_CONFIG_DIR",
+    "GH_HOST",
     "HTTP_PROXY",
     "HTTPS_PROXY",
     "ALL_PROXY",
@@ -30,6 +56,27 @@ pub(crate) const CARRIED: [&str; 13] = [
     "OLLAMA_HOST",
 ];
 
+/// The names read from the login shell when the App's own environment lacks them.
+pub(crate) const CARRIED: [&str; 17] = [
+    "PATH",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "NODE_EXTRA_CA_CERTS",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "OLLAMA_HOST",
+    "CODEX_HOME",
+    "XDG_CONFIG_HOME",
+    "GH_CONFIG_DIR",
+    "GH_HOST",
+];
+
 const PROXY_NAMES: [&str; 8] = [
     "HTTP_PROXY",
     "HTTPS_PROXY",
@@ -41,7 +88,33 @@ const PROXY_NAMES: [&str; 8] = [
     "no_proxy",
 ];
 
-/// The carried names and their values, for `Command::envs`.
+fn allowed(name: &str) -> bool {
+    let credential = ["_API_KEY", "_SECRET", "_TOKEN"]
+        .iter()
+        .any(|suffix| name.to_ascii_uppercase().ends_with(suffix));
+    !credential
+        && ALLOWED.iter().any(|entry| match entry.strip_suffix('*') {
+            Some(prefix) => name.starts_with(prefix),
+            None => name == *entry,
+        })
+}
+
+/// Gives `command` the service's environment and nothing else: the environment is cleared, the
+/// allowed names of the desktop's own environment are set, then `carried` over them.
+pub(crate) fn set_service_environment(
+    command: &mut Command,
+    carried: BTreeMap<String, String>,
+) -> &mut Command {
+    let own: Vec<(OsString, OsString)> = std::env::vars_os()
+        .filter(|(name, _)| name.to_str().is_some_and(allowed))
+        .collect();
+    command
+        .env_clear()
+        .envs(own)
+        .envs(carried.into_iter().filter(|(name, _)| allowed(name)))
+}
+
+/// The `CARRIED` names and their values, for `set_service_environment`.
 pub(crate) fn service_environment() -> BTreeMap<String, String> {
     let login = Command::new("/bin/zsh")
         .args(["-l", "-c", &login_script()])
@@ -207,16 +280,107 @@ mod tests {
     }
 
     #[test]
+    fn s_desktop_host_environment_c06_the_service_gets_only_the_allowed_names() {
+        // Names no other test of this binary reads, so setting them here changes nothing else.
+        std::env::set_var("MW_C06_PROBE_API_KEY", "sk-test-not-a-key");
+        std::env::set_var("MW_C06_PROBE_OPTIONS", "--require=/tmp/x.js");
+        std::env::set_var("MOLIS_WORK_C06_PROBE_API_KEY", "sk-test-not-a-key");
+        std::env::set_var("LC_C06_PROBE_TOKEN", "not-a-token");
+        std::env::set_var("LC_C06_PROBE", "C.UTF-8");
+        let carried = BTreeMap::from([
+            (
+                "HTTPS_PROXY".to_string(),
+                "http://proxy.corp:8443".to_string(),
+            ),
+            ("API_SECRET".to_string(), "never".to_string()),
+            ("CODEX_HOME".to_string(), "/Users/p/.codex".to_string()),
+            ("MOLIS_WORK_DEBUG".to_string(), "memory".to_string()),
+            (
+                "MOLIS_WORK_BROWSER_PATH".to_string(),
+                "/tmp/other-browser".to_string(),
+            ),
+        ]);
+        let mut command = Command::new("/usr/bin/env");
+        let output = set_service_environment(&mut command, carried)
+            .output()
+            .unwrap();
+        for name in [
+            "MW_C06_PROBE_API_KEY",
+            "MW_C06_PROBE_OPTIONS",
+            "MOLIS_WORK_C06_PROBE_API_KEY",
+            "LC_C06_PROBE_TOKEN",
+            "LC_C06_PROBE",
+        ] {
+            std::env::remove_var(name);
+        }
+        assert!(output.status.success());
+        let seen: BTreeMap<String, String> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        assert!(
+            !seen.contains_key("MW_C06_PROBE_API_KEY"),
+            "a key the App was started with does not reach the service"
+        );
+        assert!(!seen.contains_key("MW_C06_PROBE_OPTIONS"));
+        assert!(
+            !seen.contains_key("API_SECRET"),
+            "nor one handed in as carried"
+        );
+        assert!(
+            !seen.contains_key("MOLIS_WORK_BROWSER_PATH"),
+            "nor a Molis Work name that chooses a program"
+        );
+        for name in seen.keys() {
+            assert!(allowed(name), "{name} is not on the list");
+        }
+        assert!(
+            !seen.contains_key("MOLIS_WORK_C06_PROBE_API_KEY"),
+            "nor a key under Molis Work's own prefix"
+        );
+        assert!(
+            !seen.contains_key("LC_C06_PROBE_TOKEN"),
+            "nor one under an allowed prefix"
+        );
+        assert_eq!(seen["LC_C06_PROBE"], "C.UTF-8");
+        assert_eq!(seen["HTTPS_PROXY"], "http://proxy.corp:8443");
+        assert_eq!(seen["CODEX_HOME"], "/Users/p/.codex");
+        assert_eq!(seen["MOLIS_WORK_DEBUG"], "memory");
+        assert_eq!(
+            seen.get("PATH").map(String::as_str),
+            std::env::var("PATH").ok().as_deref()
+        );
+    }
+
+    #[test]
     fn blind02_c06_only_the_listed_names_are_carried() {
         for name in CARRIED {
+            assert!(allowed(name), "{name} is read and then dropped");
+        }
+        for name in ALLOWED {
             assert!(
                 !name.starts_with("LD_") && !name.starts_with("DYLD_"),
                 "{name}"
             );
             assert!(
-                !name.ends_with("_SECRET") && name != "NODE_OPTIONS",
+                !name.ends_with("_SECRET") && !name.ends_with("_API_KEY") && name != "NODE_OPTIONS",
                 "{name}"
             );
+        }
+        for name in [
+            "MOLIS_WORK_TEXT_API_KEY",
+            "MOLIS_WORK_ENCRYPTION_KEY",
+            "MOLIS_WORK_COMPUTER_HELPER",
+            "MOLIS_WORK_BROWSER_PATH",
+            "MOLIS_WORK_SECRET_BACKEND",
+            "LC_C06_API_KEY",
+            "lc_c06_secret",
+            "NODE_OPTIONS",
+            "DYLD_INSERT_LIBRARIES",
+        ] {
+            assert!(!allowed(name), "{name}");
         }
         let script = login_script();
         assert!(!script.contains("DYLD") && !script.contains("NODE_OPTIONS"));

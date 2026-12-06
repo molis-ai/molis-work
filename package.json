@@ -40,6 +40,7 @@
   ],
   "scripts": {
     "dev": "node scripts/start-account-environment.mjs --env dev",
+    "dev:efficiency": "node scripts/dev-efficiency-audit.mjs",
     "preflight": "node scripts/preflight-env.mjs",
     "web:personal": "node scripts/start-account-environment.mjs",
     "test:personal": "node scripts/run-tests.mjs tests/personal-auth.test.ts tests/personal-http.test.ts tests/desktop-shell-bootstrap.test.ts",

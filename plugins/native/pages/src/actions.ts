@@ -28,7 +28,7 @@ import { bindPresentationValuesHandler } from "@molis-ai/molis-work-contracts/pl
 import { pagesPresentationValues, PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from "./presentation.js";
 import { pagesDelegations } from "./delegation.js";
 import { comparePagesFixedVersions, type PagesFixedVersion, type PagesVersionDiffResult } from "./version-diff.js";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageOutput, pageSize } from "./pagination.js";
 import { PAGES_GENERATION_KIND } from "./refresh.js";
 export { PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from "./presentation.js";
@@ -73,6 +73,8 @@ const files = { ...array(object({ name: text, data: text })), minItems: 1, maxIt
 const prepared = object({ documents: array(object({ key: id, name: text, title: text, body, warnings: array(text) })), warnings: array(text) });
 const version = { type: "integer", minimum: 1 };
 const fixedVersion = { ...version, maximum: Number.MAX_SAFE_INTEGER, type: "integer" } as const;
+const pageInput = object(pageFields, [] as const);
+const versionsInput = object({ id: { ...id, type: "string" } as const, ...pageFields }, ["id"] as const);
 const artifactDiffInput = object({ id: { ...id, type: "string" } as const, before_version: fixedVersion, after_version: fixedVersion },
   ["id", "before_version", "after_version"] as const);
 const nullableIndex = { type: ["integer", "null"], minimum: 1 };
@@ -158,10 +160,10 @@ export const pagesActions = {
   placementExport: defineObjectExportAction("pages.placement.export", 1, [PAGES_SUBJECT_KIND], "文档", read),
   placementPut: withAction(defineObjectPutAction("pages.placement.put", 1, [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), afterCommit),
   placementRemove: withAction(defineObjectRemoveAction("pages.placement.remove", 1, [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), afterCommit),
-  list: define<PageRequest, Page<PagesRecord>>("list", 1, "文档列表", "按游标读取当前项目的文档", "query", object(pageFields, []), pageOutput(page), read),
-  folders: withAction(define<PageRequest, Page<PagesFolder>>("folders.list", 1, "文件夹列表", "按名称分页读取文档文件夹", "query", object(pageFields, []), pageOutput(folder), read), { subject_kinds: [PAGES_FOLDER_KIND] }),
-  templates: define<PageRequest, Page<ReturnType<typeof pagesTemplateSummaries>[number]>>("templates", 1, "文档模板", "分页查看可以用于创建文档的内置模板", "query", object(pageFields, []), pageOutput(object({ id, title: text, summary: text })), read),
-  versions: define<PageRequest & { id: string }, Page<number>>("versions.list", 1, "固定版本列表", "从新到旧分页列出可读取的文档固定版本号", "query", object({ id, ...pageFields }, ["id"]), pageOutput(fixedVersion), [...read, "artifact:read"]),
+  list: define<InferActionInput<typeof pageInput>, Page<PagesRecord>>("list", 1, "文档列表", "按游标读取当前项目的文档", "query", pageInput, pageOutput(page), read),
+  folders: withAction(define<InferActionInput<typeof pageInput>, Page<PagesFolder>>("folders.list", 1, "文件夹列表", "按名称分页读取文档文件夹", "query", pageInput, pageOutput(folder), read), { subject_kinds: [PAGES_FOLDER_KIND] }),
+  templates: define<InferActionInput<typeof pageInput>, Page<ReturnType<typeof pagesTemplateSummaries>[number]>>("templates", 1, "文档模板", "分页查看可以用于创建文档的内置模板", "query", pageInput, pageOutput(object({ id, title: text, summary: text })), read),
+  versions: define<InferActionInput<typeof versionsInput>, Page<number>>("versions.list", 1, "固定版本列表", "从新到旧分页列出可读取的文档固定版本号", "query", versionsInput, pageOutput(fixedVersion), [...read, "artifact:read"]),
   get: withAction(define<{ id: string }, { document: PagesRecord }>("get", 1, "读取文档", "读取当前项目里的一篇文档（标题、正文、所在文件夹和版本号）；只读。之后修改它时要带这里的 version", "query", object({ id }), object({ document: page }), read), DOCUMENT_GENERATION_PROTOCOL["document.get"]),
   // A new document can be taken back while no one has changed it, so the Assistant may create one when asked without a confirmation.
   // Only the call that made it can take it back: a retry under the same request id returns the document as it is now (maybe edited
@@ -192,7 +194,7 @@ export const pagesActions = {
    */
   bodyFromMarkdown: withAction(define<{ markdown: string }, { body: PagesBody }>("documents.body_from_markdown", 1, "Markdown 转文档正文", "把 Markdown 转成 Pages 的文档正文；只转换，不读取也不写入任何文档。转换结果超过一篇文档能存的大小时返回 pages.body_too_large", "query",
     object({ markdown: { type: "string", minLength: 1, maxLength: 1_000_000 } }), object({ body }), read), { audiences: ["user"], subject_kinds: [] }),
-  generations: withAction(define<PageRequest, Page<PagesGenerationRecord>>("generations.list", 1, "文稿生成记录", "分页查看当前项目生成任务的输入快照、状态和文档引用", "query", object(pageFields, []), pageOutput(generation), read), DOCUMENT_GENERATION_PROTOCOL["generations.list"]),
+  generations: withAction(define<InferActionInput<typeof pageInput>, Page<PagesGenerationRecord>>("generations.list", 1, "文稿生成记录", "分页查看当前项目生成任务的输入快照、状态和文档引用", "query", pageInput, pageOutput(generation), read), DOCUMENT_GENERATION_PROTOCOL["generations.list"]),
   generation: withAction(define<{ request_id: string }, { record: PagesGenerationRecord | null }>("generations.get", 1, "读取文稿生成任务", "读取一个稳定请求对应的生成记录；不存在时返回空", "query", object({ request_id: requestIdentity.request_id }), object({ record: { anyOf: [generation, { type: "null" }] } }), read), DOCUMENT_GENERATION_PROTOCOL["generations.get"]),
   generate: withAction(define<{ request_id: string; request_hash: string; inputs: PagesInputSnapshot[]; title: string; instructions: string }, { document: PagesRecord; replayed: boolean }>("generate", 1, "材料生成文稿", "按调用方提供的材料快照生成文稿并保存；同一请求重试使用原快照，保留已生成后的手工编辑", "local_write",
     object({ ...requestIdentity, inputs: { ...array(snapshot), minItems: 1, maxItems: 20 }, title: { ...fields.title, minLength: 1, pattern: "\\S" }, instructions: { type: "string", minLength: 1, maxLength: 4000, pattern: "\\S" } }), object({ document: page, replayed: { type: "boolean" } }), [...read, ...write, "model:invoke"], { cost: "metered" }, "concurrent"), DOCUMENT_GENERATION_PROTOCOL.generate),

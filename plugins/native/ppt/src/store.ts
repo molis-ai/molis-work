@@ -67,7 +67,7 @@ export class PptStore {
   listPage(request: PageRequest): Page<PptRecord> {
     const { size, after } = pageWindow(request, pptErrors.invalid);
     const where = after ? "WHERE (updated_at, id) < (?, ?)" : "";
-    const rows = this.db.all(`SELECT * FROM presentations ${where} ORDER BY updated_at DESC, id DESC LIMIT ?`, [...(after ?? []), size + 1]) as unknown as PptRow[];
+    const rows = this.rows(`SELECT * FROM presentations ${where} ORDER BY updated_at DESC, id DESC LIMIT ?`, [...(after ?? []), size + 1]);
     return finishPage(rows.map(row => fromRow(row, this.partition)), size, row => [row.updated_at, row.id]);
   }
 

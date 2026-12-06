@@ -89,14 +89,14 @@ export class FormStore {
   }
 
   list(): FormRecord[] {
-    const rows = this.db.all("SELECT * FROM forms ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE") as unknown as FormRow[];
+    const rows = this.rows<FormRow>("SELECT * FROM forms ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE");
     return rows.map(row => fromRow(row, this.partition));
   }
 
   listPage(request: PageRequest): Page<FormRecord> {
     const { size, after } = pageWindow(request, formErrors.invalid);
     const where = after ? "WHERE (updated_at, id) < (?, ?)" : "";
-    const rows = this.db.all(`SELECT * FROM forms ${where} ORDER BY updated_at DESC, id DESC LIMIT ?`, [...(after ?? []), size + 1]) as unknown as FormRow[];
+    const rows = this.rows<FormRow>(`SELECT * FROM forms ${where} ORDER BY updated_at DESC, id DESC LIMIT ?`, [...(after ?? []), size + 1]);
     return finishPage(rows.map(row => fromRow(row, this.partition)), size, row => [row.updated_at, row.id]);
   }
 
@@ -352,7 +352,7 @@ export class FormStore {
 
   listSubmissions(id: string): FormSubmissionRecord[] {
     this.get(id);
-    const rows = this.db.all("SELECT * FROM submissions WHERE form_id = ? ORDER BY datetime(submitted_at) DESC", [id]) as unknown as SubmissionRow[];
+    const rows = this.rows<SubmissionRow>("SELECT * FROM submissions WHERE form_id = ? ORDER BY datetime(submitted_at) DESC", [id]);
     return rows.map(submissionFromRow);
   }
 
@@ -360,8 +360,8 @@ export class FormStore {
     const { size, after } = pageWindow(request, formErrors.invalid);
     const form = this.get(id);
     const where = after ? "AND (submitted_at, id) < (?, ?)" : "";
-    const rows = this.db.all(`SELECT * FROM submissions WHERE form_id = ? ${where} ORDER BY submitted_at DESC, id DESC LIMIT ?`,
-      [id, ...(after ?? []), size + 1]) as unknown as SubmissionRow[];
+    const rows = this.rows<SubmissionRow>(`SELECT * FROM submissions WHERE form_id = ? ${where} ORDER BY submitted_at DESC, id DESC LIMIT ?`,
+      [id, ...(after ?? []), size + 1]);
     const page = finishPage(rows.map(submissionFromRow), size, row => [row.submitted_at, row.id]);
     if (after) return { ...page, analysis: this.countSubmissions(id) };
     const sources = this.db.all("SELECT source, COUNT(*) AS count FROM submissions WHERE form_id = ? GROUP BY source", [id])
@@ -378,6 +378,11 @@ export class FormStore {
   analyze(id: string): { form_id: string; submission_count: number } {
     this.get(id);
     return this.countSubmissions(id);
+  }
+
+  /** The one cast from the SQL rows to this store's row shapes: the columns are the schema's. */
+  private rows<Row extends FormRow | SubmissionRow>(sql: string, parameters?: readonly FormSqlValue[]): Row[] {
+    return this.db.all(sql, parameters) as unknown as Row[];
   }
 
   private countSubmissions(id: string) {

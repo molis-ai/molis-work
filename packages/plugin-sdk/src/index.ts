@@ -14,7 +14,7 @@ import { parsePluginManifest } from "./manifest.js";
 
 export { parseConnectionSlots } from "./connection-declarations.js";
 export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure } from "./json-schema.js";
-export { parsePluginManifest, comparePluginVersions } from "./manifest.js";
+export { parsePluginManifest } from "./manifest.js";
 export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories.js";
 export { bindPresentationOverviewHandler, collectPages, pageByKey, readPages, readPresentationOverview, workflowListCursor, workflowStartPage } from "./pagination.js";
 export { pageCaller, pageCursor } from "./page-cursor.js";

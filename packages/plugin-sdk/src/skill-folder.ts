@@ -72,7 +72,6 @@ export function skillFromFolder(files: ReadonlyMap<string, Uint8Array>, options:
 /** Who and what the package is; its Skills come from `skillFromFolder`. */
 export interface ContentPackageInput {
   plugin_uuid: string;
-  version?: string;
   name: string;
   name_text?: PluginManifest["name_text"];
   summary?: string;
@@ -82,8 +81,6 @@ export interface ContentPackageInput {
   publisher: PluginManifest["publisher"];
   /** `home`: installed for the person, not in a project (`runtime: { scope: "home" }`). */
   scope?: "home" | "project";
-  /** The installed versions this one upgrades (`upgrade_compatibility`). */
-  compatible_from?: readonly string[];
   skills: readonly FolderSkill[];
 }
 
@@ -101,14 +98,12 @@ export function contentPackageDraft(input: Omit<ContentPackageInput, "publisher"
   if (input.skills.length > SKILL_LIMITS.skillsPerPackage) {
     refuseDeclarations([{ reason: `一个包至多 ${SKILL_LIMITS.skillsPerPackage} 个技能，这里有 ${input.skills.length} 个：请分成几个包，或少选几个` }]);
   }
-  const manifest = { plugin_uuid: input.plugin_uuid,
-    ...(input.version === undefined ? {} : { version: input.version }), name: input.name, ...(input.name_text !== undefined ? { name_text: input.name_text } : {}), ...(input.summary ? { summary: input.summary } : {}),
+  const manifest = { plugin_uuid: input.plugin_uuid, name: input.name, ...(input.name_text !== undefined ? { name_text: input.name_text } : {}), ...(input.summary ? { summary: input.summary } : {}),
     ...(input.summary_text !== undefined ? { summary_text: input.summary_text } : {}),
     kind: "content", entrypoints: [], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [], ...(input.locales !== undefined ? { locales: input.locales } : {}) },
     methods: input.skills.map(skill => skill.declaration),
-    ...(input.scope === "home" ? { runtime: { scope: "home" } } : {}),
-    ...(input.compatible_from?.length ? { upgrade_compatibility: { compatible_from_versions: [...input.compatible_from] } } : {}) } satisfies Omit<PluginPackagePayload["manifest"], "publisher">;
+    ...(input.scope === "home" ? { runtime: { scope: "home" } } : {}) } satisfies Omit<PluginPackagePayload["manifest"], "publisher">;
   return { manifest, files: input.skills.flatMap(skill => [...skill.files].map(([path, bytes]) => ({ path, content_base64: Buffer.from(bytes).toString("base64") }))) };
 }

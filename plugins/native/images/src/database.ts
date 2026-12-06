@@ -9,7 +9,7 @@ import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration } from "@mo
  */
 export const IMAGES_DATABASE: PartitionPluginDatabaseDeclaration = {
   deletion: { label: { key: "images.project-deletion.data" }, order: 90 },
-  version: 1, upgrades: [], read_permission: "storage:private", write_permission: "storage:private", schema: `
+  version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: `
   CREATE TABLE jobs (
     id TEXT PRIMARY KEY, request_id TEXT NOT NULL UNIQUE,
     input_hash TEXT NOT NULL, connection_id TEXT NOT NULL, connection_name TEXT NOT NULL,

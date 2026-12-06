@@ -42,7 +42,7 @@ export type { PluginProjectsClient } from "./plugin-projects.js";
 // The services, the Manifest and the route types are declared beside this file (W5-09); this subpath exports all of them.
 export type { PluginPrivateStorage, PluginUiClient, PluginActionDirectory, PluginActionClient, PluginHostServices, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel, PluginTerminalProgram } from "./plugin-host-services.js";
 import type { PluginPrivateStorage, PluginHostServices } from "./plugin-host-services.js";
-export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginKind, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginUpgradeCompatibilityDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-manifest.js";
+export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginKind, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-manifest.js";
 export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPolicies, type PluginContributionPolicy, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, browserSiteDeclarations } from "./plugin-manifest.js";
 import type { PluginDeployment, PluginManifest } from "./plugin-manifest.js";
 export type { PluginRouteRequest, PluginRouteStreamLine, PluginExecutionControl, PluginRouteResponse, PluginRouteBinding } from "./plugin-routes.js";
@@ -66,12 +66,9 @@ export interface PluginInstanceRecord {
   /** Changes on confirmed reinstall, unlike the stable private-data namespace. */
   installation_generation: string;
   plugin_id: string;
-  version: string;
   publisher_id: string;
   /** Digest of the approved package bytes, when installed from a package. */
   package_digest?: string;
-  /** Display receipt for the last package replacement. */
-  last_package_change?: { from: string; to: string; at: string };
   manifest_digest: string;
   deployment: PluginDeployment;
   selected_entrypoint: string;
@@ -161,8 +158,6 @@ export interface PluginStartContext {
   /** The provider this installation's actions are registered under, as the Runtime works it out from the install record. */
   readonly provider_id: string;
   plugin_id: string;
-  /** Executing implementation version; a compatible implementation may be newer than the persisted install. */
-  version: string;
   deployment: PluginDeployment;
   grants: readonly string[];
   /** Project scope this activation belongs to. Absent for project-less reference runs. */
@@ -181,15 +176,6 @@ export interface PluginStartContext {
   readonly services?: PluginHostServices;
   requireGrant(permission: string): void;
 }
-
-/** Restricted context for reading existing private data during upgrade preflight. */
-export type PluginUpgradeContext = Omit<PluginStartContext, "services"> & {
-  /** Preflight is deliberately read-only. Upgrade validation cannot mutate plugin data. */
-  readonly assertCurrent?: () => void;
-  readonly services?: Omit<Partial<PluginHostServices>, "storage" | "personSettings" | "due" | "database" | "project_database" | "files" | "ownerFiles" | "terminal" | "model" | "imageGeneration" | "localTools" | "materials" | "connections" | "directory" | "background" | "scheduler" | "agents" | "installations" | "projects" | "notifications" | "attention" | "contextLedger" | "interaction" | "savedHistory" | "sync"> & {
-    readonly storage?: Pick<PluginPrivateStorage, "get">;
-  };
-};
 
 /** Data ports for a declared partition collection. Sync never receives activation, actions, model or background execution. */
 export type PartitionSyncContext = Pick<PluginStartContext, "project_id" | "sync" | "copy"> & {
@@ -223,26 +209,16 @@ export interface PluginDefinition {
   /**
    * Bodies of the Manifest's `methods`, matched by id and version, for a plugin the catalog registers nothing for. An installed
    * package's are its own declarations with the bodies it ships, checked again at start: registered while it runs, as the catalog's are when the Host starts, and withdrawn when it stops (disabled,
-   * uninstalled, upgraded). A declared method without a body here is not registered; the developer diagnostics say so.
+   * uninstalled, replaced). A declared method without a body here is not registered; the developer diagnostics say so.
    */
   methods?: readonly PluginMethodDefinition[];
   start(context: PluginStartContext): Promise<PluginContribution>;
   stop?(context: PluginStartContext): Promise<void>;
   health?(context: PluginStartContext): Promise<{ ok: boolean; message: string }>;
-  /** Read the existing private data before a declared non-compatible manual upgrade. Must not mutate it. */
-  validateUpgrade?(input: { from: PluginInstanceRecord; context: PluginUpgradeContext }): void | Promise<void>;
 }
 
 export interface PluginExecutorHandle {
   contribution: PluginContribution;
-}
-
-export interface PluginDatabaseVersionSwitch {
-  readonly previous: PluginManifest;
-  readonly current: PluginInstanceRecord;
-  readonly next: PluginInstanceRecord;
-  /** Re-checks the live install and initiating authority at the commit boundary. */
-  assertCurrent(): void;
 }
 
 /** What a cleanup of an uninstallation may take besides what the Host kept for that installation alone (S-64). */
@@ -256,10 +232,6 @@ export interface PluginInstallationCleanup {
 export interface PluginExecutor {
   start(definition: PluginDefinition, context: PluginStartContext): Promise<PluginExecutorHandle>;
   stop(definition: PluginDefinition, context: PluginStartContext): Promise<void>;
-  /** Supplies only the target Manifest's declared private storage for preflight. */
-  validateUpgrade?(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void>;
-  /** Saves the installed edition and adopted database structure together. No plugin code runs in the SQL worker. */
-  commitDatabaseUpgrade?(definition: PluginDefinition, change: PluginDatabaseVersionSwitch): Promise<void>;
   /** Host snapshot hooks keep persisted private data intact if candidate startup fails. */
   capturePrivateData?(installId: string): Promise<unknown> | unknown;
   restorePrivateData?(installId: string, snapshot: unknown): Promise<void> | void;
@@ -295,9 +267,9 @@ export interface PluginRuntimeApi {
     grants?: string[];
     retain_private_data?: boolean;
   }): PluginLifecycleReceipt;
-  /** Explicit, user-triggered replacement after version, grant and private-data preflight. */
+  /** Explicit, user-triggered replacement of the same plugin UUID's content (decision 70: no version order), after the grant check. */
   upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void;
-    assertCommitted?: () => void; previousManifest?: PluginManifest }): Promise<PluginLifecycleReceipt>;
+    previousManifest?: PluginManifest }): Promise<PluginLifecycleReceipt>;
   /** Generated plugins only: restore earlier code while retaining current private data. */
   rollback(input: { install_id: string; definition: PluginDefinition }): Promise<PluginLifecycleReceipt>;
   /**

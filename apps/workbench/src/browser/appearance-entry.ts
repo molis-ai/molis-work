@@ -1,7 +1,6 @@
 import type { UiAppearanceChoice, UiAppearanceSelection, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WorkbenchAppearance } from "../appearance-document.js";
 import { mountAppearancePicker, sameSelection } from "./appearance-picker.js";
-import { mountDiscussionAppearance } from "./discussion-appearance.js";
 import { mountDocumentAppearance, readDocumentAppearance } from "./appearance-view.js";
 import { readEventStream } from "./event-stream.js";
 import { staleSignal } from "./stale-signal.js";
@@ -29,14 +28,13 @@ function mount(initial: WorkbenchAppearance): void {
   const settings = document.querySelector<HTMLElement>("[data-appearance-settings]");
   const signal = staleSignal("appearance"), top = window === window.top;
   let current = initial, lifetime = new AbortController(), refused = false;
-  let readError = "", renderError = "", saveError = "", discussionFailed = false;
+  let readError = "", renderError = "", saveError = "";
 
   function drawNotice(): void {
-    message.textContent = renderError || readError || saveError
-      || (discussionFailed ? uiText.text("common.appearance.window-couldnt-load-new-appearance-keeping-current-look") : "");
+    message.textContent = renderError || readError || saveError;
     notice.hidden = !message.textContent;
     notice.classList.toggle("is-visible", !notice.hidden);
-    reread.hidden = refused || !(readError || renderError || discussionFailed);
+    reread.hidden = refused || !(readError || renderError);
   }
 
   function present(next: WorkbenchAppearance): void {
@@ -104,7 +102,6 @@ function mount(initial: WorkbenchAppearance): void {
       : problem === "loading-failed" ? uiText.text("workbench.appearance-entry.update-failed") : "";
     drawNotice();
   });
-  const discussion = mountDiscussionAppearance(failed => { discussionFailed = failed; drawNotice(); });
   const restore = () => apply({ kind: "restore" });
   globalThis.molisWorkRestoreAppearance = restore;
 
@@ -163,12 +160,9 @@ function mount(initial: WorkbenchAppearance): void {
   document.addEventListener("click", event => {
     if (event.target instanceof Element && event.target.closest("[data-appearance-restore]")) restore();
   });
-  reread.addEventListener("click", () => {
-    if (discussion && discussionFailed && !renderError && !readError) discussion.retry();
-    else void reading();
-  });
+  reread.addEventListener("click", () => { void reading(); });
   notice.querySelector("[data-appearance-dismiss]")?.addEventListener("click", () => {
-    readError = ""; saveError = ""; discussionFailed = false; page.dismissProblem();
+    readError = ""; saveError = ""; page.dismissProblem();
     drawNotice();
   });
   drawNotice();

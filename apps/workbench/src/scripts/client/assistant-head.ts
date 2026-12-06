@@ -2,7 +2,7 @@
 export const ASSISTANT_HEAD_PART = String.raw`  /* ─── What the conversation is about ───────────────────────────────────── */
   // Every conversation is alike (user decision 2026-12-01: there is no main conversation). With no work in front the column is a
   // new conversation: the next Send starts one. Declared as functions, so the script above this part may call them.
-  function startNew() { askAssistant(); nextChar = undefined; talkDraft = ""; if (curId || curEvent) return showWork(null); drawHead(); render(); }
+  function startNew() { leaveDiscussion(); askAssistant(); nextChar = undefined; talkDraft = ""; if (curId || curEvent) return showWork(null); drawHead(); render(); }
   // A work's mark says at a glance which waits on the person, which runs, and which has news not yet seen (the list of works).
   const markOf = (work) => !work ? "" : WAITING.has(work.state) || urgentWorks.has(work.work_id) ? "waiting" : work.state === "running" ? "running"
     : unreadWorks.has(work.work_id) ? "unread" : work.state === "failed" ? "failed" : "";
@@ -14,8 +14,48 @@ export const ASSISTANT_HEAD_PART = String.raw`  /* ─── What the conversati
   const headMark = island.querySelector("[data-assistant-head-mark]"), headTitle = island.querySelector("[data-assistant-head-title]"), headNote = island.querySelector("[data-assistant-head-note]");
   const pageTakes = island.querySelector("[data-assistant-page-takes]");
   const sparkle = island.querySelector("[data-assistant-glyphs]")?.content.querySelector('[data-glyph="sparkles"]')?.innerHTML || "";
+  const messageGlyph = island.querySelector("[data-assistant-glyphs]")?.content.querySelector('[data-glyph="message"]')?.innerHTML || "";
+  const discBottomEl = island.querySelector("[data-discussion-bottom]");
+  const discSideEl = island.querySelector("[data-discussion-side]");
+  const discDockRightBtn = island.querySelector("[data-discussion-dock-right]");
+  const infoTabsEl = island.querySelector("[data-info-tabs]");
+  const infoPaneEl = island.querySelector("[data-info-pane]");
+  const infoListsEl = island.querySelector("#work-lists");
+  const stripEl = island.querySelector("[data-assistant-strip]");
   let headShown = "";
   function drawHead() {
+    if (discussionMode) {
+      const disc = globalThis.molisWorkDiscussion;
+      const title = disc?.activeTitle?.() || readText("workbench.discussion.main-title");
+      const count = disc?.memberCount?.() || 0;
+      const note = count ? readText("workbench.discussion.member-count", { count }) : (project?.title || readText("workbench.assistant-island.project"));
+      const next = JSON.stringify({ disc: true, title, note });
+      if (headTitle) headTitle.parentElement.dataset.about = "discussion:" + (discussionThreadId || "main");
+      if (headTitle && next !== headShown) {
+        headShown = next;
+        if (headMark) headMark.innerHTML = messageGlyph || sparkle;
+        headTitle.textContent = title; headTitle.title = title;
+        headNote.textContent = note; headNote.title = note;
+      }
+      if (pageTakes) pageTakes.hidden = true;
+      island.querySelector(".assistant-main")?.removeAttribute("data-page-takes");
+      if (thread) thread.hidden = true;
+      if (stripEl) stripEl.hidden = true;
+      if (discBottomEl) discBottomEl.hidden = false;
+      if (discSideEl) discSideEl.hidden = false;
+      if (discDockRightBtn) discDockRightBtn.hidden = false;
+      if (infoTabsEl) infoTabsEl.hidden = true;
+      if (infoPaneEl) infoPaneEl.hidden = true;
+      if (infoListsEl) infoListsEl.hidden = true;
+      disc?.syncPrimaryYield?.();
+      return;
+    }
+    if (thread) thread.hidden = false;
+    if (discBottomEl) discBottomEl.hidden = true;
+    if (discSideEl) discSideEl.hidden = true;
+    if (discDockRightBtn) discDockRightBtn.hidden = true;
+    if (infoTabsEl) infoTabsEl.hidden = false;
+    if (infoPaneEl && side?.dataset.info === "info") infoPaneEl.hidden = false;
     const work = curId ? workById(curId) : null, about = eventOf(), talk = !curId && !curEvent && nextChar ? nextChar : null;
     const own = !about && work ? host.lineEvent?.({ kind: WORK_KIND, id: curId }) : null;
     const projectLabel = project ? project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal");
@@ -58,7 +98,12 @@ export const ASSISTANT_HEAD_PART = String.raw`  /* ─── What the conversati
     event.preventDefault(); items[(at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
   });
   document.addEventListener("pointerdown", (event) => { if (moreMenu && !moreMenu.hidden && event.target?.nodeType === 1 && !moreMenu.contains(event.target) && !moreKey.contains(event.target)) setMore(false); }, true);
-  island.querySelector("[data-assistant-ask-assistant]")?.addEventListener("click", () => { askAssistant(); input.focus(); });
+  island.querySelector("[data-assistant-ask-assistant]")?.addEventListener("click", () => { leaveDiscussion(); askAssistant(); input.focus(); });
+  discDockRightBtn?.addEventListener("click", () => {
+    leaveDiscussion();
+    void globalThis.molisWorkDiscussion?.dockRight?.();
+    input.focus();
+  });
 
   /* A pill at the foot of the conversation: news that arrived while reading above. What waits is in the row above the input. */
   const jump = island.querySelector("[data-assistant-jump]");
@@ -128,7 +173,7 @@ export const ASSISTANT_HEAD_PART = String.raw`  /* ─── What the conversati
   function showEvent(key) { if (curEvent !== key) nextChar = undefined; return showWork(aboutEvent(eventOf(key).subject)?.work_id || null, key); }
   // \`quiet\`: its page came in front (a tab pressed), so the conversation follows without opening or taking the words from that page.
   function openEvent(event, quiet) {
-    if (!quiet) { askAssistant(); setPanel(true); }
+    if (!quiet) { leaveDiscussion(); askAssistant(); setPanel(true); }
     if (event.subject.kind === WORK_KIND) return switchTo(event.subject.id);
     const key = eventKey(event.subject), had = eventOf(key);
     if (had) Object.assign(had, event); else eventTabs.push({ key, ...event });

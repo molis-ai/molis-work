@@ -8,6 +8,7 @@ import { renderSideFiles } from "./side-panel-files.js";
 import { renderSideHelp } from "./side-panel-help.js";
 import { withSidePane } from "./tab-workspace-ops.js";
 import { BACKGROUND_TASKS_STYLES } from "./styles/background-tasks.js";
+import { DISCUSSION_UNIFIED_CLIENT_SCRIPT, DISCUSSION_UNIFIED_STYLES, renderDiscussionDockedPane } from "./discussion-unified.js";
 
 /**
  * The right side of the workbench (specs/archive/side-panel; specs/product-flow-governance §4.6.2 口径 1). Host layout only:
@@ -95,7 +96,7 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
     "item-contents": () => body("item-contents", uiText.text("workbench.side-panel-tab.item-contents"), `<div class="side-item-contents" data-side-item-contents></div>`),
     conversation: () => body("conversation", uiText.text("workbench.side-panel-tab.conversation"), `<div class="side-parked" data-side-parked data-empty="true"><p class="side-parked-empty mw-empty">${uiText("workbench.work-line.nothing-parked")}</p></div>`),
     help: () => body("help", uiText.text("workbench.side-panel-tab.help"), renderSideHelp(primitives)),
-    discussion: () => body("discussion", uiText.text("workbench.side-panel.project-discussion"), `<iframe title="${uiText("workbench.side-panel.group-chat-threads")}"></iframe>`),
+    discussion: () => body("discussion", uiText.text("workbench.side-panel.project-discussion"), renderDiscussionDockedPane(primitives.icon)),
     browser: () => body("browser", uiText.text("workbench.side-panel.browser"), renderSideBrowser(primitives), " data-side-browser"),
     computer: () => body("computer", uiText.text("workbench.side-panel.computer"), renderSideComputer(primitives), " data-side-computer"),
     files: () => body("files", uiText.text("workbench.side-panel.project-knowledge"), renderSideFiles(primitives), " data-side-files"),
@@ -135,7 +136,8 @@ body[data-side-open=true] .side-strip{min-width:calc(var(--side-panel-width,35vw
 .side-panel-body{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;animation:craft-fade-in var(--dur-move) var(--ease-quint)}
 .side-panel-body[hidden]{display:none}
 .side-panel-body>iframe{border:0;display:block;flex:1;width:100%;min-height:0}
-[data-side-body=discussion]>iframe[hidden]{display:none}
+[data-side-body=discussion]{display:flex;flex-direction:column;height:100%;min-height:0}
+${DISCUSSION_UNIFIED_STYLES}
 .side-tasks{display:flex;flex-direction:column;gap:4px;flex:1;min-height:0;overflow:auto;padding:12px 8px}
 .side-tasks-title{padding:4px 12px 8px;font-size:12px;font-weight:var(--weight-control,500);color:var(--muted)}
 .side-tasks-empty{margin:0;padding:8px 12px;color:var(--muted);font-size:13px}
@@ -219,7 +221,8 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
   if(!panel||!strip||!stage)return null;
   stage.setAttribute('data-plugin-stage','');
   document.querySelector('[data-workspace]').append(panel);
-  const frame=panel.querySelector('[data-side-body="discussion"] iframe'),projectId=document.body.dataset.projectId;
+  ${DISCUSSION_UNIFIED_CLIENT_SCRIPT}
+  const projectId=document.body.dataset.projectId;
   const forwarded=${SIDE_FORWARD_SCRIPT};
   const MAC=/Mac|iP/.test(navigator.platform);
   const side=()=>getState().side;
@@ -254,15 +257,9 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
   };
   const size=()=>Math.min(Math.max(innerWidth*side().ratio,360),innerWidth*.55);
   const paint=()=>{const width=Math.round(size());document.body.style.setProperty('--side-panel-width',width+'px');divider.setAttribute('aria-valuenow',String(width));divider.setAttribute('aria-valuemin','360');divider.setAttribute('aria-valuemax',String(Math.floor(innerWidth*.55)));};
-  const imVisible=()=>frame?.contentWindow?.postMessage({type:'molis:im-visibility',visible:open&&current()==='discussion'&&!frame.hidden},location.origin);
+  const imVisible=()=>{if(open&&current()==='discussion'){void globalThis.molisWorkDiscussion?.openInSide?.();}};
   const load=(body)=>{
-    if(body.dataset.sideBody==='discussion'&&frame&&!frame.getAttribute('src')){
-      if(document.getElementById('ui-environment')?.dataset.stylesheet){
-        const loading=document.createElement('p');loading.className='mw-empty mw-loading';loading.dataset.discussionLoading='';loading.role='status';
-        loading.textContent=readText("workbench.side-panel.loading-discussion");frame.before(loading);frame.hidden=true;
-      }
-      frame.src='/im?embedded=1'+(projectId?'&project='+encodeURIComponent(projectId):'');
-    }
+    if(body.dataset.sideBody==='discussion'&&projectId){void globalThis.molisWorkDiscussion?.openInSide?.();}
     const src=body.dataset.sideSrc,inner=body.querySelector('[data-side-frame]');
     if(src&&inner&&!inner.getAttribute('src')){inner.onload=()=>{inner.dataset.loaded='';};inner.onerror=()=>{inner.removeAttribute('src');delete inner.dataset.loaded;};inner.src=src;}
     const pane=body.querySelector('iframe[data-side-pane-src]');if(pane&&!pane.getAttribute('src'))pane.src=pane.dataset.sidePaneSrc;
@@ -481,8 +478,7 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
   strip.addEventListener('contextmenu',event=>{const button=event.target.closest?.('[data-side-tab]');if(!button||!menu)return;event.preventDefault();menuFor(button);});
   // A dialog opened from the panel (the import dialog) closes on its own Escape; the panel stays.
   panel.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented&&open&&!event.target.closest?.('dialog')){event.preventDefault();setOpen(false);save();}});
-  frame?.addEventListener('load',imVisible);
-  if(frame)new MutationObserver(imVisible).observe(frame,{attributes:true,attributeFilter:['hidden']});
+  // Native discussion mounts directly in the workbench document (BLIND-25).
   addEventListener('message',async event=>{
     if(event.origin!==location.origin)return;
     if(event.data?.type==='molis:side-forward'){const made=forwarded.from(event)&&forwarded.event(event.data.name,event.data.detail);made&&window.dispatchEvent(made);return;}
@@ -502,15 +498,7 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
     }
     if(event.data?.type==='molis:side-status'){const body=[...panel.querySelectorAll('[data-side-body]')].find(body=>body.querySelector('iframe')?.contentWindow===event.source);
       if(body)for(const mark of document.querySelectorAll('[data-side-tab="'+body.dataset.sideBody+'"]')){let ring=mark.querySelector('.side-busy-mark');if(event.data.status){mark.dataset.sideBusy=event.data.status;if(!ring){ring=document.createElement('i');ring.className='side-busy-mark';mark.append(ring);}ring.dataset.mwState=event.data.status==='attention'?'answer':'running';}else{delete mark.dataset.sideBusy;ring?.remove();}}return;}
-    if(!frame||event.source!==frame.contentWindow)return;
     if(event.data?.type==='molis:im-close'){setOpen(false);save();}
-    if(event.data?.type==='molis:im-ready')imVisible();
-    if(event.data?.type==='molis:im-connect'&&projectId){
-      const source=frame.contentWindow,page=frame.contentDocument;
-      const answer=(error,code)=>{if(frame.contentDocument===page&&frame.contentWindow===source)source.postMessage({type:'molis:im-connected',requestId:event.data.requestId,error,code},location.origin);};
-      try{await molisWorkRequest('/projects/'+encodeURIComponent(projectId)+'/api/im/connect',{body:{}});if(frame.contentDocument===page&&frame.contentWindow===source)source.molisDiscussionObjects??=discussionObjects?.(frame);answer(null);}
-      catch(error){answer(molisWorkRequest.text(error,globalThis.t.text("workbench.side-panel.couldn-t-connect-project")),error?.code);}
-    }
   });
   let drag=null;
   divider.addEventListener('pointerdown',event=>{if(event.button!==0)return;drag={id:event.pointerId};divider.setPointerCapture(event.pointerId);document.body.classList.add('is-side-resizing');event.preventDefault();});

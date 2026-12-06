@@ -53,6 +53,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       switch(url.pathname){
         case '/api/sync':
           if(query.get('view')==='indicator'){value={available:true,...service.indicatorStatus()};break;}
+          if(query.get('view')==='consent')await service.refreshConsentPolicy();
           value={available:true,...await service.settingsStatus(),device_label:hostname()};break;
         case '/api/sync/conflicts': {
           const after = query.get('after');
@@ -70,6 +71,13 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         default:sendLocalWebJson(response,404,{error:readErrorWord("common.error.endpoint-not-found")});return;
       }
       sendLocalWebJson(response,200,value);return;
+    }
+    if(request.method==='POST'&&url.pathname==='/api/sync/wake'){
+      const {reason}=await readLocalWebBody(request);
+      if(reason!=='online'&&reason!=='resume'&&reason!=='focus'){
+        sendLocalWebJson(response,400,{error:readErrorWord("common.error.sync-unavailable")});return;
+      }
+      sendLocalWebJson(response,200,{available:true,started:service.wake(reason)});return;
     }
     service.invalidateSettings();
     const body=confirmation??await readLocalWebBody(request);

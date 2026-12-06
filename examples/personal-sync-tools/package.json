@@ -4,7 +4,7 @@
     "build":"node ../../apps/sync-worker/build.mjs",
     "dev":"wrangler dev --cwd ../../apps/sync-worker --config wrangler.jsonc --local --ip 127.0.0.1 --port 8788",
     "db:migrate":"wrangler d1 migrations apply DB --cwd ../../apps/sync-worker --config wrangler.jsonc --local",
-    "test":"node --import tsx --test --import ./environment.mjs ../../apps/sync-worker/test.mjs ../../apps/sync-worker/*.test.mjs"
+    "test":"node --import tsx --test --test-concurrency=2 --import ./environment.mjs ../../apps/sync-worker/test.mjs ../../apps/sync-worker/*.test.mjs"
   },
   "devDependencies":{"wrangler":"4.135.0","miniflare":"5.20260918.0-alpha"}
 }

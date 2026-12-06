@@ -351,8 +351,12 @@ function isClosedWalStore(path: string): boolean {
 
 /** Reads only an existing, complete current baseline on one read-only connection. Missing/empty stores are absent; no file or schema is created. */
 export function openExistingBaselineHomeSqlite(home: string, storeName: string, baseline: SqliteBaseline, options?: { allowUnbound?: boolean }): DatabaseSync | undefined {
+  return openExistingBaselineSqliteFile(home, homeSqlitePath(home, storeName), baseline, options);
+}
+
+/** Existing current library whose checked path was resolved by its owner. */
+export function openExistingBaselineSqliteFile(home: string, path: string, baseline: SqliteBaseline, options?: { allowUnbound?: boolean }): DatabaseSync | undefined {
   const allowUnbound = options?.allowUnbound === true;
-  const path = homeSqlitePath(home, storeName);
   const stat = statSync(path, { throwIfNoEntry: false });
   if (!stat || stat.size === 0) return undefined;
   if (isClosedWalStore(path) && !inspectSqliteBaseline(path, baseline, home, true, allowUnbound)) throw structureMismatch(path, home);

@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { LocalPersonalSync } from "@molis-ai/molis-work-app-local-host";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalProjectDatabase, molisWorkHostProjectReference, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
 import { feedManifest, FeedOutRuleStore } from "@molis-ai/molis-work-plugin-feed";
@@ -7,6 +12,43 @@ import { SourcesModule, fromProjectConnection } from "@molis-ai/molis-work-plugi
 import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { personalSyncFixture } from "./fixtures/personal-sync-coordinator.js";
 import { runtimePersonalSync } from "./fixtures/runtime-personal-sync.js";
+
+test("SYNC-PERF-01 the automatic scheduler makes no Billing rounds over ten simulated idle minutes", async t => {
+  const home = mkdtempSync(join(tmpdir(), 'idle-sync-scheduler-'));
+  const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
+  ensureStorageSpace(home, space);
+  const requests: string[] = [];
+  let notices = 0;
+  const client = new LocalPersonalSync({home, spaceId: space.spaceId, endpoint: 'https://sync.example.test', registrations: [],
+    authority: { signal: new AbortController().signal, assertCurrent() {}, accessToken: async () => 'fixture' },
+    fetch: async url => {
+      const path = new URL(String(url));
+      requests.push(path.pathname + path.search);
+      return Response.json({format: 1, policy: {spaceId: space.spaceId, revision: 0, selections: []}, heads: [],
+        quota: path.searchParams.get('quota') === '0' ? null : {limitBytes: 10, usedBytes: 0}});
+    },
+  }, {home,check(){},projectJournals:new Set(),available:()=>"",changed(){notices++;}});
+  t.after(() => {client.close(); rmSync(home, {recursive: true, force: true});});
+  await client.run();
+  assert.deepEqual(requests, ['/v1/round']);
+  t.mock.timers.enable({apis: ['setTimeout', 'Date']});
+  const run = t.mock.method(client, 'run');
+  await client.setDevice(true);
+  assert.equal(run.mock.callCount(), 1);
+  await run.mock.calls[0]!.result;
+  const initialNotices = notices;
+  assert.ok(initialNotices>0);
+  const minutes = 10;
+  for (let elapsed = 0; elapsed < minutes * 60_000; elapsed += 15_000) {
+    const seen = run.mock.callCount();
+    t.mock.timers.tick(15_000);
+    if (run.mock.callCount() > seen) await run.mock.calls[seen]!.result;
+  }
+  assert.equal(run.mock.callCount(), 7);
+  assert.equal(notices,initialNotices,"SYNC-PERF-02 idle rounds must not wake UI readers");
+  assert.deepEqual(requests.slice(1), Array(7).fill('/v1/round?quota=0'));
+  assert.equal(client.status().error, null);
+});
 
 test("D0347: received Feed and Schedule content stays disabled after Runtime restart and a scheduler wakeup", { timeout: 60_000 }, async t => {
   const f = personalSyncFixture(t), previous = process.env.MOLIS_WORK_SYNC_LOCAL;

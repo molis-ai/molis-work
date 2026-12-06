@@ -1,5 +1,6 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginInstanceRecord, PluginSyncBinding, PluginSyncCollection, PluginSyncIdentity } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { guardSyncBlobReader } from '@molis-ai/molis-work-plugin-sdk';
 import type { SyncContentCodec, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { PluginHostLifecycle } from './lifecycle.js';
 import { pluginManifestDigest } from './identity.js';
@@ -70,6 +71,7 @@ function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () 
     }) } : {}),
     authorizeKey:(key,value)=>invoke(()=>{if(!source.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');source.authorizeKey(key,value);}),
     next: options => invoke(() => source.next(options)), acknowledge: (key, id, revision) => invoke(() => source.acknowledge(key, id, revision)),
+    ...(source.discardUnsubmitted?{discardUnsubmitted:(key:string,id:string)=>invoke(()=>source.discardUnsubmitted!(key,id))}:{}),
     receive: (event, options) => invoke(() => source.receive(event, options)), cursor: () => invoke(() => source.cursor()),
     counts: () => invoke(() => source.counts()), conflicts: () => invoke(() => source.conflicts()),
     resolve: (key, choice, revision, state) => invoke(() => source.resolve(key, choice, revision, state)),
@@ -77,6 +79,7 @@ function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () 
     ...(source.locate ? { locate: key => invoke(() => source.locate!(key)) } : {}),
     ...(source.hasProjectChanges ? { hasProjectChanges: id => invoke(() => source.hasProjectChanges!(id)) } : {}),
     ...(source.retryWaiting ? { retryWaiting: () => invoke(() => source.retryWaiting!()) } : {}),
+    ...(source.inspectCurrent ? { inspectCurrent: key => invoke(() => source.inspectCurrent!(key)) } : {}),
     ...(source.inspectConflict ? { inspectConflict: key => invoke(() => source.inspectConflict!(key)) } : {}),
     ...(source.recoveries ? { recoveries: () => invoke(() => source.recoveries!()) } : {}),
     ...(source.inspectRecovery ? { inspectRecovery: id => invoke(() => source.inspectRecovery!(id)) } : {}),
@@ -85,7 +88,11 @@ function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () 
   const content = binding.content;
   const copy = binding.copy ? (direction: 'source' | 'target') => {
     const owner = invoke(() => binding.copy!(direction));
-    return { ...(owner.prepare ? {async prepare(asset: import('@molis-ai/molis-work-contracts/services/placement').ProjectCopyAsset) { check(); await owner.prepare!(asset); check(); }} : {}), kinds: Object.freeze([...owner.kinds]), read: reference => invoke(() => owner.read(reference)),
+    const versions = owner.artifactVersions;
+    return { ...(versions ? { artifactVersions: {
+      references: (version, projectId) => invoke(() => versions.references(version, projectId)),
+      fork: (version, identity) => invoke(() => versions.fork(version, identity)),
+    } } : {}), ...(owner.attachments ? { attachments: (asset: import('@molis-ai/molis-work-contracts/services/placement').ProjectCopyAsset) => invoke(() => owner.attachments!(asset)) } : {}), ...(owner.prepare ? {async prepare(asset: import('@molis-ai/molis-work-contracts/services/placement').ProjectCopyAsset) { check(); await owner.prepare!(asset); check(); }} : {}), kinds: Object.freeze([...owner.kinds]), read: reference => invoke(() => owner.read(reference)),
       snapshot: projectId => invoke(() => owner.snapshot(projectId)), references: asset => invoke(() => owner.references(asset)),
       fork: (asset, identity) => invoke(() => owner.fork(asset, identity)), apply: asset => invoke(() => owner.apply(asset)),
     } satisfies import('@molis-ai/molis-work-contracts/services/placement').ProjectCopyOwner;
@@ -104,7 +111,7 @@ function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () 
       return encoded;
     }} : {}),
     async decode(key, value, read) {
-      check(); const result = await content.decode(key, value, async reference => { check(); const bytes = await read(reference); check(); return bytes; }); check(); return result;
+      check(); const result = await content.decode(key, value, guardSyncBlobReader(read, check)); check(); return result;
     },
   } satisfies SyncContentCodec) } : {}) };
 }

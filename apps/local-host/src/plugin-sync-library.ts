@@ -80,9 +80,11 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
       statusRevision, conflictWindow: query => window(query, visible),
       authorizeKey:(key,value)=>call(a=>{if(!a.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');a.authorizeKey(key,value);}),
       next: options => call(a => a.next(options)), acknowledge: (key, operation, revision) => call(a => a.acknowledge(key, operation, revision)),
+      discardUnsubmitted: (key, operation) => call(a => a.discardUnsubmitted?.(key, operation), true),
       receive: (event, options) => call(a => a.receive(event, options), true), cursor: () => call(a => a.cursor()), counts: () => call(a => a.counts()),
       conflicts: visible, resolve: (key, choice, revision, state) => call(a => a.resolve(key, choice, revision, state), true),
       retryWaiting: () => call(a => a.retryWaiting!(), true), hasProjectChanges: project => call(a => a.hasProjectChanges!(project)),
+      inspectCurrent: key => call(a => a.inspectCurrent?.(key)),
       inspectConflict: key => call(a => a.inspectConflict!(key)), recoveries: () => call(a => a.recoveries!()),
       inspectRecovery: id => call(a => a.inspectRecovery!(id)), restoreRecovery: (id, choice, revision) => call(a => a.restoreRecovery!(id, choice, revision), true),
     };
@@ -97,7 +99,7 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
     ...(definition.dependencies ? {dependencies: (value, context, projectId) => definition.dependencies!(value, context, projectId, businessReader(authorize))} : {}),
   }));
   const aggregate = (collectionId: string, definitions: readonly SyncAggregateDefinition[]) => adapter(collectionId, (db, context) => createAggregateReplica(db, dependencies(definitions, context.authorize), context), () => 'library');
-  return createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, (id, create) => adapter(id, create, () => 'library')); }, collection(collectionId, definition) {
+  return createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, (id, create) => adapter(id, create, () => 'library'), use); }, collection(collectionId, definition) {
     return adapter(collectionId, (db, context) => {
       const owner = definition.create(port.businessDatabase(context.authorize), { ...context, actorId: port.actorId() });
       return createSqliteReplica(db, { ...owner, authorize: context.authorize, conflictState: context.conflictState });
@@ -109,7 +111,12 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncClient
       const owner = definition.create(port.businessDatabase(context.authorize), {...context, actorId: port.actorId()});
       return run(createCollectionCopy(db, businessReader(context.authorize), owner, strategy, {...context, direction}));
     }, write);
-    return {kinds: [strategy.kind], read: reference => call(owner => owner.read(reference)), snapshot: project => call(owner => owner.snapshot(project)),
+    return {kinds: strategy.kinds??[strategy.kind],
+      artifactVersions: strategy.artifactVersions ? {
+        references: (version, projectId) => call(owner => owner.artifactVersions!.references(version, projectId)),
+        fork: (version, identity) => call(owner => owner.artifactVersions!.fork(version, identity)),
+      } : undefined,
+      read: reference => call(owner => owner.read(reference)), snapshot: project => call(owner => owner.snapshot(project)),
       references: asset => call(owner => owner.references(asset)), fork: (asset, identity) => call(owner => owner.fork(asset, identity)), apply: asset => call(owner => owner.apply(asset), true)};
   }, copy(collectionId, definitions, direction) {
     const call = <T>(run: (owner: ReturnType<typeof createAggregateCopy>) => T, write = false): T => use(collectionId, (db, context) => run(createAggregateCopy(db, dependencies(definitions, context.authorize), {...context, direction})), write);

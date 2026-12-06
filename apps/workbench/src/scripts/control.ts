@@ -3,7 +3,42 @@ import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { PERSONAL_ACCOUNT_CLIENT_SCRIPT } from "./personal-account.js";
 
 // Compose the shared request client with account/space isolation for every workbench page.
-export const CONTROL_CLIENT_SCRIPT = UI_REQUEST_CLIENT_SCRIPT + PERSONAL_ACCOUNT_CLIENT_SCRIPT + `\n;globalThis.molisWorkSubscribeShellEvents = (${subscribeShellEvents.toString()});`;
+export const CONTROL_CLIENT_SCRIPT = UI_REQUEST_CLIENT_SCRIPT + PERSONAL_ACCOUNT_CLIENT_SCRIPT + `\n;globalThis.molisWorkSubscribeShellEvents = (${subscribeShellEvents.toString()});
+// Readers share the shell's leader-elected stream and only fetch their own authorized projection.
+;globalThis.molisWorkObserveSync=(()=>{
+  const readers=new Set();
+  let stream,lost=false,lastWake=-Infinity;
+  const update=()=>{
+    if(document.hidden)return;
+    for(const reader of readers){
+      if(!reader.connected()){readers.delete(reader);continue;}
+      reader.refresh();
+    }
+    if(!readers.size){stream?.close();stream=undefined;}
+  };
+  const wake=reason=>{
+    if((document.hidden&&reason!=='resume')||!navigator.onLine||!readers.size)return;
+    if(performance.now()-lastWake<5000&&reason!=='online')return;
+    update();
+    if(![...readers].some(reader=>reader.active()))return;
+    lastWake=performance.now();
+    void molisWorkRequest('/api/sync/wake',{method:'POST',body:{reason}}).catch(()=>{});
+  };
+  globalThis.molisWorkWakeSync=wake;
+  addEventListener('focus',()=>wake('focus'));
+  addEventListener('online',()=>wake('online'));
+  addEventListener('pageshow',event=>{if(event.persisted)wake('resume');});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)wake('resume');});
+  addEventListener('pagehide',event=>{if(!event.persisted){readers.clear();stream?.close();stream=undefined;}});
+  return reader=>{
+    readers.add(reader);
+    stream??=globalThis.molisWorkSubscribeShellEvents({
+      frame(frame){if(frame.kind==='sync.status'||frame.kind==='reset')update();},
+      status(status){if(status==='lost')lost=true;else if(status==='open'&&lost){lost=false;update();}}
+    });
+    return ()=>readers.delete(reader);
+  };
+})();`;
 
 /**
  * The update page's only program: the button that records the update notice as seen. The first-run and new-project

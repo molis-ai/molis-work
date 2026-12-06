@@ -22,11 +22,21 @@ function fixture(t:TestContext,two=false){
   const authorize=()=>{if(!active)throw new Error('REVOKED');};
   const protection=createLocalPayloadProtection({secrets,keyRef,scope:space.spaceId,authorize,hasProtectedData:()=>selections.some(s=>hasProtectedSyncPayloads(home,syncNamespace(s)))});
   const db=<T>(run:(c:ReturnType<typeof openBaselineHomeSqlite>)=>T)=>{const c=openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE);try{return run(c);}finally{c.close();}};
-  const create=(local:SyncLocalProtection|null=protection)=>{
+  const create=(local:SyncLocalProtection|null=protection,streamed=false)=>{
     const registrations:SyncRegistration[]=selections.map(selection=>{
       const namespace=syncNamespace(selection);
       return {selection,title:'Private sessions',protection:local??undefined,refresh:async()=>{},prepare:async()=>{},
-        content:{encode:value=>({value,blobs:[]}),async decode(_key,value,read){assert.deepEqual(Buffer.from(await read(reference)),body);return value;}},
+        content:{encode:value=>({value,blobs:[]}),async decode(_key,value,read){
+          if(streamed){
+            assert.ok(read.stage);
+            await read.stage(reference,async(parts,check)=>{
+              const chunks:Uint8Array[]=[];
+              for await(const bytes of parts){check();chunks.push(bytes);}
+              assert.deepEqual(Buffer.concat(chunks),body);
+            });
+          }else assert.deepEqual(Buffer.from(await read(reference)),body);
+          return value;
+        }},
         withReplica:run=>run({cursor:()=>cursors.get(namespace)??0,next:()=>null,acknowledge(){throw new Error('unexpected upload');},
           receive(event){if(fail)throw Object.assign(new Error(body.toString()),{kind:'unavailable'});authorize();commits++;cursors.set(namespace,event.revision);},
           counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}}),
@@ -88,7 +98,7 @@ test('S-110 PCSYNC-01 identical blob digests in separate namespaces retain indep
 test('S-110 PCSYNC-01 cross-namespace cached ciphertext is rejected without redownload or owner writes',async t=>{
   const f=fixture(t,true),a=f.create();await a.run();a.close();const saved=f.snapshot();
   f.db(c=>c.prepare('UPDATE sync_blob_parts SET bytes=? WHERE namespace=?').run(saved.parts[0]!.bytes,saved.parts[1]!.namespace));
-  const before=f.snapshot();f.healthy();const b=f.create();await b.run();assert.match(b.status().error??'',/需要处理/);
+  const before=f.snapshot();f.healthy();const b=f.create();await b.run();assert.equal(b.status().error,null);assert.equal(b.status().progress.failures,1);
   assert.equal(f.commits,1,'only the untampered namespace may commit');assert.equal(f.chunks,2,'corrupted protected parts do not fall back to a fresh plaintext download');
   const other=String(saved.parts[1]!.namespace);assert.deepEqual(f.snapshot().parts,before.parts.filter(row=>row.namespace===other));
 });
@@ -136,4 +146,20 @@ test('S-110 PCSYNC-23 an empty library file is the creation path, not a version 
   const home=mkdtempSync(join(tmpdir(),'sync-protection-empty-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   mkdirSync(join(home,'sync'));writeFileSync(homeSqlitePath(home,'sync'),'');
   assert.equal(hasProtectedSyncPayloads(home,'private'),false);
+});
+
+test('S-110 SYNC-PERF-03 the verified stream resumes from sealed parts without a plaintext staging file',async t=>{
+  const f=fixture(t),a=f.create(f.protection,true);
+  await a.run();a.close();
+  const part=f.snapshot().parts[0]!;
+  assert.ok(part);
+  assert.equal(Buffer.from(part.bytes as Uint8Array).includes(f.body),false);
+  assert.equal(existsSync(join(f.home,'sync','staging')),false);
+  f.healthy();
+  const resumed=f.create(f.protection,true);
+  await resumed.run();
+  assert.equal(resumed.status().error,null);
+  assert.equal(f.commits,1);
+  assert.equal(f.chunks,1);
+  assert.deepEqual(f.snapshot().parts,[]);
 });

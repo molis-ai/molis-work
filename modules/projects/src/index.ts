@@ -73,6 +73,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
     ): ReturnType<ProjectService["touch"]>;
     appendEvent(projectId: string, type: string, actorId: string, payload: Record<string, unknown>): void;
     removeFacts(projectId: string): number;
+    stagedCopyPlugins(projectId:string):readonly string[];
     syncStagedPlugins(projectId: string, desiredPlugins: readonly string[], actorId: string): void;
     removeWorkspaceMembershipsForProject(projectId: string): number;
     findDeletion(actorId: string, idempotencyKey: string): StoredProjectDeletion | null;
@@ -157,6 +158,11 @@ export class ProjectsModule implements ProjectsApplicationApi {
       appendEvent: (projectId, type, actorId, payload) =>
         this.records.appendEvent(projectId, type, actorId, payload),
       removeFacts: (projectId) => this.records.removeFacts(projectId),
+      stagedCopyPlugins: projectId => {
+        if(!this.recycle.isStagedCopy(projectId))return [];
+        const disabled=new Set(repository.projects.listDisabledPartitionPlugins(projectId));
+        return repository.projects.listProjectPlugins(projectId).filter(id=>!disabled.has(id));
+      },
       syncStagedPlugins: (projectId, desiredPlugins, actorId) => this.records.syncStagedPlugins(projectId, desiredPlugins, actorId),
       removeWorkspaceMembershipsForProject: (projectId) =>
         repository.workspaces.removeWorkspaceMembershipsForProject(projectId),

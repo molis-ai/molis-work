@@ -68,3 +68,5 @@ pnpm --filter @molis-ai/molis-work-service-placement build
 映射由可信源空间、目标空间和持久操作身份共同确定，重试相同，不同账号、项目、操作或 kind 隔离。生成映射不代表操作已持久化，也不授予同步、运行或审批权限；持久回执、全部 owner、提交编排与用户入口仍须另行接通。
 
 `createProjectCopyJournal` 通过注入的原子条件文档保存格式 v1 的本机回执：确认指纹、稳定身份、目标内容摘要、owner 提交及项目发布阶段，不保存源正文或授权。旧格式、错空间和同操作不同计划拒绝，不作转换。`executeProjectCopy` 先保存完整计划，再调用目标 owner；迟到 ACK 可沿同一身份幂等重放。新尝试令牌立即使旧尝试失效，目标工厂必须把检查接入 owner 的最终事务，异步准备/发布必须在等待后重检。准备阶段不可创建可见项目，全部内容提交前不能发布。已完成请求直接返回原回执，不覆盖后来独立编辑。当前 Host 仅提供个人 Home 回执适配器；实际项目文件暂存、全部 owner 与 HTTP/UI 装配尚未完成。
+
+A portable copy preview counts distinct owner assets per project and accounts for immutable attachment digests. Resolve the target owner by both owner identity and target project. Recheck the confirmed source fingerprint before staging. Keep receipts without bodies or credentials.

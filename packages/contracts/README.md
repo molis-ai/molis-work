@@ -150,3 +150,9 @@ Agent 子任务列表 `agent.subagents.list.v1@3` 保留 raw `task` 供查看，
 ## 选中资料的派发边界
 
 Host-only `subject_state_capture` / `provideSubjectState` 只交接原注册授权和当前 owner 的同步只读函数；`coding.subject.state@1` 的 JSON 输入输出不变。`disposeDispatch` 只在进程内交给实际 Run，不写入请求、冻结记录或历史。
+
+Replica inspectCurrent optionally reads the current authorized portable value without preparing a push. Owner isConcurrentSingleton labels independent creation for display only.
+
+The shared shell frame sync.status carries only sequence and a null partition. Consumers re-read their authorized projection and ignore unrelated frames.
+
+Project copy owners report original byte lengths and stable digests. Section owners may define a portable fork. The optional discardUnsubmitted port targets one frozen operation with evidence that no server write succeeded. It preserves newer local changes.

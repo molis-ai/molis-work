@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,sign} from 'node:crypto';
 import {cloudFixture} from './testing.mjs';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {PersonalSync} from '@molis-ai/molis-work-module-sync-replication';
+import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 
 test('PCSYNC-OPT-01 signed rounds reuse an Auth proof and mutations still check live Auth',async t=>{
  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
@@ -245,6 +250,92 @@ test('F-modules-server-27 upstream Auth 5xx and 429 return transient availabilit
  const signed429=await signed.call('/v1/round','auth-429');
  assert.equal(signed429.status,503);
  assert.equal((await signed429.json()).error,'SYNC_AUTH_UNAVAILABLE');
+});
+
+test('SYNC-PERF-01 idle rounds avoid Billing, devices download through an outage, and charged writes still consult Billing',async t=>{
+  let outage=0,billingCalls=0;
+  const f=await cloudFixture(t,{billing:(_request,Response)=>{
+    billingCalls++;
+    return outage ? Response.json({}, {status:outage})
+      : Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:100000000}}});
+  }});
+  await f.enable();
+  const first=await f.write('remote-one','one',1);
+  assert.equal(first.status,200);
+  const revision=(await first.json()).revision;
+  const beforeIdle=billingCalls;
+  for(let i=0;i<20;i++){
+    const response=await f.call('/v1/round?quota=0');
+    assert.equal(response.status,200);
+    const round=await response.json();
+    assert.equal(round.quota,null);
+    assert.deepEqual(round.heads,[{namespace:f.namespace,revision}]);
+  }
+  for(const bad of ['','2','0&quota=1'])assert.equal((await f.call('/v1/round?quota='+bad)).status,400);
+  assert.equal(billingCalls,beforeIdle);
+  for(const path of ['/v1/round','/v1/round?quota=1'])assert.deepEqual((await (await f.call(path)).json()).quota,{limitBytes:100000000,usedBytes:1});
+  assert.equal(billingCalls,beforeIdle+2);
+
+  const home=mkdtempSync(join(tmpdir(),'sync-billing-outage-'));
+  const space=personalStorageSpace('https://auth.example.test','work','alice');
+  ensureStorageSpace(home,space);
+  let cursor=0,pending=null;
+  const received=[],requests=[];
+  const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',
+    authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'alice'},
+    registrations:[{selection:f.selection,title:'Records',async refresh(){},async prepare(){},withReplica:run=>run({
+      cursor:()=>cursor,next:()=>pending,acknowledge(){pending=null;},receive(event){cursor=event.revision;received.push(event.key);},
+      counts:()=>({pending:Number(pending!==null),conflicts:0}),conflicts:()=>[],resolve(){},
+    })}],fetch:async(url,options)=>{const value=new URL(url);requests.push(value.pathname+value.search);return f.transport(url,options);},
+  });
+  t.after(()=>{client.close();rmSync(home,{recursive:true,force:true});});
+  outage=429;
+  await client.run();
+  assert.equal(client.status().error,null);
+  assert.deepEqual(requests.map(path=>path.split('?namespace=')[0]),['/v1/round','/v1/round?quota=0','/v1/changes']);
+  assert.deepEqual(received,['one']);
+  assert.equal(client.status().quota,null);
+  outage=0;
+  await client.run();
+  assert.deepEqual(client.status().quota,{limitBytes:100000000,usedBytes:1});
+  assert.equal((await f.write('remote-two','two',2)).status,200);
+  outage=503;
+  const beforePull=billingCalls;
+  requests.length=0;
+  await client.run('automatic');
+  assert.equal(client.status().error,null);
+  assert.equal(billingCalls,beforePull);
+  assert.deepEqual(requests.map(path=>path.split('?namespace=')[0]),['/v1/round?quota=0','/v1/changes']);
+  assert.deepEqual(received,['one','two']);
+  requests.length=0;
+  const categories=await client.quotaBreakdown();
+  assert.equal(categories.currentBytes,2);
+  assert.equal(categories.quota,null,'Billing outage leaves the D1 categories readable');
+  assert.deepEqual(requests.sort(),['/v1/quota','/v1/quota/breakdown']);
+  assert.equal(billingCalls,beforePull+1);
+  outage=0;
+  requests.length=0;
+  assert.deepEqual((await client.quotaBreakdown()).quota,{limitBytes:100000000,usedBytes:2});
+  assert.deepEqual(requests.sort(),['/v1/quota','/v1/quota/breakdown']);
+  assert.deepEqual(client.status().quota,{limitBytes:100000000,usedBytes:1},'opening details does not change the synchronization round observation');
+  assert.equal(billingCalls,beforePull+2);
+  outage=503;
+  pending={key:'local',operationId:'queued',base:0,value:3};
+  requests.length=0;
+  await client.run('automatic');
+  assert.ok(client.status().error);
+  assert.equal(client.status().progress.pending,1);
+  assert.deepEqual(requests,['/v1/round']);
+  assert.equal(billingCalls,beforePull+3);
+
+  const charged=['/v1/changes','/v1/blobs/reserve','/v1/history/restore','/v1/trash/restore','/v1/history/archive'];
+  for(const path of charged){
+    const refused=await f.call(path,'alice',{});
+    assert.equal(refused.status,503,path);
+    assert.equal((await refused.json()).error,'SYNC_BILLING_UNAVAILABLE');
+  }
+  assert.equal(billingCalls,beforePull+3+charged.length);
+  assert.equal((await f.db.prepare('SELECT count(*) AS n FROM sync_events').first()).n,2);
 });
 
 test('Billing governs new bytes, including >4 GiB reservations, expiry, replays and outages',async t=>{

@@ -58,6 +58,18 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
     dependencies: [...identity.dependencies.map(collection => ({ ...selection, collection_id: collection.id, schema_version: collection.schema_version })),
       ...(hasApprovalOutcomes(identity.collection) ? [projectApprovalSyncSelection] : [])],
     available: () => owners.some(row => row.binding.available()), refresh: async () => authorize(),
+    hasLocalProjectChanges(projectId) {
+      authorize();
+      const scope=JSON.stringify(projectId);
+      if(byScope.has(scope)){
+        const counts=owner(scope).binding.replica.counts();
+        if(counts.pending||counts.conflicts)return true;
+      }
+      if(!byScope.has('null'))return false;
+      const replica=owner('null').binding.replica;
+      if(!replica.hasProjectChanges)throw new ActionError('actions.plugin_unavailable','无法核对项目变更');
+      return replica.hasProjectChanges(projectId);
+    },
     withReplica(run) { authorize(); if(!owners.some(row=>row.binding.available()))throw new ActionError('actions.plugin_unavailable','同步插件实例已停止'); const replica = pagedPartitionedReplica({ home, namespace: syncNamespace(selection), authorize,
       partitionTitle: id => owner(id).projectId ?? identity.collection.title,
       partitions: () => { authorize(); return [...byScope].filter(([, row]) => row.binding.available()).map(([id]) => id); },

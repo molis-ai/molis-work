@@ -30,6 +30,7 @@ export function partitionedReplica(options:{home:string;namespace:string;authori
       return counts.pending>0||counts.conflicts>0;
     },
     acknowledge(key,operationId,revision){options.authorize();options.withPartition(options.partition(key),p=>p.acknowledge(key,operationId,revision));},
+    discardUnsubmitted(key,operationId){options.authorize();options.withPartition(options.partition(key),p=>p.discardUnsubmitted?.(key,operationId));},
     next(filter){for(const id of options.partitions()){options.authorize();const value=options.withPartition(id,p=>p.next(filter));if(value)return value;}return null;},
     receive(event,filter){
       options.authorize();if(event.revision<=cursor()&&!filter?.retry)return;
@@ -40,6 +41,7 @@ export function partitionedReplica(options:{home:string;namespace:string;authori
     conflicts(){return options.partitions().flatMap(id=>{options.authorize();return options.withPartition(id,p=>p.conflicts());});},
     retryWaiting(){for(const id of options.partitions()){options.authorize();options.withPartition(id,p=>p.retryWaiting?.());}},
     resolve(key,choice,revision,state){options.authorize();options.withPartition(options.partition(key),p=>p.resolve(key,choice,revision,state));},
+    inspectCurrent(key){options.authorize();return options.withPartition(options.partition(key),p=>p.inspectCurrent?.(key));},
     inspectConflict(key){options.authorize();return options.withPartition(options.partition(key),p=>p.inspectConflict?.(key)??null);},
     recoveries(){return options.partitions().flatMap(id=>{options.authorize();return options.withPartition(id,p=>(p.recoveries?.()??[]).map(row=>({...row,id:JSON.stringify([id,row.id])})));}).slice(0,100);},
     inspectRecovery(id){options.authorize();const [partition,local]=recoveryId(id);return options.withPartition(partition,p=>{const row=p.inspectRecovery?.(local);return row?{...row,id}:null;});},

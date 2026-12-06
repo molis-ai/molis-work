@@ -82,6 +82,7 @@ node scripts/run-tests.mjs tests/feed-native-plugin.test.ts tests/feed-goal-prom
 - 公开入口：`@molis-ai/molis-work-plugin-feed`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/plugin`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`；第三方依赖见 `package.json`。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
+  - Feed titles, summaries and source descriptions keep their saved text across devices. List previews can shorten presentation without rewriting the saved text.
   - 捕捉场景的判断（规则可用哪些判断、哪些建议仍成立、怎样记录）在本包的 `createFeedSceneRuntime`；Host 的 `feed-scene.ts` 只接判断账本与可读的消息，不写判断（`tests/feed-inbox-scene-runtime.test.ts`）。
   - 拥有 `src/store/` 里的 11 张表和 `feed_out_rules`，不拥有 Attention 与情境账的表；不直接实现 GitHub 或 Gmail 协议。
   - 失败都是 `ActionError`：码是 `feed.<原因>`（`feedErrors`，声明在本插件的公开合同 `./contract`，含 `feed.entry_not_found`；RSS、YouTube 集成和平台的来源拉取用各自的码 `rss.*`、`youtube.*`、`actions.input_invalid`）；状态只由 kind 推出，本插件没有错误类和状态表。提供方报告的失败是 `feed.connector_failed`，提供方自己的码（`connector.rate_limited` 等，运行与来源故障里存的就是它）放在 `details.error_code`。模块自己的 `FeedError`、`AttentionError` 在 `callFeed`、`callAttention` 处换成上面的码。

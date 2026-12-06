@@ -21,7 +21,7 @@ class Element {
   contains() { return false; }
 }
 
-test('T6 a count-only poll keeps the inputs and history; changing project discards a late conflict page', async () => {
+test('T6 a count-only SSE refresh keeps the inputs and history; changing project discards a late conflict page', async () => {
   const root = new Element();
   const selection = { plugin_id:'notes', publisher_id:'example', publisher_signature:'signed', collection_id:'items', schema_version:1 };
   const conflict = (key: string) => ({key,reason:'changed'});
@@ -31,10 +31,10 @@ test('T6 a count-only poll keeps the inputs and history; changing project discar
     progress:{selected:1}, collections:[collection], unavailable:[] };
   const requests: URL[] = [];
   const first = Promise.withResolvers<unknown>();
-  let poll: () => void;
+  let refresh: () => void;
   runInNewContext(SYNC_SETTINGS_CLIENT_SCRIPT,{
     document:{querySelector:(s:string)=>s==='[data-sync-settings]'?root:null,createElement:()=>new Element(),addEventListener(){}},
-    setInterval(callback:()=>void,ms:number){assert.equal(ms,5000);poll=callback;},
+    molisWorkObserveSync(reader:{refresh():void}){refresh=reader.refresh;},
     t:{text:(key:string)=>key}, URLSearchParams,
     async molisWorkRequest(path:string){
       const url=new URL(path,'http://localhost');
@@ -50,7 +50,7 @@ test('T6 a count-only poll keeps the inputs and history; changing project discar
   const conflicts=root.querySelector('[data-sync-conflicts]'),label=conflicts.children[0]!,body=conflicts.children[1]!;
   const select=label.children[0]!;
   collection.pending=3;
-  poll!(); await settle();
+  refresh!(); await settle();
   assert.equal(fields.children.at(-1),originalRow);
   assert.equal(history.children[0],summary);
   assert.equal(conflicts.children[1],body);

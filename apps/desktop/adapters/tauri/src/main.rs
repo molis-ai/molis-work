@@ -352,6 +352,33 @@ fn refresh_tray_quit_item(app: &tauri::AppHandle) {
     let _ = update_tray_menu(app, state.inner(), &locale);
 }
 
+#[cfg(target_os = "macos")]
+fn observe_sync_resume(app: tauri::AppHandle) {
+    use objc2_app_kit::{NSWorkspace, NSWorkspaceDidWakeNotification};
+    use objc2_foundation::NSNotification;
+    use std::ptr::NonNull;
+
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    let callback = block2::RcBlock::new(move |_: NonNull<NSNotification>| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.eval(format!(
+                "if(location.origin==='{}') globalThis.molisWorkWakeSync?.('resume')",
+                host_port::origin()
+            ));
+        }
+    });
+    // SAFETY: no object or queue is supplied. The center retains one process-lifetime
+    // observer. Its sendable callback captures only the thread-safe AppHandle.
+    unsafe {
+        let _observer = center.addObserverForName_object_queue_usingBlock(
+            Some(NSWorkspaceDidWakeNotification),
+            None,
+            None,
+            &callback,
+        );
+    }
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -1102,6 +1129,8 @@ fn main() {
     })
     .setup(|app| {
       build_main_window(app)?;
+      #[cfg(target_os = "macos")]
+      observe_sync_resume(app.handle().clone());
       install_molis_work_tray(app)?;
       #[cfg(target_os = "macos")]
       if let Err(error) = drop_wheel_macos::install(app.handle()) {

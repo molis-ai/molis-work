@@ -1,10 +1,9 @@
 import {createHash} from 'node:crypto';
-import {setImmediate} from 'node:timers/promises';
 import type {SyncConflictInspection} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type {SyncRegistration} from './index.js';
-import {blobReference,blobTransfer,isBlobBudgetExhausted,type BlobChannel} from './blob-transfer.js';
+import {blobReference,blobTransfer,runBlobBatches,type BlobChannel} from './blob-transfer.js';
 import {pinSyncProtection} from './local-protection.js';
-import {syncError} from './sync-errors.js';
+import {syncError,syncItemTooLarge,SYNC_ITEM_LIMIT_BYTES} from './sync-errors.js';
 
 /** Preserve the losing branch before the owner's original compare-and-swap resolves it. */
 export async function retainConflict(options:{home:string;namespace:string;key:string;choice:'local'|'remote';revision?:number;state?:string;policyRevision:number;registration:SyncRegistration;channel:BlobChannel}):Promise<SyncConflictInspection>{
@@ -29,6 +28,8 @@ export async function retainConflict(options:{home:string;namespace:string;key:s
     const encoded=registration.content&&inspection.local!==null?await (registration.content.encodeAsync?.(key,inspection.local) ?? registration.content.encode(key,inspection.local)):{value:inspection.local,blobs:[]};
     channel.assert();
     const operationId='conflict-'+createHash('sha256').update(JSON.stringify([namespace,key,inspection.revision,inspection.state,choice])).digest('hex');
+    const valueBytes=Buffer.byteLength(JSON.stringify(encoded.value)??'null');
+    if(valueBytes>SYNC_ITEM_LIMIT_BYTES)throw syncItemTooLarge(valueBytes);
     const attachments=encoded.blobs.map(blobReference);
     channel.onProgress?.({done:0,total:attachments.reduce((sum,attachment)=>sum+attachment.size,0)});
     let received=0,reported=0;
@@ -41,28 +42,21 @@ export async function retainConflict(options:{home:string;namespace:string;key:s
       received+=done;
       report(received);
     }};
-    let transfer=blobTransfer(home,trackedChannel);
-    for(const source of encoded.blobs){
-      received=0;
-      reported=0;
-      try{
-        await transfer.upload(namespace,operationId,source);
-      }catch(error){
-        if(!isBlobBudgetExhausted(error))throw error;
-        await setImmediate();
-        channel.assert();
+    let next=0;
+    await runBlobBatches(home,trackedChannel,async transfer=>{
+      for(;next<encoded.blobs.length;next++){
         received=0;
-        // A full window fits any single blob. Resume only this blob using its cloud receipt.
-        transfer=blobTransfer(home,trackedChannel);
+        const source=encoded.blobs[next]!;
         await transfer.upload(namespace,operationId,source);
+        report(source.size);
+        reported=0;
       }
-      report(source.size);
-    }
+    });
     try{
       const receipt=await channel.json<{accepted:boolean;revision:number}>('/v1/history/archive',{namespace,policyRevision:options.policyRevision,mutation:{operationId,key,base:inspection.revision,value:encoded.value},attachments});
       channel.assert();
       if(receipt.accepted!==true||!Number.isSafeInteger(receipt.revision)||receipt.revision<=inspection.revision)throw syncError('invalid','保留版本回执无效，原件已保留');
-    }finally{transfer.forget(namespace,operationId);}
+    }finally{blobTransfer(home,channel).forget(namespace,operationId);}
   }
   channel.assert();return inspection;
 }

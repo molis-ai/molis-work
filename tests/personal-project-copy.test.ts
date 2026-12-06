@@ -1,12 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
-import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {executeLocalProjectsCopy,handleProjectRecycleHttp,listCopyableLocalProjects,previewLocalProjectsCopy,ProjectDeletionService,type LocalProjectsCopyContext} from '@molis-ai/molis-work-app-local-host';
+import {openMolisWorkProjectCatalog,withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
+import {bindPersonalSpaceAuthority,executeLocalProjectsCopy,handleProjectRecycleHttp,listCopyableLocalProjects,molisWorkHostProjectReference,MolisWorkLocalHost,openProjectVersionStores,previewLocalProjectsCopy,projectCopyContent,ProjectDeletionService,LocalProjectDatabase,type LocalProjectsCopyContext} from '@molis-ai/molis-work-app-local-host';
+import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/artifacts';
+import {bindActionClient} from '@molis-ai/molis-work-contracts/platform/actions';
+import {ArtifactsModule,artifactOriginalPath,storeArtifactOriginal} from '@molis-ai/molis-work-module-artifacts';
+import {openLingguangStore,openPagesStore,openTodoSyncStore} from './fixtures/plugin-sync-stores.js';
+import {prepareSyncTestHome} from './fixtures/runtime-personal-sync.js';
+import {partitionLibraryFile} from './fixtures/plugin-home-stores.js';
+import {pagesActions,PAGES_PLUGIN_ID,PAGES_SUBJECT_KIND} from '@molis-ai/molis-work-plugin-pages';
+import {LINGGUANG_PLUGIN_ID} from '@molis-ai/molis-work-plugin-lingguang';
 
 test('PCSYNC-OPT-15 foundation: copies project structure offline, rejects account changes, and replays without touching source files', async t => {
   const root = mkdtempSync(join(tmpdir(), 'molis-opt15-copy-'));
@@ -204,4 +212,204 @@ test('PCSYNC-OPT-15 S-122: atomic hidden staging never exposes partial copies, r
   assert.equal(listAfterPublish.status, 200);
   const afterItems = (await listAfterPublish.json()).items as Array<{ project_id: string; recycled: boolean }>;
   assert.ok(afterItems.some(item => item.project_id === stagedTargetId && item.recycled === false));
+});
+
+
+test('SYNC-GAP-01 passive copy keeps the published document history, Todo, notes, and an Artifact original with independent IDs',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'molis-portable-project-copy-'));
+  const sourceHome=join(root,'local'),targetHome=join(root,'personal');
+  const personal=personalStorageSpace('https://auth.example.test','work','alice');
+  ensureStorageSpace(sourceHome);ensureStorageSpace(targetHome,personal);
+  prepareSyncTestHome(sourceHome);prepareSyncTestHome(targetHome);
+  const release=bindPersonalSpaceAuthority(targetHome,personal.spaceId,()=>{});
+  const source=new MolisWorkLocalHost({homeDirectory:sourceHome,completeText:null});
+  const target=new MolisWorkLocalHost({homeDirectory:targetHome,completeText:null});
+  t.after(async()=>{try{await source.close();await target.close();}finally{release();rmSync(root,{recursive:true,force:true});}});
+  const sourceAccess=source.ensureWebCatalog(sourceHome,openMolisWorkProjectCatalog),targetAccess=target.ensureWebCatalog(targetHome,openMolisWorkProjectCatalog);
+  const sourceWithCatalog=source.configurePersonalPlanning(sourceHome,sourceAccess.withCatalog);
+  const targetWithCatalog=target.configurePersonalPlanning(targetHome,targetAccess.withCatalog);
+  const create=(homeDirectory:string,run:typeof sourceWithCatalog,title:string)=>run({homeDirectory},async catalog=>{
+    const project=await catalog.createProject({display_name:title,actor_id:'alice'});
+    for(const plugin_id of ['pages','todo','lingguang'] as const){
+      if(!catalog.listProjectPlugins(project.project_id).includes(plugin_id))await catalog.addProjectPlugin({project_id:project.project_id,plugin_id,actor_id:'alice'});
+    }
+    return project;
+  });
+  const project=await create(sourceHome,sourceWithCatalog,'Authorized source');
+  const targetSetup=await create(targetHome,targetWithCatalog,'Already installed tools');
+  const excluded=await create(sourceHome,sourceWithCatalog,'Not selected');
+  for(const [host,row] of [[source,project],[target,targetSetup]] as const){
+    const reference=molisWorkHostProjectReference({projectId:row.project_id,databasePath:row.database_path});
+    await host.withProject(reference,()=>undefined,{activatePlugins:true});
+    await host.closeProject(reference);
+  }
+  const projectId=project.project_id;
+  const pages=openPagesStore(sourceHome,projectId),todos=openTodoSyncStore(sourceHome,projectId),notes=openLingguangStore(sourceHome,projectId);
+  const access={actor:'user',actorId:'alice'} as const;
+  const folder=pages.createFolder({title:'Portable folder'});
+  const page=pages.create({title:'Portable document',folder_id:folder.id,body:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Keep this full body'}]}]}});
+  const todo=todos.create({title:'Portable todo',notes:'Complete local notes'},access).item;
+  const note=notes.create({title:'Portable spark',body:'Thought preserved'});
+  pages.close();todos.close();notes.close();
+  const sourceRef=molisWorkHostProjectReference({projectId,databasePath:project.database_path});
+  const sourceCaller=await source.localPersonContext(sourceRef);
+  const sourceActions=bindActionClient(source.actionClient(sourceRef),()=>sourceCaller);
+  const sourcePin=(await sourceActions.invoke(pagesActions.promote,{id:page.id})).artifact;
+  assert.equal(sourcePin.version,1);
+  const sourceVersion=await source.withProject(sourceRef,({artifacts})=>artifacts.query.getArtifactVersion(projectId,sourcePin));
+  assert.ok(sourceVersion?.payload&&typeof sourceVersion.payload==='object'&&!Array.isArray(sourceVersion.payload));
+  await sourceActions.invoke(pagesActions.update,{id:page.id,markdown:'Retain the unpublished draft too'});
+  await source.closeProject(sourceRef);
+  const another=openPagesStore(sourceHome,excluded.project_id);another.create({title:'Exclude this content'});another.close();
+  const originalFile=join(root,'approved-original.bin'),bytes=Buffer.alloc(5*1024*1024+17,91);
+  writeFileSync(originalFile,bytes);
+  const original=await storeArtifactOriginal(sourceHome,projectId,originalFile);
+  const store=new LocalProjectDatabase(project.database_path);
+  try{
+    const owner=new ArtifactsModule({db:store.db,appendEvent:store.appendEvent.bind(store),eventCursor:store.eventCursor.bind(store)});
+    owner.commands.registerVersion({project_id:projectId,artifact_id:'original-artifact',version:1,actor_id:'alice',
+      artifact_type_id:IMPORTED_DOCUMENT_TYPE,schema_version:1,origin:{kind:'imported',file_name:'original.bin'},title:'Imported original',media_type:'application/octet-stream',
+      producer:{plugin_id:'c12b8e72-eaf4-48a7-9f77-6407e2a7b45a',plugin_version:'1.0.0',binding_signature:'synthetic'},
+      content:{kind:'inline',payload:{original_file:{filename:'original.bin',mime:'application/octet-stream',...original}}},
+    });
+  }finally{store.close();}
+  const pageFile=partitionLibraryFile(sourceHome,projectId,PAGES_PLUGIN_ID);
+  const originalDatabase=readFileSync(pageFile);
+  const ctx:LocalProjectsCopyContext={sourceHome,targetHome,targetSpaceId:personal.spaceId,actorId:'alice',sourceWithCatalog,targetWithCatalog,
+    ...projectCopyContent({sourceHome,targetHome,targetSpaceId:personal.spaceId,sourceWithCatalog,targetCatalog:targetAccess.read}),
+    quota:async()=>({usedBytes:1,limitBytes:1}),authorize(){},
+  };
+  const preview=await previewLocalProjectsCopy(ctx,[projectId]);
+  assert.deepEqual(preview.preview.blockers,[]);
+  assert.equal(preview.preview.attachmentBytes,bytes.length);
+  assert.equal(preview.quota?.exceedsAvailable,true);
+  assert.ok(preview.projects[0]!.content.some(row=>row.ownerId===PAGES_PLUGIN_ID&&row.objectCount===2));
+  assert.ok(preview.projects[0]!.content.some(row=>row.ownerId===LINGGUANG_PLUGIN_ID&&row.objectCount===1),'preview enumerates saved notes from an inactive source');
+  const request={projectIds:[projectId],fingerprint:preview.preview.fingerprint,operationId:'verified-copy'};
+  const outcome=await executeLocalProjectsCopy(ctx,request);
+  const copiedId=outcome.receipt.plan.projects[0]!.targetId;
+  assert.notEqual(copiedId,projectId);
+  assert.deepEqual(readFileSync(pageFile),originalDatabase);
+  const copiedPages=openPagesStore(targetHome,copiedId),copiedTodos=openTodoSyncStore(targetHome,copiedId),copiedNotes=openLingguangStore(targetHome,copiedId);
+  let copiedPageId:string,copiedArtifactId:string;
+  try{
+    const document=copiedPages.list()[0]!,copiedFolder=copiedPages.listFolders()[0]!;
+    copiedPageId=document.id;copiedArtifactId=document.artifact_id;
+    assert.notEqual(document.id,page.id);
+    assert.notEqual(copiedFolder.id,folder.id);
+    assert.equal(document.folder_id,copiedFolder.id);
+    assert.match(JSON.stringify(copiedPages.get(document.id).body),/Retain the unpublished draft too/);
+    assert.equal(document.artifact_version,1);
+    assert.ok(copiedArtifactId);
+    assert.notEqual(copiedArtifactId,sourcePin.artifact_id);
+    assert.equal(copiedPages.list().length,1);
+    assert.equal(copiedTodos.list(access)[0]?.notes,'Complete local notes');
+    assert.notEqual(copiedTodos.list(access)[0]?.id,todo.id);
+    assert.notEqual(copiedNotes.list()[0]?.id,note.id);
+    assert.equal(copiedNotes.get(copiedNotes.list()[0]!.id).body,'Thought preserved');
+  }finally{copiedPages.close();copiedTodos.close();copiedNotes.close();}
+  const record=await targetWithCatalog({homeDirectory:targetHome},catalog=>catalog.getProject(copiedId));
+  const targetStore=new LocalProjectDatabase(record.database_path);
+  try{
+    const artifacts=openProjectVersionStores(targetStore).artifacts.query;
+    const items=artifacts.listArtifacts(copiedId),imported=items.find(item=>item.artifact_type_id===IMPORTED_DOCUMENT_TYPE);
+    assert.equal(items.length,2);
+    assert.ok(imported);
+    assert.notEqual(imported.artifact_id,'original-artifact');
+    assert.match(JSON.stringify(imported.payload),new RegExp(original.sha256));
+    assert.deepEqual(readFileSync(artifactOriginalPath(targetHome,copiedId,original.sha256)),bytes);
+    const fixed=artifacts.getArtifactVersion(copiedId,{artifact_id:copiedArtifactId,version:1});
+    assert.ok(fixed&&fixed.origin.kind==='pinned');
+    assert.deepEqual(fixed.origin.subject,{kind:PAGES_SUBJECT_KIND,id:copiedPageId});
+    assert.deepEqual(fixed.payload,{...sourceVersion.payload,page_id:copiedPageId});
+    assert.equal(fixed.metadata.page_id,copiedPageId);
+    assert.notEqual(fixed.content_digest,sourceVersion.content_digest);
+  }finally{targetStore.close();}
+  const targetRef=molisWorkHostProjectReference({projectId:copiedId,databasePath:record.database_path});
+  const targetCaller=await target.localPersonContext(targetRef);
+  const targetActions=bindActionClient(target.actionClient(targetRef),()=>targetCaller);
+  await targetActions.invoke(pagesActions.update,{id:copiedPageId,markdown:'Second published body'});
+  const second=await targetActions.invoke(pagesActions.promote,{id:copiedPageId});
+  assert.deepEqual(second.artifact,{artifact_id:copiedArtifactId,version:2});
+  assert.equal(second.document.artifact_id,copiedArtifactId);
+  const diff=await targetActions.invoke(pagesActions.artifactDiff,{id:copiedPageId,before_version:1,after_version:2});
+  assert.deepEqual(diff.paragraphs.map(row=>[row.before_text,row.after_text]),[['Keep this full body','Second published body']]);
+  await target.withProject(targetRef,({artifacts})=>{
+    const versions=artifacts.query.listArtifactVersions(copiedId,copiedArtifactId);
+    assert.deepEqual(versions.map(item=>item.version).sort(),[1,2]);
+    assert.equal(versions.find(item=>item.version===2)?.supersedes_version,1);
+  });
+  const replay=await executeLocalProjectsCopy({...ctx,extraSources:async()=>{throw new Error('must not reread completed source');}},request);
+  assert.deepEqual(replay,outcome);
+});
+
+test('SYNC-GAP-01 losing source authorization during target preparation leaves every project hidden',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'molis-revoked-project-copy-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const sourceHome=join(root,'local'),targetHome=join(root,'personal');
+  ensureStorageSpace(sourceHome);
+  const personal=ensureStorageSpace(targetHome,personalStorageSpace('https://auth.example.test','work','alice'));
+  const projects=await withMolisWorkProjectCatalog({homeDirectory:sourceHome},async catalog=>[
+    await catalog.createProject({display_name:'First hidden project',actor_id:'alice'}),
+    await catalog.createProject({display_name:'Second hidden project',actor_id:'alice'}),
+  ]);
+  let granted=true,applies=0;
+  const checkSource=()=>{if(!granted)throw new Error('SOURCE_GRANT_REVOKED');};
+  const kind='fixture:note';
+  const ctx:LocalProjectsCopyContext={sourceHome,targetHome,targetSpaceId:personal.spaceId,actorId:'alice',
+    sourceWithCatalog:withMolisWorkProjectCatalog,targetWithCatalog:withMolisWorkProjectCatalog,authorize(){},
+    async extraSources(){return {authorize:checkSource,close(){},sources:[{ownerId:'fixture',owner:{kinds:[kind],
+      snapshot(projectId){checkSource();return [{key:projectId,value:{record:'confirmed note'}}];},read:()=>null,references:()=>[],
+      fork(asset,identity){checkSource();return {...asset,key:identity.targetProjectId!};},apply(){throw new Error('source write');},
+    }}]};},
+    extraTarget(){return {close(){},owner:{kinds:[kind],read:()=>null,references:()=>[],snapshot:()=>[],fork:asset=>asset,
+      async prepare(){await new Promise(resolve=>setImmediate(resolve));granted=false;},apply(){applies++;},
+    }};},
+  };
+  const projectIds=projects.map(row=>row.project_id),preview=await previewLocalProjectsCopy(ctx,projectIds);
+  await assert.rejects(executeLocalProjectsCopy(ctx,{projectIds,fingerprint:preview.preview.fingerprint,operationId:'revocation'}),/SOURCE_GRANT_REVOKED/);
+  assert.equal(applies,0);
+  const assertBothHidden=()=>withMolisWorkProjectCatalog({homeDirectory:targetHome},catalog=>{
+    assert.deepEqual(catalog.listProjects(),[]);
+    assert.equal(catalog.recycle.list().length,2);
+    assert.ok(catalog.recycle.list().every(row=>catalog.recycle.isStagedCopy(row.project_id)));
+  });
+  await assertBothHidden();
+
+  granted=true;
+  let targetGranted=true,preparations=0;
+  const lostTarget:LocalProjectsCopyContext={...ctx,
+    extraTarget(ownerId,check,projectId){
+      const target=ctx.extraTarget!(ownerId,check,projectId)!;
+      return {...target,authorize(){if(!targetGranted)throw new Error('TARGET_GRANT_REVOKED');},owner:{...target.owner,
+        async prepare(){await new Promise(resolve=>setImmediate(resolve));if(++preparations===2)targetGranted=false;},
+      }};
+    },
+  };
+  await assert.rejects(executeLocalProjectsCopy(lostTarget,{projectIds,fingerprint:preview.preview.fingerprint,operationId:'revocation'}),/TARGET_GRANT_REVOKED/);
+  assert.equal(applies,1,'the first owner staged safely and the second was stopped after the await');
+  await assertBothHidden();
+
+  let publications=0;
+  const interrupted:LocalProjectsCopyContext={...ctx,
+    extraTarget(ownerId,check,projectId){
+      const target=ctx.extraTarget!(ownerId,check,projectId)!;
+      return {...target,owner:{...target.owner,prepare:undefined}};
+    },
+    targetWithCatalog(options,run){return withMolisWorkProjectCatalog(options,async catalog=>{
+      const original=catalog.recycle.change;
+      catalog.recycle.change=function(input,check){
+        if(input.operation_id.startsWith('copy-publish:')&&++publications===2)throw new Error('SECOND_PUBLISH_INTERRUPTED');
+        return original.call(this,input,check);
+      };
+      try{return await run(catalog);}finally{catalog.recycle.change=original;}
+    });},
+  };
+  const request={projectIds,fingerprint:preview.preview.fingerprint,operationId:'revocation'};
+  await assert.rejects(executeLocalProjectsCopy(interrupted,request),/SECOND_PUBLISH_INTERRUPTED/);
+  assert.equal(publications,2);
+  await assertBothHidden();
+  const finished=await executeLocalProjectsCopy(interrupted,request);
+  assert.equal(finished.receipt.state,'complete');
+  await withMolisWorkProjectCatalog({homeDirectory:targetHome},catalog=>assert.equal(catalog.listProjects().length,2));
 });

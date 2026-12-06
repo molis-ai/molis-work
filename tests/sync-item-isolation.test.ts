@@ -15,7 +15,7 @@ test('PCSYNC-14 bad incoming content is durable and does not block another asset
  const f=fixture(t);f.events.push({operationId:'a:1',key:'broken',base:0,revision:1,value:'recovered'},{operationId:'a:2',key:'healthy',base:0,revision:2,value:'good'});
  await f.client.run();assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('healthy')?.value,'good');assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('broken'),undefined);
  assert.deepEqual(f.prepared,[{key:'healthy',retry:false}]);
- assert.equal(f.replica.cursor(),2);assert.equal(f.client.status().collections[0]!.failures.length,1);assert.match(f.client.status().error??'',/1 项需要处理/);
+ assert.equal(f.replica.cursor(),2);assert.equal(f.client.status().collections[0]!.failures.length,1);assert.equal(f.client.status().progress.failures,1);assert.equal(f.client.status().error,null);
  f.restart();await f.client.run();assert.equal(f.client.status().collections[0]!.failures.length,1,'restart retains the exact quarantined item');
  f.repair();await f.client.retryItem(syncNamespace(f.selection),'broken','download');assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('broken')?.value,'recovered');assert.equal(f.replica.cursor(),2);assert.equal(f.client.status().collections[0]!.failures.length,0);assert.equal(f.replica.next(),null,'recovery never echoes');
  assert.ok(f.prepared.some(p=>p.key==='broken'&&p.retry),'explicit retry passes retry semantics to owner preparation');
@@ -112,4 +112,58 @@ test('a copy of a key this device owns that matches it, or of a key it does not 
  await f.client.run();await f.client.run();
  assert.equal(f.events.length,4,'nothing to resend when the copy already says what this device has');
  assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('device-b:accepted')?.value,'theirs, edited');
+});
+
+
+test('SYNC-GAP-02 a smaller edit replaces an oversized snapshot that was never submitted',async t=>{
+ const f=fixture(t),key='oversized',limitBytes=512*1024;
+ f.edit(key,'🙂'.repeat(limitBytes/4));
+ const frozen=f.replica.next()!;
+ await f.client.run();
+ assert.equal(f.events.length,0);
+ assert.equal(f.client.status().collections[0]!.failures[0]!.key,key);
+ f.replica.discardUnsubmitted?.(key,'wrong-operation');
+ assert.equal(f.replica.next()!.operationId,frozen.operationId,'the exact frozen identity is necessary');
+ f.edit(key,'a smaller edit');
+ f.restart();
+ await f.client.retryItem(syncNamespace(f.selection),key,'upload');
+ assert.equal(f.events.length,1);
+ assert.notEqual(f.events[0]!.operationId,frozen.operationId);
+ assert.equal(f.events[0]!.value,'a smaller edit');
+ assert.equal(f.client.status().progress.pending,0);
+ assert.equal(f.client.status().progress.failures,0);
+});
+
+test('SYNC-GAP-02 a later size refusal cannot replace a previously attempted frozen snapshot with an unknown result',async t=>{
+ const f=fixture(t),key='uncertain';
+ f.edit(key,'possibly committed original');
+ const frozen=f.replica.next()!;
+ f.onPost(()=>{throw new Error('receipt unavailable');});
+ await f.client.run();
+ assert.match(f.client.status().error??'',/receipt unavailable/);
+ f.restart();
+ f.onPost(()=>Response.json({error:'ITEM_TOO_LARGE'},{status:413}));
+ await f.client.run();
+ assert.equal(f.client.status().collections[0]!.failures[0]!.key,key);
+ f.edit(key,'a later edit');
+ await f.client.retryItem(syncNamespace(f.selection),key,'upload');
+ assert.equal(f.replica.next()!.operationId,frozen.operationId);
+ assert.equal(f.replica.next()!.value,'possibly committed original');
+ assert.equal(f.replica.counts().pending,1);
+});
+
+test('SYNC-GAP-02 an original Worker size rejection lets the next retry use the repaired snapshot',async t=>{
+ const f=fixture(t),key='server-refusal';
+ f.edit(key,'too large after server encoding');
+ const frozen=f.replica.next()!;
+ f.onPost(()=>Response.json({error:'ITEM_TOO_LARGE'},{status:413}));
+ await f.client.run();
+ assert.equal(f.client.status().progress.failures,1);
+ f.edit(key,'a smaller edit');
+ f.onPost(()=>undefined);
+ await f.client.retryItem(syncNamespace(f.selection),key,'upload');
+ assert.equal(f.events.length,1);
+ assert.notEqual(f.events[0]!.operationId,frozen.operationId);
+ assert.equal(f.events[0]!.value,'a smaller edit');
+ assert.equal(f.client.status().progress.pending,0);
 });

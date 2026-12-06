@@ -5,7 +5,7 @@ import { pluginSyncForVerifiedLibrary } from './plugin-sync-verified-library.js'
 import type { ReplicaDatabase } from '@molis-ai/molis-work-storage';
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDatabaseDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
+import { openReadOnlyHomeSqlite, openExistingBaselineSqliteFile, readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginDatabaseClient } from "./plugin-database-client.js";
 import { assertSqliteLibraryReady } from "@molis-ai/molis-work-storage";
@@ -77,6 +77,22 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
     partitionId: scope.partition_id, manifest, authorize, instance, close: connections.close, ...(changed ? { changed } : {}) });
 }
 
+/** Borrow an existing source library without applying schema, assigning identity, or enabling file writes. */
+export function openPartitionCopySourceDatabase(scope: PartitionPluginScope, home: string, manifest: PluginManifest,
+  authorize: (permission: string) => void, instance: PluginInstance): OpenedPluginDatabase | null {
+  const business=manifest.databases?.partition;
+  if(!business)return null;
+  authorize('storage:private');
+  const path=scope.libraryPath();
+  scope.assertOwnPath(path);
+  assertSqliteLibraryReady(path);
+  const declaration=pluginSyncDatabaseDeclaration(manifest,business);
+  const db=openExistingBaselineSqliteFile(realpathSync(home),path,declaration);
+  if(!db)return null;
+  return libraryServices({home,declaration,business,writer:db,reader:db,root:undefined,path,partitionId:scope.partition_id,manifest,
+    authorize,instance,close:()=>db.close(),copySource:true});
+}
+
 /** A library whose rows record pins joins the partition's main database in one commit: SQLite does that only in rollback-journal mode. */
 function pinnedJournal(writer: ReturnType<typeof openReadOnlyHomeSqlite>, path: string): void {
   writer.exec("PRAGMA synchronous=EXTRA");
@@ -89,7 +105,7 @@ function libraryServices(options: {
   home: string; declaration: PluginDatabaseDeclaration; business: PluginDatabaseDeclaration | undefined;
   writer: ReturnType<typeof openReadOnlyHomeSqlite>; reader: ReturnType<typeof openReadOnlyHomeSqlite>;
   root: ProjectArtifactRoot | undefined; path?: string; partitionId?: string; manifest: PluginManifest | undefined;
-  authorize: (permission: string) => void; instance: PluginInstance; close(): void;
+  authorize: (permission: string) => void; instance: PluginInstance; close(): void; copySource?:boolean;
   /** Told of every statement that changed rows, inside the transaction, with its hooks; never fails the write. */
   changed?(hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">): void;
 }): OpenedPluginDatabase {
@@ -97,7 +113,8 @@ function libraryServices(options: {
   let closed = false;
   try {
     const triggers = manifest && business ? pluginSyncTriggers(writer as ReplicaDatabase, pluginSyncDatabaseDeclaration(manifest, business), manifest, business.schema) : new Map<string, string>();
-    if (manifest && business) bindPluginSyncProject(writer as ReplicaDatabase, pluginSyncLibraryManifest(manifest, business), options.partitionId);
+    if(options.copySource&&JSON.stringify(readDatabaseSpace(writer as ReplicaDatabase))!==JSON.stringify(readStorageSpace(home)))throw new ActionError('actions.forbidden','复制库不属于来源空间');
+    if (manifest && business) bindPluginSyncProject(writer as ReplicaDatabase, pluginSyncLibraryManifest(manifest, business), options.partitionId, options.copySource);
     const record = manifest && business ? pluginSyncBusinessRecord(manifest, business) : undefined;
     const businessTriggers = business ? sqliteBaselineTriggers(business.schema) : new Map<string,string>();
     const reads = record ? nativeSqliteOwnerBoundary(reader, new Set(record.objects), triggers, businessTriggers) : undefined;

@@ -1,10 +1,10 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginStartContext, PluginSyncBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PartitionSyncContext, PluginSyncBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createSyncJsonContent, syncTupleLocation } from "@molis-ai/molis-work-plugin-sdk";
 import { formAggregates } from "./replication.js";
 
 /** Business graphs belong to this plugin; the platform owns transport journals and library authority. */
-export function syncBindings(context: PluginStartContext): PluginSyncBinding[] {
+export function syncBindings(context: PartitionSyncContext): PluginSyncBinding[] {
   const scope = context.sync ?? context.copy;
   if (!scope) return [];
   const service = context.services?.sync;

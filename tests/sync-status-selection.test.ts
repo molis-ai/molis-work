@@ -249,21 +249,23 @@ test('T6 settings joins simultaneous catalog refreshes and invalidates on a loca
   t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example','fixture','alice');
   ensureStorageSpace(home,space);
-  let calls=0,active=true,title='Before';
+  let calls=0,notices=0,active=true,title='Before';
   const check=()=>assert.ok(active);
   const registration:SyncRegistration={selection:{plugin_id:'6af539f5-69ea-4d94-bdf4-599498ac1785',publisher_id:'example',publisher_signature:'sig',collection_id:'items',schema_version:1},
     title,async refresh(){},async prepare(){},withReplica(){throw new Error('unselected');}};
   const client=new LocalPersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example',registrations:[],
     authority:{signal:new AbortController().signal,assertCurrent:check,async accessToken(){throw new Error('offline');}},
     discover:async()=>{calls++;await Promise.resolve();return [{...registration,title}];}},
-    {home,check,available:()=>'',projectJournals:new Set()});
+    {home,check,changed:()=>{notices++;},available:()=>'',projectJournals:new Set()});
   t.after(()=>client.close());
   await Promise.all([client.settingsStatus(),client.settingsStatus()]);
   assert.equal((await client.settingsStatus()).collections[0].title,'Before');
   assert.equal(calls,1);
-  title='After';client.notifyLocalChange();
+  title='After';client.notifyLocalChange();client.notifyLocalChange();
   assert.equal((await client.settingsStatus()).collections[0].title,'After');
   assert.equal(calls,2);
-  active=false;
+  assert.equal(notices,1,'SYNC-PERF-02 coalesces local change signals');
+  client.notifyLocalChange();active=false;await Promise.resolve();
+  assert.equal(notices,1,'retired leases cannot publish buffered notifications');
   await assert.rejects(client.settingsStatus());
 });

@@ -118,7 +118,7 @@ test('PCSYNC-OPT-13 a stored deferred event survives reopening the store and ret
   const db=new DatabaseSync(path);
   const event={operationId:'original',key:'pending',base:0,value:{title:'Original'},revision:3};
   try{
-    db.prepare('INSERT INTO sync_failures VALUES (?,?,?,?,?,?,?,0,0)').run(namespace,event.key,'download',JSON.stringify(event),'waiting',event.revision,1);
+    db.prepare('INSERT INTO sync_failures(namespace,key,direction,event,reason,revision,automatic) VALUES (?,?,?,?,?,?,?)').run(namespace,event.key,'download',JSON.stringify(event),'waiting',event.revision,1);
     db.prepare('INSERT INTO sync_stream_cursors VALUES (?,?)').run(namespace,event.revision);
     assert.equal(db.prepare('PRAGMA user_version').get()!.user_version,SYNC_STORE_BASELINE.version);
   }finally{db.close();}
@@ -483,4 +483,20 @@ test('F-modules-server-20 revoked setDevice does not persist device.json and ret
   t.after(() => sync2.close());
   await sync2.run();
   await assert.rejects(() => sync2.retryItem(childNs, 'k1', 'download'), /依赖|开启|可用/);
+});
+
+test('SYNC-PERF-02 waking bypasses idle delay once, respects opt-in, Retry-After and revocation',async t=>{
+  const f=fixture(t),{sync,authority}=f.create();
+  assert.equal(sync.wake('online'),false);
+  await sync.setDevice(true);await setImmediate();
+  for(const ms of [30000,60000,120000]){t.mock.timers.tick(ms);await setImmediate();}
+  const before=f.requests();
+  for(let n=0;n<10;n++){assert.equal(sync.wake('focus'),n===0);await setImmediate();}
+  assert.equal(f.requests(),before+1);
+  t.mock.timers.tick(4999);assert.equal(sync.wake('resume'),false);
+  t.mock.timers.tick(1);f.limit(true);assert.equal(sync.wake('online'),true);await setImmediate();
+  t.mock.timers.tick(5001);assert.equal(sync.wake('resume'),false);
+  assert.equal(f.requests(),before+2);
+  await sync.setDevice(false);assert.equal(sync.wake('focus'),false);
+  authority.abort();assert.throws(()=>sync.wake('resume'));
 });

@@ -104,6 +104,7 @@ const init = () => {
   guardAccountRequests(transition);
   let leaving = false;
   const leaveOldPage = () => {
+    syncConsent.dismiss();
     const cleared = transition.invalidate();
     void cleared.catch(reportRequestFailure);
     if (busy || attempt) { revocationPending = true; return; }
@@ -237,6 +238,7 @@ const init = () => {
       identity = state.identity; space = state.space || 'local'; configured = state.configured; loaded = true; paint();
       if(!changed)void syncConsent.update(space);
       if (changed) {
+        syncConsent.dismiss();
         await transition.invalidate(); closeLoginWindow(); location.assign(destination); return;
       }
       registration.complete();

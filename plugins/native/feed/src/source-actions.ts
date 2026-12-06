@@ -30,15 +30,15 @@ export interface FeedSourceRegistered { source: FeedSourceRecord; registered: bo
 /** Source management: the Feed page and every other caller change sources through these, never the store directly. */
 export const feedSourceActions = {
   register: define<FeedSourceRegistration, FeedSourceRegistered>("register", 1, "添加来源", "添加研究库、RSS、网页查询、YouTube 频道或自定义 RSS 来源；已有同一来源时返回原来源", "local_write",
-    { type: "object", properties: { kind: { enum: ["research_library", "rss", "web_query", "youtube_channel", "custom_rss"] }, name: text, repository: text, research_source: text,
+    { type: "object", properties: { kind: { enum: ["research_library", "rss", "web_query", "youtube_channel", "custom_rss"] }, name: { type: "string" }, repository: text, research_source: text,
       definition_id: text, query: text, channel_id: text, feed_url: text }, required: ["kind"] },
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
   add_account: define<AddFeedAccountSourceInput, FeedSourceRegistered>("add_account", 1, "添加账号来源", "为一个服务添加账号来源（service 是服务 id，如 github、gmail、notion、linear；只收 Feed 能按账号读的服务）；同一服务同名时返回原来源。账号由本人在来源设置里选，选好之前不能拉取", "local_write",
-    closed({ service: { enum: [...FEED_ACCOUNT_SERVICES] }, name: { type: "string", minLength: 1, maxLength: 80 } }, ["service", "name"]),
+    closed({ service: { enum: [...FEED_ACCOUNT_SERVICES] }, name: { type: "string", minLength: 1 } }, ["service", "name"]),
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
   // The account is not a field of the source: it is the person's binding on the platform.
   update: define<{ source_id: string; name?: string; description?: string; scope?: string; feed_url?: string }, { source: FeedSourceRecord }>("update", 1, "修改来源", "修改来源名称、说明、范围或订阅地址", "local_write",
-    closed({ source_id: id, name: text, description: text, scope: text, feed_url: text }, ["source_id"]), sourceResult),
+    closed({ source_id: id, name: { type: "string" }, description: { type: "string" }, scope: text, feed_url: text }, ["source_id"]), sourceResult),
   delete: define<{ source_id: string; history_decision: SourceHistoryDecision }, { source: FeedSourceRecord; history_decision: SourceHistoryDecision }>("delete", 1, "删除来源",
     "删除来源；必须说明保留（retain_history）还是删除（delete_local_history）本地已收到的消息", "destructive",
     closed({ source_id: id, history_decision: { enum: ["retain_history", "delete_local_history"] } }, ["source_id", "history_decision"]),

@@ -1,7 +1,7 @@
 import type {SyncAuthority} from './index.js';
-import {isTransportBackoff,type syncTransportBackoff} from './transport-backoff.js';
+import {isTransportBackoff,BillingReadUnavailable,type syncTransportBackoff} from './transport-backoff.js';
 import {syncQuotaError,syncResponseMessage} from './quota.js';
-import {syncError} from './sync-errors.js';
+import {syncError,syncItemTooLarge} from './sync-errors.js';
 
 /**
  * Stop waiting the moment the request is cancelled, whatever the injected `fetch` does with its signal: a device stop or
@@ -20,7 +20,9 @@ function untilAborted<T>(pending:Promise<T>,signal:AbortSignal):Promise<T>{
 }
 
 // A rejected atomic batch has no committed members. Isolate its item-level error on retry.
-export class RejectedChangeBatch extends Error {}
+export class RejectedChangeBatch extends Error {
+  constructor(readonly responseCode:unknown,readonly status:number){super(syncResponseMessage(responseCode));}
+}
 
 export function syncTransport(ports:{
   endpoint():string;
@@ -42,7 +44,7 @@ export function syncTransport(ports:{
     recovery={authority,token,promise};
     return promise;
   };
-  const send=async(route:string,body?:string|Buffer,method=body===undefined?'GET':'POST',type='application/json',check=ports.assert,after?:number,partSignal?:AbortSignal)=>{
+  const send=async(route:string,body?:string|Buffer,method=body===undefined?'GET':'POST',type='application/json',check=ports.assert,after?:number,partSignal?:AbortSignal,allowBillingFallback=false)=>{
     const canSend=()=>{
       check();
       if(ports.cycleAbort?.()?.aborted)throw ports.backoff.currentError();
@@ -92,15 +94,15 @@ export function syncTransport(ports:{
       await untilAborted(ports.backoff.check(response,()=>{
         signal.throwIfAborted();
         check();
-      }),signal);
+      },allowBillingFallback),signal);
     }catch(error){
       if(isTransportBackoff(error))ports.onBackoff?.();
       throw error;
     }
     return {response,signal};
   };
-  const requestJson=async<T>(route:string,body:string|undefined,method:string,check:()=>void,after?:number,isolateRejection=false,signalOverride?:AbortSignal):Promise<T>=>{
-    const {response,signal}=await send(route,body,method,'application/json',check,after,signalOverride);
+  const requestJson=async<T>(route:string,body:string|undefined,method:string,check:()=>void,after?:number,isolateRejection=false,signalOverride?:AbortSignal,allowBillingFallback=false):Promise<T>=>{
+    const {response,signal}=await send(route,body,method,'application/json',check,after,signalOverride,allowBillingFallback);
     const text=await untilAborted(response.text(),signal);
     check();
     if(text.length>4*1024*1024)throw new Error('SYNC_RESPONSE_TOO_LARGE');
@@ -111,15 +113,16 @@ export function syncTransport(ports:{
       result=parsed as Record<string,unknown>;
     }catch{throw syncError('invalid','同步响应格式无效');}
     if(!response.ok){
-      if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch(syncResponseMessage(result.error));
+      if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch(result.error,response.status);
       if(result.error==='SYNC_ITEM_PURGED'||result.error==='SYNC_ITEM_EXPIRED')throw syncError('invalid','云端内容已过保留期或永久删除，本机原件仍保留');
       if(result.error==='SYNC_BLOB_MISSING'||result.error==='SYNC_BLOB_CORRUPT')throw syncError('invalid',syncResponseMessage(result.error));
       if(result.error==='SYNC_QUOTA_EXCEEDED')throw syncQuotaError();
+      if(result.error==='ITEM_TOO_LARGE'&&response.status===413)throw syncItemTooLarge();
       throw new Error(response.status===409?'同步版本已变化，请重试':response.status===401?'登录已失效，请重新登录':syncResponseMessage(result.error));
     }
     return result as T;
   };
-  const binary=async(route:string,body:Buffer|undefined,check:()=>void,partSignal?:AbortSignal)=>{
+  const binary=async(route:string,body:Buffer|undefined,check:()=>void,partSignal?:AbortSignal,target?:Uint8Array)=>{
     const {response,signal}=await send(route,body,body===undefined?'GET':'PUT','application/octet-stream',check,undefined,partSignal);
     if(!response.ok)throw syncError('invalid','同步附件传输失败');
     const limit=4*1024*1024;
@@ -135,8 +138,12 @@ export function syncTransport(ports:{
         if(part.done)break;
         length+=part.value.byteLength;
         if(length>limit)throw syncError('limit','同步附件分块过大');
-        chunks.push(part.value);
+        if(target){
+          if(length>target.byteLength)throw syncError('invalid','同步附件校验失败');
+          target.set(part.value,length-part.value.byteLength);
+        }else chunks.push(part.value);
       }
+      if(target)return target.subarray(0,length);
       return chunks.length===1?chunks[0]!:Buffer.concat(chunks,length);
     } catch(error) {
       void reader.cancel(error).catch(()=>undefined);
@@ -149,5 +156,20 @@ export function syncTransport(ports:{
     requestJson<T>(route,body===undefined?undefined:JSON.stringify(body),method,check,after,false,signal);
   const postChanges=<T>(body:string,isolateRejection:boolean,check:()=>void,after?:number)=>
     requestJson<T>('/v1/changes',body,'POST',check,after,isolateRejection);
-  return {binary,request,postChanges};
+  const optionalBillingRead=async(route:string)=>{
+    try {
+      return await requestJson(route,undefined,'GET',ports.assert,undefined,false,undefined,true);
+    } catch(error) {
+      if(error instanceof BillingReadUnavailable)return null;
+      throw error;
+    }
+  };
+  const round=async(includeQuota:boolean,allowBillingFallback:boolean)=>{
+    if(includeQuota){
+      const value=allowBillingFallback ? await optionalBillingRead('/v1/round') : await request('/v1/round');
+      if(value!==null)return {value,includeQuota:true};
+    }
+    return {value:await request('/v1/round?quota=0'),includeQuota:false};
+  };
+  return {binary,request,postChanges,round,quotaObservation:()=>optionalBillingRead('/v1/quota')};
 }

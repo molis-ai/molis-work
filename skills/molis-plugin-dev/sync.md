@@ -68,6 +68,9 @@ Host 从同一 Manifest 派生 `SyncRegistration.dependencies` 的完整发布�
 
 `platform/sync-transport` 的 `SyncBlobReference` 是精确字节的 SHA-256 十六进制摘要与大小，不是文件路径。`SyncContentCodec` 由 owner 在既有注册中兑现 encode/decode，返回共同 `SyncBlobSource`；只有声明给当前事件的引用才能读取。平台不遍历任意 JSON 猜附件。当前 Artifact 将导入文件原始字节及较大版本正文投影到 R2，还原并验证原 digest 后仍经原 owner 原子写入；Goals 使用下述完整聚合投影。小 inline 及 R2 投影是现行两种表示，不是历史兼容回退。各集合格式与原本的适配职责不改变。
 
+A file-backed owner can return `SyncBlobSource.readPart(offset, target, signal)` in place of an in-memory `bytes` value. Fill the provided buffer and return the number of bytes read. Resolve the file from the authorized owner identity and digest. On receive, use `SyncBlobReader.stage(reference, install)` to ask the coordinator to verify an event-declared attachment before preparing the owner record. Its installer runs only on an applying path and receives verified chunks and an authorization check. Keep temporary owner files private, recheck authorization immediately before atomic placement, and remove temporary files on failure or cancellation. Private transport staging still uses the registered protection port.
+
+
 上传先在 D1 准入并预留，再按固定 4 MiB 分块传入私有 R2，服务端校验各块和完整 SHA-256 后才允许写业务事件。下载经相同账号授权，分块校验及全体校验通过前不落业务事实。32 个附件请求的单轮预算耗尽后保留回执与本机暂存；已传完成的前缀不会让后续附件饥饿。退出或切换账号后拒绝迟到的缓存/owner 写入。调度、回收与其他 owner 接入范围以总规格为准。
 
 真实 Host 同时核对配置、账号、项目权限、插件生命周期和实现可用性，再注入可信回调；异步等待后重查授权。不能从网络 JSON 传 `authorize` 或自己拼 userId；配置不是授权。Manifest 声明但没有已注册适配器时必须显示未支持。
@@ -145,7 +148,9 @@ SQL 内容 owner 可声明 `ProjectReplicaTable.journalUpdateCondition`，仅决
 
 可选 `SyncReplicaAdapter.maintain()` 仅执行 owner 有界垃圾清理；正常轮次只调用已选集合，Runtime/分区包装保持同一激活授权。文件 owner 需同时拥有 `SyncDocumentStorage.withReadLock` 和 `compareAndSetChecked`，且共用同一跨进程锁；清理按锁内事实保留当前路径，提交在相同锁内再次验证复用的暂存字节。缺少这些端口只保留文件，不能靠 mtime 猜安全。不得用此端口执行任务或丢弃唯一未上传原件。
 
-本地空间复制使用独立 `ProjectCopyOwner` 数据端口，不放宽个人 `replica()` 准入。`snapshot(projectId)` 仅选定项目，`read(reference)` 仅明确依赖，`fork` 使用可信回执中的稳定新身份及项目映射，owner 明确重映射已校验的引用；正文不是 ID 查找表。kind 由绑定 owner 命名（owner ID 加冒号），未来 Runtime 接线须检查发布者/格式/激活，不允许占用别人的 kind。目标 `apply` 创建一次或验证已有相同结果，拒绝覆盖编辑后内容，最终撤权同事务回滚。当前 Form/Dataset/PPT/Lingguang/Images 已有本地端口，整项目入口、其余 owner 与公共 Runtime 复制装配尚在实现。Images 完整字节与终态记录经同一纯校验，连接和 runner 不入复制；已有删除技术历史时不能重新创建副本。
+本地空间复制使用独立 `ProjectCopyOwner` 数据端口，不放宽个人 `replica()` 准入。`snapshot(projectId)` 仅选定项目，`read(reference)` 仅明确依赖，`fork` 使用可信回执中的稳定新身份及项目映射，owner 明确重映射已校验的引用；正文不是 ID 查找表。kind 由绑定 owner 命名（owner ID 加冒号）。插件通过 `PluginSyncBinding.copy(direction)` 提供同一个 owner 合同。来源使用经验证的现有库只读连接，目标使用此次复制保留的项目与当前已授权安装。多个 kind 可归同一集合处理；`attachments(asset)` 仅列出保存在正文之外的原件摘要与字节数。`prepare` 按 owner 规则验证可携带原件，`apply` 创建一次或验证已有相同结果，在事务提交前复核授权。已撤权或已被删除的副本不能通过重试覆盖或复活。
+
+设置里的整项目复制根据实际 owner 返回的数据展示范围。独立分区库与项目主库都通过数据端口接入，并在项目隐藏期间写入。与连接绑定的凭据、运行中的执行状态和本地目录授权保留在源空间。附件读取通过可信 owner 入口，项目 ID、文件摘要与路径校验同样适用。
 
 放置服务的 `previewProjectCopy` 从已检查 owner 端口求明确依赖闭包，原项目新增、删除、修改或依赖变更使旧确认指纹失效；缺失/不可用依赖和未勾选项目会阻止确认。预览视图不含正文，JSON 字节估计不能冒充附件或云端容量。`projectCopyIdentities` 从可信空间和持久操作身份生成稳定新 ID，但不替代持久回执、目标提交编排或完整 owner 覆盖。离线或容量不足允许完整本机副本，显示待同步；复制不改变设备同步开关或集合选择。
 
@@ -154,3 +159,7 @@ SQL 内容 owner 可声明 `ProjectReplicaTable.journalUpdateCondition`，仅决
 复制尝试结束即关闭被保留的提交检查；每 20 个同步 owner 提交让出事件循环并复核授权，不把大批次期间的退出/撤权推迟到全部结束。Shelf 清理在同一授权下保存扫描位置，Host 的文档注册复用该适配器；关闭账号后缓存仍拒绝读写，重启可安全重扫。
 
 Module 持有的 Home 内容使用 home-store 的 path/owner，Host 从现有 HomeStoreDeclaration.replication 取得工厂并核对主人；插件目录不 import Module 实现。项目 section 墓碑在同一事务以空行集调用 owner restore，仅保留本机高水位，不恢复业务对象。
+
+For section-based project forks, opt in through SyncSectionsDefinition.copy and expose the binding through partitionSync. Return stable asset IDs, enumerate references and regenerate identities using the copy receipt. Reuse owner validation and the library transaction. Keep opaque user text unchanged. The owner must never replay approval effects.
+
+A collection that publishes fixed versions with object identities in its origin, metadata or payload can declare `copy.artifactVersions`. Report typed references from the saved version and project only the fields owned by the producer. Return null for unrelated types. Never infer identities from free text. The Artifact owner computes the digest and size of the projected payload.

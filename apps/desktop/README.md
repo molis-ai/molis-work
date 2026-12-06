@@ -84,3 +84,5 @@ The desktop bridge reads login methods with exactly `GET /api/personal/login?ent
 
 
 上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
+
+The macOS workspace wake notification asks only the main window at the verified Host origin to resume automatic sync. Focus and reconnect use the same opt-in scheduler.

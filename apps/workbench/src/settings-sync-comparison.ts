@@ -18,9 +18,9 @@ export const SYNC_COMPARISON_SCRIPT=String.raw`
         }
         if(!images.some(Boolean)&&a&&b&&typeof a==='object'&&typeof b==='object'&&!Array.isArray(a)&&!Array.isArray(b)){for(const k of new Set([...Object.keys(a),...Object.keys(b)]))walk(a[k],b[k],[...path,labels[k]?readText(labels[k]):k]);return;}
         changes.push({path:path.join(' › ')||readText("workbench.settings-sync-comparison.entire-item"),a,b,images});
-      };walk(view.local,view.remote,[]);
+      };walk(view.history&&view.local===undefined&&view.remote&&typeof view.remote==="object"&&!Array.isArray(view.remote)?{}:view.local,view.remote,[]);
       body.append(node('p','settings-muted',collection.title+' · '+readText("workbench.settings-sync-comparison.changed-fields")+' '+changes.length+(limited?' · '+readText("workbench.settings-sync-comparison.some-changes-not-expanded"):'')));
-      const localLabel="workbench.settings-sync-comparison.local-version",cloudLabel="workbench.settings-sync-comparison.cloud-version";
+      const localLabel="workbench.settings-sync-comparison.local-version",cloudLabel=view.history?"workbench.settings-sync-history.historical-version":"workbench.settings-sync-comparison.cloud-version";
       const table=node('table',''),head=node('tr','');
       for(const l of ["workbench.settings-sync-comparison.field",localLabel,cloudLabel])head.append(node('th','',readText(l)));
       table.append(head);table.style.cssText='width:100%;table-layout:fixed';

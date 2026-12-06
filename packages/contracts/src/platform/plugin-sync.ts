@@ -150,6 +150,8 @@ export interface PluginSyncBusinessDatabase extends PluginSyncBusinessReader {
 }
 export type PluginSyncOwnerContext = import('./plugin-sync-registration.js').AggregateReplicaContext & { readonly actorId: string };
 export interface PluginSyncCollectionOwner {
+  /** The owner alone knows whether two independent creations share one logical slot. */
+  isConcurrentSingleton?(event: import('./sync-transport.js').SyncEvent): boolean;
   authorizeKey(key:string,value?:unknown):void;
   read(key: string): unknown | null;
   apply(key: string, value: unknown | null): void;
@@ -168,10 +170,14 @@ export interface PluginSyncCollectionDefinition {
   create(database: PluginSyncBusinessDatabase, context: PluginSyncOwnerContext): PluginSyncCollectionOwner;
 }
 
-export type { SyncSectionTable, SyncSectionDeclaration, SyncSectionDefinition, SyncSectionsDeclaration, SyncSectionsDefinition } from "./plugin-sync-sections.js";
+export type { PortableSections, SyncSectionTable, SyncSectionDeclaration, SyncSectionDefinition, SyncSectionsDeclaration, SyncSectionsDefinition } from "./plugin-sync-sections.js";
 
 export interface PluginSyncCollectionCopy {
   readonly kind: string;
+  /** Portable origin and payload for immutable Artifact versions this collection produced. */
+  readonly artifactVersions?: import('../services/placement.js').ProjectCopyArtifactVersionOwner;
+  /** Additional reference kinds handled by this same collection owner. */
+  readonly kinds?: readonly string[];
   keys(database: PluginSyncBusinessReader, projectId: string): readonly string[];
   key(reference: import('../services/placement.js').ProjectCopyReference): string;
   validate(asset: import('../services/placement.js').ProjectCopyAsset, context: import('./plugin-sync-registration.js').AggregateReplicaContext): void;

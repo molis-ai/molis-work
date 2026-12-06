@@ -1,3 +1,4 @@
+import { inlineSyncBytes } from './fixtures/inline-sync-blob.js';
 import {ActionService} from '@molis-ai/molis-work-kernel';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -54,7 +55,7 @@ test('S-136 PCSYNC-25 independent SDK owner binds current identity, sends exact 
   const mutation = binding.replica.next()!, encoded = binding.content!.encode(mutation.key, mutation.value);
   assert.ok(encoded.blobs.some(blob => blob.digest === createHash('sha256').update(bytes).digest('hex')));
   const decoded = await target.content!.decode(mutation.key, encoded.value, async reference => {
-    const blob = encoded.blobs.find(row => row.digest === reference.digest); assert.ok(blob); return blob.bytes;
+    const blob = encoded.blobs.find(row => row.digest === reference.digest); assert.ok(blob); return inlineSyncBytes(blob);
   });
   target.replica.receive({ ...mutation, value: decoded, revision: 1 });
   assert.deepEqual(b.sample.read().notes['note-1'], { text: '完整正文', attachment: bytes.toString('base64') }); assert.equal(target.replica.next(), null);
@@ -97,7 +98,7 @@ test('S-136 PCSYNC-06/25 late attachment reads refuse after account cancellation
   f.sample.edit('note', { text: 'only source', attachment: Buffer.from('raw content').toString('base64') });
   const operation = binding.replica.next()!, encoded = binding.content!.encode(operation.key, operation.value);
   let resume!: () => void; const waiting = new Promise<void>(resolve => { resume = resolve; });
-  const decode = binding.content!.decode(operation.key, encoded.value, async ref => { await waiting; return encoded.blobs.find(blob => blob.digest === ref.digest)!.bytes; });
+  const decode = binding.content!.decode(operation.key, encoded.value, async ref => { await waiting; return inlineSyncBytes(encoded.blobs.find(blob => blob.digest === ref.digest)); });
   f.revoke(); resume(); await assert.rejects(decode, /ACCOUNT_REVOKED/);
   assert.throws(() => binding.replica.receive({ ...operation, revision: 1 }), /ACCOUNT_REVOKED/);
 });
@@ -227,7 +228,7 @@ for (const scenario of ['upload','policy-revoked','instance-stopped','account-ch
       assert.equal(client.status().error,null);
       assert.deepEqual(published,legacy.value);
       assert.ok(legacy.blobs.length>0);
-      assert.deepEqual(chunks,new Map(legacy.blobs.map(blob=>[blob.digest,Buffer.from(blob.bytes)])));
+      assert.deepEqual(chunks,new Map(legacy.blobs.map(blob=>[blob.digest,Buffer.from(inlineSyncBytes(blob))])));
       assert.equal(binding.replica.counts().pending,0);
     }else{
       assert.deepEqual(writes,[],'no blob reservation, chunk, completion or mutation may leave the host');

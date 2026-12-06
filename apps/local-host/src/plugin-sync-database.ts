@@ -105,13 +105,16 @@ export function pluginSyncTriggers(db: ReplicaDatabase, declaration: PluginDatab
 }
 
 /** The project belongs to the open library, never to a plugin argument or incoming envelope. */
-export function bindPluginSyncProject(db: ReplicaDatabase, manifest: PluginManifest, projectId?: string): void {
+export function bindPluginSyncProject(db: ReplicaDatabase, manifest: PluginManifest, projectId?: string, readOnly = false): void {
   for (const collection of manifest.sync?.collections ?? []) {
     const namespace = pluginSyncNamespace(manifest, collection.id);
     const row = db.prepare(`SELECT project_id FROM ${namespace}_context WHERE id=1`).get();
     if (!row) throw new Error('SYNC_LIBRARY_CONTEXT_MISSING');
     if (row.project_id !== null && row.project_id !== (projectId ?? null)) throw new Error('SYNC_LIBRARY_PROJECT_MISMATCH');
-    if (projectId && row.project_id === null) db.prepare(`UPDATE ${namespace}_context SET project_id=? WHERE id=1 AND project_id IS NULL`).run(projectId);
+    if (projectId && row.project_id === null) {
+      if(readOnly)throw new Error('SYNC_LIBRARY_PROJECT_MISSING');
+      db.prepare(`UPDATE ${namespace}_context SET project_id=? WHERE id=1 AND project_id IS NULL`).run(projectId);
+    }
     if (!db.prepare(`SELECT device FROM ${namespace}_replica_state WHERE id=1`).get()) throw new Error('SYNC_LIBRARY_STATE_MISSING');
   }
 }

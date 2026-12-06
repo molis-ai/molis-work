@@ -2,6 +2,7 @@ import { syncOwnerConnection } from './sync-owner-connections.js';
 import { passiveSyncRevisions } from './sync-status-revision.js';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
+import { guardSyncBlobReader } from '@molis-ai/molis-work-plugin-sdk';
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginSyncBinding, PluginSyncCollection } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, type RuntimeSyncCollection } from "@molis-ai/molis-work-plugin-runtime";
@@ -130,6 +131,7 @@ export function passivePartitionSync(
         }),
       next: (options) => use(({ replica }) => replica.next(options)),
       acknowledge: (key, id, revision) => use(({ replica }) => replica.acknowledge(key, id, revision)),
+      discardUnsubmitted: (key,id) => use(({replica}) => replica.discardUnsubmitted?.(key,id)),
       receive: (event, options) => use(({ replica }) => replica.receive(event, options)),
       cursor: () => use(({ replica }) => replica.cursor()),
       counts: () => use(({ replica }) => replica.counts()),
@@ -141,6 +143,7 @@ export function passivePartitionSync(
         return replica.hasProjectChanges(id);
       }),
       retryWaiting: () => use(({ replica }) => replica.retryWaiting?.()),
+      inspectCurrent: (key) => use(({ replica }) => replica.inspectCurrent?.(key)),
       inspectConflict: (key) => use(({ replica }) => replica.inspectConflict?.(key) ?? null),
       recoveries: () => use(({ replica }) => replica.recoveries?.() ?? []),
       inspectRecovery: (id) => use(({ replica }) => replica.inspectRecovery?.(id) ?? null),
@@ -160,12 +163,7 @@ export function passivePartitionSync(
       decode: (key, value, read) =>
         use(async (binding) =>
           binding.content
-            ? binding.content.decode(key, value, async (ref) => {
-                check();
-                const bytes = await read(ref);
-                check();
-                return bytes;
-              })
+            ? binding.content.decode(key, value, guardSyncBlobReader(read, check))
             : value,
         ),
     },

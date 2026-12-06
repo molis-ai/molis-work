@@ -104,7 +104,10 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
   };
   const registration: SyncRegistration = {
     locate:key=>objectLink(decode(key)[0]!,{surface:'artifacts',id:decode(key)[2]!}),selection: declared.selection, restoreTier: 'version-store', dependencies: [], title: declared.title,
-    content: library ? createArtifactSyncContent(spaceId) : createSyncJsonContent({ spaceId, authorize: check }),
+    content: library ? createArtifactSyncContent(spaceId, { home, authorize(projectId) {
+      check();
+      if (!projects().get(projectId)?.enabled) throw errors.version_sync_unavailable('项目或成果插件暂不可用');
+    } }) : createSyncJsonContent({ spaceId, authorize: check }),
     async refresh() {
       check();
       refreshed = await withCatalog({ homeDirectory: home }, readProjects);

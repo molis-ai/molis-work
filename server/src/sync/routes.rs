@@ -35,6 +35,7 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         space,
         cleanup,
         limit,
+        include_round_quota,
     } = access::authorize(&req, &url, &env, trace).await?;
     if url.path().starts_with("/v1/blobs/") {
         trace.enter("blobs");
@@ -46,7 +47,9 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
     }
     trace.enter("dispatch");
     let value = match (req.method(), url.path()) {
-        (Method::Get, "/v1/round") => round::read(&db, &space, limit, trace).await,
+        (Method::Get, "/v1/round") => {
+            round::read(&db, &space, include_round_quota.then_some(limit), trace).await
+        }
         (Method::Get, "/v1/policy") => {
             trace.enter("policy.read");
             policy_store::read(&db, &space).await
@@ -58,6 +61,10 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         (Method::Get, "/v1/quota/breakdown") => {
             trace.enter("quota.breakdown");
             quota::breakdown(&db, &space).await
+        }
+        (Method::Get, "/v1/trash/heads") => {
+            trace.enter("trash.heads");
+            retention::purged_heads(&req, &db, &space, crate::write_mode::writable(&env)?).await
         }
         (Method::Get, "/v1/trash") => {
             trace.enter("trash.list");
@@ -103,37 +110,45 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             trace.enter("changes.body");
             let input = super::protocol::changes_body(&mut req).await?;
             trace.enter("changes.validate");
-            if let Some(items) = batch_items(&input)? {
-                require(
-                    req.headers().get("x-molis-sync-after")?.is_none(),
-                    400,
-                    "INVALID_CURSOR",
-                )?;
-                let mut mutations = Vec::with_capacity(items.len());
-                for item in items {
-                    mutations.push(mutation::Mutation::parse(item, "write", None).await?);
-                }
-                trace.enter("changes.commit_batch");
-                return Ok(Response::from_json(
-                    &mutation::commit_batch(&db, &space, &mutations, limit).await?,
-                )?);
-            }
-            let mutation = mutation::Mutation::parse(&input, "write", None).await?;
             let cursor = req
                 .headers()
                 .get("x-molis-sync-after")?
                 .map(|s| {
                     s.parse::<i64>()
                         .ok()
-                        .filter(|n| *n >= 0)
+                        .filter(|n| (0..=9_007_199_254_740_991).contains(n))
                         .ok_or(Failure(400, "INVALID_CURSOR"))
                 })
                 .transpose()?;
-            trace.enter("changes.commit");
-            let mut receipt = mutation.commit(&db, &space, limit).await?;
+            let (mut receipt, namespace) = if let Some(items) = batch_items(&input)? {
+                let mut mutations = Vec::with_capacity(items.len());
+                for item in items {
+                    mutations.push(mutation::Mutation::parse(item, "write", None).await?);
+                }
+                let namespace = mutations[0].namespace;
+                if cursor.is_some() {
+                    require(
+                        mutations.iter().all(|entry| entry.namespace == namespace),
+                        400,
+                        "INVALID_CURSOR",
+                    )?;
+                }
+                trace.enter("changes.commit_batch");
+                (
+                    mutation::commit_batch(&db, &space, &mutations, limit).await?,
+                    namespace,
+                )
+            } else {
+                let mutation = mutation::Mutation::parse(&input, "write", None).await?;
+                trace.enter("changes.commit");
+                (
+                    mutation.commit(&db, &space, limit).await?,
+                    mutation.namespace,
+                )
+            };
             if let Some(after) = cursor {
                 trace.enter("changes.followup");
-                match changes::followup(limit, &db, &space, mutation.namespace, after).await {
+                match changes::followup(limit, &db, &space, namespace, after).await {
                     Ok(snapshot) => receipt["followup"] = snapshot,
                     // An old receipt can still be replayed after deselection. It
                     // confers no access to the now-disabled stream.

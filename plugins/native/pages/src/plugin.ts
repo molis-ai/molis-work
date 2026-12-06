@@ -6,12 +6,12 @@ import { pagesManifest } from "./manifest.js";
 import { createPagesActionHandlers, pagesActions, PAGES_SUBJECT_KIND, type PagesActionPorts } from "./actions.js";
 import { pagesCommentActions } from "./comment-actions.js";
 import { createPagesContentHandlers } from "./content-actions.js";
-import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID } from "./contract.js";
+import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, type PagesRecord } from "./contract.js";
 import { pagesErrors } from "./error.js";
 import { preparePagesImport, type PagesImportFile, type PreparedPagesImport } from "./import-files.js";
 import { PagesStore, type PagesSql, type PagesStores } from "./store.js";
 import { pagesUiContribution } from "./ui.js";
-import { promotePagesDocument } from "./promote.js";
+import { pagesArtifactLine, promotePagesDocument } from "./promote.js";
 import { pagesSkills } from "./skills.js";
 import { PAGES_INSTRUCTIONS } from "./prompts.js";
 
@@ -20,7 +20,7 @@ import { PAGES_INSTRUCTIONS } from "./prompts.js";
  * own (`databases.partition`); the 成果 it pins, the model and the uploaded-file reader come from the Runtime's services.
  */
 export function createPagesPlugin(): PluginDefinition {
-  return { manifest: pagesManifest, instructions: PAGES_INSTRUCTIONS, methods: pagesSkills, async start(context) {
+  return { manifest: pagesManifest, partitionSync:syncBindings, instructions: PAGES_INSTRUCTIONS, methods: pagesSkills, async start(context) {
     for (const permission of pagesManifest.permissions) context.requireGrant(permission.permission);
     const database = context.services?.database, artifacts = context.services?.artifacts, actions = context.services?.actions, partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "文档只在个人空间或项目里打开");
@@ -37,7 +37,7 @@ export function createPagesPlugin(): PluginDefinition {
     };
     const model = context.services?.model;
     const ports: PagesActionPorts = { ...stores,
-      readFixedVersion: (id, version) => readFixedVersion(artifacts, id, version),
+      readFixedVersion: (document, version) => readFixedVersion(artifacts, document, version),
       ...(database.transactionProjectRow && artifacts.join ? {
         promote: (id: string, goalId?: string) => promotePagesDocument(database, artifacts, partition, id, goalId),
       } : {}),
@@ -51,9 +51,10 @@ export function createPagesPlugin(): PluginDefinition {
   } };
 }
 
-function readFixedVersion(artifacts: PluginArtifactClient, id: string, version: number) {
+function readFixedVersion(artifacts: PluginArtifactClient, document: Pick<PagesRecord, 'id' | 'artifact_id'>, version: number) {
+  const { id } = document;
   let artifact: ReturnType<PluginArtifactClient["readOwn"]>;
-  try { artifact = artifacts.readOwn({ artifact_id: "pages-" + id, version }); }
+  try { artifact = artifacts.readOwn({ artifact_id: pagesArtifactLine(document), version }); }
   catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "artifacts.plugin_denied") return null;
     throw error;

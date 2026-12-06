@@ -14,7 +14,7 @@ import { DATASET_INSTRUCTIONS } from "./prompts.js";
  * partition's own `dataset` library (`databases.partition`); the 成果 it pins, the model and the actions it routes come from the Runtime's services.
  */
 export function createDatasetPlugin(): PluginDefinition {
-  return { manifest: datasetManifest, instructions: DATASET_INSTRUCTIONS, async start(context) {
+  return { manifest: datasetManifest, partitionSync: syncBindings, instructions: DATASET_INSTRUCTIONS, async start(context) {
     for (const permission of datasetManifest.permissions) context.requireGrant(permission.permission);
     const database = context.services?.database, artifacts = context.services?.artifacts;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供数据表库");

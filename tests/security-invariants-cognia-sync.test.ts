@@ -1,3 +1,4 @@
+import { inlineSyncBytes } from './fixtures/inline-sync-blob.js';
 import {openCogniaStore, openCogniaSyncStore} from "./fixtures/plugin-sync-stores.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -40,6 +41,6 @@ test('S-129 PCSYNC-14 malformed knowledge projections are permanent owner refusa
  const codec=createSyncJsonContent({spaceId,authorize(){},...cogniaSyncProjection});
  for(const value of [null,[],{graph:null}])assert.throws(()=>codec.encode(key,value),{code:'cognia.invalid',kind:'invalid'});
  const malformed={graph:{versions:[null]},padding:'x'.repeat(70000)},transport=createSyncJsonContent({spaceId,authorize(){}}).encode(key,malformed);let reads=0;
- await assert.rejects(codec.decode(key,transport.value,async ref=>{reads++;const block=transport.blobs.find(row=>row.digest===ref.digest);assert.ok(block,'owner cannot request a raw version after seeing a null entry');return block.bytes;}),{code:'cognia.invalid',kind:'invalid'});
+ await assert.rejects(codec.decode(key,transport.value,async ref=>{reads++;const block=transport.blobs.find(row=>row.digest===ref.digest);assert.ok(block,'owner cannot request a raw version after seeing a null entry');return inlineSyncBytes(block);}),{code:'cognia.invalid',kind:'invalid'});
  assert.equal(reads,transport.blobs.length,'only declared JSON blocks are read; malformed original bytes are never requested');
 });

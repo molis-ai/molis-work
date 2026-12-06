@@ -49,3 +49,5 @@ pnpm --filter @molis-ai/molis-work-plugin-work-brief typecheck
 ```bash
 pnpm --filter @molis-ai/molis-work-plugin-work-brief build
 ```
+
+Independent homepage creation is identified by the owner for the conflict card. A user choice still requires the exact conflict state and revision.

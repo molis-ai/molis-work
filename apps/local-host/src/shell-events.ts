@@ -8,7 +8,7 @@ import { isInvalidateTopic, mergeInvalidateTargets, type ShellEventFrame } from 
 
 type Invalidation = Extract<ShellEventFrame, { kind: "invalidate" }>;
 type Change = Omit<Invalidation, "seq">;
-type Word = Change | { kind: "attention" | "directory"; partition_id: string | null };
+type Word = Change | { kind: "sync.status"; partition_id: null } | { kind: "attention" | "directory"; partition_id: string | null };
 type PendingChange = { target: InvalidateTarget; origin?: string; onlyIfChanged: boolean };
 type Listener = (frame: ShellEventFrame) => void;
 type RetainedFrame = { frame: ShellEventFrame; owner?: WeakRef<RefreshOwner>; reader?: WeakRef<AbortSignal> };
@@ -144,6 +144,7 @@ export class ShellEvents {
     return () => { this.listeners.delete(receive); if (end) this.lifetime.signal.removeEventListener("abort", end); };
   }
   directory(partition_id: string | null): void { this.publish({ kind: "directory", partition_id }); }
+  syncStatus(): void { this.publish({ kind: "sync.status", partition_id: null }); }
   attention(partition_id: string | null): void { this.publish({ kind: "attention", partition_id }); }
 
   invalidate(owner: RefreshOwner, input?: unknown, origin?: string, onlyIfChanged = false): void {

@@ -197,6 +197,7 @@ export type PluginUpgradeContext = Omit<PluginStartContext, "services"> & {
 export type PartitionSyncContext = Pick<PluginStartContext, "project_id" | "sync" | "copy"> & {
   readonly services?: Pick<PluginHostServices, "sync" | "ownerFiles" | "due"> & {
     readonly database?: Pick<NonNullable<PluginHostServices["database"]>, "get">;
+    readonly project_database?: Pick<NonNullable<PluginHostServices["project_database"]>, "get">;
   };
 };
 

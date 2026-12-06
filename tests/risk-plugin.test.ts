@@ -1,3 +1,4 @@
+import { inlineSyncBytes } from './fixtures/inline-sync-blob.js';
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -34,7 +35,7 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   };
   const transfer = async (mutation: ReturnType<typeof next>, revision: number) => {
     const packed = a.content!.encode(mutation.key, mutation.value);
-    const value = await b.content!.decode(mutation.key, packed.value, async ref => packed.blobs.find(blob => blob.digest === ref.digest)!.bytes);
+    const value = await b.content!.decode(mutation.key, packed.value, async ref => inlineSyncBytes(packed.blobs.find(blob => blob.digest === ref.digest)));
     const event = { ...mutation, value, revision };
     await b.prepare(event);
     b.withReplica(replica => replica.receive(event));

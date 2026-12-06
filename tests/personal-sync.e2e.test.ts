@@ -14,20 +14,30 @@ test('T6 HTTP status and cursor pages after Runtime value authorization changes'
   assert.deepEqual(result.pagesAfterRevocation, [100,65]);
 });
 
-test('T6 settings keeps an expanded history across the five-second poll and rejects a late partition page', {timeout:60000}, async t => {
+test('T6 settings keeps an expanded history across a shared SSE notification and rejects a late partition page', {timeout:60000}, async t => {
   const browser = await openGoalBrowser(t, 'empty', seedBoard);
   if (!browser) return;
   await browser.command('Page.addScriptToEvaluateOnNewDocument', {source: `(() => {
     const original = window.fetch.bind(window);
     const selection = {plugin_id:'system.test',publisher_id:'molis',publisher_signature:'demo',collection_id:'items',schema_version:1};
     const item = key => ({key,reason:key});
-    window.polls = 0; window.pageQueries = [];
+    window.statusReads = 0; window.pageQueries = [];window.wakes=[];
+    let seq=0;
+    const stream=new ReadableStream({start(controller){
+      window.syncHint=()=>{
+        const [epoch,start]=(document.querySelector('meta[name="molis-work-event-cursor"]')?.content||'test:0').split(':');
+        seq=Math.max(seq,Number(start))+1;
+        controller.enqueue(new TextEncoder().encode('id: '+epoch+':'+seq+'\\nevent: sync.status\\ndata: '+JSON.stringify({kind:'sync.status',partition_id:null,seq})+'\\n\\n'));
+      };
+    }});
     window.fetch = async (input, init) => {
       const url = new URL(String(input), location.href);
+      if(url.pathname==='/api/events')return new Response(stream,{headers:{'Content-Type':'text/event-stream'}});
+      if(url.pathname==='/api/sync/wake'){window.wakes.push(JSON.parse(init.body).reason);return Response.json({available:true});}
       if (url.pathname === '/api/sync' && !url.search) {
-        window.polls++;
+        window.statusReads++;
         return Response.json({available:true,device:{automatic:false},policy:{spaceId:'demo',revision:1,selections:[selection]},progress:{selected:1},unavailable:[],
-          collections:[{selection,title:'Records',pending:window.polls,decisionCount:101,waitingCount:0,conflicts:[item('first')],failures:[],
+          collections:[{selection,title:'Records',pending:window.statusReads,decisionCount:101,waitingCount:0,conflicts:[item('first')],failures:[],
             partitions:[{id:'a',title:'A'},{id:'b',title:'B'}],nextConflict:{key:'first',waiting:false,snapshot:'snap'}}]});
       }
       if (url.pathname !== '/api/sync/conflicts') return original(input, init);
@@ -39,8 +49,13 @@ test('T6 settings keeps an expanded history across the five-second poll and reje
   })()`}, browser.sessionId);
   await browser.navigate(() => browser.command('Page.navigate', {url:browser.origin+'/settings/sync'}, browser.sessionId));
   await browser.waitFor("!!document.querySelector('[data-sync-conflicts] select')");
-  await browser.evaluate("window.input=document.querySelector('[data-collection]');document.querySelector('[data-sync-history] details').open=true;window.initialPoll=window.polls");
-  await browser.waitFor('window.polls>window.initialPoll');
+  await browser.evaluate("window.input=document.querySelector('[data-collection]');document.querySelector('[data-sync-history] details').open=true;window.initialReads=window.statusReads");
+  await browser.evaluate("window.begin=performance.now();window.syncHint()");
+  await browser.waitFor('window.statusReads>window.initialReads');
+  assert.ok(await browser.evaluate<boolean>("performance.now()-window.begin<500"),'SYNC-PERF-02 shared SSE drives a prompt status read');
+  await browser.evaluate("for(let n=0;n<10;n++)window.dispatchEvent(new Event('focus'))");
+  await browser.waitFor('window.wakes.length===1');
+  assert.deepEqual(await browser.evaluate('window.wakes'),['focus']);
   assert.equal(await browser.evaluate("window.input===document.querySelector('[data-collection]') && document.querySelector('[data-sync-history] details').open"), true);
   await browser.evaluate("const s=document.querySelector('[data-sync-conflicts] select');s.value='a';s.dispatchEvent(new Event('change'));s.value='b';s.dispatchEvent(new Event('change'))");
   await browser.waitFor("document.querySelector('[data-sync-conflicts] code')?.textContent==='b'");
@@ -161,6 +176,98 @@ test('sync settings: failed save retains selection and retry saves it',{timeout:
   }
 });
 
+test('SYNC-UX-01 settings selects transitive dependencies, clears dependents, and saves the resulting scope',{timeout:60000},async t=>{
+  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const original=window.fetch.bind(window);
+    const selection=id=>({plugin_id:'fixture',publisher_id:'fixture',publisher_signature:'fixed',collection_id:id,schema_version:1});
+    const collection=(id,title,group,dependencies=[])=>({selection:id,title,group,dependencies,pending:0,decisionCount:0,waitingCount:0,conflicts:[],failures:[]});
+    const projects=selection('projects'),approvals=selection('approvals'),requirements=selection('requirements');
+    const collections=[collection(projects,'项目','platform'),collection(approvals,'项目审批','platform',[projects]),
+      collection(requirements,'要求与认可','platform',[approvals]),collection(selection('notes'),'笔记','plugin'),
+      collection(selection('unavailable'),'暂不可用','plugin',[selection('missing')])];
+    let policy={spaceId:'fixture',revision:0,selections:[]};
+    window.fetch=async(url,init)=>{
+      const path=new URL(String(url),location.href).pathname;
+      if(!['/api/sync','/api/sync/policy'].includes(path))return original(url,init);
+      if(path==='/api/sync/policy'){
+        policy={...JSON.parse(init.body),revision:1};
+        window.scope=policy.selections.map(row=>row.collection_id);
+      }
+      return Response.json({available:true,device:{automatic:false},policy,collections,unavailable:[],progress:{selected:policy.selections.length}});
+    };
+  })();`},b.sessionId);
+  await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/settings/sync'},b.sessionId));
+  await b.waitFor("document.querySelectorAll('[data-collection]').length===5");
+  const checked=()=>b.evaluate<string[]>("Array.from(document.querySelectorAll('[data-collection]:checked'),row=>row.dataset.collection)");
+  const notice=()=>b.evaluate<string>("document.querySelector('[data-sync-selection-notice]').textContent");
+  await b.click('[data-collection="2"]');
+  assert.deepEqual(await checked(),['0','1','2']);
+  assert.match(await notice(),/项目.*项目审批/);
+  await b.click('[data-collection="0"]');
+  assert.deepEqual(await checked(),[]);
+  assert.match(await notice(),/项目审批.*要求与认可/);
+  await b.click('[data-sync-selection="all"]');
+  assert.deepEqual(await checked(),['0','1','2','3']);
+  await b.click('[data-sync-selection="none"]');
+  assert.deepEqual(await checked(),[]);
+  await b.click('[data-sync-selection="core"]');
+  assert.deepEqual(await checked(),['0','1','2']);
+  await b.click('[data-sync-form] button[type=submit]');
+  await b.waitFor('window.scope?.length===3');
+  assert.deepEqual(await b.evaluate('window.scope'),['projects','approvals','requirements']);
+});
+
+test('SYNC-PERF-01 quota details display the newest observation from the current space',{timeout:60000},async t=>{
+  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const original=window.fetch.bind(window);
+    window.quotaSpace='before';window.quotaRequests=[];
+    window.fetch=async(input,init)=>{
+      const url=new URL(String(input),location.href);
+      if(url.pathname==='/api/sync')return Response.json({available:true,device:{automatic:false},
+        policy:{spaceId:window.quotaSpace,revision:0,selections:[]},quota:{usedBytes:0,limitBytes:100000000},
+        progress:{selected:0},collections:[],unavailable:[]});
+      if(url.pathname!=='/api/sync/quota')return original(input,init);
+      const space=new Headers(init.headers).get('x-molis-sync-space');
+      const limit=await new Promise(resolve=>window.quotaRequests.push({space,resolve}));
+      return Response.json({currentBytes:2000000,trashBytes:0,historyBytes:0,reservedAttachmentBytes:0,
+        quota:{usedBytes:2000000,limitBytes:limit}});
+    };
+  })();`},b.sessionId);
+  await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/settings/sync'},b.sessionId));
+  await b.waitFor("document.querySelector('[data-sync-quota]')?.textContent.includes('0.00 / 100 MB')");
+  const details='[data-sync-quota-details] summary';
+  const display="document.querySelector('[data-sync-quota]').textContent";
+  const rows="document.querySelector('[data-sync-quota-rows]').textContent";
+  await b.click(details);
+  await b.waitFor('window.quotaRequests.length===1');
+  await b.click(details);
+  await b.click(details);
+  await b.waitFor('window.quotaRequests.length===2');
+  await b.evaluate('window.quotaRequests[1].resolve(240000000)');
+  await b.waitFor(display+".includes('2.00 / 240 MB')");
+  await b.evaluate('window.quotaRequests[0].resolve(120000000);new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  assert.match(await b.evaluate<string>(display),/2.00 \/ 240 MB/);
+  await b.click('[data-sync-reload]');
+  await b.waitFor("!document.querySelector('[data-sync-reload]').disabled");
+  assert.match(await b.evaluate<string>(display),/2.00 \/ 240 MB/,'a status refresh with the old observation must not overwrite the total');
+  await b.click(details);
+  await b.click(details);
+  await b.waitFor('window.quotaRequests.length===3');
+  await b.evaluate("window.quotaSpace='after'");
+  await b.click('[data-sync-reload]');
+  await b.waitFor("document.querySelector('[data-sync-identity]').textContent.includes('after')");
+  await b.click(details);
+  await b.waitFor('window.quotaRequests.length===4');
+  await b.evaluate('window.quotaRequests[3].resolve(90000000)');
+  await b.waitFor(display+".includes('2.00 / 90 MB')");
+  await b.evaluate('window.quotaRequests[2].resolve(360000000);new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  assert.deepEqual(await b.evaluate('window.quotaRequests.map(request=>request.space)'),['before','before','before','after']);
+  assert.match(await b.evaluate<string>(display),/2.00 \/ 90 MB/);
+  assert.match(await b.evaluate<string>(rows),/2.00 MB/);
+});
+
 test('waiting linked assets offers retry, not destructive conflict choices',{timeout:60000},async t=>{
   const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
@@ -211,7 +318,7 @@ test('PCSYNC-14/16/18, PCSYNC-OPT-18 and SCKP-03 sync comparison, transfer progr
       if(path==='/api/sync/recovery')return Response.json({id:'1',key:'asset',revision:8,local:{title:'保留的正文'},remote:{title:'采用的正文'}});
       if(path==='/api/sync/restore-recovery')window.syncRecovery=JSON.parse(init.body);
       if(path==='/api/sync/trash')return Response.json({items:trash?[{namespace:JSON.stringify([selection.plugin_id,selection.publisher_id,selection.publisher_signature,selection.collection_id,1]),key:'deleted',revision:11,expiresAt:Date.now()+86400000}]:[],more:false,next:null,permanentCleanup:window.allowSyncPurge===true});
-      if(path==='/api/sync/quota')return Response.json({currentBytes:500000,trashBytes:250000,historyBytes:500000,reservedAttachmentBytes:0});
+      if(path==='/api/sync/quota')return Response.json({currentBytes:500000,trashBytes:250000,historyBytes:500000,reservedAttachmentBytes:0,quota:{usedBytes:1250000,limitBytes:150000000}});
       if(path==='/api/sync/purge-trash'){window.syncPurge=JSON.parse(init.body);trash=false;}
       return Response.json(state());
     };
@@ -232,7 +339,7 @@ test('PCSYNC-14/16/18, PCSYNC-OPT-18 and SCKP-03 sync comparison, transfer progr
   assert.equal(await b.evaluate('window.syncDecision.revision'),7);
   assert.equal(await b.evaluate('window.syncDecision.state'),'a'.repeat(64));
   assert.equal(await b.evaluate('window.syncSpaceHeader'),'test-space');
-  await b.evaluate('window.syncConflictTransfer.done=7');
+  await b.evaluate("window.syncConflictTransfer.done=7;for(const stream of window.molisShellStreams.values())for(const reader of stream.readers)reader.frame({kind:'sync.status',seq:1,partition_id:null})");
   await b.waitFor(progress+"?.textContent.includes('70%')");
   assert.equal(await b.evaluate('window.syncResolutionRequests'),1);
   await b.evaluate('window.finishSyncConflict()');
@@ -248,6 +355,7 @@ test('PCSYNC-14/16/18, PCSYNC-OPT-18 and SCKP-03 sync comparison, transfer progr
   await b.evaluate("document.querySelectorAll('[data-sync-dialog][open]').forEach(dialog=>dialog.close());window.allowSyncPurge=true");
   await b.click('[data-sync-quota-details] summary');
   await b.waitFor("document.querySelector('[data-sync-quota-rows]').textContent.includes('0.25 MB')");
+  assert.match(await b.evaluate<string>("document.querySelector('[data-sync-quota]').textContent"),/1.25 \/ 150 MB/);
   await b.click('[data-sync-trash]');
   await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open] button')].some(button=>button.textContent==='永久删除')");
   await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] button')].find(button=>button.textContent==='永久删除').click()");
@@ -265,11 +373,11 @@ test('PCSYNC-16 cloud history is discoverable without local history, paginated a
     window.fetch=async(input,init={})=>{const url=new URL(String(input),location.href),path=url.pathname;if(!path.startsWith('/api/sync'))return original(input,init);
       if(path==='/api/sync/history/keys'){
         keyReads++;if(keyReads===1)return Response.json({error:'synthetic history read failure'},{status:503});
-        return Response.json({items:[{key:url.searchParams.has('after')?'long-'+('x'.repeat(300)):'asset',currentRevision:current,versions:1,retainedAt:1000}],more:!url.searchParams.has('after'),next:'asset'});
+        return Response.json({items:[{key:url.searchParams.has('after')?'long-'+('x'.repeat(300)):'asset',title:url.searchParams.has('after')?undefined:'本机标题',currentRevision:current,versions:1,retainedAt:1000}],more:!url.searchParams.has('after'),next:'asset'});
       }
       if(path==='/api/sync/recoveries')return Response.json({items:[]});
       if(path==='/api/sync/history')return Response.json({items:[{revision:7,createdAt:1000,current:false,retained:true,action:'archive'}],more:false,next:null,currentRevision:current});
-      if(path==='/api/sync/history/version')return Response.json({key:'asset',revision:7,createdAt:1000,currentRevision:current,retained:true,value:{title:'云端保留正文',literal:'<img src=x onerror=window.historyInjected=true>'}});
+      if(path==='/api/sync/history/version')return Response.json({key:'asset',revision:7,createdAt:1000,currentRevision:current,retained:true,local:{title:'本机原版'},value:{title:'云端保留正文',literal:'<img src=x onerror=window.historyInjected=true>'}});
       if(path==='/api/sync/history/restore'){window.historyRestores.push(JSON.parse(init.body));if(window.historyRestores.length===1)return Response.json({error:'synthetic restore failure'},{status:503});current=9;}
       if(path==='/api/sync/history/purge')window.historyPurges.push(JSON.parse(init.body));
       return Response.json(state());
@@ -293,6 +401,8 @@ test('PCSYNC-16 cloud history is discoverable without local history, paginated a
   await b.click('[data-sync-dialog][open] .sync-row button');await b.waitFor("document.querySelectorAll('[data-sync-dialog][open]').length===2");
   await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open]')].at(-1)?.querySelector('.mw-form__body .sync-row button')");
   await b.click('[data-sync-dialog][open]:last-of-type .sync-row button');await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open] pre')].some(pre=>pre.textContent.includes('云端保留正文'))");
+  assert.equal(await b.evaluate("document.querySelector('[data-sync-dialog][open] summary')?.textContent"),'本机标题');
+  assert.equal(await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] table')].some(table=>table.textContent.includes('本机原版')&&table.textContent.includes('云端保留正文'))"),true);
   assert.equal(await b.evaluate('window.historyInjected===undefined'),true);
   await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open]')].at(-1).querySelector('footer button').click()");await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open] [role=alert]')].some(p=>p.textContent.includes('synthetic restore failure'))");
   assert.equal(await b.evaluate("document.querySelectorAll('[data-sync-dialog][open]').length"),3,'failed restore keeps the inspected preview');
@@ -332,7 +442,7 @@ test('PCSYNC-27 resident indicator reports conflict and offline states without s
  await b.waitFor("document.querySelector('.bar-account-sync[data-sync-indicator]')?.dataset.syncPhase==='offline'&&document.querySelector('a[data-sync-indicator]')?.dataset.syncPhase==='offline'");
  assert.equal(await b.evaluate("[...document.querySelectorAll('[data-sync-indicator]')].some(el=>el.textContent.includes('已同步'))"),false);
 });
-test('PCSYNC-OPT-18 grouped collections, transfer progress, and local project structure copy discloses what stays in the original',{timeout:60000},async t=>{
+test('PCSYNC-OPT-18 grouped collections, transfer progress, and portable project copy discloses what stays in the original',{timeout:60000},async t=>{
   const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
   await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
     const original=window.fetch.bind(window);
@@ -343,11 +453,11 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and local project st
       const path=new URL(String(url),location.href).pathname;
       if(!path.startsWith('/api/sync'))return original(url,init);
       if(path==='/api/sync/copy/projects')return Response.json({projects:[{project_id:'p1',display_name:'Local Alpha'},{project_id:'p2',display_name:'Local Beta'}]});
-      if(path==='/api/sync/copy/preview')return Response.json({projects:[{project_id:'p1',display_name:'Local Alpha'},{project_id:'p2',display_name:'Local Beta'}],preview:{assetCount:2,savedBytes:330,fingerprint:'f'.repeat(64)}});
-      if(path==='/api/sync/copy/execute'){window.copyExecCalls.push(JSON.parse(init.body));return Response.json({copied:true});}
+      if(path==='/api/sync/copy/preview')return Response.json({projects:[{project_id:'p1',display_name:'Local Alpha',content:[{title:'Design documents',objectCount:3,savedBytes:330,attachmentBytes:500}]},{project_id:'p2',display_name:'Local Beta',content:[]}],quota:{availableBytes:100,exceedsAvailable:true},estimatedBytes:830,missingOwners:[],unsupportedPlugins:['Offline Tool'],preview:{blockers:[],assetCount:2,savedBytes:330,fingerprint:'f'.repeat(64)}});
+      if(path==='/api/sync/copy/execute'){window.copyExecCalls.push(JSON.parse(init.body));return Response.json({status:'local_ready_pending_sync',unsupportedPlugins:['Offline Tool']});}
       return Response.json({
         available:true,device:{automatic:true},policy:{spaceId:'opt18-space',revision:1,selections:[platformSel,pluginSel]},
-        running:true,transfer:{done:2500000,total:10000000},error:null,lastSuccess:null,
+        running:true,continuing:true,transfer:{done:2500000,total:10000000},error:null,lastSuccess:null,
         progress:{selected:2,pending:1,conflicts:0,waiting:0,failures:0,unavailable:0,complete:false},
         collections:[{selection:platformSel,title:'项目目录',group:'platform',pending:0,decisionCount:0,waitingCount:0,conflicts:[],failures:[]},{selection:pluginSel,title:'文档与文件夹',group:'plugin',pending:1,decisionCount:0,waitingCount:0,conflicts:[],failures:[]}],
         unavailable:[],
@@ -355,26 +465,61 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and local project st
     };
   })();`},b.sessionId);
   await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/settings/sync'},b.sessionId));
-  await b.waitFor("document.querySelector('[data-sync-status]')?.textContent.includes('2.5/10.0 MB')");
+  await b.waitFor("document.querySelector('[data-sync-status]')?.textContent.includes('正在分批继续同步… · 2.5/10 MB')");
   const fieldsText=await b.evaluate<string>("document.querySelector('[data-sync-fields]').textContent");
   assert.ok(fieldsText.includes('平台与项目'),fieldsText);
   assert.ok(fieldsText.includes('插件内容'),fieldsText);
-  assert.equal(await b.evaluate("document.querySelector('[data-sync-copy-local]').textContent"),'从本地复制项目结构');
+  assert.equal(await b.evaluate("document.querySelector('[data-sync-copy-local]').textContent"),'从本地复制项目');
+  const boundary=await b.evaluate<string>("document.querySelector('[data-sync-local-boundary]').textContent");
+  for(const detail of ['目录读写授权','模型密钥','外部会话缓存','个人记忆','自建技能'])assert.ok(boundary.includes(detail));
   await b.click('[data-sync-copy-local]');
   await b.waitFor("document.querySelectorAll('[data-sync-dialog][open] input[type=checkbox]').length===2");
   await b.evaluate("document.querySelectorAll('[data-sync-dialog][open] input[type=checkbox]').forEach(el=>el.click())");
-  await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] footer button')].find(el=>el.textContent==='预览项目结构').click()");
-  await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open] p')].some(el=>el.textContent.includes('2 个项目')&&el.textContent.includes('文档、附件和其他插件内容仍留在本地原项目'))");
+  await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] footer button')].find(el=>el.textContent==='预览复制内容').click()");
+  await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open] p')].some(el=>el.textContent.includes('2 个项目')&&el.textContent.includes('830 字节'))");
   for(const [width,theme] of [[1440,'light'],[1024,'dark'],[390,'light']] as const){
     await b.command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false},b.sessionId);
     await b.evaluate("localStorage.setItem('molis-work:theme',"+JSON.stringify(theme)+");dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:"+JSON.stringify(theme)+"}))");
     assert.equal(await b.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
   }
+  const summary=await b.evaluate<string>("document.querySelector('[data-sync-dialog][open]').textContent");
+  for(const text of ['Design documents','3 项','500 字节','空间可能不足','本机目录授权','Offline Tool'])assert.ok(summary.includes(text),summary);
   assert.equal(await b.evaluate('window.copyExecCalls.length'),0,'preview must not execute copy before confirmation');
-  await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] footer button')].find(el=>el.textContent==='确认复制项目结构').click()");
+  await b.evaluate("[...document.querySelectorAll('[data-sync-dialog][open] footer button')].find(el=>el.textContent==='确认复制').click()");
   await b.waitFor('window.copyExecCalls.length===1');
+  await b.waitFor("[...document.querySelectorAll('[data-sync-dialog][open]')].some(el=>el.textContent.includes('已复制到这台设备')&&el.textContent.includes('工作终端')&&el.textContent.includes('Offline Tool'))");
   const exec=await b.evaluate<{projectIds:string[];fingerprint:string;operationId:string}>('window.copyExecCalls[0]');
   assert.deepEqual(exec.projectIds,['p1','p2']);
   assert.equal(exec.fingerprint,'f'.repeat(64));
   assert.ok(exec.operationId.length>10);
+});
+
+test('SYNC-UX-03 paged conflict resolution confirms exact versions, skips races and never chooses waiting items',{timeout:60000},async t=>{
+ const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
+ await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+   const original=window.fetch.bind(window),selection={plugin_id:'5079f23d-b962-4eb2-bc95-a97949994d1c',publisher_id:'example',publisher_signature:'test',collection_id:'records',schema_version:1};
+   window.batchWrites=[];window.batchReads=[];
+   window.fetch=async(input,init={})=>{
+     const url=new URL(String(input),location.href),path=url.pathname;
+     if(!path.startsWith('/api/sync'))return original(input,init);
+     if(path==='/api/sync/conflicts')return Response.json({conflicts:[{key:'two',reason:'changed'},{key:'wait',waiting:true,reason:'dependency'}]});
+     if(path==='/api/sync/conflict'){const key=url.searchParams.get('key');window.batchReads.push(key);return Response.json({key,revision:window.batchWrites.length?8:7,state:key==='one'?'a'.repeat(64):'b'.repeat(64)});}
+     if(path==='/api/sync/resolve'){const value=JSON.parse(init.body);window.batchWrites.push(value);if(window.batchUnavailable)return Response.json({available:false});if(value.key==='one')return Response.json({error:'stale'},{status:409});}
+     return Response.json({available:true,device:{automatic:false},policy:{spaceId:'batch',revision:1,selections:[selection]},running:false,error:null,lastSuccess:null,progress:{selected:1,pending:0,conflicts:2,waiting:1,failures:0,unavailable:0,complete:false},collections:[{selection,title:'简报',pending:0,decisionCount:2,waitingCount:1,conflicts:[{key:'one',reason:'sync.singleton-created'}],nextConflict:{key:'one',waiting:false,snapshot:'v'},failures:[]}],unavailable:[]});
+   };
+ })();`},b.sessionId);
+ await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/settings/sync'},b.sessionId));
+ await b.waitFor("document.querySelector('[data-sync-conflicts]')?.textContent.includes('两台设备各自新建')");
+ await b.evaluate("[...document.querySelectorAll('[data-sync-conflicts] button')].find(x=>x.textContent==='本集合全部使用云端').click()");
+ await b.waitFor("document.querySelector('[data-sync-dialog][open]')?.textContent.includes('2 个冲突')");
+ assert.deepEqual(await b.evaluate('window.batchReads'),['one','two']);
+ assert.equal(await b.evaluate('window.batchWrites.length'),0);
+ await b.click('[data-sync-dialog][open] footer button');
+ await b.waitFor("document.querySelector('[data-sync-dialog][open]')?.textContent.includes('已处理 1 项，跳过 1 项')");
+ assert.deepEqual(await b.evaluate('window.batchWrites.map(({key,choice,state,revision})=>[key,choice,state,revision])'),[['one','remote','a'.repeat(64),7],['two','remote','b'.repeat(64),7]]);
+ await b.evaluate("document.querySelector('[data-sync-dialog][open]').close();window.batchWrites=[];window.batchUnavailable=true;[...document.querySelectorAll('[data-sync-conflicts] button')].find(x=>x.textContent==='本集合全部保留本机').click()");
+ await b.waitFor("document.querySelector('[data-sync-dialog][open]')?.textContent.includes('2 个冲突')");
+ await b.click('[data-sync-dialog][open] footer button');
+ await b.waitFor("document.querySelector('[data-sync-dialog][open] [role=alert]')?.textContent.includes('列表已变化')");
+ assert.equal(await b.evaluate('window.batchWrites.length'),1);
 });

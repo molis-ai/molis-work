@@ -59,7 +59,8 @@ export function personalSyncFixture(t:TestContext){
       const batch=Array.isArray(payload.changes);
       if(batch){
         assert.ok(payload.changes.length>0&&payload.changes.length<=20);
-        assert.equal(new Headers(init.headers).has('x-molis-sync-after'),false);
+        const after=new Headers(init.headers).get('x-molis-sync-after');
+        if(after!==null)assert.match(after,/^\d+$/);
       }
       const added:SyncEvent[]=[],receipts:{accepted:true;revision:number}[]=[];
       for(const {namespace,mutation:m} of (batch?payload.changes:[payload]) as {namespace:string;mutation:SyncMutation}[]){

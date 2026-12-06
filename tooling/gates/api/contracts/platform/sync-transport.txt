@@ -41,14 +41,23 @@ export interface ProjectReplicaTable {
     keepRoot?: boolean;
 }
 
+export interface SyncBlobReader {
+    (reference: SyncBlobReference): Promise<Uint8Array>;
+    stage?(reference: SyncBlobReference, install: (parts: AsyncIterable<Uint8Array>, authorize: () => void) => Promise<void>): Promise<void>;
+}
+
 export interface SyncBlobReference {
     digest: string;
     size: number;
 }
 
-export interface SyncBlobSource extends SyncBlobReference {
+export type SyncBlobSource = SyncBlobReference & ({
     bytes: Uint8Array;
-}
+    readPart?: never;
+} | {
+    bytes?: never;
+    readPart(offset: number, target: Uint8Array, signal?: AbortSignal): Promise<number>;
+});
 
 export interface SyncConflictInspection {
     key: string;
@@ -93,7 +102,7 @@ export interface SyncContentCodec {
         value: unknown;
         blobs: SyncBlobSource[];
     }>;
-    decode(key: string, value: unknown, read: (reference: SyncBlobReference) => Promise<Uint8Array>): Promise<unknown>;
+    decode(key: string, value: unknown, read: SyncBlobReader): Promise<unknown>;
 }
 
 export interface SyncEvent extends SyncMutation {
@@ -134,6 +143,7 @@ export interface SyncReplicaAdapter {
         excludeKeys?: readonly string[];
     }): SyncMutation | null;
     acknowledge(key: string, operationId: string, revision: number): void;
+    discardUnsubmitted?(key: string, operationId: string): void;
     receive(event: SyncEvent, options?: {
         retry?: boolean;
     }): void;
@@ -152,6 +162,7 @@ export interface SyncReplicaAdapter {
     }[];
     retryWaiting?(): void;
     resolve(key: string, choice: 'local' | 'remote', expectedRevision?: number, expectedState?: string): void;
+    inspectCurrent?(key: string): unknown;
     inspectConflict?(key: string): SyncConflictInspection | null;
     recoveries?(): SyncRecoveryRecord[];
     inspectRecovery?(id: string): SyncRecoveryInspection | null;

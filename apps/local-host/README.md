@@ -54,7 +54,7 @@ Web 和进程内嵌入式 MCP 通过 `ensureSystemAgentService` 装配 Agent/Git
 | [src/mcp-server.ts](src/mcp-server.ts) | 对外 MCP 装配；公共动作转发、上下文及历史入口 |
 | [src/mcp-call-id.ts](src/mcp-call-id.ts) | MCP 错误文本与结果 `_meta` 里的调用编号（只在这次操作留了行时带） |
 | [src/mcp-v1-tool.ts](src/mcp-v1-tool.ts) | 管理入口 v1 项目工具：解析路径与项目，保留原空 scope 绑定，再用私有管理动作工厂接好端口；`LocalMcpServer` 只转调这一个函数 |
-| [src/action-gateway.ts](src/action-gateway.ts)、[src/action-gateway-http.ts](src/action-gateway-http.ts) | 常驻 Host 的通用动作通道，复用原授权与执行核心 |
+| [src/action-gateway.ts](src/action-gateway.ts)、[src/action-gateway-http.ts](src/action-gateway-http.ts) | 常驻 Host 唯一的内部网关 `/api/internal/action-service`：请求头 `x-molis-work-operation` 先认出操作（`postToResidentHost` 按请求体的 `operation` 自动带上），再做该操作读请求体之前的检查、按它原来的上限边收边量请求体（超过当场 413），请求体的 `operation` 须与请求头一致；动作目录复用原授权与执行核心 |
 | [src/mcp-catalog.ts](src/mcp-catalog.ts) | 平台工具 + 已授权动作合成目录 |
 | [src/project-deletion-service.ts](src/project-deletion-service.ts)、[src/mcp-context-gateway.ts](src/mcp-context-gateway.ts) | 删除项目的唯一 Host 服务；设置页直接调用，生产 stdio MCP 经现行 Runtime context 通道转给常驻 Host。[src/resident-host-request.ts](src/resident-host-request.ts) 的 `residentHostOrigin` / `postToResidentHost` 是动作、Runtime context 和命令行 `demo remove` 共用的受保护传输 |
 | [src/plugin-host-services.ts](src/plugin-host-services.ts) | 一个插件启动时宿主交给它的身份和服务（动作、私人存储、成果、事件、输入输出）；`PluginHostExecutor` 只管启停 |

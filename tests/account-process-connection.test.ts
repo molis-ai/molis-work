@@ -68,13 +68,13 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
   const external=join(home+'-external','project.db');
   initializeProjectDatabase(external);
   await snapshot({project_id:'external',database_path:external});
-  const unlogged=await fetch(origin+ACTION_GATEWAY_PATH,{method:'POST',headers:{Origin:origin,[NATIVE_SESSION_HEADER]:proof,'x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'unlogged-native-connect'},body:JSON.stringify({operation:'account.connect'})});assert.equal(unlogged.status,401);
+  const unlogged=await fetch(origin+ACTION_GATEWAY_PATH,{method:'POST',headers:{Origin:origin,[NATIVE_SESSION_HEADER]:proof,'x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'unlogged-native-connect','x-molis-work-operation':'account.connect'},body:JSON.stringify({operation:'account.connect'})});assert.equal(unlogged.status,401);
   await login('alice');
   for(const native of [undefined,'forged-native-proof']){
-   const refused=await fetch(origin+ACTION_GATEWAY_PATH,{method:'POST',headers:{Cookie:cookie,Origin:origin,'content-type':'application/json','x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'no-native-'+(++sequence),...(native?{[NATIVE_SESSION_HEADER]:native}:{})},body:JSON.stringify({operation:'account.connect'})});
+   const refused=await fetch(origin+ACTION_GATEWAY_PATH,{method:'POST',headers:{Cookie:cookie,Origin:origin,'content-type':'application/json','x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'no-native-'+(++sequence),'x-molis-work-operation':'account.connect',...(native?{[NATIVE_SESSION_HEADER]:native}:{})},body:JSON.stringify({operation:'account.connect'})});
    assert.equal(refused.status,403,'a browser root CSRF token and current cookie do not grant OS account switching authority');assert.doesNotMatch(await refused.text(),/homeDirectory|controlToken/);
   }
-  const foreign=await fetch(origin+ACTION_GATEWAY_PATH,{method:'POST',headers:{Origin:'https://foreign.invalid',[NATIVE_SESSION_HEADER]:proof,'x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'foreign-native-origin'},body:JSON.stringify({operation:'account.connect'})});assert.equal(foreign.status,403);
+  const foreign=await fetch(origin+ACTION_GATEWAY_PATH,{method:'POST',headers:{Origin:'https://foreign.invalid',[NATIVE_SESSION_HEADER]:proof,'x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'foreign-native-origin','x-molis-work-operation':'account.connect'},body:JSON.stringify({operation:'account.connect'})});assert.equal(foreign.status,403);
   const a=(await json('/api/settings/projects',{display_name:'Alice process project',user_confirmed:true})).project;await request('/projects/'+a.project_id);
   const attached=await connectResidentAccount(home,origin);assert.equal(attached.controlToken,token);assert.ok(attached.homeDirectory.startsWith(join(home,'spaces')));
   await starter.ensure(attached.homeDirectory,origin,new AbortController().signal);
@@ -88,7 +88,7 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
   const homeId = createHash('sha256').update(attached.homeDirectory).digest('hex');
   const previousInstall = () => fetch(origin + ACTION_GATEWAY_PATH, { method: 'POST',
    headers: { Origin: origin, 'content-type': 'application/json', 'x-molis-work-home-id': homeId,
-    'x-molis-work-control-token': attached.controlToken, 'x-molis-work-idempotency-key': randomUUID() },
+    'x-molis-work-control-token': attached.controlToken, 'x-molis-work-idempotency-key': randomUUID(), 'x-molis-work-operation': 'plugin.install' },
    body: JSON.stringify({ operation: 'plugin.install', home_id: homeId, project_id: a.project_id, bundle }) });
   assert.equal((await previousInstall()).status, 200, 'the original attachment can preview its own package');
   await login('bob');const b=(await json('/api/settings/projects',{display_name:'Bob process project',user_confirmed:true})).project;await request('/projects/'+b.project_id);

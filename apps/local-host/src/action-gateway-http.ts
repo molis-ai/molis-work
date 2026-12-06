@@ -1,14 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withCallId } from "@molis-ai/molis-work-kernel";
-import { ACTION_GATEWAY_PATH, actionGatewayHomeId, isGatewayCallId, type ActionGatewayOperation } from "./action-gateway.js";
+import { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, ACTION_GATEWAY_PATH, actionGatewayHomeId, isGatewayCallId, type ActionGatewayOperation } from "./action-gateway.js";
 import { recordedCallIdField } from "./call-id-response.js";
 import { authorizeMcpAction, authorizeMcpActions } from "./mcp-action-client.js";
 import { actionClientAudience } from "./mcp-action-grants.js";
 import { authenticateMcpClientProof } from "./mcp-client-credentials.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
+import { readLocalWebBody, requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
 import { gatewayActionErrorResponse } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 import { runBackgroundWork } from "./web-locale.js";
@@ -30,31 +30,31 @@ export interface ActionGatewayOwner {
 
 /**
  * The resident Host's one loopback gateway (`/api/internal/action-service`). Every process that forwards to this Home's Host — the
- * stdio MCP, the management MCP, the command line, the Runtime's launcher — posts here with an `operation`; there is no second internal
- * address. Must be mounted after the existing local origin, control-token and one-time-key gate (C-01); each operation then keeps the
+ * stdio MCP, the management MCP, the command line, the Runtime's launcher — posts here and names an `operation` in a header and in
+ * the body; there is no second internal address. The header picks the operation's checks and size limit before any of the body is read.
+ * Must be mounted after the existing local origin, control-token and one-time-key gate (C-01); each operation then keeps the
  * checks it had (client proof for the directory, control token only for maintenance, the platform review operations only for management).
  */
 export async function handleActionGatewayHttp(request: IncomingMessage, response: ServerResponse, url: URL, owner: ActionGatewayOwner): Promise<boolean> {
   if (url.pathname !== ACTION_GATEWAY_PATH) return false;
   if (request.method !== "POST") { sendJson(response, 405, { error: "只支持本机 POST 调用" }); return true; }
-  let body: Record<string, unknown>;
-  try { body = await readActionGatewayBody(request); }
-  catch (error) {
+  const fail = (error: unknown) => {
     const failure = gatewayActionErrorResponse(error, lastUsedLocale(owner.home));
     if (!response.destroyed) sendJson(response, failure.status, failure.body);
-    return true;
-  }
-  switch (body.operation as ActionGatewayOperation) {
-    case "home.snapshot": await serveHomeSnapshot(request, response, body, owner.home, owner.host); break;
+  };
+  const operation = actionGatewayOperation(request);
+  // Attaching to the current account is the installation's, answered before any Home's Host (`space-web-server.ts`).
+  if (!operation || operation === "account.connect") { fail(new ActionError("actions.input_invalid", "这个 Home 不接受这项内部操作")); return true; }
+  // The maintenance checks its callers before it reads anything (S-07).
+  if (operation === "home.snapshot") { await serveHomeSnapshot(request, response, () => readActionGatewayBody(request, operation), owner.home, owner.host); return true; }
+  let body: Record<string, unknown>;
+  try { body = await readActionGatewayBody(request, operation); }
+  catch (error) { fail(error); return true; }
+  switch (operation) {
     case "management.invoke": await serveManagementAction(request, response, body, owner.home, owner.host, owner.accountCurrent); break;
     case "plugin.install": await servePluginInstall(request, response, body, owner.home, owner.host, owner.withCatalog, owner.accountCurrent); break;
     case "context.describe": case "context.tool": case "context.restore": case "context.alias": await serveRuntimeContext(request, response, body, owner); break;
     case "discover": case "discoverOne": case "invoke": await serveActions(request, response, body, owner); break;
-    // Attaching to the current account is the installation's, answered before any Home's Host (`space-web-server.ts`).
-    default: {
-      const failure = gatewayActionErrorResponse(new ActionError("actions.input_invalid", "这个 Home 不接受这项内部操作"), lastUsedLocale(owner.home));
-      sendJson(response, failure.status, failure.body);
-    }
   }
   return true;
 }
@@ -140,39 +140,28 @@ function parseGatewayCapability(value: unknown): ActionReference {
   return capability;
 }
 
-/** Every operation's largest body: a plugin package carries its code as base64, so it is larger than the 8 MiB of code it may hold. */
-const OPERATION_BYTES: Readonly<Record<ActionGatewayOperation, number>> = {
+/**
+ * Every operation's largest body, each the size it had as its own address: a plugin package carries its code as base64, so it is
+ * larger than the 8 MiB of code it may hold. Attaching to the account reads no body.
+ */
+const OPERATION_BYTES: Readonly<Record<Exclude<ActionGatewayOperation, "account.connect">, number>> = {
   discover: 16 * 1024 * 1024, discoverOne: 16 * 1024 * 1024, invoke: 16 * 1024 * 1024, "management.invoke": 16 * 1024 * 1024,
   "plugin.install": 24 * 1024 * 1024,
   "home.snapshot": 64 * 1024, "context.describe": 64 * 1024, "context.tool": 64 * 1024, "context.restore": 64 * 1024, "context.alias": 64 * 1024,
-  "account.connect": 64 * 1024,
 };
-const LARGEST_BODY = Math.max(...Object.values(OPERATION_BYTES)), SMALLEST_BODY = Math.min(...Object.values(OPERATION_BYTES));
+
+/** The operation a gateway request names in its header, known before any of the body is read; null when it names none the gateway has. */
+export function actionGatewayOperation(request: IncomingMessage): ActionGatewayOperation | null {
+  const value = request.headers[ACTION_GATEWAY_OPERATION_HEADER];
+  return typeof value === "string" && (ACTION_GATEWAY_OPERATIONS as readonly string[]).includes(value) ? value as ActionGatewayOperation : null;
+}
 
 /**
- * The gateway's request: a JSON object naming one known operation, within that operation's size. A body that names no known operation
- * is held to the smallest size, so nothing larger than any operation would take is answered as anything but too large.
+ * The body of a request for one operation: read as it arrives and refused as too large the moment it passes that operation's size,
+ * then a JSON object that names the same operation. A body written for another operation is refused, whatever the header says.
  */
-export function readActionGatewayBody(request: IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []; let bytes = 0;
-    request.on("data", (chunk: Buffer) => { bytes += chunk.length; if (bytes <= LARGEST_BODY) chunks.push(chunk); });
-    request.once("error", reject); request.once("aborted", () => reject(new ActionError("actions.cancelled", "调用已中断")));
-    request.once("end", () => {
-      try {
-        const tooLarge = (limit: number) => { if (bytes > limit) throw new ActionError("actions.input_too_large", "请求内容过大", { kind: "too_large" }); };
-        tooLarge(LARGEST_BODY);
-        let body: unknown;
-        try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
-        catch { tooLarge(SMALLEST_BODY); throw new ActionError("actions.input_invalid", "请求不是有效 JSON", { kind: "invalid" }); }
-        const operation = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>).operation : undefined;
-        if (typeof operation !== "string" || !Object.hasOwn(OPERATION_BYTES, operation)) {
-          tooLarge(SMALLEST_BODY);
-          throw new ActionError("actions.input_invalid", "内部操作无效");
-        }
-        tooLarge(OPERATION_BYTES[operation as ActionGatewayOperation]);
-        resolve(body as Record<string, unknown>);
-      } catch (error) { reject(error); }
-    });
-  });
+export async function readActionGatewayBody(request: IncomingMessage, operation: Exclude<ActionGatewayOperation, "account.connect">): Promise<Record<string, unknown>> {
+  const body = await readLocalWebBody(request, OPERATION_BYTES[operation]);
+  if (body.operation !== operation) throw new ActionError("actions.input_invalid", "请求内容与内部操作不一致");
+  return body;
 }

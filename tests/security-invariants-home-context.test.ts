@@ -76,7 +76,8 @@ test("S-03/S-07 RAC-105-A-10: context transport refuses foreign authority, open 
   const envelope = { operation: "context.tool", home_id: homeId, instance_id: resident.host.instanceId, metadata, protocol, call_id: randomUUID(),
     tool: { name: "molis_work_v1_context_create_and_bind", arguments: { display_name: "forbidden", user_confirmed: true, idempotency_key: "forbidden-create" } } };
   const send = (body: unknown, headers: Record<string, string> = {}, raw?: string) => fetch(endpoint, { method: "POST", headers: {
-    origin: resident.origin, "content-type": "application/json", "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID(), ...headers,
+    origin: resident.origin, "content-type": "application/json", "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID(),
+    "x-molis-work-operation": typeof (body as { operation?: unknown }).operation === "string" ? (body as { operation: string }).operation : "context.tool", ...headers,
   }, body: raw ?? JSON.stringify(body) });
   const original = homeStorageTree(resident.home);
   const badHeaders: Record<string, string>[] = [{ origin: "https://foreign.invalid" }, { "x-molis-work-control-token": "wrong-token" }, { "x-molis-work-control-token": "" }];
@@ -109,7 +110,7 @@ test("S-03/S-07 RAC-105-A-GW-02: the retained context deletion gate refuses untr
     metadata: { runtimeContext: { runtime_id: "codex", stable_work_context_id: "environment-session", host_declares_stable: true } },
     protocol: { runtimeSessionId: "protocol-session", runtimeSessionIdSource: "threadId" }, call_id: randomUUID(),
     tool: { name: "molis_work_v1_project_delete", arguments: input } };
-  const headers = () => ({ origin: resident.origin, "content-type": "application/json", "accept-language": "zh-CN", "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID() });
+  const headers = () => ({ origin: resident.origin, "content-type": "application/json", "accept-language": "zh-CN", "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "context.tool" });
   const post = (body: unknown, extra: Record<string, string> = {}) => fetch(endpoint, { method: "POST", headers: { ...headers(), ...extra }, body: JSON.stringify(body) });
   const original = homeStorageTree(resident.home);
   for (const method of ["GET", "PUT", "PATCH", "DELETE"]) {

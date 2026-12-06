@@ -18,7 +18,7 @@ import { authorizeLocalWebRequest, finalizeLocalMutation, parseLocalRequestUrl, 
 import type { WebServerOptions } from './web-types.js';
 import { serveHomeSnapshot } from './home-maintenance-gateway.js';
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from './action-gateway.js';
-import { readActionGatewayBody } from './action-gateway-http.js';
+import { actionGatewayOperation, readActionGatewayBody } from './action-gateway-http.js';
 import { createPersonalSync } from './personal-sync.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import {serveSpaceSync} from './space-sync-http.js';
@@ -413,19 +413,13 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         }
         // The gateway addressed to the installation itself (no Home id, or the root Home's): only the installation's own two operations,
         // attaching a new process to the current account and snapshotting the installation Home. Any other operation has no Host here.
-        if(url.pathname===ACTION_GATEWAY_PATH&&(!gatewayHome||gatewayHome===actionGatewayHomeId(home))){
+        // The operation is named in a header, so each one's own checks run before anything of the body is read.
+        const rootGateway=url.pathname===ACTION_GATEWAY_PATH&&(!gatewayHome||gatewayHome===actionGatewayHomeId(home));
+        const gatewayOperation=rootGateway?actionGatewayOperation(request):null;
+        if(rootGateway&&gatewayOperation==='account.connect'){
+          if(!native(request)){refuseLocalWebRequest(response);return;}
           if(!authorizeLocalWebRequest(request,response,url,rootToken,mutations))return;
           if(request.method!=='POST'){sendLocalWebJson(response,405,{error:readErrorWord('common.error.method-not-allowed')});return;}
-          let body:Record<string,unknown>;
-          try{body=await readActionGatewayBody(request);}catch(error){sendLocalWebRefusal(response,error);return;}
-          if(body.operation==='home.snapshot'){
-            if(account.preparing()){sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-switching')});return;}
-            const pending=serveHomeSnapshot(request,response,body,home,options.localHost??null);
-            rootMaintenance.add(pending);
-            try{await pending;}finally{rootMaintenance.delete(pending);}
-            return;
-          }
-          if(body.operation!=='account.connect'||Object.keys(body).length!==1||!native(request)){refuseLocalWebRequest(response);return;}
           if(account.preparing()){sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-busy')});return;}
           // This native attachment is an explicit retry; ordinary business traffic never retries a failed handoff.
           try{await account.restore();await settleAccount(true);}catch(error){sendLocalWebRefusal(response,error);return;}
@@ -436,6 +430,15 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           sendLocalWebJson(response,200,{homeDirectory:entry.home,controlToken:entry.token});return;
         }
         if(internal&&account.preparing()){sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-switching')});return;}
+        if(rootGateway){
+          if(!authorizeLocalWebRequest(request,response,url,rootToken,mutations))return;
+          if(request.method!=='POST'){sendLocalWebJson(response,405,{error:readErrorWord('common.error.method-not-allowed')});return;}
+          if(gatewayOperation!=='home.snapshot'){refuseLocalWebRequest(response);return;}
+          const pending=serveHomeSnapshot(request,response,()=>readActionGatewayBody(request,'home.snapshot'),home,options.localHost??null);
+          rootMaintenance.add(pending);
+          try{await pending;}finally{rootMaintenance.delete(pending);}
+          return;
+        }
         if (internal && gatewayHome && gatewayHome !== actionGatewayHomeId(home)) {
           const entry = [...surfaces.values()].find(item => actionGatewayHomeId(item.home) === gatewayHome);
           const active = () => !!entry && [...entry.users.values()].some(valid => valid());

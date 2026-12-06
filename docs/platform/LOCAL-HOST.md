@@ -1,7 +1,7 @@
 # Local Host 与 Host Client
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：双宿主收敛为唯一 `PartitionPluginHost` + 单扩展进程 `ExtensionHost`（全员插件独立分区库，消除内置 vs 生成插件双标），6 条 `/api/internal/*` 网关已合并为唯一内部动作网关 `/api/internal/action-service`（按请求体 `operation` 分派，各操作的检查原样保留），登录仍为必需、已登录后断网或登录过期只暂停同步不锁本机数据（`BLIND-10`），`horizontal/evaluation` 默认不随常驻宿主冷启动加载（`BLIND-26`）。
+> 核心收口：双宿主收敛为唯一 `PartitionPluginHost` + 单扩展进程 `ExtensionHost`（全员插件独立分区库，消除内置 vs 生成插件双标），6 条 `/api/internal/*` 网关已合并为唯一内部动作网关 `/api/internal/action-service`（按请求头 `x-molis-work-operation` 先认出操作、再按该操作原来的上限读请求体，各操作的检查原样保留），登录仍为必需、已登录后断网或登录过期只暂停同步不锁本机数据（`BLIND-10`），`horizontal/evaluation` 默认不随常驻宿主冷启动加载（`BLIND-26`）。
 > 本文中涉及 `@1` 版本后缀、内置 vs 生成插件双标与旧多宿主装配的条款仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步更新。
 
 ## 白话说明

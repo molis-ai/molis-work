@@ -15,12 +15,13 @@ const ALLOWED_FIELDS = ["operation", "home_id", "destination"];
 
 /**
  * S-07 online Home maintenance (an online SQLite backup while the resident Host holds `storage-owner`): the gateway's `home.snapshot`.
- * Reached only after the resident service's loopback/Origin/control-token/idempotency gate (S-02, S-03, S-21).
+ * Reached only after the resident service's loopback/Origin/control-token/idempotency gate (S-02, S-03, S-21). The body is read
+ * (`readBody`) only once the caller has passed this operation's own checks.
  */
 export async function serveHomeSnapshot(
   request: IncomingMessage,
   response: ServerResponse,
-  body: Record<string, unknown>,
+  readBody: () => Promise<Record<string, unknown>>,
   home: string,
   host: MolisWorkLocalHost | null,
 ): Promise<void> {
@@ -36,6 +37,7 @@ export async function serveHomeSnapshot(
   }
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "维护调用连接已断开"));
   try {
+    const body = await readBody();
     if (
       Object.keys(body).some(key => !ALLOWED_FIELDS.includes(key))
       || typeof body.home_id !== "string"

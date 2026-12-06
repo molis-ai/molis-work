@@ -6,6 +6,7 @@ import { isLoopbackHttpOrigin } from "@molis-ai/molis-work-contracts/platform/lo
 import { NATIVE_SESSION_HEADER } from "./personal-native-session.js";
 import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-control-token.js";
 import { homeHostUrl } from "./host-endpoint.js";
+import { ACTION_GATEWAY_OPERATION_HEADER } from "./action-gateway-identity.js";
 
 /**
  * The variable that names another address for a process that only forwards (the stdio MCP, the CLI); the launcher the Runtime starts
@@ -41,7 +42,9 @@ export interface ResidentHostAnswer {
  * answers at the address: the Home has no control token yet, or nothing listens, so nothing was sent and there are no
  * terminals or runtime to ask about. A connection that breaks after the request left is not that: the answer is unknown, and
  * `retryHint` says how to ask again safely. The body is serialized before anything is sent, so one that cannot be (a cycle,
- * a BigInt, a throwing `toJSON`) throws that error as it is: nothing left, so there is nothing to check afterwards.
+ * a BigInt, a throwing `toJSON`) throws that error as it is: nothing left, so there is nothing to check afterwards. A body that
+ * names an `operation` (the action gateway's) also names it in a header, so the Host picks that operation's checks and size limit
+ * before it reads the body.
  */
 export async function postToResidentHost(options: {
   origin: string; homeDirectory: string; controlToken?: string; nativeSession?: string; clientProof?: string; homeId?: string; path: string; body: Record<string, unknown>; retryHint: string; signal?: AbortSignal;
@@ -55,6 +58,7 @@ export async function postToResidentHost(options: {
     response = await fetch(options.origin + options.path, { method: "POST", redirect: "error", signal: options.signal,
       headers: { origin: options.origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID(),
         ...(options.homeId === undefined ? {} : { "x-molis-work-home-id": options.homeId }),
+        ...(typeof options.body.operation === "string" ? { [ACTION_GATEWAY_OPERATION_HEADER]: options.body.operation } : {}),
         ...(options.clientProof === undefined ? {} : { "x-molis-work-client-proof": options.clientProof }),
         ...(options.nativeSession === undefined ? {} : { [NATIVE_SESSION_HEADER]: options.nativeSession }) },
       body: payload });

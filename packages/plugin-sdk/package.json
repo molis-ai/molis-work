@@ -50,6 +50,10 @@
       "types": "./dist/ui/refresh.d.ts",
       "import": "./dist/ui/refresh.js"
     },
+    "./open-record": {
+      "types": "./dist/ui/open-record.d.ts",
+      "import": "./dist/ui/open-record.js"
+    },
     "./subtask-conversation": {
       "types": "./dist/subtask-conversation.d.ts",
       "import": "./dist/subtask-conversation.js"

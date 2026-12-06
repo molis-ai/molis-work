@@ -140,9 +140,10 @@ const ROUTES: RouteMaker[] = [
     const archived = request.query.archived;
     if (archived !== "true" && archived !== "false") throw new Error("请选择活动或已归档会话");
     beforeWrite.assert_current();
-    const page = execution.sessions.page(a.projectId, archived === "true", request.query.limit === undefined ? 50 : Number(request.query.limit), request.query.cursor);
+    const page = execution.sessions.page(a.projectId, archived === "true",
+      { cursor: request.query.cursor ?? null, ...(request.query.page_size === undefined ? {} : { page_size: Number(request.query.page_size) }) });
     const actions = codingActions(a.context, beforeWrite);
-    return { ...page, sessions: await Promise.all(page.sessions.map(async record => ({ ...record, execution_state: await executionState(actions, record) }))) };
+    return { ...page, items: await Promise.all(page.items.map(async record => ({ ...record, execution_state: await executionState(actions, record) }))) };
   }),
   (a) => {
     const { route } = a;

@@ -142,8 +142,8 @@ test("MEM-V0-A4-L Coding owner archives/restores without another model and its s
   const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue"), change = person(f), calls = f.requests.length;
   assert.equal((await change(true, work.id)).session.archived, true);
   assert.equal((await adapter.sessionLifecycle!.read(work.ref)).view.state, "archived");
-  const listing = await f.call<{ sessions: RecordView[]; next_cursor: string | null }>(f.project.project_id, coding + "/sessions?archived=true&limit=1");
-  assert.equal(listing.status, 200, JSON.stringify(listing.body)); assert.equal(listing.body.sessions[0]?.session_id, work.id);
+  const listing = await f.call<{ items: RecordView[]; next_cursor: string | null }>(f.project.project_id, coding + "/sessions?archived=true&page_size=1");
+  assert.equal(listing.status, 200, JSON.stringify(listing.body)); assert.equal(listing.body.items[0]?.session_id, work.id);
   assert.equal((await f.call<{ sessions: RecordView[] }>(f.project.project_id, coding + "/state")).body.sessions.some(one => one.session_id === work.id), false);
   assert.equal((await change(false, work.id)).session.archived, false);
   assert.equal((await adapter.sessionLifecycle!.read(work.ref)).view.state, "active");
@@ -168,12 +168,12 @@ test("MEM-V0-A4-L Coding second-side failure retains canonical archive and expli
   assert.equal((await lifecycle.read(work.ref)).view.state, "archived");
   const state = await f.call<{ sessions: Array<RecordView & { execution_state: string }> }>(f.project.project_id, coding + "/state");
   assert.equal(state.body.sessions.find(one => one.session_id === work.id)?.execution_state, "archived");
-  const page = await f.call<{ sessions: Array<RecordView & { execution_state: string }> }>(f.project.project_id, coding + "/sessions?archived=false&limit=1");
-  assert.equal(page.body.sessions.find(one => one.session_id === work.id)?.execution_state, "archived");
+  const page = await f.call<{ items: Array<RecordView & { execution_state: string }> }>(f.project.project_id, coding + "/sessions?archived=false&page_size=1");
+  assert.equal(page.body.items.find(one => one.session_id === work.id)?.execution_state, "archived");
   write.mock.restore();
   assert.equal((await change(false, work.id)).session.runtime_session_id, work.ref.session_id);
   assert.equal((await lifecycle.read(work.ref)).view.state, "active");
-  assert.equal((await f.call<{ sessions: Array<RecordView & { execution_state: string }> }>(f.project.project_id, coding + "/sessions?archived=false&limit=1")).body.sessions[0]?.execution_state, "active");
+  assert.equal((await f.call<{ items: Array<RecordView & { execution_state: string }> }>(f.project.project_id, coding + "/sessions?archived=false&page_size=1")).body.items[0]?.execution_state, "active");
 });
 
 test("MEM-V0-A4-L Assistant protected HTTP owns only its own Session and reports second-side failure without compensation", { timeout: 60_000 }, async t => {

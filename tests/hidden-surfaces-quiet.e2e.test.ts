@@ -62,10 +62,10 @@ test("VUX-36: a hidden window and a parked plugin send no reads, and coming back
       await wait(100);
     }
   };
-  // Shown, Coding reads its state as it runs; wait for >= 3 scaled-interval reads instead of a fixed 30 s sleep.
-  await waitUntil(async () => (await count(coding)) >= 3, 25_000);
-  const shown = await count(coding);
-  assert.ok(shown >= 3, `a shown Coding keeps its state current (${shown} reads)`);
+  // Shown with nothing changing (>2 minutes scaled time), Coding keeps no timer of its own: its changes reach it as the Host's notices.
+  reads.length = 0;
+  await wait(13_000);
+  assert.equal(await count(coding), 0, "a shown Coding with nothing changing reads nothing");
 
   await evaluate("showPage(false)"); await child.waitFor("document.body.hidden"); reads.length = 0;
   // >2 minutes scaled time hidden: no reads at all.

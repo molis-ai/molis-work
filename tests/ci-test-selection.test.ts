@@ -374,12 +374,16 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
     ...["failure", "cancelled", "skipped"].flatMap(result =>
       [NONE, SOME, WHOLE, EMPTY, UNKNOWN, SECURITY_NONE, PRODUCT_NONE, MACOS_NONE].map((left): Case =>
         ["pull_request", result, left, everything])),
-    ...["merge_group", "push", "schedule", "workflow_dispatch"].flatMap(event => [
-      [event, "skipped", EMPTY, everything] as Case,
-      // Even a successful partial selection from a code merge group must use the complete lists.
-      [event, "success", SOME, everything] as Case,
-      [event, "success", NONE, everything] as Case,
-    ]),
+    ...["merge_group", "push", "schedule", "workflow_dispatch"].flatMap(event => {
+      // The merge queue never runs the macOS shards (user 2026-12-06); the pull request ran them on its own head.
+      const expected = event === "merge_group" ? { ...everything, macos: none } : everything;
+      return [
+        [event, "skipped", EMPTY, expected] as Case,
+        // Even a successful partial selection from a code merge group must use the complete lists.
+        [event, "success", SOME, expected] as Case,
+        [event, "success", NONE, expected] as Case,
+      ];
+    }),
   ];
   for (const [name, key, env, files] of [
     ["security-invariants", "security", "SELECTED", "security_files"],

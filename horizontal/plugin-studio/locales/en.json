@@ -15,6 +15,16 @@
     "plugin-builder.help.scope": "Design and generation use your connected text model (billed by the provider); generated plugins run in an isolated environment with only the permissions you approve.",
     "plugin-builder.help.advanced-summary": "Plugin permissions and updates",
     "plugin-builder.help.advanced": "Preview runs never alter live project data; later revisions upgrade cleanly on your confirmation while keeping stored data.",
-    "plugin-builder.agent-studio.rebuilding": "The studio is being rebuilt as a coding assistant. You can’t start a new plugin in this version yet."
+    "plugin-builder.agent-studio.rebuilding": "The studio is being rebuilt as a coding assistant. You can’t start a new plugin in this version yet.",
+    "plugin-builder.agent-role.plugin-builder.name": "Plugin builder",
+    "plugin-builder.agent-role.plugin-builder.purpose": "Talks with you, writes the plugin in its draft folder and checks it in the isolated sandbox",
+    "plugin-builder.agent-role.plugin-reviewer.name": "Plugin reviewer",
+    "plugin-builder.agent-role.plugin-reviewer.purpose": "Reads the draft and points out problems without changing files",
+    "plugin-builder.agent-prompt.plugin-studio-standards.title": "Development standards",
+    "plugin-builder.agent-prompt.plugin-studio-standards.purpose": "Comes from the Studio’s Advanced Settings; adjust it there",
+    "plugin-builder.agent-prompt.plugin-builder.title": "Plugin builder",
+    "plugin-builder.agent-prompt.plugin-reviewer.title": "Plugin reviewer",
+    "plugin-builder.agent-prompt.plugin-studio-compaction.title": "Organize earlier content",
+    "plugin-builder.agent-prompt.plugin-studio-compaction.purpose": "Organize earlier content when a long conversation approaches the context limit"
   }
 }

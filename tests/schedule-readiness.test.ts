@@ -70,7 +70,7 @@ test("the readiness action is a project query that reports what the Host reports
     await assert.rejects(client.invoke({ ...caller, permissions: [] }, s.readiness, {}), { code: "actions.forbidden" });
     await assert.rejects(client.invoke({ ...caller, project_id: "b" }, s.readiness, {}), { code: "actions.scope_mismatch" });
 
-    const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound, changed: () => undefined }));
+    const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound }));
     assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some(route => route.route_id === "schedule.readiness" && route.method === "GET"));
     const get = (pathname: string) => routes.handle({ method: "GET", pathname, query: new URLSearchParams(), body: {} });
     assert.deepEqual((await get("/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/readiness"))?.body, { model: false, workspace: false });
@@ -95,9 +95,9 @@ test("the readiness action is a project query that reports what the Host reports
 
 test("a Host that gives no readiness check answers the way other missing host ports do, and the route says why", async () => {
   const unused = () => { throw new Error("unused"); };
-  const bound = directScheduleActions({ listJobs: () => [], setEnabled: unused, listTasks: () => [], getTask: unused, recoverReminder: unused, createTask: unused, updateTask: unused,
+  const bound = directScheduleActions({ listJobs: () => [], setEnabled: unused, listTasks: () => [], pageTasks: unused, getTask: unused, recoverReminder: unused, createTask: unused, updateTask: unused,
     archiveTask: unused, setTaskEnabled: unused, openTask: unused });
-  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound, changed: () => undefined }));
+  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound }));
   const answered = await routes.handle({ method: "GET", pathname: "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/readiness", query: new URLSearchParams(), body: {} }).catch(actionErrorResponse);
   assert.deepEqual([answered?.status, (answered?.body as { code: string }).code], [503, "actions.unredeemed"]);
 });

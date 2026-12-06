@@ -15,6 +15,7 @@ import { ACTION_TEXT } from "./manifest-action-text.js";
 export { SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
 
 export const SCHEDULE_PLUGIN_ID = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
+const SCHEDULE_PAGE_INPUTS = ["cursor", "page_size"];
 /** What the project database stores for this Plugin. */
 export const SCHEDULE_PROJECT_PLUGIN_ID = "schedule";
 
@@ -93,10 +94,13 @@ export const scheduleManifest: PluginManifest = {
         ],
       }],
     },
+    // The stage's own read of one page (`host.view.readDocument({ input })`), with the parameters its `stage_data` names.
+    page_routes: [{ route_id: "schedule-stage", path: "/api/stage/schedule", query: SCHEDULE_PAGE_INPUTS }],
     contributions: [SCHEDULE_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "directory", slot: "navigator", title: "Schedule", contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, icon: "timer", hue: "yellow", order: 35, group: "advance",
-        stage_data: { action: scheduleActions.list.capability_id } },
+        // The page reads its next page by `cursor`, and as many rows as it shows by `page_size` when it refreshes.
+        stage_data: { action: scheduleActions.list.capability_id, input: SCHEDULE_PAGE_INPUTS } },
     ],
   },
 };

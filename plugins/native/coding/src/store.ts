@@ -1,5 +1,6 @@
 import {CODING_HISTORY_SCHEMA_SQL,readCodingSavedHistory} from './saved-history.js';
-import type { PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { codingOverviewRow } from "./home-background.js";
 import { codingStoreErrors } from "./store-errors.js";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
@@ -152,8 +153,18 @@ const planIn = (reader: PluginDatabaseReader, projectId: string, sessionId: stri
  */
 export class CodingSessionStore {
   readonly inputs: CodingInputStore;
-  constructor(private readonly db: PluginDatabase) {
+  /**
+   * `changed` hears of each committed change to a session's row, whichever call or background job made it; `indexed` says the change
+   * reaches what search holds (its entry's revision is the row's time and state, session-source.ts).
+   */
+  constructor(private readonly db: PluginDatabase, private readonly changed: (sessionId: string, indexed: boolean) => void = () => {}) {
     this.inputs = new CodingInputStore(db);
+  }
+
+  private async told<T>(sessionId: string, write: Promise<T>, indexed = true): Promise<T> {
+    const result = await write;
+    this.changed(sessionId, indexed);
+    return result;
   }
 
   /** Writes the session's overview row, or removes it when the list of background work has nothing to show for it, in the session's transaction. */
@@ -242,7 +253,7 @@ export class CodingSessionStore {
   }
 
   async create(beforeEffect: CodingBeforeEffect, input: CreateCodingSessionInput): Promise<CodingSessionRecord> {
-    return this.db.transaction(beforeEffect, tx => {
+    return this.told(input.session_id, this.db.transaction(beforeEffect, tx => {
       if (tx.get("SELECT session_id FROM coding_sessions WHERE session_id = ?", [input.session_id])) {
         throw codingStoreErrors.session_duplicate(`会话已存在：${input.session_id}`);
       }
@@ -252,7 +263,7 @@ export class CodingSessionStore {
         VALUES (?, ?, 'idle', ?, ?, NULL, ?, ?)
       `, [input.session_id, input.title, input.goal_id ?? null, input.runtime_id, input.at, input.at]);
       return sessionIn(tx, input.project_id, input.session_id);
-    });
+    }));
   }
 
   get(projectId: string, sessionId: string): CodingSessionRecord {
@@ -270,13 +281,16 @@ export class CodingSessionStore {
     return this.db.all("SELECT * FROM coding_sessions WHERE archived = 0 ORDER BY updated_at DESC, session_id").map(row => mapSession(row, projectId));
   }
 
-  /** Bounded owner-only directory; its cursor binds scope, archive choice and the original ordering position. */
-  page(projectId: string, archived: boolean, limit = 50, cursor?: string): { sessions: CodingSessionRecord[]; next_cursor: string | null } {
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw codingStoreErrors.session_unknown("会话分页数量无效");
+  /** The owner's directory one page at a time (50 unless asked); its cursor binds scope, archive choice and the ordering position. */
+  page(projectId: string, archived: boolean, request: PageRequest): Page<CodingSessionRecord> {
+    const asked = request.page_size ?? 50;
+    if (!Number.isSafeInteger(asked) || asked < 1) throw codingStoreErrors.session_unknown("会话分页数量无效");
+    // One row past the page says whether another follows; the largest size still leaves room for it.
+    const size = Math.min(asked, Number.MAX_SAFE_INTEGER - 1);
     let position: [string, string] | undefined;
-    if (cursor !== undefined) {
+    if (request.cursor != null) {
       try {
-        const value: unknown = JSON.parse(decodeURIComponent(cursor));
+        const value: unknown = JSON.parse(decodeURIComponent(request.cursor));
         if (!Array.isArray(value) || value.length !== 4 || value[0] !== projectId || value[1] !== archived
           || typeof value[2] !== "string" || typeof value[3] !== "string" || !value[2] || !value[3]) throw new Error("cursor");
         position = [value[2], value[3]];
@@ -285,9 +299,9 @@ export class CodingSessionStore {
     const rows = this.db.all(`SELECT * FROM coding_sessions WHERE archived = ?
       ${position ? "AND (updated_at < ? OR (updated_at = ? AND session_id > ?))" : ""}
       ORDER BY updated_at DESC, session_id LIMIT ?`, [archived ? 1 : 0,
-      ...(position ? [position[0], position[0], position[1]] : []), limit + 1]).map(row => mapSession(row, projectId));
-    const sessions = rows.slice(0, limit), last = sessions.at(-1);
-    return { sessions, next_cursor: rows.length > limit && last ? encodeURIComponent(JSON.stringify([projectId, archived, last.updated_at, last.session_id])) : null };
+      ...(position ? [position[0], position[0], position[1]] : []), size + 1]).map(row => mapSession(row, projectId));
+    const items = rows.slice(0, size), last = items.at(-1);
+    return { items, next_cursor: rows.length > size && last ? encodeURIComponent(JSON.stringify([projectId, archived, last.updated_at, last.session_id])) : null };
   }
 
   /** The sessions the person may have to come back to, newest first (the Home's background tasks, `home-background.ts`). */
@@ -299,18 +313,18 @@ export class CodingSessionStore {
 
   /** Record who holds the session's unfinished plan steps; null when none are open. Not a change to the session. */
   async setSteps(beforeEffect: CodingBeforeEffect, sessionId: string, steps: CodingStepHolders | null): Promise<void> {
-    await this.db.transaction(beforeEffect, tx => {
+    await this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       tx.run("UPDATE coding_sessions SET steps_json = ? WHERE session_id = ?", [steps ? JSON.stringify(steps) : null, sessionId]);
       this.summed(tx, sessionId);
-    });
+    }), false);
   }
 
   /** Record the background commands the session has running; null when none. Not a change to the session. */
   async setBackground(beforeEffect: CodingBeforeEffect, sessionId: string, running: CodingRunningCommand[] | null): Promise<void> {
-    await this.db.transaction(beforeEffect, tx => {
+    await this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       tx.run("UPDATE coding_sessions SET background_json = ? WHERE session_id = ?", [running?.length ? JSON.stringify(running) : null, sessionId]);
       this.summed(tx, sessionId);
-    });
+    }), false);
   }
 
   backgroundOf(sessionId: string): CodingRunningCommand[] | null {
@@ -324,13 +338,13 @@ export class CodingSessionStore {
   }
 
   async setState(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, state: CodingSessionState, at: string, guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
-    return this.db.transaction(beforeEffect, tx => {
+    return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       tx.run("UPDATE coding_sessions SET state = ?, updated_at = ? WHERE session_id = ?", [state, at, sessionId]);
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
-    });
+    }));
   }
 
   /**
@@ -339,49 +353,49 @@ export class CodingSessionStore {
    */
   async roundStarted(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, at: string,
     rename: { readonly from: string; readonly to: string } | null): Promise<CodingSessionRecord> {
-    return this.db.transaction(beforeEffect, tx => {
+    return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       const record = sessionIn(tx, projectId, sessionId);
       if (rename && record.title === rename.from) tx.run("UPDATE coding_sessions SET title = ? WHERE session_id = ?", [rename.to, sessionId]);
       tx.run("UPDATE coding_sessions SET state = 'running', updated_at = ? WHERE session_id = ?", [at, sessionId]);
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
-    });
+    }));
   }
 
   async rename(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, title: string, at: string): Promise<CodingSessionRecord> {
-    return this.db.transaction(beforeEffect, tx => {
+    return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       sessionIn(tx, projectId, sessionId);
       tx.run("UPDATE coding_sessions SET title = ?, updated_at = ? WHERE session_id = ?", [title, at, sessionId]);
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
-    });
+    }));
   }
 
   async archive(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, at: string, guard?: CodingWriteGuard, archived = true): Promise<CodingSessionRecord> {
-    return this.db.transaction(beforeEffect, tx => {
+    return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       guard?.(tx);
       // Archiving an archived session (or restoring an active one) is refused, never a silent success.
       if (sessionIn(tx, projectId, sessionId).archived === archived) throw codingStoreErrors.session_unknown(archived ? "会话已归档" : "会话没有归档");
       tx.run("UPDATE coding_sessions SET archived = ?, updated_at = ? WHERE session_id = ?", [archived ? 1 : 0, at, sessionId]);
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
-    });
+    }));
   }
 
   /** Attaching a Goal is optional and reversible; passing null detaches. */
   async setGoal(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, goalId: string | null, at: string,
     guard?: CodingWriteGuard): Promise<CodingSessionRecord> {
-    return this.db.transaction(beforeEffect, tx => {
+    return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       guard?.(tx);
       sessionIn(tx, projectId, sessionId);
       tx.run("UPDATE coding_sessions SET goal_id = ?, updated_at = ? WHERE session_id = ?", [goalId, at, sessionId]);
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
-    });
+    }));
   }
 
   async setRuntimeSession(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, runtimeSessionId: string, at: string): Promise<CodingSessionRecord> {
-    return this.db.transaction(beforeEffect, tx => {
+    return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       const current = sessionIn(tx, projectId, sessionId);
       if (typeof runtimeSessionId !== "string" || !runtimeSessionId.trim() || current.runtime_session_id !== null && current.runtime_session_id !== runtimeSessionId)
         throw codingStoreErrors.session_binding_conflict("原执行会话已经固定，不能改绑或清空");
@@ -389,7 +403,7 @@ export class CodingSessionStore {
       tx.run("UPDATE coding_sessions SET runtime_session_id = ?, updated_at = ? WHERE session_id = ?", [runtimeSessionId, at, sessionId]);
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
-    });
+    }));
   }
 }
 

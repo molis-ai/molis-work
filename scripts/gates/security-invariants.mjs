@@ -10,6 +10,8 @@
 //     `test:security` or `test:contracts`, or in .github/workflows/ci.yml, or it is an entry of the product subset that Verify runs
 //     (tests/ci-product-subset.txt, read the way its runner reads it) and is not in tests/quarantine.json; a subset plan with a problem
 //     of its own counts for nothing here;
+//   - a Rust test of the desktop crate is named as `apps/desktop/…/file.rs`「fn_name」: each fragment is the name of a #[test] fn in
+//     that file (scripts/rust-test-source.mjs), and in the CI column a blocking ci.yml job runs `native-checks.mjs rust` (cargo test);
 //   - every tests/security-invariants-*.test.ts or .e2e.test.ts file is named by some row, so a new invariant test cannot sit outside
 //     the table, and a tree with such a test and no document is the document having been deleted;
 //   - every `.ts` file the code column names in backticks (`path.ts` or `path.ts:12`; the line is not checked) is a tracked file,
@@ -24,11 +26,16 @@ import ts from "typescript";
 import { isMainScript } from "../script-paths.mjs";
 import { LIST_FILE, QUARANTINE_FILE, parseList, parseQuarantine } from "../ci-product-subset/plan.mjs";
 import { DARWIN_SKIP_TEXT, hasMacOnlyCases } from "../ci-linux-probe/select.mjs";
+import { rustTestSource } from "../rust-test-source.mjs";
+import { RUST_CRATES, RUST_ROOT } from "./native-checks.mjs";
 export const SECURITY_RECORDS = "docs/system/security-invariants/";
 export const SECURITY_DOC = "docs/system/SECURITY-INVARIANTS.md";
 const ROW = /^\|\s*(S-(?:\d+|[a-z][a-z0-9-]*))\s*\|/;
-// A file in backticks, then the whole run of 「…」 title fragments that follows it (none, one or several).
-const TEST_REFERENCE = /`(tests\/[^`\s]+\.test\.(?:ts|mjs))`([\s\S]*?)(?=`tests\/[^`\s]+\.test\.(?:ts|mjs)`|$)/g;
+// A test file in backticks, then the whole run of 「…」 title fragments that follows it (none, one or several). A test file is a
+// `tests/*.test.ts|mjs` file, or a Rust file of the desktop crate whose fragments are the names of its `#[test]` functions.
+const TEST_FILE = String.raw`(?:tests\/[^\`\s]+\.test\.(?:ts|mjs)|${RUST_ROOT}\/[^\`\s]+\.rs)`;
+const TEST_REFERENCE = new RegExp(String.raw`\`(${TEST_FILE})\`([\s\S]*?)(?=\`${TEST_FILE}\`|$)`, "g");
+const RUST_FN = /^[a-z_][a-z0-9_]*$/;
 const EXPECTED_COLUMNS = 5;
 const CODE_COLUMN = 2;
 const CI_COLUMN = 3;
@@ -154,6 +161,22 @@ function extractMacosCiTokens(ciYml, packageScripts, macCaseFiles = () => []) {
   return tokens;
 }
 
+/**
+ * Whether CI runs the desktop crate's Rust tests: a job Verify waits for, not allowed to fail, runs
+ * `node scripts/gates/native-checks.mjs rust`, and that command runs `cargo test` for the crate (one with no cross-compile target).
+ */
+function rustTestsRunByCi(ciYml) {
+  if (!RUST_CRATES.some((crate) => crate.root === RUST_ROOT && !crate.target)) return false;
+  const jobsStart = ciYml.indexOf("\njobs:\n");
+  if (jobsStart === -1) return false;
+  const body = ciYml.slice(jobsStart + 1);
+  const headers = [...body.matchAll(/^  ([a-z0-9-]+):\s*$/gm)];
+  const blocks = headers.map((header, i) => [header[1], body.slice(header.index, i + 1 < headers.length ? headers[i + 1].index : body.length)]);
+  const verifyNeeds = new Set((/^    needs:\s*\[([^\]]+)\]/m.exec(blocks.find(([name]) => name === "verify")?.[1] ?? "")?.[1] ?? "").split(",").map((name) => name.trim()));
+  return blocks.some(([name, block]) => verifyNeeds.has(name) && !/^    continue-on-error:\s*true\b/m.test(block)
+    && /\bnode scripts\/gates\/native-checks\.mjs rust\b/.test(block));
+}
+
 /** The product subset files whose result Verify counts: listed and not quarantined, from a plan that is itself in order. */
 function productSubsetFiles(snapshot) {
   const list = snapshot.read(LIST_FILE), quarantine = snapshot.read(QUARANTINE_FILE);
@@ -191,6 +214,7 @@ export function securityInvariantProblems(snapshot) {
   const ciYml = stripYamlCommentLines(snapshot.read(".github/workflows/ci.yml") ?? "");
   const macCaseFiles = () => snapshot.files.filter((file) => /^tests\/[^/]+\.test\.(?:ts|mjs)$/.test(file) && hasMacOnlyCases(snapshot.read(file) ?? ""));
   const macosCiTokens = extractMacosCiTokens(ciYml, packageScripts, macCaseFiles);
+  const rustInCi = rustTestsRunByCi(ciYml);
   const ciTokens = [...testTokens(String(packageScripts["test:security"] ?? "")), ...macosCiTokens, ...testTokens(String(packageScripts["test:contracts"] ?? "")), ...testTokens(ciYml)];
   const named = new Set(), sources = new Map();
   const ids = [];
@@ -222,6 +246,15 @@ export function securityInvariantProblems(snapshot) {
         named.add(file);
         if (!files.has(file)) { problems.push(`${where}: ${id} names ${file}, which does not exist`); continue; }
         if (!fragments.some(fragment => fragment.trim().length > 0)) problems.push(`${where}: ${id} lists ${file} in the ${column} column without a non-blank test title fragment`);
+        if (file.endsWith(".rs")) {
+          // A Rust test is named by its function: each fragment is the name of a `#[test]` fn in the file, and CI runs the crate's tests.
+          const tests = rustTestSource(file, (name) => snapshot.read(name)) ?? "";
+          for (const fragment of fragments) {
+            if (!RUST_FN.test(fragment) || !new RegExp(`\\bfn ${fragment}\\b`).test(tests)) problems.push(`${where}: ${id} names 「${fragment}」 in ${file}, which has no #[test] fn of that name`);
+          }
+          if (column === "CI" && !rustInCi) problems.push(`${where}: ${id} lists ${file} as run by CI, but no blocking job in .github/workflows/ci.yml runs \`node scripts/gates/native-checks.mjs rust\` (cargo test)`);
+          continue;
+        }
         if (!sources.has(file)) sources.set(file, snapshot.read(file) ?? "");
         const source = sources.get(file);
         const darwinAnalysis = column === "CI" ? analyzeDarwinSkips(file, source) : null;

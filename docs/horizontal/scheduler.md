@@ -18,7 +18,7 @@
 
 注册安装执行入口不会触发补跑。每次 tick 先核对共享 lease：未派出的 pending 可以用新 lease 等待执行；running 且 lease 已消失的任务转为 unknown，暂停后续排期。不能把未知结果当作普通失败重试。结果、Inbox 与 occurrence 终态同事务复查租约、安装世代和版本后提交；已提交结果即使还没写技术收据就退出，也不能重放。旧 Builder 队列完整迁移，没有 50 条丢弃上限；缺失定义的引用保留为不可执行历史。
 
-`schedule.tasks.list` 返回定时操作的原功能、输入、排期、当前安装和执行历史；没有定义的历史等待项单列，不猜测执行内容。管理者经 `schedule.operations.recover` 决定 resume/retry/skip，普通启用不能绕过未知结果核对。Action 显式 `plugin: false`，写入时解析所属插件当前运行的安装及其原功能，retry/skip 可用 `occurrence_due_at` 指明看过的那一次；确认只恢复排期，不直接派出。未知结果重试可能重复外部作用，必须明确选择；跳过只处理最早的未知记录，其他未知仍需核对，一次性任务跳过后完成。决定及之前的未知说明随 occurrence 保留，HTTP、UI、授权 MCP 使用同一实现。
+`schedule.tasks.list` 按游标分页（`cursor`、`page_size`，不写时 50；回 `next_cursor`，末页为 `null`），返回定时操作的原功能、输入、排期、当前安装和执行历史；没有定义的历史等待项单列，不猜测执行内容。管理者经 `schedule.operations.recover` 决定 resume/retry/skip，普通启用不能绕过未知结果核对。Action 显式 `plugin: false`，写入时解析所属插件当前运行的安装及其原功能，retry/skip 可用 `occurrence_due_at` 指明看过的那一次；确认只恢复排期，不直接派出。未知结果重试可能重复外部作用，必须明确选择；跳过只处理最早的未知记录，其他未知仍需核对，一次性任务跳过后完成。决定及之前的未知说明随 occurrence 保留，HTTP、UI、授权 MCP 使用同一实现。
 
 常驻服务每 30 秒一轮（`apps/local-host/src/web-project-schedulers.ts`）：打开着的项目照常跑到期的 job；关着的项目只在它自己库里的 `schedule_jobs` 有已启用且到期的 job 时才打开（只读查看，不打开项目）；10 分钟没人用、没有在跑的活儿、两轮内也没有到期 job 的项目会被关闭休眠，下次有调用或到期再打开（第 103 批）。
 

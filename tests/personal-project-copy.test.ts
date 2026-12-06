@@ -13,6 +13,7 @@ import {openLingguangStore,openPagesStore,openTodoSyncStore} from './fixtures/pl
 import {prepareSyncTestHome} from './fixtures/runtime-personal-sync.js';
 import {partitionLibraryFile} from './fixtures/plugin-home-stores.js';
 import {PAGES_PLUGIN_ID} from '@molis-ai/molis-work-plugin-pages';
+import {LINGGUANG_PLUGIN_ID} from '@molis-ai/molis-work-plugin-lingguang';
 
 test('PCSYNC-OPT-15 foundation: copies project structure offline, rejects account changes, and replays without touching source files', async t => {
   const root = mkdtempSync(join(tmpdir(), 'molis-opt15-copy-'));
@@ -273,6 +274,7 @@ test('SYNC-GAP-01 actual passive copy keeps document, Todo, notes, and a stored 
   assert.equal(preview.preview.attachmentBytes,bytes.length);
   assert.equal(preview.quota?.exceedsAvailable,true);
   assert.ok(preview.projects[0]!.content.some(row=>row.ownerId===PAGES_PLUGIN_ID&&row.objectCount===2));
+  assert.ok(preview.projects[0]!.content.some(row=>row.ownerId===LINGGUANG_PLUGIN_ID&&row.objectCount===1),'preview enumerates saved notes from an inactive source');
   const request={projectIds:[projectId],fingerprint:preview.preview.fingerprint,operationId:'verified-copy'};
   const outcome=await executeLocalProjectsCopy(ctx,request);
   const copiedId=outcome.receipt.plan.projects[0]!.targetId;

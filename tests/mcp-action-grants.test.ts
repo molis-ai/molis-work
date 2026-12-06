@@ -21,7 +21,7 @@ function view(scope: "home" | "project" = "project", version = 1, provider = "un
  * person's own settings writes on it (an outside client's switch per space, `client:use`; a single action turned on or off, `action:<id>`).
  */
 function permissions(t: TestContext) {
-  const built = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  const built = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
   t.after(() => built.close());
   const service: UnifiedPermissionService = built.service;
   return {

@@ -1,7 +1,6 @@
 import { mainlinePresentations } from "./mainline-presentations.js";
 import { platformActions, platformScenes } from "./platform-identities.js";
 import { overviewReadProvider } from "./overview-actions.js";
-import { assistantOverviewGrants } from "./assistant/assistant-settings-actions.js";
 import { inLanguagePreview } from "./web-locale.js";
 import { DraftReferences } from "./contextual/draft-references.js";
 import { skillCatalogProviderFor } from "./agent-definitions/skill-catalog-host.js";
@@ -366,8 +365,7 @@ export class MolisWorkLocalHost {
       actionUsagesProvider(callerClient, options.homeDirectory ? () => this.permissions?.service : undefined), contextOnboardingProvider(), ...(options.homeDirectory && this.recommendations ? [adoptionProvider(this, options.homeDirectory, callerClient)] : []), agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), // the pages' writes, behind their doors (B9)
       mainlineProvider(callerClient, options.homeDirectory ? mainlineHost(options.homeDirectory, this.plugins) : undefined, taskReviews), ...kitProviders({ clientFor: callerClient, library: async () => this.agents?.service.mcpLibrary(), plugins: this.plugins, home: options.homeDirectory, permissions: () => this.permissions?.service }),
       overviewReadProvider({ source: () => hostOverviewSource(this), partitions: () => this.partitions(),
-        delivered: (caller, rows) => this.assistantStore?.().preferences.noteOverview(caller.actor_id, caller.audit_actor_id!.slice("assistant:".length), rows),
-        grants: () => this.assistantStore ? assistantOverviewGrants(this.assistantStore()) : [] }),
+        delivered: (caller, rows) => this.assistantStore?.().preferences.noteOverview(caller.actor_id, caller.audit_actor_id!.slice("assistant:".length), rows) }),
       ...(this.assistantStore ? [assistantSettingsProvider(this.assistantStore), assistantDelegationProvider({ host: this, works: this.assistantStore,
         permissions: async () => (await readyAgentHost(this.plugins))?.workDelegations("prologue") })] : []),
       stateMachineRegistryProvider(options.homeDirectory ? { homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) } : undefined),
@@ -940,11 +938,10 @@ async function registerProviders(registry: ActionRegistryPort, providers: readon
  * would leave its instances and the SQLite handle alive for good. The failures are reported once everything ran. The Home
  * instances' jobs kept in the project stop with it (PG-038); the project's own instances stop with their whole activation.
  */
-async function closeProjectRuntime(runtime: MolisWorkProjectRuntime, closed: () => void, stopSchedules: () => Promise<void>, stopHomeJobs: () => Promise<void> | void): Promise<void> {
+async function closeProjectRuntime(runtime: MolisWorkProjectRuntime, closed: () => void, stopSchedules: () => Promise<void>): Promise<void> {
   const failures: unknown[] = [];
   const attempt = async (step: () => unknown) => { try { await step(); } catch (error) { failures.push(error); } };
   await attempt(stopSchedules);
-  await attempt(stopHomeJobs);
   for (const release of [releaseInstalledPlugins, releaseProjectPlugins]) await attempt(() => release(runtime.store, runtime.project_id));
   await attempt(() => runtime.store.close());
   await attempt(closed);

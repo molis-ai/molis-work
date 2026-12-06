@@ -24,7 +24,7 @@ import { DEFAULT_JUDGMENT_WORDING, fragmentCandidates } from "@molis-ai/molis-wo
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "@molis-ai/molis-work-module-shelf";
-import { createHomeShelfPlugin, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
+import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
@@ -479,7 +479,7 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
 test("CPK-13: the Shelf shows each recipe's usage place in the reader's language and retains it without a bound reader", async t => {
   const reader = registeredBuiltinText(shelfManifest);
   assert.ok(reader, "Shelf built-in locale packs are registered");
-  const registration = pluginAgentRegistration(createHomeShelfPlugin());
+  const registration = pluginAgentRegistration(createShelfPart());
   assert.ok(registration);
   const home = await serveHomeRuntime(t);
   const definitions = homeAgentDefinitions(resolveConfiguredHome(home.home));

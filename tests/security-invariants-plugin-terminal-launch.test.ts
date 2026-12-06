@@ -9,7 +9,7 @@ import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { HomePluginHost, LocalHost, LocalProjectDatabase, PluginHostExecutor, captureHostLog, hostDependencyCheck, partitionMembersMoved, runningPluginPlatform, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, PluginHostExecutor, captureHostLog, hostDependencyCheck, partitionMembersMoved, runningPluginPlatform, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -646,17 +646,17 @@ test("RAC-2557 S-103 an installed code package that asks for terminal:run starts
   const executor = new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "web-user", artifacts, processItems, ui: new UiHost(), dependencyCheck: hostDependencyCheck(local.client(project)),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS });
-  const homeActions = new ActionService();
-  const homeHost = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, servicePermits: installationGrantsAnswer, registry: homeActions, client: homeActions, entries: [] });
-  t.after(async () => { try { await homeHost.close(); await local.close(); store.close(); } finally { await rm(home, { recursive: true, force: true }); } });
-  const homeRuntime = (await homeHost.ready()).runtime;
-  for (const [where, target] of [["project", runtime], ["Home", homeRuntime]] as const) {
+  const executorWithHome = new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "web-user", artifacts, processItems, ui: new UiHost(), dependencyCheck: hostDependencyCheck(local.client(project)),
+    home: { directory: home }, privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
+  const runtimeWithHome = new PluginRuntime(undefined, executorWithHome, { owners: ISOLATED_OWNERS });
+  t.after(async () => { try { await local.close(); store.close(); } finally { await rm(home, { recursive: true, force: true }); } });
+  for (const [where, target] of [["project", runtime], ["Home", runtimeWithHome]] as const) {
     for (const [id, grants] of asks) {
       const plugin = testPluginUuid(`${id}:${where}`);
-      const { install } = target.install({ definition: sandboxed(plugin, where === "Home"), deployment: "local", grants: [...grants] });
+      const { install } = target.install({ definition: sandboxed(plugin, false), deployment: "local", grants: [...grants] });
       await target.start(install.install_id);
       assert.equal(target.get(install.install_id).state, "running", `${where}: declared terminal:run`);
-      // This project's executor reaches no Home, so no plugin there has a terminal; the Home's does.
+      // The first executor reaches no Home, so no plugin there has a terminal; the second reaches the Home and does.
       assert.equal(given.get(plugin), where === "Home", `${where}: the terminal service`);
     }
   }

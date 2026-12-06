@@ -51,7 +51,7 @@ export function projectSurfaceContext(host: LocalHost<MolisWorkProjectRuntime>, 
     return Promise.resolve(wake).then(() => host.withExistingRuntime(reference, async runtime => {
       requireSynchronous(transport.assert_authority_current?.());
       if (!homeDirectory) throw new ActionError("actions.unavailable", "呈现需要 Home 目录");
-      const original = surfaceHomeDirectory({ store: runtime.store, reference, homeDirectory, home: owner.homePlugins, readCatalog });
+      const original = surfaceHomeDirectory({ store: runtime.store, reference, homeDirectory, readCatalog });
       const catalog = slot ? slotCatalog(original, slot) : original;
       const authority = openProjectPersonContext(owner, reference, runtime.store, retained?.signal ?? signal);
       const caller = retained ? { ...authority.caller, assert_authority_current: (...args: Parameters<NonNullable<ActionCallContext["assert_authority_current"]>>) => {

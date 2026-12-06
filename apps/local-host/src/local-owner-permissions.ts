@@ -55,7 +55,7 @@ const asks = (definitions: Iterable<{ readonly action?: { readonly permissions: 
  */
 function ownerProviders(): ReadonlyMap<string, readonly string[]> {
   const entries: Array<readonly [string, readonly string[]]> = [
-    ...PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.manifest.kind === "native" && !entry.runtime)
+    ...PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.manifest.kind === "native")
       .map(entry => [entry.manifest.plugin_uuid, asks(entry.manifest.actions ?? [])] as const),
     [ARTIFACTS_PROVIDER_ID, ARTIFACT_ACTION_PERMISSIONS],
     [HOME_PROVIDER_ID, HOME_ACTION_PERMISSIONS],

@@ -14,7 +14,7 @@ export const HOST_FRAMED_SURFACES: readonly HostSurfaceRegistration[] = [studioS
  * What the build ships that the runtime runs, for the shell's reads of declarations (settings, words, side tabs, owner states): the
  * built-in plugins, then the platform parts the runtime hosts (Shelf). The catalog alone is for what a person chooses.
  */
-export const SHIPPED_WORKBENCH_PARTS: readonly HostSurfaceRegistration[] = [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES.filter(surface => surface.runtime !== undefined)];
+export const SHIPPED_WORKBENCH_PARTS: readonly HostSurfaceRegistration[] = [...BUILTIN_PLUGIN_CATALOG, shelfSurface];
 
 /** What the shell frames: the built-in plugins' workbench parts, then the platform's own framed surfaces. */
 export const WORKBENCH_SURFACE_CATALOG: readonly HostSurfaceRegistration[] = [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES];

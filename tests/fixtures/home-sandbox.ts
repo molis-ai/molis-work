@@ -67,7 +67,7 @@ export async function fixture(t: TestContext, options: { completeText?: HostComp
   };
   return { home, reference, install, store, ledger: new HomeConsentLedger(home), open,
     get host() { return host; },
-    async reopen() { await host.close(); host = newHost(); await open(); await host.homePlugins!.ready(); return host; },
+    async reopen() { await host.close(); host = newHost(); await open(); await host.shelf!.ready(); return host; },
     homeClient: () => host.homeActionClient(), projectClient: () => host.actionClient(reference), homeCaller: (): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] }),
     projectCaller: (): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [] }) };
 }

@@ -11,7 +11,6 @@ import { lookingForArea, optionalPluginQuery, type MolisWorkWebView } from "./we
 import type { UiContribution, UiRenderRequest, UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime";
 import { hostLog } from "./host-log.js";
-import type { HomePluginHost } from "./home-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import { projectPluginPlatform, projectPluginProblem, type ProjectPluginState } from "./project-plugins.js";
@@ -40,14 +39,6 @@ export function projectHomeStageLocation(manifest: PluginManifest, contribution?
 /** What a project page's plugin surfaces are drawn with: the project plugin services plus the page's escape. */
 export interface ProjectPluginSurfacePorts extends ProjectPluginHttpPorts {
   escapeHtml(value: unknown): string;
-  /** The Home's plugins (Shelf and fixtures), whose stages and owners the Home answers. */
-  homePlugins?: HomePluginHost;
-}
-
-/** The Home's own plugins, read for one project page (`homeStageHalves`). */
-export interface HomeStageHalves {
-  readonly entries: readonly StageEntry[];
-  owner(entry: StageEntry): RuntimeStageOwner | undefined;
 }
 
 export interface ProjectRuntimeStageOptions {
@@ -61,10 +52,36 @@ export interface ProjectRuntimeStageOptions {
   views?: Readonly<Record<string, PreparedStageView | null>>;
   /** The model a plugin's stage is drawn with: the one the shell would give the same stage. */
   model(projectPluginId: string): unknown;
-  /** The Home's own plugins; without them every stage here is the project's, as on a page with no Home. */
-  home?: HomeStageHalves;
   /** The Home the library is in: with it, a plugin whose tables an upgrade left behind gets the upgrade card (U3 §2.4). */
   homeDirectory?: string;
+}
+
+/**
+ * Draws the non-built-in partition plugin stages (`partitionStageEntries`, such as Host fixtures) from their already-prepared views.
+ */
+export function renderPartitionPluginStages(
+  entries: readonly StageEntry[],
+  options: { page_owner?: string; model(projectPluginId: string): unknown; views?: Readonly<Record<string, PreparedStageView | null>> },
+) {
+  const html: string[] = [], overlays: string[] = [], panels: Record<string, string> = {};
+  const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [], unavailable: UnavailablePluginStage[] = [];
+  let page: RenderedStagePage | undefined;
+  for (const entry of entries) {
+    const view = options.views?.[`project:${entry.project_plugin_id}`];
+    if (!view) continue;
+    try {
+      const result = renderStagePage(view, options.model(entry.project_plugin_id), entry.project_plugin_id,
+        options.page_owner === entry.manifest.plugin_uuid, request => view.render(request), { manifest: entry.manifest, producer: view.producer });
+      if (result.page) page = result.page;
+      if (result.html) html.push(result.html);
+      if (result.panels) panels[entry.project_plugin_id] = result.panels;
+      if (result.overlays) overlays.push(result.overlays);
+      surfaces.push(...result.surfaces);
+    } catch (error) {
+      hostLog.warn("plugins", "partition_stage_render_failed", error, { plugin_id: entry.manifest.plugin_uuid });
+    }
+  }
+  return { html, panels, overlays, surfaces, unavailable, ...(page ? { page } : {}) };
 }
 
 /**
@@ -255,10 +272,10 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
 }
 
 /** The owner of the stage, without reading its data or rendering it. */
-export function runtimeStageOwner(state: ProjectPluginState, entry: StageEntry, home?: HomeStageHalves): { scope: RuntimeStageOwner["scope"]; owner?: RuntimeStageOwner } {
+export function runtimeStageOwner(state: ProjectPluginState, entry: StageEntry): { scope: RuntimeStageOwner["scope"]; owner?: RuntimeStageOwner } {
   const platform = projectPluginPlatform(state, entry.manifest.plugin_uuid);
-  const project = captureRuntimeStageOwner(platform, "project", entry), fromHome = home?.owner(entry);
-  return project ? { scope: "project", owner: project } : fromHome ? { scope: "home", owner: fromHome }
+  const project = captureRuntimeStageOwner(platform, "project", entry);
+  return project ? { scope: "project", owner: project }
     : { scope: entry.manifest.runtime?.scope === "home" ? "home" : "project" };
 }
 
@@ -303,43 +320,40 @@ export async function readRuntimeStageOwner(owner: RuntimeStageOwner, bind: (act
 }
 
 /**
- * The plugins a project page shows, in the Host's order: the built-ins, the Home's entries, then each other plugin this partition runs (a
- * Host's fixture), read from its own running instance here. Since batch 109-3 a plugin runs once per partition, so a plugin outside the
- * build has its stage here and no Home half.
+ * The non-built-in plugins this partition runs (such as a Host's fixture), read from their running instance here.
  */
-export function partitionStageEntries(state: ProjectPluginState, showing: ReadonlySet<string>, home: HomeStageHalves | undefined): StageEntry[] {
-  return [...showing].filter(id => !builtinPluginByProjectKey(id) && !home?.entries.some(entry => entry.project_plugin_id === id)).flatMap(id => {
+export function partitionStageEntries(state: ProjectPluginState, showing: ReadonlySet<string>): StageEntry[] {
+  return [...showing].filter(id => !builtinPluginByProjectKey(id)).flatMap(id => {
     const manifest = projectPluginPlatform(state, id)?.supervisor.manifest(id);
     return manifest ? [{ project_plugin_id: id, manifest }] : [];
   });
 }
 
-/** One shown plugin's stage entry by its key: a built-in, the Home's entry, else the plugin this partition runs under that key. */
-export function stageEntryFor(state: ProjectPluginState, key: string, home: HomeStageHalves | undefined): StageEntry | undefined {
-  return builtinPluginByProjectKey(key) ?? home?.entries.find(entry => entry.project_plugin_id === key) ?? partitionStageEntries(state, new Set([key]), home)[0];
+/** One shown plugin's stage entry by its key: a built-in, else the plugin this partition runs under that key. */
+export function stageEntryFor(state: ProjectPluginState, key: string): StageEntry | undefined {
+  return builtinPluginByProjectKey(key) ?? partitionStageEntries(state, new Set([key]))[0];
 }
 
-function shownStageEntries(state: ProjectPluginState, showing: ReadonlySet<string>, home: HomeStageHalves | undefined): StageEntry[] {
+function shownStageEntries(state: ProjectPluginState, showing: ReadonlySet<string>): StageEntry[] {
   return [...PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => showing.has(entry.project_plugin_id)),
-    ...(home?.entries ?? []).filter(entry => showing.has(entry.project_plugin_id) && !builtinPluginByProjectKey(entry.project_plugin_id)),
-    ...partitionStageEntries(state, showing, home)];
+    ...partitionStageEntries(state, showing)];
 }
 
 /** The running owners of the plugins a project page shows that have a stage, in the order the Host lists its plugins (GAS-01). */
-export function shownRuntimeOwners(state: ProjectPluginState, shown: readonly string[], home: HomeStageHalves | undefined): RuntimeStageOwner[] {
+export function shownRuntimeOwners(state: ProjectPluginState, shown: readonly string[]): RuntimeStageOwner[] {
   const showing = new Set(shown);
-  const entries = shownStageEntries(state, showing, home);
-  return entries.flatMap(entry => stageContributionId(entry.manifest) ? runtimeStageOwner(state, entry, home).owner ?? [] : []);
+  const entries = shownStageEntries(state, showing);
+  return entries.flatMap(entry => stageContributionId(entry.manifest) ? runtimeStageOwner(state, entry).owner ?? [] : []);
 }
 
 /** Choose once, read once, and keep only request-local guarded view references for later synchronous rendering. */
-export async function readRuntimeStageData(state: ProjectPluginState, shown: readonly string[], home: HomeStageHalves | undefined,
+export async function readRuntimeStageData(state: ProjectPluginState, shown: readonly string[],
   bind: (action: ActionDefinition, owner: RuntimeStageOwner) => BoundActionClient, requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {}) {
   const showing = new Set(shown), data: Record<string, unknown> = {}, views: Record<string, PreparedStageView | null> = {}, errors: Record<string, ActionError> = {};
-  const entries = shownStageEntries(state, showing, home);
+  const entries = shownStageEntries(state, showing);
   for (const entry of entries) {
     if (!stageContributionId(entry.manifest)) continue;
-    const selected = runtimeStageOwner(state, entry, home), key = `${selected.scope}:${entry.project_plugin_id}`, owner = selected.owner;
+    const selected = runtimeStageOwner(state, entry), key = `${selected.scope}:${entry.project_plugin_id}`, owner = selected.owner;
     views[key] = null;
     // The Home renderer uses this presence mark for installed packages and opens their own authorized page.
     if (!owner) continue;

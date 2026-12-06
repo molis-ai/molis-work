@@ -31,12 +31,3 @@ export function projectsProbe(name = "projectsprobe", declare = true) {
     entry: () => ({ definition: registerHostCode(definition) }),
     caller: () => person(permissions) };
 }
-
-/** What the person grants the running probe: by default everything it declared; fewer is the person turning `projects:exist` off. */
-export async function grantProjects(host: MolisWorkLocalHost, probe: ReturnType<typeof projectsProbe>, permissions: readonly string[] = probe.permissions) {
-  const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(probe.id)!;
-  await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, [...permissions]);
-  await platform.supervisor.restart(probe.id);
-  return { platform, install: platform.runtime.get(install.install_id) };
-}

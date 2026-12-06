@@ -24,7 +24,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
   // platform's supervisor is the partition's enabled set. Without it, a platform with no Home answers from its installations' grants.
   let supervisor: ReturnType<typeof createPluginPlatform>["supervisor"] | undefined;
   const permissions = options.permissionService
-    ? createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined, beside: () => supervisor ? [supervisor] : [] }))
+    ? createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined, beside: () => supervisor ? [supervisor] : [] }))
     : undefined;
   if (permissions) t.after(permissions.close);
   const platform = createPluginPlatform({ db: store.db, project_id: projectId, actor_id: "tester", actions, home: null,

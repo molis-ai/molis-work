@@ -167,6 +167,19 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
       assertCurrent: currentInstallation(projected.record, () => readHomeRecord(row.record.install_id, projected.manifest)),
     }]);
   }
+  // Shelf is a fixed platform part with no plugin-runtime.db row (113-4 ①, S-34): include it while live so its prompts and display words stay in the AI kit.
+  const shelf = source.shelf();
+  const shelfRecord = shelf?.installation(shelf.record.install_id);
+  if (shelf && shelfRecord) {
+    homeInstallations.push([shelfRecord.install_id, {
+      record: shelfRecord,
+      manifest: shelf.manifest,
+      kitEnabled: true,
+      scope: "home" as const,
+      readLocalePacks: () => currentWords(shelfRecord, [shelf.lifecycle]),
+      assertCurrent: currentInstallation(shelfRecord, () => shelf.installation(shelfRecord.install_id)),
+    }]);
+  }
   const installations = new Map<string, ScopeInstallation>([
     ...homeInstallations,
     ...projectInstallations.map(row => [row.record.install_id, row] as const),

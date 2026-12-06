@@ -677,7 +677,7 @@ test("UPP-21 BFP-06 each partition sees its current plugin state while one crash
   other.installRecords.save({ ...current, grants: current.grants.filter(grant => grant !== "extra:probe") });
   assert.equal(homeRows.get(installId)?.grants.includes("extra:probe"), false, "and the Home store reads what an instance wrote");
   assert.equal(own.runtime.get(installId).grants.includes("extra:probe"), false);
-  assert.equal(f.host.homePlugins?.installations().some(record => record.plugin_id === DATASET), false, "it is not listed as a Home plugin");
+  assert.equal(f.host.shelf?.records().some(record => record.plugin_id === DATASET), false, "it is not listed on the platform Shelf mount");
 });
 
 test("UPP-21 batch 107 taking a plugin out of a partition stops its instance there and drops its due entries there; the other partition keeps both", async t => {

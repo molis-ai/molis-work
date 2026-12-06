@@ -51,10 +51,10 @@ test("RAC-310 Shelf's and Images' files are their Manifests' owner_files: their 
   // Shelf is a platform part the runtime hosts (44B), not in the plugin catalog; its Manifest still declares its files.
   const shelf = shelfSurface;
   assert.equal(shelf.manifest.owner_files, SHELF_OWNER_FILES);
-  assert.equal("owner_files" in (shelf.runtime ?? {}), false, "the registration carries no files of its own");
+  assert.equal("owner_files" in shelf, false, "the registration carries no files of its own");
   const images = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === "9be7b865-e8f0-45b5-9a69-56d79237ad94")!;
   assert.equal(images.manifest.owner_files, IMAGES_OWNER_FILES);
-  assert.equal("files" in (images.runtime ?? {}), false, "and no start entry of its own either");
+  assert.equal("files" in (images.project_runtime ?? {}), false, "and no start entry of its own either");
   assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.owner_files).map(entry => entry.manifest.plugin_uuid).sort(), ["9be7b865-e8f0-45b5-9a69-56d79237ad94"]);
   assert.equal(readFileSync(new URL("../apps/local-host/src/plugin-owner-files-entries.ts", import.meta.url), "utf8").includes("readonly owner_files?"), false,
     "the start entry type does not either");
@@ -93,12 +93,12 @@ test("RAC-322 on a project's platform with no Home, a project plugin that declar
 
 test("RAC-327 there is no host start hook for initial files: Shelf puts its sample on a new shelf in its own start, and no registration, entry type or contract names the hook", () => {
   const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-  for (const file of ["apps/local-host/src/plugin-owner-files-entries.ts", "apps/local-host/src/plugin-platform.ts", "apps/local-host/src/home-plugins.ts",
-    "apps/local-host/src/home-plugin-executor.ts", "packages/contracts/src/platform/plugin-registration.ts", "packages/plugin-runtime/src/owner-files-service.ts",
+  for (const file of ["apps/local-host/src/plugin-owner-files-entries.ts", "apps/local-host/src/plugin-platform.ts", "apps/local-host/src/shelf-part.ts",
+    "packages/contracts/src/platform/plugin-registration.ts", "packages/plugin-runtime/src/owner-files-service.ts",
     "modules/shelf/src/surface/surface.ts"]) {
     assert.doesNotMatch(source(file), /initialize_owner_files|initializeTrusted/u, file);
   }
-  assert.match(source("modules/shelf/src/surface/home-plugin.ts"), /await store\(\)\.initialize\(\)/u, "Shelf's own start initializes its owner store");
+  assert.match(source("modules/shelf/src/surface/part.ts"), /await store\(\)\.initialize\(\)/u, "Shelf's own start initializes its owner store");
   assert.match(source("modules/shelf/src/store.ts"), /this\.access\.files\.write\(writer => initializeShelfFiles\(writer, this\.access\.from\(writer\)\)\)/u, "sample writes and catalog changes use the same authorized owner store");
   // The sample appears on the first start and not again after the person removed it: tests/shelf-owner-files.test.ts, "the first start writes the sample".
 });

@@ -1,44 +1,36 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { pluginManifestDigest, SqlitePluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { MolisWorkLocalHost, SHELF_INSTALLATION_GENERATION } from "@molis-ai/molis-work-app-local-host";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 
 const SHELF = "system.shelf";
 const pathOf = (home: string) => join(home, "plugin-runtime", "plugin-runtime.db");
-function consents(home: string) {
-  const db = new DatabaseSync(pathOf(home), { readOnly: true });
-  try { return new SqlitePluginConsentLedger(db).consents(SHELF); }
-  finally { db.close(); }
-}
 async function startShelf(home: string) {
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   try {
-    await host.homePlugins!.ready();
-    const install = host.homePlugins!.installation(SHELF), manifest = host.homePlugins!.manifest(SHELF);
+    await host.shelf!.ready();
+    const install = host.shelf!.installation(SHELF), manifest = host.shelf!.manifestOf(SHELF);
     assert.ok(install && manifest);
+    assert.equal(install.install_id, SHELF);
+    assert.equal(install.installation_generation, SHELF_INSTALLATION_GENERATION);
     assert.equal(install.plugin_id, manifest.plugin_uuid);
     assert.equal(install.manifest_digest, pluginManifestDigest(manifest));
     return install;
-  } finally { await host.homePlugins!.close(); await host.close(); }
+  } finally { await host.close(); }
 }
 
-// RAC-381-T1's actual Host assertions survive removal of its former migration rehearsal.
-test("RAC-2366 RAC-381-T1 a new Home keeps a single installation per UUID, and the Host agrees to nothing for the platform part Shelf", async () => {
+// RAC-381-T1 / 113-4 ①: Shelf is a fixed platform part (`ShelfPart`), so starting it writes no plugin-runtime install row or consent ledger row.
+test("RAC-2366 RAC-381-T1 the platform part Shelf keeps a fixed identity and writes no install or consent row", async () => {
   const home = mkdtempSync(join(tmpdir(), "clean-home-runtime-trust-"));
   try {
-    const shelf = await startShelf(home), first = consents(home);
-    const db = new DatabaseSync(pathOf(home), { readOnly: true });
-    try {
-      assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, 1);
-      assert.equal(db.prepare("PRAGMA integrity_check").get()!.integrity_check, "ok");
-      assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
-    } finally { db.close(); }
-    assert.deepEqual(first, [], "Shelf declares nothing that asks for an agreement (44B: nothing is 常开)");
-    assert.equal((await startShelf(home)).install_id, shelf.install_id, "the next start keeps the same installation");
-    assert.deepEqual(consents(home), []);
+    const shelf = await startShelf(home);
+    assert.equal(existsSync(pathOf(home)), false, "Shelf needs no plugin-runtime.db install or consent row (S-34, 113-4 ①)");
+    const again = await startShelf(home);
+    assert.equal(again.install_id, shelf.install_id, "the next start keeps the same fixed platform identity");
+    assert.equal(again.installation_generation, shelf.installation_generation);
+    assert.equal(existsSync(pathOf(home)), false);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

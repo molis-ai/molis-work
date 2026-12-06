@@ -2,10 +2,10 @@ import { cachedSyncCatalog } from './project-sync-catalog.js';
 import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 import { passivePartitionSync } from "./passive-partition-sync.js";
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { bindRuntimeSyncCollection, pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
+import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { bindRuntimeSyncCollection, pluginManifestDigest, type PluginHostLifecycle } from '@molis-ai/molis-work-plugin-runtime';
 import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { ensureStorageSpace } from '@molis-ai/molis-work-storage';
-import type { HomePluginPlatform } from './home-plugins.js';
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from './project-host.js';
 import { runningProjectPluginPlatforms } from './project-plugins.js';
 import { runtimeSyncRegistration, type RuntimeSyncOwner } from './runtime-sync-registration.js';
@@ -31,7 +31,8 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
   if (space.kind !== 'personal' || space.spaceId !== spaceId) throw new ActionError('actions.forbidden', '同步目录只接受当前个人空间');
   const grouped = new Map<string, RuntimeSyncOwner[]>();
   const homeOwners = new Map<string, string>(), incompatible = new Set<string>();
-  const collect = async (platform: HomePluginPlatform | null, projectId: string | null) => {
+  type SyncPlatform = { readonly supervisor: PluginHostLifecycle; readonly runtime: { get(id: string): PluginInstanceRecord } };
+  const collect = async (platform: SyncPlatform | null, projectId: string | null) => {
     authorize(); if (!platform) return;
     for (const pluginId of platform.supervisor.enabledPluginIds()) {
       const manifest = platform.supervisor.manifest(pluginId);
@@ -64,7 +65,15 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
     try { await run(); }
     catch { authorize(); /* A broken local owner remains unavailable. Account revocation must still abort discovery. */ }
   };
-  await isolate(async () => { if (host.homePlugins) await collect(await host.homePlugins.ready(), null); });
+  await isolate(async () => {
+    if (!host.shelf) return;
+    await host.shelf.ready();
+    const shelf = host.shelf;
+    await collect({
+      supervisor: shelf.lifecycle,
+      runtime: { get: id => { const record = shelf.installation(id); if (!record) throw new ActionError('actions.plugin_unavailable', '置物架已停止'); return record; } },
+    }, null);
+  });
   authorize();
   const projects = await withCatalog({ homeDirectory: home }, activeProjects);
   authorize();

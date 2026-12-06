@@ -19,7 +19,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
   // With `permissionService`, the platforms' services ask the Host's one permission service, as a Host's platform does (batch 113 P3), their
   // supervisors the partition's enabled set. Without it, a platform with no Home answers from its installation's grants.
   const permissions = options.permissionService
-    ? createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined, beside: () => platforms.map(platform => platform.supervisor) }))
+    ? createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined, beside: () => platforms.map(platform => platform.supervisor) }))
     : undefined;
   if (permissions) t.after(permissions.close);
   t.after(async () => {
@@ -62,7 +62,7 @@ test("SYS-15-I1: shared Runtime installation metadata is current, public and lim
   const other = fixture(t, "another-project"), elsewhere = await other.start("elsewhere");
   const views = await a.read();
   assert.deepEqual(views.map(item => item.name).sort(), ["installation-reader", "installation-target"]);
-  assert.deepEqual(Object.keys(views[0]!).sort(), ["install_id", "installation_generation", "name", "plugin_id", "publisher_id", "state", "version"]);
+  assert.deepEqual(Object.keys(views[0]!).sort(), ["install_id", "installation_generation", "name", "plugin_id", "publisher_id", "state"]);
   assert.equal(a.client!.get(elsewhere.installation().install_id), null);
   const before = a.client!.get(b.installation().install_id)!;
   await b.platform.runtime.stop(b.installation().install_id);

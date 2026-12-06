@@ -151,8 +151,9 @@ export type TestHostServer = Awaited<ReturnType<typeof serveTestHost>>;
  * host's options and may replace the policy or directory ports; `catalogPolicy: false` leaves every action available.
  * The test context closes the server, the host and the Home, in that order.
  */
-export async function openTestHome(t: TestContext, options: { host?: Partial<HostOptions>; catalogPolicy?: boolean; assertAccountCurrent?: () => void } = {}) {
-  const home = await mkdtemp(join(tmpdir(), "molis-test-home-"));
+export async function openTestHome(t: TestContext, options: { homeDirectory?: string; host?: Partial<HostOptions>; catalogPolicy?: boolean; assertAccountCurrent?: () => void } = {}) {
+  const ownedHome = options.homeDirectory === undefined;
+  const home = options.homeDirectory ?? await mkdtemp(join(tmpdir(), "molis-test-home-"));
   const workspaceFor = options.host?.workspaceFor;
   const host = new MolisWorkLocalHost({
     homeDirectory: home, completeText: null,
@@ -169,7 +170,9 @@ export async function openTestHome(t: TestContext, options: { host?: Partial<Hos
   let served: TestHostServer | undefined;
   t.after(async () => {
     const failures: unknown[] = [];
-    for (const [name, step] of [["web server", () => served?.close()], ["Local Host", () => host.close()], ["temporary Home", () => rm(home, { recursive: true, force: true })]] as const) {
+    const steps: Array<readonly [string, () => unknown]> = [["web server", () => served?.close()], ["Local Host", () => host.close()]];
+    if (ownedHome) steps.push(["temporary Home", () => rm(home, { recursive: true, force: true })]);
+    for (const [name, step] of steps) {
       try { await within(name, Promise.resolve(step())); } catch (error) { failures.push(error); }
     }
     if (failures.length) throw new AggregateError(failures, "Test Home cleanup failed");

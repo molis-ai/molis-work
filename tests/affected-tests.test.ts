@@ -1351,7 +1351,7 @@ test("in this repository, a change to a package selects every test its README li
 // taking one off the list in rules.mjs fails this test (the rule's own list cannot check itself).
 const ASSEMBLY = [
   "apps/local-host/src/space-sync-http.ts",
-  "apps/local-host/src/home-plugins.ts", "apps/workbench/src/home-plugin-page.ts",
+  "apps/local-host/src/shelf-part.ts", "apps/workbench/src/home-plugin-page.ts",
   "apps/local-host/src/project-host.ts", "apps/local-host/src/project-plugins.ts", "apps/local-host/src/local-host.ts", "apps/local-host/src/project-capabilities.ts",
   "apps/local-host/src/web-server.ts", "apps/local-host/src/web-request.ts", "apps/local-host/src/web-catalog.ts", "apps/local-host/src/mcp-server.ts",
   "apps/local-host/src/system-agent-service.ts", "apps/local-host/src/home-side.ts", "apps/local-host/src/workbench-renderer.ts",
@@ -1419,7 +1419,7 @@ test("every file a README table of local-host or workbench calls 装配 or 组�
 // client program scripts/client/plugin-workbench.ts was once credited to the workbench README, which names src/plugin-workbench.ts).
 /** The files a README names by file name, with the text of that README that names it (a link in a table, a code span in the prose, a link to the other package). */
 const NAMED_BY_README: { file: string; readme: string; text: string }[] = [
-  ...["project-host", "home-plugins", "host-surfaces", "local-host", "project-capabilities", "web-server", "mcp-server", "system-agent-service", "home-side", "space-sync-http"]
+  ...["project-host", "shelf-part", "host-surfaces", "local-host", "project-capabilities", "web-server", "mcp-server", "system-agent-service", "home-side", "space-sync-http"]
     .map((name) => ({ file: `apps/local-host/src/${name}.ts`, readme: "apps/local-host", text: `[src/${name}.ts](src/${name}.ts)` })),
   ...["ui-composition", "shell-page-renderer", "host-surfaces", "home-plugin-page", "scripts/client/initialization", "browser-assets"]
     .map((name) => ({ file: `apps/workbench/src/${name}.ts`, readme: "apps/workbench", text: `[src/${name}.ts](src/${name}.ts)` })),

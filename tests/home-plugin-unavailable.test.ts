@@ -1,22 +1,24 @@
 import assert from "node:assert/strict";
-import { installationGrantsAnswer } from "./fixtures/runtime-grants.js";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HomePluginHost, installHostUiText, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { ShelfPart, installHostUiText, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 
-test("D0304 D0308 Home plugin startup is unavailable before ready and preserves a startup failure instead of reporting an empty installation list", async t => {
+test("D0304 D0308 ShelfPart reports no running record before ready and preserves a startup failure", async t => {
   const home = await mkdtemp(join(tmpdir(), "home-unavailable-")), actions = new ActionService(), original = new Error("private startup detail");
-  const host = new HomePluginHost({ home, actorId: "local-owner", servicePermits: installationGrantsAnswer, registry: actions, client: actions,
-    entries: [{ create: () => { throw original; }, package_name: "unused-test-package", factory_export: "create" }] });
-  t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
+  const shelf = new ShelfPart({ home, actorId: "local-owner", registry: actions, client: actions,
+    recordEnabledConsent: async () => { throw original; } });
+  t.after(async () => { await shelf.close(); await rm(home, { recursive: true, force: true }); });
   installHostUiText();
-  await assert.rejects(runWithLocale("en", () => host.ready({ start: false })), { code: "actions.unavailable" });
-  assert.throws(() => host.installations(), { code: "actions.plugin_unavailable" });
-  await assert.rejects(host.ready(), error => error === original);
-  assert.throws(() => host.installations(), error => error === original);
+  assert.deepEqual(shelf.records(), []);
+  assert.equal(shelf.installation("system.shelf"), null);
+  assert.equal(shelf.startFailure(), undefined);
+  await assert.rejects(shelf.ready(), error => error === original);
+  assert.equal(shelf.startFailure(), original);
+  assert.deepEqual(shelf.records(), []);
+  assert.equal(shelf.installation("system.shelf"), null);
 });
 
 

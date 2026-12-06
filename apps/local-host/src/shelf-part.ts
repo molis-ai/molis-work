@@ -4,7 +4,7 @@ import { createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import {
   assertContributionMatchesManifest, assertPluginActionCurrent, createActivationContext, currentPluginInvocation, offeredManifest, outsidePluginAction,
   pluginActionProvider, pluginLocaleReader, pluginManifestDigest, PluginRouteRouter, resolveActionProviderId, StoppedServiceCalls,
-  type PluginActiveInstance, type PluginHostLifecycle,
+  type PluginActiveInstance, type PluginHostLifecycle, type PluginServicePermits,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost, createPluginUiClient } from "@molis-ai/molis-work-ui-host";
 import { copyOutTypes } from "./artifact-type-registry.js";
@@ -69,13 +69,14 @@ export class ShelfPart {
   readonly lifecycle: PluginHostLifecycle & { grantsOf(pluginId: string): readonly string[] | undefined };
 
   constructor(private readonly options: { home: string; actorId: string; registry: ActionRegistryPort; client: ActionClient;
-    ownerClosing?(): boolean; projectArtifacts?: HomeProjectArtifactStores }) {
+    ownerClosing?(): boolean; projectArtifacts?: HomeProjectArtifactStores;
+    servicePermits?: PluginServicePermits; recordEnabledConsent?(manifest: PluginManifest): Promise<void> }) {
     this.homeDirectory = options.home;
     const at = new Date().toISOString(), manifest = this.manifest;
     this.record = Object.freeze({ install_id: manifest.plugin_uuid, installation_generation: SHELF_INSTALLATION_GENERATION, plugin_id: manifest.plugin_uuid,
-      version: manifest.version, publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature,
+      publisher_id: manifest.publisher.publisher_id,
       manifest_digest: pluginManifestDigest(manifest), deployment: "local" as const, selected_entrypoint: manifest.entrypoints[0]?.entrypoint ?? "",
-      grants: Object.freeze(manifest.permissions.map(item => item.permission)) as string[], execution: "host" as const, publisher_trust: "host" as const,
+      grants: Object.freeze(manifest.permissions.map(item => item.permission)) as string[], execution: "host" as const,
       state: "running" as const, recovery_count: 0, last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: true });
     const own = (pluginId: string) => pluginId === manifest.plugin_uuid;
     this.lifecycle = {
@@ -83,9 +84,9 @@ export class ShelfPart {
       contract: () => undefined,
       generation: pluginId => own(pluginId) && this.live() ? 1 : undefined,
       installation: pluginId => own(pluginId) && this.live()
-        ? { install_id: this.record.install_id, installation_generation: this.record.installation_generation, version: this.record.version, running: true, grants: this.record.grants }
+        ? { install_id: this.record.install_id, installation_generation: this.record.installation_generation, manifest_digest: this.record.manifest_digest, running: true, grants: this.record.grants }
         : undefined,
-      enabledPluginIds: () => this.live() ? [manifest.plugin_uuid] : [],
+      enabledPluginIds: () => this.active() ? [manifest.plugin_uuid] : [],
       activeInstance: pluginId => own(pluginId) && this.live() ? this.run?.instance : undefined,
       ensureStarted: async pluginId => own(pluginId) ? (await this.ready(), this.lifecycle.activeInstance!(pluginId)) : undefined,
       grantsOf: pluginId => own(pluginId) && this.live() ? this.record.grants : undefined,
@@ -131,7 +132,9 @@ export class ShelfPart {
 
   async close(): Promise<void> {
     this.closed = true;
-    try { await this.opening; } catch { /* A failed start was reported to its callers and released there. */ }
+    const opening = this.opening;
+    this.opening = undefined;
+    try { await opening; } catch { /* A failed start was reported to its callers and released there. */ }
     const run = this.run;
     this.run = undefined;
     run?.release();
@@ -139,11 +142,15 @@ export class ShelfPart {
 
   private live(): boolean { return !!this.run && !this.closed && !this.options.ownerClosing?.(); }
 
+  /** Live or currently starting (not closed/closing): lets the permission service authorize Shelf's own `start()`. */
+  private active(): boolean { return (!!this.run || !!this.opening) && !this.closed && !this.options.ownerClosing?.(); }
+
   private async start(): Promise<ShelfRun> {
     const { home: homeDirectory, actorId } = this.options, home = pluginHomeFor(homeDirectory), record = this.record;
     const definition: PluginDefinition = createShelfPart(), manifest = definition.manifest;
     assertOwnerFilesEntries([{ definition }], home);
-    const activation = createActivationContext(record, definition, resolveActionProviderId(record), home.startedAt);
+    await this.options.recordEnabledConsent?.(manifest);
+    const activation = createActivationContext(record, definition, resolveActionProviderId(record), home.startedAt, this.options.servicePermits);
     const context = activation.context;
     let active = true, stopped = false;
     const releases: Array<() => void> = [];
@@ -156,7 +163,12 @@ export class ShelfPart {
     };
     try {
       const assertActive = () => { if (!active || this.closed || this.options.ownerClosing?.()) throw new ActionError("actions.forbidden", "置物架已停止"); };
-      const authorize = (permission: string) => { assertActive(); context.requireGrant(permission); };
+      const authorize = (permission: string) => {
+        assertActive();
+        try { context.requireGrant(permission); } catch (error) {
+          throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "置物架授权已撤销") : error;
+        }
+      };
       const authorized = { ...context, requireGrant: authorize };
       const localePacks = pluginLocaleReader(manifest, registeredPluginLocaleFiles(SHELF_SURFACE.package_name, manifest));
       const withdrawText = pluginTextFor({ localePacks: () => localePacks }, definition, context);
@@ -178,7 +190,7 @@ export class ShelfPart {
         try { outsidePluginAction(() => context.requireGrant(permission)); return true; } catch { return false; }
       }));
       const model = pluginModelFor(home, definition, authorized, assertActive);
-      const projects = pluginProjectsFor(definition, authorized, homeDirectory, assertActive);
+      const projects = pluginProjectsFor(authorized, homeDirectory, assertActive);
       const materials = pluginMaterialsFor(home, definition, authorized, assertActive, null);
       // Shelf takes text out of projects: it reads what producers mark `copy_out`, never a list of plugin types (44B review P-07).
       const artifacts = homePluginArtifactsFor(manifest, authorized, this.options.projectArtifacts, assertActive, () => copyOutTypes());

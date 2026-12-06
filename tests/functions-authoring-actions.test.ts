@@ -65,7 +65,7 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   // The person's rules are kept in the personal space (统筹 12-05 ruling 2, batch 113 P3): the plugins here are enabled there and call from
   // there; the same plugin enabled at Home is served too, so its call from the Home shows the ruling's refusal.
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
-    homePlugins: () => ({ surfacePlatform: () => ({ supervisor }) }) as never, beside: id => id === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
+    shelf: () => ({ lifecycle: supervisor }), beside: id => id === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
   const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
     async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } });
@@ -152,7 +152,7 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   assert.deepEqual((await supervisor.start([{ definition: version("1.0.0", ["functions:manage"]) }])).running, [id]);
   // The person's rules are kept in the personal space (统筹 12-05 ruling 2): the managing plugin runs and calls there.
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
-    homePlugins: () => undefined, beside: partition => partition === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
+    shelf: () => undefined, beside: partition => partition === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
   const rules = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
     async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } });

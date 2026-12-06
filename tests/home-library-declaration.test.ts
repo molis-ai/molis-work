@@ -11,8 +11,8 @@ import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platf
 const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("PLIB-11 RAC-301 a Home library is declared only in the Manifest's databases.home: no start entry type, catalog entry or registration carries a database, and every shipped library is the Manifest's", () => {
-  for (const file of ["apps/local-host/src/plugin-platform.ts", "apps/local-host/src/home-plugins.ts", "apps/local-host/src/plugin-owner-files-entries.ts",
-    "apps/local-host/src/plugin-database-entries.ts", "apps/local-host/src/plugin-project-cleanup.ts", "packages/contracts/src/platform/plugin-registration.ts"]) {
+  for (const file of ["apps/local-host/src/plugin-platform.ts", "apps/local-host/src/plugin-owner-files-entries.ts",
+    "apps/local-host/src/plugin-database-entries.ts", "packages/contracts/src/platform/plugin-registration.ts"]) {
     assert.doesNotMatch(source(file), /readonly database\??:/u, `${file}: an entry type with a database`);
   }
   assert.doesNotMatch(source("apps/local-host/src/project-plugins.ts"), /\bdatabase: |_DATABASE\b/u, "the project start list names no library");
@@ -30,7 +30,7 @@ test("PLIB-11 RAC-301 a Home library is declared only in the Manifest's database
   // Batches 107, 108, 109 and 113 (Risk, then Coding in B1): these keep a library in each partition (`databases.partition`, U2) and none in the Home.
   assert.deepEqual(BUILTIN_PLUGIN_CATALOG.flatMap(entry => entry.manifest.databases?.partition ? [entry.project_plugin_id] : []).sort(),
     ["coding", "cognia", "dataset", "form", "images", "issues", "jelly", "lingguang", "pages", "ppt", "risk", "todo", "work-brief", "workflows"]);
-  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("database" in (entry.runtime ?? {}), false, `${entry.project_plugin_id}: runtime.database`);
+  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("database" in entry, false, `${entry.project_plugin_id}: registration.database`);
   // Every Home-level plugin library is `libraries/<plugin_uuid>.db`, one folder the Home's stores list once (no store per plugin).
   assert.equal(homeStores().get(PLUGIN_LIBRARIES_DIRECTORY)?.owner, "apps/local-host");
   for (const { manifest } of libraries) {

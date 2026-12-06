@@ -44,7 +44,7 @@ export interface HostEnabledPlugins {
 /** The open projects and the Home plugins, as the Host composition holds them. */
 export interface HostPluginSources {
   readonly projects: { openRuntimes(): readonly { readonly project_id: string; readonly store: LocalProjectDatabase }[] };
-  readonly homePlugins: () => { surfacePlatform(): { readonly supervisor: EnabledPlugins } | undefined } | undefined;
+  readonly shelf: () => { readonly lifecycle: EnabledPlugins } | undefined;
   /**
    * Plugins run in a partition beside its supervisors (`MolisWorkLocalHost.runsPluginsBeside`: the developer entry's trial run), counted
    * as that partition's supervisors count their own.
@@ -52,7 +52,7 @@ export interface HostPluginSources {
   readonly beside?: (partitionId: string) => readonly EnabledPlugins[];
 }
 
-/** Reads the enabled sets from the supervisors the Host already runs: a project's from its open runtime, the Home's from the Home plugin host. */
+/** Reads the enabled sets from the supervisors the Host already runs: a project's from its open runtime, and Shelf in the Home. */
 export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugins {
   return {
     partition: partitionId => {
@@ -60,7 +60,7 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
       const supervisors = runtime ? currentProjectPluginPlatforms(runtime.store, runtime.project_id).map(platform => platform.supervisor) : [];
       return [...supervisors, ...sources.beside?.(partitionId) ?? []];
     },
-    home: () => sources.homePlugins()?.surfacePlatform()?.supervisor,
+    home: () => sources.shelf()?.lifecycle,
   };
 }
 
@@ -465,6 +465,6 @@ export async function recordHomeEnabledConsent(service: UnifiedPermissionService
  * library is opened for this write and let go; the next Host reads it when it starts.
  */
 export async function recordShippedEnabledConsentAtHome(home: string, partitionId: string, pluginKeys: readonly string[]): Promise<void> {
-  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }), { register: false });
+  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }), { register: false });
   try { await recordShippedEnabledConsent(permissions.service, partitionId, pluginKeys); } finally { permissions.close(); }
 }

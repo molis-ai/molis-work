@@ -1139,7 +1139,7 @@ test("X1-06 X1-11 C-09 revocation aborts a running page refresh and refuses late
   assert.deepEqual(delivered, [{ kind: "invalidate", topics: ["view:panel"], partition_id: "p", plugin_uuid: probe.id, seq: cursor + 1 }]);
   const frames: string[] = [];
   t.after(pages.events.subscribe(pages.events.cursor, frame => frames.push(frame.kind)));
-  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
   t.after(permissions.close);
   const me = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
   const { grantId } = await permissions.service.recordGrant(me, { scope: { kind: "partition", partitionId: "p" },

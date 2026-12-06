@@ -3,13 +3,13 @@ import type { AggregateReplicaContext } from '@molis-ai/molis-work-contracts/pla
 import type { ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
 import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-plugin-runtime';
 import { readStorageSpace } from '@molis-ai/molis-work-storage';
-import type { HomePluginPlatform } from './home-plugins.js';
+import type { PluginPlatform } from './plugin-platform.js';
 import { withPluginSyncAuthority, type PluginSyncCollectionIdentity } from './plugin-sync-authority.js';
 
 /** Explicit copy authority, separate from account sync opt-in. Callers obtain it from the current copy preview/confirmation. */
 export interface RuntimeProjectCopyInput {
   readonly home:string;
-  readonly platform:HomePluginPlatform;
+  readonly platform: Pick<PluginPlatform, 'supervisor' | 'runtime'>;
   readonly direction:'source'|'target';
   readonly context:AggregateReplicaContext;
 }

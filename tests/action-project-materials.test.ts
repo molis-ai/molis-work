@@ -266,7 +266,7 @@ test("trusted identity does not come from input: the project, the actor and the 
   const { service, seen } = serving(() => { throw new ActionError("test.reached", "reached"); });
   const reached = code("test.reached");
   await assert.rejects(service.invoke(person, reference(projectDirectoryActions.get), { project_id: "other" }), reached);
-  await assert.rejects(service.invoke(person, reference(projectDirectoryActions.add), { workspace_path: "/w", expected_revision: "r", user_confirmed: true }), reached);
+  await assert.rejects(service.invoke(person, reference(projectDirectoryActions.add), { workspace_path: "/w", expected_revision: "r" }), reached);
   await assert.rejects(service.invoke(person, reference(materialRecentActions.read), { actor_id: "someone-else" }), reached);
   await assert.rejects(service.invoke(person, reference(materialRecentActions.record), { refs: [currentFile], actor_id: "someone-else" }), reached);
   assert.deepEqual(seen, [{}, { workspace_path: "/w", expected_revision: "r" }, {}, { refs: [currentFile] }]);

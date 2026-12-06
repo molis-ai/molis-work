@@ -1960,7 +1960,7 @@
     "coding.code-intel.config": "設定ファイル",
     "coding.code-intel.config-title": "このターンではコード理解がオフになっています",
     "coding.code-intel.config-body": "Molis フォルダ内の language-servers.json を読み込めないため、すべての言語で定義参照とエラーチェックは行われず、「エラーなし」とも判定されません。このファイルを修正すると、次のターンから新しい設定が適用されます。",
-    "coding.env.deps-none": "パッケージマニフェストなし",
+    "coding.env.deps-none": "インストールが必要な依存関係はありません",
     "coding.field.plan-estimate-reason": "見積もり理由",
     "coding.material.delivery.inline": "全文",
     "coding.material.delivery.on-demand": "一覧添付（必要時に読み込み）",

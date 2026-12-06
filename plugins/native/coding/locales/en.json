@@ -1983,7 +1983,7 @@
     "coding.code-intel.config": "Settings file",
     "coding.code-intel.config-title": "Code understanding is off this turn",
     "coding.code-intel.config-body": "language-servers.json in the Molis folder can’t be read, so no language is checked for definitions or errors, and nothing is called “no errors”. Once the file is fixed, the next turn uses the new settings.",
-    "coding.env.deps-none": "No package manifest",
+    "coding.env.deps-none": "No dependencies to install",
     "coding.field.plan-estimate-reason": "Estimate reason",
     "coding.material.delivery.inline": "Full text",
     "coding.material.delivery.on-demand": "Listed; read on demand",

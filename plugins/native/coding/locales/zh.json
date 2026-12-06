@@ -1845,7 +1845,7 @@
     "coding.code-intel.config": "设置文件",
     "coding.code-intel.config-title": "这一轮的代码理解没开",
     "coding.code-intel.config-body": "Molis 目录里的 language-servers.json 读不了，所以哪种语言都不查定义和错误，写完不会说成「没有错误」。改好这个文件后，下一轮会照新的设置用。",
-    "coding.env.deps-none": "无包清单",
+    "coding.env.deps-none": "没有需要安装的依赖",
     "coding.field.plan-estimate-reason": "估点理由",
     "coding.material.delivery.inline": "全文",
     "coding.material.delivery.on-demand": "目录已附，要时再读",

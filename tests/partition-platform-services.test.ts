@@ -440,7 +440,7 @@ test("UPP-06 overview-readers enforces assistant audit_actor_id, calling_plugin_
   const libraries = partitionOverviewLibraries(home, ["project-a", "project-b"].map(partition_id => ({
     partition_id, plugins: [{ install_id: A.install_id, manifest: todoManifest }],
   })));
-  const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("never woken"); } } });
+  const services = new PartitionPlatformServices({ home, now: () => new Date("2026-12-01T00:00:00.000Z"), assembly: { acquire: async () => { throw new Error("never woken"); } } });
   try {
     // Assistant only granted project-a's due_at: project-b must NOT be refreshed or opened, and row `no-due` (empty allowed fields) must be dropped without leaking row_id!
     const { items: rows } = services.readOverview(personalAssistant, libraries, () => ({ readable: ["project-a", "project-b"], grants: [{ partition_id: "project-a", fields: ["due_at"] }] }));
@@ -491,6 +491,7 @@ test("UPP-34 113 item 20 S2 a partition whose plugins cannot be told now keeps i
   let catalogReadable = true;
   const services = new PartitionPlatformServices({
     home,
+    now: () => new Date("2026-12-01T07:00:00.000Z"),
     libraries: partitionId => {
       if (!catalogReadable) throw new Error("the catalog cannot be read now");
       return libraries.filter(library => library.partition_id === partitionId);

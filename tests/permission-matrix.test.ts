@@ -3,7 +3,7 @@ import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability as cap, permissionScopeKey, subjectKeyOf,
-  type EffectClass, type PermissionCaller, type PermissionDenyFloor, type PermissionRevokedEvent, type PermissionScope, type PermissionSubject,
+  type EffectClass, type PermissionCaller, type PermissionRevokedEvent, type PermissionScope, type PermissionSubject,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { createPermissionService, memoryPermissionDatabase, THIS_COMPUTER_SERVICES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
@@ -16,7 +16,7 @@ const PERSONAL: PermissionScope = { kind: "partition", partitionId: PERSONAL_SPA
 const HOME: PermissionScope = { kind: "home" };
 
 const HUMAN_A: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: "proj-a" };
-const HUMAN_ACT_A: PermissionCaller = { ...HUMAN_A, user_action: { source: "management" } };
+const HUMAN_ACT_A: PermissionCaller = { ...HUMAN_A, user_action: { source: "management", conversation_ref: "conv-1", message_ref: "msg-1" } };
 const HUMAN_LIST: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "proj-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const PLUGIN_CALLER_A: PermissionCaller = { principal: { kind: "plugin", plugin_uuid: PLUGIN_A }, project_id: "proj-a" };
 const ASSISTANT_PERSONAL: PermissionCaller = { principal: { kind: "assistant" }, project_id: PERSONAL_SPACE_PROJECT_ID };
@@ -174,7 +174,7 @@ test("matrix-07 permanent persistence across cache invalidation vs single-use ca
 
   // Once grant cannot be deny and requires call_id.
   await assert.rejects(service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", effect: "deny", lifespan: "once", call_id: "c1" }));
-  await assert.rejects(service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", lifespan: "once" }));
+  await assert.rejects(service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", lifespan: "once" } as never));
 
   // Once grant bound to call c1 cannot be spent by c2, succeeds once on c1, then is consumed.
   const once = await service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", lifespan: "once", call_id: "c1" });
@@ -305,5 +305,5 @@ test("matrix-12 external MCP client space switch, MCP server tool-prefix isolati
 
   // Browser sites & desktop apps never receive scope_default (require persistent grant).
   assert.equal(service.check({ scope: PROJECT_A, subject: { kind: "browser", origin: "https://example.com" }, caller: PLUGIN_CALLER_A, capability: cap.action("browser.read"), effect: "read" }).verdict, "prompt");
-  assert.equal(service.check({ scope: PROJECT_A, subject: { kind: "desktop_app", appId: "com.example.App" }, caller: PLUGIN_CALLER_A, capability: cap.action("desktop.read"), effect: "read" }).verdict, "prompt");
+  assert.equal(service.check({ scope: PROJECT_A, subject: { kind: "desktop_app", bundleId: "com.example.App" }, caller: PLUGIN_CALLER_A, capability: cap.action("desktop.read"), effect: "read" }).verdict, "prompt");
 });

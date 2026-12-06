@@ -113,7 +113,7 @@ test("S-49 UPP-37 services.overview stamps the installation, writes only declare
     const read = index.readLibrary(mainOverviewLibrary(home.home, project.project_id, installId, mainDatabasePlugin));
     assert.ok(read);
     const rowIds: string[] = [];
-    for (const page of read) rowIds.push(...page.items.map(row => row.row_id));
+    for (const page of read) rowIds.push(...page.items.map(row => String(row.row_id)));
     assert.deepEqual(rowIds.sort(), ids.sort(), "every page contains only this installation's rows");
   } finally { index.close(); }
 });

@@ -42,7 +42,7 @@ const REQUIRED_GATE_RULE_FILES = [
   "tests/verify-release-versions.test.ts",
 ];
 const namedGateRules = new Set(REQUIRED_GATE_RULE_FILES);
-// S-19 runs on every code build; native checks have their own jobs; Studio replay is an on-demand tool (pnpm studio:replay).
+// S-19 runs on every code build; native checks have their own jobs.
 const separateGateTests = new Set([
   "tests/secret-scan.test.ts",
   "tests/native-checks.test.mjs",

@@ -72,3 +72,19 @@ test('project discussions authenticate each operation and atomically replay send
   assert.equal((await f.call(base+'bootstrap','alice')).status,403);
   assert.equal(await f.db.prepare('SELECT COUNT(*) n FROM im_messages').first('n'),6);
 });
+
+test('BLIND-12 discussion writes are bounded at 2 MiB before buffering and refuse with a stable code', async t => {
+  const f = await cloudFixture(t, { imAuth(req, Response) {
+    const user = req.headers.get('Authorization')?.slice(7);
+    if (new URL(req.url).pathname === '/api/v1/users/me') return Response.json({data:{user:{userId:user,displayName:user,issuer:new URL(req.url).origin},session:{applicationId:'work'}}});
+    return Response.json({error:{code:'FORBIDDEN'}},{status:403});
+  }});
+  const core = JSON.stringify({clientId:'large', body:'x'});
+  const exact = Buffer.from(core + ' '.repeat(2 * 1024 * 1024 - Buffer.byteLength(core)));
+  const post = body => f.transport('https://sync.example.test/v1/im/rooms/unknown/messages', {method:'POST', body,
+    headers:{Authorization:'Bearer alice','Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'}});
+  const within = await post(new Uint8Array(exact));
+  assert.notEqual(within.status, 413, 'a 2 MiB body passes the bound and reaches room access');
+  const over = await post(new Uint8Array(Buffer.concat([exact, Buffer.from(' ')])));
+  assert.deepEqual([over.status, (await over.json()).error], [413, 'ITEM_TOO_LARGE']);
+});

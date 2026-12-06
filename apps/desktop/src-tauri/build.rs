@@ -18,6 +18,7 @@ fn tray_words() {
         "syncing",
         "syncing-tip",
         "open",
+        "open-logs",
         "quit",
         "quit-confirm-title",
         "quit-confirm-body",

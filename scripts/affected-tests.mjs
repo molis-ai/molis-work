@@ -97,8 +97,8 @@ const builtSource = touches(/^(?:apps|packages|modules|horizontal|plugins|server
 const checks = [];
 if (builtSource) checks.push({ command: "pnpm build", why: "sources, scripts or a package.json changed: tests run against the built dist, so build the whole workspace once first" });
 if (changes.length) checks.push({ command: "pnpm boundary:check", why: "package boundaries, READMEs and owners" });
-if (changes.length) checks.push({ command: "node scripts/check-health-gates.mjs --base origin/main", why: "the numbers that may only fall, API snapshots, translations, doc references" });
-if (result.ui.length) checks.push({ command: "node scripts/gates/page-assets.mjs --base origin/main", why: "page resources may only shrink (after pnpm build); also the light/dark and three-width screenshots of the PR template" });
+if (changes.length) checks.push({ command: "pnpm health:check", why: "the guardrails: security-invariant records, table owners, test import splits, generated registry, vendored archives, interface words" });
+if (result.ui.length) checks.push({ command: "node scripts/gates/page-assets.mjs --base origin/main", why: "page resources against the reference budgets (on-demand, after pnpm build); also the light/dark and three-width screenshots of the PR template" });
 if (touches(/(?:^|\/)package\.json$|src-tauri\/|^docs\/releases\/|^apps\/local-host\/src\/product-version\.ts$/)) checks.push({ command: "node scripts/verify-release-versions.mjs", why: "the product version and the files that carry it" });
 if (changes.length) checks.push({ command: "node scripts/check-secrets.mjs", why: "before you push" });
 

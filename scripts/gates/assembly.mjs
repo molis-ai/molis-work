@@ -3,7 +3,8 @@
 // AGENTS.md: a new built-in plugin goes through the Plugin Runtime only (its registration's `runtime` or `project_runtime`). The old
 // build-time path (a registerProvider line in project-host.ts, an <plugin>-native-plugin-http.ts file, a catalog entry) is
 // frozen and may only shrink; tests/builtin-plugin-assembly-gate.test.ts holds the name lists and checks them against the
-// disk. This adds the part a name list cannot do, as numbers compared with the merge-base (so a PR cannot widen them):
+// disk. This adds the part a name list cannot do, as per-file counts. Since 113-2 they are no longer a health gate compared with
+// the merge-base; tests/plugin-registry-generation.test.ts uses them to prove a new plugin is named in no file outside its package:
 //   hostPluginFiles        plugin-named `<plugin>-actions.ts` and `<plugin>-native-plugin-http.ts` files in the Host
 //   registerProviderSites  `registerProvider(…)` calls in apps/local-host/src, per file
 //   hybridPlugins          a Runtime-assembled plugin that the Host ALSO assembles by hand: Host files named after it, and

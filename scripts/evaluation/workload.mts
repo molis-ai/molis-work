@@ -354,6 +354,7 @@ export async function bootAndSeedEvaluationWorkload(
     let withCatalog!: LocalWebCatalogRunner;
     host = new MolisWorkLocalHost({
       homeDirectory: home,
+      evaluation: true,
       workspacesFor: (projectId) => withCatalog({ homeDirectory: home }, (catalog) => catalog.listWorkspaceDirectory(projectId)),
       actionAvailability: projectActionAvailability((settings, operation) => withCatalog(settings, operation), home),
     });

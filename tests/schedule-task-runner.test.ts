@@ -21,7 +21,7 @@ import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { observed } from "./fixtures/observation-block.js";
 
 async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspace?: boolean; model?: boolean } = {}) {
-  const f = await openTestHome(t), project = await f.createProject("Scheduled Agent");
+  const f = await openTestHome(t, { host: { evaluation: true } }), project = await f.createProject("Scheduled Agent");
   // Every project has an output folder; the one a task cannot use is an output that is gone from disk.
   const gone = join(f.home, "removed-output");
   if (options.workspace === false) mkdirSync(gone);

@@ -8,7 +8,7 @@ import { OPEN_DETAILS } from "./fixtures/assistant-current-work.js";
 import { openAutomationBrowser } from "./fixtures/automation-recommendations-browser.js";
 
 test("AUT-06 AUT-08: the Assistant work summary opens the suggestion and returns to the Assistant with the enabled Skill", { timeout: 95_000 }, async t => {
-  const { page, go, dialog, suggestion, loaded, input, visibleCommands, openAssistant, send, suggestedSkillPath } = await openAutomationBrowser(t);
+  const { page, go, dialog, suggestion, loaded, input, visibleCommands, openAssistant, send, suggestedSkillPath } = await openAutomationBrowser(t, { evaluation: true });
   await openAssistant();
   await send("检查撤下之后的新一轮");
 

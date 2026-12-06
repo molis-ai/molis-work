@@ -11,8 +11,8 @@ import { attachAutomationWorkspace } from "./automation-workspace.js";
 import { issueModel } from "./issue-model.js";
 import { openTestHome } from "./test-home.js";
 
-export async function openAutomationBrowser(t: TestContext) {
-  const fixture = await openTestHome(t);
+export async function openAutomationBrowser(t: TestContext, host: { evaluation?: boolean } = {}) {
+  const fixture = await openTestHome(t, { host });
   const project = await fixture.createProject("Automation browser project", ["pages"]);
   const { withCatalog } = fixture.host.ensureWebCatalog(fixture.home, openMolisWorkProjectCatalog);
   const model = await issueModel(t, fixture.home, { replyText: "已检查这轮要求。" }, withCatalog);

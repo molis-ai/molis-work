@@ -20,7 +20,7 @@ Host 在运行时备份经 Host 在线完成（常驻宿主的 `POST /api/intern
 
 ## 安装代码的开发边界
 
-`pnpm build` 先经 `build:migrated-packages` 调用 `workspace:build`，按依赖顺序清理并重建输入或产物已变化的 workspace 包，跳过构建记录仍有效的包；随后重新生成根入口、PTY bundle 和安装构建指纹。删除或移动源码会使所属包及依赖它的包重新构建，避免旧 JS 留在 npm/DMG；无构建记录时会构建全部包，需要强制整体重建时用 `pnpm build:clean`。只清生成目录，不清 node_modules 或用户数据。增量判定与机器槽规则见 [并行开发 §5](system/PARALLEL-DEVELOPMENT.md#5-构建与浏览器用例排时段)。Plugin CLI 的稳定 bin 启动文件随源码存在，干净 `pnpm install --frozen-lockfile` 后构建即可使用 `pnpm exec molis-work-plugin --help`。包边界扫描覆盖 src、tooling 和 bin 中的 JavaScript/TypeScript 调用。
+`pnpm build` 先经 `build:migrated-packages` 调用 `workspace:build`，按依赖顺序清理并重建输入或产物已变化的 workspace 包，跳过构建记录仍有效的包；随后重新生成根入口、PTY bundle 和安装构建指纹。删除或移动源码会使所属包及依赖它的包重新构建，避免旧 JS 留在 npm/DMG；无构建记录时会构建全部包，需要强制整体重建时用 `pnpm build:clean`。只清生成目录，不清 node_modules 或用户数据。增量判定与机器槽规则见 [并行开发 §5](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)。Plugin CLI 的稳定 bin 启动文件随源码存在，干净 `pnpm install --frozen-lockfile` 后构建即可使用 `pnpm exec molis-work-plugin --help`。包边界扫描覆盖 src、tooling 和 bin 中的 JavaScript/TypeScript 调用。
 
 Desktop 发布脚本归 `apps/desktop/tooling/`，根 `pnpm desktop:*` 命令不变。它调用 Local Host 的 `createMolisWorkRuntimePayload` 生成自包含目录，不在孤立资源目录对 workspace:* manifest 再执行 npm install。失败不覆盖已有资源，vendor 来源、SBOM、许可证随 payload 和 Home 安装保留。
 
@@ -196,7 +196,7 @@ molis-work-mcp
 
 ## 开发验证
 
-按改动影响面选择命令，下面不是逐项全跑的清单。构建的增量与强制重建、机器排队见[并行开发第 5 节](system/PARALLEL-DEVELOPMENT.md#5-构建与浏览器用例排时段)；定向与全量的选择、运行位置和基线比对见该文档第 6–8 节，本次执行范围以第 5.1 节覆盖说明为准。
+按改动影响面选择命令，下面不是逐项全跑的清单。构建的增量与强制重建、机器排队见[并行开发第 5 节](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)；定向与全量的选择、运行位置和基线比对见该文档第 6–8 节，本次执行范围以第 5.1 节覆盖说明为准。
 
 ### 命令速查
 
@@ -232,7 +232,7 @@ pnpm --filter @molis-ai/molis-work-integration-catalog typecheck
 
 ### 页面资源体积
 
-改过样式、客户端脚本、插件客户端包、`/desktop/pty-client.js` 或字体，在 `pnpm build` 之后跑 `node scripts/gates/page-assets.mjs --base origin/main`（`pnpm page-assets:check` 默认同样对照 `origin/main`）。第 100 批 `100-2`（决定 58）已将逐字节任务许可替换为统一的路由与总载荷预算表 [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json)（原 `tooling/gates/page-asset-allowances/*.json` 已退役）：
+按需工具，不卡 CI（`113-2`）。改过样式、客户端脚本、插件客户端包、`/desktop/pty-client.js` 或字体，想看体积时在 `pnpm build` 之后跑 `node scripts/gates/page-assets.mjs --base origin/main`（`pnpm page-assets:check` 默认同样对照 `origin/main`），结果写进 PR。第 100 批 `100-2`（决定 58）已将逐字节任务许可替换为统一的路由与总载荷预算表 [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json)（原 `tooling/gates/page-asset-allowances/*.json` 已退役）：
 
 - 按路由/平面总字节校验：`workbench`、`arrival`、`settings`、`pluginFrame`（含 `/assets/molis-work-plugin-frame.js`、`/assets/molis-work-composer.js`、`/desktop/pty-client.js`）、`pluginPacks`（全部 `/assets/molis-work-plugins/*` 与 `/assets/molis-work-pages-editor.js`）与 `fonts`。
 - 每个非字体资源受 `maxSingleAssetBytes` 约束，每个插件包受 `maxPluginAssetBytes` 约束；未在预算表中归类的资源路径会直接失败，确保无遗漏。
@@ -242,7 +242,7 @@ pnpm --filter @molis-ai/molis-work-integration-catalog typecheck
 
 ### 首屏字节
 
-`pnpm build` 后运行 `node scripts/gates/first-screen.mjs --base origin/main`。CI 在合并后的 `gates` 作业中用同一套首屏 HTTP 采样器启动真实临时 Home 与固定项目种子，按[首屏清单](../tooling/gates/first-screen.json)实测到达页（`arrival-empty`）、项目选择（`chooser`）、默认工作台（`workbench-default`）与全部插件工作台（`workbench-all-plugins`）的中英文冷、热真实字节，并与 [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json) 的 `firstScreen` 冷/热上限比对（示例项目 `workbench-demo` 只报告）。任何登记路径返回错误、响应截断或 SSE 首事件超时均失败；预算上限相对 `merge-base` 只许收紧。如有可信 CI 产物则顺带打印相对基点的字节差。
+按需工具，不卡 CI（`113-2`）。`pnpm build` 后运行 `node scripts/gates/first-screen.mjs --base origin/main`：它用首屏 HTTP 采样器启动真实临时 Home 与固定项目种子，按[首屏清单](../tooling/gates/first-screen.json)实测到达页（`arrival-empty`）、项目选择（`chooser`）、默认工作台（`workbench-default`）与全部插件工作台（`workbench-all-plugins`）的中英文冷、热真实字节，并与 [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json) 的 `firstScreen` 冷/热上限比对（示例项目 `workbench-demo` 只报告）。任何登记路径返回错误、响应截断或 SSE 首事件超时均报失败；调高上限在 PR 里写明原因、评审时看。
 
 每批开工前由本批主会话通过独立浏览器做一次防漏核对。构建后运行：
 
@@ -254,7 +254,7 @@ node scripts/machine-slot.mjs run browser --label 'first-screen audit' -- node s
 
 ### 推送前扫描密钥
 
-推送前扫描密钥：先 `git fetch origin main`，再跑 `pnpm secrets:check`。它逐个提交扫描本分支相对 `origin/main` 合并基点新增的行（`scripts/check-secrets.mjs`），找 OpenAI/Anthropic key（`sk-…`、`sk-ant-…`）、GitHub 令牌（`ghp_…`、`github_pat_…`）、Slack 令牌、AWS access key（`AKIA…`）、Google API key（`AIza…`）、私钥块、JWT，以及 `api_key`、`secret`、`password`、`token` 这类名字后面带引号、至少 12 位且字母数字混合的字面量（引用、`${…}`、占位符和网址不算）。名字也包括 `secretKey`、`private_key`、`aws_secret_access_key`、`clientKey` 这类以 secret、private、access、client、auth、signing、encryption 开头的 key（单独的 `key` 不算），名字和 `=` 之间可以带类型标注（`const apiKey: string = "…"`）。文件名里带引号、反斜杠、控制字符的文件（git 在 diff 头里会加引号转义）同样会被扫描，日志里的文件名也会把控制字符转义；读 diff 时关掉外部 diff 驱动、textconv 和 diff.noprefix，不受本机 git 配置影响。命中只打印文件、行号、规则和值的前 4 位，不打印整条。CI 里的 Secret scan 任务跑同一条命令（拉取完整历史；PR 取其基线分支，推送 main 取推送前的提交），并且是 `Verify` 的前置；规则本身的测试 `tests/secret-scan.test.ts` 在 CI 的 Package boundaries 任务里跑。
+推送前扫描密钥：先 `git fetch origin main`，再跑 `pnpm secrets:check`。它逐个提交扫描本分支相对 `origin/main` 合并基点新增的行（`scripts/check-secrets.mjs`），找 OpenAI/Anthropic key（`sk-…`、`sk-ant-…`）、GitHub 令牌（`ghp_…`、`github_pat_…`）、Slack 令牌、AWS access key（`AKIA…`）、Google API key（`AIza…`）、私钥块、JWT，以及 `api_key`、`secret`、`password`、`token` 这类名字后面带引号、至少 12 位且字母数字混合的字面量（引用、`${…}`、占位符和网址不算）。名字也包括 `secretKey`、`private_key`、`aws_secret_access_key`、`clientKey` 这类以 secret、private、access、client、auth、signing、encryption 开头的 key（单独的 `key` 不算），名字和 `=` 之间可以带类型标注（`const apiKey: string = "…"`）。文件名里带引号、反斜杠、控制字符的文件（git 在 diff 头里会加引号转义）同样会被扫描，日志里的文件名也会把控制字符转义；读 diff 时关掉外部 diff 驱动、textconv 和 diff.noprefix，不受本机 git 配置影响。命中只打印文件、行号、规则和值的前 4 位，不打印整条。CI 的 `checks` 作业第一步跑同一条命令（拉取完整历史；PR 取其基线分支，合并队列取队列基点，推送 main 取推送前的提交），经 `Verify` 挡合并；规则本身的测试 `tests/secret-scan.test.ts` 在同一作业的「Build product contracts hold」一步里跑。
 
 - 真凭据：不要只在后一个提交里删掉，它已经在历史里；用 rebase 或 squash 从所有提交里去掉，再轮换这把密钥。密钥进 Home 的密钥库或环境变量，代码里只放引用。
 - 已在 main 上的测试数据：把确切值（或一条用 `^…$` 锚定的 `/正则/`）连同理由写进 `tooling/gates/secret-allowlist.txt`，每行一条：`<值>  # 理由`。没有理由的行会让扫描报错退出。不要为让扫描通过去放宽规则。

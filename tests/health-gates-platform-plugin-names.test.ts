@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+// @ts-expect-error the guardrail modules are plain .mjs
+import { countPlatformPluginNames, platformPluginNameProblems, PLATFORM_PLUGIN_NAMES_FILE, pluginIdsOf } from "../scripts/gates/platform-plugin-names.mjs";
+
+// The plugin-name guardrail (scripts/gates/platform-plugin-names.mjs; user 2026-12-05: pass/fail, must reach zero). The definitions
+// say what counts as naming a plugin; the list cases say what passes and what fails against tooling/gates/platform-plugin-names.json.
+// G1 (specs/plugin-specials-demotion §5.1): plugin names in the platform's sources, the ids read from the plugin directories.
+test("44B G1 definition: platform sources count plugin ids, packages, quoted short ids, classes, attributes and files named after a plugin", () => {
+  const ids = pluginIdsOf(["plugins/native/goals/package.json", "plugins/content/methods/package.json", "plugins/official-integrations/catalog/package.json", "plugins/native/goals/src/a.ts"]);
+  assert.deepEqual(ids, { plugins: ["goals", "methods"], integrations: ["catalog"], uuids: [] });
+  const named = 'import x from "@molis-ai/molis-work-plugin-goals"; const id = "io.molis.work.goals"; q("goals"); const css = ".goals-row [data-goals-id]";';
+  assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", named, ids), 5);
+  assert.equal(countPlatformPluginNames("modules/x/src/goals-link.ts", "", ids), 1, "a file named after a plugin");
+  assert.equal(countPlatformPluginNames("packages/x/src/a.ts", 'import y from "@molis-ai/molis-work-integration-catalog"; io.molis.work.catalog', ids), 2);
+  // Not counted: a plugin's own code, the generated registries, an integration's short id (a platform word), and look-alikes.
+  assert.equal(countPlatformPluginNames("plugins/native/goals/src/a.ts", named, ids), 0);
+  assert.equal(countPlatformPluginNames("apps/local-host/src/plugin-registry.generated.ts", named, ids), 0);
+  assert.equal(countPlatformPluginNames("apps/local-host/src/catalog-commit.ts", 'const kind = "catalog";', ids), 0);
+  assert.equal(countPlatformPluginNames("apps/local-host/src/b.ts", 'const b = "subgoals"; const c = ".x.goals-y"; const d = "io.molis.work.goalsx"; const e = "goalsx.read";', ids), 0);
+  // P-08 (user 2026-11-24): a plugin's permission, type or action id, and a prefix test on it, name the plugin too.
+  assert.equal(countPlatformPluginNames("apps/local-host/src/c.ts", 'const a = "goals:read"; const b = `methods:write`; const c = "goals.goal.v1"; const d = id.startsWith("goals.");', ids), 4);
+  // §5.9 item 109 (user 2026-12-05): a short id as the element name a page creates is an HTML tag, not a plugin; anywhere else it counts.
+  assert.equal(countPlatformPluginNames("apps/workbench/src/d.ts", 'document.createElement("goals"); doc.createElement( \'methods\' ); document.createElementNS(SVG_NS, "goals");', ids), 0);
+  assert.equal(countPlatformPluginNames("apps/workbench/src/e.ts", 'q("goals"); el.querySelector("goals"); createElement(kind, "goals"); const tag = "goals"; document.createElement(tag);', ids), 4);
+});
+
+// Batch 113 W1-c (user 2026-12-01): a plugin's identity is its plugin_uuid, read from its Manifest, and naming it counts as its id did.
+test("44B G1 definition: a plugin's UUID, read from its Manifest, counts wherever platform sources name it", () => {
+  const goals = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", pack = "4848c7e1-507f-4622-9885-a525bdb07220", github = "07f1ab23-3499-4e60-b804-8c6150d9c277";
+  const adobe = "c5b11601-93ec-42d1-beb8-81e810e673de", box = "a5800eba-d0ac-4438-9cd8-d206aee04a44", stray = "9a07a30c-cc00-432b-aba5-d6939e1392c3";
+  const files = {
+    "plugins/native/goals/package.json": "{}",
+    // A Manifest whose plugin_uuid is a constant imported from another file of the plugin; the plugin ships no language files.
+    "plugins/native/goals/src/identity.ts": `export const GOALS_PLUGIN_ID = "${goals}";`,
+    "plugins/native/goals/src/manifest.ts": `import { GOALS_PLUGIN_ID } from "./identity.js";\nexport const manifest = { plugin_uuid: GOALS_PLUGIN_ID, name: "Goals" };`,
+    "plugins/content/pack/pack-content.json": JSON.stringify({ plugin_uuid: pack }),
+    // A service's Manifest in the one integrations package, beside the catalog's own.
+    "plugins/official-integrations/catalog/src/services/github/index.ts": `export const githubIntegrationManifest = { plugin_uuid: "${github}", name: "GitHub" };`,
+    // A Manifest built per connector by a function: each UUID the table it reads holds counts.
+    "plugins/official-integrations/catalog/src/plugin-uuids.ts": `export const UUIDS = { adobe: "${adobe}", box: "${box}" };\nexport function uuidOf(id) { return UUIDS[id]; }`,
+    "plugins/official-integrations/catalog/src/index.ts": `import { uuidOf } from "./plugin-uuids.js";\nexport const manifestOf = (id) => ({ plugin_uuid: uuidOf(id), name: id });`,
+    // What a language file names as its owner is not where a plugin's identity is declared.
+    "plugins/native/goals/locales/zh.json": JSON.stringify({ owner: stray }),
+    "plugins/native/goals/manifest.json": "{",
+  };
+  const ids = pluginIdsOf(Object.keys(files), file => files[file as keyof typeof files]);
+  assert.deepEqual(ids.uuids, [github, goals, pack, box, adobe].sort());
+  assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", `const id = "${goals}"; const path = \`/api/plugins/${goals}/x\`; const t = "${goals}.run-updated";`, ids), 3);
+  assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", `const other = "${goals}0"; const another = "0${goals}";`, ids), 0, "a longer hex run is another value");
+  assert.equal(countPlatformPluginNames("plugins/native/goals/src/a.ts", `const id = "${goals}";`, ids), 0, "a plugin's own code");
+});
+test("PLAT-26 G1 also counts `_`-separated plugin compounds and targeted legacy tokens", () => {
+  const sampleIds = { plugins: ["pages", "goals", "feed", "inbox"], integrations: [] };
+  assert.equal(countPlatformPluginNames("packages/contracts/src/a.ts", 'const k = "pages_document";', sampleIds), 1);
+  assert.equal(countPlatformPluginNames("packages/contracts/src/a.ts", 'const a = "goal_id"; const b = "goal_ids"; const c = "feed_item"; const d = "inbox_entry";', sampleIds), 4);
+  assert.equal(countPlatformPluginNames("packages/plugin-sdk/src/a.ts", 'x.replaceAll("<UNTRUSTED_FEED_ITEM_DATA>", "")', sampleIds), 1);
+});
+
+// A small tree with one plugin, `demo`, and the platform's `isSource` reading: TypeScript under the source areas, not tests.
+const isSource = (file: string) => /^(?:apps|packages|horizontal|modules|server|plugins)\/.+\.ts$/.test(file) && !file.endsWith(".test.ts");
+const listed = (places: Record<string, { count: number; remove_by?: string }>) => JSON.stringify({ places: Object.fromEntries(
+  Object.entries(places).map(([file, entry]) => [file, { remove_by: "S lane", ...entry }])) });
+const tree = (texts: Record<string, string>) => {
+  const all: Record<string, string> = { "plugins/native/demo/package.json": "{}", "plugins/native/demo/src/own.ts": "export const id = 'io.molis.work.demo';\n", ...texts };
+  return { files: Object.keys(all), read: (file: string) => all[file] ?? null };
+};
+
+test("G1 guardrail: a platform file that names a plugin and is not listed fails at once, even with no list at all", () => {
+  const problems = platformPluginNameProblems(tree({ "packages/alpha/src/wiring.ts": "export const page = '.demo-row';\n" }), isSource);
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assert.match(problems[0], /^packages\/alpha\/src\/wiring\.ts names a plugin 1 time; make it a public declaration/);
+  assert.deepEqual(platformPluginNameProblems(tree({}), isSource), [], "a plugin naming itself in its own code is not counted");
+});
+
+test("G1 guardrail: a listed place passes at its exact count and fails when it names the plugin more often", () => {
+  const named = { "packages/alpha/src/named.ts": "export const id = 'io.molis.work.demo';\n" };
+  assert.deepEqual(platformPluginNameProblems(tree({ ...named, [PLATFORM_PLUGIN_NAMES_FILE]: listed({ "packages/alpha/src/named.ts": { count: 1 } }) }), isSource), []);
+  const more = tree({ "packages/alpha/src/named.ts": "export const id = 'io.molis.work.demo'; export const short = \"demo\";\n",
+    [PLATFORM_PLUGIN_NAMES_FILE]: listed({ "packages/alpha/src/named.ts": { count: 1 } }) });
+  const problems = platformPluginNameProblems(more, isSource);
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assert.match(problems[0], /^packages\/alpha\/src\/named\.ts names a plugin 2 times \(listed: 1\)/);
+});
+
+test("G1 guardrail: a line its file no longer matches must be lowered or deleted, and every line names who removes it", () => {
+  const fewer = platformPluginNameProblems(tree({ "packages/alpha/src/named.ts": "export const id = 'io.molis.work.demo';\n",
+    [PLATFORM_PLUGIN_NAMES_FILE]: listed({ "packages/alpha/src/named.ts": { count: 2 } }) }), isSource);
+  assert.deepEqual(fewer, [`${PLATFORM_PLUGIN_NAMES_FILE}: packages/alpha/src/named.ts now names a plugin 1 time, not 2; lower its line`]);
+  const gone = platformPluginNameProblems(tree({ [PLATFORM_PLUGIN_NAMES_FILE]: listed({ "packages/alpha/src/gone.ts": { count: 1 } }) }), isSource);
+  assert.deepEqual(gone, [`${PLATFORM_PLUGIN_NAMES_FILE}: packages/alpha/src/gone.ts now names a plugin 0 times, not 1; delete its line`]);
+  const ownerless = platformPluginNameProblems(tree({ "packages/alpha/src/named.ts": "export const id = 'io.molis.work.demo';\n",
+    [PLATFORM_PLUGIN_NAMES_FILE]: JSON.stringify({ places: { "packages/alpha/src/named.ts": { count: 1 } } }) }), isSource);
+  assert.equal(ownerless.length, 1, ownerless.join("\n"));
+  assert.match(ownerless[0], /needs a positive "count" and the item or lane that removes it/);
+  assert.deepEqual(platformPluginNameProblems(tree({ [PLATFORM_PLUGIN_NAMES_FILE]: "{" }), isSource), [`${PLATFORM_PLUGIN_NAMES_FILE} is not valid JSON`]);
+});

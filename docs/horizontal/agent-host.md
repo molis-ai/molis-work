@@ -1,101 +1,97 @@
 # Agent Host
 
-**提供：** Agent Runtime 注册与能力矩阵；一次 Run 的启动授权；宿主拥有的副作用 Review 队列（请求、决定、一次性消费、回执）。
+**Provides:** registration of Agent Runtimes and their capability matrix; the start authority of a run; the Host-owned review queue for side effects (request, decision, one-time consumption, receipt); the Prologue inference wiring.
 
-**技术状态：** 已注册 adapter、每个 Runtime 申报的能力矩阵、待审操作及其一次性授权与执行回执。
+**Technical state it keeps:** registered adapters, the capability matrix each Runtime declares, pending operations with their one-time authority and execution receipts.
 
-**不拥有：** 编码任务的业务含义、角色与 Prompt 正文（归插件）、模型选择与凭据（归宿主设置）、以及批准决定本身（归用户）。
+**Does not own:** the business meaning of coding work, role and prompt text (the plugins'; the one exception is the task board usage, below), model choice and credentials (Host settings), or the approval decision itself (the person's).
 
-**Adapter：** 就近放在 `horizontal/agent-host/src/adapters/`，不建立顶层 adapters package。
+**Adapters** live next to the package in `horizontal/agent-host/src/adapters/`; there is no top-level adapters package. The package is the only one in the repository that depends on `@prologue/sdk`. The SDK package in use and its provenance are in [`vendor/prologue-sdk/README.md`](../../vendor/prologue-sdk/README.md); how AI capabilities use this package is in the [Prologue AI handbook](../platform/PROLOGUE-AI.md); package-level development rules are in [`horizontal/agent-host/README.md`](../../horizontal/agent-host/README.md).
 
-## 启动授权：三道闸加一道复核
+## Start authority: three gates and one recheck
 
-把请求交给任何 Runtime **之前**，Host 先过三道：
+Before handing a request to any Runtime, the Host passes three gates:
 
-1. 角色必须是插件 Manifest 声明过的（`agent.role_not_declared`）。
-2. 该角色需要的能力，Runtime 必须真的支持。矩阵里 `unsupported` 就是不能用，不降级不伪装（`agent.capability_unavailable`）。
-3. 目录必须是宿主授权、且 realpath 已核过的（`agent.directory_unauthorized`）。
+1. The role must be declared in the plugin's Manifest (`agent.role_not_declared`).
+2. The Runtime must really support every capability the role needs. `unsupported` in the matrix means unusable; nothing is degraded or faked (`agent.capability_unavailable`).
+3. Directories must be Host-authorized with their realpath checked (`agent.directory_unauthorized`).
 
-通过之后，Host **从插件自己的声明里冻结角色**（版本、执行档位、Prompt 正文、可用宿主工具）再交给 adapter：
-adapter 不自己解析角色，也不发明 Prompt。
+Then the Host **freezes the role from the plugin's own declaration** (execution level, prompt text, Host tools) and hands it to the adapter. The adapter never parses the role or invents prompts.
 
-启动之后还有一道复核：Runtime 返回的冻结权限若与 Manifest 不一致，该 Run **立刻取消**
-（`agent.role_execution_exceeded`）。一个声称自己拿到写权限的只读角色不能继续跑。
+After start there is one recheck: if the permissions the Runtime reports as frozen differ from the Manifest, the run is **cancelled at once** (`agent.role_execution_exceeded`). A read-only role that claims write access does not continue.
 
-## 一轮用到的技能
+A selected Character only narrows a round's tools. A child role that no longer fits the narrowed tools, but whose own declaration fits, is simply not offered in that round; if no child role fits, the dispatch, wait and guide tools for sub-tasks are left out of the round, and the round runs normally. A declaration that does not fit at all is still refused with `agent.role_execution_exceeded`. The check lives in one place, `childRoleToolsFit` in `horizontal/agent-host/src/child-role-tools.ts`.
 
-技能有两处来：插件自己的 Agent 用的，由 `agent.skills` 声明、正文在 `agent_skills`；给别的 Agent 用的，来自宿主的技能目录（`system.skills`，插件 Manifest 的 `methods` 与内容包），一轮里只认精确的 `SkillRef`。Agent Host 不再有自己的技能库：Coding 旧的 `agent.skills.discover`、`agent.skills.install` 和 Prologue 存储里的 `molis-coding-method` 已在第 09 批删掉，不迁移。
+## Skills in a round
 
-- **开轮冻结**：宿主核对这一轮点名或自动选用的 `SkillRef`（安装、签名、范围、三档），按引用读出正文，交给 Agent Host 冻结进这一轮（`AgentRoundSkill`）；运行中目录变化只给下一轮。冻结记录只留引用、名字与说明，不留正文。
-- **工具只当说明**：自己的技能写的工具比角色宽，开轮被拒（`role_execution_exceeded`）；目录里的技能不比，登记给 Prologue 时只取「技能写的 ∩ 角色有的」（`adapters/prologue-methods.ts` 的 `inlineMethods`），所以技能永远不扩大角色的工具，vendored SDK 的越界检查也不会被触发。
-- **登记给 Prologue**：按正文、名字和工具的摘要登记成有界文本技能（SDK 的 `prepareSkillIntent`、`fillSkillBody`），两个安装里同名的技能、升级后正文变了的技能都不会合成一份。正文上限与合同的 `MAX_SKILL_BODY_CHARS` 在编译期锁成同一个数。
-- 技能 `scripts/` 里的脚本不执行（[BL-skill-scripts-sandbox](../../specs/backlog/BL-skill-scripts-sandbox.md)）；展开了正文不代表任务已经执行或验收。
+Skills come from two places: those a plugin's own Agent uses, declared in `agent.skills` with bodies in `agent_skills`; and those for other Agents, from the Host's Skill catalog (`system.skills`: Manifest `methods` and content packs). A round accepts only exact `SkillRef`s. The Agent Host keeps no Skill library of its own.
 
-## Review 队列：批准是一次性的
+- **Frozen at round start.** The Host checks the `SkillRef`s named or auto-selected for the round, reads their bodies by reference and hands them to the Agent Host, which freezes them into the round (`AgentRoundSkill`). Catalog changes during a run reach only the next round. The frozen record keeps the reference, name and description, not the body.
+- **Tools only describe.** A plugin's own Skill that names tools beyond its role is refused at round start (`agent.role_execution_exceeded`). Catalog Skills are not compared: registration with Prologue takes only "tools the Skill names ∩ tools the role has" (`inlineMethods` in `adapters/prologue-methods.ts`), so a Skill never widens a role's tools and never trips the SDK's bounds check.
+- **Registered with Prologue** as bounded text Skills (SDK `prepareSkillIntent`, `fillSkillBody`), keyed by a digest of body, name and tools, so two installs' Skills with one id, or a Skill whose text changed, are never merged into one registration. The body limit `MAX_SKILL_BODY_CHARS` in the contract is the same number given to Prologue as `skill.maxBodyChars`.
+- Scripts in a Skill's `scripts/` are not executed ([BL-skill-scripts-sandbox](../../specs/backlog/BL-skill-scripts-sandbox.md)); an expanded body does not mean the task was done or accepted.
 
-- `request` 只是把待审操作摆出来，本身不授权任何事。
-- 审批请求以 `requested_at` 记录发起时间，回执状态为 `pending`、`approved`、`rejected` 或 `cancelled`。审批和 `ask-user` 问题持续等待用户处理。取消或执行方停用会关闭原等待，撤权后执行方拒绝写入。
-- `decide` 记录用户对原提案的决定。执行方复核待批仍然开放、原授权仍然有效，然后才交付决定。
-- `consumeApproval` 是一次性授权，消费过就不能再用；重放的决定授权不了第二次写入。
-- `settle` 记录真实回执。**批准不等于已经发生**：`effect_settled` 只有拿到真实结果才为真。
-- 停止一个 Run 会撤回它名下仍在等待的条目。
+## The review queue: approval is single-use
 
-动作查找在每次翻页时重读当前可见目录。用同一查询和返回的 `next_cursor` 继续，末页返回 `null`。同名能力各自保留 `provider_id`。执行工具使用运行时和动作声明的时限。Prologue 按运行时的 `resource.intake.maxItemsPerBatch` 检查挂载的文本材料。
+The queue is `AgentReviewQueue` in `horizontal/agent-host/src/reviews.ts`.
 
-## 当前 adapter 与它们的诚实边界
+- `request` only puts a pending operation on display; it authorizes nothing by itself.
+- A request records `requested_at`; receipt states are `pending`, `approved`, `rejected` or `cancelled`. Reviews and `ask-user` questions wait for the person with no countdown. Cancellation or stopping the executor closes the original wait; after revocation the executor refuses to write.
+- `respond` records the person's decision on the exact proposal version shown. The executor rechecks that the review is still open and the original authority still holds, then delivers the decision. Decisions go through `ReviewDecisionStore` atomically before the SDK is answered; the SDK still owns the execution facts.
+- `consumeApproval` is single-use: once consumed it cannot authorize a second write, and a replayed decision authorizes nothing.
+- `settle` records the real receipt. **Approval is not execution**: `effect_settled` is true only with a real result. An unknown result is never resent.
+- Stopping a run withdraws its pending entries. Ending a plugin activation withdraws all its pending reviews; revoking a review grant withdraws only that plugin's pending reviews of the matching kind and scope.
 
-| Adapter | 已接通 | 申报为不支持，以及为什么 |
+Action lookup rereads the visible catalog on every page; continue with the same query and the returned `next_cursor` until it is `null`. Capabilities with the same name keep their own `provider_id`. Executing tools follow the Runtime's and the action's declared deadlines. Prologue checks mounted text materials against the Runtime's `resource.intake` configuration.
+
+## The adapter and its honest boundaries
+
+| Adapter | Wired | Declared unsupported, and why |
 | --- | --- | --- |
-| Prologue | 会话、Run 的启动/观察/控制、事件流投影；Node 已挂宿主审查桥、固定命令提案与 SDK 持久回执读取 | 没有桥时不支持写入；命令还必须有回执读取端口。Node 装配已满足，两者缺一的装配仍拒绝命令。检查点、子代理等另按真实接通情况声明 |
+| Prologue (`adapters/prologue-node.ts`, `adapters/prologue-run.ts`) | Sessions; start, observe and control of runs; event stream projection; the Host review bridge, fixed command proposals and SDK durable receipt reads in the Node assembly | Writes without the review bridge; commands without a receipt-read port. Checkpoints, sub-agents and the rest are declared by what is really wired |
 
-能力矩阵来自实际装配；未接通不能报成支持，已接通也不能继续沿用旧的不支持说明。
+The capability matrix comes from the real assembly: something unwired is never reported as supported, and something wired does not keep an old "unsupported" note.
 
-没有第二个 adapter：`claude` 命令行适配器（`CliAgentAdapter`）默认注册却没有内置调用方，2026-10 已删除，公开入口也不再导出它。外部 Agent 运行时按口径暂缓（[PROLOGUE-AI.md](../platform/PROLOGUE-AI.md) 开头）；将来要接，是新的适配器和新的评审，不是把旧的找回来。
+There is no second adapter. External Agent runtimes are out of scope (see the start of the [Prologue AI handbook](../platform/PROLOGUE-AI.md)); adding one would be a new adapter and a new review.
 
-## 项目 MCP 配置与执行
+## Project MCP configuration and execution
 
-Coding 的 MCP 配置通过 `agent.mcp.list`、`agent.mcp.save`、`agent.mcp.control`（各 @1）到 Node 适配层，所有者由 Host 的项目和插件作用域给出。stdio 的工作目录须在该项目授权列表，连接时复核；HTTP 认证通过 SDK Credential 引用，公开配置不含密钥。（2026-11-08 审计更正：原写作 `agent.mcp.list/save/control.v1`；N29 去掉动作名末尾的 `.vN`，现行三个动作定义见 `packages/contracts/src/services/agent-host-capabilities.ts:440、445、450`（`agent.mcp.control`、`agent.mcp.list`、`agent.mcp.save`，各 @1）。）
+Coding's MCP configuration goes through `agent.mcp.list`, `agent.mcp.save` and `agent.mcp.control` (each `@1`, defined in `packages/contracts/src/services/agent-host-capabilities.ts`) to the Node adapter; the owner comes from the Host's project and plugin scope. A stdio server's working directory must be in the project's authorized directories and is rechecked on connect; HTTP authentication uses SDK credential references, and public configuration holds no secrets.
 
-选择固定 `server + configuration_version + tool + version`；后两项分别固定服务配置与参数形状。适配层为每份配置版本建立不同 SDK 连接身份，因此编辑配置不会把旧的待批请求送往新地址。重启保留配置和历史，但连接需要重新建立；失效选择不能静默替换。
+A selection pins `server + configuration_version + tool + version`; the last two pin the server configuration and the parameter shape. The adapter gives every configuration version its own SDK connection identity, so editing a configuration never sends an old pending request to a new address. Restarts keep configuration and history but reconnect; a stale selection is never silently replaced.
 
-MCP 提案使用 SDK 持久的工具名和实际参数进入现有 Review 队列，绑定本轮固定引用。批准后仍须等待 SDK dispatch 回执；拒绝/停止/失败/未知不等于成功，不自动重试外部副作用。当前仅 Prologue 的 workspace-write 路径开放外部工具；MCP 短/长资料已通过独立资料选择装配到只读路径；大目录、恢复等剩余项使整体能力保持 partial。
+MCP proposals enter the review queue with the SDK's durable tool name and real arguments, bound to the round's pinned reference. After approval the SDK dispatch receipt is still awaited; rejected, stopped, failed or unknown is not success, and external side effects are never retried automatically. Grants for MCP follow `UnifiedPermissionService`: long-lived until the person revokes them; compatible upgrades, new optional parameters or restarts never invalidate them. The Host's synchronous `assertCurrent` closure covers connect, refresh, the real dispatch and result delivery (see the handbook, section 3).
 
-## 从哪里读代码
+## Where to read the code
 
-`horizontal/agent-host/src/index.ts`（注册与启动授权）、`src/reviews.ts`（Review 队列）、
-`src/adapters/`（Prologue adapter 与投影）、`tests/agent-host.test.ts`、
-`tests/prologue-approval-bridge.test.ts`、`tests/prologue-stream.test.ts`。
+`horizontal/agent-host/src/index.ts` (registration and start authority), `src/reviews.ts` (review queue), `src/capability-registration.ts` (exposed actions and their authority), `src/session-actions.ts` (collaboration waits and input supplements), `src/adapters/` (the Prologue adapter and projections). Tests: `tests/agent-host.test.ts`, `tests/prologue-approval-bridge.test.ts`, `tests/prologue-stream.test.ts`, `tests/agent-review-lifecycle.test.ts`.
 
-## 执行记录显示时间的恢复
+## Display times in restored runs
 
-Prologue 原事件账拥有正文、顺序、状态、结果和用量；只有 prompt 有 Host 事件时间。Molis 显示的 assistant/tool 时间是宿主首次观察或更新该显示项的时间，不能当作远端实际发生时刻。恢复不能拿重启时刻替代过去。
+Prologue's event ledger owns text, order, state, results and usage; only prompts have a Host event time. The time Molis shows for assistant and tool items is when the Host first observed or updated that item, not when it happened remotely, and recovery never substitutes the restart time for the past.
 
-本次沿现有加密 SessionIndex 的同轮 attempt 保存显示时间元数据：turn_id / call_id 对应的 at，以及宿主观察到终态的 ended_at，不保存正文、状态或另一份事件账。SDK 已提交终态后，宿主提交这些元数据再发布本轮结束；失败时保留 SDK 真实结果并明确提示显示时间未保存，不重跑任务。缺失项继续为未知，ID 不存在不能制造显示项；原账仍决定能否恢复和控制。已中断且 SDK 未提交的轮次仍需核对，不能用时间元数据判定完成。
+The Host keeps this display-time metadata in the existing encrypted SessionIndex entry of the same attempt: the `at` of each turn_id / call_id and the `ended_at` the Host observed for the terminal state. It stores no text, state or second ledger. After the SDK commits the terminal state, the Host saves the metadata and then publishes the round's end; a failed save keeps the SDK's real result, says the display time was not saved, and does not rerun anything. Missing items stay unknown; an unknown id never creates a display item; the original ledger still decides recovery and control. An interrupted round the SDK did not commit still needs reconciliation and is never judged complete by its times. Tests: `tests/prologue-run-timing.test.ts`, `tests/prologue-recovery.test.ts`.
 
-包含 Node 宿主索引、适配器显示投影、已有恢复测试和 MiniMax 正式入口重启；不改 SDK 时间合同、不新增存储或设置。验证正常/失败/取消终态、延迟与失败的元数据保存，以及 MiniMax 的正文/工具/用量/时间跨进程逐字段一致。
+### Context compaction
 
+A plugin's `agent.compaction` names its own prompt and threshold. The Host reads that registered prompt, keeps the executing role's default prompt out of it, and overrides anything a caller forges; the configuration is frozen only on adapters that support compaction. Prologue Node assembles one tool-less SDK model selector per round with the round's model, endpoint and credentials, cancelled together with the round. Only source fragment ranges are accepted (escaped newlines inside JSON wrappers included); the original bytes are copied back to the SDK, which owns sources, current instructions, complete tool batches, shortening checks and atomic replacement. Failures commit nothing partial and retry no side effect; the original ledger is unchanged.
 
-### 上下文整理（C9）
+Compaction activity comes from SDK events and can be replayed; the Host stores no compacted text. The frozen information shows the prompt and the estimated trigger threshold, not a model window limit. The main run's usage does not include the separate compaction request, and the product labels it so.
 
-插件已有的 `agent.compaction` 指定独立 Prompt 和阈值。Host 按声明版本取正文，排除执行角色的默认 Prompt 合成，覆盖调用方伪造内容；仅在实际支持该能力的适配器上冻结配置。Prologue Node 为每轮装配一次无工具的 SDK 模型选择器，使用同轮模型、端点和凭据，停止联动取消。只接受原文片段编号范围（含 JSON 包装内的转义换行；长单段最多 1024 个 Unicode 码点），复制原始字节交回 SDK；SDK 负责来源、当前指令、完整工具批次、缩短校验和原子替换。失败不提交部分结果、不重试副作用，原事件账不变。
+### Correcting undeclared tool calls
 
-整理活动来自 SDK 事件，可回放；Host 不另存压缩正文。冻结信息展示 Prompt 版本及估计触发阈值，并非模型窗口上限。主 Run 用量目前不含独立整理请求，产品明确标注；不能拿该小计当总消耗。
+Prologue's `MODEL_TOOL_NOT_DECLARED` proves the whole batch executed no tool. The SDK asks the model to correct once, within the same run, budget and permissions; the Host projects `model-response-repair` as a "tool call correction" activity, separating "stopped" from "recovered". The activity uses the existing session events, times and recovery; it never shows the raw illegal name or arguments and adds no business retry loop. Usage includes the refused and corrected model requests. A second error fails the run; completed activities stay.
 
-### 未开放工具的纠正活动（C9）
+### Manual checkpoint rewind
 
-Prologue 的 `MODEL_TOOL_NOT_DECLARED` 证明整批请求没有工具执行。SDK 在同一 Run、原预算和权限内最多要求模型纠正一次；Host 将 `model-response-repair` 投影为「工具调用纠正」执行活动，分开已拦下与恢复成功。活动沿既有 Session 事件、时间和恢复机制保存；不显示原始非法名称或参数、不增加业务重试循环。用量沿 `usage-recorded` 含被拒绝及纠正的实际模型请求。第二次错误仍失败，已完成活动继续保留。
+The Node assembly wires checkpoints when a Host review queue exists. Listing and preparing a rewind are declared capabilities (`agent.checkpoints.list`, `agent.checkpoints.prepare-rewind`); the Host checks the project, authorized directories and a writable role. An `AgentReviewRequest` must carry either a real run or a manual-rewind operation identity; a manual rewind has no model run, only a session and a unique operation id.
 
+The SDK owns file checkpoints, full review text, preview fingerprints and execution receipts. The Host stores only ownership and the person's decision, never file snapshots. After approval a real receipt is still required; an expired preview writes nothing; an unknown result is not re-executed. On restart, undispatched old waits are withdrawn and historical decisions and receipts are read without calling rewind again. Callers should know: a file rewind does not undo commands or external operations; the model's old tool results remain history and the current files must be reread; a successful rewind does not deny that the original edit happened.
 
-### 手动检查点回退
+### Reconciling unknown results of manual Git operations
 
-Node 在有 Host Review Queue 时装配检查点能力。列表和准备回退是声明式能力；当前项目、授权目录和可写角色都由宿主核对。`AgentReviewRequest` 必须有真实 Run 或手动回退 operation 身份之一；手动回退没有模型 Run，只有 Session 和唯一操作 ID。
+The Host review queue can register a reconciliation handler for the original operation. The HTTP entry uses project ownership and the Host control token; plugins have no such decision capability. The Host reads the current index from the still-authorized workspace; the browser submits only the original review id, the observation version, the grounds and an explicit confirmation, and cannot submit or replace review or observation text. The original SDK Effect, dispatch receipt and reconcile remain the only execution facts.
 
-SDK 拥有文件检查点、完整审查正文、预览指纹和执行回执。Host 只持久保存归属与用户决定，不复制文件快照。批准后还需实际回执，预览过期不写；未知结果不能重复执行。重启时撤回没有派出的旧等待，读取历史决定与回执而不重新调用 rewind。调用者需要注意：文件回退不会撤销命令或外部操作；模型的旧工具结果仍是历史，需要重读当前文件。成功回退不否认原编辑曾执行。
+Reconciliation never replays. With an SDK execution receipt, the receipt decides; without one the result stays unknown. Only when the executor has finished, the current content equals the pre-operation content and differs from the target, the operator has reliable grounds that nothing happened and confirms explicitly, and both snapshots and the authority check agree, is the original Effect closed as known-not-happened. Equal content alone is not proof of execution. The reconciler, time and grounds are stored in the existing encrypted review decision; if the snapshot changes after saving or the SDK close fails, the result stays unknown, and a restart cannot turn these fields into success. After closing, a new preview and a new operation are needed; the original operation id returns only historical review.
 
-### 手动 Git 的未知结果核对
-
-Host 审查队列可登记原操作的核对处理器；HTTP 入口沿用项目归属与宿主控制令牌，插件没有该决定能力。当前 index 观察由宿主从仍获授权的工作区读取，浏览器仅提交原 review ID、观察版本、核对依据与明确确认，不能提交或替换审查/观察正文。原 SDK Effect、dispatch 回执和 reconcile 仍是唯一执行事实来源。
-
-核对不重放：有 SDK 执行回执时按回执更新；没有回执时保持未知。仅在执行方已结束、当前内容与操作前一致且与目标不同、操作者有可靠的“未发生”依据并明确确认、两次快照与授权核验一致时，才将原 Effect 按 known-not-happened 收口。内容一致本身不是执行证明。核对者/时间/依据存入已有加密审查决定，只描述来源；如果其保存后快照变化或 SDK 收口失败，仍为未知，重启不能用这些字段制造成功。收口后需要重新预览并创建新操作，原 operation ID 只返回历史审查。
-
-宿主动作 `projects.workspace.git.results`（只给插件，要 `workspace:read`）只投影当前获授权工作区的已确定 Git 审查结果，供 Git 插件发布固定 `result` Artifact。批准本身、结果未知和决定送达未知均不提供确定结果；动作调用不派出、不批准、不核对收口。产物保留决定来源与独立核对来源，Artifact 保存时间不等于原执行时间。Git 只索引固定引用，SDK 继续拥有执行事实；Coding/Goal 消费与验收另由各自声明和流程负责。
+The Git plugin's `git.results` query reads settled review results and saved archives for a project folder; pending, unknown or undelivered decisions never count as settled. Git indexes pinned references only; the SDK keeps owning execution facts.

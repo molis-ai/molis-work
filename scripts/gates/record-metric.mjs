@@ -1,7 +1,5 @@
-// A per-key count that may only fall, for the structure gates (specs/archive/repository-anti-corruption W1-05).
-//
-// scripts/check-health-gates.mjs owns the comparison (the working tree against the merge-base, measured by one definition on
-// both sides); a gate module only says what to count. A key is "<file>#<what>" or another stable name; a key with no record
+// A per-key count for scripts/gates/assembly.mjs (specs/archive/repository-anti-corruption W1-05). Since 113-2 no health gate
+// compares it with a merge-base; tests/plugin-registry-generation.test.ts measures with it. A gate module only says what to count. A key is "<file>#<what>" or another stable name; a key with no record
 // at the reference starts at 0 (or at `newKeyAllowance` when the spec gives one), so a new file, a new plugin or a new
 // entry has to arrive at 0. Renames between the reference and the head move records with the file.
 //

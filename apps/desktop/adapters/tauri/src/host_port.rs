@@ -17,7 +17,6 @@ use tauri::Url;
 
 pub(crate) const DEFAULT_PORT: u16 = 4173;
 const SPARE_PORTS: std::ops::RangeInclusive<u16> = 4174..=4199;
-const ENDPOINT_SCHEMA_VERSION: u32 = 1;
 
 static PORT: AtomicU16 = AtomicU16::new(DEFAULT_PORT);
 
@@ -60,12 +59,11 @@ fn is_origin(url: &Url, port: u16) -> bool {
 
 #[derive(Deserialize)]
 struct Endpoint {
-    schema_version: u32,
     port: u32,
 }
 
-/// The port the Home's address file names, when it is one this version wrote. The caller still
-/// proves who answers there.
+/// The port the Home's address file names. The caller still proves who answers there, so the
+/// file's other fields and format number are not read (BLIND-08).
 pub(crate) fn endpoint_port(home: &Path) -> Option<u16> {
     let text = std::fs::read(home.join("run").join("endpoint.json")).ok()?;
     endpoint_port_of(&text)
@@ -73,9 +71,6 @@ pub(crate) fn endpoint_port(home: &Path) -> Option<u16> {
 
 fn endpoint_port_of(text: &[u8]) -> Option<u16> {
     let endpoint = serde_json::from_slice::<Endpoint>(text).ok()?;
-    if endpoint.schema_version != ENDPOINT_SCHEMA_VERSION {
-        return None;
-    }
     u16::try_from(endpoint.port).ok().filter(|port| *port > 0)
 }
 
@@ -118,19 +113,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn res07_the_address_file_is_read_only_in_the_shape_this_version_writes() {
-        assert_eq!(
-            endpoint_port_of(
-                br#"{"schema_version":1,"port":4190,"process_id":7,"started_at":"x"}"#
-            ),
-            Some(4190)
-        );
+    fn res07_blind08_the_address_file_gives_a_port_whatever_else_it_says() {
+        for accepted in [
+            &br#"{"schema_version":1,"port":4190,"process_id":7,"started_at":"x"}"#[..],
+            br#"{"schema_version":2,"port":4190}"#,
+            br#"{"port":4190}"#,
+        ] {
+            assert_eq!(endpoint_port_of(accepted), Some(4190));
+        }
         for refused in [
-            &br#"{"schema_version":2,"port":4190}"#[..],
-            br#"{"schema_version":1,"port":0}"#,
+            &br#"{"schema_version":1,"port":0}"#[..],
             br#"{"schema_version":1,"port":70000}"#,
             br#"{"schema_version":1,"port":"4190"}"#,
-            br#"{"port":4190}"#,
             b"not json",
         ] {
             assert_eq!(

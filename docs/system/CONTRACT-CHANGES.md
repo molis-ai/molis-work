@@ -23,8 +23,8 @@
 
 | 合同 | 在哪里 | 版本记在哪 |
 | --- | --- | --- |
-| `packages/contracts` 的公开子路径 | `packages/contracts/package.json` 的 `exports` | 没有版本号；形状记在公开 API 快照 `tooling/gates/api/contracts/<子路径>.txt`，`pnpm health:check` 对照源码，有任何不同就失败，有意改用 `pnpm api:update`（第 3 节第 6 条）。新子路径不能只导出一个没人用的 `ContractDescriptor` 占位，`pnpm health:check` 的占位子路径规则（`scripts/gates/contract-placeholders.mjs`）直接失败 |
-| `packages/plugin-sdk` 的出口 | `packages/plugin-sdk/src` | 同上，快照是 `tooling/gates/api/plugin-sdk/index.txt` |
+| `packages/contracts` 的公开子路径 | `packages/contracts/package.json` 的 `exports` | 没有版本号；形状变化写进 PR「公开合同与 API 影响」一栏（第 3 节第 6 条）。新子路径不只导出一个没人用的 `ContractDescriptor` 占位。公开 API 快照（原 `tooling/gates/api/`、`pnpm api:update`）与占位子路径检查已随 `113-2` 退役，评审时看 |
+| `packages/plugin-sdk` 的出口 | `packages/plugin-sdk/src` | 同上 |
 | 动作（能力）的身份、输入输出 schema | `packages/contracts/src/platform/actions.ts`；各插件 Manifest 的动作声明；规则见 `specs/action-architecture/spec.md` §3 | 每个能力定义的 `version`；被固定的引用写成 `capability_id@version` 加提供方。变化写进 PR「公开合同与 API 影响」一栏（第 3 节第 6 条） |
 | 插件 Manifest 的格式与升级声明 | 类型在 `packages/contracts/src/platform/plugin-manifest.ts`（经 `platform/plugin` 子路径导出），校验与版本比较在 `packages/plugin-sdk/src/manifest.ts`（成果类型的声明检查在同包的 `artifact-declarations.ts`）；用法见 `docs/platform/PLUGIN-DEVELOPMENT.md`「插件版本升级」 | Manifest `version`（SemVer）；`upgrade_compatibility.compatible_from_versions` / `migratable_from_versions`。内置插件的 `version` 跟产品版本，只在发布 PR 里改（`docs/releases/POLICY.md`）；开发前阶段（阶段一）所有内置能力 `version` 与合同版本字段均保持 v1 原地修改，1.0 阶段二起再按合同升版本 |
 | MCP 工具名与参数 | `apps/mcp`；`docs/mcp.md` | 工具名即身份；手册随它改 |
@@ -41,14 +41,14 @@
 
 1. **合同与存储读写一律只认现行 v1 取值**（`AGENTS.md` 硬约束，2026-11-26 定）。破坏性变更直接原地改合同与 v1 基线，不留旧版本解析、别名、兼容出口、读取时兜底历史取值，也不写数据迁移步骤或旧 Home 一次性补丁。开发前阶段禁止新增任何兼容读取或数据迁移逻辑。
 2. **同一个 PR 改完所有消费者**：仓库里的调用方、Skill 与手册、测试。PR 描述列出消费者和改了什么。
-3. **动作、Manifest、MCP 工具名和宿主 API 在阶段一按现行 v1 原地改。** 形状改动仍要刷新 API / 动作快照、说明对调用方的影响。已保存的调用按现行合同校验，版本不存在或输入不合要求时明确失败。阶段二从 1.0.0 首次外部安装开始，届时按第 4 节升版本并设过渡期。
+3. **动作、Manifest、MCP 工具名和宿主 API 在阶段一按现行 v1 原地改。** 形状改动要在 PR 里说明对调用方的影响。已保存的调用按现行合同校验，版本不存在或输入不合要求时明确失败。阶段二从 1.0.0 首次外部安装开始，届时按第 4 节升版本并设过渡期。
 4. **Home 库与带版本文件在开发前阶段固定为第 1 版，原地修改基线，零升级段、零金样（2026-11-26 定）。** 无论平台库、内置插件库、分区库还是带版本 JSON 文件，改结构一律直接原地更新 v1 基线，版本号保持 `1`、`upgrades` 保持空数组 `[]`，不写 `n → n+1` 升级步骤、不维护开发金样；旧本机开发 Home 直接删除并干净重建。通用升级引擎代码（`home-upgrade.ts`、`sqlite-upgrade.ts`、`versioned-file.ts` 等）仅休眠保留供未来 1.0 对外发布启用（见 [升级连续性](../../specs/upgrade-continuity/spec.md)）。
 5. **外部已经在用的名字**（Runtime 用的 MCP 工具名）：改动是产品决定，先问用户，PR 里列新旧名，外部插件同步。
-6. **门禁守着**：源码里的兼容标记（`legacy`、`compat`、`@deprecated`、`backfill`）按文件计数，只许减少，新文件从零（`pnpm health:check`）。开发前阶段不写 `ALTER TABLE` 或补列，表结构直接原地改 v1 基线（开发规范约定，就地补表计数门禁已随 `113-2` G1 退役）。
+6. **评审守着**（`113-2` 起不再机器核对，决定 70）：源码里不加兼容标记（`legacy`、`compat`、`@deprecated`、`backfill`）；原先按文件计数、只许减少的兼容标记门禁已退役，规则照旧，评审时看。开发前阶段不写 `ALTER TABLE` 或补列，表结构直接原地改 v1 基线（开发规范约定，就地补表计数门禁已随 `113-2` G1 退役）。
 
    **开发前全量 v1**：持久化库、文件格式与动作保持干净 v1、零 `upgrades` 升级段，由开发规范约定；原 `scripts/gates/initial-versions.mjs`、`tooling/versions.json` 与版本声明检查已随第 113 批 `113-2` G1 退役（决定 70）。
 
-   **公开 API 快照门禁**（`scripts/gates/api-snapshot.mjs`，口径在 `tooling/gates/README.md`「公开 API 快照」）：`packages/contracts` 每个子路径和 `packages/plugin-sdk` 的公开 API 由编译器的声明输出生成（名字加签名，去注释），入库在 `tooling/gates/api/`。`pnpm health:check` 把源码生成的内容和入库的快照比，有任何不同就失败：加、删、改签名、新子路径没有快照、已删子路径的快照还在、快照被手改。有意改 API 的 PR：先改代码，再跑 `pnpm api:update`，提交 `tooling/gates/api/` 的变化，并在 PR「公开合同与 API 影响」一栏写这个变化对插件和调用方的影响（`.github/pull_request_template.md`）。
+   **公开 API**：公开 API 快照门禁（`scripts/gates/api-snapshot.mjs`、`tooling/gates/api/`、`pnpm api:update`）已随 `113-2` 退役（决定 70）。有意改 `packages/contracts` 子路径、`packages/plugin-sdk` 或包的 `./contract` 的 PR，在「公开合同与 API 影响」一栏写这个变化对插件和调用方的影响（`.github/pull_request_template.md`），仓库内调用方同 PR 改完；不再机器核对，评审时看。
 
    动作合同快照（`tooling/gates/actions/`）已随 `113-2` G1 退役：动作身份、受众与输入输出的变化写进 PR「公开合同与 API 影响」一栏，仓库内固定引用同 PR 改完。
 
@@ -83,9 +83,9 @@
 2. **升版本，新旧并存**：新形状用新版本。能力注册新的 `version`，同一个 id 的旧版本继续可调用到窗口关闭；Home 的库加一段 `from → to` 的升级；插件 Manifest 按 SemVer 升主版本，并在 `upgrade_compatibility` 里写清哪些来源版本可以直接用、哪些可以迁移。
 3. **读取兼容，写入严格**：读取时接受旧版本并映射成新形状；写入只产生新版本。结果合同回显已存历史时，接受历史取值，写入侧不接受。
 4. **消费者清单**：窗口开始时列全：仓库内的调用方（用 `git grep` 找能力 id、工具名、导出名）、外部消费者（使用 MCP 工具的 Runtime 与 Skill）、已安装的插件（用户 Home 里的发行物，创作台生成的插件）。每一项写：谁负责迁、迁移 PR、状态。
-5. **删除条件**：每个窗口写一个可检查的条件，例如「清单里的消费者全部迁完，并且已经过一个发布版本，用户 Home 的库都已升到新版本」。条件满足后，一个 PR 删除兼容代码、兼容测试和登记行。**提议（待 1.0 启用前由用户确认）：** 兼容代码旁放带窗口编号的标记，登记表（第 6 节）有对应一行，门禁据此放行（第 5 节）。
+5. **删除条件**：每个窗口写一个可检查的条件，例如「清单里的消费者全部迁完，并且已经过一个发布版本，用户 Home 的库都已升到新版本」。条件满足后，一个 PR 删除兼容代码、兼容测试和登记行。**提议（待 1.0 启用前由用户确认）：** 兼容代码旁放带窗口编号的标记，登记表（第 6 节）有对应一行，评审据此放行（第 5 节）。
 6. **合同测试**：窗口里每一段兼容配两个测试：旧形状被读取并映射成新形状；写入只产生新形状。关窗口时和兼容代码一起删。
-7. **PR 里写清楚**：公开 API 有没有变（快照 diff）、版本怎么变、消费者列表、删除条件。`.github/pull_request_template.md` 有对应的栏目。
+7. **PR 里写清楚**：公开 API 有没有变、版本怎么变、消费者列表、删除条件。`.github/pull_request_template.md` 有对应的栏目。
 
 ## 5. 起点之前要先有的东西
 
@@ -93,9 +93,8 @@
 
 起点一到就要能用，所以这些要在 1.0.0 对外发布之前就位：
 
-- 公开 API 快照（`packages/contracts` 各子路径和 `packages/plugin-sdk`，以及别的工作区包的 `./contract`，第 27 批起）：**已就位**（路线图 W1-04，门禁见第 3 节第 6 条）。导出一变必须显式 `pnpm api:update`，PR 里写影响。
-- 动作合同快照（每个内置 Manifest 的 `capability@version`、提供方和 schema 哈希，进 `pnpm test:contracts`）：**已就位**（路线图 W2-15，门禁见第 3 节第 6 条）。阶段一形状变了而版本没变，检查仍逐条显示差异，PR 写清对已保存引用和调用方的影响。阶段二按第 4 节的规则升版本。
-- **提议（未经用户确认，见第 4 节第 5 条）：** 兼容标记门禁改成允许「带窗口编号、登记表里有对应行」的标记，其余仍只许减少。现在的门禁一律只许减少，起点之后的第一段兼容会被它拦住；放宽门禁要另开 PR，改 `tooling/gates/` 与门禁脚本，请求 @yijunw0212 评审。
+- 公开 API 与动作合同的变化记录：公开 API 快照（路线图 W1-04）与动作合同快照（路线图 W2-15）已随 `113-2` 退役（决定 70），阶段一靠 PR「公开合同与 API 影响」一栏与评审。
+- **提议（未经用户确认，见第 4 节第 5 条）：** 兼容代码旁放带窗口编号、登记表里有对应行的标记。原兼容标记计数门禁已随 `113-2` 退役，现由评审把关。
 - 版本策略落地：根包、桌面端、Tauri 与内置插件 Manifest 跟同一个产品版本，发布检查单带各库的版本表（2026-10-08 已定，见第 2 节）。
 
 ## 6. 登记表

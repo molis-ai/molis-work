@@ -20,11 +20,12 @@ export interface SearchSourceKind {
   /** The icon an object of this kind shows wherever the shell draws one (the SDK's `PLUGIN_ICON_NAMES`); none is a plain file (M8). */
   glyph?: string;
 }
+/**
+ * An action's `search_source` role: the kinds it lists. `refresh` is this source's own policy; declaring one (or a command that
+ * invalidates `search`) tells the index the source announces its changes, so a listed revision is trusted until invalidated.
+ */
 export interface SearchSourceDeclaration {
   readonly kinds: readonly SearchSourceKind[];
-  /** This plugin's index reader and live query, when declared in search.sources. */
-  readonly list_action?: string;
-  readonly query_action?: string;
   readonly refresh?: PluginRefreshPolicy;
 }
 

@@ -35,7 +35,9 @@ test('S-125 PCSYNC-01/26 malformed round hints never become an empty success or 
   const bad=[{}, {...wire,format:2}, {...wire,heads:[]}, {...wire,heads:[...wire.heads,...wire.heads]},
     {...wire,heads:[{namespace:'another-account',revision:1}]}, {...wire,heads:[{...wire.heads[0],revision:-1}]},
     {...wire,heads:[{...wire.heads[0],revision:2**53}]}, {...wire,heads:[{...wire.heads[0],extra:true}]},
-    {...wire,policy:{...wire.policy,spaceId:'another-account'}}, {...wire,quota:{limitBytes:1,usedBytes:0}}];
+    {...wire,policy:{...wire.policy,spaceId:'another-account'}},
+    // BLIND-11: any non-negative safe-integer capacity is the server's to set; malformed capacities still refuse.
+    {...wire,quota:{limitBytes:-1,usedBytes:0}}, {...wire,quota:{limitBytes:'100000000',usedBytes:0}}, {...wire,quota:{limitBytes:2**53,usedBytes:0}}];
   for(const summary of bad){
     const home=mkdtempSync(join(tmpdir(),'sync-invalid-summary-'));ensureStorageSpace(home,space);let prepares=0,requests=0;
     const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic'},registrations:[{selection,title:'Notes',async refresh(){},async prepare(){prepares++;},withReplica:run=>run({cursor:()=>0,next:()=>null,acknowledge(){throw new Error('no upload');},receive(){throw new Error('no owner write');},counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}})}],fetch:async()=>{requests++;return Response.json(summary);}});
@@ -192,7 +194,7 @@ for(const usedBytes of [0,100000000])test('PCSYNC-10 coordinator pauses positive
     if(init?.method==='POST'){uploads++;return Response.json({error:'SYNC_QUOTA_EXCEEDED'},{status:413});}
     return Response.json({events:[],more:false});
   }});t.after(()=>service.close());
-  await service.run();assert.match(service.status().error??'',/100 MB/);assert.equal(service.status().collections[0].pending,1);
+  await service.run();assert.match(service.status().error??'',/云端容量已满/);assert.equal(service.status().collections[0].pending,1);
   assert.equal(uploads,usedBytes===0?1:0,'full accounts avoid positive body transfer; stale preflight is rejected atomically by the server');
 });
 

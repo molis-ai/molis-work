@@ -9,10 +9,10 @@ import { fileURLToPath } from "node:url";
 import { scanTables, tableOwnerProblems } from "../scripts/gates/table-owners.mjs";
 
 // specs/archive/repository-anti-corruption §4.11 (W2-06): a table is read and written only by the package that creates it
-// (scripts/gates/table-owners.mjs, tooling/gates/table-owners.json). The rule has no baseline: it starts at zero. As in
-// tests/doc-reference-gates.test.ts, each way of breaking it is added on a branch of a small scratch repository and
-// `--base main` must fail with the rule's message; what the rule must not flag stays green; and the definitions are also
-// checked on in-memory snapshots, where they are quick to write down.
+// (scripts/gates/table-owners.mjs, tooling/gates/table-owners.json), an absolute refusal of scripts/check-health-gates.mjs.
+// Each way of breaking it is added on a branch of a small scratch repository and `check-health-gates.mjs --root <repo>` must
+// fail with the rule's message; what the rule must not flag stays green; and the definitions are also checked on in-memory
+// snapshots, where they are quick to write down.
 const script = fileURLToPath(new URL("../scripts/check-health-gates.mjs", import.meta.url));
 let repo = "";
 
@@ -22,8 +22,8 @@ const put = (file: string, text: string) => { mkdirSync(path.dirname(path.join(r
 const read = (file: string) => readFileSync(path.join(repo, file), "utf8");
 const append = (file: string, text: string) => put(file, read(file) + text);
 const commit = (message: string) => { git("add", "-A"); git("commit", "-q", "--allow-empty", "-m", message); };
-const gate = (...args: string[]) => {
-  const run = spawnSync(process.execPath, [script, "--root", repo, ...args], { encoding: "utf8" });
+const gate = () => {
+  const run = spawnSync(process.execPath, [script, "--root", repo], { encoding: "utf8" });
   return { code: run.status, out: `${run.stdout}${run.stderr}` };
 };
 const branch = (name: string, mutate: () => void) => {
@@ -52,7 +52,6 @@ const allowance = (shared: Record<string, unknown>, sameName: Record<string, unk
 before(() => {
   repo = mkdtempSync(path.join(tmpdir(), "molis-table-owner-gates-"));
   git("init", "-q", "-b", "main");
-  put("tooling/gates/limits.json", JSON.stringify({ file: 800, classLines: 300, classMethods: 25, functionLines: 150, vendoredPrologueSdk: 2 }, null, 2) + "\n");
   put("tooling/gates/table-owners.json", allowance({ events: EVENTS_ENTRY }));
   for (const dir of ["packages/storage", "modules/alpha", "modules/beta", "plugins/native/gamma", "plugins/native/delta", "apps/local-host"]) put(`${dir}/package.json`, manifest(`@fx/${path.basename(dir)}`));
   put("packages/storage/src/journal.ts", lines(
@@ -96,19 +95,19 @@ after(() => { if (repo) rmSync(repo, { recursive: true, force: true }); });
 
 const expectFailure = (name: string, mutate: () => void, patterns: RegExp[]) => test(name, () => {
   branch(name.replace(/\W+/g, "-").slice(0, 40), mutate);
-  const run = gate("--base", "main");
+  const run = gate();
   assert.equal(run.code, 1, run.out);
   for (const pattern of patterns) assert.match(run.out, pattern);
 });
 const expectPass = (name: string, mutate: () => void) => test(name, () => {
   branch(name.replace(/\W+/g, "-").slice(0, 40), mutate);
-  const run = gate("--base", "main");
+  const run = gate();
   assert.equal(run.code, 0, run.out);
 });
 
 test("the clean base passes: own tables, a listed shared table, a name two packages create, the system catalog and dynamic names", () => {
   git("checkout", "-q", "-f", "main");
-  const run = gate("--base", "main");
+  const run = gate();
   assert.equal(run.code, 0, run.out);
 });
 
@@ -146,10 +145,6 @@ expectFailure("a package in a folder with its own package.json is its own owner"
   put("modules/alpha/tools/package.json", manifest("@fx/alpha-tools"));
   put("modules/alpha/tools/src/peek.ts", 'export const peek = (db: { prepare(s: string): { all(): unknown[] } }) => db.prepare("SELECT id FROM alpha_items").all();\n');
 }, [/modules\/alpha\/tools\/src\/peek\.ts:\d+ reads table "alpha_items", which modules\/alpha creates/]);
-expectFailure("the rule needs no baseline: rewriting baseline.json does not help", () => {
-  reads("SELECT id FROM alpha_items");
-  put(".git/molis-health-baseline.json", "{}\n");
-}, [/reads table "alpha_items"/]);
 
 // ---- what is not a finding ----------------------------------------------------------------------------------------------
 expectPass("comments, prose, lower-case words, tests, fixtures, build output and declarations are not SQL", () => {

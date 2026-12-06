@@ -130,10 +130,12 @@ test("RAC-1900 the command: answers false without the environment, writes both o
 /** The two test jobs that joined Verify (decision #14, 2026-10-31): on a pull request they also wait for `test-selection`. */
 const TEST_JOBS = ["security-invariants", "security-invariants-macos", "product-subset"];
 /** The jobs that also wait for `test-selection`: the test jobs, build, and the scoped checks. */
-const SELECTED_JOBS = [...TEST_JOBS, "build", "account-login", "native-checks", "gates", "gates-built", "gate-rules", "shell-checks"];
-const BUILD_CONSUMERS = ["gates-built", "gate-rules", "account-login", "security-invariants", "product-subset"];
-const BLOCKING = ["build", "account-login", "gates", "gates-built", "gate-rules", "secret-scan", "native-checks", "shell-checks", ...TEST_JOBS];
-const RESULTS = ["BUILD", "ACCOUNT_LOGIN", "GATES", "GATES_BUILT", "GATE_RULES", "SECRET_SCAN", "NATIVE_CHECKS", "SHELL_CHECKS", "SECURITY_INVARIANTS", "SECURITY_INVARIANTS_MACOS", "PRODUCT_SUBSET"];
+const SELECTED_JOBS = [...TEST_JOBS, "build", "account-login", "native-checks", "checks"];
+const BUILD_CONSUMERS = ["checks", "account-login", "security-invariants", "product-subset"];
+/** `checks` also runs when a documentation-only change skipped `build` (its built steps are then skipped); the rest need a build. */
+const STARTS_WITHOUT_BUILD: Record<string, string[]> = { checks: ["skipped"] };
+const BLOCKING = ["build", "checks", "account-login", "native-checks", ...TEST_JOBS];
+const RESULTS = ["BUILD", "ACCOUNT_LOGIN", "CHECKS", "NATIVE_CHECKS", "SECURITY_INVARIANTS", "SECURITY_INVARIANTS_MACOS", "PRODUCT_SUBSET"];
 const TEST_RESULTS = ["SECURITY_INVARIANTS", "SECURITY_INVARIANTS_MACOS", "PRODUCT_SUBSET"];
 const steps = (job: string) => jobBlock(job).split("\n      - ").slice(1);
 const scratch = () => { const directory = mkdtempSync(path.join(tmpdir(), "molis-queue-check-")); directories.push(directory); return directory; };
@@ -195,7 +197,8 @@ test("RAC-1901 ci.yml: queue-check runs on a push only, may read runs and nothin
     for (const item of CASES) assert.equal(Boolean(evaluateExpression(condition, contexts(item))), !item.skip, `${name} on ${item.event}, queue-check ${item.result}, verified ${JSON.stringify(item.verified)}`);
     if (BUILD_CONSUMERS.includes(name)) {
       for (const buildResult of ["failure", "cancelled", "skipped"]) {
-        assert.equal(Boolean(evaluateExpression(condition, contexts({ event: "pull_request", result: "skipped", verified: "", skip: false }, buildResult))), false, `${name} does not start when build is ${buildResult}`);
+        const starts = (STARTS_WITHOUT_BUILD[name] ?? []).includes(buildResult);
+        assert.equal(Boolean(evaluateExpression(condition, contexts({ event: "pull_request", result: "skipped", verified: "", skip: false }, buildResult))), starts, `${name} ${starts ? "starts" : "does not start"} when build is ${buildResult}`);
       }
     }
   }
@@ -238,7 +241,7 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
   const verify = jobBlock("verify");
   assert.match(verify, /^    name: Verify$/m, "the required check keeps its name");
   // Direct selector dependencies and env mappings are checked after the actual shell verdicts below.
-  for (const [name, job] of [["GATES_BUILT", "gates-built"], ["GATE_RULES", "gate-rules"], ["SECURITY_INVARIANTS", "security-invariants"], ["SECURITY_INVARIANTS_MACOS", "security-invariants-macos"], ["PRODUCT_SUBSET", "product-subset"]]) {
+  for (const [name, job] of [["CHECKS", "checks"], ["SECURITY_INVARIANTS", "security-invariants"], ["SECURITY_INVARIANTS_MACOS", "security-invariants-macos"], ["PRODUCT_SUBSET", "product-subset"]]) {
     assert.ok(verify.includes(`          ${name}_RESULT: \${{ needs.${job}.result }}`), `${job}'s result reaches the last step`);
   }
   assert.match(verify, /^    if: \$\{\{ always\(\) \}\}$/m);
@@ -335,9 +338,9 @@ test("RAC-1903 ci.yml: Verify records the queue's base, waits for the blocking j
     }
   }
 
-  assert.match(verify, /^    needs: \[build, account-login, gates, gates-built, gate-rules, secret-scan, native-checks, shell-checks, security-invariants, security-invariants-macos, product-subset, queue-check, test-selection\]$/m);
+  assert.match(verify, /^    needs: \[build, checks, account-login, native-checks, security-invariants, security-invariants-macos, product-subset, queue-check, test-selection\]$/m);
   assert.ok(verify.includes("          TEST_SELECTION_RESULT: ${{ needs.test-selection.result }}"), "Verify receives the selector result directly");
-  for (const [name, output] of [["SECURITY_MODE", "security_mode"], ["MACOS_MODE", "macos_mode"], ["PRODUCT_MODE", "product_mode"], ["NATIVE_MODE", "native_mode"], ["ACCOUNT_LOGIN_MODE", "account_login_mode"], ["GATE_RULES_MODE", "gate_rules_mode"]]) {
+  for (const [name, output] of [["SECURITY_MODE", "security_mode"], ["MACOS_MODE", "macos_mode"], ["PRODUCT_MODE", "product_mode"], ["NATIVE_MODE", "native_mode"], ["ACCOUNT_LOGIN_MODE", "account_login_mode"]]) {
     assert.ok(verify.includes(`          ${name}: \${{ needs.test-selection.outputs.${output} }}`), `${output} reaches its own Verify verdict`);
   }
 });
@@ -389,8 +392,7 @@ test("RAC-1907 ci.yml: native-checks is skipped only on a successful none of a p
     assert.notEqual(run(event, { NATIVE_CHECKS_RESULT: "skipped", TEST_SELECTION_RESULT: "failure" }), 0, `${event}: a skip after a failed selector fails`);
     for (const result of ["failure", "cancelled"]) assert.notEqual(run(event, { NATIVE_CHECKS_RESULT: result }), 0, `${event}: ${result} never passes, whatever the mode`);
     // The other jobs' skips are not waived by a native none.
-    assert.notEqual(run(event, { SHELL_CHECKS_RESULT: "skipped" }), 0, `${event}: shell checks must run`);
-    assert.notEqual(run(event, { GATES_RESULT: "skipped" }), 0, `${event}: gates must run`);
+    assert.notEqual(run(event, { CHECKS_RESULT: "skipped" }), 0, `${event}: the checks job must run`);
   }
   for (const event of ["push", "schedule", "workflow_dispatch"]) assert.notEqual(run(event, { NATIVE_CHECKS_RESULT: "skipped" }), 0, `${event}: only a pull request or a queue entry may skip it`);
   assert.equal(run("pull_request", {}), 0, "a run of it passes whatever the mode");

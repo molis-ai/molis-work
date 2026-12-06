@@ -1,6 +1,6 @@
 [[permission]]
 identifier = "allow-shelf-desktop"
-description = "Allow the main window to report Shelf surface state, drag files out, find and add local files, open a copy, read setup state, and manage global hotkeys."
+description = "Allow the main window to report Shelf surface state, drag files out, find, choose and add local files, open a copy, read setup state, and manage global hotkeys."
 commands.allow = [
   "shelf_surface_changed",
   "shelf_hotkey_status",
@@ -8,6 +8,7 @@ commands.allow = [
   "files_drag_out",
   "files_copy",
   "shelf_find_files",
+  "platform_choose_file",
   "platform_read_selected_file",
   "files_open",
   "shelf_setup_status",

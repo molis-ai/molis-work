@@ -151,9 +151,10 @@ test("RAC-993 S-75 nothing a plugin, a package or a caller writes opens the Host
   assert.throws(() => strict().install({ definition: plain, deployment: "local", grants: [], ...smuggled }), code("plugin.in_process_denied"));
 });
 
-test("RAC-993 S-75 the option exists only in the Runtime package: no contracts or plugin SDK export names it", () => {
+test("RAC-993 S-75 the option exists only in the Runtime package: no contracts or plugin SDK source names it", () => {
+  // Every source file of the two packages plugin authors install, exported or not, so nothing they can import names the option.
   const files = (dir: string): string[] => readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]);
-  const snapshots = files("tooling/gates/api").filter(file => file.endsWith(".txt"));
-  assert.ok(snapshots.length > 20, "the public API snapshots are read");
-  for (const file of snapshots) assert.doesNotMatch(readFileSync(file, "utf8"), /\binProcess\b|InProcessAdmission|in_process_admit/u, file);
+  const sources = ["packages/contracts/src", "packages/plugin-sdk/src"].flatMap(files).filter(file => /\.(?:ts|mts)$/u.test(file));
+  assert.ok(sources.length > 20, "the package sources are read");
+  for (const file of sources) assert.doesNotMatch(readFileSync(file, "utf8"), /\binProcess\b|InProcessAdmission|in_process_admit/u, file);
 });

@@ -135,3 +135,5 @@ When execution results drive notifications, read the real result from the Agent 
 - **Continuing a conversation**: the caller task and the person's original words are different things. The Agent Host checks the session/run's unique start fact through the SDK's opening reader; raw history is readable, missing or ambiguous facts are refused rather than bypassed with a new digest or session. Sub-task material uses only the available exact text of `continuation_task`; raw `task` is for viewing only. An in-process `beforeDispatch` may return a synchronous narrowing closure that keeps the original caller, Character, parent guard and MCP source and is handed to Node's last transport fence; finishing an async callback never means later waits are still authorized.
 
 Sync history and owner-supplied titles are untrusted display data. They grant no tools, instructions or execution authority.
+
+Shell sync notifications contain no model context. A wake is not permission to read business data or invoke a tool.

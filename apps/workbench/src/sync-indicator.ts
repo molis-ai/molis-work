@@ -10,11 +10,11 @@ export const SYNC_TRANSFER_TEXT_SCRIPT=String.raw`
 export const SYNC_INDICATOR_SCRIPT=String.raw`
 (()=>{
  if(!document.querySelector('[data-sync-indicator]'))return;
- const readText=globalThis.t.text,control=new AbortController();let timer,busy=false,available=true,running=false;
+ const readText=globalThis.t.text,control=new AbortController();let pending=false,busy=false,available=undefined,running=false;
  ${SYNC_TRANSFER_TEXT_SCRIPT}
  const paint=(phase,label,detail,transfer)=>{for(const el of document.querySelectorAll('[data-sync-indicator]')){el.hidden=false;el.dataset.syncPhase=phase;el.querySelector('[data-sync-indicator-label]').textContent=transferText(label,transfer);el.title=readText("workbench.sync-indicator.view-synchronization-details")+' · '+(detail||transferText(label,transfer));}};
  const load=async()=>{
-  clearTimeout(timer);if(busy||control.signal.aborted||document.hidden)return;busy=true;
+  if(control.signal.aborted||document.hidden)return;if(busy){pending=true;return;}busy=true;
   try{
    if(!navigator.onLine){running=false;paint('offline',"workbench.sync-indicator.offline");return;}
    const value=await molisWorkRequest('/api/sync?view=indicator',{signal:control.signal,fallback:readText("workbench.sync-indicator.sync-temporarily-unavailable")});if(control.signal.aborted||document.hidden)return;
@@ -28,9 +28,9 @@ export const SYNC_INDICATOR_SCRIPT=String.raw`
    const detail=!running&&(problem||(value.lastSuccess?readText("workbench.sync-indicator.last-completed")+' '+readText("common.generated.formatted",{value:{kind:"date",at:value.lastSuccess,style:"datetime-with-seconds"}}):''));
    paint(state[0],state[1],detail,running?tx:null);
   }catch{running=false;if(!control.signal.aborted)paint(navigator.onLine?'failed':'offline',navigator.onLine?"workbench.sync-indicator.sync-temporarily-unavailable":"workbench.sync-indicator.offline");}
-  finally{busy=false;clearTimeout(timer);if(!control.signal.aborted&&!document.hidden&&available)timer=setTimeout(load,running?2000:15000);}
+  finally{busy=false;if(pending){pending=false;void load();}}
  };
- window.addEventListener('online',load,{signal:control.signal});window.addEventListener('offline',()=>paint('offline',"workbench.sync-indicator.offline"),{signal:control.signal});
- document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)void load();},{signal:control.signal});
- window.addEventListener('pagehide',()=>{control.abort();clearTimeout(timer);},{once:true});void load();
+ globalThis.molisWorkObserveSync({connected:()=>!control.signal.aborted,active:()=>available!==false,refresh:load});
+ window.addEventListener('offline',()=>paint('offline',"workbench.sync-indicator.offline"),{signal:control.signal});
+ window.addEventListener('pagehide',event=>{if(!event.persisted)control.abort();},{signal:control.signal});void load();
 })();`;

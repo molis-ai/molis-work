@@ -46,7 +46,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
     const form=root.querySelector('[data-sync-form]'),fields=root.querySelector('[data-sync-fields]');
     const selectionNotice=root.querySelector('[data-sync-selection-notice]');
     const status=root.querySelector('[data-sync-status]'),error=root.querySelector('[data-sync-error]'),retry=root.querySelector('[data-sync-retry]');
-    let state=null,busy=false,dirty=false,listSnapshot=null,readGeneration=0,loading=false,retryAction,manualRun=false;
+    let state=null,busy=false,dirty=false,listSnapshot=null,readGeneration=0,loading=false,reloadPending=false,retryAction,manualRun=false;
     const node=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text)el.textContent=text;return el;};
     const namespace=(s)=>JSON.stringify([s.plugin_id,s.publisher_id,s.publisher_signature,s.collection_id,s.schema_version]);
     const request=(path,body,method,base='/api/sync')=>molisWorkRequest(base+path,{method:method||'GET',headers:state?.policy?.spaceId?{'x-molis-sync-space':state.policy.spaceId}:{},...(body===undefined?{}:{body}),fallback:readText("workbench.settings-sync.sync-temporarily-unavailable")});
@@ -94,17 +94,19 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
     ${SYNC_COMPARISON_SCRIPT}
     const withConflictProgress=async(progress,spaceId,work)=>{
       const control=new AbortController(),dialog=progress.closest('dialog');
-      let timer;
+      let reading=false,again=false;
       const stop=()=>{
         control.abort();
-        clearTimeout(timer);
+        unsubscribe();
         progress.hidden=true;
         progress.textContent='';
       };
-      const poll=async()=>{
+      const refresh=async()=>{
+        if(reading){again=true;return;}
         if(control.signal.aborted)return;
         try{
           if(document.hidden)return;
+          reading=true;
           const syncing=readText("workbench.settings-sync.syncing");
           if(progress.hidden){
             progress.textContent=syncing;
@@ -119,12 +121,12 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         }catch{
           // The confirmation request reports its own outcome.
         }finally{
-          if(!control.signal.aborted)timer=setTimeout(poll,1000);
+          reading=false;if(again){again=false;void refresh();}
         }
       };
       dialog.addEventListener('close',stop,{once:true});
-      timer=setTimeout(poll,250);
-      try{return await work();}
+      const unsubscribe=globalThis.molisWorkObserveSync({connected:()=>dialog.isConnected,active:()=>true,refresh});
+      try{const running=work();void refresh();return await running;}
       finally{
         dialog.removeEventListener('close',stop);
         stop();
@@ -397,7 +399,8 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       finally{busy=false;root.querySelectorAll('button,input').forEach(el=>el.disabled=false);}
     };
     const load=async()=>{
-      if(loading||busy||dirty)return;
+      if(busy||dirty)return;
+      if(loading){reloadPending=true;return;}
       loading=true;
       const generation=readGeneration;
       try{
@@ -408,7 +411,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         if(!root.isConnected||generation!==readGeneration)return;
         retryAction=load;error.textContent=failure.message;error.hidden=false;retry.hidden=false;
         status.dataset.syncComplete='false';status.textContent=readText("workbench.settings-sync.sync-temporarily-unavailable");status.classList.remove('mw-loading');
-      }finally{loading=false;}
+      }finally{loading=false;if(reloadPending){reloadPending=false;void load();}}
     };mounted.set(root,load);
     fields.addEventListener('change',event=>{
       const input=event.target,row=state?.collections[Number(input.dataset.collection)];
@@ -512,19 +515,19 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       }catch(failure){error.hidden=false;error.textContent=failure.message;}
     });
     retry.addEventListener('click',()=>retryAction?.());load();
-    const timer=setInterval(async()=>{
-      if(!root.isConnected){clearInterval(timer);return;}
-      if(document.hidden||!root.getClientRects().length)return;
-      if(manualRun){
-        const generation=readGeneration;
-        try{
-          const value=await request('?view=indicator');
-          if(root.isConnected&&manualRun&&generation===readGeneration&&value.running)status.textContent=runningText(value);
-        }catch{
-          // The manual request reports its own outcome.
-        }
-      }else if(!busy&&!dirty&&retry.hidden&&!root.contains(document.activeElement))void load();
-    },5000);
+    globalThis.molisWorkObserveSync({
+      connected:()=>root.isConnected,active:()=>!!state?.available,
+      refresh:async()=>{
+        if(!root.getClientRects().length)return;
+        if(manualRun){
+          const generation=readGeneration;
+          try{
+            const value=await request('?view=indicator');
+            if(root.isConnected&&manualRun&&generation===readGeneration&&value.running)status.textContent=runningText(value);
+          }catch{ /* The manual request reports its own outcome. */ }
+        }else if(!busy&&!dirty&&(!state||retry.hidden||retryAction===load))void load();
+      },
+    });
   };
   bind(document);document.addEventListener('molis-work:settings-embed',event=>bind(event.detail?.root||document));
 })();`;

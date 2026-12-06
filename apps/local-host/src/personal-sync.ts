@@ -10,6 +10,7 @@ import { builtinPluginByProjectKey, shippedPartByManifestId } from './plugin-reg
 import { readHomePluginInstallations } from './home-plugin-store.js';
 import { personSettingsInstallations } from './partition-platform-services.js';
 import { hostSurfaceByProjectKey } from './host-surfaces.js';
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/storage';
 import type { PersonalAccountLease } from './personal-auth.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
@@ -86,7 +87,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
           },
         }
       : {}),
-  }, { home, readCatalog, check, generation: discover?.generation, projectJournals: new Set([catalog, approvals, guidance, acceptance, ...versions].map(row => syncNamespace(row.selection)).concat([...projectConfiguration])),
+  }, { home, readCatalog, check, changed: () => pluginPagesFor(home).events.syncStatus(), generation: discover?.generation, projectJournals: new Set([catalog, approvals, guidance, acceptance, ...versions].map(row => syncNamespace(row.selection)).concat([...projectConfiguration])),
     ownerRevision: ns => {
       const row: (SyncRegistration & { settingsRevision?(): string | null }) | undefined =
         [...staticRegistrations, ...discovered].find(row => syncNamespace(row.selection) === ns);

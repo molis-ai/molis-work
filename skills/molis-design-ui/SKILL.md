@@ -62,3 +62,5 @@ For document link imports, use the workbench paste field (`host.pickMaterialText
 6. **隔离真页目视复核**：在隔离 `MOLIS_WORK_HOME`（绝不动真实 `~/.molis-work`）检查 **浅色 + 深色**、**简体中文 + English + 日本語**（原地切换无残留、三项语言切换条不折行不溢出）、**1440px 全宽 / 680px 二分屏 / 390px 窄屏**、**键盘 Tab 焦点与触控热区**。
 
 Personal sync shows authorized local titles with folded identifiers. Confirm bulk choices against the exact displayed collection and report skipped changes.
+
+Subscribe sync views to sync.status on the shared shell stream. Preserve open history, focus and unsaved selections across updates.

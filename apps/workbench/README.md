@@ -198,3 +198,5 @@ WORK-06 的个人/租户选择、定向邀请、角色管理、交接与平台�
 One visible tab per Home session holds the event stream. The chooser and project pages resume from their rendered cursors. A follower that first hears a different Host startup ID revalidates its visible subscribers. The project work bar first reads attention for the plugin selected after tab restoration. Switching plugins reads the new address once. Moving between tabs of the same plugin keeps the current read. A relevant stream change or reset during a read still triggers a follow-up. Plugin frames receive their own and explicitly embedded sources through the granted page’s `onRefresh` handler. Closing the page releases the subscription.
 
 Personal sync uses dependency-aware selection. History compares authorized current data with retained values. Bulk resolution skips waiting rows and changed revisions.
+
+Sync status, manual progress and conflict transfers share the shell event stream. Read once on entry, on sync.status or reset, and once after a lost connection reopens. Do not poll the local status endpoints.

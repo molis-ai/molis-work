@@ -273,3 +273,5 @@ Separate "confirmed, inferred, unverified" and "done, in progress, awaiting deci
 Finished means: module responsibilities are reasonable, code ownership is clear, development contracts hold, capabilities are discovered and used correctly, behaviour is consistent across features, user flows are smooth, failures recover, tests match the valid expectations, docs match code, and later development has guidance it can follow.
 
 Check that personal sync preserves existing remote selections, distinguishes continuation from failure and binds each bulk choice to an inspected revision and state. Never expose unselected owner content.
+
+Verify idle sync does not poll the local UI or Billing. Resume must honor the current lease, device consent and server backoff. Check authenticated byte ranges and digest verification before publication.

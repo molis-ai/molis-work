@@ -19,18 +19,56 @@ export class LocalPersonalSync extends PersonalSync {
   private readonly owners = new AbortController();
 
   constructor(options: ConstructorParameters<typeof PersonalSync>[0], private readonly settings: {
-    check(): void; readCatalog?: SyncCatalogReader; home: string; projectJournals: ReadonlySet<string>;
+    changed?(): void; check(): void; readCatalog?: SyncCatalogReader; home: string; projectJournals: ReadonlySet<string>;
     ownerRevision?(namespace: string): string | null; protectionRevision?(namespace: string): string | null;
     available(): string; generation?(): number;
   }) { super(options); }
 
-  private invalidate() { this.epoch++; this.cached = undefined; }
+  private cycleActivity = false;
+  private pendingNotice = false;
+  private progressTimer?: ReturnType<typeof setTimeout>;
+  private lastProgressAt = -Infinity;
+  private publish() {
+    if (this.pendingNotice || this.owners.signal.aborted || !this.settings.changed) return;
+    this.pendingNotice = true;
+    queueMicrotask(() => {
+      this.pendingNotice = false;
+      if (this.owners.signal.aborted) return;
+      try { this.settings.check(); this.settings.changed?.(); } catch { /* Lease retired or reader disconnected. */ }
+    });
+  }
+  protected override transferChanged() {
+    this.cycleActivity = true;
+    if (this.progressTimer || this.owners.signal.aborted) return;
+    const delay = 400 - (performance.now() - this.lastProgressAt);
+    const flush = () => {
+      this.progressTimer = undefined;
+      this.lastProgressAt = performance.now();
+      this.cached = undefined;
+      this.publish();
+    };
+    if (delay <= 0) flush();
+    else this.progressTimer = setTimeout(flush, delay).unref();
+  }
+  private invalidate(notify = true) {
+    clearTimeout(this.progressTimer);
+    this.progressTimer = undefined;
+    this.epoch++; this.cached = undefined;
+    if (notify) this.publish();
+  }
   override notifyLocalChange() { this.invalidate(); super.notifyLocalChange(); }
   override close() { this.owners.abort(); this.invalidate(); super.close(); }
-  override async run() {
-    this.activeCycles++; this.invalidate();
-    try { await withSyncOwnerConnections(this.settings.home, this.owners.signal, () => super.run()); }
-    finally { this.activeCycles--; this.invalidate(); }
+  override async run(mode: 'manual' | 'automatic' = 'manual') {
+    const manual = mode === 'manual';
+    const before = manual ? undefined : this.syncViewRevision;
+    if (!this.activeCycles) this.cycleActivity = false;
+    this.activeCycles++; this.invalidate(manual);
+    try { await withSyncOwnerConnections(this.settings.home, this.owners.signal, () => super.run(mode)); }
+    finally {
+      this.activeCycles--;
+      // A successful idle check changes the clock only. Do not turn it into a UI poll.
+      if (!this.owners.signal.aborted) this.invalidate(manual || this.cycleActivity || before !== this.syncViewRevision);
+    }
   }
   override async save(policy: unknown) {
     try { return await super.save(policy); } finally { this.invalidate(); }
@@ -115,5 +153,5 @@ export class LocalPersonalSync extends PersonalSync {
     }
   }
 
-  invalidateSettings() { this.cached = undefined; }
+  invalidateSettings() { this.cached = undefined; this.publish(); }
 }

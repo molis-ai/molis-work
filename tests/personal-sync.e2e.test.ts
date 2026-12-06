@@ -14,20 +14,30 @@ test('T6 HTTP status and cursor pages after Runtime value authorization changes'
   assert.deepEqual(result.pagesAfterRevocation, [100,65]);
 });
 
-test('T6 settings keeps an expanded history across the five-second poll and rejects a late partition page', {timeout:60000}, async t => {
+test('T6 settings keeps an expanded history across a shared SSE notification and rejects a late partition page', {timeout:60000}, async t => {
   const browser = await openGoalBrowser(t, 'empty', seedBoard);
   if (!browser) return;
   await browser.command('Page.addScriptToEvaluateOnNewDocument', {source: `(() => {
     const original = window.fetch.bind(window);
     const selection = {plugin_id:'system.test',publisher_id:'molis',publisher_signature:'demo',collection_id:'items',schema_version:1};
     const item = key => ({key,reason:key});
-    window.polls = 0; window.pageQueries = [];
+    window.statusReads = 0; window.pageQueries = [];window.wakes=[];
+    let seq=0;
+    const stream=new ReadableStream({start(controller){
+      window.syncHint=()=>{
+        const [epoch,start]=(document.querySelector('meta[name="molis-work-event-cursor"]')?.content||'test:0').split(':');
+        seq=Math.max(seq,Number(start))+1;
+        controller.enqueue(new TextEncoder().encode('id: '+epoch+':'+seq+'\\nevent: sync.status\\ndata: '+JSON.stringify({kind:'sync.status',partition_id:null,seq})+'\\n\\n'));
+      };
+    }});
     window.fetch = async (input, init) => {
       const url = new URL(String(input), location.href);
+      if(url.pathname==='/api/events')return new Response(stream,{headers:{'Content-Type':'text/event-stream'}});
+      if(url.pathname==='/api/sync/wake'){window.wakes.push(JSON.parse(init.body).reason);return Response.json({available:true});}
       if (url.pathname === '/api/sync' && !url.search) {
-        window.polls++;
+        window.statusReads++;
         return Response.json({available:true,device:{automatic:false},policy:{spaceId:'demo',revision:1,selections:[selection]},progress:{selected:1},unavailable:[],
-          collections:[{selection,title:'Records',pending:window.polls,decisionCount:101,waitingCount:0,conflicts:[item('first')],failures:[],
+          collections:[{selection,title:'Records',pending:window.statusReads,decisionCount:101,waitingCount:0,conflicts:[item('first')],failures:[],
             partitions:[{id:'a',title:'A'},{id:'b',title:'B'}],nextConflict:{key:'first',waiting:false,snapshot:'snap'}}]});
       }
       if (url.pathname !== '/api/sync/conflicts') return original(input, init);
@@ -39,8 +49,13 @@ test('T6 settings keeps an expanded history across the five-second poll and reje
   })()`}, browser.sessionId);
   await browser.navigate(() => browser.command('Page.navigate', {url:browser.origin+'/settings/sync'}, browser.sessionId));
   await browser.waitFor("!!document.querySelector('[data-sync-conflicts] select')");
-  await browser.evaluate("window.input=document.querySelector('[data-collection]');document.querySelector('[data-sync-history] details').open=true;window.initialPoll=window.polls");
-  await browser.waitFor('window.polls>window.initialPoll');
+  await browser.evaluate("window.input=document.querySelector('[data-collection]');document.querySelector('[data-sync-history] details').open=true;window.initialReads=window.statusReads");
+  await browser.evaluate("window.begin=performance.now();window.syncHint()");
+  await browser.waitFor('window.statusReads>window.initialReads');
+  assert.ok(await browser.evaluate<boolean>("performance.now()-window.begin<500"),'SYNC-PERF-02 shared SSE drives a prompt status read');
+  await browser.evaluate("for(let n=0;n<10;n++)window.dispatchEvent(new Event('focus'))");
+  await browser.waitFor('window.wakes.length===1');
+  assert.deepEqual(await browser.evaluate('window.wakes'),['focus']);
   assert.equal(await browser.evaluate("window.input===document.querySelector('[data-collection]') && document.querySelector('[data-sync-history] details').open"), true);
   await browser.evaluate("const s=document.querySelector('[data-sync-conflicts] select');s.value='a';s.dispatchEvent(new Event('change'));s.value='b';s.dispatchEvent(new Event('change'))");
   await browser.waitFor("document.querySelector('[data-sync-conflicts] code')?.textContent==='b'");
@@ -274,7 +289,7 @@ test('PCSYNC-14/16/18, PCSYNC-OPT-18 and SCKP-03 sync comparison, transfer progr
   assert.equal(await b.evaluate('window.syncDecision.revision'),7);
   assert.equal(await b.evaluate('window.syncDecision.state'),'a'.repeat(64));
   assert.equal(await b.evaluate('window.syncSpaceHeader'),'test-space');
-  await b.evaluate('window.syncConflictTransfer.done=7');
+  await b.evaluate("window.syncConflictTransfer.done=7;for(const stream of window.molisShellStreams.values())for(const reader of stream.readers)reader.frame({kind:'sync.status',seq:1,partition_id:null})");
   await b.waitFor(progress+"?.textContent.includes('70%')");
   assert.equal(await b.evaluate('window.syncResolutionRequests'),1);
   await b.evaluate('window.finishSyncConflict()');

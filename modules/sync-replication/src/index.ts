@@ -159,6 +159,15 @@ export class PersonalSync {
   private db<T>(run:(db:import('node:sqlite').DatabaseSync)=>T):T {
     return withSyncDatabase(this.options.home,run);
   }
+  protected transferChanged() {}
+  protected get syncViewRevision(){
+    const {complete:_,...counts}=this.lastProgress??{complete:false};
+    return JSON.stringify([this.error,this.policy().revision,counts,this.quota,this.lastSuccess!==null]);
+  }
+  wake(_reason:'focus'|'online'|'resume') {
+    this.assert();
+    return !this.changingDevice && !this.isRunning && this.device.read().automatic===true && this.scheduler.wake();
+  }
   private trackTransfer(kind:'cycle'|'conflict') {
     const progress={kind,done:0,total:0};
     this.transfers.add(progress);
@@ -177,8 +186,9 @@ export class PersonalSync {
         if(delta.fresh)freshParts++;
       }else progress.total+=delta.total;
       progress.done=Math.min(progress.total,progress.done+delta.done);
+      this.transferChanged();
     };
-    return {onProgress,freshParts:()=>freshParts,finish:()=>this.transfers.delete(progress)};
+    return {onProgress,freshParts:()=>freshParts,finish:()=>{this.transfers.delete(progress);if(kind==='conflict')this.transferChanged();}};
   }
   private get transferBytes(){
     const total={done:0,total:0};
@@ -280,6 +290,7 @@ export class PersonalSync {
           signal.throwIfAborted();
           if(!result.error)this.backoff.succeeded();
           active ||= result.active;
+          if(result.active||result.progressed)this.transferChanged();
           stalled=result.progressed?0:stalled+1;
           this.error=result.error;
           if(!result.hasMoreWork){
@@ -291,6 +302,7 @@ export class PersonalSync {
             throw syncError('unavailable','Sync continuation stalled');
           }
           this.continuing=true;
+          this.transferChanged();
           await waitForSyncContinuation(signal,()=>this.backoff.delay());
         }
         this.scheduler.completed(active||!!this.error);

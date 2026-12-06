@@ -72,6 +72,13 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       }
       sendLocalWebJson(response,200,value);return;
     }
+    if(request.method==='POST'&&url.pathname==='/api/sync/wake'){
+      const {reason}=await readLocalWebBody(request);
+      if(reason!=='online'&&reason!=='resume'&&reason!=='focus'){
+        sendLocalWebJson(response,400,{error:readErrorWord("common.error.sync-unavailable")});return;
+      }
+      sendLocalWebJson(response,200,{available:true,started:service.wake(reason)});return;
+    }
     service.invalidateSettings();
     const body=confirmation??await readLocalWebBody(request);
     if(request.method==='PUT'&&url.pathname==='/api/sync/device')await service.setDevice(body.automatic);

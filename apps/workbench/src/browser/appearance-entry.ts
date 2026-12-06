@@ -107,9 +107,12 @@ function mount(initial: WorkbenchAppearance): void {
 
   // The top-level document hears the Home's changes on the shell's one event stream and tells its frames; a frame waits to be told.
   let stream: { close(): void } | undefined;
+  let stopStale: (() => void) | undefined;
   const changed = () => { void reading().then(() => signal.notify()); };
   function listen(): void {
-    if (stream || refused || !top) return;
+    if (refused) return;
+    if (!top) { stopStale ??= signal.onStale(reading); return; }
+    if (stream) return;
     // A page drawn without the stream's cursor cannot replay what changed before it joined: it reads once on joining.
     const fromCursor = Boolean(document.querySelector('meta[name="molis-work-event-cursor"]'));
     let lost = !fromCursor;
@@ -124,7 +127,7 @@ function mount(initial: WorkbenchAppearance): void {
     }, fromCursor);
     if (!fromCursor) changed();
   }
-  function quiet(): void { stream?.close(); stream = undefined; }
+  function quiet(): void { stream?.close(); stream = undefined; stopStale?.(); stopStale = undefined; }
   window.addEventListener("pagehide", () => { quiet(); lifetime.abort(); });
   window.addEventListener("pageshow", event => {
     // Account isolation can discard a cached document; the replacement page reads for itself.

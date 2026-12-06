@@ -94,7 +94,7 @@ test("S-return-trip-delivery another window's trip is not handed over, and a sav
   await browser.waitFor("document.querySelector('[data-model-base-url]')?.value === 'https://api.deepseek.com'");
   await browser.evaluate(`(() => { for (const [selector, value] of [["[data-model-base-url]", ${JSON.stringify(standIn.baseUrl)}], ["[data-model-api-key]", "stand-in-wrong-key-0123456789"]]) {
     const field = document.querySelector(selector); field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); } })()`);
-  await browser.click("[data-model-save]");
+  await browser.click("[data-model-save-check]");
   await browser.waitFor("document.querySelector('[data-model-status]')?.hasAttribute('data-failed')", 20_000);
   assert.equal(await browser.evaluate("document.body.dataset.desktopSurface"), "settings", "the settings stay open");
   assert.equal(await browser.evaluate("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState"), "waiting");

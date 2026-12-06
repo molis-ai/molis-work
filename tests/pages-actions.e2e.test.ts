@@ -19,8 +19,8 @@ const namesItself = (title: string, version?: number) => `(() => {
   return Boolean(object && !context.named_by && context.surface_title === 'Pages' && object.kind === 'pages_document'
     && Number.isInteger(object.version) && ${version === undefined ? "true" : `object.version === ${version}`} && object.title === ${JSON.stringify(title)});
 })()`;
-// The workbench's fallback runs 250 ms after it opens an item and then reads the surfaces: give it time to (not) land.
-const pastFallback = () => new Promise(resolve => setTimeout(resolve, 1200));
+// The workbench's fallback runs 250 ms after it opens an item; wait just past 250 ms + two animation frames.
+const pastFallback = () => new Promise(resolve => setTimeout(resolve, 320));
 
 test("PAGESCTX-05: real unsaved long drafts keep their context through the child observer and parent, then save and switch cleanly", { timeout: 120000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });if (!browser) return;
@@ -244,7 +244,11 @@ test("the open page never saves over what it cannot show or has not seen: change
   // A body the editor cannot show opens read-only with a note, and nothing is saved over it.
   await open(unreadable.id);
   await waitFor("/暂时不能在编辑器里显示/.test(document.querySelector('[data-pages=workbench]').textContent) && document.querySelector('[data-pages-editor] .ProseMirror').getAttribute('contenteditable') === 'false'");
-  await new Promise(resolve => setTimeout(resolve, 1200));
+  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.notEqual(await evaluate<string>("document.querySelector('[data-pages-editor-status]')?.textContent?.trim() ?? ''"), "正在保存");
+  const serverRow = await browser.web.get<{ document: { version: number; body: unknown } }>(
+    `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${unreadable.id}`);
+  assert.equal(serverRow.document.version, unreadable.version, "opening an unreadable document sends no save request");
   const after = openPagesStore(homeDirectory, projectId!);
   try {
     const stored = after.get(unreadable.id);

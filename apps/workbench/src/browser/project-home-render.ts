@@ -3,6 +3,8 @@ import { escapeHtml as e, icon, PLUGIN_ICON_NAMES, renderBadge, renderButton, re
   renderPresentationForm, renderProgressSegments, say, stateRingFamily, type FirstPageTurn, type PresentationFormValues } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { correctionHeader, correctionMenu, correctionText, objectCorrections, type CorrectionRender } from "./project-correction-render.js";
+import type { HomeBlock, HomeLayout } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { adjustBar, adjustControls, BLOCK_ROWS, blockKey, blockName, homeBlocks, layoutWord, textBlockHtml } from "./project-home-layout.js";
 
 type ObjectTarget = { kind: "object" | "peek" | "open_result" | "place" | "hand_off"; subject: SurfaceItem["subject"];
   installation: SurfaceHomeRowDisplay["installation"]; revision?: string };
@@ -91,12 +93,11 @@ function rowList(data: SurfaceHomeDisplay, group: SurfaceGroup, controls: Map<st
 /** What the page knows besides the composed groups: when the person was last here, when this was read. */
 export interface HomePageView { since: string | null; readAt: string; settingsHref(section: string): string;
   /** The person asked for every row of 「自你上次来」, past the few it opens with. */
-  showAll?: boolean }
-/** How many rows 「自你上次来」 lists before it says how many more there are. */
-const SINCE_ROWS = 6;
-/** With nothing new since the last visit the page still shows the latest few, so it is never a blank column. */
-const RECENT_ROWS = 4;
-const NEXT_STEPS = 3;
+  showAll?: boolean;
+  /** The plugin blocks the person opened past the rows they start with, by block key. */
+  opened?: ReadonlySet<string>;
+  /** The person's layout (null: the default arrangement), whether there is a step to go back, and whether they are adjusting it. */
+  layout?: HomeLayout | null; canUndo?: boolean; adjusting?: boolean }
 
 interface Shown { item: SurfaceItem; row: SurfaceHomeRowDisplay; group: SurfaceGroup; waiting: boolean; at: string | null; turn: FirstPageTurn }
 
@@ -139,7 +140,7 @@ function shownObjects(data: SurfaceHomeDisplay, byKey: ReadonlyMap<string, Surfa
   return all.sort((a, b) => Number(b.waiting) - Number(a.waiting) || (a.waiting ? 0 : Date.parse(b.at ?? "") || 0) - (a.waiting ? 0 : Date.parse(a.at ?? "") || 0) || order.get(a)! - order.get(b)!);
 }
 
-function sinceSection(data: SurfaceHomeDisplay, shown: readonly Shown[], view: HomePageView, controls: Map<string, HomeControl>, fix?: CorrectionRender): string {
+function sinceSection(data: SurfaceHomeDisplay, shown: readonly Shown[], view: HomePageView, controls: Map<string, HomeControl>, fix?: CorrectionRender, count?: number): string {
   const attention = data.groups.find(group => group.kind === "attention");
   const places = new Set(shown.flatMap(({ row }) => row.declaration.fields.filter(field => field.role === "held_in").map(field => valueOf(row, field.key))));
   const mixed = places.has("project") && places.has("personal");
@@ -149,7 +150,8 @@ function sinceSection(data: SurfaceHomeDisplay, shown: readonly Shown[], view: H
   // What is stuck stays in the list until it moves again, however long ago it stopped.
   const fresh = listed.filter(entry => entry.waiting || entry.turn === "blocked" || after(entry.at, view.since));
   const since = Boolean(view.since && fresh.length);
-  const pool = since ? fresh : listed, opening = since ? SINCE_ROWS : RECENT_ROWS;
+  // The person's own number when they set one; otherwise a few more when there is something new than when there is not.
+  const pool = since ? fresh : listed, opening = count ?? (since ? BLOCK_ROWS.since : BLOCK_ROWS.recent);
   // Past the few it opens with, and past what is new: every object the page read is one press away, the earlier ones under their own word.
   const earlier = since ? listed.filter(entry => !fresh.includes(entry)) : [];
   const rows = view.showAll ? pool : pool.slice(0, opening), more = pool.length - rows.length + (view.showAll ? 0 : earlier.length);
@@ -180,9 +182,9 @@ function outlineSections(data: SurfaceHomeDisplay, byKey: ReadonlyMap<string, Su
   }).join("");
 }
 
-/** At most three: what waits for the person first, then what was last worked on. The first one is the page's one ink-blue button. */
-function nextSection(data: SurfaceHomeDisplay, shown: readonly Shown[], controls: Map<string, HomeControl>, primary = true): string {
-  const steps = shown.filter(entry => readable(entry.row) && entry.item.actions.some(action => action.ref === "open")).slice(0, NEXT_STEPS).map((entry, index) => {
+/** A few steps (three unless the person set another number): what waits for the person first, then what was last worked on. The first one is the page's one ink-blue button. */
+function nextSection(data: SurfaceHomeDisplay, shown: readonly Shown[], controls: Map<string, HomeControl>, primary = true, count: number = BLOCK_ROWS.next): string {
+  const steps = shown.filter(entry => readable(entry.row) && entry.item.actions.some(action => action.ref === "open")).slice(0, count).map((entry, index) => {
     const key = subjectKey(entry.row.owner, entry.row.subject), id = controlKey(key, "next-open");
     controls.set(id, objectControl(entry.row, "open"));
     const title = entry.row.declaration.fields.find(field => field.role === "title");
@@ -232,10 +234,33 @@ function ledeHtml(page: NonNullable<ReturnType<typeof pageLede>>, numbers: Reado
 }
 
 /** The facts in one line when nothing has written the page into sentences: the owners' own summaries, no model. */
-function factsLine(data: SurfaceHomeDisplay): string {
+function factsLine(data: SurfaceHomeDisplay, count: number = BLOCK_ROWS.lede): string {
   const summaries = data.groups.filter(group => group.kind === "plugin" && group.state !== "disabled" && group.plugin_card?.summary && group.items.length)
-    .slice(0, 3).map(group => say.text(group.plugin_card!.summary!));
+    .slice(0, count).map(group => say.text(group.plugin_card!.summary!));
   return summaries.length ? `<p class="mw-first-page__facts" data-home-facts>${summaries.map(e).join("<span aria-hidden=\"true\">　·　</span>")}</p>` : "";
+}
+
+/**
+ * A plugin's own objects, as the person placed its block: in the form they chose (or the one the page picked), the number of rows they
+ * set opening it, and how many more there are one press away.
+ */
+function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kind: "plugin" }>, byKey: ReadonlyMap<string, SurfaceHomeRowDisplay>,
+  controls: Map<string, HomeControl>, view: HomePageView, fix?: CorrectionRender): string {
+  const group = data.groups.find(group => group.kind === "plugin" && group.owner_plugin_id === block.plugin_id);
+  if (!group) return "";
+  const items = group.items.flatMap(item => {
+    const row = byKey.get(subjectKey(item.owner_plugin_id, item.subject));
+    return row ? [{ item: block.form ? { ...item, form: block.form } : item, row }] : [];
+  });
+  const key = blockKey(block), opened = view.opened?.has(key) ?? false, rows = opened ? items : items.slice(0, block.count ?? BLOCK_ROWS.plugin);
+  const more = items.length - rows.length, unreadable = group.state === "unreadable";
+  if (!rows.length && !unreadable) return "";
+  const fold = more > 0 ? { key: "more:" + key, label: home("since-more", more) } : opened && items.length > (block.count ?? BLOCK_ROWS.plugin) ? { key: "less:" + key, label: home("show-less") } : null;
+  const summary = group.plugin_card?.summary ? say.text(group.plugin_card.summary) : undefined;
+  return renderFirstPageSection({ title: ownerOf(data, block.plugin_id).name, ...(summary ? { note: summary } : {}), attrs: { "data-home-group": key },
+    body: `<div class="home-rows mw-first-page__rows">${rows.map(({ item, row }) => rowHtml(row, item, group, data, controls, false, undefined, fix, { page: true })).join("")}</div>`
+      + (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${e(fold.key)}" aria-expanded="${fold.key.startsWith("less:")}">${e(fold.label)}</button></p>` : "")
+      + (unreadable ? `<p class="mw-first-page__quiet">${e(home("word.unreadable"))}</p>` : "") });
 }
 
 /** A project with nothing in it yet is said so, apart from one that could not be read, with three places to begin. */
@@ -296,9 +321,25 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const head = lede ? ledeHtml(lede, numbers, view, controls) : "";
   // One ink-blue button on the page: the invitation to write the page up has it before any next step.
   const inviting = Boolean(lede && !lede.lede.sentences.length && head);
-  const body = shown.length || lede?.lede.sentences.length || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled"))
-    ? (head || factsLine(data)) + sinceSection(data, shown, view, controls, fix) + outlineSections(data, byKey, controls, fix) + nextSection(data, shown, controls, !inviting)
-    : head + startSection(view, !inviting);
+  const filled = Boolean(shown.length || lede?.lede.sentences.length || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
+  // The column is the person's blocks in their order (batch 113 home cut 1); a project with nothing in it yet keeps its three places to begin.
+  const blocks = homeBlocks(view.layout, data.groups.flatMap(group => group.kind === "plugin" && group.owner_plugin_id ? [group.owner_plugin_id] : []));
+  const draw = (block: HomeBlock): string => {
+    if (block.kind === "text") return textBlockHtml(block);
+    if (block.kind === "plugin") return pluginSection(data, block, byKey, controls, view, fix);
+    if (!filled) return block.block === "lede" ? head : "";
+    if (block.block === "lede") return head || factsLine(data, block.count);
+    if (block.block === "since") return sinceSection(data, shown, view, controls, fix, block.count);
+    if (block.block === "outline") return outlineSections(data, byKey, controls, fix);
+    return nextSection(data, shown, controls, !inviting, block.count);
+  };
+  const body = view.adjusting
+    ? adjustBar(Boolean(view.canUndo), Boolean(view.layout)) + blocks.map((block, index) => `<div class="home-block${block.hidden ? " is-hidden" : ""}" data-home-block="${e(blockKey(block))}">`
+      + `<div class="home-block__head"><b>${e(blockName(block, data.display.owners))}</b>${block.hidden ? `<small>${e(layoutWord("hidden"))}</small>` : ""}</div>`
+      + adjustControls(block, index, blocks.length) + (block.hidden ? "" : draw(block)) + `</div>`).join("")
+    : filled || blocks.some(block => block.kind === "text" && !block.hidden)
+      ? blocks.filter(block => !block.hidden).map(draw).join("") + (filled ? "" : startSection(view, !inviting))
+      : head + startSection(view, !inviting);
   const margin = marginHtml(data, shown, view, controls, numbers, Boolean(lede));
   // The label of the writing the sentences are from, with its version: it opens the plugin's own page, where the versions are.
   const version = lede?.lede.sentences.length && lede.open ? `<button type="button" class="mw-first-page__version" data-home-control="${e(openControl(lede.owner, lede.open, controls))}">${

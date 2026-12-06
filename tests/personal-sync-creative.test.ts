@@ -12,7 +12,7 @@ import { createAppearanceOwner } from '@molis-ai/molis-work-service-appearance';
 import { AdoptionStore } from '@molis-ai/molis-work-service-blueprints';
 import { createFunctionsService } from '@molis-ai/molis-work-module-judgment-rules';
 import { AttentionModule } from '@molis-ai/molis-work-module-attention-resumption';
-import { createSurfaceCorrections } from '@molis-ai/molis-work-service-surfaces';
+import { createHomeLayouts, createSurfaceCorrections } from '@molis-ai/molis-work-service-surfaces';
 import type { Blueprint } from '@molis-ai/molis-work-contracts/platform/blueprints';
 import { ASSISTANT_PLUGIN_ID } from '@molis-ai/molis-work-contracts/services/assistant';
 import { syncNamespace, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
@@ -310,7 +310,7 @@ test('AC-M1-06 local space, another account, and a revoked account cannot read o
     [source.home, owner, () => { throw new Error('TEST_LEASE_REVOKED'); }]] as const) {
     const registrations = personalConfigRegistrations({ home, actor, spaceId: space.spaceId, authorize, catalog: source.withCatalog,
       readCatalog: source.readCatalog, selected: () => ({ revision: 1, selections }) });
-    assert.equal(registrations.length, 7, "the six of M1-B2 and the person settings of batch 106");
+    assert.equal(registrations.length, 8, "the six of M1-B2, the person settings of batch 106 and the home layout of batch 113");
     for (const registration of registrations) {
       await assert.rejects(registration.refresh(), /不属于当前个人空间|TEST_LEASE_REVOKED/);
       assert.throws(() => registration.withReplica(replica => replica.counts()), /不属于当前个人空间|TEST_LEASE_REVOKED/);
@@ -318,6 +318,27 @@ test('AC-M1-06 local space, another account, and a revoked account cannot read o
         /不属于当前个人空间|TEST_LEASE_REVOKED/);
     }
   }
+});
+
+test('HOME-L5 the home layout goes between the person\'s own devices: only their row leaves and arrives (one row replacing another is HOME-L3)', { timeout: 120_000 }, async t => {
+  const { source, target, owner, space } = await platformConfigPair(t);
+  const ready = { beforeEffect: async () => undefined, current: noop };
+  const mine = { blocks: [{ kind: 'platform' as const, block: 'next' as const, count: 5 }] }, theirs = { blocks: [{ kind: 'platform' as const, block: 'since' as const, hidden: true as const }] };
+  const layouts = <T>(side: typeof source, run: (db: LocalProjectDatabase['db']) => T | Promise<T>) => {
+    const store = new LocalProjectDatabase(side.project().database_path);
+    return Promise.resolve(run(store.db)).finally(() => store.close());
+  };
+  await layouts(source, async db => { await createHomeLayouts(db, { actor_id: owner }).save(mine, ready, now); await createHomeLayouts(db, { actor_id: 'someone-else' }).save(theirs, ready, now); });
+  const selections = source.sync.status().collections.filter(row => row.group === 'platform' && row.selection.collection_id === 'home_layouts').map(row => row.selection);
+  assert.equal(selections.length, 1, 'the home layout is its own platform collection');
+  const make = (side: typeof source) => personalConfigRegistrations({ home: side.home, actor: owner, spaceId: space.spaceId, authorize: noop,
+    catalog: side.withCatalog, readCatalog: side.readCatalog, selected: () => ({ revision: 1, selections }) }).find(row => row.selection.collection_id === 'home_layouts')!;
+  const event = make(source).withReplica(replica => replica.next());
+  assert.ok(event?.value, 'the person\'s layout is ready to go');
+  assert.doesNotMatch(JSON.stringify(event.value), /"since"/u, 'another person\'s row does not leave the device');
+  make(target).withReplica(replica => replica.receive({ ...event, revision: 1 }));
+  assert.deepEqual(await layouts(target, db => createHomeLayouts(db, { actor_id: owner }).read()), { layout: mine, can_undo: true });
+  assert.deepEqual(await layouts(target, db => createHomeLayouts(db, { actor_id: 'someone-else' }).read()), { layout: null, can_undo: false }, 'another person\'s row never arrives');
 });
 
 test('AP-04 synced attention_entries invalidate and refresh ATTENTION_OVERVIEW_SOURCE in search.db', { timeout: 60_000 }, async t => {

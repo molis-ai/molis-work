@@ -299,3 +299,78 @@ export const surfaceCompositionActions = {
       output_schema: { type: "object", required: ["corrections_revision"], properties: { corrections_revision: REVISION } } },
   } as ActionDefinition<SurfaceCorrectionInput, SurfaceCorrectionResult>,
 };
+
+// ---- the person's home layout (batch 113 home cut 1; user 12-06: one layout per person, a change takes effect at once, undo goes back one
+// step, and 「恢复默认」 brings the arrangement the plugins declare back) ----------------------------------------------------------------
+
+/** The page's own blocks: the sentences that open it, 「自你上次来」, the plugins' outlines and 「下一步」. */
+export const HOME_PLATFORM_BLOCKS = ["lede", "since", "outline", "next"] as const;
+export type HomePlatformBlock = (typeof HOME_PLATFORM_BLOCKS)[number];
+/** How a plugin block draws its objects. */
+export const HOME_BLOCK_FORMS = ["row", "card"] as const;
+
+/**
+ * One block of the home, in the order the person put them. A plugin block shows that plugin's own objects; a text block is the person's
+ * (or the assistant's) plain text, drawn as text and never as markup (C-05). `count` is how many rows the block opens with; the rest are one
+ * press away, and the block says how many there are. Nothing here caps how many there may be.
+ */
+export type HomeBlock =
+  | { kind: "platform"; block: HomePlatformBlock; hidden?: true; count?: number }
+  | { kind: "plugin"; plugin_id: string; form?: (typeof HOME_BLOCK_FORMS)[number]; hidden?: true; count?: number }
+  | { kind: "text"; block_id: string; title: string; body: string; hidden?: true };
+export interface HomeLayout { blocks: HomeBlock[] }
+/** The person's home as it is arranged now: `layout` null is the default arrangement. `can_undo` while there is a step to go back. */
+export interface HomeLayoutState { layout: HomeLayout | null; can_undo: boolean }
+
+const blockCount = { type: "integer", minimum: 1 } as const;
+const HOME_BLOCK_SCHEMA = { oneOf: [
+  { type: "object", required: ["kind", "block"], properties: { kind: { const: "platform" }, block: { enum: HOME_PLATFORM_BLOCKS },
+    hidden: { const: true }, count: blockCount } },
+  { type: "object", required: ["kind", "plugin_id"], properties: { kind: { const: "plugin" }, plugin_id: text,
+    form: { enum: HOME_BLOCK_FORMS }, hidden: { const: true }, count: blockCount } },
+  { type: "object", required: ["kind", "block_id", "title", "body"], properties: { kind: { const: "text" }, block_id: text,
+    title: { type: "string" }, body: { type: "string" }, hidden: { const: true } } },
+] } as const;
+export const HOME_LAYOUT_SCHEMA = { type: "object", required: ["blocks"],
+  properties: { blocks: { type: "array", items: HOME_BLOCK_SCHEMA } } } as const;
+const HOME_LAYOUT_STATE_SCHEMA = { type: "object", required: ["layout", "can_undo"],
+  properties: { layout: { oneOf: [{ type: "null" }, HOME_LAYOUT_SCHEMA] }, can_undo: { type: "boolean" } } } as const;
+const homeLayoutAction = (title: string, description: string) => ({ title, description, kind: "operation" as const, scope: "project" as const,
+  effect: "local_write" as const, audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [], output_schema: HOME_LAYOUT_STATE_SCHEMA });
+
+/**
+ * The person's own home layout, kept per person in the project and carried only to the person's own devices. The person and the assistant
+ * working for them read and change it; a change is saved as it is and drawn at once, with one step back (no confirmation, no draft, no
+ * comparison of versions on one machine).
+ */
+export const homeLayoutActions = {
+  read: {
+    capability_id: "surfaces.home-layout.read",
+    version: 1,
+    operation: "query",
+    action: { title: "读首页排法", description: "读你在这个项目首页的排法：块的顺序、哪些隐藏、各显示几条；没排过就是默认排法",
+      kind: "query", scope: "project", effect: "read", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
+      input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }), output_schema: HOME_LAYOUT_STATE_SCHEMA },
+  } as ActionDefinition<Record<string, never>, HomeLayoutState>,
+  save: {
+    capability_id: "surfaces.home-layout.save",
+    version: 1,
+    operation: "command",
+    action: { ...homeLayoutAction("调整首页", "把你在这个项目首页的排法存成这一份，立即生效；原来那份留作撤销，只影响你自己"),
+      input_schema: inputSchemaFor<{ layout: HomeLayout }>()({ type: "object", required: ["layout"], properties: { layout: HOME_LAYOUT_SCHEMA } }) },
+  } as ActionDefinition<{ layout: HomeLayout }, HomeLayoutState>,
+  undo: {
+    capability_id: "surfaces.home-layout.undo",
+    version: 1,
+    operation: "command",
+    action: { ...homeLayoutAction("撤销首页调整", "把首页退回上一次的排法；再撤销一次就回到刚才那份"),
+      input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }) },
+  } as ActionDefinition<Record<string, never>, HomeLayoutState>,
+  reset: {
+    capability_id: "surfaces.home-layout.reset",
+    version: 1,
+    operation: "command",
+    action: { ...homeLayoutAction("首页恢复默认", "把首页恢复成默认排法；原来那份留作撤销"),
+      input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }) },
+  } as ActionDefinition<Record<string, never>, HomeLayoutState>,
+};

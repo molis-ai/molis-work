@@ -134,6 +134,8 @@ The checker also points to an unsubscribed, non-host event in `refresh.triggers`
 | **丁 服务声明** | `background { jobs, wakeups }` 与 `services.due`（S08）、`actions` / `methods` / `agent` / `memory_scene`（S12）、`terminal:run`（S18）、`connections` / `connection_services` / `integrations` / `image_generation` / `local_tools` / `local_access`（S21）、`ui.help` / `state_machines` / `observation.coverage`（S22） | S08 S12 S18 S21 S22 |
 | **刷新（横切）** | 面上的 `refresh`、命令上的 `invalidates`、`host.onRefresh`、`services.ui.invalidate(target?)`，见本节第 1 小节 | S01–S04 S09 S11 S15 |
 
+**The home page is the person's (S01, batch 113 home cut 1).** Your `overview` action and object presentations are all the home needs from you. The person arranges the page as blocks: each plugin gets one block, hidden until the person shows it, with the rows or cards and the number of rows shown first chosen by the person (the layout is `surfaces.home-layout.*@1`, kept per person in the project). Do not add a home entry, a pinned order or your own row limit for the home; page through your overview and let the person choose how much shows.
+
 **Paging, not ceilings.** Readers of `overview.read` (S03) page until `next_cursor` is null. A positive `event_window_days` sets the owner’s recurring-event horizon; omit it to leave the horizon open. Installations page their own due entries (S08) with `services.due.list({ cursor, page_size })`. The work-terminal route reads the full text of each authorized `ui.subject_context` provider (S06) for copying or explicit PTY input; model consumers budget text against their model window.
 
 **外壳与你的页面（S02、S11）。** 页签图标、视图、深链别名、能就地打开的记录种类、新建入口，都从你的 Manifest 现算进外壳的目录投影；外壳不进你页面的文档。视图上：

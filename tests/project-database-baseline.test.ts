@@ -34,10 +34,10 @@ const declaring = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.database
 const opened = shape([PROJECT_DATABASE_BASELINE.schema, ...declaring.map(manifest => pluginSyncDatabaseDeclaration(manifest, manifest.databases!.project!).schema)].join("\n"));
 /**
  * The tables whose rows belong to the project and point at its root row (PLIB-09): the baseline's own; since batch 44 the project's guidance
- * and acceptance subjects too. Since batch 109 (109-1) no plugin table does: a partition's library holds one project, so the plugins'
+ * and acceptance subjects too, and (batch 113) the assistant's proposals for that guidance. Since batch 109 (109-1) no plugin table does: a partition's library holds one project, so the plugins'
  * tables (Goals' board, Feed, Inbox, Risk) carry no `project_id` and point at nothing of the platform's.
  */
-const ROOTED = ["acceptance_subjects", "attention_dispositions", "attention_entries", "events", "guidance_entries", "guidance_revisions", "idempotency_records", "library_artifacts", "process_items",
+const ROOTED = ["acceptance_subjects", "attention_dispositions", "attention_entries", "events", "guidance_entries", "guidance_proposals", "guidance_revisions", "idempotency_records", "library_artifacts", "process_items",
   "project_approval_rules", "project_review_decisions"];
 
 // A project's database (repository-anti-corruption §4.1) has one current schema, made of the platform's and the Modules'
@@ -57,6 +57,7 @@ test("RAC-2360 APR-19 V7 the project database baseline is version 1 and includes
     "guidance_revisions",
     "acceptance_subjects",
     "surface_corrections",
+    "home_layouts",
   ]) {
     assert.ok(required in tables, `baseline must include ${required}`);
   }

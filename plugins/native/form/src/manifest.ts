@@ -13,6 +13,7 @@ import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { formContentActions } from "./content-actions.js";
 import { FORM_DATABASE } from "./database.js";
 
+
 export { FORM_PLUGIN_ID, FORM_PROJECT_PLUGIN_ID };
 
 /** What the page sends a route reads up to 1 MB (kept by B2 Q3). Titles, questions, answers and answer files have no bound of their
@@ -78,7 +79,7 @@ export const formManifest: PluginManifest = {
     },
     contributions: [FORM_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "directory", slot: "navigator", title: "Forms", contribution_id: FORM_UI_CONTRIBUTION_ID, icon: "clipboard", hue: "orange", order: 55, group: "make" },
+      { view_id: "directory", slot: "navigator", refresh: { revalidate_on_visible: true }, title: "Forms", contribution_id: FORM_UI_CONTRIBUTION_ID, icon: "clipboard", hue: "orange", order: 55, group: "make" },
     ],
   },
 };

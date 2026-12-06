@@ -46,7 +46,7 @@ test("commands that ran are recorded with caller, outcome and diagnostic id, suc
     for (let i = 0; i < 3; i++) await assert.rejects(actions.invoke(s.disconnect, { source_id: source.source_id }), { code: "feed.source_invalid_state" });
     // A read that works leaves nothing; a read that is turned away leaves a row, because someone is about to look for why.
     await actions.invoke(q.snapshot, {});
-    await assert.rejects(actions.invoke(q.snapshot, { offset: 3 } as never), { code: "actions.input_invalid" });
+    await assert.rejects(actions.invoke(q.snapshot, { page_size: 0 }), { code: "actions.input_invalid" });
 
     const calls = host.callLog!.list(PROJECT);
     assert.deepEqual(calls.map(row => [row.capability_id, row.operation, row.ok, row.refused]),

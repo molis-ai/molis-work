@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { inboxErrors } from "./errors.js";
 import { ActionError, type ActionCallContext, type ActionExecutionContext, type ActionReference, type SubjectOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { InboxPagesDocument, InboxPagesGeneration, InboxPagesInputSnapshot } from "./pages-shapes.js";
 import type { InboxPagesInput } from "./actions.js";
 
 interface InboxPagesPorts {
+  resultsChanged(entryKeys: readonly string[]): void;
   generation(requestId: string, caller: ActionCallContext): Promise<InboxPagesGeneration | null>;
   generations(caller: ActionCallContext): Promise<InboxPagesGeneration[]>;
   readDocument(id: string, caller: ActionCallContext): Promise<InboxPagesDocument>;
@@ -65,7 +67,23 @@ export function createInboxPagesHandlers(ports: InboxPagesPorts) {
         await caller.beforeEffect();
       } };
       if (ports.generateReference) await guarded.validate_authority!(await ports.generateReference(caller));
-      const result = await ports.generate({ request_id: input.request_id, request_hash, inputs, instructions, title }, guarded);
+      let result: Awaited<ReturnType<InboxPagesPorts["generate"]>>;
+      try { result = await ports.generate({ request_id: input.request_id, request_hash, inputs, instructions, title }, guarded); }
+      catch (error) {
+        // A provider can commit a recoverable failure. A refusal, or a failure before any new receipt, changes no Inbox view.
+        const kind = actionErrorKind(error);
+        if (kind !== "cancelled" && kind !== "forbidden" && !caller.signal?.aborted) {
+          try {
+            await caller.beforeEffect();
+            const receipt = await ports.generation(input.request_id, caller);
+            await caller.beforeEffect();
+            if (receipt?.status === "failed" && receipt.request_hash === request_hash
+              && (existing?.status !== "failed" || receipt.updated_at !== existing.updated_at || receipt.error !== existing.error)) ports.resultsChanged(entryKeys);
+          } catch { /* Preserve the generation's original error if the receipt cannot be verified. */ }
+        }
+        throw error;
+      }
+      if (!result.replayed) ports.resultsChanged(entryKeys);
       return { ...result, request_id: input.request_id, entry_keys: entryKeys };
     },
   };

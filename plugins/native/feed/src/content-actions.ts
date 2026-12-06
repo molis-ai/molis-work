@@ -42,7 +42,7 @@ export function createFeedContentHandlers(feed: FeedApplication, board: string, 
 
     const items = [...feed.reads.items(board)].filter(item => item.disposition !== "archived").map((item): SearchEntry => {
       const summary = searchText([item.summary, item.source_label, item.author, ...(item.tags ?? [])].filter(Boolean).join(" · "), 1000);
-      return { subject: { kind: "feed_item", id: item.item_id }, revision: searchRevisionOf([String(item.revision), item.disposition, item.title, summary]), title: item.title,
+      return { subject: { kind: "feed_item", id: item.item_id }, revision: searchRevisionOf([String(item.revision), item.updated_at, item.disposition, item.title, summary]), title: item.title,
         summary, updated_at: item.updated_at || item.imported_at, content: "summary", open: { surface: "feed", id: item.item_id } };
     });
     const sources = feed.sources.list(board).filter(source => !isHandInSource(source.source_id)).map((source): SearchEntry => ({

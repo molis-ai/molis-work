@@ -108,6 +108,9 @@
         "other": "{count} questions"
       }
     },
+    "form.list.invalid-cursor": "The page cursor is invalid. Start again from the first page.",
+    "form.list.invalid-size": "Choose a positive whole number for the page size.",
+    "form.list.more": "Show more",
     "form.list.retry": "Retry",
     "form.more.aria": "More",
     "form.more.label": "More",
@@ -211,7 +214,7 @@
     "form.cap.fillpage.title": "Export fill-in page",
     "form.cap.get.description": "Read a form’s questions, options, collection status, current version, and Artifact status. Read-only.",
     "form.cap.get.title": "Read form",
-    "form.cap.list.description": "List all forms in the current project and check whether AI question drafting is available. Read-only.",
+    "form.cap.list.description": "Read a page of forms and check whether AI question drafting is available. Set page_size to choose the page length and pass next_cursor as cursor to continue.",
     "form.cap.list.title": "List forms",
     "form.cap.placement-export.title": "Read a form to carry",
     "form.cap.placement-export.description": "Reads one form so it can be carried to another place (the personal space or a project).",
@@ -229,7 +232,7 @@
     "form.cap.questions-draft.title": "Draft questions with AI",
     "form.cap.results-csv.description": "Export all collected responses into a CSV spreadsheet with submission time and source, ready to open in Excel or Numbers. Read-only.",
     "form.cap.results-csv.title": "Export responses as CSV",
-    "form.cap.results.description": "Read collected responses and response counts. Newer responses keep the exact questions asked at submission, while older responses without saved questions stay as-is without guessing. Read-only.",
+    "form.cap.results.description": "Read a page of responses with their recorded question snapshots. Each page includes the total response count. The first also includes per-question statistics across all responses. Set page_size to choose the page length and pass next_cursor as cursor to continue.",
     "form.cap.results.title": "Read responses",
     "form.cap.search-entries.description": "List searchable forms in batches so search can build and update its index. Read-only.",
     "form.cap.search-entries.title": "List searchable forms",

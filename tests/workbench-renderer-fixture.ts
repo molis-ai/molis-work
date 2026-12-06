@@ -27,8 +27,8 @@ export const { renderMolisWorkProjectIndex, renderMolisWorkSettings, renderMolis
 /** Legacy test fixtures supply facts directly; only the owners convert these into UI models or HTML. */
 function ownerStageFacts(view: MolisWorkWebView & { feed?: FeedSnapshot; feed_source_catalog?: FeedStageData["source_catalog"]; feed_connector_auth?: FeedStageData["connector_auth"] }): MolisWorkWebView {
   const facts = view.feed ?? { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] };
-  const { attention_entries, ...snapshot } = facts;
-  const feed: FeedStageData = { snapshot: { ...snapshot, offset: 0, next_offset: null, facets: snapshot.feed_items.map(item => ({ source_id: item.source_id ?? "", label: item.source_label, count: 1 })) }, attention_entries, source_catalog: view.feed_source_catalog ?? [],
+  const { attention_entries, feed_items, ...snapshot } = facts;
+  const feed: FeedStageData = { snapshot: { ...snapshot, items: feed_items, next_cursor: null, run_cursors: {}, facets: feed_items.map(item => ({ source_id: item.source_id ?? "", label: item.source_label, count: 1 })) }, attention_entries, source_catalog: view.feed_source_catalog ?? [],
     connector_auth: view.feed_connector_auth ?? { github: { bound: false }, gmail: { bound: false } },
     source_messages: Object.fromEntries(facts.sources.map(source => [source.source_id, facts.feed_items.filter(item => item.source_id === source.source_id).slice(0, 3).map(item => item.title)])),
     source_presentations: Object.fromEntries(facts.sources.flatMap(source => {
@@ -48,7 +48,7 @@ function ownerStageFacts(view: MolisWorkWebView & { feed?: FeedSnapshot; feed_so
 export function renderPersistedFeedItemDetail(item: FeedItemRecord, routePrefix = "") {
   return runWithLocale(currentLocale(), () => runWithRegisteredText(registeredBuiltinText(feedManifest)!, () => {
     const stage = renderer.stageFragmentModel("feed", { route_prefix: routePrefix, shown_plugins: ["feed"], project: null, demo: false },
-      { item, inbox_active: false, promote_available: true }, { id: item.item_id, surface: "persisted-detail" });
+      { item, materials: { items: item.materials, next_cursor: null }, inbox_active: false, promote_available: true }, { id: item.item_id, surface: "persisted-detail" });
     return feedUiContribution.render({ contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "persisted-detail", model: buildFeedReaderUiModel(stage) });
   }));
 }

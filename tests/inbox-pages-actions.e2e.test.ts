@@ -63,7 +63,7 @@ test("RAC-2518 RAC-2519 a held Inbox compose response survives hide and same-mou
     await inbox.click('[data-inbox-compose-submit]');
     await pagesClient.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')?.textContent.includes('这份文稿只来自当前材料')");
     assert.equal(calls,1,"explicit retry reuses the already committed request without another generation");
-    assert.equal(pages.list().length,1);assert.equal(pages.generations().length,1);
+    assert.equal(pages.list().length,1);assert.equal(pages.generations().items.length,1);
     assert.equal(pages.generation(request.request_id)!.document_id,originalDocument);
     assert.equal(feed.getInboxEntry(projectId!,entry.entry_id).status,"open");
   }finally{await barrier.close();pages.close();}
@@ -112,7 +112,7 @@ for (const width of [1440, 390]) {
     assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-compose-status]').textContent.includes('测试模型暂时不可用')"), false);
     const pages = openPagesStore(homeDirectory, projectId!);
     try {
-      const failed = pages.generations()[0]!;
+      const failed = pages.generations().items[0]!;
       assert.equal(failed.status, "failed"); assert.equal(failed.error, "模型请求失败，请重试"); assert.equal(failed.inputs[0]!.item_id, item.item_id); assert.equal(pages.list().length, 0);
       await reloadPage();
       await openInbox();

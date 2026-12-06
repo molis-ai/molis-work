@@ -90,6 +90,7 @@ export function renderPptWorkbench(_model: PptUiModel): string {
       </div>
       <p class="ppt-placement-line" data-placement-target></p>
       <div data-ppt-rows></div>
+      <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-ppt-more hidden>${uiText("ppt.list.more")}</button>
     </div>
     <div class="plugin-stage-workspace" data-ppt-stage-workspace hidden>
       <div class="plugin-stage-detail-bar">

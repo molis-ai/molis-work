@@ -102,7 +102,7 @@ test("RAC-1632: pages.comments.append takes a 20000-character comment, counted i
     assert.equal(next.thread.messages.at(-1)!.body, "评" + wide(19999), "a second comment in the thread keeps 20000 characters");
     assert.deepEqual(store.comments.get(page.id, "wide").messages.map(message => message.body), [wide(20000), "评" + wide(19999)], "the stored thread reads back whole");
     await assert.rejects(service.invoke(caller, pagesCommentActions.append, { ...input, thread_id: "too-long", body: wide(20001) }), { code: "actions.input_invalid" }, "20001 characters is still past the schema");
-    assert.equal(store.comments.list(page.id).length, 1, "the refused comment starts no thread");
+    assert.equal(store.comments.list(page.id).items.length, 1, "the refused comment starts no thread");
   } finally { store.close();await rm(home, { recursive: true, force: true }); }
 });
 

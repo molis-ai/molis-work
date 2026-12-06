@@ -1395,8 +1395,8 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     assert.doesNotMatch(page, /data-feed-entry-id="inbox:/);
     const listed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`);
     assert.equal(listed.status, 200);
-    const listedBody = await listed.json() as { entries: Array<{ entry_key: string; subject_id: string }> };
-    const inboxEntryKey = listedBody.entries.find((entry) => entry.subject_id === itemId)?.entry_key;
+    const listedBody = await listed.json() as { items: Array<{ entry_key: string; subject_id: string }> };
+    const inboxEntryKey = listedBody.items.find((entry) => entry.subject_id === itemId)?.entry_key;
     assert.ok(inboxEntryKey);
 
     const completed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${inboxEntryKey}/status`, {

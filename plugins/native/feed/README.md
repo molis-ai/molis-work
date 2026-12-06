@@ -54,7 +54,9 @@ Feed 在每个启用它的分区一个实例（`createFeedPlugin`），第 109 �
 
 ## 有界读取
 
-页面列表经 `feed.snapshot` / `feed.stage.read` 每页最多 200 条，只读元数据；`offset` 为十进制字符串，`filter` 为筛选字段的 JSON 字符串（`item_id`、`source_id`、`search`、`status`、`unread`、`since`、`provider`、`source_label`、`sort`）。按 `next_offset` 取后页，`null` 表示结束。来源汇总与筛选选项覆盖整个集合，不随当前页截断。舞台的 `source_messages` 按来源单独读取最近三条标题，不继承消息列表的筛选或页码。阅读器的 `material_offset` 单独控制材料页；明确请求一项完整内容的动作仍保持完整内容语义。完整材料在存储层按每批最多200条读取，返回集合保持完整，最终结果仍占用与材料数量成正比的内存。
+消息列表默认读取 200 条元数据。`feed.snapshot` 返回 `items` 和 `next_cursor`，`feed.stage.read` 在 `snapshot` 中返回同一页。调用方按需指定 `page_size`，将上页的 `next_cursor` 原样传给下页的 `cursor`，直到收到 `null`。筛选条件放在 `filter` JSON 字符串中（`item_id`、`source_id`、`search`、`status`、`unread`、`since`、`provider`、`source_label`、`sort`）。来源计数和筛选选项覆盖整个集合，每个来源单独预览最近三条消息。阅读器 `feed.items.reader` 在 `materials` 中给出独立的材料页。工作台和阅读器的「显示更多」追加到现有列表。来源设置读完全部拉取历史，完整内容动作也读完全部材料。
+
+`feed.rules.list`、`feed.rules.recommendations`、`feed.rules.judgments` 使用同一分页合同。规则编辑器的 HTTP 目录读完所有页。后台拉取、连接状态和页面命令在 Feed 的事务提交后按变化对象通知页面及相应聚合面。页面在重新可见或连接变化时重读，收到带对象的失效时更新对应消息、来源或规则。刷新保留阅读深度、滚动位置和编辑中的输入。
 
 来源管理直接调用来源 owner；后台保留引用和历史清理通过 Feed 自己的数据库分页去重，单次返回最多 200 个引用或操作编号，不聚合项目快照。公开搜索与工作流列表仍返回合同要求的完整元数据，不读取无关正文或材料。
 

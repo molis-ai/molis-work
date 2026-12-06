@@ -14,6 +14,7 @@ import { pagesUiContribution } from "./ui.js";
 import { promotePagesDocument } from "./promote.js";
 import { pagesSkills } from "./skills.js";
 import { PAGES_INSTRUCTIONS } from "./prompts.js";
+import { PagesChanges } from "./refresh.js";
 
 /**
  * Pages as a Plugin Runtime plugin, one instance per partition (docs/system/RUNTIME-MIGRATION.md 5.3). Its library is that partition's
@@ -33,13 +34,26 @@ export function createPagesPlugin(): PluginDefinition {
       run: () => { throw new ActionError("actions.execution_failed", "文档的读取不写入"); } };
     const stores: PagesStores = {
       read: run => run(new PagesStore(readOnly, partition, attempts)),
-      write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new PagesStore(transaction, partition, attempts))),
+      async write(caller, run) {
+        const changes = new PagesChanges();
+        const result = await database.transaction(() => caller.beforeEffect(), transaction =>
+          run(new PagesStore(transaction, partition, attempts, undefined, undefined, changes.record)));
+        changes.publish(context.services?.ui, caller);
+        return result;
+      },
     };
     const model = context.services?.model;
     const ports: PagesActionPorts = { ...stores,
       readFixedVersion: (id, version) => readFixedVersion(artifacts, id, version),
       ...(database.transactionProjectRow && artifacts.join ? {
-        promote: (id: string, goalId?: string) => promotePagesDocument(database, artifacts, partition, id, goalId),
+        async promote(id, goalId, caller) {
+          await caller.beforeEffect();
+          const result = await promotePagesDocument(database, artifacts, partition, id, goalId);
+          const changes = new PagesChanges();
+          changes.record("document", result.document.id);
+          changes.publish(context.services?.ui, caller);
+          return result;
+        },
       } : {}),
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型，再使用写作助手" },
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch?.(); return model.complete(prompt, { signal: options.signal }); } } : {}),
@@ -93,14 +107,20 @@ async function prepareImport(materials: PluginMaterialsClient | undefined, files
 function pagesRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
     bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "文档项目与当前项目不一致")) as never, routeId);
-  const empty = () => ({}), fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
+  const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
+  const pageRequest = ({ query }: PluginRouteRequest) => ({
+    ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
+    ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}),
+  });
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   return [
-    route(pagesCommentActions.list, "pages.comments.list", request => ({ page_id: request.params.id })),
+    route(pagesCommentActions.list, "pages.comments.list", request => ({ page_id: request.params.id, ...pageRequest(request) })),
     route(pagesCommentActions.append, "pages.comments.append", (request, value) => ({ ...value, page_id: request.params.id })),
-    route(pagesActions.list, "pages.list", empty),
-    route(pagesActions.templates, "pages.templates", empty),
+    route(pagesActions.list, "pages.list", pageRequest),
+    route(pagesActions.folders, "pages.folders.list", pageRequest),
+    route(pagesActions.folderSubject, "pages.folders.get", request => ({ subject_id: request.params.id })),
+    route(pagesActions.templates, "pages.templates", pageRequest),
     route(pagesActions.create, "pages.create", fields),
     route(pagesActions.previewImport, "pages.import.preview", fields),
     route(pagesActions.import, "pages.import", fields),
@@ -110,6 +130,7 @@ function pagesRoutes(context: PluginStartContext) {
     route(pagesActions.ai, "pages.ai", identified),
     route(pagesActions.promote, "pages.promote", identified),
     route(pagesActions.extract, "pages.extract", identified),
+    route(pagesActions.versions, "pages.versions.list", request => ({ ...id(request), ...pageRequest(request) })),
     route(pagesActions.artifactDiff, "pages.versions.diff", request => ({
       id: request.params.id, before_version: versionFromQuery(request.query.before), after_version: versionFromQuery(request.query.after),
     })),

@@ -2,6 +2,7 @@ import { feedErrors } from "./contract/feed.js";
 import type { FeedOutRuleRecord } from "./projection.js";
 import type { FeedApplicationPorts } from "./application-ports.js";
 import type { FeedOutRuleWrite } from "./out-rules.js";
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 /** The capture rules a person keeps for this project's Feed; a host without the rule store lists none and refuses writes. */
 export class FeedOutRules {
@@ -9,6 +10,14 @@ export class FeedOutRules {
 
   list(projectId: string): FeedOutRuleRecord[] {
     return this.ports.outRules?.list(projectId) ?? [];
+  }
+
+  page(projectId: string, request: PageRequest) {
+    return this.ports.outRules?.page(projectId, request) ?? { items: [], next_cursor: null };
+  }
+
+  forSource(projectId: string, sourceId: string) {
+    return this.ports.outRules?.forSource(projectId, sourceId) ?? [];
   }
 
   prepareCreate(projectId: string, input: FeedOutRuleWrite): FeedOutRuleRecord {

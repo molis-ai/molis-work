@@ -13,6 +13,7 @@ import { pptContentActions } from "./content-actions.js";
 import { pptSync } from "./replication.js";
 import { PPT_DATABASE } from "./database.js";
 
+
 export { PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID };
 
 const PPT_BODY_BYTES = 1_000_000;
@@ -72,7 +73,7 @@ export const pptManifest: PluginManifest = {
     },
     contributions: [PPT_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "directory", slot: "navigator", title: "PPT", contribution_id: PPT_UI_CONTRIBUTION_ID, icon: "presentation", hue: "red", order: 59, group: "make" },
+      { view_id: "directory", slot: "navigator", refresh: { revalidate_on_visible: true }, title: "PPT", contribution_id: PPT_UI_CONTRIBUTION_ID, icon: "presentation", hue: "red", order: 59, group: "make" },
     ],
   },
 };

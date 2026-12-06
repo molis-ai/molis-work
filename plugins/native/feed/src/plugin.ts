@@ -1,3 +1,4 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createFeedInformationPlanHandler } from "./information-plan.js";
 import { addressedDefinition, isHttpFeedSourceKind } from "./source-request.js";
 import { FEED_INSTRUCTIONS } from "./prompts.js";
@@ -111,10 +112,10 @@ export function createFeedPlugin(): PluginDefinition {
       subscribeInboxCreated: ports.subscribeInboxCreated, outRules: new FeedOutRuleStore(ports.sql),
       ...createRuntimeJudgmentTriggers({ projectId, services: judgmentServices, feed: application, hydrate, staging }) });
     assembled = feed;
-    // Its scheduled and missed pulls in the overview, written with every write (V17).
+    // Rebuild the overview in the commit that changes its scheduled or missed pulls.
     const overview = services?.overview;
     if (overview) ports.summarizeWith(transaction => overview.join(transaction, rows => writeFeedRunRows(rows, feed, projectId, Date.now())));
-    const writer = createFeedWriter(database, ports);
+    const writer = createFeedWriter(database, ports, services.ui);
     const wakeup = createFeedWakeupCoordinator({
       grants: context.grants, scheduler: services?.scheduler, database, wake: WAKE, feed, projectId,
       withinTransaction: (beforeEffect, body) => database.transaction(beforeEffect, transaction => ports.within(transaction, FEED_RECONCILE_ACTOR, () => body(transaction))),
@@ -200,7 +201,15 @@ export function createFeedPlugin(): PluginDefinition {
       const actions = services.actions!;
       const availability = actions.availability(FEED_STAGE_INBOX_READ);
       if (!availability.available && ["actions.dependency_missing", "actions.plugin_disabled"].includes(availability.code ?? "")) return [];
-      return (await actions.invokeQuery<Record<string, never>, { entries: AttentionEntryRecord[] }>(FEED_STAGE_INBOX_READ, {})).entries;
+      // Inbox pages its list; the stage and the information plan show every open entry, so read to the last page.
+      const entries: AttentionEntryRecord[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: Page<AttentionEntryRecord> = await actions.invokeQuery<PageRequest, Page<AttentionEntryRecord>>(FEED_STAGE_INBOX_READ, { cursor });
+        entries.push(...page.items);
+        cursor = page.next_cursor;
+      } while (cursor !== null);
+      return entries;
     };
     const bindings: ActionHandlerBinding[] = [
       ...createFeedPresentationHandlers(projectId, feedPresentationRecords(ports.sql), new SourcesModule(ports.sql).query),
@@ -268,7 +277,7 @@ export function createFeedPlugin(): PluginDefinition {
       onEvent: (_event, delivery) => { delivery.beforeEffect(); watch.changed(); }, actions: [
       ...writer.writing(FEED_PROJECT_ACTIONS.filter(definition => !own.has(idOf(definition))), mine.filter(binding => !own.has(idOf(binding))),
         (capabilityId, transaction) => { if (WAKE_SENSITIVE.has(capabilityId)) wakeup.sync(transaction); }),
-      // The Host has Feed's open pages read again after each command that succeeds (batch 109, user 2026-11-28).
+      // These handlers use the same writer at each of their own commit points.
       ...mine.filter(binding => own.has(idOf(binding))),
     ] };
   } };

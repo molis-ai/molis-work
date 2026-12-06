@@ -414,6 +414,18 @@ test("out-rule CRUD rejects an empty match and can disable a rule", () => {
     );
     data.feed.outRules.delete(DEMO_PROJECT_ID, rule.rule_id);
     assert.equal(data.feed.outRules.list(DEMO_PROJECT_ID).length, 0);
+    const rules = data.feed.outRules;
+    for (const id of ["rule-z", "rule-a", "rule-m"]) {
+      const prepared = rules.prepareCreate(DEMO_PROJECT_ID, { name: id, match: { contains: "launch" } });
+      rules.saveCreate({ ...prepared, rule_id: id, created_at: "2026-11-01T00:00:00Z" });
+    }
+    const first = rules.page(DEMO_PROJECT_ID, { page_size: 1 });
+    assert.deepEqual(first.items.map(row => row.rule_id), ["rule-a"]);
+    assert.ok(first.next_cursor);
+    rules.delete(DEMO_PROJECT_ID, "rule-a");
+    const rest = rules.page(DEMO_PROJECT_ID, { cursor: first.next_cursor, page_size: 2 });
+    assert.deepEqual(rest.items.map(row => row.rule_id), ["rule-m", "rule-z"]);
+    assert.equal(rest.next_cursor, null);
   } finally {
     close(data);
   }

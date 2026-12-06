@@ -46,8 +46,11 @@ export const feedManifest: PluginManifest = {
   dependencies: [{ plugin_uuid: INBOX_PLUGIN_ID, enable_with: true, reason: "Feed 把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],
   sync: feedSync,
   databases: { project: FEED_PROJECT_DATABASE },
-  // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17).
-  overview_projection: { kinds: ["scheduled_run"] },
+  // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17). An upcoming pull whose
+  // time has passed changes with no write, so the overview reads again whenever the person comes back to it.
+  overview_projection: { kinds: ["scheduled_run"], refresh: { revalidate_on_visible: true, revalidate_on_focus: true } },
+  home: { refresh: { revalidate_on_visible: true } },
+  mainline: { refresh: { revalidate_on_visible: true } },
   // The kinds of Inbox entry Feed adds and removes: an item's, and a source's fault. Both are the person's Inbox: Feed writes them under
   // its own plugin id, and the platform lists an owned entry in the Inbox only for the kinds its owner declares there (PG-094 S12).
   attention: {
@@ -101,6 +104,7 @@ export const feedManifest: PluginManifest = {
     contributions: [FEED_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "directory", slot: "navigator", title: "Feed", contribution_id: FEED_UI_CONTRIBUTION_ID, icon: "rss", hue: "brown", order: 40, rail: "core", pinned_default: true, accepts_objects: true,
+        refresh: { revalidate_on_visible: true, triggers: [HOST_CONNECTION_CHANGED_EVENT] },
         stage_data: { action: feedQueryActions.stage.capability_id, input: FEED_PAGE_INPUTS, object_action: feedQueryActions.reader.capability_id }, stage_surfaces: ["workbench", "source-workbench"] },
     ],
     // A Goal made from a message keeps that message's text; the person's page reads it for the prompt that advances the Goal (GAS-01).

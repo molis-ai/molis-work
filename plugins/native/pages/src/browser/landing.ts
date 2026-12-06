@@ -1,5 +1,5 @@
 import type { ContextActionChosen } from "@molis-ai/molis-work-contracts/services/contextual";
-import { loadList } from "./document.js";
+import { readDocuments } from "./library.js";
 import type { PagesPage } from "./page.js";
 
 const uiText = globalThis.t;
@@ -13,7 +13,7 @@ export function bindLanding(page: PagesPage) {
   page.landing = Editor.mountPagesLanding({ bench, translate: readText, view: () => (page.editor ? page.editor.view : null),
     // Only the saved text has a landing: its positions belong to the version it is reported with.
     open: () => (page.sel && !page.unshowable && !page.saveTimer && !page.dirty ? { id: page.sel.id, version: page.sel.version, title: page.titleInput.value || page.sel.title } : null),
-    refresh: () => loadList(page) });
+    refresh: id => readDocuments(page, [id]) });
   // The person chose one of this document's actions in the bar: run it on the range they had in hand when it was
   // ranked, through the writing popup, so the result is a candidate they accept before anything is written. A
   // whole-document action (also one of the Assistant's starting points, with nothing in hand) runs on this document

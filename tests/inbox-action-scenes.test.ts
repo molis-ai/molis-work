@@ -4,11 +4,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform, seedDemoBoard, DEMO_PROJECT_ID, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginPagesFor, runningPluginPlatform, seedDemoBoard, DEMO_PROJECT_ID, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { inboxActions, inboxContentActions, inboxManifest, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS, type InboxJudgmentState } from "@molis-ai/molis-work-plugin-inbox";
 import { feedContentActions, feedInboxActions, feedItemActions, type FeedJudgmentCatalog } from "@molis-ai/molis-work-plugin-feed";
 import { createFunctionsService, ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
-import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSceneBinding, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext, type ActionDefinition, type ActionSceneBinding, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
@@ -18,7 +18,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
-test("QEA-91 Inbox yields between committed judgments so a pending cancellation stops later writes and remaining entries can retry", async () => {
+test("QEA-91 Inbox yields between committed judgments so a pending cancellation stops later writes and remaining entries can retry", async t => {
   const home = await mkdtemp(join(tmpdir(), "inbox-batch-cancel-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const databasePath = join(home, "project.db"); seedDemoBoard(databasePath);
@@ -49,12 +49,26 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
       await host.sceneClient(reference).bind(caller, { binding_id: inboxSceneBindingId(reference.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
         project_id: reference.project_id, enabled: true, function: definition, title: "Inbox 下一步", href: "/" });
       const actions = host.actionClient(reference), history = () => withFunctionsService(home, service => service.listJudgments());
+      const slices = pluginPagesFor(home).events.slices, invalidate = slices.invalidate.bind(slices);
+      let refuse = false;
+      const notices = t.mock.method(slices, "invalidate", (...args: Parameters<typeof invalidate>) => {
+        // The Host refuses a notice once the caller's access has ended after the commit.
+        if (refuse && args[0].plugin_uuid === inboxManifest.plugin_uuid) throw new Error("the caller's access has ended");
+        invalidate(...args);
+      });
+      const changes = () => notices.mock.calls.filter(call => call.arguments[0].plugin_uuid === inboxManifest.plugin_uuid).map(call => call.arguments[1]);
+      const noticeFor = (id: string) => ({ topics: ["self", "home"], subjects: [{ kind: "inbox_entry", id }] });
       await assert.rejects(actions.invoke({ ...caller, signal: controller.signal }, inboxActions.evaluateJudgment, { entry_keys: entries.map(attentionEntryKey) }), /cancel batch between entries/);
       assert.equal(calls, 1, "the event loop delivers cancellation before the second judgment starts");
       assert.deepEqual(history().map(record => record.subject.id), [attentionEntryKey(entries[0]!)]);
+      assert.deepEqual(changes(), [noticeFor(attentionEntryKey(entries[0]!))], "only the already committed judgment notifies the stage and Home");
       cancel = false;
+      // Every later notice is refused: the judgments are already recorded, so the batch still finishes and each record keeps its journal event.
+      refuse = true;
       const resumed = await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: entries.slice(1).map(attentionEntryKey) }) as { judgments: JudgmentRecord[] };
+      refuse = false;
       assert.equal(resumed.judgments.length, 2);
+      assert.deepEqual(changes(), entries.map(entry => noticeFor(attentionEntryKey(entry))));
       const records = history();
       assert.deepEqual(records.map(record => record.subject.id).sort(), entries.map(entry => attentionEntryKey(entry)).sort(), "one record per entry, including the committed first result");
       await host.withProject(reference, runtime => {
@@ -264,7 +278,7 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.equal(result.judgments.length, 1);
     assert.deepEqual(result.judgments[0]!.suggested_behavior_ids, ["inbox.done"]);
     assert.deepEqual(result.judgments[0]!.subject, { kind: "inbox_entry", id: attentionEntryKey(entry), project_id: reference.project_id });
-    const recommendations = async () => (await actions.invoke(caller, inboxActions.recommendations, {}) as { judgments: JudgmentRecord[] }).judgments;
+    const recommendations = async () => (await bindActionClient(actions, () => caller).invoke(inboxActions.recommendations, {})).items;
     assert.deepEqual(await recommendations(), result.judgments);
     assert.equal((await actions.invoke(caller, inboxActions.readJudgment, {}) as InboxJudgmentState).summary?.available, true);
     assert.equal(history().length, 1, "the scene commits one consumer history, not an extra MCP invocation record");

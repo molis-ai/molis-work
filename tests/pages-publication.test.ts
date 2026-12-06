@@ -141,8 +141,13 @@ test("AC-T3-01 AC-T3-02 AC-T3-03 AC-T3-04: Pages compares exact fixed versions i
   await f.bound.invoke(pagesActions.update, { id, markdown: "Edited A\n\n# Keep this heading\n\nKeep this paragraph\n\nNew C" });
   await pin();
   await f.bound.invoke(pagesActions.update, { id, title: "Revised title" });
+  const pinned = await f.bound.invoke(pagesActions.versions, { id, page_size: 1 });
+  assert.deepEqual(pinned.items, [2]);
+  assert.ok(pinned.next_cursor);
   await pin();
   await f.bound.invoke(pagesActions.update, { id, title: "Unpublished draft", markdown: "Unpublished edits" });
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id, cursor: pinned.next_cursor }), { items: [1], next_cursor: null });
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id }), { items: [3, 2, 1], next_cursor: null });
 
   const diff = await compare(1, 2);
   assert.equal(diff.identical, false);
@@ -178,6 +183,11 @@ test("AC-T3-01 AC-T3-02 AC-T3-03 AC-T3-04: Pages compares exact fixed versions i
   const wrongProject = await fetch(url + "?before=1&after=2&project_id=" + other.project_id);
   assert.equal(wrongProject.status, 403);
   assert.equal((await wrongProject.json()).code, "actions.scope_mismatch");
+  await f.host.withProject(f.ref, ({ artifacts }: ProjectVersionStores) => artifacts.commands.archiveVersion({
+    project_id: f.projectId, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "pages-" + id, version: 2,
+  }));
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id }), { items: [3, 1], next_cursor: null });
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id, cursor: pinned.next_cursor }), { items: [1], next_cursor: null });
 });
 
 test("AC-T3-01: a large version pair uses positional comparison, skips empty placeholders and keeps original block indexes", async t => {

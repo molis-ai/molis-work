@@ -20,7 +20,7 @@ const LIFECYCLE: Record<string, Shipped> = {
   // nothing and reads the empty list it still answers with.
   inbox: { key: "inbox", plugin_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", scope: "project", joins: true, stops_when_removed: true, kept: [],
     write: async () => undefined,
-    titles: async (web, routes) => (await web.get<{ entries: Array<{ entry_id: string }> }>(`${routes}/entries`)).entries.map(entry => entry.entry_id),
+    titles: async (web, routes) => (await web.get<{ items: Array<{ entry_id: string }> }>(`${routes}/entries`)).items.map(entry => entry.entry_id),
   },
 };
 

@@ -64,6 +64,7 @@ export function renderFormWorkbench(_model: FormUiModel): string {
       </div>
       <p class="form-placement-line" data-placement-target></p>
       <div data-form-rows></div>
+      <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-form-more hidden>${uiText("form.list.more")}</button>
     </div>
     <div class="plugin-stage-workspace" data-form-stage-workspace hidden>
       <div class="plugin-stage-detail-bar">
@@ -151,6 +152,7 @@ export function renderFormWorkbench(_model: FormUiModel): string {
         <details class="form-result-details" open>
           <summary>${uiText("form.result.each")}</summary>
           <div data-form-result-list></div>
+          <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-form-results-more hidden>${uiText("form.list.more")}</button>
         </details>
       </div>
     </div>

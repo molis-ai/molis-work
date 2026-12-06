@@ -141,6 +141,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       };
     },
     recommendations: async (_caller, entryKeys) => {
+      if (entryKeys?.size === 0) return { judgments: [] };
       const usage = (await scenes.usages()).find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
       if (!usage?.enabled || !usage.availability.available) return { judgments: [] };
       const held: JudgmentRecord[] = [];

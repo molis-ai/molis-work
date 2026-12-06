@@ -156,7 +156,7 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     const rule = withFunctionsService(home, service => service.list().find(row => row.function_key === "system_pick_inbox_next")!, functions);
     await actions.invoke(caller, inboxActions.writeJudgment, { function_key: rule.function_key });
     const judged = (await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }) as { judgments: JudgmentRecord[] }).judgments;
-    const recommendations = async (who: ActionCallContext) => (await actions.invoke(who, inboxActions.recommendations, {}) as { judgments: JudgmentRecord[] }).judgments;
+    const recommendations = async (who: ActionCallContext) => (await actions.invoke(who, inboxActions.recommendations, {}) as { items: JudgmentRecord[] }).items;
     assert.deepEqual(await recommendations(caller), judged);
     // Feed is in the project: a client granted the advice and the rule but not the item's text is refused, not shown fewer judgments.
     // W1-f: a grant without a provider admits only platform providers, so the Inbox grant names Inbox.
@@ -164,7 +164,7 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     await assert.rejects(recommendations(narrow), { code: "actions.dependency_missing" });
     // BL-800: Feed goes and Inbox stays. Attention shows only the entries of a running plugin that declares them, so Feed's entry leaves
     // Inbox with it, and its advice with the entry (as an entry that is gone); nothing reads Feed, and the project's page opens.
-    const listed = async () => ((await (await fetch(`${base}/projects/${projectId}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json()) as { entries: Array<{ entry_id: string }> }).entries
+    const listed = async () => ((await (await fetch(`${base}/projects/${projectId}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json()) as { items: Array<{ entry_id: string }> }).items
       .some(row => row.entry_id === entry.entry_id);
     assert.equal(await listed(), true);
     catalog.removeProjectPlugin({ project_id: projectId, plugin_id: "feed", actor_id: "test" });

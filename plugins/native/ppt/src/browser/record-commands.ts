@@ -1,3 +1,4 @@
+import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Ppt, PptPage } from "./types.js";
 
 const uiText = globalThis.t;
@@ -30,9 +31,15 @@ export async function createDeck(page: PptPage): Promise<void> {
   page.placed({ verb: "created", title: payload.presentation.title, object: { kind: "presentation", id: payload.presentation.id } });
 }
 
-export async function openDeck(page: PptPage, id: string): Promise<void> {
+export async function openDeck(page: PptPage, id: string, signal = page.host.scope.signal): Promise<void> {
   await page.save();
-  const payload = await page.request<Reply>("GET", urlOf(page, id));
+  if (signal.aborted) return;
+  const payload = await page.request<Reply>("GET", urlOf(page, id), undefined, signal).catch((error: unknown) => {
+    if (!signal.aborted && (statusOf(error) === 403 || statusOf(error) === 404))
+      page.el.bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+    throw error;
+  });
+  if (signal.aborted) return;
   page.fillEditor(payload.presentation);
 }
 
@@ -50,7 +57,7 @@ export async function pinFixed(page: PptPage, wanted: string): Promise<void> {
   const id = wanted || s.selected?.id;
   if (!id) return;
   if (s.selected && s.selected.id === id) await page.save();
-  const record = s.selected?.id === id ? s.selected : s.records.find((item) => item.id === id);
+  const record = s.selected?.id === id ? s.selected : s.directory.records.find((item) => item.id === id);
   if (!record) return;
   let payload: { presentation: Ppt; artifact: { version: number } };
   try {

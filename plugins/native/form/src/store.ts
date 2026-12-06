@@ -1,3 +1,6 @@
+import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { finishPage, pageWindow, type ResultAnalysis } from "./pagination.js";
 import { ActionError, sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   questionContent,
@@ -62,6 +65,7 @@ export type FormSqlValue = string | number | null;
 
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority and is one transaction. */
 export interface FormStores {
+  readonly ui?: Pick<PluginUiClient, "invalidate">;
   read<T>(run: (store: FormStore) => T): T;
   write<T>(caller: ActionExecutionContext, run: (store: FormStore) => T): Promise<T>;
 }
@@ -74,15 +78,26 @@ export function ownFormStores(withStore: <T>(run: (store: FormStore) => T) => T)
 /** One partition's forms: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
 export class FormStore {
   /** `atomically` runs a write that takes several statements as one: a transaction of its own, or nothing more inside one. */
-  constructor(private readonly db: FormSql, readonly partition: string, private readonly atomically: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}) {}
+  constructor(private readonly db: FormSql, readonly partition: string, private readonly atomically: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}, private readonly changed?: (id: string) => void) {}
+
+  recording(changed: (id: string) => void): FormStore {
+    return new FormStore(this.db, this.partition, this.atomically, this.release, changed);
+  }
 
   close(): void {
     this.release();
   }
 
   list(): FormRecord[] {
-    const rows = this.db.all("SELECT * FROM forms ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE") as unknown as FormRow[];
+    const rows = this.rows<FormRow>("SELECT * FROM forms ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE");
     return rows.map(row => fromRow(row, this.partition));
+  }
+
+  listPage(request: PageRequest): Page<FormRecord> {
+    const { size, after } = pageWindow(request, formErrors.invalid);
+    const where = after ? "WHERE (updated_at, id) < (?, ?)" : "";
+    const rows = this.rows<FormRow>(`SELECT * FROM forms ${where} ORDER BY updated_at DESC, id DESC LIMIT ?`, [...(after ?? []), size + 1]);
+    return finishPage(rows.map(row => fromRow(row, this.partition)), size, row => [row.updated_at, row.id]);
   }
 
   get(id: string): FormRecord {
@@ -109,6 +124,7 @@ export class FormStore {
     };
     this.db.run("INSERT INTO forms (id, title, description, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [record.id, record.title, record.description, record.status, record.share_id,
       JSON.stringify(record.questions), record.created_at, record.updated_at, record.version]);
+    this.changed?.(record.id);
     return record;
   }
 
@@ -131,13 +147,20 @@ export class FormStore {
       updated_at: new Date().toISOString(),
       version,
     };
+    if (next.title === current.title && next.description === current.description && next.questions.length === current.questions.length &&
+      next.questions.every((question, i) => {
+        const old = current.questions[i]!;
+        return question.id === old.id && question.copy_of === old.copy_of && question.order === old.order && sameQuestion(question, old);
+      })) return current;
     const result = this.db.run("UPDATE forms SET title = ?, description = ?, questions_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.title, next.description, JSON.stringify(next.questions), next.updated_at, next.version, id, current.version]);
     if (result.changes !== 1) throw formErrors.conflict("问卷已改变，请重新读取后保存");
+    this.changed?.(id);
     return next;
   }
 
   publish(id: string): FormRecord {
     const current = this.get(id);
+    if (current.status === "published" && current.share_id) return current;
     const share_id = current.share_id ?? crypto.randomUUID().slice(0, 12);
     const next: FormRecord = {
       ...current,
@@ -148,6 +171,7 @@ export class FormStore {
     };
     const result = this.db.run("UPDATE forms SET status = ?, share_id = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.status, next.share_id, next.updated_at, next.version, id, current.version]);
     if (result.changes !== 1) throw formErrors.conflict("问卷已改变，请重新读取后发布");
+    this.changed?.(id);
     return next;
   }
 
@@ -166,9 +190,11 @@ export class FormStore {
   /** Stop collecting: the fill page says so and takes no more answers; answers already in stay. */
   closeCollection(id: string): FormRecord {
     const current = this.get(id);
+    if (current.status === "closed") return current;
     const next: FormRecord = { ...current, status: "closed", updated_at: new Date().toISOString(), version: current.version + 1 };
     const result = this.db.run("UPDATE forms SET status = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.status, next.updated_at, next.version, id, current.version]);
     if (result.changes !== 1) throw formErrors.conflict("问卷已改变，请重新读取后再停止收集");
+    this.changed?.(id);
     return next;
   }
 
@@ -208,6 +234,7 @@ export class FormStore {
           rejected.push({ name, reason: error instanceof ActionError ? error.message : "文件内容无法读取" });
         }
       }
+      if (imported) this.changed?.(id);
       return { imported, skipped, rejected };
     });
   }
@@ -240,6 +267,7 @@ export class FormStore {
         this.db.run("INSERT INTO forms (id, title, description, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, 'draft', NULL, ?, ?, ?, 1)",
           [copyId, carried.title, carried.description, JSON.stringify(stampItems([], carried.questions, 1, sameQuestion)), now, now]);
         this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["copy:" + requestId, "", copyId, now]);
+        this.changed?.(copyId);
         return this.get(copyId);
       }
       // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
@@ -255,6 +283,7 @@ export class FormStore {
         this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
           [row.id, targetId, row.answers_json, row.submitted_at, row.form_version, row.questions_json, row.request_id, row.source]);
       }
+      this.changed?.(targetId);
       return this.get(targetId);
     });
   }
@@ -267,7 +296,9 @@ export class FormStore {
       if (row.publication_pending_json) throw formErrors.publication_pending("上次固定版本还没存完，请先在原位置恢复，再移动");
       if (String(row.version) !== revision) throw formErrors.conflict("问卷刚被修改，请重新读取后再移动");
       this.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
-      return this.db.run("DELETE FROM forms WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
+      const removed = this.db.run("DELETE FROM forms WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
+      if (removed) this.changed?.(id);
+      return removed;
     });
   }
 
@@ -277,6 +308,7 @@ export class FormStore {
       if (current.publication_pending) throw formErrors.publication_pending("请先恢复上次成果发布，再删除问卷");
       this.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
       this.db.run("DELETE FROM forms WHERE id = ?", [id]);
+      this.changed?.(id);
     });
   }
 
@@ -313,18 +345,47 @@ export class FormStore {
       const submission: FormSubmissionRecord = { id: crypto.randomUUID(), form_id: id, answers: normalized,
         submitted_at: new Date().toISOString(), form_version: form.version, questions: form.questions.map(questionContent), request_id: options.requestId ?? null, source };
       this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [submission.id, id, JSON.stringify(normalized), submission.submitted_at, form.version, JSON.stringify(submission.questions), options.requestId ?? null, source]);
+      this.changed?.(id);
       return submission;
     });
   }
 
   listSubmissions(id: string): FormSubmissionRecord[] {
     this.get(id);
-    const rows = this.db.all("SELECT * FROM submissions WHERE form_id = ? ORDER BY datetime(submitted_at) DESC", [id]) as unknown as SubmissionRow[];
+    const rows = this.rows<SubmissionRow>("SELECT * FROM submissions WHERE form_id = ? ORDER BY datetime(submitted_at) DESC", [id]);
     return rows.map(submissionFromRow);
+  }
+
+  submissionPage(id: string, request: PageRequest): Page<FormSubmissionRecord> & { analysis: ResultAnalysis } {
+    const { size, after } = pageWindow(request, formErrors.invalid);
+    const form = this.get(id);
+    const where = after ? "AND (submitted_at, id) < (?, ?)" : "";
+    const rows = this.rows<SubmissionRow>(`SELECT * FROM submissions WHERE form_id = ? ${where} ORDER BY submitted_at DESC, id DESC LIMIT ?`,
+      [id, ...(after ?? []), size + 1]);
+    const page = finishPage(rows.map(submissionFromRow), size, row => [row.submitted_at, row.id]);
+    if (after) return { ...page, analysis: this.countSubmissions(id) };
+    const sources = this.db.all("SELECT source, COUNT(*) AS count FROM submissions WHERE form_id = ? GROUP BY source", [id])
+      .map(row => ({ source: String(row.source), count: Number(row.count) }));
+    const choices = form.questions.filter(question => usesOptions(question.type) || question.type === "rating").map(question => question.id);
+    const answers = this.db.all(`SELECT answer.key AS question_id,
+        CASE WHEN answer.key IN (SELECT value FROM json_each(?)) THEN answer.value ELSE '' END AS bucket,
+        COUNT(*) AS count FROM submissions, json_each(submissions.answers_json) AS answer
+        WHERE form_id = ? AND answer.value <> '' GROUP BY answer.key, bucket`, [JSON.stringify(choices), id])
+      .map(row => ({ question_id: String(row.question_id), value: String(row.bucket), count: Number(row.count) }));
+    return { ...page, analysis: { form_id: id, submission_count: sources.reduce((sum, row) => sum + row.count, 0), statistics: { sources, answers } } };
   }
 
   analyze(id: string): { form_id: string; submission_count: number } {
     this.get(id);
+    return this.countSubmissions(id);
+  }
+
+  /** The one cast from the SQL rows to this store's row shapes: the columns are the schema's. */
+  private rows<Row extends FormRow | SubmissionRow>(sql: string, parameters?: readonly FormSqlValue[]): Row[] {
+    return this.db.all(sql, parameters) as unknown as Row[];
+  }
+
+  private countSubmissions(id: string) {
     const row = this.db.get("SELECT COUNT(*) AS count FROM submissions WHERE form_id = ?", [id]) as { count: number };
     return { form_id: id, submission_count: Number(row.count) };
   }

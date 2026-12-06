@@ -5,9 +5,12 @@ import { pptErrors } from "./error.js";
 
 const subjectReader = defineSubjectContextAction("ppt.subject.read", 1, PPT_SUBJECT_KIND, "演示稿", ["ppt:read"]);
 
+const entries = defineSearchEntriesAction("ppt.search.entries", 1, [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PROJECT_PLUGIN_ID, glyph: "note" }], "演示稿", ["ppt:read"]);
+
 /** PPT's part in the system search: title, description and every slide's title, bullets and notes. */
 export const pptSearchActions = {
-  entries: defineSearchEntriesAction("ppt.search.entries", 1, [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PROJECT_PLUGIN_ID, glyph: "note" }], "演示稿", ["ppt:read"]),
+  /** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
+  entries: { ...entries, action: { ...entries.action, search_source: { ...entries.action.search_source!, refresh: { revalidate_on_visible: true } } } },
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
   /** The side panel's file tab (specs/archive/side-panel): each deck; its preview is the outline `subject` reads. */
   files: defineFileEntriesAction("ppt.files.entries", 1, [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PROJECT_PLUGIN_ID }], "演示稿", ["ppt:read"]),

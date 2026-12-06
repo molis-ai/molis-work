@@ -32,7 +32,7 @@ test("RAC-2518 a late authoring create cannot revive an old source, and an expli
   await pluginFrameInitScript(t, b, `window.t403Calls=[];window.t403Reads={total:0,pending:0};window.t403HoldCreate=true;window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{${observePageRefresh}window.t403Host=host;const invoke=host.invokeAction;host.invokeAction=async(reference,input)=>{t403Calls.push(reference.capability_id);const result=await invoke(reference,input);if(t403HoldCreate&&reference.capability_id==='functions.authoring.create'){window.t403CreateEntered=true;await new Promise(resolve=>window.t403CreateRelease=resolve);window.t403CreateReturned=true;}return result;};const read=host.view.readDocument;host.view.readDocument=async(...args)=>{t403Reads.total++;t403Reads.pending++;try{return await read(...args)}finally{t403Reads.pending--}};return value(host)}:value;return true}});`);
   const child = await pluginFrameBrowser(t, b, "feed");
   await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, sessionId));
-  await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
+  await child.waitFor(`window.t403Host?.scope.visible && document.querySelector('[data-feed-task="${a.source_id}"]') && t403Reads.pending===0`);
   const section = (id: string) => '[data-feed-out-rules="' + id + '"]';
   const select = async (id: string) => {
     await child.evaluate(`t403Host.openView({surface:'workbench',id:${JSON.stringify(id)},panel:'rules',intent:'open'})`);
@@ -81,7 +81,8 @@ test("RAC-2910 the actual Feed page obeys whether its installation holds Functio
   await pluginFrameInitScript(t, b, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{${observePageRefresh}window.t403Host=host;window.t403Reads={total:0,pending:0};const read=host.view.readDocument;host.view.readDocument=async(...args)=>{t403Reads.total++;t403Reads.pending++;try{return await read(...args)}finally{t403Reads.pending--}};return value(host)}:value;return true}});`);
   const child = await pluginFrameBrowser(t, b, "feed"), owner = new LocalHostHttpClient({ origin: b.origin, controlToken: b.controlToken });
   await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, sessionId));
-  await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
+  const sourceReady = `window.t403Host?.scope.visible && document.querySelector('[data-feed-task="${source.source_id}"]') && t403Reads.pending===0`;
+  await child.waitFor(sourceReady);
   // Since batch 109-1 Feed has no Home half. Install means grant, so a person has no switch for functions:manage; the test narrows the project
   // installation through the Runtime's own grant() to prove the page and the action directory follow what the installation holds.
   const installation = installRecordsOf(store.db).list().find(row => row.plugin_id === "04e96c4f-993a-405f-8b01-d65d1b47ef51" && row.state !== "uninstalled"); assert.ok(installation);
@@ -90,7 +91,7 @@ test("RAC-2910 the actual Feed page obeys whether its installation holds Functio
     const { platform } = await partitionInstallation(localHost, { project_id: projectId, reference }, "04e96c4f-993a-405f-8b01-d65d1b47ef51");
     await setInstallGrant(platform.runtime, installation.install_id, "functions:manage", granted);
     await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, sessionId));
-    await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
+    await child.waitFor(sourceReady);
   };
   const functions = () => owner.get<{ functions: JudgmentRuleRecord[] }>("/api/functions");
   const section = `[data-feed-out-rules="${source.source_id}"]`, status = section + " [data-feed-rule-status]", composer = section + " [data-feed-rule-composer]";
@@ -333,9 +334,11 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   })();
   await pluginFrameInitScript(t, b, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{${observePageRefresh}
     window.pagingHost=host; window.pagingPending=0; window.pagingReads=[];
+    const subscribe=host.onRefresh;
+    host.onRefresh=handler=>{window.pagingNotice=handler; return subscribe(handler);};
     const read=host.view.readDocument;
     host.view.readDocument=async query=>{
-      pagingReads.push([query?.input?.offset ?? null, query?.input?.material_offset ?? null]); pagingPending++;
+      pagingReads.push({object:query?.object?.id}); pagingPending++;
       try { return await read(query); } finally { pagingPending--; }
     };
     return value(host);
@@ -364,14 +367,14 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   assert.equal(await child.evaluate("pagingReads.length"), beforeComposition);
   await child.evaluate(`(() => { const input=document.querySelector('[data-feed-search]'); input.value='Page message'; input.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true})); })()`);
   await child.waitFor(`pagingReads.length>${beforeComposition} && pagingPending===0`);
-  await child.click('[data-feed-page="200"]');
-  await child.waitFor("document.querySelectorAll('[data-feed-entry-id]').length===5");
+  await child.click('[data-feed-page]:not([hidden])');
+  await child.waitFor("document.querySelectorAll('[data-feed-entry-id]').length===205");
   assert.ok((await child.evaluate<string[]>("[...document.querySelectorAll('[data-feed-entry-id]')].map(row=>row.dataset.feedEntryId)")).includes(target.item_id));
   await child.click(`[data-feed-entry-id="${target.item_id}"]`);
-  await child.waitFor("document.querySelector('[data-feed-material-page=\"200\"]:not(:disabled)')");
+  await child.waitFor("document.querySelector('[data-feed-material-page]:not(:disabled)')");
   await child.click('.feed-materials:not([open]) > summary');
   await child.waitFor("document.querySelector('.feed-materials')?.open === true");
-  await child.click('[data-feed-material-page="200"]');
+  await child.click('[data-feed-material-page]:not(:disabled)');
   await child.waitFor("document.querySelector('[data-feed-detail]')?.textContent.includes('Material 204')");
   // Drive the real wakeup while the reader is on two later pages. A successful empty tick (`到期 0`) is not a Feed view change.
   const feedId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
@@ -399,11 +402,19 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   assert.equal(await child.evaluate("document.querySelector('[data-feed-search]').value"), "Page message");
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   await child.waitFor("document.documentElement.scrollWidth <= innerWidth + 1");
-  await child.click('[data-feed-material-page="0"]:not(:disabled)');
-  await child.waitFor("document.querySelector('[data-feed-detail]')?.textContent.includes('Material 0')");
+  // Refresh the real page at its current depth, including the expanded material details.
+  await child.evaluate("window.notifyPageRefresh()");
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-feed-entry-id]').length"), 205);
+  assert.equal(await child.evaluate("document.querySelector('.feed-materials')?.open"), true);
+  const otherId = items[2]!.item_id;
+  const readsForOther = await child.evaluate<string[]>(`(async () => {
+    const before = pagingReads.length;
+    await pagingNotice({trigger:'invalidated',target:{topics:['self'],subjects:[{kind:'feed_item',id:${JSON.stringify(otherId)}}]}, signal:pagingHost.scope.signal});
+    return pagingReads.slice(before).map(read=>read.object || "page");
+  })()`);
+  assert.deepEqual(readsForOther, ["page"], "an unrelated message reads the page again without reopening the reader");
+  assert.deepEqual(await child.evaluate("[...document.querySelectorAll('.feed-materials > ul > li')].map(node => node.textContent).filter((_, i) => i===0 || i===204).map(text => /Material (\\d+)/.exec(text)?.[1])"), ["0", "204"]);
   await b.setViewport(1440, 960);
-  await child.click('[data-feed-page="0"]:not(:disabled)');
-  await child.waitFor("document.querySelectorAll('[data-feed-entry-id]').length===200");
   await child.evaluate(`(() => {const search=document.querySelector('[data-feed-search]'); search.value='Page message 000';search.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await child.waitFor("document.querySelectorAll('[data-feed-entry-id]').length===1");
   const pages = pluginPagesFor(b.homeDirectory), sourceOwner = pages.refreshOwner(feedId, projectId!);
@@ -425,8 +436,8 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   // FBR-08 / N1201: leaving a page-external detail restores the ordinary paged list.
   await child.click('[data-feed-collapse]');
   await child.waitFor("pagingPending===0 && document.querySelectorAll('[data-feed-entry-id]').length===200");
-  await child.click('[data-feed-page="200"]');
-  await child.waitFor("pagingPending===0 && document.querySelectorAll('[data-feed-entry-id]').length===5");
+  await child.click('[data-feed-page]:not([hidden])');
+  await child.waitFor("pagingPending===0 && document.querySelectorAll('[data-feed-entry-id]').length===205");
   await mkdir(reviewEvidenceUrl("feed-capture/"), { recursive: true });
   const screenshot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
   await writeFile(reviewEvidenceUrl("feed-capture/bounded-pages.png"), Buffer.from(screenshot.data, "base64"));
@@ -435,7 +446,7 @@ test("FBR-07 the real Feed page reaches later messages and materials and keeps i
   const unread = items[1]!;
   await child.click(`[data-feed-entry-id="${unread.item_id}"]`);
   await child.waitFor(`document.querySelector('[data-feed-detail="${unread.item_id}"][data-feed-detail-read=read]') && pagingPending===0`);
-  assert.equal(await child.evaluate("document.querySelectorAll('[data-feed-entry-id]').length"), 5, "a save on the second page keeps the list on it");
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-feed-entry-id]').length"), 205, "a save preserves every previously loaded row");
   // A missed due pull still writes Feed's own schedule facts, without network. That wakeup must still invalidate its views.
   const beforeChangedWake = await revision();
   const overdue = createLocalFeedSourceService(store.db, projectId, undefined, () => new Date(Date.now() - 20 * 60_000));

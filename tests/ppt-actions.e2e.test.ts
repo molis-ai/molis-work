@@ -8,7 +8,9 @@ import { slideContent } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
-import { PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { PPT_PLUGIN_ID, PPT_ACTION_PERMISSIONS, pptActions } from "@molis-ai/molis-work-plugin-ppt";
+import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 
 // SYS-15-V1: record restoration reaches the existing row-based client inside its isolated document.
 
@@ -170,8 +172,14 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   })()`);
   await evaluate(`(() => { const el = document.querySelector('[data-ppt-title]'); el.value = '移走前标题'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await waitFor("typeof window.releasePptMoveSave === 'function'");
-  await evaluate(`window.dispatchEvent(new CustomEvent('molis:placement-changed', { detail: { mode: 'move', from: { kind: 'presentation', id: '${deckA.id}' }, to: { kind: 'presentation' } } }))`);
-  await waitFor("document.querySelector('[data-ppt-stage-workspace]').hidden");
+  const reference = molisWorkHostProjectReference({ projectId: projectId!, databasePath: browser.databasePath });
+  assert.ok(browser.localHost);
+  const caller = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS } as const;
+  const client = bindActionClient(browser.localHost.actionClient(reference), () => caller);
+  const subject = { kind: "presentation", id: deckA.id };
+  const carried = await client.invoke(pptActions.placementExport, { subject });
+  await client.invoke(pptActions.placementRemove, { subject, revision: carried.revision });
+  await waitFor(`!document.querySelector('[data-ppt-id="${deckA.id}"]')`);
   await evaluate("window.releasePptMoveSave()");
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(await evaluate("document.querySelector('[data-ppt-stage-workspace]').hidden"), true);

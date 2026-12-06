@@ -1,13 +1,14 @@
-import { generated, onClick } from "./commands.js";
+import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { generated, onClick, selectForm } from "./commands.js";
 import { formDraft } from "./draft.js";
 import { collectAnswers, missingRequired } from "./fields.js";
-import { closeEditor, listFailed, loadList } from "./list.js";
+import { closeEditor, listFailed, loadList, paintModel, refreshForm } from "./list.js";
 import { type FormPage, formPage, hasUnsaved } from "./page.js";
 import { clearCopyMark, fillOptions } from "./questions.js";
 import { formRequest } from "./request.js";
 import { importAnswers, submitPreview } from "./results.js";
 import { queueSave, save } from "./save.js";
-import { draftNote, showNote } from "./status.js";
+import { draftNote, setBusy, showNote } from "./status.js";
 import type { FormClientHost } from "./types.js";
 
 /** Answers typed in the preview: remembered as unsent, and a required-field note goes once nothing required is empty. */
@@ -45,24 +46,50 @@ const listen = (page: FormPage) => {
   page.previewForm.addEventListener("submit", (event) => { event.preventDefault(); void submitPreview(page); });
   const { importInput } = page;
   importInput?.addEventListener("change", () => void importAnswers(page, importInput));
-  const reloadList = () => void loadList(page).catch((error: Error) => showNote(page, error.message, true));
+  const { host } = page, { signal } = host.scope;
+  if (host.onRefresh) host.scope.own(host.onRefresh(event => refreshForm(page, event)));
+  let selection: AbortController | undefined;
+  // Opening a selected form is a command like a row click: it holds the editor busy for its whole length.
+  let holding: AbortController | undefined;
+  bench.addEventListener("molis-work:select-item", event => {
+    const detail = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string; quiet?: boolean }>).detail;
+    if (!detail) return;
+    const panel = detail.panel === "preview" || detail.panel === "results" || detail.panel === "editor" ? detail.panel : undefined;
+    const id = detail.itemId ?? (panel ? page.sel?.id : detail.itemId);
+    if (id === undefined) return;
+    selection?.abort();
+    if (id === null) { if (page.sel && !hasUnsaved(page) && !page.savePromise) closeEditor(page); return; }
+    if (typeof id !== "string" || !id) return;
+    event.preventDefault();
+    if (page.sel?.id === id && (!panel || page.tab === panel)) return;
+    const mine = selection = new AbortController();
+    const current = AbortSignal.any([signal, mine.signal]);
+    // A click command already running keeps its own hold.
+    if (!page.busy || holding) { holding = mine; setBusy(page, true); }
+    void selectForm(page, id, panel ?? "editor", current).catch((error: Error) => {
+      if (current.aborted) return;
+      if (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404) showNote(page, error.message, true);
+    }).finally(() => {
+      if (holding !== mine) return;
+      holding = undefined;
+      if (!signal.aborted) setBusy(page, false);
+    });
+  }, { signal });
   // Before the bar moves this form, store the editor. Preview answers stay unsent. A failed save cancels the move.
   window.addEventListener("molis:placement-flush", (event) => {
     const detail = (event as CustomEvent<{ mode?: string; object?: { kind?: string; id?: string }; settle?: Promise<unknown>[] }>).detail;
     if (detail?.mode === "move" && detail.object?.kind === "form" && page.sel?.id === detail.object.id) detail.settle?.push(save(page));
-  });
-  window.addEventListener("molis:placement-changed", (event) => {
-    const detail = (event as CustomEvent<{ mode?: string; from?: { kind?: string; id?: string }; to?: { kind?: string } }>).detail || {};
-    if (![detail.from?.kind, detail.to?.kind].includes("form")) return;
-    if (detail.mode === "move" && page.sel?.id === detail.from?.id) closeEditor(page);
-    reloadList();
-  });
-  document.addEventListener("molis-work:model-ready", reloadList);
+  }, { signal });
+  document.addEventListener("molis-work:model-ready", () => {
+    void host.actionAvailability({ capability_id: "form.questions.draft", version: 1 }).then(ai => {
+      if (!signal.aborted) paintModel(page, ai.available, ai.available ? null : ai.reason);
+    }).catch((error: Error) => { if (!signal.aborted) showNote(page, error.message, true); });
+  }, { signal });
   window.addEventListener("beforeunload", (event) => {
     if (page.sel && hasUnsaved(page)) {
       event.preventDefault(); event.returnValue = "";
     }
-  });
+  }, { signal });
 };
 
 /**

@@ -48,13 +48,13 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     const scheduleTasks = async () => ((await declaredStageData(["schedule"], action => bindActionClient(host.actionClient(reference),
       () => ({ ...caller, permissions: [...action.action.permissions] })))).schedule as { tasks: unknown[] } | undefined)?.tasks.length ?? 0;
     const first = await view();
-    assert.equal(first.stage_data.feed.snapshot.feed_items.find(row => row.item_id === item.item_id)?.body, null);
+    assert.equal(first.stage_data.feed.snapshot.items.find(row => row.item_id === item.item_id)?.body, null);
     assert.equal(first.stage_data.inbox.entries.length, 1); assert.equal(await scheduleTasks(), 1);
     const read = await actions.invoke(feedQueryActions.item, { item_id: item.item_id });
     assert.deepEqual(read.item, feed.getFeedItem(projectId, item.item_id));
     // RAC-2507/2511/2512: real Runtime owners compose stage data through their declared public reads.
     const feedStage = await actions.invoke(feedQueryActions.stage, {});
-    assert.equal(feedStage.snapshot.feed_items.find(row => row.item_id === item.item_id)?.body, null);
+    assert.equal(feedStage.snapshot.items.find(row => row.item_id === item.item_id)?.body, null);
     assert.equal(feedStage.attention_entries.some(row => row.subject_id === item.item_id), true);
     const inboxStage = await actions.invoke(inboxActions.stage, {});
     const ownedEntry = inboxStage.entries.find(row => row.subject_id === item.item_id);
@@ -74,8 +74,8 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     assert.equal((await fetch(`${base}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).status, 200);
     assert.match(await (await fetch(`${base}/api/stage/feed/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`)).text(), /正文只在获得读取权限后提供/);
     // FBR-06: only the current owner's declared data parameters reach the common stage action.
-    assert.equal((await fetch(`${base}/api/stage/feed?offset=0&filter=${encodeURIComponent(JSON.stringify({ search: "独立" }))}`)).status, 200);
-    for (const query of ["actor_id=other", "project_id=other", "object_id=other", "offset=-1", "offset=0&offset=200", "filter=not-json", `filter=${encodeURIComponent(JSON.stringify({ project_id: "other" }))}`]) {
+    assert.equal((await fetch(`${base}/api/stage/feed?page_size=200&filter=${encodeURIComponent(JSON.stringify({ search: "独立" }))}`)).status, 200);
+    for (const query of ["actor_id=other", "project_id=other", "object_id=other", "page_size=-1", "page_size=1&page_size=2", "offset=0", "filter=not-json", `filter=${encodeURIComponent(JSON.stringify({ project_id: "other" }))}`]) {
       assert.equal((await fetch(`${base}/api/stage/feed?${query}`)).status, 400, query);
     }
 
@@ -93,11 +93,11 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     disabled.clear();
     const recovered = await view();
     assert.deepEqual(recovered.stage_data.goals, first.stage_data.goals);
-    assert.equal(recovered.stage_data.feed.snapshot.feed_items.length, 1);
+    assert.equal(recovered.stage_data.feed.snapshot.items.length, 1);
     feed.ingestItem({ source, externalId: "two", title: "没有 Goals 事件的新材料", summary: "摘要", occurredAt: new Date().toISOString(), attention: false });
     const restored = await view();
     assert.deepEqual(restored.stage_data.goals, first.stage_data.goals);
-    assert.equal(restored.stage_data.feed.snapshot.feed_items.length, 2); assert.equal(restored.stage_data.inbox.entries.length, 1);
+    assert.equal(restored.stage_data.feed.snapshot.items.length, 2); assert.equal(restored.stage_data.inbox.entries.length, 1);
     assert.equal(await scheduleTasks(), 1);
     assert.equal((await fetch(`${base}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).status, 200);
     const promoted = await actions.invoke(feedItemActions.promote, { item_id: item.item_id });
@@ -251,7 +251,7 @@ test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners a
     const address = server.address(); assert.ok(address && typeof address === "object"); const origin = `http://127.0.0.1:${address.port}`;
     const page = await fetch(origin); assert.equal(page.status, 200); assert.match(await page.text(), /Fixture owner title/);
     const board = await fetch(origin + "/api/board"); assert.equal(board.status, 200);
-    assert.equal((await board.json()).stage_data.feed.snapshot.feed_items.some(row => row.item_id === item.item_id), true);
+    assert.equal((await board.json()).stage_data.feed.snapshot.items.some(row => row.item_id === item.item_id), true);
     for (const surface of ["persisted-detail", "frame-block"]) {
       const response = await fetch(`${origin}/api/stage/feed/objects/${encodeURIComponent(item.item_id)}?surface=${surface}`);
       assert.equal(response.status, 200); assert.match(await response.text(), /Fixture owner body/);

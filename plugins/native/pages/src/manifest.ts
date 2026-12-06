@@ -35,6 +35,8 @@ export const pagesManifest: PluginManifest = {
     { route_id: "pages.comments.list", method: "GET", path: "/pages/:id/comments" },
     { route_id: "pages.comments.append", method: "POST", path: "/pages/:id/comments", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.list", method: "GET", path: "/pages" },
+    { route_id: "pages.folders.list", method: "GET", path: "/pages/folders" },
+    { route_id: "pages.folders.get", method: "GET", path: "/pages/folders/:id" },
     { route_id: "pages.templates", method: "GET", path: "/pages/templates" },
     { route_id: "pages.create", method: "POST", path: "/pages", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.import.preview", method: "POST", path: "/pages/import/preview", max_body_bytes: PAGES_IMPORT_BYTES },
@@ -46,6 +48,7 @@ export const pagesManifest: PluginManifest = {
     { route_id: "pages.promote", method: "POST", path: "/pages/:id/promote", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.extract", method: "POST", path: "/pages/:id/extract", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.versions.diff", method: "GET", path: "/pages/:id/versions/diff" },
+    { route_id: "pages.versions.list", method: "GET", path: "/pages/:id/versions" },
     { route_id: "pages.get", method: "GET", path: "/pages/:id" },
     { route_id: "pages.update", method: "POST", path: "/pages/:id", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.delete", method: "POST", path: "/pages/:id/delete", max_body_bytes: PAGES_BODY_BYTES },
@@ -83,8 +86,8 @@ export const pagesManifest: PluginManifest = {
     },
     contributions: [PAGES_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "comments", slot: "side", context_binding: "focused-object", title: "评论与备注", title_text: { key: "pages.directory.view-comments" }, contribution_id: PAGES_UI_CONTRIBUTION_ID, icon: "message" },
-      { view_id: "directory", slot: "navigator", title: "Pages", contribution_id: PAGES_UI_CONTRIBUTION_ID, icon: "note", hue: "cyan", order: 54, group: "make", accepts_objects: true },
+      { view_id: "comments", slot: "side", context_binding: "focused-object", title: "评论与备注", title_text: { key: "pages.directory.view-comments" }, contribution_id: PAGES_UI_CONTRIBUTION_ID, icon: "message", refresh: { revalidate_on_visible: true } },
+      { view_id: "directory", slot: "navigator", title: "Pages", contribution_id: PAGES_UI_CONTRIBUTION_ID, icon: "note", hue: "cyan", order: 54, group: "make", accepts_objects: true, refresh: { revalidate_on_visible: true, revalidate_on_focus: true } },
     ],
   },
 };

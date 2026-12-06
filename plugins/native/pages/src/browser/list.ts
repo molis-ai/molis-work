@@ -1,7 +1,7 @@
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chosen, paintPicked, reportFocus, togglePicked } from "./context.js";
 import { ICON, make } from "./dom.js";
-import { closeMove } from "./menus.js";
+import { closeMove, openMove } from "./menus.js";
 import type { PagesPage } from "./page.js";
 import type { PagesRecord } from "./types.js";
 
@@ -203,6 +203,8 @@ const restoreTabStop = (page: PagesPage): HTMLButtonElement | undefined => {
 };
 
 const setFolderOpen = (page: PagesPage, fold: HTMLElement, open: boolean) => {
+  const key = fold.dataset.folderId ?? "";
+  if (open) page.closedFolders.delete(key); else page.closedFolders.add(key);
   const header = fold.querySelector<HTMLElement>("[data-pages-folder-row]");
   const toggle = header?.querySelector<HTMLButtonElement>("[data-pages-folder-toggle]");
   const stop = fold.querySelector<HTMLButtonElement>('button[tabindex="0"]');
@@ -309,20 +311,33 @@ export const visibleRecords = (page: PagesPage) => {
 
 export const renderList = (page: PagesPage) => {
   const top = page.list?.scrollTop || 0;
+  const moving = page.movingId;
+  const group = moving && page.rowsEl.querySelector('[data-pages-move][aria-expanded="true"]')?.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;
+  const destination = moving && page.moveMenu?.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.pagesMoveTo : undefined;
   const focus = paintList(page);
   if (page.list) page.list.scrollTop = top;
-  focus?.focus();
+  focus?.focus({ preventScroll: true });
+  if (moving) {
+    const triggers = [...page.els("[data-pages-move]")].filter(node => node.dataset.pagesMove === moving && !node.closest("[hidden]"));
+    const trigger = triggers.find(node => node.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId === group) ?? triggers[0];
+    if (trigger) {
+      openMove(page, trigger, moving, false);
+      if (destination !== undefined) {
+        const choices = [...page.els("[data-pages-move-to]")];
+        (choices.find(node => node.dataset.pagesMoveTo === destination) ?? choices[0])?.focus({ preventScroll: true });
+      }
+    } else closeMove(page);
+  }
 };
 
 const paintList = (page: PagesPage) => {
   const { rowsEl, empty, searchEmpty } = page;
-  closeMove(page);
   const hadFocus = rowsEl.contains(document.activeElement);
   const shown = visibleRecords(page);
   const searching = Boolean(page.query.trim());
   empty.hidden = page.records.length > 0 || searching || page.folders.length > 0;
   searchEmpty.hidden = !(searching && shown.length === 0);
-  const closed = new Set([...rowsEl.querySelectorAll<HTMLElement>('[data-folder-id][data-folder-open="false"]')].map((node) => node.dataset.folderId ?? ""));
+  const closed = page.closedFolders;
   rowsEl.replaceChildren();
   const grouped = page.folders.length > 0 || page.records.some((record) => record.starred);
   if (searching || !grouped) {

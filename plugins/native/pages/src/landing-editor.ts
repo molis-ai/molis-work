@@ -29,7 +29,7 @@ interface PagesLandingPort {
   /** The open document as saved; null when nothing is open, this editor cannot show it, or edits are not saved yet. */
   readonly open: () => { readonly id: string; readonly version: number; readonly title: string } | null;
   /** Shows the document as it is now stored. */
-  readonly refresh: () => Promise<unknown>;
+  readonly refresh: (id: string) => Promise<unknown>;
   readonly translate: (text: string) => string;
 }
 
@@ -60,7 +60,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
 
   let pop: HTMLElement | null = null;
   const close = () => { pop?.remove(); pop = null; };
-  const preview = async (chosen: ContextActionChosen, view: EditorView) => {
+  const preview = async (chosen: ContextActionChosen, view: EditorView, id: string) => {
     close();
     const box = pop = document.createElement("div"), base = shown;
     box.className = "pages-pop";
@@ -92,7 +92,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
         if (!base.doc || !view.state.doc.eq(base.doc) || !port.open()) return fail(moved);
         await chosen.run!();
         close();
-        await port.refresh();
+        await port.refresh(id);
       })().catch((error: unknown) => fail(error instanceof Error ? error.message : moved));
     };
     ok.focus();
@@ -102,7 +102,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     const chosen = (event as CustomEvent<ContextActionChosen>).detail, view = port.view(), open = port.open();
     if (!chosen?.landing || typeof chosen.run !== "function" || chosen.landing.plugin_id !== PLUGIN_ID || !view || !open || chosen.landing.object.id !== open.id) return;
     event.preventDefault();
-    void preview(chosen, view);
+    void preview(chosen, view, open.id);
   });
   document.addEventListener("keydown", (event) => { if (event.key === "Escape" && pop) close(); });
   let flashing = false;

@@ -5,7 +5,7 @@ import { renderRichText, richPlainText } from "@molis-ai/molis-work-plugin-sdk/r
 import type { FeedItemRecord, FeedItemType, FeedSourceRecord } from "./projection.js";
 import type { FeedStageData, FeedReaderData } from "./query-actions.js";
 import type { FeedUiEntry, FeedUiItem, FeedUiModel, FeedUiPrimitives, FeedUiSource, PersistedFeedDetailModel } from "./ui.js";
-import { feedSourceUiKind, SOURCE_RUN_HISTORY } from "./source-presentation.js";
+import { feedSourceUiKind } from "./source-presentation.js";
 import { feedRunHttpStatus } from "./run-failure.js";
 
 type FeedText = { readText: FeedUiPrimitives["text"] };
@@ -22,8 +22,8 @@ export function buildFeedStageUiModel(model: StagePageModel<FeedStageData>): Fee
 }
 export function buildFeedReaderUiModel(model: StagePageModel<FeedReaderData>): PersistedFeedDetailModel {
   if (!model.data || !model.object) throw new ActionError("actions.plugin_unavailable", msg("feed.stage-ui.item-data-unavailable", "Feed 对象数据不可用"));
-  return { route_prefix: model.route_prefix, entry_id: model.object.id, item: itemModel(model.data.item), inbox_entry: null,
-    material_offset: model.data.material_offset, material_next_offset: model.data.material_next_offset,
+  return { route_prefix: model.route_prefix, entry_id: model.object.id, item: itemModel({ ...model.data.item, materials: [...model.data.materials.items] }), inbox_entry: null,
+    material_next_cursor: model.data.materials.next_cursor,
     inbox_active: model.data.inbox_active, promote_available: model.data.promote_available, primitives: feedStagePrimitives(model) };
 }
 function feedStagePrimitives(model: Pick<StagePageModel, "primitives">): FeedUiPrimitives {
@@ -45,7 +45,7 @@ function buildFeedModel(
     route_prefix: view.route_prefix,
     preset,
     facets: view.data.snapshot.facets,
-    page: { offset: view.data.snapshot.offset, next_offset: view.data.snapshot.next_offset },
+    page: { next_cursor: view.data.snapshot.next_cursor },
     entries: feedEntries(view, text.readText),
     sources,
     source_catalog: (view.data.source_catalog ?? []).map((source) => ({
@@ -76,7 +76,7 @@ function buildFeedModel(
 
 function feedEntries(view: FeedStageView, _L: FeedText["readText"]): FeedUiEntry[] {
   return [
-    ...view.data.snapshot.feed_items.map((item): FeedUiEntry => ({
+    ...view.data.snapshot.items.map((item): FeedUiEntry => ({
       entry_id: item.item_id,
       item_id: item.item_id,
       inbox_entry: null,
@@ -193,7 +193,8 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
     home_url: presentation?.home_url ?? null,
     editable_endpoint: source.kind === "custom_rss",
     messages: [...(view.data.source_messages[source.source_id] ?? [])],
-    runs: runs.slice(0, SOURCE_RUN_HISTORY).map((run) => ({
+    runs_next_cursor: view.data.snapshot.run_cursors[source.source_id] ?? null,
+    runs: runs.map((run) => ({
       phase: run.phase,
       outcome: run.outcome,
       error_code: run.error_code,

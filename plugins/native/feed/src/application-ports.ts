@@ -6,8 +6,10 @@ import type { ListenerCheckpoint, ListenerRunRecord } from "./contract/listener.
 import type { FeedArtifactProducer, FeedOutRuleStore } from "./out-rules.js";
 import type { FeedSourceHistory } from "./source-history.js";
 import type { FeedAttentionPort } from "./store/items/types.js";
+import type { FeedChange } from "./refresh.js";
 
 export interface FeedApplicationPorts {
+  readonly changed?: FeedChange;
   readonly historyReads: {
     refs(sourceId: string, after: string): string[];
     projectRefs(afterSourceId: string, afterRef: string): ReadonlyArray<{ readonly source_id: string; readonly ref: string }>;
@@ -26,7 +28,7 @@ export interface FeedApplicationPorts {
   readonly homeJudgment?: (subject: { kind: "feed_item" | "inbox_entry"; id: string; project_id: string }, caller?: ActionCallContext) => Promise<void>;
   readonly inboxJudgment?: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }, caller?: ActionCallContext) => Promise<void>;
   readonly listener: {
-    listRuns(projectId: string, page?: { source_id?: string; after_id?: string; limit: number; summaries?: boolean }): ListenerRunRecord[];
+    listRuns(projectId: string, page?: { source_id?: string; after_id?: string; cursor?: string | null; limit: number; summaries?: boolean }): ListenerRunRecord[];
     getRunByOperationId(projectId: string, operationId: string): ListenerRunRecord | null;
     saveRun(run: ListenerRunRecord): ListenerRunRecord;
     recoverInterruptedRuns(): number;

@@ -1,6 +1,8 @@
-export * from "./ui.js";
+export { INBOX_UI_CONTRIBUTION_ID, inboxUiContribution, inboxUiDescriptor, renderInboxDirectory, renderInboxWorkbench,
+  type InboxUiModel, type InboxUiPrimitives, type InboxUiSurface } from "./ui.js";
 export { INBOX_STYLES } from "./styles.js";
-export * from "./projection.js";
+export { buildInboxUiEntries, inboxKindLabel, inboxReasonLabel, inboxStatusLabel, isActiveInboxStatus,
+  type InboxEntryProjectionRecord, type InboxOpenTarget, type InboxSubjectRef, type InboxUiEntry, type InboxUiFilter } from "./projection.js";
 export * from "./routes.js";
 export { inboxActions, INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, createInboxActionHandlers } from "./actions.js";
 export type { InboxStageData, InboxActionPorts, InboxStatusInput, InboxPagesInput, InboxActionEntry, InboxPagesResult, InboxGeneratedPages } from "./actions.js";

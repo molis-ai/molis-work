@@ -1,7 +1,7 @@
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { nodeFromUnknown } from "@molis-ai/molis-work-plugin-pages";
+import { nodeFromUnknown, pagesSchema } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore, openPptStore } from "./fixtures/plugin-home-stores.js";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { person as runtimePerson } from "./fixtures/home-runtime.js";
@@ -128,7 +128,8 @@ test("W2-18-PAGES-READONLY-01: real Back/import/publish/extract never save the e
   }
   const replacement = openPagesStore(b.homeDirectory, b.projectId!);
   try { replacement.update(page.id, { body: body("Supported replacement") }); } finally { replacement.close(); }
-  await b.frame.evaluate("window.dispatchEvent(new Event('focus'))");
+  // The page reads again when the person comes back to the window: Pages declares `revalidate_on_focus`, which the shell keeps.
+  await b.evaluate("window.dispatchEvent(new Event('focus'))");
   await b.frame.waitFor("document.querySelector('[data-pages-editor] .ProseMirror').textContent.includes('Supported replacement') && document.querySelector('[data-pages-editor] .ProseMirror').getAttribute('contenteditable') !== 'false'");
 });
 
@@ -160,7 +161,10 @@ for (const operation of ["create", "extract"] as const) test(`W2-18-PAGES-CREATE
     const extracted = committed.document.body.content as Array<{ type: string; attrs?: { id?: string } }>;
     assert.deepEqual(extracted.map(node => node.type), ["paragraph", "task_list", "task_card"], "the extraction kept the list and made one card");
     const [words, list, card] = extracted;
-    assert.deepEqual(readPage(b, page.id).body, { type: "doc", content: [{ ...words!, content: paragraph("Original words").content }, { type: "task_list", attrs: list!.attrs, content: [{ type: "task_item", attrs: { checked: false }, content: [{ type: "paragraph", attrs: { note: "" }, content: [{ type: "text", text: "Actual extracted task NEW LOCAL WORDS" }] }] }] }, card] });
+    // Compared as the editor reads a document: an attribute left at its default and one written out are the same block. A save
+    // that changes nothing writes nothing, so the block the person did not edit may be stored either way.
+    const read = (body: unknown) => pagesSchema.nodeFromJSON(body).toJSON();
+    assert.deepEqual(read(readPage(b, page.id).body), read({ type: "doc", content: [{ ...words!, content: paragraph("Original words").content }, { type: "task_list", attrs: list!.attrs, content: [{ type: "task_item", attrs: { checked: false }, content: [{ type: "paragraph", attrs: { note: "" }, content: [{ type: "text", text: "Actual extracted task NEW LOCAL WORDS" }] }] }] }, card] }));
   }
   await b.frame.evaluate("window.restoreContentFetch();window.restoreContentTimers()");
 });

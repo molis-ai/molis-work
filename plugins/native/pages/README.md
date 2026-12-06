@@ -21,7 +21,11 @@ Pages 不读旧库，也不自动迁移：错版的库直接拒绝，开发期�
 - Contract: `@molis-ai/molis-work-contracts/platform/plugin`
 - Migration: `goal-reorg-f2`
 
-动作服务迁移：插件自己的 `actions.ts` 声明并实现 20 项公开业务能力（文档、文件夹、模板、文件导入、已解析材料保存、生成及历史、写作、提取、发布），加上 14 项标准能力（主体读取、名称呈现、片段、系统搜索、文件条目与内容、成果库的预览/固定/比较/继续/被引用、放置搬运用的读出/放入/去掉），加上 4 项评论线程能力，共 38 项，统一由 `PAGES_ACTIONS` 声明，与 `createPagesActionHandlers` 逐项对应。Manifest 注册这些能力和四项内容交接合同；Host 组合原 Store、模型和 Artifact owner，HTTP 不再自行打开文档库。工作流内容处理器调用同一业务动作并保留调用者身份与权限。MCP 只经授权的动作工具。
+Pages 的业务和标准动作由 `PAGES_ACTIONS` 声明，通过同一组处理器供 HTTP、工作流和已授权的 MCP 客户端调用。工作流内容交接沿用调用者的身份和权限。
+
+`pages.list`、`pages.folders.list`、`pages.comments.list`、`pages.generations.list`、`pages.templates` 和 `pages.versions.list` 接受可选的 `cursor` 与 `page_size`，每页默认 50 项。结果含 `items` 和 `next_cursor`。从首页读起，将收到的游标传给下一次调用，直到它为 `null`。评论带 `page_id`，固定版本号列表带文档 `id`。目录、文件夹和侧栏评论按需读完，固定版本选择器可点「显示更早版本」续读。
+
+目录重新可见或获得焦点、评论侧栏重新可见时，宿主通过 `host.onRefresh` 交给页面处理。文档实际改变会刷新该文档及搜索，文件夹改名只刷新目录，评论只刷新该文档的侧栏。条件写入在事务提交后发出通知。编辑中的草稿保留原来的版本基线，已保存文档在当前编辑器内接收变化。
 
 `pages.create@1` 接受可选 `request_id`，只有本次真正新建才返回 `created_version`，用来安全撤销；重放交回当前文档但不提供撤销版本。它替换 1，MCP 工具为 `pages.create__v1`；固定旧版本的工作流、绑定和外部插件须重新发现、绑定当前版本。HTTP `/pages` 路径不变，其他 Pages 动作的版本不变。
 
@@ -50,7 +54,7 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
 - 公开入口：`@molis-ai/molis-work-plugin-pages`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；插件协议 `@molis-ai/molis-work-contracts/platform/plugin`，数据合同 `@molis-ai/molis-work-plugin-pages/contract`（`src/contract.ts`）；别的使用方按动作 id 调用，就地声明自己用到的字段，不 import 它。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（`defineErrorCodes`，错误码都是 `pages.<原因>`，状态由错误种类决定，Pages 不自带状态表）；第三方依赖见 `package.json`。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
-  - 发布失败后的 GET 是当前文稿读取，不是本次编辑的保存回执：无新输入时完整重画，有草稿时保留原版本基线。搜索切换在真正离开前保存等待中新增的输入；页面同步接管 select-item，框架不再补点旧目标行。翻译另存冻结 request_id/内容，未知结果可明确重试；创建已受理后的导航失败不重置身份，取消旧候选约束保存等待后的导航。真实失败、丢回执、后续编辑与窄屏恢复见 `tests/pages-editing-ownership.e2e.test.ts`（QEA-69～72）。
+  - 发布失败后的 GET 是当前文稿读取，不是本次编辑的保存回执：无新输入时在当前编辑器内吸收新版本，有草稿时保留原版本基线。搜索切换在真正离开前保存等待中新增的输入；页面同步接管 select-item，框架不再补点旧目标行。翻译另存冻结 request_id/内容，未知结果可明确重试；创建已受理后的导航失败不重置身份，取消旧候选约束保存等待后的导航。真实失败、丢回执、后续编辑与窄屏恢复见 `tests/pages-editing-ownership.e2e.test.ts`（QEA-69～72）。
   - Pages 的未保存上下文按完整 JSON 的 UTF-16 长度保持在接收方的 32,000 严格上限内，只缩至多 20,000 的正文摘要且不拆完整代理项对；没有空间时省略可选摘要，对象身份、版本、标题与 unsaved 不改。纯元数据自身超限仍由原接收方拒绝。回归见 `tests/pages-surface-naming.test.ts` 的 PAGESCTX-01..04 与 `tests/pages-actions.e2e.test.ts` 的 PAGESCTX-05。
   - 导入、模板选择、命名和确认弹窗复用 `mw-dialog--form`：内容单独滚动，底部操作始终留在弹窗内；长列表、展开预览、错误提示和矮窗口不把按钮推到裁切区域。`tests/pages-import-entry.e2e.test.ts` 在点击助手自动滚动之前检查按钮完整可见与命中区域。
   - 新建、导入打开和提取返回时，先核对正在编辑的文档与本次编辑状态；新输入通过原版本保存，提取与输入冲突时保留草稿并明确报错，不用返回值确认未显示过的编辑。

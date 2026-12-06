@@ -2,14 +2,14 @@ import { inboxContentActions, inboxSearchEntriesAction, inboxSubjectAction } fro
 import { inboxWorkEventsAction } from "./work-events.js";
 import { inboxNextScene } from "./scenes.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { INBOX_UI_CONTRIBUTION_ID } from "./ui.js";
+import { INBOX_UI_CONTRIBUTION_ID, inboxPresentation } from "./ui.js";
 import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, inboxActions } from "./actions.js";
 import { INBOX_PROJECT_DATABASE } from "./database.js";
 
 import { INBOX_PLUGIN_ID, INBOX_TEXT_PREFIX } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
-import { inboxPresentation, inboxPresentationActions } from "./presentation.js";
+import { inboxPresentationActions } from "./presentation.js";
 export { INBOX_PLUGIN_ID } from "./identity.js";
 /** What the project database stores for this Plugin. */
 export const INBOX_PROJECT_PLUGIN_ID = "inbox";
@@ -47,6 +47,8 @@ export const inboxManifest: PluginManifest = {
     { permission: "storage:private", reason: "保存这个项目里 Inbox 的下一步规则绑定", reason_text: { key: "inbox.permission.storage-private.reason" } },
     ...PLATFORM_PERMISSIONS],
   presentation: inboxPresentation,
+  home: { refresh: { revalidate_on_visible: true } },
+  mainline: { refresh: { revalidate_on_visible: true } },
   actions: localizeManifestActions([...INBOX_ACTIONS, ...inboxPresentationActions, ...Object.values(inboxContentActions), inboxSubjectAction, inboxSearchEntriesAction, inboxWorkEventsAction], ACTION_TEXT),
   action_scenes: [inboxNextScene],
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
@@ -83,7 +85,7 @@ export const inboxManifest: PluginManifest = {
     contributions: [INBOX_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "directory", slot: "navigator", title: "Inbox", contribution_id: INBOX_UI_CONTRIBUTION_ID, icon: "inbox", hue: "mint", order: 30, rail: "core", pinned_default: true, accepts_objects: true,
-        stage_data: { action: inboxActions.stage.capability_id } },
+        stage_data: { action: inboxActions.stage.capability_id }, refresh: { revalidate_on_visible: true } },
     ],
   },
 };

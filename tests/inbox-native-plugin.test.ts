@@ -16,6 +16,7 @@ import {
   type InboxUiModel,
 } from "@molis-ai/molis-work-plugin-inbox";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -297,11 +298,10 @@ test("Inbox list does not paint a board-level judgment binder", () => {
 
 test("Inbox judgment routes bind and unbind through Host ports", async () => {
   let key: string | null = null;
-  let changed = 0;
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: "inbox-test", kind: "plugin", title: "Inbox", project_id: "project-one" },
     definitions: INBOX_ACTIONS, handlers: createInboxActionHandlers({
-    listEntries: () => [],
+    listEntries: () => ({ items: [], next_cursor: null }), entry: () => undefined,
     setStatus: () => {
       throw new Error("unused");
     },
@@ -316,7 +316,6 @@ test("Inbox judgment routes bind and unbind through Host ports", async () => {
   }) });
   const handlers = createInboxRouteHandlers({
     actions: bindActionClient(service, () => ({ actor_id: "test", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS] })),
-    changed() { changed += 1; },
   });
   const judgment = (method: "GET" | "POST", payload: Record<string, unknown> = {}) => handlers[method === "GET" ? "inbox.judgment.read" : "inbox.judgment.write"]!({
     params: {}, request: { method, pathname: "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/judgment", query: new URLSearchParams(), body: payload },
@@ -328,14 +327,13 @@ test("Inbox judgment routes bind and unbind through Host ports", async () => {
   const bound = await judgment("POST", { function_key: "system_pick_inbox_next" });
   assert.equal(bound.status, 200);
   assert.equal((bound.body as { function_key: string }).function_key, "system_pick_inbox_next");
-  assert.equal(changed, 1);
 
   const reread = await judgment("GET");
   assert.equal((reread.body as { function_key: string }).function_key, "system_pick_inbox_next");
 
   const unbound = await judgment("POST", { function_key: null });
   assert.equal((unbound.body as { function_key: string | null }).function_key, null);
-  assert.equal(changed, 2);
+  assert.equal(((await judgment("GET")).body as { function_key: string | null }).function_key, null);
 });
 
 test("Inbox projection keeps references and ranks active entries first", () => {
@@ -386,7 +384,7 @@ test("Inbox projection keeps references and ranks active entries first", () => {
 });
 
 test("Inbox declares its page routes in the Manifest, the Runtime matches them, and each has a handler", async () => {
-  const handlers = createInboxRouteHandlers({ actions: { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw new Error("unused"); } }, changed() {} });
+  const handlers = createInboxRouteHandlers({ actions: { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw new Error("unused"); } } });
   const routes = inboxManifest.routes ?? [];
   assert.ok(routes.length > 0);
   assert.deepEqual(routes.filter(route => !handlers[route.route_id]).map(route => route.route_id), []);
@@ -409,16 +407,25 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
   const records = [record("present", "feed_item"), record("missing-item", "feed_item"), record("missing-source", "source_fault"), record("missing-goal", "goal_decision")];
   let failure: Error | undefined, allMissing = false;
   let reached: ReadonlySet<string> | undefined;
+  let listReads = 0;
+  const lookedUp: string[] = [];
   const service = new ActionService();
   const dispose = service.registerProvider({ provider: { provider_id: inboxManifest.plugin_uuid, plugin_id: inboxManifest.plugin_uuid, kind: "plugin", title: "Inbox", project_id: "owner-stage" }, definitions: INBOX_ACTIONS,
-    handlers: createInboxActionHandlers({ listEntries: () => records, setStatus: () => { throw new Error("No write belongs to a stage read"); },
+    handlers: createInboxActionHandlers({ listEntries: () => { listReads++; return { items: records, next_cursor: null }; },
+      entry: key => { lookedUp.push(key); return records.find(row => row.entry_key === key); }, setStatus: () => { throw new Error("No write belongs to a stage read"); },
       stageSubjects: async entries => { if (failure) throw failure; return entries.map(entry => ({ entry_key: entry.entry_key, title: !allMissing && entry.entry_id === "present" ? "Readable owner item" : null, source_label: "Feed" })); },
       readJudgment: () => ({ function_key: null, functions: [], summary: { name: null, enabled: false, available: false, reason: "尚未绑定规则" } }),
       recommendations: async (_caller, ids) => { reached = ids; return { judgments: [] }; } }) });
   t.after(dispose);
   const caller = { actor_id: "stage-owner", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "owner-stage", permissions: [...INBOX_ACTION_PERMISSIONS] };
-  const data = await service.invoke(caller, inboxActions.stage, {});
+  const bound = bindActionClient(service, () => caller);
+  const data = await bound.invoke(inboxActions.stage, {});
   assert.deepEqual(data.entries, records); assert.deepEqual([...reached!], [records[0]!.entry_key]);
+  const scoped = await bound.invoke(inboxActions.stage, { entry_keys: [records[0]!.entry_key, "gone", records[0]!.entry_key] });
+  assert.deepEqual(scoped.entries, [records[0]]);
+  assert.deepEqual(lookedUp, [records[0]!.entry_key, "gone"]);
+  assert.equal(listReads, 1, "the scoped read never enumerates unrelated entries");
+  assert.deepEqual([...reached!], [records[0]!.entry_key]);
   const ui = new UiHost(); ui.register(inboxUiContribution);
   const render = (value: typeof data) => ui.render({ contribution_id: INBOX_UI_CONTRIBUTION_ID, surface: "workbench", model: {
     route_prefix: "/projects/owner-stage", shown_plugins: ["inbox"], data: value, primitives,
@@ -427,9 +434,31 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
   assert.match(html, /Readable owner item/); assert.match(html, /原消息内容已不可用/); assert.match(html, /原来源已不可用/); assert.match(html, /原目标已不可用/);
   for (const entry of records) assert.ok(html.includes(`data-inbox-entry-key="${attentionEntryKey(entry)}"`));
   allMissing = true;
-  assert.match(render(await service.invoke(caller, inboxActions.stage, {})), /原消息内容已不可用/);
+  assert.match(render(await bound.invoke(inboxActions.stage, {})), /原消息内容已不可用/);
   assert.equal(reached?.size, 0);
   failure = new Error("The subject owner failed while reading");
   await assert.rejects(service.invoke(caller, inboxActions.stage, {}), error => error === failure);
   assert.deepEqual(data.entries, records);
+});
+
+test("113-6 current suggestions page across tied times after the prior anchor is withdrawn", async t => {
+  const latest = "2026-11-02T00:00:00Z", earlier = "2026-11-01T00:00:00Z";
+  const record = (id: string, created_at: string): JudgmentRecord => ({ judgment_id: id, created_at, scene_id: "inbox.next",
+    subject: { kind: "inbox_entry", id, project_id: "paging" }, outcome: "ok", suggested_behavior_ids: ["inbox.done"],
+    function_key: "rule", function_config_hash: null, error_code: null });
+  let judgments = [record("b", earlier), record("z", latest), record("a", earlier), record("x", latest), record("y", latest)];
+  const service = new ActionService(), definition = inboxActions.recommendations;
+  const handlers = createInboxActionHandlers({ listEntries: () => ({ items: [], next_cursor: null }), entry: () => undefined,
+    setStatus: () => { throw new Error("read only"); }, recommendations: async () => ({ judgments }) });
+  t.after(service.registerProvider({ provider: { kind: "plugin", provider_id: inboxManifest.plugin_uuid, title: "Inbox", project_id: "paging" },
+    definitions: [definition], handlers: handlers.filter(handler => handler.capability_id === definition.capability_id) }));
+  const caller = { actor_id: "owner", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "paging", permissions: ["inbox:read", "feed:read"] };
+  const bound = bindActionClient(service, () => caller);
+  const first = await bound.invoke(definition, { page_size: 2 });
+  assert.deepEqual(first.items.map(row => row.judgment_id), ["x", "y"]);
+  assert.ok(first.next_cursor);
+  judgments = judgments.filter(row => row.judgment_id !== "y");
+  const next = await bound.invoke(definition, { cursor: first.next_cursor, page_size: 3 });
+  assert.deepEqual(next.items.map(row => row.judgment_id), ["z", "a", "b"]);
+  assert.equal(next.next_cursor, null);
 });

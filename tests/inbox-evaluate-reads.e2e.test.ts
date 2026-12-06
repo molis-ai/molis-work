@@ -14,7 +14,8 @@ import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
 // BFP-01 / BL-131 (specs/visual-ui-experience/work-items/batch27-feed-inbox-performance): updating the first 20 suggestions in Inbox.
 // BFP-02/03 (CPU, memory, heap, HTTP response/error segments) are not measured here; see BL-batch27-audit-followups.
 // The rule returns a fixed answer, so no model latency is in the samples. Each sample counts the page's document reads after the
-// judgment and records when the notice and the 20 suggestions appear; the timings are printed, the order and the count are asserted.
+// judgment (the unified refresh rereads only the judged entries, so there are none) and records when the notice and the 20 suggestions
+// appear; the timings are printed, the order and the count are asserted.
 const SAMPLES = 5, ENTRIES = 20;
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
 // QEA-201 needs a later automatic attention read while the batch is still running. Twenty fixed answers can finish inside one
@@ -30,7 +31,7 @@ const attentionHold = (): AttentionHold => {
   return hold;
 };
 
-test("BFP-01 BL-131: updating 20 Inbox suggestions reads the page once and says so only after the suggestions are shown", { timeout: 240_000 }, async t => {
+test("BFP-01 BL-131: updating 20 Inbox suggestions reads only the judged entries, not the page, and says so only after the suggestions are shown", { timeout: 240_000 }, async t => {
   // Its plugin is installed by hand into the project's Runtime, which runs it only as an object it was told of (S-75 ⑥).
   const admitted = new Set<PluginDefinition>();
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, {}, { installed: admitted }); if (!browser) return;
@@ -157,7 +158,7 @@ test("BFP-01 BL-131: updating 20 Inbox suggestions reads the page once and says 
   assert.ok(passivePairs > 0, "the workload exercised a later automatic attention read in the same batch");
   t.diagnostic(`BFP inbox update samples ${JSON.stringify(samples.map(item => ({ ...item, notice: Math.round(item.notice), shown: Math.round(item.shown) })))} p50 ${JSON.stringify(p50)}`);
   for (const item of samples) {
-    assert.equal(item.reads, 1, `one document read after the judgment: ${JSON.stringify(samples)}`);
+    assert.equal(item.reads, 0, `the judged entries are reread on their own, without reading the page document again: ${JSON.stringify(samples)}`);
     assert.equal(item.suggestionsAtNotice, ENTRIES, `the notice comes after the ${ENTRIES} suggestions are shown: ${JSON.stringify(samples)}`);
   }
   // A held rule whose page read never came is let go, so a failed sample stops its batch instead of the plugin waiting out the test's limit.

@@ -71,6 +71,8 @@ export interface FeedUiSource extends SourceRecord {
   readonly editable_endpoint: boolean;
   readonly messages: readonly string[];
   readonly runs: readonly FeedUiSourceRun[];
+  /** Where the source's earlier runs continue; `null` when every run is shown. */
+  readonly runs_next_cursor: string | null;
 }
 
 export interface FeedUiSourceRun {
@@ -119,7 +121,7 @@ export interface FeedUiOutRule {
 
 export interface FeedUiModel {
   readonly facets?: readonly { source_id: string; label: string; count: number }[];
-  readonly page?: { offset: number; next_offset: number | null };
+  readonly page?: { next_cursor: string | null };
   readonly route_prefix: string;
   readonly preset: FeedUiPreset;
   readonly entries: readonly FeedUiEntry[];
@@ -138,8 +140,7 @@ export interface FeedUiModel {
 }
 
 export interface PersistedFeedDetailModel {
-  readonly material_offset?: number;
-  readonly material_next_offset?: number | null;
+  readonly material_next_cursor?: string | null;
   readonly route_prefix: string;
   readonly entry_id: string;
   readonly item: FeedUiItem;
@@ -219,8 +220,8 @@ export function renderFeedDirectory(_model: FeedUiModel): string {
 
 export function renderFeedWorkbench(model: FeedUiModel): string {
   const p = model.primitives;
-  const assetInput = (offset: number) => p.escape(JSON.stringify({ offset: String(offset), filter: JSON.stringify({ status: "all" }) }));
-  const assets = model.page ? ` data-frame-assets-input="${assetInput(0)}"${model.page.next_offset == null ? "" : ` data-frame-assets-next-input="${assetInput(model.page.next_offset)}"`}` : "";
+  const assetInput = (cursor?: string) => p.escape(JSON.stringify({ cursor, filter: JSON.stringify({ status: "all" }) }));
+  const assets = model.page ? ` data-frame-assets-input="${assetInput()}"${model.page.next_cursor == null ? "" : ` data-frame-assets-next-input="${assetInput(model.page.next_cursor)}"`}` : "";
   return `<section${assets} class="desktop-work-surface feed-workbench plugin-stage-shell" data-work-surface="feed" data-work-surface-label="Feed" data-feed-workbench data-feed-directory data-feed-preset="feed" data-feed-stage-shell data-stage-custom-layout data-feed-stage-directory="true" data-expanded="false" data-loaded="true" data-loaded-preset="feed"${model.active ? "" : " hidden"}>
     ${model.error ? `<div class="feed-error-state" role="alert"><strong>${uiText("feed.ui.feed-could-not-be-loaded")}</strong><p translate="no">${p.escape(model.error)}</p><button class="mw-btn mw-btn--secondary" type="button" data-retry-feed-detail>${uiText("feed.ui.retry")}</button></div>` : ""}
     ${renderFeedStageDirectory(model)}
@@ -268,7 +269,7 @@ function renderFeedStageDirectory(model: FeedUiModel): string {
   return `<div class="feed-column" data-feed-column>
     ${renderFeedColumnHead(model)}${renderFeedStageToolbar(model, total)}
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-feed-list><div class="feed-stage-rows" role="list" aria-label="${uiText("feed.ui.messages")}" data-feed-rows>${rows}</div><div class="feed-list-empty mw-empty" data-feed-empty${total ? " hidden" : ""}><span class="mw-empty__mark">${p.icon("rss")}</span><strong data-feed-empty-title>${uiText(model.sources.length ? "feed.ui.messages-will-appear-here-after-first-pull" : "feed.ui.no-sources-yet")}</strong><button class="mw-btn mw-btn--secondary" type="button" data-feed-clear-filters hidden>${uiText("feed.ui.show-all")}</button><button class="mw-btn mw-btn--secondary" type="button" data-feed-add-toggle>${p.icon("plus")}${uiText("feed.ui.add-source")}</button></div></div>
-    <footer class="feed-column-foot">${model.page ? `<button class="mw-btn mw-btn--secondary" type="button" data-feed-page="${Math.max(0, model.page.offset - 200)}"${model.page.offset ? "" : " disabled"}>${uiText("feed.ui.previous-page")}</button><button class="mw-btn mw-btn--secondary" type="button" data-feed-page="${model.page.next_offset ?? 0}"${model.page.next_offset === null ? " disabled" : ""}>${uiText("feed.ui.next-page")}</button>` : ""}${p.icon("check")}<span data-feed-result-count>${uiText("feed.ui.count-count", { count: total })}</span></footer>
+    <footer class="feed-column-foot">${model.page ? `<button class="mw-btn mw-btn--secondary" type="button" data-feed-page="${p.escape(model.page.next_cursor ?? "")}"${model.page.next_cursor == null ? " hidden" : ""}>${uiText("feed.ui.show-more")}</button>` : ""}${p.icon("check")}<span data-feed-result-count>${uiText("feed.ui.count-count", { count: total })}</span></footer>
   </div>
   <div class="feed-reader-idle mw-empty" data-feed-reader-idle><span class="mw-empty__mark">${p.icon("rss")}</span><h2>${uiText("feed.ui.pick-message-read")}</h2><p>${uiText("feed.ui.opening-marks-read-keep-what-matters-save-material")}</p></div>
   <div class="plugin-stage-workspace feed-stage-workspace" data-feed-stage-workspace hidden>${details}<div class="mw-detail-empty mw-empty" data-feed-detail-empty hidden>${p.icon("rss")}<h1 data-feed-detail-empty-title>${uiText("feed.ui.loading-item")}</h1><p data-feed-detail-empty-copy hidden></p><button class="mw-btn mw-btn--secondary" type="button" data-retry-feed-detail hidden>${uiText("feed.ui.retry")}</button></div></div>`;
@@ -398,7 +399,7 @@ export function renderPersistedFeedItemDetail(model: PersistedFeedDetailModel, s
     <header class="mw-detail-header"><div class="mw-detail-kicker"><span class="mw-status mw-status--progress">Feed</span><span class="mw-status mw-status--quiet">${p.escape(item.source_label || item.source_kind)}</span><span class="mw-status mw-status--${item.read_at ? "quiet" : "attention"}" data-mw-state="${item.read_at ? "read" : "unread"}" data-feed-read-state>${item.read_at ? uiText("feed.ui.read") : uiText("feed.ui.unread")}</span><span class="mw-status mw-status--${model.inbox_active ? "attention" : "quiet"}"${model.inbox_active || ["saved", "archived"].includes(effectiveDisposition) ? ` data-mw-state="${model.inbox_active ? "answer" : effectiveDisposition === "saved" ? "material" : "archived"}"` : ""}>${p.escape(dispositionLabel(model.inbox_active ? "inbox" : effectiveDisposition, p))}</span></div><h1>${p.escape(item.title || uiText.text("feed.ui.untitled-message"))}</h1>${item.summary ? `<p>${p.escape(p.plainText(item.summary))}</p>` : ""}<div class="feed-detail-meta">${item.author ? `<span>${p.icon("user")}${p.escape(item.author)}</span>` : ""}<time datetime="${p.escape(item.source_updated_at)}">${p.formatDate(item.source_updated_at)}</time>${item.source_id ? `<button class="mw-btn mw-btn--link" type="button" data-open-source-record="${p.escape(item.source_id)}">${p.icon("settings")}${uiText("feed.ui.view-source")}</button>` : ""}${itemUrl ? `<a href="${p.escape(itemUrl)}" target="_blank" rel="noopener noreferrer">${uiText("feed.ui.open-original")}${p.icon("arrow")}</a>` : ""}</div></header>
     <section class="feed-detail-body"><h2>${uiText("feed.ui.content")}</h2><div class="feed-rich-content">${body}</div></section>
     ${item.tags.length ? `<section class="feed-detail-tags" aria-label="${uiText("feed.ui.tags")}">${item.tags.map((tag) => `<span>${p.escape(tag)}</span>`).join("")}</section>` : ""}
-    ${item.materials.length || model.material_offset ? `<details class="feed-materials"${model.material_offset ? " open" : ""}><summary>${p.icon("link")}<span>${uiText("feed.ui.attachments")}</span><small>${uiText("feed.ui.count-count-2", { count: item.materials.length })}</small>${p.icon("chevron-down")}</summary><ul>${materials}</ul>${model.material_offset !== undefined ? `<button type="button" class="mw-btn mw-btn--secondary" data-feed-material-page="${Math.max(0, model.material_offset - 200)}"${model.material_offset ? "" : " disabled"}>${uiText("feed.ui.previous-page")}</button><button type="button" class="mw-btn mw-btn--secondary" data-feed-material-page="${model.material_next_offset ?? 0}"${model.material_next_offset == null ? " disabled" : ""}>${uiText("feed.ui.next-page")}</button>` : ""}</details>` : ""}
+    ${item.materials.length ? `<details class="feed-materials"><summary>${p.icon("link")}<span>${uiText("feed.ui.attachments")}</span><small>${uiText("feed.ui.count-count-2", { count: item.materials.length })}</small>${p.icon("chevron-down")}</summary><ul>${materials}</ul>${model.material_next_cursor != null ? `<button type="button" class="mw-btn mw-btn--secondary" data-feed-material-page="${p.escape(model.material_next_cursor)}">${uiText("feed.ui.show-more")}</button>` : ""}</details>` : ""}
     <footer class="feed-reader-footer"><section class="feed-destination-strip" data-destination-state="${p.escape(model.inbox_active ? "inbox" : effectiveDisposition)}"><span>${p.icon("rss")}${uiText("feed.ui.current-destination")}</span><strong>${p.escape(destination[0])}</strong><small>${p.escape(destination[1])}</small></section><div class="mw-detail-actions" data-feed-actions>${actions}</div><p class="mw-action-status" data-feed-action-status role="status" hidden></p></footer>
   </article>`;
 }
@@ -426,14 +427,14 @@ const RUN_FAILURE: Readonly<Record<FeedRunFailure, string>> = Object.freeze({
 });
 
 function renderSourceRuns(source: FeedUiSource, p: FeedUiModel["primitives"]): string {
-  return source.runs.length ? `<ol class="source-run-ledger">${source.runs.map((run) => {
+  return source.runs.length ? `<ol class="source-run-ledger" data-feed-run-ledger="${p.escape(source.source_id)}">${source.runs.map((run) => {
     const kind = feedRunFailure(run), failure = kind ? uiText.text(RUN_FAILURE[kind]) : null;
     const state = run.phase === "running" ? "running" : failure ? "error" : "complete";
     const ringState = run.phase === "running" ? "syncing" : run.phase === "interrupted" ? "interrupted" : failure ? "failed" : "done";
     const title = run.phase === "running" ? uiText.text("feed.ui.pulling") : run.phase === "interrupted" ? uiText.text("feed.ui.pull-interrupted") : failure ? uiText.text("feed.ui.pull-failed") : uiText.text("feed.ui.pull-completed");
     const summary = run.phase === "running" ? uiText.text("feed.ui.started-waiting-source-answer") : failure ?? uiText.text("feed.ui.created-new-deduped-deduplicated", { created: run.created_count, deduped: run.deduped_count });
     return `<li data-run-state="${state}"><span>${renderStateRing({ state: ringState })}</span><div><strong>${title}</strong><p>${p.escape(summary)}</p></div><time>${p.formatDate(run.completed_at || run.started_at)}</time></li>`;
-  }).join("")}</ol>` : `<div class="source-panel-empty">${p.icon("waiting")}<strong>${uiText("feed.ui.no-run-history-yet")}</strong></div>`;
+  }).join("")}</ol>${source.runs_next_cursor === null ? "" : `<button class="mw-btn mw-btn--secondary" type="button" data-feed-run-page="${p.escape(source.runs_next_cursor)}" data-feed-run-source="${p.escape(source.source_id)}">${uiText("feed.ui.show-more")}</button>`}` : `<div class="source-panel-empty">${p.icon("waiting")}<strong>${uiText("feed.ui.no-run-history-yet")}</strong></div>`;
 }
 
 function connectorSettingsHref(model: FeedUiModel, connectorId: string): string {

@@ -78,6 +78,7 @@ function renderVersionDiffDialog(): string {
             <label>${uiText("pages.version.before")} <select class="mw-select" data-pages-version-before></select></label>
             <label>${uiText("pages.version.after")} <select class="mw-select" data-pages-version-after></select></label>
           </div>
+          <button class="mw-btn mw-btn--ghost" type="button" data-pages-version-more hidden>${uiText("pages.version.more")}</button>
           <p data-pages-version-status role="status"></p>
           <div data-pages-version-result></div>
         </div>

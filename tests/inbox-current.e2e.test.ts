@@ -14,6 +14,7 @@ import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 
 test("Inbox shows and runs an installed plugin judgment, then withdraws advice while preserving its stopped binding and history", { timeout: 90000 }, async t => {
   // Its plugin is installed by hand into the project's Runtime, which runs it only as an object it was told of (S-75 ⑥).
@@ -91,6 +92,7 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
   assert.ok(projectId);
   await addProjectPlugin(b.web, projectId, "feed");
   await addProjectPlugin(b.web, projectId, "inbox");
+  await addProjectPlugin(b.web, projectId, "pages");
   const feed = createLocalFeedApplication(store.db);
   const source = createLocalFeedSourceService(store.db, projectId).register({ kind: "web_query", query: "inbox-feedback", name: "Inbox feedback" }).source;
   const admit = (title: string) => {
@@ -98,12 +100,34 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
     return feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual").entry;
   };
   const first = admit("Inbox item to keep");
+  const pages = openPagesStore(b.homeDirectory, projectId);
+  t.after(() => pages.close());
+  const historyIds = Array.from({ length: 53 }, (_, index) => {
+    const id = "inbox-history-" + index;
+    pages.beginGeneration({ request_id: id, project_id: projectId, request_hash: id, title: id, instructions: "Draft", status: "running", document_id: null,
+      error: null, updated_at: first.updated_at, inputs: [{ entry_id: attentionEntryKey(first), item_id: first.subject_id, revision: 1, title: id, body: id,
+        source_label: "Inbox feedback", url: null, captured_at: first.created_at, provenance: [] }] });
+    return id;
+  });
   await b.setViewport(1024, 900);
   await pluginFrameInitScript(t, b, `
     window.inboxFeedback = { reads: 0, pending: 0, toasts: [] };
     window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, key, value) {
       target[key] = key === "inbox" ? host => {
-        const read = host.view.readDocument, toast = host.showToast;
+        const read = host.view.readDocument, toast = host.showToast, onRefresh = host.onRefresh, invoke = host.invokeAction;
+        host.onRefresh = handler => {
+          window.deliverInboxChange = async (key, cancel) => {
+            const controller = new AbortController();
+            inboxFeedback.afterRead = cancel ? () => controller.abort() : undefined;
+            await handler({ trigger: "invalidated", signal: controller.signal, target: { subjects: [{ kind: "inbox_entry", id: key }] } });
+          };
+          return onRefresh(handler);
+        };
+        host.invokeAction = async (ref, input) => {
+          const data = await invoke(ref, input);
+          if (ref.capability_id === "inbox.stage.read") { inboxFeedback.keys = input.entry_keys; inboxFeedback.afterRead?.(); }
+          return data;
+        };
         // A change made elsewhere: the notice another view's invalidation delivers (a page's own invalidation is not sent back to it).
         host.view.readDocument = async (...args) => {
           inboxFeedback.reads++; inboxFeedback.pending++;
@@ -167,4 +191,19 @@ test("B27-FF05 Inbox keeps its selected item and the compose draft when a list r
   assert.equal(feedback.length, 1);
   assert.equal(feedback[0]![1], true);
   assert.match(feedback[0]![0], /你填的内容都保留着.*重试/);
+  const nextKey = attentionEntryKey(next);
+  await child.evaluate(`window.keptInboxRow = document.querySelector(${JSON.stringify(row)}); document.querySelector('[data-inbox-stage-group="history"]').open = false`);
+  const wholeReads = await child.evaluate<number>("inboxFeedback.reads");
+  feed.setInboxEntryStatus(projectId, next.entry_id, "in_progress", next.revision);
+  const nextRow = `[data-inbox-row][data-inbox-entry-key="${nextKey}"]`;
+  await child.evaluate(`deliverInboxChange(${JSON.stringify(nextKey)}, true)`);
+  assert.equal(await child.evaluate(`document.querySelector(${JSON.stringify(nextRow)}).dataset.inboxStatus`), "open", "an aborted subject read leaves the visible row alone");
+  await child.evaluate(`deliverInboxChange(${JSON.stringify(nextKey)}, false)`);
+  assert.equal(await child.evaluate(`document.querySelector(${JSON.stringify(nextRow)}).dataset.inboxStatus`), "in_progress");
+  assert.deepEqual(await child.evaluate("inboxFeedback.keys"), [nextKey]);
+  assert.equal(await child.evaluate("inboxFeedback.reads"), wholeReads);
+  assert.equal(await child.evaluate(`window.keptInboxRow === document.querySelector(${JSON.stringify(row)}) && !document.querySelector('[data-inbox-stage-group="history"]').open`), true);
+  assert.deepEqual(await state(), original);
+  const shown = await child.evaluate<string[]>("Array.from(document.querySelectorAll('[data-inbox-compose-results] [data-inbox-compose-request]'), row => row.dataset.inboxComposeRequest)");
+  assert.deepEqual(shown.sort(), historyIds.sort(), "all receipt pages survive a scoped update of a different material");
 });

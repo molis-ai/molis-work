@@ -1,6 +1,9 @@
 import type { PagesBody, PagesRecord, PagesGenerationRecord } from "./contract.js";
 import { pagesErrors } from "./error.js";
 import type { PagesSql } from "./store.js";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPage } from "./pagination.js";
+import type { RecordChange } from "./refresh.js";
 
 /** What a generation attempt is remembered by: one request, in the state it was last written. */
 const attemptKey = (record: Pick<PagesGenerationRecord, "request_id" | "updated_at">) => `${record.request_id}\u0000${record.updated_at}`;
@@ -11,7 +14,8 @@ const attemptKey = (record: Pick<PagesGenerationRecord, "request_id" | "updated_
  */
 export abstract class PagesGenerationStore {
   /** `attempts` is the memory of the generation calls one plugin instance (or one own-connection store family) started. */
-  constructor(protected readonly db: PagesSql, protected readonly attempts: Map<string, boolean>, protected readonly atomically: <T>(run: () => T) => T) {}
+  constructor(protected readonly db: PagesSql, protected readonly attempts: Map<string, boolean>, protected readonly atomically: <T>(run: () => T) => T,
+    protected readonly changed?: RecordChange) {}
 
   abstract get(id: string): PagesRecord;
   abstract create(input: { title?: string; body?: PagesBody }): PagesRecord;
@@ -27,9 +31,9 @@ export abstract class PagesGenerationStore {
     return row ? JSON.parse(String(row.record_json)) as PagesGenerationRecord : null;
   }
 
-  generations(): PagesGenerationRecord[] {
-    return this.db.all("SELECT record_json FROM page_generations ORDER BY updated_at DESC")
-      .map((row) => JSON.parse(String(row.record_json)) as PagesGenerationRecord);
+  generations(request: PageRequest = {}): Page<PagesGenerationRecord> {
+    return readPage(this.db, request, "page_generations", ["updated_at", "request_id"],
+      row => JSON.parse(String(row.record_json)) as PagesGenerationRecord, { descending: true });
   }
 
   beginGeneration(record: PagesGenerationRecord): PagesGenerationRecord {
@@ -65,13 +69,15 @@ export abstract class PagesGenerationStore {
 
   failGeneration(record: PagesGenerationRecord, message: string): void {
     const next = { ...record, status: "failed", error: [...message].slice(0, 500).join(""), updated_at: new Date(Math.max(Date.now(), Date.parse(record.updated_at) + 1)).toISOString() };
-    this.db.run("UPDATE page_generations SET updated_at = ?, record_json = ? WHERE request_id = ? AND updated_at = ? AND json_extract(record_json, '$.status') = 'running'",
+    const result = this.db.run("UPDATE page_generations SET updated_at = ?, record_json = ? WHERE request_id = ? AND updated_at = ? AND json_extract(record_json, '$.status') = 'running'",
       [next.updated_at, JSON.stringify(next), record.request_id, record.updated_at]);
+    if (Number(result.changes)) this.changed?.("generation", record.request_id);
     this.attempts.delete(attemptKey(record));
   }
 
   private saveGeneration(record: PagesGenerationRecord): void {
     this.db.run("INSERT INTO page_generations (request_id, updated_at, record_json) VALUES (?, ?, ?) ON CONFLICT(request_id) DO UPDATE SET updated_at = excluded.updated_at, record_json = excluded.record_json",
       [record.request_id, record.updated_at, JSON.stringify(record)]);
+    this.changed?.("generation", record.request_id);
   }
 }

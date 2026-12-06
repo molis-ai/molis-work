@@ -458,7 +458,7 @@ test("X6-08 S-54 a workspace change queued while its subscriber held workspace:r
     manifest: () => ({ ...manifest, permissions: subscriber.permissions }),
     contract: () => ({ plugin_id: W, publishes: new Map(), subscribes: [{ ...CHANGED, from_plugin_ids: new Set<string>() }] }),
     generation: () => 1,
-    installation: () => ({ install_id: "install-w", installation_generation: "generation-1", version: "1.0.0", running: true, grants: subscriber.grants }),
+    installation: () => ({ install_id: "install-w", installation_generation: "generation-1", manifest_digest: "digest-1", running: true, grants: subscriber.grants }),
     enabledPluginIds: () => [W],
     ensureStarted: async () => undefined,
     contribution: () => contribution,

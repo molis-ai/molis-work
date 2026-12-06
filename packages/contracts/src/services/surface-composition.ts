@@ -314,15 +314,25 @@ export const HOME_BLOCK_FORMS = ["row", "card"] as const;
  * (or the assistant's) plain text, drawn as text and never as markup (C-05). `count` is how many rows the block opens with; the rest are one
  * press away, and the block says how many there are. Nothing here caps how many there may be.
  */
+export type HomeCustomPageBlock = { kind: "custom_page"; block_id: string; asset_id: string; title: string; hidden?: true };
 export type HomeBlock =
   | { kind: "platform"; block: HomePlatformBlock; hidden?: true; count?: number }
   | { kind: "plugin"; plugin_id: string; form?: (typeof HOME_BLOCK_FORMS)[number]; hidden?: true; count?: number }
   | { kind: "text"; block_id: string; title: string; body: string; hidden?: true };
-export interface HomeLayout { blocks: HomeBlock[] }
+/** Per-row override folded into the person's home layout (batch 113 home cut 1b). */
+export interface HomeRowOverride {
+  subject: ActionSubject;
+  hidden?: true;
+  form?: FormKind;
+  pinned_position?: number;
+}
+export interface HomeLayout { blocks: HomeBlock[]; row_overrides?: HomeRowOverride[] }
 /** The person's home as it is arranged now: `layout` null is the default arrangement. `can_undo` while there is a step to go back. */
 export interface HomeLayoutState { layout: HomeLayout | null; can_undo: boolean }
 
 const blockCount = { type: "integer", minimum: 1 } as const;
+export const HOME_CUSTOM_PAGE_BLOCK_SCHEMA = { type: "object", required: ["kind", "block_id", "asset_id", "title"], properties: { kind: { const: "custom_page" }, block_id: text,
+  asset_id: text, title: { type: "string" }, hidden: { const: true } } } as const;
 const HOME_BLOCK_SCHEMA = { oneOf: [
   { type: "object", required: ["kind", "block"], properties: { kind: { const: "platform" }, block: { enum: HOME_PLATFORM_BLOCKS },
     hidden: { const: true }, count: blockCount } },
@@ -331,12 +341,60 @@ const HOME_BLOCK_SCHEMA = { oneOf: [
   { type: "object", required: ["kind", "block_id", "title", "body"], properties: { kind: { const: "text" }, block_id: text,
     title: { type: "string" }, body: { type: "string" }, hidden: { const: true } } },
 ] } as const;
+const HOME_ROW_OVERRIDE_SCHEMA = { type: "object", required: ["subject"], properties: {
+  subject: ACTION_SUBJECT_SCHEMA, hidden: { const: true }, form: { enum: PRESENTATION_FORM_KINDS }, pinned_position: { type: "integer", minimum: 0 },
+} } as const;
 export const HOME_LAYOUT_SCHEMA = { type: "object", required: ["blocks"],
-  properties: { blocks: { type: "array", items: HOME_BLOCK_SCHEMA } } } as const;
+  properties: { blocks: { type: "array", items: HOME_BLOCK_SCHEMA }, row_overrides: { type: "array", items: HOME_ROW_OVERRIDE_SCHEMA } } } as const;
 const HOME_LAYOUT_STATE_SCHEMA = { type: "object", required: ["layout", "can_undo"],
   properties: { layout: { oneOf: [{ type: "null" }, HOME_LAYOUT_SCHEMA] }, can_undo: { type: "boolean" } } } as const;
 const homeLayoutAction = (title: string, description: string) => ({ title, description, kind: "operation" as const, scope: "project" as const,
   effect: "local_write" as const, audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [], output_schema: HOME_LAYOUT_STATE_SCHEMA });
+
+/** A custom web block asset rendered inside a home `custom_page` block (batch 113 home cut 2; no version/CAS/approval/count cap). */
+export interface HomeCustomPageAsset {
+  asset_id: string;
+  title: string;
+  html: string;
+  css: string;
+  js: string;
+  updated_at: string;
+}
+const HOME_CUSTOM_PAGE_ASSET_SCHEMA = { type: "object", required: ["asset_id", "title", "html", "css", "js", "updated_at"],
+  properties: { asset_id: text, title: { type: "string" }, html: { type: "string" }, css: { type: "string" }, js: { type: "string" }, updated_at: { type: "string" } } } as const;
+
+export const homeCustomPageActions = {
+  read: {
+    capability_id: "surfaces.home-custom-pages.read",
+    version: 1,
+    operation: "query",
+    action: { title: "读首页自定义网页块", description: "读取本项目首页自定义网页块的 HTML/CSS/JS 内容",
+      kind: "query", scope: "project", effect: "read", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
+      input_schema: inputSchemaFor<{ asset_id?: string }>()({ type: "object", properties: { asset_id: text } }),
+      output_schema: { type: "object", required: ["assets"], properties: { assets: { type: "array", items: HOME_CUSTOM_PAGE_ASSET_SCHEMA } } } },
+  } as ActionDefinition<{ asset_id?: string }, { assets: HomeCustomPageAsset[] }>,
+  save: {
+    capability_id: "surfaces.home-custom-pages.save",
+    version: 1,
+    operation: "command",
+    action: { title: "保存首页自定义网页块", description: "保存或更新首页自定义网页块，立即生效",
+      kind: "operation", scope: "project", effect: "local_write", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
+      input_schema: inputSchemaFor<{ asset_id?: string; title: string; html: string; css: string; js: string }>()({
+        type: "object", required: ["title", "html", "css", "js"],
+        properties: { asset_id: text, title: { type: "string" }, html: { type: "string" }, css: { type: "string" }, js: { type: "string" } },
+      }),
+      output_schema: { type: "object", required: ["asset"], properties: { asset: HOME_CUSTOM_PAGE_ASSET_SCHEMA } } },
+  } as ActionDefinition<{ asset_id?: string; title: string; html: string; css: string; js: string }, { asset: HomeCustomPageAsset }>,
+  delete: {
+    capability_id: "surfaces.home-custom-pages.delete",
+    version: 1,
+    operation: "command",
+    action: { title: "删除首页自定义网页块", description: "删除指定的首页自定义网页块",
+      kind: "operation", scope: "project", effect: "local_write", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
+      input_schema: inputSchemaFor<{ asset_id: string }>()({ type: "object", required: ["asset_id"], properties: { asset_id: text } }),
+      output_schema: { type: "object", required: ["deleted"], properties: { deleted: { type: "boolean" } } } },
+  } as ActionDefinition<{ asset_id: string }, { deleted: boolean }>,
+};
 
 /**
  * The person's own home layout, kept per person in the project and carried only to the person's own devices. The person and the assistant

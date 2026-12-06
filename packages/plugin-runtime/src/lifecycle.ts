@@ -37,7 +37,7 @@ export interface PluginHostLifecycle {
    */
   generation(pluginId: string): number | undefined;
   /** Durable identity from Runtime; unlike generation(), it survives Host restart. `grants` are the permissions the owner granted it. */
-  installation(pluginId: string): { install_id: string; installation_generation: string; running: boolean; grants: readonly string[] } | undefined;
+  installation(pluginId: string): { install_id: string; installation_generation: string; manifest_digest: string; running: boolean; grants: readonly string[] } | undefined;
   enabledPluginIds(): readonly string[];
   /** Passive observation: never starts, enables, recovers or creates an owner store. */
   activeInstance?(pluginId: string): PluginActiveInstance | undefined;

@@ -34,7 +34,7 @@ function recoveryView(ports: RecoveryPorts, cursor: PluginEventCursorRecord): Pl
   return {
     cursor, event, subscriber_name: ports.lifecycle.manifest(cursor.subscriber_plugin_id)?.name ?? cursor.subscriber_plugin_id,
     source_name: ports.lifecycle.manifest(cursor.source_plugin_id)?.name ?? cursor.source_plugin_id,
-    can_recover: reason === null, unavailable_reason: reason,
+    subscriber_manifest_digest: current?.manifest_digest ?? null, can_recover: reason === null, unavailable_reason: reason,
   };
 }
 
@@ -51,7 +51,7 @@ export function resolveEventRecovery(ports: RecoveryPorts & { now(): Date; busy(
     || typeof input.expected_revision !== "string" || !actorId.trim()
     || !Number.isSafeInteger(input.type_version) || input.type_version < 1
     || [input.subscriber_plugin_id, input.source_plugin_id, input.event_type_id, input.event_id,
-      input.expected_install_id, input.expected_generation].some(value => typeof value !== "string" || !value)) {
+      input.expected_install_id, input.expected_generation, input.expected_manifest_digest].some(value => typeof value !== "string" || !value)) {
     throw new PluginEventError("plugin.event_recovery_invalid", "请重新读取待核对事件后再确认");
   }
   const previous = ports.repository.cursor(ports.projectId, input.subscriber_plugin_id, input,
@@ -60,7 +60,7 @@ export function resolveEventRecovery(ports: RecoveryPorts & { now(): Date; busy(
     throw new PluginEventError("plugin.event_recovery_changed", "待核对事件已变化，请重新读取后确认");
   }
   const view = recoveryView(ports, previous);
-  if (!view.can_recover || view.event?.event_id !== input.event_id
+  if (!view.can_recover || view.subscriber_manifest_digest !== input.expected_manifest_digest || view.event?.event_id !== input.event_id
     || ports.busy(input.subscriber_plugin_id, input.source_plugin_id)) {
     throw new PluginEventError("plugin.event_recovery_changed", view.unavailable_reason ?? "插件或原处理已变化，请重新读取后确认");
   }

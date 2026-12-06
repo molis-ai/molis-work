@@ -123,8 +123,9 @@ export function createPluginSectionsBinding(port:Port,collectionId:string,defini
 /** Trusted platform tables exist only in the reference scratch; they are never plugin-owned objects. */
 export function sectionsPlatformPrelude(manifest:PluginManifest):string{
   const selected=(manifest.sync?.collections??[]).filter(c=>c.sections);
+  const hasPartitionJournal = manifest.databases?.partition !== undefined && manifest.permissions.some(entry => entry.permission === "journal:project");
   return (selected.some(c=>c.sections!.platform.includes('relation-edges'))?CONTEXT_LEDGER_SCHEMA:'') +
-    (selected.some(c=>c.sections!.journal)?LOCAL_JOURNAL_SCHEMA_SQL:'');
+    (!hasPartitionJournal && selected.some(c=>c.sections!.journal)?LOCAL_JOURNAL_SCHEMA_SQL:'');
 }
 /** Changes to the explicitly joined platform slice participate in the same current baseline. */
 export function sectionsPlatformSchema(manifest:PluginManifest,collectionId:string,namespace:string):string{

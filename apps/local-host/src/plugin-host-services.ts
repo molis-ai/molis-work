@@ -289,7 +289,7 @@ function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: Plu
       assertActive();
       context.requireGrant(permission);
     };
-    return openPartitionPluginDatabase(scope, options.home.directory, definition.manifest, authorize, context);
+    return openPartitionPluginDatabase(scope, options.home.directory, definition.manifest, authorize, context, undefined, options.actor_id);
   }
   const library = homeLibraryFor(definition, options.databaseFor?.(definition), options.record?.(context.install_id) ?? null);
   if (library === undefined) return undefined;

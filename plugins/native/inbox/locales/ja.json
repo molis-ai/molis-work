@@ -160,6 +160,7 @@
     "inbox.actions.search-entries.title": "検索対象の Inbox 項目を一覧表示",
     "inbox.actions.search-entries.description": "検索インデックスの作成・更新のために Inbox 項目を分割して一覧表示します。読み取り専用です。",
     "inbox.actions.events.title": "Inbox の動き",
-    "inbox.actions.events.description": "指定期間内に注目すべき Inbox の動きと開く先を読み取り、ホームやブリーフに表示します。操作は実行しません。"
+    "inbox.actions.events.description": "指定期間内に注目すべき Inbox の動きと開く先を読み取り、ホームやブリーフに表示します。操作は実行しません。",
+    "inbox.project-deletion.data": "Inbox の次の一手ルール設定と処理履歴"
   }
 }

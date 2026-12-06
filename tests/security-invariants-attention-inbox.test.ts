@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { attentionReader, createPluginPlatform, forgetAttentionHandlingEverywhere, LocalProjectDatabase, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { attentionReader, createPluginPlatform, forgetAttentionHandlingEverywhere, LocalProjectDatabase, partitionPluginScope, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { PLUGIN_ATTENTION_WRITE_PERMISSION, type PluginLifecycleState, type PluginManifest, type PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -19,7 +19,7 @@ import { GOALS_PLUGIN_ID, goalsManifest } from "@molis-ai/molis-work-plugin-goal
 import { createInboxPlugin, INBOX_ACTION_PERMISSIONS, inboxActions, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { createPluginRuntimeReleaseArtifact, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { attentionEntries, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { assertPortableConfig } from "@molis-ai/molis-work-storage";
+import { assertPortableConfig, ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installDatabaseFor, recordInstallation } from "./fixtures/plugin-installations.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -180,13 +180,17 @@ test("RAC-807 (f) the merged read pages by cursor across owners, as many as ther
 // owner stopped after the call was admitted, and even while a status change waited for its last check, has its rows gone from that read.
 async function runtimeInbox(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-runtime-inbox-"));
-  const store = new LocalProjectDatabase(join(directory, "project.db"));
+  ensureStorageSpace(directory);
+  const dbPath = partitionDatabasePath(directory, PROJECT);
+  mkdirSync(dirname(dbPath), { recursive: true });
+  const store = new LocalProjectDatabase(dbPath);
   writeProjectRoot(store.db, PROJECT, new Date().toISOString());
   const actions = pluginActions(store, PROJECT);
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event), eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const running = createPluginPlatform({ actions, project_id: PROJECT, actor_id: "tester", db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    home: { directory, completeText: () => null } });
+    home: { directory, completeText: () => null },
+    partitionScope: partitionPluginScope(directory, PROJECT, inboxManifest.plugin_uuid, inboxManifest.plugin_uuid) });
   t.after(async () => {
     try {
       await running.closeCoordination();

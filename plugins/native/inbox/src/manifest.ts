@@ -4,7 +4,7 @@ import { inboxNextScene } from "./scenes.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { INBOX_UI_CONTRIBUTION_ID, inboxPresentation } from "./ui.js";
 import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, inboxActions } from "./actions.js";
-import { INBOX_PROJECT_DATABASE } from "./database.js";
+import { INBOX_DATABASE } from "./database.js";
 
 import { INBOX_PLUGIN_ID, INBOX_TEXT_PREFIX } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
@@ -67,7 +67,7 @@ export const inboxManifest: PluginManifest = {
     { route_id: "inbox.judgment.write", method: "POST", path: "/judgment", permission: "inbox:write" },
     { route_id: "inbox.judgment.evaluate", method: "POST", path: "/judgment/evaluate", permission: "inbox:read" },
   ],
-  databases: { project: INBOX_PROJECT_DATABASE },
+  databases: { partition: INBOX_DATABASE },
   capabilities: { provides: [] },
   artifacts: { produces: [], consumes: [] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: INBOX_TEXT_PREFIX },

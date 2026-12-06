@@ -1,12 +1,13 @@
 import { realpathSync } from "node:fs";
-import { nativeSqliteOwnerBoundary, snapshotFileStat, sqliteBaselineTriggers, type LibraryTransactionHooks } from '@molis-ai/molis-work-storage';
+import { LocalSqliteJournal, nativeSqliteOwnerBoundary, snapshotFileStat, sqliteBaselineTriggers, type LibraryTransactionHooks } from '@molis-ai/molis-work-storage';
 import { pluginSyncLibraryManifest, pluginSyncBusinessRecord, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
 import { pluginSyncForVerifiedLibrary } from './plugin-sync-verified-library.js';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-storage';
-import type { PluginDatabase, PluginDatabaseDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PROJECT_JOURNAL_PERMISSION, type PluginDatabase, type PluginDatabaseDeclaration, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
 import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginDatabaseClient } from "./plugin-database-client.js";
+import { projectJournalBinding } from "./plugin-project-journal.js";
 import { pinnedArtifactRoot, type ProjectArtifactRoot } from "./plugin-artifact-root.js";
 import type { ArtifactHomeLibrary } from "./plugin-artifact-row-library.js";
 import { artifactRowReplication } from "./plugin-artifact-row-sql.js";
@@ -43,7 +44,7 @@ export function openPluginDatabase(home: string, pluginUuid: string, declaration
  */
 export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: string, manifest: PluginManifest, authorize: (permission: string) => void,
   instance: PluginInstance, borrow?: (path: string, open: () => ReturnType<typeof openPartitionPluginLibrary>) =>
-    { db: ReturnType<typeof openPartitionPluginLibrary>; release(): void }): OpenedPluginDatabase {
+    { db: ReturnType<typeof openPartitionPluginLibrary>; release(): void }, actorId = ""): OpenedPluginDatabase {
   const business = manifest.databases?.partition;
   if (!business) throw new Error(`插件 ${manifest.plugin_uuid} 没有申报分区独立库`);
   authorize("storage:private");
@@ -68,13 +69,13 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
     if (attentionOwner) hooks.afterCommit(() => attentionChanged(scope.partition_id));
   } : undefined;
   return libraryServices({ home: realHome, declaration, business, writer: connections.writer, reader: connections.reader, root, path,
-    partitionId: scope.partition_id, manifest, authorize, instance, close: connections.close, ...(changed ? { changed } : {}) });
+    partitionId: scope.partition_id, actorId, manifest, authorize, instance, close: connections.close, ...(changed ? { changed } : {}) });
 }
 
 function libraryServices(options: {
   home: string; declaration: PluginDatabaseDeclaration; business: PluginDatabaseDeclaration | undefined;
   writer: ReturnType<typeof openReadOnlyHomeSqlite>; reader: ReturnType<typeof openReadOnlyHomeSqlite>;
-  root: ProjectArtifactRoot | undefined; path?: string; partitionId?: string; manifest: PluginManifest | undefined;
+  root: ProjectArtifactRoot | undefined; path?: string; partitionId?: string; actorId?: string; manifest: PluginManifest | undefined;
   authorize: (permission: string) => void; instance: PluginInstance; close(): void;
   /** Told of every statement that changed rows, inside the transaction, with its hooks; never fails the write. */
   changed?(hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">): void;
@@ -88,9 +89,12 @@ function libraryServices(options: {
     const businessTriggers = business ? sqliteBaselineTriggers(business.schema) : new Map<string,string>();
     const reads = record ? nativeSqliteOwnerBoundary(reader, new Set(record.objects), triggers, businessTriggers) : undefined;
     const writes = record ? nativeSqliteOwnerBoundary(writer, new Set(record.objects), triggers, businessTriggers) : undefined;
+    const journal = manifest && options.partitionId !== undefined && manifest.permissions.some(entry => entry.permission === PROJECT_JOURNAL_PERMISSION)
+      ? projectJournalBinding({ project_id: options.partitionId, actor_id: options.actorId ?? "", writer: new LocalSqliteJournal(writer), reader: new LocalSqliteJournal(reader) }, authorize, instance, manifest.plugin_uuid)
+      : undefined;
     const client = pluginDatabaseClient({ reader, writer, inTransaction: () => writer.isTransaction, ...(options.changed ? { changed: options.changed } : {}),
       ...(reads && writes ? {perform: <T>(connection: typeof writer, sql: string, parameters: readonly import("@molis-ai/molis-work-contracts/platform/plugin").PluginSqlValue[], mode: 'read' | 'write', run: () => T) => (connection === reader ? reads : writes)(sql, parameters, mode, run)} : {}),
-    }, declaration, authorize, instance, () => closed);
+    }, declaration, authorize, instance, () => closed, journal);
     const assertActive = () => { if (closed) throw new Error('PLUGIN_LIBRARY_CLOSED'); authorize('storage:private'); };
     const sync = manifest && business && writes ? pluginSyncForVerifiedLibrary({home, manifest, declaration: business, db: writer, client, databasePath: writer.location() ?? undefined,
       ...(options.partitionId === undefined ? {} : { projectId: options.partitionId }),

@@ -18,6 +18,9 @@ export interface PluginDatabaseReader {
  * activation and live transaction; a retained or copied handle cannot start another write.
  */
 export interface PluginDatabaseTransaction extends PluginDatabaseReader {
+  readonly journal?: PluginJournalWriter;
+  /** Proof joined to this transaction by the platform, available while applying the original reviewed command. */
+  readonly decision?: ProjectTrustedDecision;
   run(sql: string, parameters?: readonly PluginSqlValue[]): { changes: number | bigint };
   /**
    * Runs `body` (synchronously) so that what it writes can be undone without ending the transaction: when `body` says `keep: false`,
@@ -31,6 +34,14 @@ export interface PluginDatabaseTransaction extends PluginDatabaseReader {
 }
 
 export interface PluginDatabase extends PluginDatabaseReader {
+  /** This plugin's own domain journal (`events` and `idempotency_records`), when it holds `journal:project` (S-63). */
+  readonly journal?: PluginJournalReader;
+  /** Project-wide and original-publisher rules relevant to this activation's objects. */
+  readonly approvalRules?: { read(history?: boolean): ProjectApprovalRules };
+  /** The original publisher's decisions in this partition's library. */
+  readonly approvalHistory?: {
+    read(id: string): ProjectTrustedDecision | null;
+  };
   /** Wait for current action authority, then run one synchronous transaction. Async bodies are rejected and rolled back. */
   transaction<T>(beforeEffect: () => Promise<void>, write: (transaction: PluginDatabaseTransaction) => T): Promise<T>;
   /**

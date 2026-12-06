@@ -13,7 +13,7 @@ export { INBOX_PLUGIN_ID, INBOX_PROJECT_PLUGIN_ID, inboxManifest } from "./manif
 export { inboxNextScene, inboxSceneBindingId, createInboxSceneHandler, createInboxJudgmentTrigger } from "./scenes.js";
 export { inboxJudgmentTrigger } from "./judgment-trigger.js";
 export type { InboxScenePorts, InboxJudgmentSubject, InboxJudgmentTriggerOptions } from "./scenes.js";
-export { INBOX_PROJECT_DATABASE, INBOX_SCENE_BINDINGS_SCHEMA_SQL } from "./database.js";
+export { INBOX_DATABASE, INBOX_SCENE_BINDINGS_SCHEMA_SQL } from "./database.js";
 export { InboxSceneBindings, type InboxSql } from "./scene-bindings.js";
 export { createInboxSceneRuntime, judgmentContent, withStagedFeedContent, type InboxFeedContent, type InboxSceneEntry, type InboxSceneJudgmentInput, type InboxSceneRule, type InboxSceneRuntimeOptions } from "./scene-runtime.js";
 export { createInboxPlugin } from "./plugin.js";

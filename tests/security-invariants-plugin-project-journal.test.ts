@@ -7,7 +7,7 @@ import { ActionError, type ActionCallContext, type ActionDefinition } from "@mol
 import type {
   PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginProjectDatabaseTransaction,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openPartitionPluginDatabase, partitionPluginScope, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred } from "./fixtures/home-runtime.js";
@@ -349,4 +349,58 @@ test("S-63 two installs whose ids are dot-prefixes of each other are strangers t
   assert.deepEqual(await get(parent, "child.probe.note"), { request_hash: "parent-hash", outcome: { by: "parent-hash" } });
   assert.deepEqual(await get(kid, "probe.note"), { request_hash: "child-hash", outcome: { by: "child-hash" } });
   assert.equal(await get(parent, "probe.note"), null, "the parent does not find the child's record under the child's name");
+});
+
+test("S-63 (113-4 own-library): partition DB journal enforces actor ownership, blocks direct SQL to events/idempotency_records, and commits atomically with plugin rows", async t => {
+  const home = mkdtempSync(join(tmpdir(), "plugin-partition-journal-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const id = testPluginUuid("com.example.partjournal");
+  const manifest: PluginManifest = {
+    plugin_uuid: id, name: "Partition Journal Probe", kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: ["storage:private", "partjournal:read", "partjournal:write", JOURNAL].map(permission => ({ permission, reason: "测试" })),
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    databases: { partition: { version: 1, read_permission: "partjournal:read", write_permission: "partjournal:write",
+      schema: "CREATE TABLE IF NOT EXISTS part_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" } },
+  };
+  let journalAllowed = true;
+  const scope = partitionPluginScope(home, DEMO_PROJECT_ID, id, id);
+  const opened = openPartitionPluginDatabase(scope, home, manifest, permission => {
+    if (permission === JOURNAL && !journalAllowed) throw new ActionError("actions.forbidden", "journal revoked");
+  }, { install_id: id, installation_generation: "1" }, undefined, HOST_ACTOR);
+  t.after(() => opened.close());
+
+  // Direct SQL to platform journal tables is blocked by nativeSqliteOwnerBoundary (S-63).
+  assert.throws(() => opened.client.all("SELECT * FROM events"));
+  assert.throws(() => opened.client.all("SELECT * FROM idempotency_records"));
+  await assert.rejects(opened.client.transaction(async () => {}, tx => { tx.run("INSERT INTO events (event_id, project_id, actor_id, type, object_type, object_id, reason, payload_json, at) VALUES ('x','p','a','t','o','1','r','{}','2026-01-01')"); }));
+
+  // Actor spoofing is refused and rolls back both the business row and the journal write.
+  await assert.rejects(opened.client.transaction(async () => {}, tx => {
+    tx.run("INSERT INTO part_notes (text) VALUES (?)", ["spoofed"]);
+    tx.journal!.appendEvent({ eventId: "ev-spoof", actorId: "someone-else", type: "note.added", objectType: "note", objectId: "1", reason: "test", payload: {}, at: AT });
+  }), { code: "actions.forbidden" });
+  assert.deepEqual(opened.client.all("SELECT text FROM part_notes"), []);
+  assert.deepEqual(opened.client.journal!.readEventsDescending(), []);
+
+  // Revoking journal:project blocks writes and reads immediately and rolls back the business row.
+  journalAllowed = false;
+  await assert.rejects(opened.client.transaction(async () => {}, tx => {
+    tx.run("INSERT INTO part_notes (text) VALUES (?)", ["revoked"]);
+    tx.journal!.appendEvent({ eventId: "ev-revoked", actorId: HOST_ACTOR, type: "note.added", objectType: "note", objectId: "2", reason: "test", payload: {}, at: AT });
+  }), { code: "actions.forbidden" });
+  assert.throws(() => opened.client.journal!.readEventsDescending(), { code: "actions.forbidden" });
+  assert.deepEqual(opened.client.all("SELECT text FROM part_notes"), []);
+
+  // Authorized transaction commits business row, journal event, and idempotency record atomically in the own partition DB.
+  journalAllowed = true;
+  await opened.client.transaction(async () => {}, tx => {
+    tx.run("INSERT INTO part_notes (text) VALUES (?)", ["ok"]);
+    tx.journal!.appendEvent({ eventId: "ev-ok", actorId: HOST_ACTOR, type: "note.added", objectType: "note", objectId: "3", reason: "test", payload: { ok: true }, at: AT });
+    tx.journal!.putIdempotency({ actorId: HOST_ACTOR, operation: "note.add", key: "k1", requestHash: "h1", outcome: { id: 3 }, at: AT });
+  });
+  assert.deepEqual(opened.client.all("SELECT text FROM part_notes").map(row => row.text), ["ok"]);
+  assert.equal(opened.client.journal!.readEventsDescending().length, 1);
+  assert.equal(opened.client.journal!.readEventsDescending()[0]?.object_id, "3");
+  assert.deepEqual(opened.client.journal!.getIdempotency(HOST_ACTOR, "note.add", "k1"), { request_hash: "h1", outcome: { id: 3 } });
 });

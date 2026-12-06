@@ -3,7 +3,7 @@ import {
   PROJECT_JOURNAL_PERMISSION, type PluginJournalReader, type PluginJournalWriter,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginInvocation, inPluginInstance, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
+import type { JournalSqliteDatabase, LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 
 /**
  * What the project's journal is made of for one installation (PG-094 S9-0): the project and the actor the Host runs its plugins as
@@ -22,9 +22,9 @@ export interface ProjectJournalPorts {
   /** The one actor a write may name outside every action (a route, a timer, `start`): there is no caller to ask. */
   readonly actor_id: string;
   /** Over the connection a write transaction runs on, so a journal row joins the plugin's own rows in one transaction. */
-  readonly writer: LocalSqliteJournal;
+  readonly writer: LocalSqliteJournal<JournalSqliteDatabase>;
   /** Over the read-only connection of the same library. */
-  readonly reader: LocalSqliteJournal;
+  readonly reader: LocalSqliteJournal<JournalSqliteDatabase>;
 }
 
 /** The journal the client adds to a database and to each of its write transactions; `check` is what that handle asks first. */
@@ -57,7 +57,7 @@ export function projectJournalBinding(ports: ProjectJournalPorts, authorize: (pe
   const bare = (name: string) => name.slice(namespace.length);
   const permit = (check: () => void) => () => { check(); authorize(PROJECT_JOURNAL_PERMISSION); };
   const actor = (actorId: string) => assertActor(instance, ports.actor_id, actorId);
-  const reads = (journal: LocalSqliteJournal, ask: () => void): PluginJournalReader => ({
+  const reads = (journal: LocalSqliteJournal<JournalSqliteDatabase>, ask: () => void): PluginJournalReader => ({
     eventCursor(objectType) { ask(); return journal.ownedEventCursor(projectId, namespace, objectType === undefined ? undefined : named(objectType)); },
     readEventsDescending() {
       ask();

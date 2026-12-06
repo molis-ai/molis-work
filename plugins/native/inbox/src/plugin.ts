@@ -93,9 +93,9 @@ export function createInboxPlugin(): PluginDefinition {
   return { manifest: inboxManifest, async start(context) {
     for (const permission of inboxManifest.permissions) context.requireGrant(permission.permission);
     const projectId = context.project_id, services = context.services;
-    const attention = services?.attention, database = services?.project_database, scenes = services?.scenes, judgments = services?.judgments, own = services?.actions, directory = own?.directory;
+    const attention = services?.attention, database = services?.database, scenes = services?.scenes, judgments = services?.judgments, own = services?.actions, directory = own?.directory;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Inbox 只属于一个项目");
-    if (!services || !attention || !database || !scenes || !judgments || !own || !directory) throw new ActionError("actions.unredeemed", "Inbox 需要注意力、项目库、场景、判断账与动作目录服务");
+    if (!services || !attention || !database?.journal || !scenes || !judgments || !own || !directory) throw new ActionError("actions.unredeemed", "Inbox 需要注意力、分区独立库与日志、场景、判断账与动作目录服务");
     const ask = <Output>(reference: ActionReference, input: unknown) => directory.invoke<Output>(reference, input);
     const feedMissing = (error: unknown) => error instanceof ActionError && (error.code === "actions.dependency_missing" || error.code === "actions.plugin_disabled");
     const recordOf = (entry: AttentionEntryRecord): InboxActionEntry => ({ ...entry, project_id: projectId, entry_key: attentionEntryKey(entry) });
@@ -154,7 +154,7 @@ export function createInboxPlugin(): PluginDefinition {
         // The ledger has already committed this recommendation. The journal below owns a separate transaction.
         invalidate(["self", "home"], [judgment.subject.id]);
         await database.transaction(() => caller.beforeEffect(), tx => {
-          tx.journal.appendEvent({ eventId: `event-${randomUUID()}`, actorId: caller.audit_actor_id ?? caller.actor_id, type: "judgment_completed", objectType: "judgment",
+          tx.journal!.appendEvent({ eventId: `event-${randomUUID()}`, actorId: caller.audit_actor_id ?? caller.actor_id, type: "judgment_completed", objectType: "judgment",
             objectId: judgment.judgment_id, reason: judgment.outcome, payload: { judgment_id: judgment.judgment_id }, at: judgment.created_at });
         });
       } });

@@ -115,11 +115,9 @@ test("PLIB-01, PLIB-13: the library's baseline imports no plugin package, so no 
 });
 
 test("RAC-2362 PLIB-02: every plugin's declared tables match the complete current business fixture", () => {
-  assert.deepEqual(declaring.map(manifest => manifest.plugin_uuid).sort(), ["04e96c4f-993a-405f-8b01-d65d1b47ef51", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", "4bf2ba62-9fbf-4992-afb8-a439d8224336"]);
+  assert.deepEqual(declaring.map(manifest => manifest.plugin_uuid).sort(), ["04e96c4f-993a-405f-8b01-d65d1b47ef51", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "4bf2ba62-9fbf-4992-afb8-a439d8224336"]);
   const expected = shape(fixture("goal-event-history/approved.sql")).tables;
   for (const manifest of declaring) {
-    // The business fixture does not activate Inbox's optional scene-binding store.
-    if (manifest.plugin_uuid === "41df8c2c-f1c7-4cd6-8f20-e59848760bc1") continue;
     for (const [table, now] of Object.entries(shape(manifest.databases!.project!.schema).tables)) {
       assert.ok(expected[table], `${table} is present in the independent current fixture`);
       assert.deepEqual(now, expected[table], table);

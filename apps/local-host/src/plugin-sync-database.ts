@@ -1,8 +1,8 @@
 import { sectionsPlatformPrelude, sectionsPlatformSchema } from './plugin-sync-sections.js';
 import { createHash } from 'node:crypto';
-import type { PluginManifest, PluginDatabaseDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { PROJECT_JOURNAL_PERMISSION, type PluginManifest, type PluginDatabaseDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { assertPluginSyncDeclarations, type PluginProjectDatabaseRecord } from '@molis-ai/molis-work-plugin-runtime';
-import { describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers, replicaSchemaSql, compileSyncTrackingSql, compileAggregateTrackingSql, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { PLUGIN_JOURNAL_SCHEMA_SQL, describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers, replicaSchemaSql, compileSyncTrackingSql, compileAggregateTrackingSql, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
 
 /** Stable across activations, isolated by plugin UUID and collection: the same identity as the cloud namespace. */
 export function pluginSyncNamespace(manifest: PluginManifest, collectionId: string): string {
@@ -30,11 +30,15 @@ export function pluginSyncDatabaseDeclaration<T extends PluginDatabaseDeclaratio
   assertPluginSyncDeclarations(manifest, pluginSyncBusinessTables(declaration));
   const businessObjects = Object.entries(describeSqliteBaseline(declaration).tables).flatMap(([table, shape]) => [table, ...shape.indexes.map(index => index.name)]);
   businessObjects.push(...sqliteBaselineTriggers(declaration.schema).keys());
-  const technical = (manifest.sync?.collections ?? []).map(collection => {
+  const isPartition = manifest.databases?.partition !== undefined
+    && (manifest.databases.partition === declaration || (manifest.databases.partition.version === declaration.version && manifest.databases.partition.schema === declaration.schema));
+  const needsJournal = isPartition && manifest.permissions.some(entry => entry.permission === PROJECT_JOURNAL_PERMISSION);
+  const platformTables = needsJournal ? [PLUGIN_JOURNAL_SCHEMA_SQL] : [];
+  const technical = [...platformTables, ...(manifest.sync?.collections ?? []).map(collection => {
     const namespace = pluginSyncNamespace(manifest, collection.id);
     if (businessObjects.some(name => name.toLowerCase().startsWith(namespace + '_'))) throw new Error('SYNC_TECHNICAL_NAME_RESERVED');
     return pluginSyncJournalSchema(namespace) + '\n' + compileSyncTrackingSql(collection.tracking ?? [], namespace) + '\n' + compileAggregateTrackingSql(collection.aggregates ?? [], namespace) + '\n' + sectionsPlatformSchema(manifest, collection.id, namespace);
-  }).join('\n');
+  })].join('\n');
   return technical ? { ...declaration, schema: declaration.schema + '\n' + technical } : declaration;
 }
 

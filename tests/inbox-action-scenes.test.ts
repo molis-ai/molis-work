@@ -4,7 +4,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginPagesFor, runningPluginPlatform, seedDemoBoard, DEMO_PROJECT_ID, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, partitionPluginScope, pluginPagesFor, runningPluginPlatform, seedDemoBoard, DEMO_PROJECT_ID, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { openHomeSqliteFile } from "@molis-ai/molis-work-storage";
 import { inboxActions, inboxContentActions, inboxManifest, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS, type InboxJudgmentState } from "@molis-ai/molis-work-plugin-inbox";
 import { feedContentActions, feedInboxActions, feedItemActions, type FeedJudgmentCatalog } from "@molis-ai/molis-work-plugin-feed";
 import { createFunctionsService, ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
@@ -17,6 +18,12 @@ import { sceneCandidateMeter, type SceneCandidateCounts } from "./fixtures/scene
 import { openTestHome } from "./fixtures/test-home.js";
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+
+function readInboxEvents<Row = Record<string, unknown>>(home: string, projectId: string, sql: string, ...params: readonly (string | number | null)[]): Row[] {
+  const db = openHomeSqliteFile(partitionPluginScope(home, projectId, inboxManifest.plugin_uuid, inboxManifest.plugin_uuid).libraryPath(), { readOnly: true });
+  try { return db.prepare(sql).all(...params) as Row[]; }
+  finally { db.close(); }
+}
 
 test("QEA-91 Inbox yields between committed judgments so a pending cancellation stops later writes and remaining entries can retry", async t => {
   const home = await mkdtemp(join(tmpdir(), "inbox-batch-cancel-"));
@@ -71,9 +78,7 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
       assert.deepEqual(changes(), entries.map(entry => noticeFor(attentionEntryKey(entry))));
       const records = history();
       assert.deepEqual(records.map(record => record.subject.id).sort(), entries.map(entry => attentionEntryKey(entry)).sort(), "one record per entry, including the committed first result");
-      await host.withProject(reference, runtime => {
-        for (const record of records) assert.equal(runtime.store.db.prepare("SELECT COUNT(*) AS n FROM events WHERE object_id = ?").get(record.judgment_id)?.n, 1);
-      });
+      for (const record of records) assert.equal(readInboxEvents(home, reference.project_id, "SELECT * FROM events WHERE object_id = ?", record.judgment_id).length, 1);
     } finally { stop(); }
   } finally { if (pending) clearImmediate(pending); await host.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -130,10 +135,8 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
       );
       assert.equal(calls, 2, "revocation during entry 1 halts before entry 2 starts");
       assert.deepEqual(history().map(record => record.subject.id), [attentionEntryKey(entries[0]!)], "neither entry 1 nor entry 2 writes a judgment");
-      await host.withProject(reference, runtime => {
-        const rows = runtime.store.db.prepare("SELECT object_id FROM events WHERE type LIKE '%judgment_completed'").all() as Array<{ object_id: string }>;
-        assert.deepEqual(rows.map(row => row.object_id), [history()[0]!.judgment_id], "only entry 0's judgment event is persisted");
-      });
+      const rowsAfterRevoke = readInboxEvents<{ object_id: string }>(home, reference.project_id, "SELECT object_id FROM events WHERE type LIKE '%judgment_completed'");
+      assert.deepEqual(rowsAfterRevoke.map(row => row.object_id), [history()[0]!.judgment_id], "only entry 0's judgment event is persisted");
 
       // 2) Mid-batch plugin disablement from a concurrent task while entry 2 awaits judgment: entry 2 & 3 must be rejected before any DB write.
       calls = 0;
@@ -158,10 +161,8 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
         [attentionEntryKey(entries[0]!), attentionEntryKey(entries[1]!)].sort(),
         "disabled plugin prevents entry 2 and entry 3 from writing to the judgment ledger",
       );
-      await host.withProject(reference, runtime => {
-        const rows = runtime.store.db.prepare("SELECT object_id FROM events WHERE type LIKE '%judgment_completed'").all() as Array<{ object_id: string }>;
-        assert.deepEqual(rows.map(row => row.object_id).sort(), committed.map(record => record.judgment_id).sort(), "only committed entries 0 and 1 have judgment events in the project DB");
-      });
+      const rowsAfterDisable = readInboxEvents<{ object_id: string }>(home, reference.project_id, "SELECT object_id FROM events WHERE type LIKE '%judgment_completed'");
+      assert.deepEqual(rowsAfterDisable.map(row => row.object_id).sort(), committed.map(record => record.judgment_id).sort(), "only committed entries 0 and 1 have judgment events in Inbox's own partition DB");
     } finally { stopProvider(); }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -285,9 +286,9 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
     assert.match(inputs[0]!, /原文内容/);
     await host.withProject(reference, runtime => {
       assert.equal(createLocalFeedApplication(runtime.store.db).getInboxEntry(runtime.project_id, entry.entry_id).status, "open", "a suggestion cannot complete the item");
-      const events = runtime.store.db.prepare("SELECT * FROM events WHERE object_id = ?").all(result.judgments[0]!.judgment_id);
-      assert.equal(events.length, 1, "Feed receives the actual judgment event");
     });
+    const events = readInboxEvents(home, reference.project_id, "SELECT * FROM events WHERE object_id = ?", result.judgments[0]!.judgment_id);
+    assert.equal(events.length, 1, "Inbox records the actual judgment event in its own partition DB");
     // Rebinding to the same function while it answers moves the configuration revision only: the paid answer is kept (decision 70, D-34).
     duringJudgment = async () => { duringJudgment = undefined; await scenes.bind(caller, { ...before[0]!, title: "changed while waiting" }); };
     await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] });

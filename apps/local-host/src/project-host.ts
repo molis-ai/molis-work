@@ -32,7 +32,7 @@ import { projectSurfaceHome } from "./surface-home-http.js";
 import { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { openProjectSchedulers, closeProjectSchedulers } from "./project-schedulers.js";
-import { precompileActionSchemas, refuseCall, type CallReports } from "@molis-ai/molis-work-kernel";
+import { precompileActionSchemas, refuseCall, type ActionSelection, type CallReports } from "@molis-ai/molis-work-kernel";
 import { createConnectorMcpDirectory, type ConnectorMcpDirectory } from "./connector-mcp-actions.js";
 import { projectPluginMembershipActionProvider, openProjectWorkspaceProvider, type ProjectCatalogOwner } from "./project-workspace-actions.js";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
@@ -327,12 +327,7 @@ export class MolisWorkLocalHost {
       const { pages, release } = retainHostPluginPages(home);
       const unbind = pages.events.bindSubjectReader(shellSubjectReader(this));
       const attention = onAttentionChangeOf(project => pages.events.attention(project));
-      const search = pages.events.listen(frame => {
-        if (frame.kind !== "invalidate" || !frame.topics.includes("search")) return;
-        const live = pages.refreshOwner(frame.plugin_uuid, frame.partition_id);
-        if (live) this.search?.changed(live.owner.provider_id, frame.partition_id, frame.revision);
-      });
-      this.stopShellEvents = () => { attention(); search(); unbind(); release(); };
+      this.stopShellEvents = () => { attention(); unbind(); release(); };
     }
     if (home) this.assistantStore = assistantStoreFor(home);
     if (home) this.homePlugins = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, ownerClosing: () => !!this.closing.started,
@@ -511,7 +506,9 @@ export class MolisWorkLocalHost {
   }
 
   /** Registered declarations only: no Runtime preparation, availability policy or execution authority. */
-  inspectActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) { return this.host.inspectActionMetadata(caller, reference); }
+  inspectActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference, select?: ActionSelection) {
+    return this.host.inspectActionMetadata(caller, reference, select);
+  }
 
   inspectOneActionMetadata(caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference) {
     return this.host.inspectOneActionMetadata(caller, action, reference);

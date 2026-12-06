@@ -194,7 +194,9 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     const deny = { allowed: false };
     if (request.appId !== APP_ID) return deny;
     if (request.purgeSelection) return { allowed: inspection(caller, request, state, session) };
-    const operation = request.operation, managing = caller.person === true && caller.purpose === "management";
+    // An erase (user decision 61) purges the memory it replaced the way the person's own management does: its reads of what the
+    // purge clears and the delete itself, only within the caller's own scopes (checked next). Marked by the memory owner's code only.
+    const operation = request.operation, managing = caller.person === true && caller.purpose === "management" || caller.change === "erase";
     if (!request.scopes.length || !request.scopes.every(place => scopedAccess(caller, place, operation, state))) return deny;
     // An entry accepted for forgetting takes no new change, and no read may return it while its cleanup is pending; the
     // person's management reads and the delete itself still reach it. Once it is tombstoned or removed, no read returns it,

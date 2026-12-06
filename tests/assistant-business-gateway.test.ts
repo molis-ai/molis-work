@@ -21,6 +21,7 @@ import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, is
 import { ActionService, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { AssistantService, AssistantStore, LocalHost, assistantAuthority, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -2252,4 +2253,22 @@ test("assistantAuthority discoverOne, check and validate_authority avoid full di
     assert.equal(inspectActionsCalls, 0);
     assert.equal(unrelatedAvailability, 0);
   } finally { await local.close(); }
+});
+
+test("decision 61: the model erases a password by offering the person a memory.erase card; offering runs nothing", async () => {
+  const erase: ActionView = { capability_id: memoryActions.erase.capability_id, version: memoryActions.erase.version, operation: "command",
+    provider: { provider_id: MEMORY_PROVIDER_ID, kind: "system", title: "Memory" }, availability: { available: true }, action: memoryActions.erase.action };
+  const offers: unknown[] = [];
+  const client: AgentActionClient = { discover: async () => [erase], invoke: async () => assert.fail("offering a card must not run the erase"),
+    offer: async proposal => { offers.push(proposal); return { offer_id: "offer-erase" }; } };
+  const gateway = prologueActionGateway({ client, operate: true });
+  const input = { memory_id: "m-router", expected_version: 2, passage: "Tr0ub4dor-3" };
+  const result = JSON.parse(await gateway.executors["suggest-action"]!({ args: { title: "抹掉路由器密码", summary: "把这条记忆里的密码换成 ••••",
+    capability_id: erase.capability_id, version: erase.version, provider_id: MEMORY_PROVIDER_ID, input } } as never));
+  assert.equal(result.offered, "offer-erase");
+  assert.deepEqual(offers.map(offer => [(offer as { reference: unknown }).reference, (offer as { input: unknown }).input]),
+    [[{ capability_id: "memory.erase", version: 1, provider_id: MEMORY_PROVIDER_ID }, input]], "the card carries exactly the erase the person will press");
+  // The Assistant has no erase of its own; the card is the only way (its press runs as the person, tests/memory-actions.test.ts).
+  assert.equal(AGENT_TOOLS.some(tool => /erase/.test(tool.name)), false);
+  assert.match(memoryActions.erase.action.description, /suggest-action/);
 });

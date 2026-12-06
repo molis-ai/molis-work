@@ -277,6 +277,8 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     { ...memoryActions.change, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).change(caller(context), input<MemoryChangeRequest>(value)); } },
     { ...memoryActions.remove, handle: async (context, value) => { await context.beforeEffect();
       return forCall(context).change(caller(context), { ...input<{ memory_id: string; expected_version: number }>(value), action: "remove" }); } },
+    { ...memoryActions.erase, handle: async (context, value) => { await context.beforeEffect();
+      return forCall(context).change(caller(context), { ...input<{ memory_id: string; expected_version: number; passage: string }>(value), action: "erase" }); } },
     { ...memoryActions.history, handle: (context, value) => forCall(context).history(caller(context), String(input<{ memory_id: string }>(value).memory_id)) },
     { ...memoryActions.candidates, handle: async (context, value) => { return { candidates: await forCall(context).candidates(caller(context), input(value)) }; } },
     { ...memoryActions.accept, handle: async (context, value) => { await context.beforeEffect(); const request = input<MemoryCandidateDecision>(value);

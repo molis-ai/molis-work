@@ -114,11 +114,11 @@ test("memory is one system.memory provider in the shared directory: the person m
   const views = await client.discover(person);
   const memoryViews = views.filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID);
   assert.deepEqual(memoryViews.map(view => view.capability_id).sort(), ["memory.batch.change", "memory.candidates.accept", "memory.candidates.discard", "memory.candidates.list", "memory.change", "memory.changes.list",
-    "memory.changes.undo", "memory.export", "memory.history", "memory.import", "memory.list", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.prefs.read", "memory.prefs.write",
+    "memory.changes.undo", "memory.erase", "memory.export", "memory.history", "memory.import", "memory.list", "memory.operations.list", "memory.page", "memory.pairs.list", "memory.pairs.resolve", "memory.preferences.read", "memory.preferences.write", "memory.prefs.read", "memory.prefs.write",
     "memory.recall", "memory.remove", "memory.scope.clear", "memory.session.clear", "memory.signals.report", "memory.upkeep.run", "memory.write"]);
   const agentViews = (await client.discover(currentAgent)).filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID).map(view => view.capability_id).sort();
-  assert.deepEqual(agentViews, ["memory.list", "memory.preferences.read", "memory.recall", "memory.write"],
-    "agents can read and submit memories through the write gate");
+  assert.deepEqual(agentViews, ["memory.erase", "memory.list", "memory.preferences.read", "memory.recall", "memory.write"],
+    "agents can read and submit memories through the write gate, and offer the person a card to erase a passage (decision 61; only the press runs it)");
 
   const asPerson = bindActionClient(client, () => person), asAgent = bindActionClient(client, () => currentAgent);
   // An agent must bring a quote of the person's words, but the Host holds none of the person's messages for it to be checked against: what an agent writes is a suggestion, never "you said".
@@ -173,6 +173,24 @@ test("memory is one system.memory provider in the shared directory: the person m
   assert.equal(removed.memory, null);
   assert.equal("operation_id" in removed.change, false); assert.equal("applied_version" in removed.change, false);
   assert.equal((await asPerson.invoke(memoryActions.list, {})).items.length, 0);
+
+  // Decision 61: erasing a passage is the person's own act. A round offers memory.erase as a card (suggest-action) and the person's press runs
+  // it as the person; called by the agent itself (as change-capability would, once approved, still as the agent), delegated, or as another
+  // person it is refused and nothing changes. MCP, workflows and plugins are not offered it at all. It cannot be undone, so it is destructive (C-08).
+  assert.equal(memoryActions.erase.action.effect, "destructive");
+  assert.deepEqual([memoryActions.erase.action.audiences, memoryActions.erase.action.plugin], [["user", "agent"], false]);
+  const lock = (await asPerson.invoke(memoryActions.write, { scope: "personal", text: "家里门锁密码 4417-2209" })).memory!;
+  const erasing = { memory_id: lock.memory_id, expected_version: lock.version, passage: "4417-2209" };
+  const beforeErase = inspectMemoryForgetting(home).decisions;
+  for (const indirect of [currentAgent, delegated, { ...person, actor_id: "another-person" }]) {
+    await assert.rejects(client.invoke(indirect, memoryActions.erase, erasing));
+    assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items.map(item => [item.memory_id, item.text]), [[lock.memory_id, "家里门锁密码 4417-2209"]]);
+    assert.deepEqual(inspectMemoryForgetting(home).decisions, beforeErase);
+  }
+  // The press on the card: the person's own call, signed by the protected entry (assistant-person-actions.ts).
+  const pressed: ActionCallContext = { ...person, actor_kind: "user", user_action: { source: "web", conversation_ref: "web:assistant", message_ref: "web:erase-card" } };
+  const erased = await client.invoke(pressed, memoryActions.erase, erasing);
+  assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items.map(item => [item.memory_id, item.text]), [[erased.memory!.memory_id, "家里门锁密码 ••••"]]);
   // The Assistant keeps and reads memories only through its own tools, under its own switches: its gateway never offers these.
   const assistant = assistantAuthority(host, { work_id: "work-1", session_id: null, project_ref: null } as never, () => new Set());
   const gateway = await (await assistant.actions!("prologue")).discover();

@@ -150,7 +150,6 @@ test("D27: a card whose object moved on, whose moment passed, or whose action is
 test("D26: how a run that threw reads — by its code and kind, never its wording: unknown is never a plain retry, data that moved on is stale, the rest failed", async () => {
   const cases = [
     [new ActionError("actions.outcome_unknown", "送达未确认"), "unknown"],
-    [new ActionError("actions.output_invalid_after_effect", "结果格式不对"), "unknown"],
     [new ActionError("actions.delivery_unknown", "连接中断"), "unknown"],
     [new ActionError("actions.host_replaced", "系统服务已更换，不会重发原调用"), "unknown", "a conflict-kind code that may have landed is still unknown"],
     [new ActionError("todo.conflict", "版本已变化", { kind: "conflict" }), "stale"],

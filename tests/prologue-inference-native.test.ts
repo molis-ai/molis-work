@@ -39,7 +39,7 @@ test("SLIM-20-L1q collection returns every part of a large model reply and close
   } finally { await inference.close(); }
 });
 
-test("Host structured generation exposes real Run progress and receipts, and invalid output never succeeds", { timeout: 20_000 }, async () => {
+test("Host structured generation exposes real Run progress and receipts; an answer that fails the structure is kept as text, never as structured, and never retried", { timeout: 20_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "prologue-structured-host-"));
   let text = '{"title":"valid"}', requests = 0;
   const server = createServer(async (request, response) => {
@@ -68,11 +68,10 @@ test("Host structured generation exposes real Run progress and receipts, and inv
     assert.equal(result.usage[0]?.input.tokens, 8);
     assert.ok(events.indexOf("started") < events.indexOf("text-delta")); assert.ok(events.includes("usage-recorded"));
     text = '{"title":""}';
-    await assert.rejects(generate("return title JSON", options), (error: any) => {
-      assert.equal(error.code, "MODEL_STRUCTURED_INVALID"); assert.equal(error.execution.state, "failed");
-      assert.equal(error.execution.usage[0].output.tokens, 2); assert.notEqual(error.execution.run_ref.id, result.run_ref.id);
-      return true;
-    });
+    // An answer that fails the structure is still the model's answer, paid for: kept as text, without `structured` (decision 70).
+    const kept = await generate("return title JSON", options);
+    assert.deepEqual([kept.kept, kept.value, "structured" in kept], ["structure_invalid", '{"title":""}', false]);
+    assert.equal(kept.usage[0]?.output.tokens, 2); assert.notEqual(kept.run_ref.id, result.run_ref.id);
     assert.equal(requests, 2, "invalid format must not silently retry a billed call");
   } finally {
     await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
@@ -208,7 +207,8 @@ test("C-04 an image source that is, or resolves to, a private or metadata addres
   }
 });
 
-test("SLIM-20-L1s the requested token budget bounds both text and stream events, and a truncated run is cancelled and archived", async () => {
+// Decision 70 / D-34: what came before the budget ran out is the model's answer, paid for: kept and marked, not thrown away.
+test("SLIM-20-L1s the requested token budget bounds both text and stream events; a truncated run is cancelled and archived, and the text it gave is kept", async () => {
   for (const mode of ["text", "events"]) {
     let cancelled = 0, archived = 0;
     const ref = { kind: "run", id: mode, revision: 1 };
@@ -229,7 +229,11 @@ test("SLIM-20-L1s the requested token budget bounds both text and stream events,
       for (const invalid of [NaN, Infinity, 0, 0.5]) {
         await assert.rejects(inference.completeText({ ...input, max_output_tokens: invalid }), { code: "agent.inference.invalid_output_tokens" });
       }
-      await assert.rejects(inference.completeText({ ...input, max_output_tokens: 1 }), { code: "agent.inference.truncated" });
+      const truncated = inference.completeTextResult({ ...input, max_output_tokens: 1 });
+      if (mode === "text") {
+        const kept = await truncated;
+        assert.equal(kept.kept, "truncated"); assert.ok(kept.value.length > 0 && kept.value.length <= 128 && /^a+$/.test(kept.value));
+      } else await assert.rejects(truncated, { code: "agent.inference.empty" }, "only empty deltas came before the budget ran out: no text to keep");
       assert.equal(cancelled, 1); assert.equal(archived, 1);
       assert.equal(await inference.completeText({ ...input, max_output_tokens: 512 }), mode === "text" ? "a".repeat(512) : "ok");
       assert.equal(cancelled, 1); assert.equal(archived, 2);

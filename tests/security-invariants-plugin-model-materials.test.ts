@@ -42,10 +42,18 @@ for (const format of ["openai-chat-completions", "anthropic-messages"] as const)
   });
 }
 
-test("W5-01-SHM-01 JSON decode and provider failures retain their actual completed/failed receipts and guards", { timeout: 60_000 }, async t => {
+test("W5-01-SHM-01 an answer that is not JSON is handed over with its completed receipt and guard; provider failures keep their actual receipts and guards", { timeout: 60_000 }, async t => {
   const f = await modelRuntimeFixture(t);
-  for (const failure of ["json", "provider", "empty"] as const) {
-    f.answer(async () => failure === "json" ? { text: "not-json" } : failure === "provider" ? { text: "", status: 400 } : { text: "" });
+  // Asked for JSON, answered otherwise: the answer is paid for and is the plugin's, as text (decision 70), with the same receipt and guard.
+  f.answer(async () => ({ text: "not-json" }));
+  let kept!: PluginModelResult;
+  await f.invoke(async (model, caller) => { kept = await f.complete(model, { output: "json", images: [{ bytes: png }] }); await caller.beforeEffect(); kept.validateResult(); return kept.text; });
+  assert.deepEqual([kept.text, kept.json_invalid, "value" in kept], ["not-json", true, false]);
+  assert.deepEqual(kept.execution, f.receipts.at(-1));
+  assert.equal(kept.execution?.state, "completed");
+  await f.assertClean();
+  for (const failure of ["provider", "empty"] as const) {
+    f.answer(async () => failure === "provider" ? { text: "", status: 400 } : { text: "" });
     let caught!: PluginModelFailure;
     await f.invoke(async model => {
       try { await f.complete(model, { output: "json", images: [{ bytes: png }] }); assert.fail("invalid result must reject"); }
@@ -56,7 +64,7 @@ test("W5-01-SHM-01 JSON decode and provider failures retain their actual complet
         return "recordable failure";
       }
     });
-    assert.equal(caught.code, failure === "json" ? "plugin.model_output_invalid" : "plugin.model_failed");
+    assert.equal(caught.code, "plugin.model_failed");
     assert.equal(caught.execution?.state, failure === "provider" ? "failed" : "completed");
     assert.ok(caught.execution?.run_ref.id);
     await f.assertClean();
@@ -87,8 +95,10 @@ test("W5-01-SHM-01 false images, empty images and nonvision models refuse withou
   }
 });
 
-for (const change of ["unchanged", "connection", "model", "revoke", "grant", "restart"] as const) {
-  test(`W5-01-SHM-02 actual final beforeEffect barrier rejects ${change} and permits only the unchanged result`, { timeout: 60_000 }, async t => {
+// A change to what the answer came from (the connection, the provider turned off) or to who may have it drops it (C-09); an edit that leaves
+// both alone, such as the vision mark of a call without pictures, keeps it (decision 70, D-34).
+for (const change of ["unchanged", "vision", "connection", "disabled", "revoke", "grant", "restart"] as const) {
+  test(`W5-01-SHM-02 actual final beforeEffect barrier rejects ${change} and permits only an answer still bound the same way`, { timeout: 60_000 }, async t => {
     const f = await modelRuntimeFixture(t), entered = deferred(), release = deferred();
     let finalWait = false, revoked = false;
     const pending = f.invoke(async (model, caller) => {
@@ -102,7 +112,8 @@ for (const change of ["unchanged", "connection", "model", "revoke", "grant", "re
     try {
       await entered.promise;
       if (change === "connection") withConnectorConnections(f.home, store => store.disconnect(f.connectionId));
-      if (change === "model") await f.save(true, false);
+      if (change === "vision") await f.save(true, false);
+      if (change === "disabled") await f.save(false);
       if (change === "revoke") revoked = true;
       if (change === "grant") {
         await f.platform.runtime.stop(f.install.install_id);
@@ -112,10 +123,10 @@ for (const change of ["unchanged", "connection", "model", "revoke", "grant", "re
       if (change === "restart") { await f.platform.runtime.stop(f.install.install_id); await f.platform.supervisor.restart(f.probe.id); }
     } finally { release.resolve(); }
     const result = await outcome;
-    if (change === "unchanged") { assert.ok("value" in result); assert.ok(f.probe.contexts.at(-1)!.services!.storage!.get("committed")); }
+    if (change === "unchanged" || change === "vision") { assert.ok("value" in result); assert.ok(f.probe.contexts.at(-1)!.services!.storage!.get("committed")); }
     else {
       assert.ok("error" in result);
-      if (change === "connection" || change === "model") assert.equal(result.error.code, "actions.configuration_changed");
+      if (change === "connection" || change === "disabled") assert.equal(result.error.code, "actions.configuration_changed");
       assert.equal(f.probe.contexts.at(-1)!.services!.storage!.get("committed"), null);
     }
   });

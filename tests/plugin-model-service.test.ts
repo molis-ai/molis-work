@@ -29,7 +29,7 @@ const idOf = (name: string) => testPluginUuid(`com.example.${name}`);
 const CODES = {
   action_required: ["plugin.model_action_required", "forbidden"], permission_undeclared: ["plugin.model_permission_undeclared", "forbidden"],
   action_not_concurrent: ["plugin.model_action_not_concurrent", "forbidden"], instruction_refused: ["plugin.model_instruction_refused", "invalid"],
-  request_invalid: ["plugin.model_request_invalid", "invalid"], output_invalid: ["plugin.model_output_invalid", "upstream"],
+  request_invalid: ["plugin.model_request_invalid", "invalid"],
 } as const;
 const refusal = (name: keyof typeof CODES) => ({ code: CODES[name][0], kind: CODES[name][1] });
 
@@ -475,7 +475,7 @@ test("PG047-02 S-15 neither held: a plugin that declares the model permissions a
     } finally { item.store.close(); }
   }));
 
-test("output json: the answer is decoded when it is JSON, a code fence around it is allowed, text stays the model's own words, and an answer that is not JSON is refused as the model's output", { timeout: 60_000 },
+test("output json: the answer is decoded when it is JSON, a code fence around it is allowed, text stays the model's own words, and an answer that is not JSON is still the plugin's, as text marked json_invalid (decision 70)", { timeout: 60_000 },
   withDirectory(async directory => {
     const answers = ["```json\n{\"items\":[1,2]}\n```", "{\"ok\":true}", "这不是 JSON"];
     const model = standIn(async () => answers.shift()!), item = platformIn(directory, { current: model.complete }), plugin = probe();
@@ -484,7 +484,7 @@ test("output json: the answer is decoded when it is JSON, a code fence around it
       plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: "json" });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "```json\n{\"items\":[1,2]}\n```", value: { items: [1, 2] } });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "{\"ok\":true}", value: { ok: true } });
-      await assert.rejects(item.invoke(plugin.ask), refusal("output_invalid"));
+      assert.deepEqual(await item.invoke(plugin.ask), { text: "这不是 JSON", json_invalid: true }, "the paid answer reaches the plugin");
       assert.equal(model.calls.length, 3);
       plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: "text" });
       model.calls.length = 0;

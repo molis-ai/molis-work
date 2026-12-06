@@ -5,8 +5,8 @@ import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/executi
 import type { CapabilityRegistry } from "./capability-registry.js";
 import { actionExecutionContext, assertReadOnlyEffects, prepareSubjectStateResult } from "./action-execution-context.js";
 import { assertCallerProvenance } from "./action-authorship.js";
-import { type ActionValidator, validateActionValue } from "./action-schema.js";
-import { assertCurrentAuthority, runActionHandler } from "./action-settlement.js";
+import { type ActionValidator, schemaMismatch, validateActionValue } from "./action-schema.js";
+import { assertCurrentAuthority, noteOutputMismatch, runActionHandler } from "./action-settlement.js";
 import { consumeTrustedDecision } from "./action-trusted-decision.js";
 import { outsideDirectoryPass } from "./directory-pass.js";
 
@@ -75,7 +75,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
           await checkDecision.beforeEffect!(); await effects.beforeEffect?.(caller, target);
         } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent), ...(lifetime ? { signal: lifetime.signal } : {}), execution_signal: executionSignal };
       checkDecision?.attach(execution);
-      const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(definition, validateOutput, value), () => outsideDirectoryPass(() => {
+      const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(context, definition, validateOutput, value), () => outsideDirectoryPass(() => {
         assertCurrent();
         assertCurrentAuthority(context, reference, definition.action.permissions);
       }));
@@ -102,13 +102,14 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
   };
 }
 
-function checkedActionResult(definition: ActionDefinition, validateOutput: ActionValidator | undefined, value: unknown): unknown {
-  if (!validateOutput) return value;
-  try { validateActionValue(validateOutput, value, "output"); }
-  catch (error) {
-    // An operation that returned has already committed; reporting a plain failure would invite a retry that repeats it.
-    if (definition.operation === "command" && definition.action.kind === "operation" && error instanceof ActionError) throw new ActionError("actions.output_invalid_after_effect", `操作已执行，但${error.message}；请刷新后查看，不要重复操作`);
-    throw error;
-  }
+/**
+ * A query's or a judgment's answer that does not fit its `output_schema` is refused: it wrote nothing, and the platform reads plugins'
+ * answers by that shape (a next step naming no provider is not shown, S-mainline-own-line). A command's result is its work, already done
+ * and maybe paid for: it is handed over as it is, and where it did not fit goes to the diagnostic call log (decision 70, D-34).
+ */
+function checkedActionResult(call: object, definition: ActionDefinition, validateOutput: ActionValidator | undefined, value: unknown): unknown {
+  if (!validateOutput || validateOutput(value)) return value;
+  if (definition.operation === "command") { noteOutputMismatch(call, schemaMismatch(validateOutput)); return value; }
+  validateActionValue(validateOutput, value, "output");
   return value;
 }

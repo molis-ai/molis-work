@@ -124,7 +124,7 @@ test("A4-K capture cannot combine two installations that happen to use the same 
   } finally { stopState(); stopSource(); }
 });
 
-test("A4-K query current rejection still precedes invalid output, while a completed command reports invalid_after_effect", async () => {
+test("A4-K query current rejection still precedes invalid output, while a completed command's result is handed over as it is (decision 70)", async () => {
   const service = new ActionService();
   let remove = () => {};
   remove = service.registerProvider({ provider: { provider_id: "owner", title: "Owner", kind: "system" }, definitions: [query], handlers: [{ ...query, handle: () => { remove(); return { invalid: true }; } }] });
@@ -132,6 +132,6 @@ test("A4-K query current rejection still precedes invalid output, while a comple
   const command: ActionDefinition = { ...query, capability_id: "owner.write", operation: "command", action: { ...query.action, kind: "operation" } };
   let writes = 0;
   const stop = service.registerProvider({ provider: { provider_id: "owner", title: "Owner", kind: "system" }, definitions: [command], handlers: [{ ...command, handle: async context => { await context.beforeEffect(); writes++; return { invalid: true }; } }] });
-  try { await assert.rejects(service.invoke(caller, command, {}), { code: "actions.output_invalid_after_effect" }); assert.equal(writes, 1); }
+  try { assert.deepEqual(await service.invoke(caller, command, {}), { invalid: true }); assert.equal(writes, 1, "written once, and not refused afterwards"); }
   finally { stop(); }
 });

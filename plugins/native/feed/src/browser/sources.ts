@@ -10,7 +10,7 @@ const uiText = globalThis.t;
  * the call's outcome (the same `actions.*` codes the SDK's action cards treat as unknown, W2-18-CARD-UNKNOWN-01).
  */
 const SCHEDULE_MAY_HAVE_LANDED: ReadonlySet<string> = new Set(["ui_host.outcome_unknown", "ui_host.invalid_response",
-  "actions.outcome_unknown", "actions.output_invalid_after_effect", "actions.delivery_unknown", "actions.host_replaced"]);
+  "actions.outcome_unknown", "actions.delivery_unknown", "actions.host_replaced"]);
 
 interface SourceAnswer { source: { source_id: string } }
 interface SyncAnswer { created?: number; deduped?: number; run?: FeedSourceRunRecord }

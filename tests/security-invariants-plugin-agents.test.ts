@@ -88,6 +88,8 @@ test("SYS-15-A1: public plugin Agent uses its actual installation and the Home r
   const session = await f.context.services!.actions!.invoke(agentHostCapabilities.readSession, [result.session]);
   assert.deepEqual(session.owner, { project_id: f.project.project_id, plugin_id: id, install_id: f.installation().install_id, actor_id: LOCAL_PERSON_ACTOR_ID });
   assert.equal(session.latest_run?.phase, "completed");
+  // D-30: the plugin's own clock has no platform ceiling; an hour-long one is taken and its answer kept.
+  assert.equal((await f.invoke({ ...input, timeout_ms: 3_600_000 })).text, "Owned plugin result"); assert.equal(f.count(), 2);
 });
 
 test("SYS-15-A2: outside, serial, read-only, undeclared and revoked calls cannot start an Agent", { timeout: 60_000 }, async t => {

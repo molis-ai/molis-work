@@ -8,8 +8,13 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_OWNER_PERMISSIONS, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
+import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -623,6 +628,45 @@ test("113 P3 C-08 C-11 S-15 S-43 a hand-on a plugin's own page sets off answers 
     principal: { kind: "human", entry: "workbench" }, permissions: [...LOCAL_OWNER_PERMISSIONS, "storage:private"] };
   assert.equal(await s.host.actionClient(project.reference).invoke(person, ref(probe.action), { op: "invoke", reference: ref(uses) }), "done");
   assert.deepEqual(ran, [uses.capability_id]);
+});
+
+test("113 P3 C-08 C-09 S-15 S-43 Inbox's page drafting a document reads the Feed original on Inbox's own connections:use: with the person's agreement the document is drafted; once the person takes it back, refused and nothing written", { timeout: 90_000 }, async t => {
+  // 统筹 12-05 ruling (not the user's words): what Inbox's page sets off is Inbox's to hold. Drafting reads the item's original from Feed, which
+  // names the person's connected accounts (`connections:use`), so Inbox declares it and its enable records the person's agreement; taken back,
+  // the page's draft is refused before Feed or Pages do anything.
+  const s = await openTestHome(t, { host: { completeText: async () => "这份文稿只来自当前材料。[材料 1]" } });
+  const project = await s.createProject("Inbox compose", ["feed", "inbox", "pages"]);
+  const store = await s.host.withProject(project.reference, (runtime: { store: LocalProjectDatabase }) => runtime.store);
+  const feed = createLocalFeedApplication(store.db), source = createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "inbox-compose-held", name: "Held compose source" }).source;
+  const item = feed.ingestItem({ source, externalId: "inbox-compose-held", title: "保留原材料边界", summary: "保留原材料边界", occurredAt: new Date().toISOString(), attention: false }).item;
+  const entry = feed.ensureInboxEntryForFeedItem(project.project_id, item.item_id, "manual").entry;
+  const permissions = s.host.permissions!.service, subjectKey = pluginSubjectKey(INBOX_PLUGIN_ID);
+  const [agreed] = (await permissions.listGrants({ subjectKey, capabilityPrefix: capability.service(PLUGIN_CONNECTIONS_PERMISSION) })).items;
+  assert.ok(agreed, "enabling Inbox recorded the person's agreement to connections:use, as its Manifest declares it");
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${s.origin}/projects/${project.project_id}${path}`, { method: "POST",
+    headers: { origin: s.origin, "content-type": "application/json", "x-molis-work-control-token": s.controlToken, "x-molis-work-idempotency-key": randomUUID(), ...headers }, body: JSON.stringify(body) });
+  // The person's own directory read starts the project's plugins, as opening it in the workbench does; Inbox's page is then served.
+  await s.host.actionClient(project.reference).discover(await s.host.localPersonContext(project.reference));
+  const opened = await post("/api/host/plugin-pages", { plugin_id: INBOX_PLUGIN_ID });
+  assert.equal(opened.status, 200, await opened.clone().text());
+  const { page_id } = await opened.json() as { page_id: string };
+  const compose = async () => {
+    const request_id = randomUUID();
+    const response = await post(`/api/plugins/${INBOX_PLUGIN_ID}/pages`, { request_id, entry_keys: [attentionEntryKey(entry)], title: "草稿", instructions: "保留原材料边界" },
+      { "x-molis-plugin-page": page_id });
+    return { request_id, status: response.status, code: response.ok ? null : (await response.json() as { code?: string }).code ?? null };
+  };
+  const pages = openPagesStore(s.home, project.project_id);
+  const first = await compose();
+  assert.equal(first.status, 200, `with the person's agreement the page's draft goes through: ${JSON.stringify(first)}`);
+  assert.equal(pages.list().length, 1, "and the document is written");
+  await permissions.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id }, agreed.grantId);
+  const documents = pages.list().length;
+  const refused = await compose();
+  assert.notEqual(refused.status, 200);
+  assert.ok(["actions.plugin_permission", "actions.dependency_missing"].includes(refused.code ?? ""), `taken back, the page's draft is refused: ${JSON.stringify(refused)}`);
+  assert.equal(pages.list().length, documents, "no document was written");
+  assert.ok(!pages.generation(refused.request_id), "no generation was started for the refused draft");
 });
 
 test("WBR-06 S-43 from the page's action gateway, a page opened in one project is nobody's page in another: the same page id under another project's address is refused and nothing runs", async t => {

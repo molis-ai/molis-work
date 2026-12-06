@@ -305,7 +305,11 @@ export interface PluginManifest {
   local_tools?: import("./plugin-local-tools.js").PluginLocalToolsDeclaration;
   /** the kinds of subject its objects are for Attention, with `attention:write` (`services.attention`, PG-087). */
   attention?: import("./plugin-attention.js").PluginAttentionDeclaration;
-  /** places where the plugin may use an account the person binds, with `connections:use` (`services.connections`, S-57). */
+  /**
+   * places where the plugin may use an account the person binds, with `connections:use` (`services.connections`, S-57). `connections:use`
+   * may stand without them: then it is the person's one agreement that what the plugin sets off (a source pull, a call its own page hands
+   * on) may reach their connected accounts, and the plugin gets no `services.connections` (batch 113 #2627, decision 70).
+   */
   connections?: import("./plugin-connections.js").PluginConnectionsDeclaration;
   /** the services whose accounts this plugin works with and the cards shown for them (PG-046). Declaring one gives no right to any connection. */
   connection_services?: readonly import("./plugin-integrations.js").PluginConnectionServiceDeclaration[];

@@ -49,7 +49,9 @@ test("S-57 the SDK reads connection slots only with the permission, on a service
   const refused = (value: PluginManifest, fragment: RegExp) => assert.throws(() => parsePluginManifest(value),
     (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && fragment.test(error.message));
   refused(manifest({ connections: { slots: [slot] } }, []), /connections:use/);
-  refused(manifest({}), /connections\.slots/);
+  // 统筹 12-05 ruling (not the user's words), decision 70: connections:use alone, with no slots, loads; it gives no services.connections
+  // (below). Was: refused with plugin.declaration_invalid.
+  assert.equal(parsePluginManifest(manifest({})).connections, undefined);
   refused(manifest({ connections: { slots: [] } }), /至少要声明一项/);
   refused(manifest({ connections: { slots: [{ ...slot, service_id: "example-mail" }] } }), /service_id/);
   refused(manifest({ connections: { slots: [{ ...slot, slot_id: "GitHub" }] } }), /slot_id/);
@@ -65,6 +67,16 @@ test("S-57 the Host gives the service only to a plugin whose Manifest declares c
   await grantConnections(host, space, declared); await grantConnections(host, space, undeclared);
   assert.deepEqual(Object.keys(declared.contexts.at(-1)!.services!.connections!), ["request", "describe", "release"]);
   assert.equal(undeclared.contexts.at(-1)!.services!.connections, undefined);
+});
+
+test("113 X-3 S-57 S-15 a plugin declaring connections:use without slots loads, and gets no services.connections", async t => {
+  // 统筹 12-05 ruling (not the user's words), decision 70: the declaration alone is the person's agreement that what the plugin sets off may
+  // reach their accounts (S-15); the account service itself still needs a slot to bind.
+  const slotless = connectionsProbe("connectionsslotless", { slots: false });
+  const { host, space } = await serve(t, [slotless.definition]);
+  await grantConnections(host, space, slotless);
+  assert.ok(slotless.contexts.at(-1), "the plugin started");
+  assert.equal(slotless.contexts.at(-1)!.services!.connections, undefined, "and was given no account service");
 });
 
 test("S-57 a request is refused outside the instance's own concurrent action declaring connections:use, and before anything is sent", async t => {

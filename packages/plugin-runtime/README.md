@@ -158,6 +158,10 @@ Host 使用 `runInPluginAction` 将已验证的安装、动作定义和调用控
 
 项目关闭与删除（D0039）：激活作业取消后，句柄 done 可以先拒绝；Runtime 另跟踪真实 work，并由宿主停止项目的返回值等到它收尾，再释放数据。等待只覆盖目标项目，不改变单次 bounded background start 的取消语义。
 
+## 账号服务与 `connections:use`
+
+`services.connections` 只给 Manifest 同时声明了 `connections:use` 和 `connections.slots` 的插件（S-57）。只声明 `connections:use`、不写槽的插件照常加载（第 113 批 #2627，统筹 12-05 裁定，决定 70 不干涉原则）：它表示本人一次同意，插件引发的事（来源拉取，或插件自己页面转交、被调动作写了 `connections:use` 的调用，S-15）可以用到本人连接的账号；这样的插件拿不到 `services.connections`。
+
 ## 选中资料的派发边界
 
 资料 state 的 retained current 每次进入原实例/动作的同步只读 scope；不能写入、开后台任务或保留回调权限。Host capture 接收器不交插件，只提供 Kernel 的一次 provideSubjectState。

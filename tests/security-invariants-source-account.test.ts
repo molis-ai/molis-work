@@ -405,14 +405,19 @@ test("S-95 C7 RAC-2507: a source presentation is a pure call: the package gets t
   assert.deepEqual(f.seen, []);
 });
 
-test("S-95 C7: a source integration may ask for connections:use without slots; any other integration kind or plugin still has to name its slots", () => {
+test("S-95 C7: a source integration may ask for connections:use without slots, and since batch 113 #2627 so may any other integration kind or plugin", () => {
   const manifest = packageManifest(randomUUID(), { service_id: SERVICE, origins: [ORIGIN] });
   assert.doesNotThrow(() => parsePluginManifest(manifest));
-  const refused = (value: unknown) => assert.throws(() => parsePluginManifest(value), (error: unknown) => code("plugin.declaration_invalid")(error) && /connections\.slots/u.test(String((error as Error).message)));
-  // Only a source reaches its account through the pull's own call; a document import or web search names its slots as any plugin does.
-  for (const kind of ["document_import", "web_search"] as const) refused({ ...manifest, integrations: [{ integration_id: `${SERVICE}-${kind}`, kind, service_id: SERVICE }] });
+  // 统筹 12-05 ruling (not the user's words), decision 70: the platform does not refuse a plugin over this declaration's shape. Without slots
+  // a plugin gets no services.connections (S-57); a source still reaches its account through the pull's own call. Was: refused.
+  const loads = (value: unknown) => assert.equal((parsePluginManifest(value) as { connections?: unknown }).connections, undefined);
+  // These integration fixtures name only a kind (each kind asks more of its own); what is checked is that none is refused for its slots.
+  const noSlotProblem = (value: unknown) => {
+    try { parsePluginManifest(value); } catch (error) { assert.doesNotMatch(String((error as Error).message), /connections\.slots/u); }
+  };
+  for (const kind of ["document_import", "web_search"] as const) noSlotProblem({ ...manifest, integrations: [{ integration_id: `${SERVICE}-${kind.replace("_", "-")}`, kind, service_id: SERVICE }] });
   const { integrations: _integrations, connection_services: _services, ...app } = manifest;
-  refused({ ...app, kind: "app" });
+  loads({ ...app, kind: "app" });
 });
 
 test("S-95 C7: an installed code package (execution sandbox) is never started as a driver of the Host's build, and nothing of it is registered", async () => {

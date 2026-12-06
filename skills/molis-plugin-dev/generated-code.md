@@ -40,7 +40,7 @@
 - **同域默认放行（`scope_default`）**：同分区内已启用的其他插件、工具与平台能力经 `context.services.actions` 直接调用（除 `C-01..C-12` 硬安全底线外无需二次白名单）。
 - **不替用户做判断**：保存草稿不因字段未填全或含占位符而拒存；常规本地读写一步生效，不叠加多余确认或机械校验锁。
 - 能力要幂等键（`idempotency_key`）或请求号时，由代码按稳定业务身份生成并保存；同一意图的重试必须复用，用户发起新的意图才换键（例如 `publish:${draft.id}:${draft.revision}`）。不要每次尝试用 `Date.now()` 或随机数重新生成，也不要让用户填写内部键。先持久化请求身份，再调用能力。
-- **用本人的服务账号联网**：Manifest 声明 `connections:use` 与 `connections.slots`，经 `services.connections.request(slot_id, { url, method?, headers?, body? })`；凭据由宿主加，插件看不到。
+- **用本人的服务账号联网**：Manifest 声明 `connections:use` 与 `connections.slots`，经 `services.connections.request(slot_id, { url, method?, headers?, body? })`；凭据由宿主加，插件看不到。只声明 `connections:use` 不写槽也能加载，只是本人同意插件引发的事（如页面转交的调用）可以用到账号，拿不到 `services.connections`。
 - **调用模型**：见同挂载的《生成插件：AI 经 Prologue》（`defineInstructionPrompt`、`instructed`、`services.model.complete`）。
 
 ## 验证

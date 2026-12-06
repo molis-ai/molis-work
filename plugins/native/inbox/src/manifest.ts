@@ -23,6 +23,9 @@ const PLATFORM_PERMISSIONS = [
   { permission: "judgments:write", reason: "保存 Inbox 的下一步判断结果", reason_text: { key: "inbox.permission.judgments-write.reason" } },
   { permission: "journal:project", reason: "把判断结果记进事项的处理历史", reason_text: { key: "inbox.permission.journal-project.reason" } },
   { permission: "actions:delegate", reason: "按你的权限读取 Feed 消息、请 Pages 生成文稿并读取判断规则", reason_text: { key: "inbox.permission.actions-delegate.reason" } },
+  // Drafting a document from Inbox's own page reads the item's original from Feed, which checks the source's connected account
+  // (`connections:use`); what Inbox's page sets off is Inbox's to hold, by the person's one agreement at install or enable (统筹 12-05).
+  { permission: "connections:use", reason: "整理成文稿时，读取你连接的来源账号里的原文", reason_text: { key: "inbox.permission.connections-use.reason" } },
 ] as const;
 
 /**

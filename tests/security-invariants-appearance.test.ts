@@ -22,9 +22,15 @@ test("FSS-08 FSS-19 FSS-20 FSS-27 FSS-28 B-09 the real Host binds appearance rea
   const first = await newPage(), second = await newPage();
   // The read is bound to the document that asks: a cookie or a proof alone, another page's proof, another origin or site, and the
   // Host's control token are all refused.
-  for (const headers of [{ cookie: first.cookie }, { [pageProof]: first[pageProof] },
-    { ...second, [pageProof]: first[pageProof] }, { ...first, origin: "http://127.0.0.1:1" },
-    { ...first, "sec-fetch-site": "cross-site" }, { "x-molis-work-control-token": fixture.token }]) {
+  const invalidHeaders: Record<string, string>[] = [
+    { cookie: first.cookie },
+    { [pageProof]: first[pageProof] },
+    { ...second, [pageProof]: first[pageProof] },
+    { ...first, origin: "http://127.0.0.1:1" },
+    { ...first, "sec-fetch-site": "cross-site" },
+    { "x-molis-work-control-token": fixture.token },
+  ];
+  for (const headers of invalidHeaders) {
     const response = await fetch(fixture.origin + endpoint, { headers, signal: AbortSignal.timeout(2000) });
     assert.equal(response.status, 403);
     await response.text();

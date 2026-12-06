@@ -81,7 +81,7 @@ test("CPK-02: the installation selects the current package and its save time", {
   const store = new PluginPackageStore(h.f.home), retained = store.releasesOf(CONTENT_PLUGIN_ID);
   assert.equal(retained.length, 1, "only the installed package remains");
   assert.equal(store.record(CONTENT_PLUGIN_ID)?.package_digest, store.load(CONTENT_PLUGIN_ID).digest, "the installation record points to the current package digest");
-  assert.match(retained[0]?.agentBodies?.find(skill => skill.skill_id === MEETING_NOTES.skill_id)?.body ?? "", /会议纪要 v2/u, "the replaced package is the one retained");
+  assert.match(retained[0]?.agentBodies?.find(skill => skill.entry_id === MEETING_NOTES.id)?.body ?? "", /会议纪要 v2/u, "the replaced package is the one retained");
   assert.match(store.load(CONTENT_PLUGIN_ID).publishedAt, /^\d{4}-\d{2}-\d{2}T/u, "the installed bytes have a save time");
   assert.deepEqual(store.releasesOf("82769f95-2838-4355-b026-709991ea6622"), [], "an uninstalled plugin keeps nothing");
 });

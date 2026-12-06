@@ -131,7 +131,9 @@ test("dialogue consumes selected sparks and history, preserves old stub rows and
 });
 
 for (const mode of ["missing", "failure", "empty", "cancel", "edit", "discard", "other-message"] as const) {
-  test(`dialogue ${mode} leaves no half turn or stale result`, async () => {
+  // 113-6 ③ C1: the reply was paid for, so an edit or another turn made meanwhile keeps it, added onto the conversation as it is now;
+  // only a discarded spark (the person's own stop) or a cancel still leaves nothing.
+  test(`dialogue ${mode} leaves no half turn, and keeps a paid reply unless the person stopped it`, async () => {
     let enter!: () => void, release!: () => void;
     const entered = new Promise<void>(resolve => { enter = resolve; });
     const released = new Promise<void>(resolve => { release = resolve; });
@@ -145,9 +147,10 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "discard", 
       const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
       const controller = new AbortController();
       const pending = client.invoke({ ...caller, signal: controller.signal }, actions.message, { id: conversation.id, body: "Question" });
-      const rejection = assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
+      const kept = mode === "edit" || mode === "other-message";
+      const rejection = kept ? pending.then(() => undefined) : assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
         : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? { code: "lingguang.empty_reply" }
-        : mode === "cancel" ? { name: "AbortError" } : { code: "lingguang.conflict" });
+        : mode === "cancel" ? { name: "AbortError" } : { code: "lingguang.invalid" });
       if (!["missing", "failure", "empty"].includes(mode)) {
         await entered;
         if (mode === "cancel") controller.abort();
@@ -157,14 +160,15 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "discard", 
           try {
             if (mode === "edit") store.update(spark.id, { body: "Changed by another window" });
             else if (mode === "discard") store.discard([spark.id]);
-            else store.addReply(conversation.id, "Other question", "Other reply", store.conversation(conversation.id));
+            else store.addReply(conversation.id, "Other question", "Other reply");
           } finally { store.close(); }
         }
         release();
       }
       await rejection;
       const final = await bound.invoke(actions.getConversation, { id: conversation.id });
-      assert.deepEqual(final.messages.map(row => row.body), mode === "other-message" ? ["Other question", "Other reply"] : []);
+      assert.deepEqual(final.messages.map(row => row.body), mode === "other-message" ? ["Other question", "Other reply", "Question", "Late reply"]
+        : mode === "edit" ? ["Question", "Late reply"] : []);
     }, mode === "missing" ? null : provider);
   });
 }

@@ -74,7 +74,7 @@ export const todoOrganizeActions = {
   get: define<{ id: string }, { batch: TodoBatch }>("organize.get", 1, "读取整理结果", "读取一份整理结果：候选、依据、与已有待办的关系、未列入的参考信息", "query",
     object({ id }), object({ batch }), READ),
   apply: define<{ id: string; decisions: TodoCandidateDecision[] }, TodoApplyResult>("organize.apply", 1, "采用整理结果", "按用户的选择处理候选：加入待办、合并到已有、更新已有、标为完成、重新打开或忽略；全部成功或全部不改，可凭 change_batch_id 整批撤销", "local_write",
-    object({ id, decisions: { ...array(decision), minItems: 1, maxItems: 80 } }, ["id", "decisions"]),
+    object({ id, decisions: { ...array(decision), minItems: 1 } }, ["id", "decisions"]),
     object({ batch, change_batch_id: id, results: array(object({ candidate_id: id, action: text, item_id: nullable(id) })) }), WRITE,
     { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" }, undo: { capability_id: "todo.changes.revert", version: 1, input: { batch_id: "change_batch_id" } } }),
   close: define<{ id: string }, { batch: TodoBatch }>("organize.close", 1, "收起整理结果", "把这份整理结果收起来；没处理的候选原样留下，之后仍可打开查看", "local_write",
@@ -141,19 +141,15 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
         caller.signal?.throwIfAborted();
         caller.on_progress?.({ stage: "organizing", progress: part / Math.max(parts.length, 1) });
         let parsed, reason: TodoMaterialFailure = "other", unread = "";
-        // A reply that is not the requested JSON is asked for once more before giving up on this part; a model call that fails (not a
-        // cancel) gives up on this part too, so the parts already organized are still kept.
-        for (let attempt = 0; !parsed && attempt < 2; attempt += 1) {
-          let raw: string;
-          try {
-            raw = await ports.completeText(prompts[part]!, { signal: caller.signal });
-          } catch (error) {
-            caller.signal?.throwIfAborted();
-            failure = error;
-            reason = materialFailure(error);
-            break;
-          }
-          try { parsed = parseOrganizeOutput(raw, input.materials, byId, today); } catch { unread = raw; /* asked once more, then this part is marked */ }
+        // One model call per part (113-6 ③ C12): a reply that is not the requested JSON is not paid for twice. It is kept as it came
+        // and this part is marked; a model call that fails (not a cancel) marks this part too, so the parts already organized are kept.
+        try {
+          const raw = await ports.completeText(prompts[part]!, { signal: caller.signal });
+          try { parsed = parseOrganizeOutput(raw, input.materials, byId, today); } catch { unread = raw; }
+        } catch (error) {
+          caller.signal?.throwIfAborted();
+          failure = error;
+          reason = materialFailure(error);
         }
         if (!parsed) {
           for (const index of parts[part]!) unorganized.set(index, reason);

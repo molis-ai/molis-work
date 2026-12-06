@@ -234,25 +234,16 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("RAC-2186: a generated document is at most 100,000 characters, however many units its characters take", async () => {
+// 113-6 ③ C5 (replaces RAC-2186 / RAC-2275, which capped a generated document at 100,000 characters): the document the model wrote is
+// kept however long it is; only an empty answer has nothing to keep.
+test("C5 a generated document is kept however long it is; only an empty answer is refused", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-pages-generation-length-"));
   const store = openPagesStore(home, "project-a");
   try {
-    const accepted = await generate(store, { ...request(), request_id: "length-accepted", request_hash: "hash-accepted" }, async () => "😀".repeat(100_000));
-    assert.equal(accepted.document.title, "观察文稿");
-    assert.equal(accepted.replayed, false, "100,000 two-unit characters are saved, not refused for taking 200,000 units");
-    await assert.rejects(generate(store, { ...request(), request_id: "length-refused", request_hash: "hash-refused" }, async () => "😀".repeat(100_001)), /文稿为空或过长/);
-  } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
-});
-
-test("RAC-2275: a document of 100,001 one-unit characters is refused by the character limit, though its 100,001 units are far under the unit limit", async () => {
-  const home = mkdtempSync(join(tmpdir(), "molis-pages-generation-ascii-length-"));
-  const store = openPagesStore(home, "project-a");
-  try {
-    const accepted = await generate(store, { ...request(), request_id: "ascii-accepted", request_hash: "hash-ascii-accepted" }, async () => "a".repeat(100_000));
-    assert.equal(accepted.replayed, false);
-    // 100,001 one-unit characters are 100,001 units, way under the 200,000-unit half of the check: only the character count can refuse them.
-    await assert.rejects(generate(store, { ...request(), request_id: "ascii-refused", request_hash: "hash-ascii-refused" }, async () => "a".repeat(100_001)), /文稿为空或过长/);
+    const long = await generate(store, { ...request(), request_id: "long-kept", request_hash: "hash-long" }, async () => "😀".repeat(100_001));
+    assert.equal(long.document.title, "观察文稿");
+    assert.equal(long.replayed, false);
+    await assert.rejects(generate(store, { ...request(), request_id: "empty-refused", request_hash: "hash-empty" }, async () => "  "), /文稿是空的/);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 

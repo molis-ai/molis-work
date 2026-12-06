@@ -27,7 +27,6 @@ export const imagesErrors = defineErrorCodes("images", {
   not_sent: "conflict",
   provider_http: "upstream",
   request_conflict: "conflict",
-  response_too_large: "upstream",
   running: "conflict",
   runtime_unavailable: "unavailable",
   save_failed: "internal",

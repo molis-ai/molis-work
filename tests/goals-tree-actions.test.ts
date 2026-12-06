@@ -49,22 +49,21 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     const review = webGoalReviews(served.web, project.project_id);
     await initializeBoard(host, ref);
     const empty = await snapshot();
-    // I5-01: real Host submission retains all provenance issues, and rejection writes no facts.
-    const invalidItem = { ...input.items[0]!, source_refs: [" "], reason: " " };
+    // I5-01: real Host submission retains its provenance issue, and rejection writes no facts. (A missing source or reason is no
+    // longer one: BP goals proposal provenance takes such an item, marked.)
+    const invalidItem = { ...input.items[0]!, requires_user_confirmation: false };
     const invalidInput = { ...input, items: [invalidItem], idempotency_key: "invalid-provenance" };
     const originalInvalid = structuredClone(invalidInput);
     await assert.rejects(bound.invoke(goalsActions.treeSubmit, invalidInput), (error: unknown) => {
       assert.ok(error instanceof ActionError);
-      assert.equal(error.code, "goals.goal_tree_proposal.source_required");
+      assert.equal(error.code, "goals.goal_tree_proposal.user_confirmation_required");
       assert.equal(error.kind, "invalid");
       assert.equal(actionHttpStatus(error), 400);
-      assert.equal(error.message, "items[0].source_refs: 第 1 个条目至少需要一个来源引用\nitems[0].reason: 第 1 个条目必须说明业务理由");
-      assert.equal(error.details?.path, "items[0].source_refs");
+      assert.equal(error.message, "items[0].requires_user_confirmation: Goal Tree 提案的每个条目都必须等待用户确认，不能提前物化为正式事实");
+      assert.equal(error.details?.path, "items[0].requires_user_confirmation");
       assert.deepEqual(error.details?.issues, [
-        { code: "goals.goal_tree_proposal.source_required", path: "items[0].source_refs",
-          message: "第 1 个条目至少需要一个来源引用", expected: "包含真实来源的字符串数组，例如已保存的 Goal 事件 event_id" },
-        { code: "goals.goal_tree_proposal.reason_required", path: "items[0].reason",
-          message: "第 1 个条目必须说明业务理由", expected: "非空字符串" },
+        { code: "goals.goal_tree_proposal.user_confirmation_required", path: "items[0].requires_user_confirmation",
+          message: "Goal Tree 提案的每个条目都必须等待用户确认，不能提前物化为正式事实", expected: "省略或 true" },
       ]);
       assert.equal(error.details?.recovery, "修正列出的字段后重试 goals.tree.submit；失败调用不会创建提案，无需切换接口。");
       return true;

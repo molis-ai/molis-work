@@ -149,7 +149,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
         ...(caller.on_progress ? { onText: (delta: string) => caller.on_progress!({ stage: "writing", progress: 0, text_delta: delta }) } : {}) })).trim();
       caller.signal?.throwIfAborted();
       if (!reply) throw lingguangErrors.empty_reply("模型没有返回正文，输入已保留，可重试");
-      return ports.write(caller, store => store.addReply(input.id, input.body, reply, snapshot));
+      return ports.write(caller, store => store.addReply(input.id, input.body, reply));
     }, () => ports.modelAvailability()),
     ...createLingguangSearchHandlers(ports.read),
   ];

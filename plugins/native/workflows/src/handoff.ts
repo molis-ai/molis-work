@@ -103,10 +103,19 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
   if (!output.body.trim()) throw workflowsErrors.invalid("交接后的正文是空的，没有交过去");
   const pending: Pending = { key: handoffKey(current, from), kind: link.kind, actor, at: new Date().toISOString(), input: handed, output,
     ...(rule ? { rule } : {}), ...(judged ? { verdict: judged } : {}) };
-  // Losing a race here delivers nothing: the other call's fixed handoff wins.
   return { pending, instance: await scope.commit(caller, store => {
     // The model's answer is only kept while its original call and model binding are still current.
     validateModelAnswer?.();
-    return store.saveInstance(current, { ...withPending(current, from, pending), chain: resolved });
+    try {
+      return store.saveInstance(current, { ...withPending(current, from, pending), chain: resolved });
+    } catch (error) {
+      // A model's answer is paid for (113-6 ③ C2): a run changed meanwhile in some other way (its title, a step's undo marks)
+      // still takes it, on the run as it is now. Only a run that moved on, ended, or already holds another handoff for this step
+      // loses the race; the other call's fixed handoff wins.
+      if (actor !== "ai" || (error as { code?: string }).code !== "workflows.conflict") throw error;
+      const latest = store.instance(current.instance_id);
+      if (latest.status !== "active" || latest.current !== from || latest.steps[from]?.pending) throw error;
+      return store.saveInstance(latest, withPending(latest, from, pending));
+    }
   }) };
 }

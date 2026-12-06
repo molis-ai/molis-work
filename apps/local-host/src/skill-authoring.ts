@@ -146,7 +146,6 @@ export class SkillAuthoringService {
     const installed = await this.ports.installed(SKILL_AUTHORED_PLUGIN_UUIDS[input.scope], input.scope, who.project_id), held = this.held(installed);
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
     if (!current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
-    if (current.version !== input.expected_version) throw skillErrors.authored_conflict('这个技能已经有更新的版本，请重新打开再删', { version: current.version });
     this.assertMayEdit(current.skill_id, caller);
     const rest = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
     if (rest.length) await this.publish(this.draftOf(rest, input.scope, installed), who, caller);

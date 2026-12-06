@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PagesInputSnapshot } from "@molis-ai/molis-work-plugin-pages/contract";
+import type { PagesGenerationRecord, PagesInputSnapshot } from "@molis-ai/molis-work-plugin-pages/contract";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createInboxActionHandlers, inboxActions, INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, type InboxActionEntry, type InboxPagesInput } from "@molis-ai/molis-work-plugin-inbox";
 import { createInboxPagesHandlers, inboxPagesRequestHash, recheckFeedSource } from "@molis-ai/molis-work-plugin-inbox";
 import { createPagesActionHandlers, ownPagesStores, pagesActions, preparePagesImport, PAGES_ACTIONS } from "@molis-ai/molis-work-plugin-pages";
@@ -16,6 +17,16 @@ import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { createHomeOfferHandlers, homeOfferActions, type HomeActionOffers, type HomeOfferExecutionInput } from "../apps/local-host/dist/home-offer-actions.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+
+/** Every generation record the Pages store holds, read page by page. */
+function allGenerations(store: { generations(request?: { cursor?: string | null }): Page<PagesGenerationRecord> }): PagesGenerationRecord[] {
+  const records: PagesGenerationRecord[] = [];
+  for (let cursor: string | null = null, first = true; first || cursor !== null; first = false) {
+    const page = store.generations({ cursor });
+    records.push(...page.items); cursor = page.next_cursor;
+  }
+  return records;
+}
 
 const inboxId = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", pagesId = "94020ba8-1177-4976-a21a-f2ee58b702e2", feedId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
 type Feed = ReturnType<typeof createLocalFeedApplication>;
@@ -53,9 +64,16 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
       async complete(_prompt, options) { await beforeRequest(options.beforeDispatch); dispatches++; return { text: "有边界的整理。[材料 1]", validateResult: () => {} }; } }) });
   const notices: { keys: readonly string[]; statuses: string[] }[] = [];
   const pages = createInboxPagesHandlers({
-    resultsChanged: keys => notices.push({ keys, statuses: store.generations().map(record => record.status) }),
+    resultsChanged: keys => notices.push({ keys, statuses: allGenerations(store).map(record => record.status) }),
     async generation(request_id, current) { return (await actions.invoke(current, { ...pagesActions.generation, provider_id: pagesId }, { request_id }) as { record: ReturnType<typeof store.generation> }).record; },
-    async generations(current) { return (await actions.invoke(current, { ...pagesActions.generations, provider_id: pagesId }, {}) as { records: ReturnType<typeof store.generations> }).records; },
+    async generations(current) {
+      const records: PagesGenerationRecord[] = [];
+      for (let cursor: string | null = null, first = true; first || cursor !== null; first = false) {
+        const page = await actions.invoke(current, { ...pagesActions.generations, provider_id: pagesId }, { cursor }) as Page<PagesGenerationRecord>;
+        records.push(...page.items); cursor = page.next_cursor;
+      }
+      return records;
+    },
     async readDocument(id, current) { return (await actions.invoke(current, { ...pagesActions.get, provider_id: pagesId }, { id }) as { document: ReturnType<typeof store.get> }).document; },
     async generate(input, current) { return await actions.invoke(current, { ...pagesActions.generate, provider_id: pagesId }, input) as { document: ReturnType<typeof store.get>; replayed: boolean }; },
     async readMaterial(id, current) { await current.validate_permissions?.(["inbox:read"]); assert.equal(id, entry.entry_key);
@@ -100,7 +118,7 @@ test("Inbox declares and prepares its own stable Pages offer for Home without a 
   const input = offer.input as InboxPagesInput;
   assert.match(input.request_id, /^[a-zA-Z0-9:_-]{8,128}$/);
   assert.equal(JSON.stringify(input).includes(f.material.body), false);
-  assert.equal(f.dispatches(), 0); assert.equal(f.store.generations().length, 0);
+  assert.equal(f.dispatches(), 0); assert.equal(allGenerations(f.store).length, 0);
   const unavailable = await f.actions.invoke({ ...f.caller, permissions: ["inbox:read", "home:read"] }, homeOfferActions.offers,
     { subject: { kind: "inbox_entry", id: f.entry.entry_key }, request_id: "no-grant" }) as HomeActionOffers;
   assert.equal(unavailable.offers.find(value => value.offer_id === "inbox.pages")!.availability.available, false);
@@ -127,7 +145,7 @@ test("a material edited while the request is being prepared keeps the paid docum
   Object.assign(f.material, { body: "Changed while credentials were prepared" });
   release.resolve(); await pending;
   assert.equal(f.dispatches(), 1); assert.equal(f.store.list().length, 1);
-  assert.equal(f.store.generations()[0]!.status, "completed");
+  assert.equal(allGenerations(f.store)[0]!.status, "completed");
 });
 
 test("an entry handled while the request is being prepared keeps the paid document: only the source and the call are checked again", async t => {
@@ -140,7 +158,7 @@ test("an entry handled while the request is being prepared keeps the paid docume
   f.entry.status = "done"; f.entry.revision = 2;
   release.resolve(); await pending;
   assert.equal(f.dispatches(), 1); assert.equal(f.store.list().length, 1);
-  assert.equal(f.store.generations()[0]!.status, "completed");
+  assert.equal(allGenerations(f.store)[0]!.status, "completed");
 });
 
 // The recheck before the document is kept goes through Feed's own material action: Feed answers for the source before the item, so an item
@@ -155,7 +173,7 @@ test("C-09: an item ignored and its source disconnected while the request is pre
   f.feed!.feed.setDisposition(DEMO_PROJECT_ID, f.feed!.item_id, "archived"); f.setAuthorized(false);
   release.resolve(); await rejected;
   assert.equal(f.dispatches(), 0); assert.equal(f.store.list().length, 0);
-  assert.equal(f.store.generations()[0]!.status, "running", "a refused call writes no bookkeeping either");
+  assert.equal(allGenerations(f.store)[0]!.status, "running", "a refused call writes no bookkeeping either");
 });
 
 test("an entry handled while the request is prepared keeps the document through the real recheck, its source still allowed", async t => {
@@ -169,7 +187,7 @@ test("an entry handled while the request is prepared keeps the document through 
   f.feed!.feed.setDisposition(DEMO_PROJECT_ID, f.feed!.item_id, "archived");
   release.resolve(); await pending;
   assert.equal(f.dispatches(), 1); assert.equal(f.store.list().length, 1);
-  assert.equal(f.store.generations()[0]!.status, "completed");
+  assert.equal(allGenerations(f.store)[0]!.status, "completed");
 });
 
 for (const mode of ["source", "permission", "provider"] as const) test(`${mode} withdrawal during request preparation blocks Pages dispatch and later SQLite commit`, async t => {
@@ -184,7 +202,7 @@ for (const mode of ["source", "permission", "provider"] as const) test(`${mode} 
   if (mode === "provider") f.withdrawInbox();
   release.resolve(); await rejected;
   assert.equal(f.dispatches(), 0); assert.equal(f.store.list().length, 0);
-  const record = f.store.generations()[0]!;
+  const record = allGenerations(f.store)[0]!;
   assert.equal(record.status, "running", "revoked invocation cannot mutate failure bookkeeping either");
   assert.deepEqual(f.notices, [], "withdrawal emits no Inbox refresh");
 });
@@ -262,7 +280,7 @@ test("RAC-2282 materials over 200000 UTF-16 units are refused before any charact
     { request_id: "rac-2282-materials", request_hash: "rac-2282", title: "材料整理", instructions: "按要求整理。",
       inputs: [{ entry_id: "entry-1", item_id: "item-1", revision: 1, title: "材料 1", body, url: null, source_label: "来源", captured_at: "initial", provenance: [] }] }),
     { code: "pages.invalid", message: /材料过长/ });
-  assert.equal(f.store.generations().length, 0, "nothing of a refused generation is recorded");
+  assert.equal(allGenerations(f.store).length, 0, "nothing of a refused generation is recorded");
 });
 
 // T-254: what the model port measures is the whole prompt, in characters. The materials' JSON sits inside it, so its length is
@@ -277,7 +295,7 @@ test("RAC-2285 materials whose JSON exceeds the prompt budget are refused before
   assert.ok(json.length > 175_700 && json.length < 351_400, "each quote costs two characters in JSON: inside the band that is counted");
   await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId }, generationInput(2285, [material(body)])),
     { code: "pages.invalid", message: /材料过长/ });
-  assert.equal(f.store.generations().length, 0, "nothing of a refused generation is recorded");
+  assert.equal(allGenerations(f.store).length, 0, "nothing of a refused generation is recorded");
   assert.equal(f.dispatches(), 0, "and the model is never asked");
 });
 
@@ -294,7 +312,7 @@ test("RAC-2286 exactly the prompt budget of materials JSON is accepted and one m
   await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
     { ...generationInput(2286, [material(body(quotes + 1))]), request_id: "rac-2286-over", request_hash: "rac-2286-over" }),
     { code: "pages.invalid", message: /材料过长/ }, "one character over the budget is refused");
-  assert.equal(f.store.generations().length, 1, "and the refused one leaves no record");
+  assert.equal(allGenerations(f.store).length, 1, "and the refused one leaves no record");
 });
 
 test("RAC-2287 materials JSON over the budget in units but under it in characters (all emoji) is accepted", async t => {
@@ -361,7 +379,7 @@ test("RAC-2405 materials JSON at the code-point budget with two-unit characters 
   await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
     { ...generationInput(2405, over), request_id: "rac-2405-over", request_hash: "rac-2405-over" }),
     { code: "pages.invalid", message: /材料过长/ }, "one code point over the budget is refused");
-  assert.equal(f.store.generations().length, 1, "the refused one leaves no record");
+  assert.equal(allGenerations(f.store).length, 1, "the refused one leaves no record");
 });
 
 test("RAC-2405 a completed generation replays without checking the materials the retry carries", async t => {

@@ -117,9 +117,9 @@ test("SKP-08 SKC-03 a signed method whose body file is missing is refused naming
 
 test("RAC-2637 S-105 extra Agent fields permit preview and supply neither prompt bodies nor permissions", async () => {
   const agent = (stray: boolean) => ({
-    roles: [{ role_id: "reviewer", version: 1, name: "审阅", ...(stray ? { grants: "all" } : {}) }],
+    roles: [{ role_id: "reviewer", name: "审阅", ...(stray ? { grants: "all" } : {}) }],
     prompts: [{ prompt_id: "reviewer", version: 1, ...(stray ? { body: "agent/reviewer.md" } : {}) }, { prompt_id: "checker", version: 1 }],
-    subagents: { parent_role_ids: ["reviewer"], roles: [{ role_id: "checker", version: 1, name: "核对", ...(stray ? { sandbox: "off" } : {}) }],
+    subagents: { parent_role_ids: ["reviewer"], roles: [{ role_id: "checker", name: "核对", ...(stray ? { sandbox: "off" } : {}) }],
       ...(stray ? { budget: 0 } : {}) },
     ...(stray ? { execution: "anything" } : {}),
   });

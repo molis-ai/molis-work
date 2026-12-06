@@ -66,7 +66,7 @@ test("SKP-03 SKP-10: a plugin that is no round lists the class it asks for; bodi
 });
 
 const DIRECTORY = "/Users/tester/code/project";
-const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", version: 1, name: "Reader", host_tools: ["read-file"] }], prompts: [] };
+const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", name: "Reader", host_tools: ["read-file"] }], prompts: [] };
 const skillRef = (id: string): SkillRef => ({ source: { kind: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", plugin_version: "1.0.0", publisher_signature: "signature" },
   install_id: "notes-install", installation_generation: "g1", skill_id: id, version: 1 });
 const view = (_ref: SkillRef): ActionView => ({ capability_id: "skills.body.read", version: 1, operation: "query",
@@ -87,7 +87,7 @@ test("SKP-10: the round hands its consumer and frozen named list to the action c
     control: () => { throw new Error("not used"); }, readCommandOutput: () => { throw new Error("not used"); },
     async readSession(session) { return { session, owner: { project_id: "project", plugin_id: CODING, install_id: "install-1", actor_id: "tester" }, title: "读", runs: [], latest_run: null }; },
     async start(request: AgentStartRequest): Promise<AgentRunHandle> {
-      return { ref: { run_id: "run-1", session_id: request.session.session_id }, frozen: { role_id: "reader", role_version: 1, execution: "read-only", model_id: "m",
+      return { ref: { run_id: "run-1", session_id: request.session.session_id }, frozen: { role_id: "reader", execution: "read-only", model_id: "m",
         prompts: [], skills: (request.role?.skills ?? []).map(({ body: _body, ...skill }) => skill), mcp_tools: [], host_tools: [...(request.role?.host_tools ?? [])],
         text_materials: [], budget: null, directory: { canonical_path: DIRECTORY, realpath_verified: true },
         ...(request.action_tools?.length ? { action_tools: [...request.action_tools] } : {}) } };
@@ -270,7 +270,7 @@ test("AgentHost.start fits long instruction_prompt_id user overrides within 20K 
     async readSession(session) { return { session, owner: { project_id: "project", plugin_id: CODING, install_id: "install-1", actor_id: "tester" }, title: "读", runs: [], latest_run: null }; },
     async start(request: AgentStartRequest): Promise<AgentRunHandle> {
       receivedMaterials.push(...(request.text_materials ?? []).map(item => ({ title: item.title, text: item.text })));
-      return { ref: { run_id: "run-1", session_id: request.session.session_id }, frozen: { role_id: "reader", role_version: 1, execution: "read-only", model_id: "m",
+      return { ref: { run_id: "run-1", session_id: request.session.session_id }, frozen: { role_id: "reader", execution: "read-only", model_id: "m",
         prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: DIRECTORY, realpath_verified: true } } };
     },
   };

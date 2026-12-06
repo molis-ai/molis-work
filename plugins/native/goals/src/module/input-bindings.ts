@@ -11,9 +11,17 @@ type BindingRow = GoalInputBindingRecord & { source_edge_key: string | null };
 export class GoalInputBindings implements GoalInputBindingsApi {
   constructor(private readonly db: GoalsSqliteDatabase, private readonly ledger: ContextLedgerApi) {}
 
-  list(): GoalInputBindingRecord[] {
-    return (this.db.prepare("SELECT * FROM input_bindings ORDER BY created_at, binding_id")
-      .all() as BindingRow[]).map((row) => ({
+  list(page?: Parameters<GoalInputBindingsApi["list"]>[0]): GoalInputBindingRecord[] {
+    const conditions: string[] = [], params: (string | number)[] = [];
+    if (page) {
+      conditions.push("state != 'inactive'");
+      if (page.goal_id) { conditions.push("goal_id = ?"); params.push(page.goal_id); }
+      if (page.after) { conditions.push("(created_at, binding_id) > (?, ?)"); params.push(...page.after); }
+    }
+    const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
+    if (page) params.push(page.limit);
+    return (this.db.prepare("SELECT * FROM input_bindings" + where + " ORDER BY created_at, binding_id" + (page ? " LIMIT ?" : ""))
+      .all(...params) as BindingRow[]).map((row) => ({
       binding_id: String(row.binding_id), project_id: libraryPartition(this.db), goal_id: String(row.goal_id),
       input_name: String(row.input_name), source_type: String(row.source_type), source_ref: this.sourceLocator(row),
       snapshot_digest: row.snapshot_digest == null ? null : String(row.snapshot_digest),

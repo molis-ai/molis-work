@@ -57,7 +57,7 @@ for (const failure of ["start-failed", "waiting-cancelled", "unavailable", "ende
   const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => ({ protocol: "anthropic-messages", endpoint: "https://unused.test", model: "unused", credential_ref: "unused" }) });
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "binding-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "binding-install" }, directory = { canonical_path: "/tmp/binding", realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Binding lifecycle" });
-  const starting = adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", role: { role_id: "reader", version: 1, execution: "read-only", prompts: [], host_tools: [], memory: recipe, actions: { tools: [view], client } } });
+  const starting = adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [], memory: recipe, actions: { tools: [view], client } } });
   await started.promise; assert.equal(invokes, 0); assert.equal(expansions, 0);
   if (failure === "waiting-cancelled") { cancel.abort(new Error("cancelled while waiting")); await assert.rejects(tool, /cancelled while waiting/); }
   ready.resolve();
@@ -135,7 +135,7 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
       ...(signal ? { signal } : {}), ...(selection ? { memory_context_selection: selection } : {}) });
     const client: AgentActionClient = { discover: async () => service.discover(context()), invoke: (ref, input, signal, selection) => service.invoke(context(signal, selection), ref, input) };
     const handle = await adapter.start({ ...owner, session, workspace: "business", task: "Read saved material", role_id: "reader", model_selection: { provider_id: "fixture", model_id: "fixture-model" },
-      role: { role_id: "reader", version: 1, workspace: "business", execution: "read-only", prompts: [], host_tools: [], memory: chosen, action_gateway: { client, operate: false } } } as AgentStartRequest);
+      role: { role_id: "reader", workspace: "business", execution: "read-only", prompts: [], host_tools: [], memory: chosen, action_gateway: { client, operate: false } } } as AgentStartRequest);
     const view = await f.ended(handle.ref); assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 2);
     assert.doesNotMatch(JSON.stringify(seen[0]), /GATEWAY_BODY_ONLY_CONTEXT/);
     assert.doesNotMatch(JSON.stringify(toolResults(seen[1]!)), /GATEWAY_BODY_ONLY_CONTEXT/);
@@ -166,7 +166,7 @@ test("C1 nonempty readable parent does not grant its undeclared child canonical 
     parentCalls++; seenParent.push(request);
     if (parentCalls === 1) {
       actionName = request.tools?.find(tool => tool.description?.includes(memoryActions.list.action.title))?.name ?? ""; assert.ok(actionName);
-      const character = /molis-child-[a-z0-9-]+@1/.exec(JSON.stringify(request))?.[0]; assert.ok(character);
+      const character = /molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/.exec(JSON.stringify(request))?.[0]; assert.ok(character);
       return cogniaScriptedResponse({ name: "dispatch-subagent", input: { instruction: "CHILD_MEMORY_PROBE", character, tools: [actionName], idempotencyKey: "child-memory-probe", maxTurns: 3 } });
     }
     const child = /sub-[a-z0-9-]+/.exec(JSON.stringify(request.messages))?.[0];
@@ -205,9 +205,9 @@ test("C1 nonempty readable parent does not grant its undeclared child canonical 
     const directory = { canonical_path: f.directory, realpath_verified: true };
     probing = true;
     const handle = await adapter.start({ ...owner, session, directory, task: `父任务读取 ${text} 并分派一次只读检查`, role_id: "parent", model_selection: { provider_id: "fixture", model_id: "fixture-model" },
-      role: { role_id: "parent", version: 1, execution: "read-only", prompts: [], host_tools: ["read-file", "dispatch-subagent", "await-subagents"], memory: chosen,
+      role: { role_id: "parent", execution: "read-only", prompts: [], host_tools: ["read-file", "dispatch-subagent", "await-subagents"], memory: chosen,
         actions: { tools: [view], client: { discover: async () => [view], invoke: async () => { invoked++; return { items: [] }; } } },
-        subagents: [{ role_id: "reader", version: 1, name: "Reader", execution: "read-only", host_tools: ["read-file"], prompts: [] }] } } as AgentStartRequest);
+        subagents: [{ role_id: "reader", name: "Reader", execution: "read-only", host_tools: ["read-file"], prompts: [] }] } } as AgentStartRequest);
     const viewRun = await f.ended(handle.ref); await Promise.all(approvals);
     assert.equal(viewRun.phase, "completed", viewRun.stop_reason ?? ""); assert.equal(childCalls, 2); assert.equal(invoked, 0);
     assert.equal(seenChild.length, 2); assert.ok(seenParent.length >= 2);

@@ -27,6 +27,5 @@ export interface TranslationSummary { readonly keys: number; readonly packs: num
 export declare function scanFile(file: string, text: string, shared?: unknown, readModule?: unknown): TranslationFileScan;
 export declare function scanTree(snapshot: TranslationSnapshot, isSource?: (file: string) => boolean): TranslationScan;
 export declare const summarise: (scan: TranslationScan) => TranslationSummary;
-export declare const missingErrors: (result: TranslationSummary) => string[];
 export declare const isProductSource: (file: string) => boolean;
 export declare function workingTreeSnapshot(root: string): TranslationSnapshot;

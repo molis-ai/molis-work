@@ -126,7 +126,7 @@ test("只读角色拿不到改写者的 Prompt——角色各自声明自己的"
     async readSession() { return { session: { session_id: "s", runtime_id: "probe" }, owner: { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "actor" } }; },
     async start(request: { role?: { prompts: Array<{ prompt_id: string }>; role_id: string; version: number; execution: string } }) {
       seen.push(request.role!.prompts.map((prompt) => prompt.prompt_id));
-      return { ref: { run_id: "r", session_id: "s" }, frozen: { ...request.role!, model_id: "m", skills: [], mcp_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/ws", realpath_verified: true }, role_version: request.role!.version } };
+      return { ref: { run_id: "r", session_id: "s" }, frozen: { ...request.role!, model_id: "m", skills: [], mcp_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/ws", realpath_verified: true } } };
     },
     async read() { throw new Error("未使用"); },
     observe() { return () => {}; },

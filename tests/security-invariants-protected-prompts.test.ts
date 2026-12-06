@@ -71,7 +71,6 @@ function protectedRegistration(policy: "protected" | "editable" = "protected"): 
     roles: [
       {
         role_id: "gatekeeper",
-        version: 1,
         name: "安全门控员",
         purpose: "安全门控测试角色",
         execution: "read-only",

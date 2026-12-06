@@ -22,7 +22,7 @@ const ASKED = { why: "约下周的复盘会", questions: [
 ] };
 const GOOD = { w0: { date: "2026-10-23", time: "15:00" }, n1: "45", r2: [{ value: "goal g1", label: "页面写的标题" }] };
 const owner = { project_id: "recovery", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
 const ENDED = ["completed", "failed", "stopped", "cancelled"];
 
 async function fixture(t: import("node:test").TestContext, name: string) {

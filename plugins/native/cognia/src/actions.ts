@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageFields, type Filters } from "./pagination.js";
 import { arraySchema, createActionDefinition, nullableSchema, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler as bind, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionAvailability, ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,22 +10,32 @@ import * as s from "./action-schema.js";
 import { cogniaSearchActions, createCogniaSearchHandlers } from "./search.js";
 
 const read = ["cognia:read"], write = [...read, "cognia:write"];
+const libraryTopics = ["view:cognia", "search"] as const;
+const libraryOnly = ["view:cognia"] as const;
+function writeTopics(name: string) {
+  if (["import.preview", "import.directory_preview", "import.cancel"].includes(name)) return [];
+  if (["material.create", "material.update", "material.delete", "draft.save", "import.commit", "source.delete", "domain.delete"].includes(name)) return libraryTopics;
+  return libraryOnly;
+}
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions = operation === "query" ? read : write, concurrent = false, required_actions?: ActionDefinition["action"]["required_actions"], execution?: ActionDefinition["action"]["execution"], audiences: ActionDefinition["action"]["audiences"] = ["user", "workflow", "agent", "mcp"]): ActionDefinition<I, O> {
-  return createActionDefinition<I, O>(`cognia.${name}`, operation, { title, description, ...(execution ? { execution } : {}), scope: "project", audiences, permissions, subject_kinds: ["cognia_material"], input_schema: input, output_schema: output, ...(concurrent ? { scheduling: "concurrent" } : {}), ...(required_actions ? { required_actions } : {}) }, version);
+  return createActionDefinition<I, O>(`cognia.${name}`, operation, { title, description,
+    ...(operation === "query" ? {} : { invalidates: writeTopics(name) }),
+    ...(name === "material.create" || name === "material.update" || name === "draft.save" ? { result_subject: { id: "material.id", revision: "material.revision" } } : {}),
+    ...(execution ? { execution } : {}), scope: "project", audiences, permissions, subject_kinds: ["cognia_material"], input_schema: input, output_schema: output, ...(concurrent ? { scheduling: "concurrent" } : {}), ...(required_actions ? { required_actions } : {}) }, version);
 }
 type Summary = Omit<Material, "body" | "frontmatter"> & { excerpt: string };
-type Filters = { query?: string; domain_id?: string; source_id?: string };
+
 type ImportInput = { kind: SourceKind; name: string; files: ImportFile[]; locator?: string; source_id?: string; domain_id?: string | null };
 type DirectoryInput = { grant_id: string; path: string; kind: SourceKind; locator?: string; source_id?: string; domain_id?: string | null };
 type Scan = { locator: string; name: string; files: ImportFile[] };
 type Edit = { title: string; body: string; domain_id?: string | null };
 type MaterialRef = { id: string; revision: number };
 type AiInput = { material_ids?: string[]; material_refs?: MaterialRef[]; question?: string; domain_id?: string };
-type Workspace = { materials: Summary[]; domains: Domain[]; sources: Source[]; drafts: Omit<Draft, "body" | "references">[]; ai_available: boolean; ai_runtime: string | null; ai_unavailable_reason: string | null; limits: typeof COGNIA_LIMITS };
+type Workspace = Page<Summary> & { context_complete: boolean; domains: readonly Domain[]; sources: readonly Source[]; drafts: readonly Omit<Draft, "body" | "references">[]; ai_available: boolean; ai_runtime: string | null; ai_unavailable_reason: string | null; limits: typeof COGNIA_LIMITS };
 const aiFields = { question: { ...s.id, maxLength: 2000 }, domain_id: s.text };
 export const cogniaActions = {
-  workspace: define<Filters, Workspace>("workspace.get", 1, "读取 Cognia 知识库", "按搜索词、领域和来源读取资料摘要、领域、来源及待审阅草稿", "query", objectSchema({ query: { ...s.text, maxLength: 500 }, domain_id: s.text, source_id: s.text }, []), objectSchema({ materials: arraySchema(s.summary), domains: arraySchema(s.domain), sources: arraySchema(s.source), drafts: arraySchema(objectSchema(s.draftFields)), ai_available: { type: "boolean" }, ai_runtime: nullableSchema(s.text), ai_unavailable_reason: nullableSchema(s.text), limits: objectSchema(Object.fromEntries(Object.keys(COGNIA_LIMITS).map(key => [key, s.integer]))) })),
-  search: define<Filters & { query: string }, { materials: Summary[] }>("material.search", 1, "搜索 Cognia 资料", "只读搜索已导入知识，返回前 30 份资料的固定版本与正文前 600 字符；不读取任意路径", "query", objectSchema({ query: { ...s.id, pattern: "\\S" }, domain_id: s.text, source_id: s.text }, ["query"]), objectSchema({ materials: arraySchema(s.summary) })),
+  workspace: define<Filters & PageRequest, Workspace>("workspace.get", 1, "读取 Cognia 知识库", "按搜索词、领域和来源读取资料摘要、领域、来源及待审阅草稿", "query", objectSchema({ ...pageFields, query: { ...s.text, maxLength: 500 }, domain_id: s.text, source_id: s.text }, []), objectSchema({ items: arraySchema(s.summary), next_cursor: pageFields.cursor, context_complete: { type: "boolean" }, domains: arraySchema(s.domain), sources: arraySchema(s.source), drafts: arraySchema(objectSchema(s.draftFields)), ai_available: { type: "boolean" }, ai_runtime: nullableSchema(s.text), ai_unavailable_reason: nullableSchema(s.text), limits: objectSchema(Object.fromEntries(Object.keys(COGNIA_LIMITS).map(key => [key, s.integer]))) })),
+  search: define<Filters & PageRequest & { query: string }, Page<Summary>>("material.search", 1, "搜索 Cognia 资料", "只读搜索已导入知识，按游标返回匹配资料的固定版本与正文前 600 字符；不读取任意路径", "query", objectSchema({ ...pageFields, query: { ...s.id, pattern: "\\S" }, domain_id: s.text, source_id: s.text }, ["query"]), objectSchema({ items: arraySchema(s.summary), next_cursor: pageFields.cursor })),
   read: define<{ id: string; revision?: number }, ReturnType<CogniaStore["detail"]>>("material.get", 1, "读取 Cognia 资料", "读取当前或指定固定版本、原文、链接及来源引用；指定版本在当前资料删除后仍可读取", "query", s.readInput, s.detail),
   download: define<{ id: string; revision?: number }, { data: string; filename: string; mime: string }>("material.download", 1, "下载 Cognia 原始文件", "返回指定资料版本的原始字节 Base64、文件名及 MIME；内容是不可信资料", "query", s.readInput, objectSchema({ data: s.text, filename: s.text, mime: s.text })),
   createDomain: define<{ name: string }, { domain: Domain }>("domain.create", 1, "新建知识领域", "创建领域；同名领域返回原有身份", "local_write", objectSchema({ name: { ...s.id, maxLength: 120 } }), objectSchema({ domain: s.domain })),
@@ -61,8 +73,15 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
   const available = (): ActionAvailability => { const ai = model(); return ai.completeText ? { available: true } : { available: false, code: "actions.connection_required", reason: ai.unavailableReason ?? "尚未配置可用的文字模型，请检查模型设置和服务连接" }; };
   const summarize = (material: Material, query?: string): Summary => { const { body, frontmatter: _, ...rest } = material; const term = query?.trim().split(/\s+/u)[0], index = term ? body.toLocaleLowerCase().indexOf(term.toLocaleLowerCase()) : -1; return { ...rest, excerpt: query === undefined ? body.slice(0, 600) : index < 0 ? "" : body.slice(Math.max(0, index - 60), index + 120) }; };
   return [
-    bind(cogniaActions.workspace, input => ports.read(store => { const ai = model(); return { materials: store.materials(input.query ?? "", input.domain_id, input.source_id).map(m => summarize(m, input.query ?? "")), domains: store.domains(), sources: store.sources(), drafts: store.drafts().map(({ body: _, references: _refs, ...draft }) => draft), ai_available: !!ai.completeText, ai_runtime: ai.runtimeLabel ?? null, ai_unavailable_reason: ai.unavailableReason ?? null, limits: COGNIA_LIMITS }; })),
-    bind(cogniaActions.search, input => ports.read(store => ({ materials: store.materials(input.query, input.domain_id, input.source_id).slice(0, 30).map(m => summarize(m)) }))),
+    bind(cogniaActions.workspace, input => ports.read(store => {
+      const ai = model(), page = store.workspacePage(input, input);
+      return { ...page, items: page.items.map(m => summarize(m, input.query ?? "")), ai_available: !!ai.completeText,
+        ai_runtime: ai.runtimeLabel ?? null, ai_unavailable_reason: ai.unavailableReason ?? null, limits: COGNIA_LIMITS };
+    })),
+    bind(cogniaActions.search, input => ports.read(store => {
+      const page = store.materialPage(input, input);
+      return { ...page, items: page.items.map(m => summarize(m)) };
+    })),
     bind(cogniaActions.read, input => ports.read(store => store.detail(input.id, input.revision))),
     bind(cogniaActions.download, input => ports.read(store => { const { material, bytes } = store.download(input.id, input.revision); return { data: bytes.toString("base64"), filename: material.path.split("/").at(-1) ?? "material", mime: material.mime }; })),
     bind(cogniaActions.createDomain, (input, caller) => ports.write(caller, store => ({ domain: store.createDomain(input.name) }))),

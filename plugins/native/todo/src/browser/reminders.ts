@@ -1,3 +1,4 @@
+import { readTodoPages } from "./request.js";
 import { make } from "./dom.js";
 import type { ReminderEntry, TodoPage } from "./types.js";
 
@@ -50,14 +51,20 @@ export function installReminders(page: TodoPage): void {
     el.remindersBox.hidden = state.reminders.length === 0;
     const late = state.reminders.filter((entry) => entry.late).length;
     page.$("[data-todo-reminders-title]").textContent = late === state.reminders.length && late > 1 ? uiText.text("todo.reminder.missed-title", { count: late }) : uiText.text("todo.reminder.due-title");
-    page.$("[data-todo-reminder-rows]").replaceChildren(...state.reminders.map(renderRow));
+    const rows = document.createDocumentFragment();
+    for (const reminder of state.reminders) rows.append(renderRow(reminder));
+    page.$("[data-todo-reminder-rows]").replaceChildren(rows);
   };
   page.renderReminders = renderReminders;
-  page.loadReminders = async () => {
+  page.loadReminders = async (signal) => {
     const seq = ++state.reminderSeq;
-    const payload = await page.request<{ reminders?: ReminderEntry[] }>("GET", "/reminders");
-    if (seq !== state.reminderSeq) return;
-    state.reminders = payload.reminders || [];
+    const reminders = await readTodoPages<ReminderEntry>(page.request, "/reminders", signal);
+    if (seq !== state.reminderSeq || signal?.aborted) return;
+    if (signal && reminders.length === state.reminders.length && reminders.every(({ item, late }, i) => {
+      const previous = state.reminders[i]!;
+      return previous.item.id === item.id && previous.item.revision === item.revision && previous.late === late;
+    })) return;
+    state.reminders = reminders;
     renderReminders();
   };
 }

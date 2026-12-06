@@ -35,7 +35,7 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     }
     parentCalls++;
     if(parentCalls===1){
-      const catalog=JSON.stringify(body.system);assert.doesNotMatch(catalog,/molis-child-[a-z0-9-]+@\d+@/u);const character=catalog.match(/molis-child-[a-z0-9-]+@\d+/u)?.[0];assert.ok(character,catalog);
+      const catalog=JSON.stringify(body.system);const character=catalog.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0];assert.ok(character,catalog);
       return response('',{name:'dispatch-subagent',input:{instruction:'READ_CHILD_SAMPLE: read sample.txt and report exact contents; no writes.',tools:['read','search'] /* a parent may leave out optional tools; the child must still start */,character,idempotencyKey:'read-child',maxTurns:3}});
     }
     assert.ok(messages.includes('ACTUAL CHILD FILE'),messages);
@@ -102,7 +102,7 @@ for (const outcome of ['cancelled','failed','unknown-role'] as const) test(`pack
     if(child){childCalls++;childEntered.resolve();if(outcome==='failed')return new Response(JSON.stringify({type:'error',error:{type:'invalid_request_error',message:'deliberate child provider failure'}}),{status:400,headers:{'content-type':'application/json'}}); // a final refusal: a 5xx would be retried by the SDK's own bounded policy
       return new Promise<Response>((_resolve,reject)=>{const abort=()=>reject(new DOMException('Stopped','AbortError'));if(init.signal?.aborted)abort();else init.signal?.addEventListener('abort',abort,{once:true});});}
     parentCalls++;
-    if(parentCalls===1){let character=JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0];assert.ok(character);
+    if(parentCalls===1){let character=JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0];assert.ok(character);
       if(outcome==='unknown-role')character=JSON.stringify(body.system).match(/molis-role-[a-z0-9-]+/)?.[0]+'@8';
       return response('',{name:'dispatch-subagent',input:{instruction:'CONTROL_CHILD inspect only',tools:['read','search','context-remaining'],character,idempotencyKey:'child-control',maxTurns:2}});}
     return response('Observed child outcome, no acceptance claim.');
@@ -140,11 +140,11 @@ test('a named child role brings its own tools: an empty tools list still gives t
     if(parentCalls===1){
       const system=JSON.stringify(body.system);parentTools=names;
       assert.doesNotMatch(system,/完整 tools 清单|显式提供/,'the host no longer asks the model to restate the role\'s tools');
-      const character=/(molis-child-[a-z0-9-]+@\d+): 代码调查/.exec(system)?.[1];assert.ok(character,system);
+      const character=/(molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}): 代码调查/.exec(system)?.[1];assert.ok(character,system);
       return response('',{name:'dispatch-subagent',input:{instruction:'TOOLS_CHILD_A: report done.',tools:[],character,idempotencyKey:'tools-a',maxTurns:2}});
     }
     if(parentCalls===2){
-      const character=/(molis-child-[a-z0-9-]+@\d+): 代码调查/.exec(JSON.stringify(body.system))![1];
+      const character=/(molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}): 代码调查/.exec(JSON.stringify(body.system))![1];
       // write and edit: the coordinator does not hold them. run-command: it does (for the reviewer), but this role does not declare it.
       return response('',{name:'dispatch-subagent',input:{instruction:'TOOLS_CHILD_B: report done.',tools:['read','write','edit','run-command'],character,idempotencyKey:'tools-b',maxTurns:2}});
     }
@@ -189,9 +189,7 @@ type C3ChildWire = { messages: Array<{ role: string; content: string | Array<{ t
 for (const indexed of [false, true]) test(`C3 real Node child exact caller survives reopen without opening a new entry; indexed=${indexed}`, { timeout: 40_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-c3-child-"));
   const requests: C3ChildWire[] = []; let parentCalls = 0, childCalls = 0;
-  // The child Character carries its role's declared version; read it from the manifest instead of fixing a number.
-  const childRole = codingAgentManifest.subagents!.roles.find(role => role.role_id === (indexed ? "coding-reviewer" : "coding-reader"))!;
-  const childCharacter = new RegExp(`molis-child-[a-z0-9-]+@${childRole.version}(?![0-9])`);
+  const childCharacter = /molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/;
   const model = createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req.setEncoding("utf8")) raw += chunk;
@@ -314,7 +312,7 @@ test("packed SDK: a subagent dispatched without maxTurns may take 20 turns", { t
     }
     parentCalls++;
     if (parentCalls === 1) {
-      const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0];
+      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0];
       assert.ok(character);
       return response("", { name: "dispatch-subagent", input: { instruction: "KEEP_READING sample.txt until told otherwise.", tools: ["read", "search"], character, idempotencyKey: "turns-child" } });
     }

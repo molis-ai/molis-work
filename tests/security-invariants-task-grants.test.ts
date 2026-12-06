@@ -41,7 +41,7 @@ const notes = query("taskreader.notes.list"), loose = query("taskreader.loose.li
 const brief: ActionDefinition = { capability_id: "taskreader.brief", version: 1, operation: "command", action: { title: "Brief", description: "Runs one of its roles",
   kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["agent:run"], subject_kinds: [], scheduling: "concurrent",
   input_schema: { type: "object" }, output_schema: { type: "object" } } };
-const role = (role_id: string, fields: object) => ({ role_id, version: 1, prompts: ["brief"], host_tools: [], ...fields });
+const role = (role_id: string, fields: object) => ({ role_id, prompts: ["brief"], host_tools: [], ...fields });
 
 /** The plugin whose tasks these are: `notes` is its one read group, `loose` a read in no group; `brief` runs one of its roles. */
 function taskReader() {
@@ -154,7 +154,7 @@ async function world(t: TestContext) {
       rounds.push({ gateway, tools: frozenRole.actions !== undefined });
       await during?.(gateway);
       const ref = { run_id: `r${rounds.length}`, session_id: given.session.session_id };
-      return { ref, frozen: { role_id: frozenRole.role_id, role_version: frozenRole.version, execution: frozenRole.execution,
+      return { ref, frozen: { role_id: frozenRole.role_id, execution: frozenRole.execution,
         ...(frozenRole.workspace ? { workspace: frozenRole.workspace } : {}), model_id: "probe",
         prompts: frozenRole.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, version: prompt.version, layer: promptLayerOf(prompt) })),
         host_tools: [...frozenRole.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, action_tools: given.action_tools,
@@ -260,13 +260,13 @@ test("B112-13 the calendar task grant reads events while only the notes grant re
     assert.ok(gateway);
     const result = await gateway.invoke(calendar, range);
     assert.ok(result && typeof result === "object");
-    assert.deepEqual(Object.keys(result).sort(), ["categories", "items"]);
+    assert.deepEqual(Object.keys(result).sort(), ["categories", "items", "next_cursor"]);
     await assert.rejects(gateway.invoke(days, range), { code: "mcp.action_revoked" });
   });
   await task.set("daily", [{ provider_id: JELLY_PLUGIN_ID, group_id: "notes" }]);
   await task.run({ grant_subject: "daily" }, async gateway => {
     assert.ok(gateway);
-    assert.deepEqual(await gateway.invoke(days, range), { days: [date] });
+    assert.deepEqual(await gateway.invoke(days, range), { items: [date], next_cursor: null });
     await assert.rejects(gateway.invoke(calendar, range), { code: "mcp.action_revoked" });
   });
 });

@@ -182,7 +182,7 @@ test("RCPT-377/378: only a note, a requirement or the person's decision is answe
     await r.person.invoke(goalsActions.progress, { goal_id, based_on_cursor: await r.cursor(goal_id), summary: "接口做了一半", idempotency_key: "progress" });
     await r.person.invoke(goalsActions.requestDecision, { goal_id, question: "是否先上线接口？", purpose: "action", scope: { action: "publish" }, idempotency_key: "ask",
       options: [{ option_id: "yes", label: "先上线", impact: "用户先用上" }, { option_id: "no", label: "等登录页", impact: "晚一点上线" }] });
-    await r.person.invoke(goalsActions.configure, { goal_id, expected_version: 0, idempotency_key: "cfg", types: [{ type_id: "story", version: 1, name: "交付", purpose: "说明可体验的片段",
+    await r.person.invoke(goalsActions.configure, { goal_id, idempotency_key: "cfg", types: [{ type_id: "story", version: 1, name: "交付", purpose: "说明可体验的片段",
       fields: [{ field_id: "piece", name: "片段", purpose: "可体验内容", format: "text", required: true }] }] });
     await r.person.invoke(goalsActions.report, { goal_id, idempotency_key: "report", events: [{ type_id: "story", type_version: 1, title: "做出了开场", fields: { piece: "开场洞穴" } }] });
     const state = await r.person.invoke(goalsActions.state, { goal_id });

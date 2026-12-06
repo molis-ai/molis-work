@@ -31,7 +31,7 @@ test("POLISH-23 POLISH-24 POLISH-26 POLISH-27: 目录列让名字说话，准备
       { call_id: "c2", name: "write", target: "src/week.ts", state: "completed" },
     ],
     frozen: {
-      model_id: "fixture-model", role_id: "writer", role_version: 1, skills: [], directory: { canonical_path: workspace },
+      model_id: "fixture-model", role_id: "writer", skills: [], directory: { canonical_path: workspace },
       action_tools: [{ capability_id: "knowledge.read", version: 1, provider_id: "8b43883d-6fdf-4cb6-abc7-ac90aff2875e" }],
       text_materials: [{ material_id: "m1", title: "spec.md", delivery: "inline" }, { material_id: "m2", title: "notes.md", delivery: "inline" }],
     },
@@ -255,7 +255,7 @@ test("POLISH-25 POLISH-28: 对话阅读列在 1440 不窄于 720 且左缘仍对
     ref: { run_id: RUN }, phase: "completed", started_at: "2026-11-18T10:00:00.000Z", ended_at: "2026-11-18T10:00:12.000Z",
     turns: [{ turn_id: "t1", kind: "user", text: "把导出改成按周汇总", sequence: 1 }, { turn_id: "t2", kind: "assistant", text: long, html: `<p>${long}</p>`, sequence: 2 }],
     activity: [{ call_id: "c1", name: "edit", target: "src/export.ts", state: "completed" }, { call_id: "c2", name: "write", target: "src/week.ts", state: "completed" }],
-    frozen: { model_id: "fixture-model", role_id: "writer", role_version: 1, skills: [], directory: { canonical_path: homeDirectory + "/coding-first-read" }, action_tools: [], text_materials: [] },
+    frozen: { model_id: "fixture-model", role_id: "writer", skills: [], directory: { canonical_path: homeDirectory + "/coding-first-read" }, action_tools: [], text_materials: [] },
     usage: { tokens: { input: 1200, output: 300 } },
   };
   await evaluate(`(()=>{const real=window.fetch,id=${JSON.stringify(encodeURIComponent(first))};

@@ -63,7 +63,7 @@ export {
   renderUsage,
   renderTextCount,
   renderLeaveBar,
-  renderAdoptBar,
+  renderSaveBar,
   renderReplayGrid,
   renderAskRow,
   renderPlaceholderList,

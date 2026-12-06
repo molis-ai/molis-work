@@ -144,11 +144,8 @@ export const CLIENT_EDITING_GRAPH_SCRIPT = `
           if (!root || !pluginId) throw new DOMException("View closed", "AbortError");
           await deferredClients.frameAssets(root);
           pageLifetime.assertCurrent();
-          const scope = mountPluginClient(root);
-          if (!scope) throw new DOMException("View closed", "AbortError");
-          scope.own(() => { opening = undefined; });
-          try { return await globalThis.molisPluginFrames.pageRefresh(root, scope, pluginId, route, failed); }
-          catch (error) { scope.dispose(); throw error; }
+          // A shell-drawn page client spans its navigator and its stage, so its refresh lives and shows with the page; the client decides which region to reread.
+          return await globalThis.molisPluginFrames.pageRefresh(root, pageLifetime, pluginId, route, failed);
         }).catch(error => { opening = undefined; throw error; });
         const page = factory({ ...pageHost,
           onRefresh(handler) {

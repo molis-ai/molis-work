@@ -213,9 +213,9 @@ export function installTable(page: DatasetPage): void {
     endLine(tbody, columns, (el.filterInput.value || "").trim().toLowerCase());
   };
 
-  page.renderVersions = (versions) => {
+  page.renderVersions = (versions, append) => {
     page.scope.assertCurrent();
-    el.versionsEl.replaceChildren();
+    if (!append) el.versionsEl.replaceChildren();
     versions.forEach((item) => {
       const row = document.createElement("div");
       row.className = "dataset-version";

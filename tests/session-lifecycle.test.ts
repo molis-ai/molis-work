@@ -98,7 +98,7 @@ test("MEM-V0-A4-L Runtime close during the public caller preparation cannot admi
   const owner = { actor_id: "alice", project_id: "project", plugin_id: "fixture", install_id: "install" };
   const session = await adapter.createSession({ ...owner, workspace: "none", title: "Late preparation" });
   const started = adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Read current state",
-    role: { role_id: "reader", version: 1, workspace: "none", execution: "read-only", host_tools: [], prompts: [] } }, { disposeDispatch: () => { dispatchDisposed++; } });
+    role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [] } }, { disposeDispatch: () => { dispatchDisposed++; } });
   await entered.promise; await adapter.close(); assert.equal(dispatchDisposed, 1, "close releases a transferred dispatch control during caller preparation"); preparing = false; release.resolve();
   await assert.rejects(started, { code: "agent.capability_unavailable" });
   adapter = await createPrologueNodeAdapter(options);

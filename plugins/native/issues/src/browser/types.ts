@@ -1,9 +1,9 @@
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { DraftStore, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import type { Issue, IssueCursor, IssueImage, IssueSummary } from "../store.js";
+import type { Issue, IssueImage, IssueSummary } from "../store.js";
 import type { IssueNote } from "./note.js";
 
-export type { Issue, IssueCursor, IssueImage, IssueSummary };
+export type { Issue, IssueImage, IssueSummary };
 
 /** The common request lifetime plus the mounted page's event and timer ownership. */
 export interface Scope extends UiClientScope {
@@ -17,7 +17,7 @@ export interface PageReport { readonly url: string; readonly title: string }
 
 /** What the workbench hands the Issue page's client. */
 export type IssuesHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "route" | "pluginRoute" | "pluginId" | "drafts" | "confirmBox" | "readRefusal"> & {
+  "root" | "route" | "pluginRoute" | "pluginId" | "drafts" | "confirmBox" | "readRefusal" | "onRefresh"> & {
   mountPluginClient(root: HTMLElement): Scope | null;
   status?(state: string): void;
   page?(): PageReport | null | undefined;
@@ -42,7 +42,7 @@ export interface Pending {
 }
 
 /** What the editor is open on: a saved record, or a capture that still needs the person. */
-export type Current = Issue | IssueSummary | Pending;
+export type Current = Issue | Pending;
 
 export interface EditorData { title: string; type: string; description: string; images: IssueImage[] }
 /** What fills the editor: a saved record, a capture, or a suggestion over the person's own words. */
@@ -83,7 +83,7 @@ export interface IssuesElements {
 
 export interface IssuesState {
   rows: IssueSummary[];
-  next: IssueCursor | null;
+  next: string | null;
   pending: Pending[];
   current: Current | null;
   editing: boolean;
@@ -91,7 +91,7 @@ export interface IssuesState {
   images: IssueImage[];
   edits: IssueImage[];
   fresh: string | null;
-  listEpoch: number;
+  dirtyRows: Set<string>;
   readEpoch: number;
   toastTimer: number | undefined;
   toastRun: (() => Promise<void>) | null;
@@ -116,8 +116,8 @@ export interface IssuesPage {
   readonly drafts: DraftStore;
   readonly composerDraft: FormDraft;
   $<T extends HTMLElement = HTMLElement>(key: string): T;
-  api<T>(path: string, body?: unknown): Promise<T>;
-  read(id: string): Promise<Issue>;
+  api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T>;
+  read(id: string, signal?: AbortSignal): Promise<Issue>;
   run(work: () => Promise<unknown>): void;
   toast(text: string, action?: string, then?: (() => Promise<void>) | null, failed?: boolean): void;
   primary(key: string, yes?: boolean): void;
@@ -133,10 +133,11 @@ export interface IssuesPage {
   mode(): void;
   show(issue: Issue): void;
   open(id: string): Promise<void>;
-  back(): Promise<void>;
+  back(signal?: AbortSignal): Promise<void>;
   render(): void;
-  load(more?: boolean): Promise<void>;
-  refresh(): Promise<void>;
+  loadMore(): Promise<void>;
+  refreshList(signal: AbortSignal, ids?: ReadonlySet<string>): Promise<void>;
+  refreshDetail(signal: AbortSignal): Promise<void>;
   remember(): void;
   shots(items: IssueImage[], editable: boolean): string;
   paint(): void;

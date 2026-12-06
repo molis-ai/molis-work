@@ -387,10 +387,10 @@ for (const { rule, manifest, expected } of MANIFEST_RULES) {
 
 // ---- (b) the Agent block ---------------------------------------------------------------------------------------------
 
-const reader = { role_id: "reader", version: 1, name: "Reader" };
+const reader = { role_id: "reader", name: "Reader" };
 const readerPrompt = { prompt_id: "reader", version: 1 };
 const BUSINESS_ROLE_ERROR = "业务角色 reader 只能只读或经审查操作，工具限于无目录业务工具；派发须显式声明子角色";
-const TASK_DELEGATE = { role_id: "child", version: 1, name: "Child" };
+const TASK_DELEGATE = { role_id: "child", name: "Child" };
 
 /** An Agent block that satisfies every rule, with `over` laid over it. */
 function agentOf(over: Part = {}): Part { return { roles: [reader], prompts: [readerPrompt], ...over }; }
@@ -413,7 +413,7 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
   { rule: "a prompt twice", agent: agentOf({ prompts: [readerPrompt, readerPrompt] }), expected: "Agent Prompt 重复：reader" },
   { rule: "a prompt in an unknown layer", agent: agentOf({ prompts: [{ ...readerPrompt, layer: "system" }] }), expected: "Agent Prompt reader 的层级不合法：system" },
   { rule: "a prompt in the task layer", agent: agentOf({ prompts: [{ ...readerPrompt, layer: "task" }] }), expected: "Agent Prompt reader 不能声明为 task 层：任务是用户这一次写的" },
-  { rule: "a role with a bad id", agent: agentOf({ roles: [reader, { role_id: "Bad", version: 1, name: "Bad" }] }), expected: "Agent 角色声明不合法" },
+  { rule: "a role with a bad id", agent: agentOf({ roles: [reader, { role_id: "Bad", name: "Bad" }] }), expected: "Agent 角色声明不合法" },
   { rule: "a role twice", agent: agentOf({ roles: [reader, reader] }), expected: "Agent 角色重复：reader" },
   { rule: "a role with an unknown workspace", agent: roleOf({ workspace: "elsewhere" }), expected: "Agent 角色 reader 的工作区声明无效" },
   { rule: "a business role that writes", agent: roleOf({ workspace: "business", execution: "workspace-write" }), expected: BUSINESS_ROLE_ERROR },
@@ -461,7 +461,7 @@ test("Agent declarations: a block that breaks every segment reports them in the 
     directory_input_port: "elsewhere",
     text_sources: [{ input_port: "nowhere", output_port: "text", artifact_type_id: "example.text", schema_version: 0 }],
     prompts: [{ prompt_id: "Bad", version: 1 }, { prompt_id: "reader", version: 1, layer: "task" }, { prompt_id: "reader", version: 1, layer: "system" }],
-    roles: [{ ...reader, prompts: ["nowhere"], workspace: "none", execution: "text-edit" }, { role_id: "Bad2", version: 1, name: "Bad" }, reader],
+    roles: [{ ...reader, prompts: ["nowhere"], workspace: "none", execution: "text-edit" }, { role_id: "Bad2", name: "Bad" }, reader],
     characters: { selection: "any", scope: "owner", role_ids: ["reader"] },
     compaction: { prompt_id: "nowhere", above_tokens: 0 },
     skills: [agentSkill({ skill_id: "tooling", tools: [] })],

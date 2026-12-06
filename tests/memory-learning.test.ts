@@ -351,7 +351,7 @@ async function queuedLearning(t: test.TestContext) {
     originals.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
     const original_input = { input_id: crypto.randomUUID(), text, written_by: written_by ? "host" as const : "person" as const, occurred_at: new Date().toISOString() };
     const handle = await adapter.start({ ...owner, session, workspace: "none", task: text, role_id: "assistant", original_input,
-      role: { role_id: "assistant", workspace: "none", version: 1, execution: "read-only", prompts: [], host_tools: [],
+      role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
         memory: await service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text }) } });
     originals.addRound(work.work_id, { run_id: handle.ref.run_id, text, ...(written_by ? { written_by } : {}), materials: [], context: null, started_at: new Date().toISOString() });
     const task = { key: `memory-learn:${work.work_id}:${handle.ref.run_id}`, session_id: session.session_id,
@@ -439,7 +439,7 @@ test("MEM-SOURCE-08: a completed supplementary source without its original time 
   const session = (await fixture.adapter.readSession({ session_id: first.ref.session_id, runtime_id: fixture.adapter.descriptor.runtime_id })).session;
   const next = await fixture.adapter.start({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID,
     install_id: ASSISTANT_INSTALL_ID, session, workspace: "none", task: "继续处理排队的输入", role_id: "assistant", queued: "carry",
-    role: { role_id: "assistant", workspace: "none", version: 1, execution: "read-only", prompts: [], host_tools: [],
+    role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
       memory: await fixture.service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "assistant" }, { query: "继续处理排队的输入" }) } });
   fixture.originals.addRound(first.work.work_id, { run_id: next.ref.run_id, text: "继续处理排队的输入", written_by: "host",
     materials: [], context: null, started_at: new Date().toISOString() });

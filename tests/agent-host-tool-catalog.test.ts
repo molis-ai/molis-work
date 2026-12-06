@@ -53,10 +53,10 @@ test("CPK-07: a role or a child role naming a tool outside the set is not availa
   const starts: unknown[] = [];
   const host = new AgentHost(); host.register(probe(() => { starts.push(1); }));
   const manifest: AgentManifest = { directory_input_port: "project", prompts: [], roles: [
-    { role_id: "reader", version: 1, name: "Reader", host_tools: ["read-file", "web-search"] },
-    { role_id: "lead", version: 1, name: "Lead", host_tools: ["read-file"] },
-    { role_id: "fine", version: 1, name: "Fine", host_tools: ["read-file", "search"] }],
-    subagents: { parent_role_ids: ["lead"], roles: [{ role_id: "child", version: 1, name: "Child", parent_role_ids: ["lead"], host_tools: ["read"] }] } };
+    { role_id: "reader", name: "Reader", host_tools: ["read-file", "web-search"] },
+    { role_id: "lead", name: "Lead", host_tools: ["read-file"] },
+    { role_id: "fine", name: "Fine", host_tools: ["read-file", "search"] }],
+    subagents: { parent_role_ids: ["lead"], roles: [{ role_id: "child", name: "Child", parent_role_ids: ["lead"], host_tools: ["read"] }] } };
   const roles = host.availableRoles("probe", manifest);
   assert.deepEqual(roles.map(role => [role.role_id, role.available]), [["reader", false], ["lead", false], ["fine", true]]);
   assert.match(roles[0]!.reason!, /web-search/, "the reason names the tool");

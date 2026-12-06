@@ -126,7 +126,6 @@ export interface FrozenSetup {
   readonly image_materials?: readonly { readonly material_id: string; readonly title: string; readonly media_type: string }[];
   readonly model_id: string;
   readonly role_id: string;
-  readonly role_version: number;
   readonly directory?: { readonly canonical_path: string };
   readonly subagent_workspaces?: readonly { readonly directory: { readonly canonical_path: string } }[];
   /** Where the round ran, as the Host froze it: the project's output, or one of the Host's worktrees of it (by id). */

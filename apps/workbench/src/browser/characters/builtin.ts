@@ -33,12 +33,12 @@ function roleRow(section: HTMLElement, role: BuiltinRole, model: AgentDisplayMod
   const item = el("div");
   item.setAttribute("role", "listitem");
   Object.assign(item.dataset, { agentDisplayOwner: role.owner_id, agentDisplayKind: "roles", agentDisplayId: role.role_id,
-    agentDisplayVersion: String(role.version), agentDisplaySource: JSON.stringify(role.source) });
+    agentDisplaySource: JSON.stringify(role.source) });
   const link = el("a", undefined, "characters-row characters-builtin-item");
   link.href = settingsLink(section, role);
   const copy = el("span", undefined, "characters-row-copy");
   const owner = model[role.owner_id], words = owner?.roles[role.role_id];
-  const name = el("strong", owner && words && words.version === role.version && JSON.stringify(owner.source) === JSON.stringify(role.source) ? words.name : role.name); name.translate = false;
+  const name = el("strong", owner && words && JSON.stringify(owner.source) === JSON.stringify(role.source) ? words.name : role.name); name.translate = false;
   name.dataset.agentDisplayField = "name";
   copy.append(name, el("small", uiText.text("workbench.characters.builtin-prompt-count", { count: role.prompt_keys.length })));
   const meta = el("span", undefined, "characters-row-meta");

@@ -1,3 +1,4 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { GoalEventStateView } from "./goal-events.js";
 
 /** Read-only, scoped by the Host's project. Consumers cannot supply another board. */
@@ -328,7 +329,11 @@ export interface GoalsQueryApi {
     projectId: string,
     options?: { include_archived?: boolean; include_trashed?: boolean },
   ): GoalRecord[];
+  searchHeaders(projectId: string): { goal_id: string; title: string; updated_at: string; goal_event_cursor: number }[];
+  directoryWindow(projectId: string, after: Pick<GoalRecord, "updated_at" | "goal_id"> | null, size: number): Pick<GoalRecord, "goal_id" | "title" | "updated_at">[];
   listRelations(projectId: string, goalId?: string): GoalRelationRecord[];
+  relationPage(projectId: string, goalId: string | undefined, request: PageRequest): Page<GoalRelationRecord>;
+  trashedPage(projectId: string, request: PageRequest): Page<GoalRecord>;
   listTrashedGoals(projectId: string): GoalRecord[];
   snapshot(projectId: string): GoalsQuerySnapshot;
   resolvePolicy(projectId: string, goalId: string, strengthen?: Partial<GoalPolicy>): GoalPolicy;

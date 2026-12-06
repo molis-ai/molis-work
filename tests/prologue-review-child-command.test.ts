@@ -34,7 +34,7 @@ test("packed SDK: the collaborate reviewer runs a reviewed command and cannot wr
     parentCalls++;
     if (parentCalls === 1) {
       // Picked by name: another child role may share its version.
-      const character = JSON.stringify(body.system).match(/(molis-child-[a-z0-9-]+@\d+): 独立评审/)?.[1]; assert.ok(character, "the independent reviewer is offered");
+      const character = JSON.stringify(body.system).match(/(molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}): 独立评审/)?.[1]; assert.ok(character, "the independent reviewer is offered");
       return response("", { name: "dispatch-subagent", input: { instruction: "CHECK_WITH_COMMAND: run the check and report.", tools: ["read", "list", "search", "run-command", "command-output", "await-commands", "write"], character, idempotencyKey: "review-child" } });
     }
     const ref = JSON.stringify(body.messages).match(/sub-[a-z0-9-]+/)?.[0];

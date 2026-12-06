@@ -91,8 +91,7 @@ test("VUX-31: quick loads never flash a waiting mark, and a slow refresh shows i
     return { busy: button.hasAttribute('data-loading'), label: opacity(button.querySelector(':scope > :not(.mw-spinner)')), spinner: button.querySelector('.mw-spinner').hidden ? 0 : opacity(button.querySelector('.mw-spinner')) }; })()`;
   // The wait is two animations' 250ms delay, so a runner that answers the click late would read the finished swap, and the label's
   // animation (a `backwards` fill) is gone from getAnimations() once it ends. Have the button's animations start paused, then hold
-  // them at a known time (240ms in, just inside the wait, then past delay plus duration) and read both states in one script, as
-  // tests/menu-exit-motion.e2e.test.ts does.
+  // them at a known time (240ms in, just inside the wait, then past delay plus duration) and read both states in one script.
   await views.git!.evaluate(`document.head.append(Object.assign(document.createElement('style'), { textContent: '.mw-btn[data-loading], .mw-btn[data-loading] > * { animation-play-state: paused !important; }' }))`);
   const clicked = Date.now();
   await views.git!.evaluate("document.querySelector('[data-git-refresh]').click()"); const held = await barrier.next();
@@ -131,8 +130,7 @@ test("VUX-31: switching the Goal in the work view keeps the old document until t
   await evaluate(`[...document.querySelectorAll('.tree-node[data-select-goal="V1"]')].find((node) => node.getClientRects().length).click()`);
   const held = await barrier.next();
   // The wait is two animations' 250ms delay, so a runner that answers the click late would sample the finished fade. Hold the
-  // pane's real animations at a known time (240ms in, just inside the wait, then past delay plus duration) and read both states in one script, as
-  // tests/menu-exit-motion.e2e.test.ts does.
+  // pane's real animations at a known time (240ms in, just inside the wait, then past delay plus duration) and read both states in one script.
   const seen = await evaluate<{ motions: string[]; elapsed: number; early: Seen; late: Seen }>(`(() => {
     const motions = document.querySelector('.document-pane').getAnimations({ subtree: true }).filter((motion) => ['mw-busy-dim', 'mw-loading-in'].includes(motion.animationName));
     const elapsed = Math.max(0, ...motions.map((motion) => Number(motion.currentTime) || 0));

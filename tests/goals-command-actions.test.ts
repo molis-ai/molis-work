@@ -41,12 +41,18 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
   try {
     await actions.invoke(goalsActions.create, { goal_id, title: "实际工作闭环", outcome: "保留用户验收", idempotency_key: "create",
       requirements: [{ requirement_id: "human", statement: "用户接受结果", human_decision_required: true }] });
-    const configure = { goal_id, expected_version: 0, idempotency_key: "config", types: [{ type_id: "work", version: 1, name: "交付",
+    const configure = { goal_id, idempotency_key: "config", types: [{ type_id: "work", version: 1, name: "交付",
       purpose: "保留事实", fields: [{ field_id: "body", name: "正文", purpose: "原文", format: "longtext" as const, required: true }] }],
       requirement_bindings: [{ type_id: "work", requirement_id: "human" }] };
+    const nextEdit = { ...configure, idempotency_key: "stale-config", expected_version: (await state()).config.version,
+      types: configure.types.map(type => ({ ...type, version: 2, name: "交付记录" })) };
     const oldConfig = await host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.configure({ ...configure, project_id, actor_id, actor_kind }));
     assert.deepEqual(await actions.invoke(goalsActions.configure, configure), { ...JSON.parse(JSON.stringify(oldConfig)), replayed: true });
-    await assert.rejects(actions.invoke(goalsActions.configure, { ...configure, idempotency_key: "stale-config" }), /版本/);
+    assert.ok(nextEdit.expected_version < oldConfig.config.version);
+    const saved = await actions.invoke(goalsActions.configure, nextEdit);
+    assert.equal(saved.config.version, oldConfig.config.version + 1);
+    assert.equal((await state()).config.types.find(type => type.type_id === "work")?.name, "交付记录");
+    await assert.rejects(actions.invoke(goalsActions.configure, { ...nextEdit, idempotency_key: "same-config" }), { code: "goals.event_config.no_changes" });
     const report = { goal_id, idempotency_key: "report", events: [{ type_id: "work", type_version: 1, title: "实际正文",
       fields: { body: "旧回执和原文保留" } }] };
     const before = (await state()).goal_event_cursor;

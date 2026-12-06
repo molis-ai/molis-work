@@ -68,7 +68,7 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
   const refreshed = await (await fetchProject(`${origin}/api/board/refresh?view=current&goal_id=V1`)).text();
   assert.match(refreshed, /data-placement-input-fixed>[\s\S]*?固定的第 2 版[\s\S]*?<small>[^<]*归档/);
   assert.equal((await (await post({ reference: { artifact_id: "pages-brief", version: 2 }, used: false })).json() as { removed: boolean }).removed, true);
-  assert.deepEqual((await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs`)).json() as { inputs: unknown[] }).inputs, []);
+  assert.deepEqual((await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs`)).json() as { items: unknown[] }).items, []);
   assert.ok(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "pages-brief", version: 2 }));
 });
 
@@ -112,20 +112,20 @@ test("inputs from anyone but the person are proposals, kept apart from deliverab
   const actions = new ActionService();
   actions.registerProvider({ provider: { provider_id: "goals", title: "Goals", kind: "plugin", project_id: "project" },
     definitions: [...Object.values(goalsDeliverableActions), ...Object.values(goalsArtifactInputActions)],
-    handlers: createGoalsDeliverableActionHandlers({ projectId: "board", goalExists: id => id === "G1", ledger,
-      readArtifact: () => ({ title: "资料", artifact_type_id: "doc", availability: "available", lifecycle_state: "active" }),
+    handlers: createGoalsDeliverableActionHandlers({ projectId: "board", goalExists: id => id === "G1", ledger, invalidate: () => {},
+      readArtifact: async () => ({ title: "资料", artifact_type_id: "doc", availability: "available", lifecycle_state: "active" }),
       read: body => body(), write: (_caller, body) => Promise.resolve(body()),
-      pin: async () => { throw new Error("not used"); }, pinnableKinds: async () => [], boundObjects: () => [] }) });
+      pin: async () => { throw new Error("not used"); }, pinnableKinds: async () => [], boundObjects: async () => ({ items: [], next_cursor: null }) }) });
   const caller = (audience: ActionCallContext["audience"]): ActionCallContext => ({ actor_id: audience === "user" ? "web-user" : "assistant", audience, principal: simulatedPrincipal(audience), project_id: "project", permissions: ["goals:read", "goals:write", "context-ledger:write", "artifacts:read"] });
   const reference = { artifact_id: "doc", version: 1 };
   const proposed = await actions.invoke(caller("agent"), goalsArtifactInputActions.add, { goal_id: "G1", reference, reason: "背景资料" }) as { input: GoalDeliverable };
   assert.deepEqual([proposed.input.proposed, proposed.input.reason], [true, "背景资料"]);
   await actions.invoke(caller("user"), goalsArtifactInputActions.add, { goal_id: "G1", reference });
-  const listed = (await actions.invoke(caller("user"), goalsArtifactInputActions.list, { goal_id: "G1" }) as { inputs: GoalDeliverable[] }).inputs;
+  const listed = (await actions.invoke(caller("user"), goalsArtifactInputActions.list, { goal_id: "G1" }) as { items: GoalDeliverable[] }).items;
   assert.deepEqual(listed.map(item => item.proposed), [false], "confirming retires the proposal");
   await assert.rejects(actions.invoke(caller("agent"), goalsArtifactInputActions.remove, { goal_id: "G1", reference }), { code: "goals.artifact_input_confirmed" });
   // An input is not a deliverable.
-  assert.deepEqual((await actions.invoke(caller("user"), goalsDeliverableActions.list, { goal_id: "G1" }) as { deliverables: unknown[] }).deliverables, []);
+  assert.deepEqual((await actions.invoke(caller("user"), goalsDeliverableActions.list, { goal_id: "G1" }) as { items: unknown[] }).items, []);
   db.close();
 });
 

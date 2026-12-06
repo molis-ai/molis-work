@@ -807,9 +807,9 @@ test("RAC-2412 S-47 a settings address keeps only the parameters and fragment it
   }
   assert.equal(openSettingsAddress("/settings/assistant#contributions"),
     "/settings/assistant#contributions", "the assistant page keeps its declared contributions fragment");
-  // QEA-125: the Home Kit receives the draft it reads; the other query fields do not reach the page.
+  // The Home Kit reads none of these query fields (decision 70: a Skill has no draft to open), so none reaches the page.
   assert.equal(openSettingsAddress("/settings/kit?draft=draft-record&role=not-read&mode=write#other", [], "link"),
-    "/settings/kit?draft=draft-record", "QEA-125 the Home Kit keeps the open draft only");
+    "/settings/kit", "the Home Kit keeps none of these parameters");
 });
 
 test("RAC-2412 S-47 the Home model dialog keeps only the parameters its page reads", async () => {
@@ -914,12 +914,12 @@ test("S-skill-authoring a plugin page cannot call the authored Skills routes thr
   const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } });
   assert.equal(opened.status, 200, await opened.clone().text());
   const headers = { "x-molis-plugin-page": (await opened.json()).page_id as string };
-  // Adopting a draft is the only way a Skill's content changes (batch 42); writing, replaying and the rest of the workshop are
+  // Saving is the only way a Skill's content changes (decision 70); the known answers, trying, 「告诉助理怎么改」 and the sources are
   // under `/api/skills/` and are refused the same way.
-  for (const route of ["/api/plugin-trust/skills/drafts/adopt", "/api/plugin-trust/skills/authored/draft", "/api/plugin-trust/skills/authored/remove",
-    "/api/skills/drafts/create", "/api/skills/drafts/update", "/api/skills/drafts/trial", "/api/skills/drafts/revise", "/api/skills/drafts/discard"]) {
+  for (const route of ["/api/plugin-trust/skills/authored/save", "/api/plugin-trust/skills/authored/draft", "/api/plugin-trust/skills/authored/remove",
+    "/api/skills/cases/list", "/api/skills/cases/put", "/api/skills/cases/remove", "/api/skills/trial", "/api/skills/revise", "/api/skills/sources/read", "/api/skills/lineage/dismiss"]) {
     const response = await f.request(`${prefix}${route}`, { method: "POST", headers,
-      body: { draft_id: "d", revision: 1, target: { kind: "new" }, scope: "project", intent: "i", instruction: "i", skill_id: "s" } });
+      body: { scope: "project", skill_id: "s", case_id: "c", fields: { name: "n", description: "d", applies_to: "assistant", body: "b" }, intent: "i", instruction: "i" } });
     assert.equal(response.status, 403, `${route}: ${await response.text()}`);
   }
 });
@@ -1020,7 +1020,8 @@ test("X1-04 C-11 a page invalidates only its own installation and cannot supply 
   const { page_id, refresh } = await opened.json();
   assert.notEqual(refresh.origin_page, page_id);
   const frames: import("@molis-ai/molis-work-contracts/platform/shell-events").ShellEventFrame[] = [];
-  t.after(pluginPagesFor(f.home).events.listen(frame => { if (frame.kind === "invalidate") frames.push(frame); }));
+  const events = pluginPagesFor(f.home).events;
+  t.after(events.subscribe(events.cursor, frame => { if (frame.kind === "invalidate") frames.push(frame); }));
   const invalidate = (plugin: string, body: unknown, headers?: Record<string, string>) =>
     f.request(`/api/plugins/${plugin}/invalidate`, { method: "POST", body, headers });
   const headers = { "x-molis-plugin-page": page_id };
@@ -1030,13 +1031,13 @@ test("X1-04 C-11 a page invalidates only its own installation and cannot supply 
   assert.equal((await invalidate(one.id, { partition_id: null }, headers)).status, 403);
   assert.equal((await invalidate(one.id, { topics: ["search"] }, { ...headers, origin: "null" })).status, 403);
   const received = Promise.withResolvers<void>();
-  t.after(pluginPagesFor(f.home).events.listen(frame => { if (frame.kind === "invalidate" && frame.origin_page === refresh.origin_page) received.resolve(); }));
+  t.after(events.subscribe(events.cursor, frame => { if (frame.kind === "invalidate" && frame.origin_page === refresh.origin_page) received.resolve(); }));
   assert.equal((await invalidate(one.id, { topics: ["search"] }, headers)).status, 200);
   await received.promise;
   assert.deepEqual(frames.map(frame => ({ ...frame, seq: 0 })), [{ seq: 0, kind: "invalidate", topics: ["search"],
     plugin_uuid: one.id, partition_id: f.space.project_id, origin_page: refresh.origin_page }]);
   const wide = Promise.withResolvers<Extract<(typeof frames)[number], { kind: "invalidate" }>>();
-  t.after(pluginPagesFor(f.home).events.listen(frame => { if (frame.kind === "invalidate" && frame.revision === "wide") wide.resolve(frame); }));
+  t.after(events.subscribe(events.cursor, frame => { if (frame.kind === "invalidate" && frame.revision === "wide") wide.resolve(frame); }));
   assert.equal((await invalidate(one.id, { topics: ["search"], subjects: [{ kind: "note", id: "界".repeat(6000) }], revision: "wide" }, headers)).status, 200);
   const broad = await wide.promise;
   assert.deepEqual([broad.topics, broad.subjects, broad.partition_id, broad.plugin_uuid], [["search"], undefined, f.space.project_id, one.id]);
@@ -1094,7 +1095,7 @@ test("X1-06 X1-11 C-09 revocation aborts a running page refresh and refuses late
   }));
   const subjects = [{ kind: "note", id: "unreadable" }];
   const published = Promise.withResolvers<number>();
-  const stopHistory = pages.events.listen(frame => { if (frame.kind === "invalidate") published.resolve(frame.seq); });
+  const stopHistory = pages.events.subscribe(pages.events.cursor, frame => { if (frame.kind === "invalidate") published.resolve(frame.seq); });
   pages.events.invalidate(live.owner, { topics: ["view:panel"], subjects });
   const cursor = await published.promise - 1;
   stopHistory();
@@ -1102,7 +1103,7 @@ test("X1-06 X1-11 C-09 revocation aborts a running page refresh and refuses late
   t.after(pages.events.subscribe(pages.events.epoch + ":" + cursor, frame => delivered.push(frame)));
   assert.deepEqual(delivered, [{ kind: "invalidate", topics: ["view:panel"], partition_id: "p", plugin_uuid: probe.id, seq: cursor + 1 }]);
   const frames: string[] = [];
-  t.after(pages.events.listen(frame => frames.push(frame.kind)));
+  t.after(pages.events.subscribe(pages.events.cursor, frame => frames.push(frame.kind)));
   const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
   t.after(permissions.close);
   const me = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;

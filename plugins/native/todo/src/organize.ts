@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { cursorKey, finishPage, pageSize } from "./pagination.js";
 import { cutCharacters, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
@@ -57,7 +59,8 @@ export class TodoOrganizer {
     this.db = store.database();
   }
 
-  list(access: TodoAccess, status: "open" | "all" = "open"): TodoBatch[] {
+  list(access: TodoAccess, status: "open" | "all" = "open", request: PageRequest = {}): Page<TodoBatch> {
+    const cursor = cursorKey(request, 2), size = pageSize(request);
     // A completed batch reopens when undo removed one of its adopted items (see afterUndo).
     const rows = this.db.all(`SELECT * FROM todo_batches
       WHERE (? = 'all' OR status = 'open' OR EXISTS (
@@ -66,8 +69,9 @@ export class TodoOrganizer {
             AND candidate.value ->> '$.decision.item_id' IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM todo_items WHERE id = candidate.value ->> '$.decision.item_id')
         ))
-      ORDER BY created_at DESC, batch_id DESC LIMIT 50`, [status]) as unknown as BatchRow[];
-    return rows.map(row => this.live(row, access));
+      ${cursor ? "AND (created_at, batch_id) < (?, ?)" : ""}
+      ORDER BY created_at DESC, batch_id DESC LIMIT ?`, [status, ...(cursor ?? []), size + 1]) as unknown as BatchRow[];
+    return finishPage(rows, size, row => [row.created_at, row.batch_id], row => this.live(row, access));
   }
 
   get(id: string, access: TodoAccess): TodoBatch {
@@ -176,6 +180,7 @@ export class TodoOrganizer {
     this.db.run(`INSERT INTO todo_batches (batch_id, origin, method, title, body_json, status, created_at, updated_at, revision, request_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [batch.batch_id, batch.origin, batch.method, batch.title,
       JSON.stringify({ materials, candidates, reference_only: batch.reference_only, notes } satisfies BatchBody), batch.status, at, at, 1, requestKey]);
+    this.store.batchChanged(batch.batch_id);
     return { batch, replayed: false };
   }
 
@@ -211,6 +216,7 @@ export class TodoOrganizer {
     }
     this.db.run(`INSERT INTO todo_batches (batch_id, origin, method, title, body_json, status, created_at, updated_at, revision, request_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [id, row.origin, row.method, row.title, row.body_json, row.status, row.created_at, row.updated_at, row.revision, row.request_id ?? null]);
+    this.store.batchChanged(id);
     return this.get(id, { actor: "other", actorId: "" });
   }
 
@@ -219,7 +225,9 @@ export class TodoOrganizer {
     const row = this.db.get("SELECT revision FROM todo_batches WHERE batch_id = ?", [id]) as { revision: number } | undefined;
     if (!row) return false;
     if (String(row.revision) !== revision) throw todoErrors.conflict("这份整理结果刚被处理过，请重新打开后再移动");
-    return Number(this.db.run("DELETE FROM todo_batches WHERE batch_id = ? AND revision = ?", [id, row.revision]).changes) === 1;
+    const removed = Number(this.db.run("DELETE FROM todo_batches WHERE batch_id = ? AND revision = ?", [id, row.revision]).changes) === 1;
+    if (removed) this.store.batchChanged(id);
+    return removed;
   }
 
   /** Apply the person's choices, all or nothing. Candidates not mentioned stay open for later. */
@@ -303,6 +311,7 @@ export class TodoOrganizer {
       const updated = this.db.run("UPDATE todo_batches SET body_json = ?, status = ?, updated_at = ?, revision = revision + 1 WHERE batch_id = ? AND revision = ?", [JSON.stringify(body), status, at, batchId, row.revision]);
       if (updated.changes !== 1) throw todoErrors.conflict("这份整理结果已在别处处理过，请重新打开");
     });
+    this.store.batchChanged(batchId);
     return { batch: this.get(batchId, access), change_batch_id: changeBatch, results };
   }
 
@@ -316,6 +325,7 @@ export class TodoOrganizer {
       const changed = this.db.run(`UPDATE todo_batches SET body_json = ?, status = 'done', updated_at = ?,
         revision = revision + 1 WHERE batch_id = ? AND revision = ?`, [JSON.stringify(body), this.store.clock().toISOString(), batchId, row.revision]);
       if (changed.changes !== 1) throw todoErrors.conflict("这份整理结果已在别处处理过，请重新打开");
+      this.store.batchChanged(batchId);
       return this.get(batchId, access);
     });
   }

@@ -54,7 +54,7 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
     if (who === "COORD") {
       // Another project's board: not its to read.
       if (turn === 1) {
-        character = system.match(/molis-child-[a-z0-9-]+@\d+/)![0];
+        character = system.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)![0];
         mine = (messages + system).match(/本对话的任务板：([^。\s"\\]+)。/)![1]!;
         return response("", { name: "board-read", input: { board: other.board } });
       }

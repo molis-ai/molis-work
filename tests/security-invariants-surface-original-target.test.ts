@@ -312,7 +312,7 @@ async function realRun(t: TestContext, surface: HostSurfaceDriver, actions: read
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Original Surface" });
-  const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
+  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
   const run = await adapter.start({ ...owner, session, workspace: "business", role_id: role.role_id, role, task: "Use the attached interface.", budget: { max_turns: Math.max(8, actions.length * 2 + 3) } });
   const pending = async (after?: string) => {
     for (let n = 0; n < 500; n++) {

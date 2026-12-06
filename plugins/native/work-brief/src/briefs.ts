@@ -15,6 +15,7 @@ export interface BriefPorts {
   write<T>(caller: ActionExecutionContext, run: (store: BriefStore) => T): Promise<T>;
   /** The directory as the running action's caller; absent when the installation does not hold `actions:delegate`. */
   directory(): BriefDirectory;
+  invalidate(brief: BriefRecord, change: "version" | "proposal" | "pin"): void;
   now(): string;
   newId(prefix: string): string;
 }
@@ -124,9 +125,18 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
   const { read, write } = ports;
   const saved = (store: BriefStore, brief: BriefRecord): BriefSaved => ({ brief, version: store.version(brief), proposal: store.proposal(brief.brief_id) });
   const target = (store: BriefStore, briefId: string | undefined) => briefId ? store.get(briefId) : store.home();
+  const writeBrief = async (caller: ActionExecutionContext, update: (store: BriefStore) => { result: BriefSaved; change?: "version" | "proposal" }) => {
+    const { result, change } = await write(caller, update);
+    if (change) ports.invalidate(result.brief, change);
+    return result;
+  };
 
   return [
-    bindActionHandler(workBriefActions.list, () => read(store => ({ briefs: store.list() }))),
+    bindActionHandler(workBriefActions.list, input => read(store => store.list(input))),
+    bindActionHandler(workBriefActions.versions, ({ brief_id, ...page }) => read(store => {
+      const brief = target(store, brief_id);
+      return brief ? store.versions(brief, page) : { items: [], next_cursor: null };
+    })),
 
     bindActionHandler(workBriefActions.get, async ({ brief_id, version, compare_with }): Promise<BriefView> => {
       const stored = read(store => {
@@ -134,14 +144,14 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         if (!brief) return null;
         const shown = store.version(brief, version ?? brief.current_version), compared = compare_with ? store.version(brief, compare_with) : null;
         if (version && !shown || compare_with && !compared) throw workBriefErrors.not_found("这一版已不存在", { brief_id: brief.brief_id, version: shown ? compare_with : version });
-        return { brief, shown, compared, versions: store.versions(brief), proposal: store.proposal(brief.brief_id), edits: store.edits(brief.brief_id), marks: settledMarks(brief.brief_id, store.marks(brief.brief_id)) };
+        return { brief, shown, compared, proposal: store.proposal(brief.brief_id), edits: store.edits(brief.brief_id), marks: settledMarks(brief.brief_id, store.marks(brief.brief_id)) };
       });
-      if (!stored) return { brief: null, version: null, versions: [], proposal: null, edits: [], marks: [] };
-      const { brief, shown, compared, versions, proposal, edits, marks } = stored;
+      if (!stored) return { brief: null, version: null, proposal: null, edits: [], marks: [] };
+      const { brief, shown, compared, proposal, edits, marks } = stored;
       const directory = ports.directory(), views = await directory.discover();
       const reads = await readBriefSubjects(directory, views, [shown, compared, proposal?.body].flatMap(body => body ? subjectsOf(body) : []));
       const visible = shown && await shownTo(shown, views, reads), before = compared && await shownTo(compared, views, reads);
-      return { brief, version: visible, versions, edits, marks,
+      return { brief, version: visible, edits, marks,
         proposal: proposal && { ...proposal, body: await shownTo({ ...shown!, ...proposal.body }, views, reads).then(({ sources, claims, attention, next }) => ({ sources, claims, attention, next })) },
         ...(before && visible ? { compared: before, changes: compareBriefBodies(before, visible) } : {}) };
     }),
@@ -161,9 +171,9 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       const sources = withTurns(await readBriefSources(directory, views, before.current?.sources ?? [], at), drafted.attention, before.current?.sources ?? []);
       const named = input.task ? (await readBriefSubjects(directory, views, [input.task])).get(briefSubjectKey(input.task))?.state === "ok" : false;
       const body: BriefBody = { sources, ...drafted }, made = producedBy(caller, input.task, named);
-      return write(caller, store => {
+      return writeBrief(caller, store => {
         const again = store.answered<BriefSaved>(caller.actor_id, input.request_id, hash);
-        if (again) return again;
+        if (again) return { result: again };
         // The draft lands on the brief as it is now: a sentence the person changed meanwhile is measured here, in the write, so it goes to a
         // proposal instead of being laid over (WBR-05); every other version stays in the list.
         const existing = input.new_topic ? null : target(store, input.brief_id);
@@ -181,7 +191,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         }
         const result = saved(store, brief);
         store.answer(caller.actor_id, input.request_id, hash, result, at);
-        return result;
+        return { result, change: conflicts.length ? "proposal" : "version" };
       });
     }),
 
@@ -218,17 +228,19 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         const brief = store.append(existing ?? store.create({ brief_id: store.singletonId("home"), scope: "home", title: "" }, at), existing?.revision ?? 1, body, made, at);
         return { brief, version: store.version(brief)!, changed: true };
       });
+      if (stored.changed) ports.invalidate(stored.brief, "version");
       const version = await shown(stored.version);
-      return { brief: stored.brief, version, changed: stored.changed, changes: stored.changed ? compareBriefBodies(current && await shown(current), version) : [] };
+      const changes = stored.changed ? compareBriefBodies(current && await shown(current), version) : [];
+      return { brief: stored.brief, version, changed: stored.changed, changes };
     }),
 
-    bindActionHandler(workBriefActions.edit, ({ brief_id, claim_id, text }, caller) => write(caller, store => {
+    bindActionHandler(workBriefActions.edit, ({ brief_id, claim_id, text }, caller) => writeBrief(caller, store => {
       const brief = store.get(brief_id), at = ports.now();
       // The change lands on the current version: a sentence a refresh or a draft took out meanwhile comes back as the person's own words.
       const current = store.version(brief) ?? { ...EMPTY };
       const existing = claim_id ? current.claims.find(claim => claim.claim_id === claim_id) : undefined;
       if (!claim_id && text === null) throw workBriefErrors.invalid("要补的句子不能为空");
-      if (claim_id && !existing && text === null) return saved(store, brief);
+      if (claim_id && !existing && text === null) return { result: saved(store, brief) };
       const id = claim_id ?? ports.newId("c");
       const claims = !existing ? [...current.claims, { claim_id: id, text: text!, cites: [], supplied_by: "owner" as const, edited: true as const }]
         : text === null ? current.claims.filter(claim => claim.claim_id !== id) : current.claims.map(claim => claim.claim_id === id ? { ...claim, text, edited: true as const } : claim);
@@ -237,10 +249,10 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       // A proposal that waits is measured against the person's changes as they are now, so this one is neither lost nor an old wording (WBR-05).
       const waiting = store.proposal(brief_id);
       if (waiting) { store.dropProposal(brief_id); store.putProposal(brief_id, { ...waiting, conflicts: conflictsOf(store, brief_id, waiting.body.claims).conflicts }); }
-      return saved(store, next);
+      return { result: saved(store, next), change: "version" };
     })),
 
-    bindActionHandler(workBriefActions.resolve, ({ brief_id, proposal_id, discard, choices }, caller) => write(caller, store => {
+    bindActionHandler(workBriefActions.resolve, ({ brief_id, proposal_id, discard, choices }, caller) => writeBrief(caller, store => {
       const brief = store.get(brief_id), proposal = store.proposal(brief_id), at = ports.now();
       if (!proposal || proposal.proposal_id !== proposal_id) throw workBriefErrors.not_found("这份提案已不存在", { proposal_id });
       // Every change of the person since the draft is in `conflicts` (an edit re-measures the proposal); one that is not would be lost, so it is refused.
@@ -248,7 +260,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       if (JSON.stringify(open.conflicts) !== JSON.stringify(proposal.conflicts)) throw workBriefErrors.conflict("简报刚被别处更新，请重新读取后再试", { brief_id });
       if (discard) {
         store.dropProposal(brief_id);
-        return saved(store, brief);
+        return { result: saved(store, brief), change: "proposal" };
       }
       const taken = new Map((choices ?? []).map(choice => [choice.claim_id, choice.take]));
       if (taken.size !== proposal.conflicts.length || proposal.conflicts.some(conflict => !taken.has(conflict.claim_id)))
@@ -266,7 +278,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       // The sources are the newest read, not the proposal's: a refresh may have run while it waited.
       const next = store.append(brief, brief.revision, { ...proposal.body, sources: withTurns(current.sources, proposal.body.attention, []), claims }, proposal.produced_by, at);
       store.clearEdits(brief_id, [...open.agreed, ...proposal.conflicts.filter(conflict => taken.get(conflict.claim_id) === "theirs").map(conflict => conflict.claim_id)]);
-      return saved(store, next);
+      return { result: saved(store, next), change: "version" };
     })),
   ];
 }

@@ -9,13 +9,15 @@ import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
 const PROJECT = "project-stop-token";
 const RULE = { capability_id: "functions.rule.worth-handling", version: 1, provider_id: "prov-functions", title: "要不要处理" };
+/** An owner's own undo command a step can carry. */
+const UNDO = { capability_id: "inbox.item.discard", version: 1, provider_id: "prov-inbox" };
 
 /** A run of the real handlers and store against fake content stations, a fake judgment rule and a receiver that can be made to fail. */
 async function setup() {
   const home = await mkdtemp(join(tmpdir(), "workflows-stop-token-"));
   const store = openWorkflowsStore(home, PROJECT);
   const state = { failReceive: false, revokeOnFail: false, revoked: false, choice: "skip", received: [] as Array<{ step: number; title: string }>,
-    announced: [] as InvalidateTarget[] };
+    announced: [] as InvalidateTarget[], undoFails: false, undone: 0 };
   const content = {
     stations: async () => ["feed", "pages", "inbox"].map(plugin => ({ plugin, label: plugin, icon: "x", supported: true, can_start_blank: false, receives: true })),
     resolveStation: async (station: { plugin: string }) => ({ ...station, content: { provider_id: `prov-${station.plugin}`, actions: {
@@ -36,8 +38,14 @@ async function setup() {
   const ports = {
     ...ownWorkflowsStores(run => run(store)), content: () => content, invalidate: (target: InvalidateTarget) => { state.announced.push(target); }, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
     actions: () => ({
-      discover: async () => [judgment],
-      invoke: async () => ({ status: "ok", function_key: "worth-handling", data: { choice: state.choice }, confidence: 0.9 }),
+      discover: async () => [judgment, { capability_id: UNDO.capability_id, version: UNDO.version, provider: { provider_id: UNDO.provider_id }, operation: "command", availability: { available: true }, action: {} }],
+      check: async () => {},
+      invoke: async (reference: { capability_id: string }) => {
+        if (reference.capability_id !== UNDO.capability_id) return { status: "ok", function_key: "worth-handling", data: { choice: state.choice }, confidence: 0.9 };
+        state.undone += 1;
+        if (state.undoFails) throw new Error("the owner stopped answering");
+        return {};
+      },
     }),
   } as unknown as WorkflowsActionPorts;
   const handlers = createWorkflowsActionHandlers(PROJECT, ports);
@@ -170,4 +178,29 @@ test("a judgment hold and a person's stop each leave a later token than the one 
     assert.equal(ended.status, "stopped");
     assert.ok(Date.parse(ended.updated_at) > Date.parse(second.updated_at), "a person's stop moves the token");
   } finally { mock.timers.reset(); await close(); }
+});
+
+test("a sent undo that fails tells open pages of the mark, naming the run's workflow; a caller refused before sending tells nothing", async () => {
+  const { state, call, store, close } = await setup();
+  try {
+    const manual = { kind: "manual", title_template: "", body_template: "", instructions: "" };
+    const { workflow } = await call(w.create, { title: "两站", chain: { stations: [{ plugin: "feed" }, { plugin: "inbox" }], links: [manual] } });
+    const { instance } = await call(w.start, { id: workflow.workflow_id, item_id: "feed-item" });
+    // The step's result came with its owner's own undo, as an action step stores it.
+    const raw = store.instance(instance.instance_id);
+    store.saveInstance(raw, { ...raw, steps: raw.steps.map((step, index) => index === 0 ? { ...step, undo: { reference: UNDO, input: { item_id: "inbox-1" } } } : step) });
+
+    // Refused before sending (the caller's authority ended): nothing is sent, written or announced.
+    state.revoked = true;
+    await assert.rejects(call(w.undoStep, { id: instance.instance_id, step: 0 }), /revoked/);
+    state.revoked = false;
+    assert.deepEqual([state.undone, state.announced.length], [0, 0]);
+
+    // Sent and failed: the mark keeps what it said, and open pages learn of it under the run's workflow.
+    state.undoFails = true;
+    await assert.rejects(call(w.undoStep, { id: instance.instance_id, step: 0 }), /stopped answering/);
+    assert.equal(state.undone, 1);
+    assert.ok(store.instance(instance.instance_id).steps[0]!.undo_sent_at, "the failed undo stays marked sent");
+    assert.deepEqual(state.announced, [{ topics: ["self"], subjects: [{ kind: "workflow", id: workflow.workflow_id }] }]);
+  } finally { await close(); }
 });

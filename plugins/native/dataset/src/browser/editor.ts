@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mergeUnseenItems } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
@@ -58,9 +59,53 @@ const afterSave = (read: Dataset, sent: Draft, now: Draft, saved: Dataset): Data
 };
 
 /** The open table: opening and closing the editor, and saving what has been typed. */
+/** Keep the caret in its cell or column name when a save or a refresh redraws the table. */
+export function redrawKeepingFocus(page: DatasetPage, record: Dataset): void {
+  const { el } = page;
+  const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+  const inTable = active && el.tableEl.contains(active) ? active : null;
+  const rowId = inTable?.closest<HTMLElement>("[data-dataset-row]")?.dataset.rowId;
+  const columnId = inTable?.dataset.columnId ?? inTable?.closest<HTMLElement>("[data-dataset-column]")?.dataset.columnId;
+  const caret = inTable && typeof inTable.selectionStart === "number" ? [inTable.selectionStart, inTable.selectionEnd ?? inTable.selectionStart] as const : null;
+  page.renderTable(record);
+  if (!inTable || !columnId) return;
+  const selector = rowId
+    ? `[data-dataset-row][data-row-id="${CSS.escape(rowId)}"] [data-cell][data-column-id="${CSS.escape(columnId)}"]`
+    : `[data-dataset-column][data-column-id="${CSS.escape(columnId)}"] [data-column-name]`;
+  const again = el.tableEl.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
+  if (!again) return;
+  again.focus();
+  if (caret) try { again.setSelectionRange(caret[0], caret[1]); } catch { /* a date or number input has no caret */ }
+}
+
 export function installEditor(page: DatasetPage): void {
   const { el, s, scope } = page;
   scope.own(() => clearTimeout(s.saveTimer));
+
+  let versionRead = 0, versionCount = 0, versionCursor: string | null = null;
+  page.loadVersions = async (id, signal, more = false) => {
+    const epoch = s.editorSeq, read = ++versionRead;
+    const query = new URLSearchParams();
+    if (more && versionCursor) query.set("cursor", versionCursor);
+    else if (versionCount) query.set("page_size", String(Math.max(50, versionCount)));
+    const payload = await page.request<Page<Version>>("GET", `${page.api}/${encodeURIComponent(id)}/versions${query.size ? "?" + query : ""}`, undefined, signal);
+    scope.assertCurrent(signal);
+    if (read !== versionRead || epoch !== s.editorSeq || s.selected?.id !== id) return;
+    versionCursor = payload.next_cursor;
+    versionCount = (more ? versionCount : 0) + payload.items.length;
+    el.versionsEl.querySelector("[data-more-versions]")?.remove();
+    page.renderVersions(payload.items, more);
+    if (versionCursor !== null) {
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "mw-btn mw-btn--ghost"; button.dataset.moreVersions = "";
+      button.textContent = uiText.text("dataset.list.more");
+      button.addEventListener("click", () => {
+        button.disabled = true;
+        void page.loadVersions(id, undefined, true).catch(error => { button.disabled = false; page.showNote(messageOf(error), true); });
+      });
+      el.versionsEl.append(button);
+    }
+  };
 
   page.fillEditor = async (record) => {
     scope.assertCurrent();
@@ -69,7 +114,8 @@ export function installEditor(page: DatasetPage): void {
     s.saveError = null;
     s.saveRun = null;
     page.showNote("", false);
-    const seq = ++s.editorSeq;
+    s.editorSeq++;
+    if (s.selected?.id !== record.id) { versionCount = 0; versionCursor = null; }
     const opening = el.workspace.hidden;
     el.bench.setAttribute("data-expanded", "true");
     el.workspace.hidden = false;
@@ -78,9 +124,7 @@ export function installEditor(page: DatasetPage): void {
     el.descInput.value = record.description || "";
     s.read = record;
     page.remember(record, true);
-    const payload = await page.request<{ versions?: Version[] }>("GET", `${page.api}/${encodeURIComponent(record.id)}/versions`);
-    if (seq !== s.editorSeq) return;
-    page.renderVersions(payload.versions || []);
+    await page.loadVersions(record.id);
   };
 
   page.closeEditor = () => {
@@ -93,26 +137,12 @@ export function installEditor(page: DatasetPage): void {
     s.selected = s.read = null;
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
+    // The list stops marking the closed table at once, before any refresh of the list arrives.
+    page.renderList();
     page.publishContext();
   };
 
-  // Redraw the table with what a save kept from elsewhere, leaving the caret in the cell or column name the person is typing in.
-  const redrawKeepingFocus = (record: Dataset) => {
-    const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
-    const inTable = active && el.tableEl.contains(active) ? active : null;
-    const rowId = inTable?.closest<HTMLElement>("[data-dataset-row]")?.dataset.rowId;
-    const columnId = inTable?.dataset.columnId ?? inTable?.closest<HTMLElement>("[data-dataset-column]")?.dataset.columnId;
-    const caret = inTable && typeof inTable.selectionStart === "number" ? [inTable.selectionStart, inTable.selectionEnd ?? inTable.selectionStart] as const : null;
-    page.renderTable(record);
-    if (!inTable || !columnId) return;
-    const selector = rowId
-      ? `[data-dataset-row][data-row-id="${CSS.escape(rowId)}"] [data-cell][data-column-id="${CSS.escape(columnId)}"]`
-      : `[data-dataset-column][data-column-id="${CSS.escape(columnId)}"] [data-column-name]`;
-    const again = el.tableEl.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
-    if (!again) return;
-    again.focus();
-    if (caret) try { again.setSelectionRange(caret[0], caret[1]); } catch { /* a date or number input has no caret */ }
-  };
+
 
   // Preserve edits made while the previous request was in flight.
   const drain = async (): Promise<Dataset | null> => {
@@ -142,7 +172,7 @@ export function installEditor(page: DatasetPage): void {
         const drawn = (table: Table) => JSON.stringify([table.columns.map(column => [column.id, column.name, column.type]),
           table.rows.map(row => [row.id, table.columns.map(column => cellOf(row, column.id))])]);
         page.remember(next, false);
-        if (drawn(next) !== drawn(before)) redrawKeepingFocus(next);
+        if (drawn(next) !== drawn(before)) redrawKeepingFocus(page, next);
       } catch (error) {
         if (scope.alive && seq === s.editorSeq && s.selected?.id === savingId) s.saveError = error;
         throw error;

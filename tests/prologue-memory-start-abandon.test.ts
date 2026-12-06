@@ -42,7 +42,7 @@ for (const withMemory of [false, true]) test(`a revoked unaccepted start removes
     const memory: AgentRecalledMemory = { consumer: "agent", current_scene: "coding", facts: { plugins: [owner.plugin_id] },
       scopes: [], pinned: [], task: false, skip: true, budget_chars: 1000, budget_tokens: 1000 };
     const request = { ...owner, session, workspace: "none" as const, role_id: "reader", task: "Finish without tools.",
-      role: { role_id: "reader", version: 1, workspace: "none" as const, execution: "read-only" as const,
+      role: { role_id: "reader", workspace: "none" as const, execution: "read-only" as const,
         host_tools: [], prompts: [], ...(withMemory ? { memory } : {}) } };
     let current = true, sawIntent = false;
     const assertCurrent = () => { if (!current) throw Object.assign(new Error("Original invocation revoked"), { code: "actions.forbidden" }); };

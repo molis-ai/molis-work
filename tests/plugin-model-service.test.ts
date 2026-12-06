@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineInstructionPrompt, instructed, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { PLUGIN_MODEL_LIMITS, type PluginDefinition, type PluginHostServices, type PluginManifest, type PluginModelClient, type PluginModelResult,
+import { type PluginDefinition, type PluginHostServices, type PluginManifest, type PluginModelClient, type PluginModelResult,
   type PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -29,7 +29,7 @@ const idOf = (name: string) => testPluginUuid(`com.example.${name}`);
 const CODES = {
   action_required: ["plugin.model_action_required", "forbidden"], permission_undeclared: ["plugin.model_permission_undeclared", "forbidden"],
   action_not_concurrent: ["plugin.model_action_not_concurrent", "forbidden"], instruction_refused: ["plugin.model_instruction_refused", "invalid"],
-  limit_exceeded: ["plugin.model_limit_exceeded", "invalid"], output_invalid: ["plugin.model_output_invalid", "upstream"],
+  request_invalid: ["plugin.model_request_invalid", "invalid"], output_invalid: ["plugin.model_output_invalid", "upstream"],
 } as const;
 const refusal = (name: keyof typeof CODES) => ({ code: CODES[name][0], kind: CODES[name][1] });
 
@@ -184,7 +184,7 @@ test("services.model is for a plugin the Host runs itself that declares model:in
     } finally { homeless.store.close(); }
   }));
 
-test("a call sends the plugin's registered instruction and this call's data kept apart, in the person's version when there is one; system is another of the plugin's own instructions; the limits are the defaults unless the call names its own", { timeout: 60_000 },
+test("a call sends the plugin's registered instruction and this call's data kept apart, in the person's version when there is one; system is another of the plugin's own instructions; D-30 a call that names no timeout or output size gets no clock of its own and a reply sized from the model's window, and what it names is used as given", { timeout: 60_000 },
   withDirectory(async directory => {
     const model = standIn(), item = platformIn(directory, { current: model.complete }), plugin = probe();
     try {
@@ -194,16 +194,16 @@ test("a call sends the plugin's registered instruction and this call's data kept
       assert.equal(model.calls.length, 1);
       assert.equal(model.calls[0]!.prompt, `${plugin.summarize.body}\n\n材料正文`);
       assert.equal(model.calls[0]!.options.system, undefined);
-      assert.equal(model.calls[0]!.options.timeoutMs, PLUGIN_MODEL_LIMITS.default_timeout_ms);
-      assert.equal(model.calls[0]!.options.maxOutputTokens, PLUGIN_MODEL_LIMITS.default_output_tokens);
+      assert.equal(model.calls[0]!.options.timeoutMs, "until-cancelled");
+      assert.equal(model.calls[0]!.options.maxOutputTokens, "model-window");
       assert.ok(model.calls[0]!.options.signal instanceof AbortSignal, "the call's own signal reaches the model");
       assert.equal(typeof model.calls[0]!.options.beforeDispatch, "function", "and so does the check made just before it is sent");
 
-      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "另一份材料"), { system: plugin.tone, timeout_ms: 90_000, max_output_tokens: 800 });
+      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "另一份材料"), { system: plugin.tone, timeout_ms: 3_600_000, max_output_tokens: 64_000 });
       await item.invoke(plugin.ask);
       assert.equal(model.calls[1]!.options.system, plugin.tone.body, "system is the plugin's own registered instruction");
-      assert.equal(model.calls[1]!.options.timeoutMs, 90_000);
-      assert.equal(model.calls[1]!.options.maxOutputTokens, 800);
+      assert.equal(model.calls[1]!.options.timeoutMs, 3_600_000, "a timeout of an hour is the plugin's to ask for");
+      assert.equal(model.calls[1]!.options.maxOutputTokens, 64_000, "and so is a long reply");
 
       // The person's own version is what is sent, for the instruction and for system.
       personEdits(directory, plugin.id, "summarize", "用不超过十个字概括。");
@@ -234,7 +234,7 @@ test("FSS-74 a direct model action uses the exact declaration's language, never 
     } finally { await item.platform.runtime.stop(item.installId(plugin.id)); item.store.close(); }
   }));
 
-test("a call that breaks the rules is refused before anything is sent: a raw string, someone else's instruction, someone else's system, an instruction the plugin never registered, limits beyond the ceiling, an output that is not text or json", { timeout: 60_000 },
+test("a call that breaks the rules is refused before anything is sent: a raw string, someone else's instruction, someone else's system, an instruction the plugin never registered, a timeout or output size that is not a positive whole number, an output that is not text or json", { timeout: 60_000 },
   withDirectory(async directory => {
     const model = standIn(), item = platformIn(directory, { current: model.complete }), plugin = probe();
     try {
@@ -247,22 +247,20 @@ test("a call that breaks the rules is refused before anything is sent: a raw str
         ["another owner's system", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { system: foreign }), "instruction_refused"],
         ["an instruction the plugin never registered", ({ model: client }) => client.complete(instructed(unregistered, "材料")), "instruction_refused"],
         ["a system the plugin never registered", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { system: unregistered }), "instruction_refused"],
-        ["a timeout past the ceiling", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { timeout_ms: PLUGIN_MODEL_LIMITS.max_timeout_ms + 1 }), "limit_exceeded"],
-        ["a timeout that is not a positive whole number", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { timeout_ms: 1.5 }), "limit_exceeded"],
-        ["no output tokens", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { max_output_tokens: 0 }), "limit_exceeded"],
-        ["output tokens past the ceiling", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { max_output_tokens: PLUGIN_MODEL_LIMITS.max_output_tokens + 1 }), "limit_exceeded"],
-        ["an output nobody defined", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: "xml" as never }), "limit_exceeded"],
+        ["a timeout that is not a positive whole number", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { timeout_ms: 1.5 }), "request_invalid"],
+        ["no output tokens", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { max_output_tokens: 0 }), "request_invalid"],
+        ["an output nobody defined", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: "xml" as never }), "request_invalid"],
       ];
       for (const [label, behavior, code] of attempts) {
         plugin.on.ask = behavior;
         await assert.rejects(item.invoke(plugin.ask), refusal(code), label);
       }
       assert.equal(model.calls.length, 0, "nothing of any of them reached the model");
-      // The ceilings themselves are allowed.
-      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"),
-        { timeout_ms: PLUGIN_MODEL_LIMITS.max_timeout_ms, max_output_tokens: PLUGIN_MODEL_LIMITS.max_output_tokens });
+      // The one bound left is physical: past what a JavaScript timer can wait, the wait is that long (2^31-1 ms), never refused.
+      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { timeout_ms: Number.MAX_SAFE_INTEGER });
       await item.invoke(plugin.ask);
       assert.equal(model.calls.length, 1);
+      assert.equal(model.calls[0]!.options.timeoutMs, 2_147_483_647);
     } finally { item.store.close(); }
   }));
 

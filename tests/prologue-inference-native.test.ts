@@ -39,27 +39,6 @@ test("SLIM-20-L1q collection returns every part of a large model reply and close
   } finally { await inference.close(); }
 });
 
-// Decision 70 / D-34: text past what the requested tokens can hold stops the run, and what came is kept, marked, instead of thrown away.
-test("a reply longer than its requested tokens can hold is stopped and kept, marked truncated", async () => {
-  const ref = { kind: "run", id: "long", revision: 1 };
-  let cancelled = false;
-  const runtime = { sessions: { create: async () => ({
-    startRun: async () => ({ ref, cancel: async () => { cancelled = true; },
-      subscribe(emit: (event: { type: string; text?: string }) => void) {
-        for (let i = 0; i < 400; i++) emit({ type: "text-delta", text: "甲" });
-        emit({ type: "completed" }); return () => {};
-      } }),
-    archive: async () => {},
-  }) } };
-  const inference = createPrologueInference(runtime as never, async () => ({ ref: "test" as never, assertCurrent: async () => {} }), (_guard, work) => work());
-  try {
-    const reply = await inference.completeTextResult({ protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions", model: "test",
-      credential_ref: "test", resolveCredential: () => "test", timeout_ms: 10_000, max_output_tokens: 1, prompt: "reply" });
-    assert.equal(reply.kept, "truncated"); assert.equal(reply.state, "completed"); assert.equal(cancelled, true);
-    assert.ok(reply.value.length > 0 && reply.value.length <= 128 && /^甲+$/.test(reply.value));
-  } finally { await inference.close(); }
-});
-
 test("Host structured generation exposes real Run progress and receipts; an answer that fails the structure is kept as text, never as structured, and never retried", { timeout: 20_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "prologue-structured-host-"));
   let text = '{"title":"valid"}', requests = 0;
@@ -228,7 +207,8 @@ test("C-04 an image source that is, or resolves to, a private or metadata addres
   }
 });
 
-test("SLIM-20-L1s the requested token budget bounds both text and stream events, and a truncated run is cancelled and archived", async () => {
+// Decision 70 / D-34: what came before the budget ran out is the model's answer, paid for: kept and marked, not thrown away.
+test("SLIM-20-L1s the requested token budget bounds both text and stream events; a truncated run is cancelled and archived, and the text it gave is kept", async () => {
   for (const mode of ["text", "events"]) {
     let cancelled = 0, archived = 0;
     const ref = { kind: "run", id: mode, revision: 1 };
@@ -249,7 +229,11 @@ test("SLIM-20-L1s the requested token budget bounds both text and stream events,
       for (const invalid of [NaN, Infinity, 0, 0.5]) {
         await assert.rejects(inference.completeText({ ...input, max_output_tokens: invalid }), { code: "agent.inference.invalid_output_tokens" });
       }
-      await assert.rejects(inference.completeText({ ...input, max_output_tokens: 1 }), { code: "agent.inference.truncated" });
+      const truncated = inference.completeTextResult({ ...input, max_output_tokens: 1 });
+      if (mode === "text") {
+        const kept = await truncated;
+        assert.equal(kept.kept, "truncated"); assert.ok(kept.value.length > 0 && kept.value.length <= 128 && /^a+$/.test(kept.value));
+      } else await assert.rejects(truncated, { code: "agent.inference.empty" }, "only empty deltas came before the budget ran out: no text to keep");
       assert.equal(cancelled, 1); assert.equal(archived, 1);
       assert.equal(await inference.completeText({ ...input, max_output_tokens: 512 }), mode === "text" ? "a".repeat(512) : "ok");
       assert.equal(cancelled, 1); assert.equal(archived, 2);

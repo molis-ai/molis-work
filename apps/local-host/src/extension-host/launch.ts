@@ -5,7 +5,9 @@
  * - Node's permission model, on every platform: `--permission` with reads allowed under the code roots only, workers allowed (one per
  *   plugin), no child processes, no addons, no writes.
  * - On macOS, Seatbelt around the whole process as well: no network, no file write, no fork, and reads limited to Node itself, its
- *   libraries and the code roots. It holds even where Node's own checks do not reach (an addon, a bug in Node).
+ *   libraries and the code roots. It holds even where Node's own checks do not reach (an addon, a bug in Node). Elsewhere the process
+ *   runs under Node's permission model alone (user decision 2026-12-05): the product ships for macOS only, and every other platform is
+ *   where it is developed and tested.
  *
  * The environment is empty (`host-relay.ts`): the process inherits no variable, so no secret.
  *
@@ -147,11 +149,11 @@ export function confinedNodeArgs(roots: readonly string[], directory = EXTENSION
 }
 
 /**
- * The command that starts the ExtensionHost confined, reading only `roots` (checked with `assertCodeRoots` first). Only macOS has
- * Seatbelt; elsewhere plugins that need the ExtensionHost do not start, as before it.
+ * The command that starts the ExtensionHost confined, reading only `roots` (checked with `assertCodeRoots` first): on macOS inside
+ * Seatbelt, elsewhere under Node's permission model alone.
  */
 export async function extensionHostLaunch(roots: readonly string[], directory = EXTENSION_HOST_DIRECTORY): Promise<ExtensionHostLaunch> {
-  if (process.platform !== "darwin") throw new ActionError("extension_host.unsupported_platform", "Plugins outside the Host need macOS", { kind: "unavailable" });
+  if (process.platform !== "darwin") return { command: await fs.realpath(process.execPath), args: confinedNodeArgs(roots, directory), cwd: directory };
   const { node, libraries } = await inspectNodeRuntime(process.execPath);
   return { command: "/usr/bin/sandbox-exec", args: ["-p", seatbeltProfile({ node, libraries, roots }), node, ...confinedNodeArgs(roots, directory)], cwd: directory };
 }

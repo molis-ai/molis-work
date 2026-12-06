@@ -11,7 +11,7 @@ import { after, before, test } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  assertCodeRoots, codePackageDefinition, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
+  assertCodeRoots, codePackageDefinition, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   codeClientKey, codeClientRequest, installedCodeClient, PLUGIN_STOP_HOOK_MS, readCodePackage,
 } from "@molis-ai/molis-work-app-local-host";
 
@@ -59,7 +59,7 @@ before(async () => {
   home = await realpath(await mkdtemp(join(tmpdir(), "code-package-home-")));
   await mkdir(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
-  const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
+  const launch = await extensionHostLaunch(roots);
   host = new ExtensionHost({ launch, silenceMs: 1_000 });
 });
 after(async () => {
@@ -76,15 +76,26 @@ async function installed(source: string) {
   return codePackageDefinition(release, { host: async () => host });
 }
 
-// Each start of the code counts in its own worker: a count of 1 after a restart is a fresh worker.
-const COUNTER = `let starts = 0, calls = 0;
+// Each instance of the code counts on its own (the package exports a function, called once per instance); a count of 1 after a restart
+// is a fresh worker.
+const COUNTER = `export default () => {
+  let starts = 0, calls = 0;
+  return {
+    start(context) {
+      starts += 1;
+      return { kind: "app", views: [], actions: [{ capability_id: "counter.count", handle() { calls += 1; return { starts, calls, project: context.project_id }; } },
+        { capability_id: "counter.hang", handle() { for (;;) {} } }] };
+    },
+    stop() { starts = -1; },
+  };
+};\n`;
+
+/** The same counter exported as one definition: every instance shares it, and the module state it closes over. */
+const SHARED_COUNTER = `let calls = 0;
 export default {
   start(context) {
-    starts += 1;
-    return { kind: "app", views: [], actions: [{ capability_id: "counter.count", handle() { calls += 1; return { starts, calls, project: context.project_id }; } },
-      { capability_id: "counter.hang", handle() { for (;;) {} } }] };
+    return { kind: "app", views: [], actions: [{ capability_id: "counter.count", handle() { calls += 1; return { calls, project: context.project_id }; } }] };
   },
-  stop() { starts = -1; },
 };\n`;
 
 const context = (project_id: string): PluginStartContext => ({ install_id: "install-1", installation_generation: "g1", provider_id: PLUGIN, plugin_id: PLUGIN,
@@ -96,13 +107,22 @@ const action = (contribution: PluginContribution, id: string): (() => unknown) =
   return () => found.handle(undefined as never, undefined);
 };
 
-test("each partition's instance of a code package runs its code in a worker of its own", async () => {
+test("each partition's instance of a code package runs in the plugin's one worker, with a definition of its own when the package exports a function", async () => {
   const definition = await installed(COUNTER);
   assert.equal(definition.execution, "sandbox", "the code does not run in the Host process");
   const first = await definition.start(context("p1")), second = await definition.start(context("p2"));
   assert.deepEqual(await action(first, "counter.count")(), { starts: 1, calls: 1, project: "p1" });
   assert.deepEqual(await action(first, "counter.count")(), { starts: 1, calls: 2, project: "p1" });
   assert.deepEqual(await action(second, "counter.count")(), { starts: 1, calls: 1, project: "p2" }, "nothing is shared with the other partition's instance");
+  await definition.stop!(context("p1"));
+  await definition.stop!(context("p2"));
+});
+
+test("a code package that exports one definition shares it, and its own module state, between its instances", async () => {
+  const definition = await installed(SHARED_COUNTER);
+  const first = await definition.start(context("p1")), second = await definition.start(context("p2"));
+  assert.deepEqual(await action(first, "counter.count")(), { calls: 1, project: "p1" });
+  assert.deepEqual(await action(second, "counter.count")(), { calls: 2, project: "p2" });
   await definition.stop!(context("p1"));
   await definition.stop!(context("p2"));
 });

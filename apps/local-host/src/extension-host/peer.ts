@@ -12,7 +12,7 @@
  *
  * Bundled into the worker: nothing but this directory.
  */
-import { decode, encode, FunctionTable, sendError } from "./marshal.js";
+import { decode, encode, encodeReason, FunctionTable, receiveReason, sendError } from "./marshal.js";
 import type { Answer, CallMessage } from "./protocol.js";
 
 type Call = CallMessage & { readonly t: "call" };
@@ -74,7 +74,21 @@ export class Peer<Binding> {
     try { this.side.send({ t: "release", ref }); } catch { /* the other side is gone */ }
   });
 
+  #signals = 0;
+  /** The other side's signals this side received, by the other side's number: held only as long as the plugin or the Host holds them. */
+  readonly #received = new Map<number, WeakRef<AbortSignal>>();
+  /** What aborts each received signal: kept as long as the signal is. */
+  readonly #controllers = new WeakMap<AbortSignal, AbortController>();
+  readonly #forgotten = new FinalizationRegistry<number>(id => { this.#received.delete(id); });
+
   constructor(private readonly side: PeerSide<Binding>) {
+    this.table.sendSignal = signal => {
+      const id = ++this.#signals;
+      signal.addEventListener("abort", () => {
+        try { this.side.send({ t: "abort", signal: id, reason: encodeReason(signal.reason) }); } catch { /* the other side is gone */ }
+      }, { once: true });
+      return id;
+    };
     this.table.sendPromise = (promise, binding) => {
       const id = ++this.#promises;
       // After the message that carries the number: this runs on a later turn, and that message is sent as soon as the value is encoded.
@@ -92,6 +106,14 @@ export class Peer<Binding> {
       // Held before anyone takes it: a promise the other side rejects is never an unhandled rejection of this side's.
       void promise.catch(() => undefined);
       return promise;
+    }, id => {
+      const held = this.#received.get(id)?.deref();
+      if (held) return held;
+      const controller = new AbortController();
+      this.#received.set(id, new WeakRef(controller.signal));
+      this.#controllers.set(controller.signal, controller);
+      this.#forgotten.register(controller.signal, id);
+      return controller.signal;
     });
   }
 
@@ -153,6 +175,13 @@ export class Peer<Binding> {
       case "release":
         this.table.delete(message.ref);
         return;
+      case "abort": {
+        const signal = this.#received.get(message.signal)?.deref();
+        if (!signal) return;
+        this.#received.delete(message.signal);
+        this.#controllers.get(signal)?.abort(receiveReason(this.receive(message.reason)));
+        return;
+      }
       case "resolve": {
         const awaited = this.#awaited.get(message.promise);
         if (!awaited) return;

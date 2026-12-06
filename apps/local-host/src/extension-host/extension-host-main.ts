@@ -1,10 +1,11 @@
 /**
- * The ExtensionHost process: platform code only, a router between the Host (Node's IPC channel) and one worker per plugin. It loads no
+ * The ExtensionHost process: platform code only, a router between the Host (Node's IPC channel) and one worker per plugin (its instances,
+ * one per partition, are channels inside that worker: `worker-main.ts`). It loads no
  * plugin code itself and holds nothing a plugin could use: no secrets (its environment is empty), no database, no network, no file it
  * may write (on macOS the whole process runs under Seatbelt; everywhere under Node's `--permission`, reading only the code roots).
  *
- * A plugin's worker starts when the Host first loads it, and ends when the Host unloads it or when it crashes; either way the Host is
- * told. A worker never names itself: every message from it is passed on under the plugin the main thread started it for.
+ * A plugin's worker starts when the Host first opens an instance of it, and ends when the Host unloads it or when it crashes; either way
+ * the Host is told. A worker never names itself: every message from it is passed on under the worker name the Host started it as.
  *
  * Bundled alone into `dist/extension-host-process/extension-host.js`.
  */
@@ -19,34 +20,34 @@ const send = (message: FromExtensionHost) => { process.send?.(message); };
 const workers = new Map<string, Running>();
 const workerFile = new URL("./worker.js", import.meta.url);
 
-function load(plugin: string, entry: string): void {
-  if (workers.has(plugin)) return;
+function load(name: string, entry: string): void {
+  if (workers.has(name)) return;
   const signal = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
   const { port1, port2 } = new MessageChannel();
   const start: WorkerStart = { entry, signal, mailslot: port1 };
   // `env: {}`: the worker sees no variables, the same as the process.
   const worker = new Worker(workerFile, { workerData: start, transferList: [port1], env: {} });
-  workers.set(plugin, { worker, signal, mailslot: port2 });
+  workers.set(name, { worker, signal, mailslot: port2 });
   let failure: unknown;
-  worker.on("message", (message: FromWorker) => send({ t: "from_worker", plugin, message }));
+  worker.on("message", (message: FromWorker) => send({ t: "from_worker", worker: name, message }));
   worker.on("error", error => { failure = error; });
   worker.on("exit", code => {
-    if (workers.get(plugin)?.worker === worker) workers.delete(plugin);
+    if (workers.get(name)?.worker === worker) workers.delete(name);
     port2.close();
-    send({ t: "exited", plugin, code, ...(failure === undefined ? {} : { error: sendError(failure) }) });
+    send({ t: "exited", worker: name, code, ...(failure === undefined ? {} : { error: sendError(failure) }) });
   });
 }
 
 process.on("message", (message: ToExtensionHost) => {
   switch (message.t) {
     case "load":
-      load(message.plugin, message.entry);
+      load(message.worker, message.entry);
       return;
     case "unload":
-      void workers.get(message.plugin)?.worker.terminate();
+      void workers.get(message.worker)?.worker.terminate();
       return;
     case "to_worker": {
-      const running = workers.get(message.plugin);
+      const running = workers.get(message.worker);
       if (!running) return;
       // Through the worker's mailslot, so the worker can take it while it is blocked on a call of its own.
       deliver(running.signal, running.mailslot, message.message);

@@ -51,7 +51,11 @@ export interface PluginPackageSigner {
 export const PLUGIN_PACKAGE_FILES = {
   /** The Manifest, the same object as `payload.manifest`. */
   manifest: "manifest.json",
-  /** The plugin's code: one self-contained ES module whose default export is its `PluginDefinition`; it runs only in the ExtensionHost. */
+  /**
+   * The plugin's code: one self-contained ES module that runs only in the ExtensionHost. Its default export is its `PluginDefinition`,
+   * which every running instance (one per partition) shares, or a function that returns one, called once per instance so that each has
+   * a definition, and the state it closes over, of its own.
+   */
   entry: "index.mjs",
   /** Optional: the script of the plugin's pages, one self-contained ES module loaded into each page's `srcdoc` frame. */
   client: "client.mjs",

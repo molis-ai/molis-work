@@ -26,7 +26,7 @@
 **仍在规划中（尚未实现）**：
 
 - **远程目录索引与官方上架审核**：插件市场目前展示内置目录与本地已装包；远程签名目录索引与官方审核流程按 `BL-058` 后续规划。
-- **非 macOS 平台**：装进来的代码包跑在 ExtensionHost 里，它现在只在 macOS 上启动（外层再套一层 Seatbelt）；别的系统上宿主不启动它，代码包不运行（`extension_host.unsupported_platform`，S-extension-host-isolation），跨平台属 C 端计划。
+- **非 macOS 平台**：装进来的代码包跑在 ExtensionHost 里；macOS 上外层再套一层 Seatbelt，别的系统上只靠 Node 权限模型这一层（只读代码根、不能写、不能起程序，用户 2026-12-05 定，S-extension-host-isolation）。产品只发 macOS。
 - **完整第三方轮询集成（自定义 `service_id` 接入 Feed）**：第三方集成包声明自定义 `service_id` 尚不能直接接入 Feed 账号来源（见 [EXTENSION-POINTS.md](EXTENSION-POINTS.md) §3.3 V-BASE-01）。
 
 ## 2. 原则
@@ -103,7 +103,7 @@ Manifest 里有两类声明会改变这个插件在别处的效果，安装预�
 - 插件代码不能：在宿主进程里执行；写文件、起程序、直接联网；读代码根之外的文件或别的插件的私有存储；在自己的页面框里载入别的插件的页面代码或内联脚本（S-extension-host-isolation）。
 - **`methods`**（2026-10-08 决定）：第三方 Manifest 声明的 `methods`（给其他 Agent 的方法）和内置插件一样登记：安装启动时登记，停用、卸载、升级时收回（切片 W4-02）。校验沿用 Manifest 的规则（`tools` 只能是业务工具），没有正文的方法不登记（`docs/platform/PLUGIN-DEVELOPMENT.md`「给其他 Agent 的方法」）。方法正文是文本不是代码，怎样随包携带由 W4-02 的设计定。
 - `kind: "integration"`（轮询外部服务）与内置插件同一套 Manifest 声明；自定义 `service_id` 接入 Feed 见 V-BASE-01。
-- **平台限制**：ExtensionHost 外层的 Seatbelt 只在 macOS 上有；别的系统上需要 ExtensionHost 的插件不启动（失败即关闭，`extension_host.unsupported_platform`）。
+- **平台限制**：ExtensionHost 外层的 Seatbelt 只在 macOS 上有；别的系统上 ExtensionHost 只靠 Node 权限模型这一层。
 
 ## 6. 市场入口
 
@@ -122,7 +122,7 @@ Manifest 里有两类声明会改变这个插件在别处的效果，安装预�
 | 已验签包到插件定义 | `apps/local-host/src/installed-code-definition.ts`、`code-package.ts` | 已实现（代码包在 ExtensionHost 里起，与内置插件同一条路） |
 | 确认对话框、「安装插件包」与原处安装单 | `apps/workbench/src/settings-plugins.ts` 等 | 已实现 |
 | 远程目录索引与官方审核 | `BL-058` | 规划中 |
-| 非 macOS 的外层进程隔离与完整轮询集成 | `apps/local-host/src/extension-host/launch.ts` | 规划中（非 macOS 当前失败即关闭，`extension_host.unsupported_platform`；自定义 `service_id` 接入 Feed 见 V-BASE-01） |
+| 非 macOS 的外层进程隔离与完整轮询集成 | `apps/local-host/src/extension-host/launch.ts` | 规划中（非 macOS 当前只有 Node 权限模型一层，没有外层系统沙箱；自定义 `service_id` 接入 Feed 见 V-BASE-01） |
 
 ## 8. 历史切片与当前余项
 

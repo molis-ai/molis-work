@@ -2,8 +2,12 @@
  * How values cross between the Host and a plugin's worker in the ExtensionHost. The channel clones data (Node's `advanced`
  * serialization: plain objects, arrays, Map, Set, Date, typed arrays, bigint, errors); a function cannot cross, so each side keeps the
  * functions it hands out in a table (`FunctionTable`) and sends a reference instead. The other side turns the reference into a stub
- * that calls back over the channel. A reference only ever names a function of the side that made it, in the table of that one plugin,
- * so a forged reference reaches nothing but that plugin's own functions or the Host functions already handed to that plugin.
+ * that calls back over the channel; the function's own properties (a `beforeEffect` that carries `assert_current` and `signal`) cross
+ * with it and are set on the stub. A reference only ever names a function of the side that made it, in the table of that one plugin
+ * instance, so a forged reference reaches nothing but that instance's own functions or the Host functions already handed to it.
+ *
+ * An `AbortSignal` crosses as a signal of the receiving side's own, aborted when the sender's is: already aborted when it was sent, or
+ * later by a message the sending side posts once its signal aborts (`peer.ts`), with the same reason.
  *
  * This file is bundled into the ExtensionHost entry and the worker: it imports nothing but Node's built-ins.
  */
@@ -22,6 +26,10 @@ const ERROR = "molis.extension_host.error";
  * message for the number arrives (`peer.ts`). A value inside it crosses when it settles, as any other value does.
  */
 const PROMISE = "molis.extension_host.promise";
+/** A function's own properties, sent beside its reference. */
+const PROPS = "molis.extension_host.props";
+/** An `AbortSignal`, sent as a number of the side that sent it, with its reason when it had already aborted. */
+const SIGNAL = "molis.extension_host.signal";
 /**
  * A Host service that is not a plain set of functions crosses in a form of its own (`host-adapters.ts`), tagged with this key and the
  * service's name; the worker rebuilds the plugin-facing object from it (`worker-adapters.ts`).
@@ -42,7 +50,7 @@ export function sendBridgesAs(find: typeof bridgeOf): void { bridgeOf = find; }
 let lifetimeOf: (value: object) => PromiseLike<unknown> | undefined = () => undefined;
 export function sendLifetimesAs(find: typeof lifetimeOf): void { lifetimeOf = find; }
 
-export interface FunctionRef { readonly [REF]: number; readonly [ASYNC]?: true }
+export interface FunctionRef { readonly [REF]: number; readonly [ASYNC]?: true; readonly [PROPS]?: Record<string, unknown> }
 export interface SentError {
   readonly [ERROR]: true;
   readonly name: string;
@@ -54,8 +62,12 @@ export interface SentError {
   readonly text_args?: unknown;
 }
 
+const REF_KEYS = new Set([REF, ASYNC, PROPS]);
 const isRef = (value: unknown): value is FunctionRef => typeof value === "object" && value !== null && typeof (value as Record<string, unknown>)[REF] === "number"
-  && Object.keys(value).length === ((value as Record<string, unknown>)[ASYNC] === true ? 2 : 1);
+  && Object.keys(value).every(key => REF_KEYS.has(key));
+interface SentSignal { readonly [SIGNAL]: number; readonly aborted: boolean; readonly reason?: unknown }
+const isSignal = (value: unknown): value is SentSignal => typeof value === "object" && value !== null && typeof (value as Record<string, unknown>)[SIGNAL] === "number"
+  && Object.keys(value).every(key => key === SIGNAL || key === "aborted" || key === "reason");
 const isPromise = (value: unknown): value is { readonly [PROMISE]: number } => typeof value === "object" && value !== null
   && typeof (value as Record<string, unknown>)[PROMISE] === "number" && Object.keys(value).length === 1;
 const isAsyncFunction = (fn: unknown) => Object.prototype.toString.call(fn) === "[object AsyncFunction]";
@@ -70,6 +82,8 @@ export class FunctionTable<Binding> {
   #next = 0;
   /** How this side sends a promise found in a value, and the number it names it by (set by the peer that owns the table). */
   sendPromise?: (promise: PromiseLike<unknown>, binding: Binding) => number;
+  /** How this side sends an `AbortSignal` that has not aborted yet, and the number it names it by (set by the peer that owns the table). */
+  sendSignal?: (signal: AbortSignal) => number;
   /** The binding for a handle sent under `binding` that lives until `until` settles (set by the side that keeps such handles). */
   outlive?: (binding: Binding, until: PromiseLike<unknown>) => Binding;
   readonly #entries = new Map<number, { fn: (...args: unknown[]) => unknown; self: unknown; binding: Binding }>();
@@ -97,9 +111,21 @@ const cloneable = (value: object) => value instanceof Date || value instanceof R
  * is walked like an array. Cycles are kept as cycles.
  */
 export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, binding: Binding, seen = new Map<object, unknown>()): unknown {
-  if (typeof value === "function") return table.add(value as (...args: unknown[]) => unknown, undefined, binding);
+  if (typeof value === "function") {
+    const ref = table.add(value as (...args: unknown[]) => unknown, undefined, binding);
+    const own = Object.keys(value);
+    if (own.length === 0) return ref;
+    const props: Record<string, unknown> = {};
+    for (const key of own) props[key] = encode((value as unknown as Record<string, unknown>)[key], table, binding, seen);
+    return { ...ref, [PROPS]: props };
+  }
   if (typeof value !== "object" || value === null) return value;
   if (value instanceof Error) return sendError(value);
+  if (value instanceof AbortSignal) {
+    if (value.aborted) return { [SIGNAL]: 0, aborted: true, reason: encodeReason(value.reason) };
+    if (!table.sendSignal) throw new TypeError("A signal cannot be sent as a value");
+    return { [SIGNAL]: table.sendSignal(value), aborted: false };
+  }
   if (cloneable(value)) return value;
   if (seen.has(value)) return seen.get(value);
   const until = table.outlive && lifetimeOf(value);
@@ -156,9 +182,15 @@ export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, b
  */
 export function decode(value: unknown, stub: (ref: number, async: boolean) => (...args: unknown[]) => unknown,
   adapt: (tag: string, bridged: Record<string, unknown>) => unknown = (_tag, bridged) => bridged,
-  awaiting: (promise: number) => Promise<unknown> = () => { throw new TypeError("A promise cannot be received here"); }, seen = new Map<object, unknown>()): unknown {
+  awaiting: (promise: number) => Promise<unknown> = () => { throw new TypeError("A promise cannot be received here"); },
+  signals: (signal: number) => AbortSignal = () => { throw new TypeError("A signal cannot be received here"); }, seen = new Map<object, unknown>()): unknown {
   if (typeof value !== "object" || value === null) return value;
-  if (isRef(value)) return stub(value[REF], value[ASYNC] === true);
+  if (isRef(value)) {
+    const fn = stub(value[REF], value[ASYNC] === true);
+    if (value[PROPS]) Object.assign(fn, decode(value[PROPS], stub, adapt, awaiting, signals, seen));
+    return fn;
+  }
+  if (isSignal(value)) return value.aborted ? AbortSignal.abort(receiveReason(value.reason)) : signals(value[SIGNAL]);
   if (isPromise(value)) return awaiting(value[PROMISE]);
   if (isSentError(value)) return receiveError(value);
   if (cloneable(value)) return value;
@@ -166,29 +198,34 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
   if (Array.isArray(value)) {
     const out: unknown[] = [];
     seen.set(value, out);
-    for (const item of value) out.push(decode(item, stub, adapt, awaiting, seen));
+    for (const item of value) out.push(decode(item, stub, adapt, awaiting, signals, seen));
     return out;
   }
   if (value instanceof Map) {
     const out = new Map<unknown, unknown>();
     seen.set(value, out);
-    for (const [key, item] of value) out.set(decode(key, stub, adapt, awaiting, seen), decode(item, stub, adapt, awaiting, seen));
+    for (const [key, item] of value) out.set(decode(key, stub, adapt, awaiting, signals, seen), decode(item, stub, adapt, awaiting, signals, seen));
     return out;
   }
   if (value instanceof Set) {
     const out = new Set<unknown>();
     seen.set(value, out);
-    for (const item of value) out.add(decode(item, stub, adapt, awaiting, seen));
+    for (const item of value) out.add(decode(item, stub, adapt, awaiting, signals, seen));
     return out;
   }
   const out: Record<string, unknown> = {};
   seen.set(value, out);
-  for (const key of Object.keys(value)) out[key] = decode((value as Record<string, unknown>)[key], stub, adapt, awaiting, seen);
+  for (const key of Object.keys(value)) out[key] = decode((value as Record<string, unknown>)[key], stub, adapt, awaiting, signals, seen);
   const tag = out[BRIDGE];
   if (typeof tag !== "string") return out;
   delete out[BRIDGE];
   return adapt(tag, out);
 }
+
+/** A signal's reason as data: an error as an error, anything else as it clones. */
+export function encodeReason(reason: unknown): unknown { return reason instanceof Error ? sendError(reason) : safeData(reason); }
+/** A reason sent by `encodeReason`, rebuilt. */
+export function receiveReason(reason: unknown): unknown { return isSentError(reason) ? receiveError(reason) : reason; }
 
 const isSentError = (value: unknown): value is SentError => typeof value === "object" && value !== null && (value as Record<string, unknown>)[ERROR] === true;
 

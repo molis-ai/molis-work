@@ -5,7 +5,7 @@ import type { TestContext } from "node:test";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginContribution, PluginHostServices, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
-import { assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch } from "@molis-ai/molis-work-app-local-host";
+import { assertCodeRoots, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch } from "@molis-ai/molis-work-app-local-host";
 
 /**
  * A code package's `index.mjs` running in a real ExtensionHost, started with the Host's real service clients (made by the test over
@@ -57,7 +57,7 @@ export async function codePackageServices(t: TestContext) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "code-package-services-")));
   await mkdir(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
-  const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
+  const launch = await extensionHostLaunch(roots);
   const host = new ExtensionHost({ launch, silenceMs: 10_000 });
   t.after(async () => { await host.stop(); await rm(home, { recursive: true, force: true }); });
   let serial = 0;

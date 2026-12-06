@@ -3,7 +3,7 @@ import { packageMethod } from "./fixtures/code-package.js";
 import { extensionHostCodeRoots, extensionHostLaunch, homeAgentDefinitions, readCodePackage } from "@molis-ai/molis-work-app-local-host";
 type PluginInstallPreviewResult = Awaited<ReturnType<PluginInstallService["preview"]>>;
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { chmod, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -788,18 +788,18 @@ test("W1-c2 S-reserved-host-prefix a development plugin whose text_prefix is the
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-// S-extension-host-isolation: only macOS confines the ExtensionHost (Seatbelt); elsewhere it does not start (`extensionHostLaunch`). Runs on
-// every platform: the platform is set to one without Seatbelt for this test, so the refusal is checked on Linux CI as on a Mac. The start
-// failure is recorded and the install taken back, as the retired sandbox's `sandbox.unsupported_platform` was.
-test("SEC: off macOS a code package is refused with extension_host.unsupported_platform, and nothing of it is installed or started", async t => {
+// S-extension-host-isolation: off macOS the ExtensionHost starts under Node's permission model alone, reading only the code roots (user
+// decision 2026-12-05; macOS keeps Seatbelt around it). Runs on every platform: the platform is set to one without Seatbelt for this test.
+test("SEC: off macOS the ExtensionHost starts under Node's permission model alone: reads only the code roots, no writes, no programs, no addons", async t => {
   const h = await installedPackageHost();
   t.after(h.close);
+  const roots = extensionHostCodeRoots(h.home);
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { ...platform, value: "linux" });
-  try {
-    await assert.rejects(extensionHostLaunch(extensionHostCodeRoots(h.home)), refused("extension_host.unsupported_platform"));
-    await assert.rejects(h.install(signedPackage(newPublisher())), refused("actions.execution_failed"));
-  } finally { Object.defineProperty(process, "platform", platform); }
-  assert.deepEqual(await h.plugins(), [], "no installation is kept");
-  assert.equal(await h.operation("notes.list"), undefined, "no action of the package is offered");
+  let launch: Awaited<ReturnType<typeof extensionHostLaunch>>;
+  try { launch = await extensionHostLaunch(roots); } finally { Object.defineProperty(process, "platform", platform); }
+  assert.equal(launch.command, realpathSync(process.execPath), "Node itself, with no wrapper");
+  assert.ok(launch.args.includes("--permission") && launch.args.includes("--no-addons") && launch.args.includes("--allow-worker"));
+  assert.deepEqual(launch.args.filter(arg => arg.startsWith("--allow-")).sort(), [...roots.map(root => `--allow-fs-read=${root}`), "--allow-worker"].sort(),
+    "reads under the code roots and workers are all it allows: no write, no child process, no addon, no inspector");
 });

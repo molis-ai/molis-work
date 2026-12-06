@@ -11,7 +11,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import {
-  assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
+  assertCodeRoots, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   extensionHostStderrLines, pluginDatabaseClient,
   type ExtensionHostLaunch,
 } from "@molis-ai/molis-work-app-local-host";
@@ -29,9 +29,7 @@ before(async () => {
   await writeFile(outside, "not for plugins");
   await mkdir(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
-  launch = process.platform === "darwin"
-    ? await extensionHostLaunch(roots)
-    : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
+  launch = await extensionHostLaunch(roots);
   host = new ExtensionHost({ launch, silenceMs: 2_000, onExit: (plugin, error) => exits.push({ plugin, code: (error as ActionError).code }) });
 });
 after(async () => {
@@ -77,6 +75,23 @@ test("the plugin's calls back run in the Host context of the call they belong to
   assert.equal(await context.run("second", () => definition.afterwards(read)), "second");
 });
 
+test("a signal the Host hands a plugin aborts in the plugin when the Host's does, with its reason, and a function's own properties cross with it", async () => {
+  const { definition } = await load(`export default {
+    async watch(signal) {
+      if (signal.aborted) return ["already", String(signal.reason?.message)];
+      return await new Promise(resolve => signal.addEventListener("abort", () => resolve(["aborted", String(signal.reason?.message)]), { once: true }));
+    },
+    props(fn) { return [typeof fn, fn.label, fn.check()]; },
+  };`);
+  const controller = new AbortController();
+  const watching = definition.watch(controller.signal) as Promise<unknown>;
+  controller.abort(new Error("the person stopped it"));
+  assert.deepEqual(await watching, ["aborted", "the person stopped it"]);
+  assert.deepEqual(await definition.watch(AbortSignal.abort(new Error("before"))), ["already", "before"]);
+  const fn = Object.assign(() => "called", { label: "carried", check: () => "checked" });
+  assert.deepEqual(definition.props(fn), ["function", "carried", "checked"]);
+});
+
 test("a plugin's error with a code reaches the Host as an ActionError, as in process", async () => {
   const { definition } = await load(`export default {
     fail() { throw Object.assign(new Error("nope"), { name: "ActionError", code: "sample.refused", kind: "conflict", details: { why: 1 } }); },
@@ -98,10 +113,14 @@ test("SEC: a Host function handed out in a call is refused once the call is over
 
 test("SEC: a plugin posting a call of its own making reaches no Host function", async () => {
   let calls = 0;
+  // The plugin learns its instance's name on the wire by watching what it posts, and posts calls of its own making under it.
   const { definition } = await load(`import { parentPort } from "node:worker_threads";
+  const post = parentPort.postMessage.bind(parentPort);
+  let instance;
+  parentPort.postMessage = message => { instance ??= message?.instance; return post(message); };
   export default {
     forge(fn) {
-      for (const ref of [0, 1, 2, 3, 4, 5]) parentPort.postMessage({ t: "call", id: 900000 + ref, token: "forged", ref, args: [] });
+      for (const ref of [0, 1, 2, 3, 4, 5]) parentPort.postMessage({ t: "from_instance", instance, message: { t: "call", id: 900000 + ref, token: "forged", ref, args: [] } });
       return "sent";
     },
     real(fn) { fn(); return "called"; },
@@ -162,7 +181,7 @@ test("SEC: C-10 a plugin holding another plugin's live call token reaches none o
   const b = await load(`import { parentPort } from "node:worker_threads";
   const post = parentPort.postMessage.bind(parentPort);
   let token;
-  parentPort.postMessage = message => { if (message?.t === "call") token = message.token; return post(message); };
+  parentPort.postMessage = message => { if (message?.message?.t === "call") token = message.message.token; return post(message); };
   export default {
     leak(fn, hand) {
       fn();
@@ -171,9 +190,12 @@ test("SEC: C-10 a plugin holding another plugin's live call token reaches none o
     },
   };`);
   const a = await load(`import { parentPort } from "node:worker_threads";
+  const post = parentPort.postMessage.bind(parentPort);
+  let instance;
+  parentPort.postMessage = message => { instance ??= message?.instance; return post(message); };
   export default {
     steal(token) {
-      for (const ref of [0, 1, 2, 3, 4, 5]) parentPort.postMessage({ t: "call", id: 900000 + ref, token, ref, args: [] });
+      for (const ref of [0, 1, 2, 3, 4, 5]) parentPort.postMessage({ t: "from_instance", instance, message: { t: "call", id: 900000 + ref, token, ref, args: [] } });
       return "sent";
     },
   };`);
@@ -186,7 +208,7 @@ test("SEC: C-10 a plugin holding another plugin's live call token reaches none o
   assert.equal(calls, 1);
 });
 
-test("SEC: C-10 two plugins, and one plugin's instances in two partitions, have no channel between their threads", async () => {
+test("SEC: C-10 two plugins have no channel between their threads", async () => {
   const source = `import threads, { BroadcastChannel as ImportedChannel, postMessageToThread, locks } from "node:worker_threads";
   import { createRequire } from "node:module";
   const tryIt = async body => { try { await body(); return "allowed"; } catch (error) { return error.code === "ERR_ACCESS_DENIED" ? "refused" : "failed: " + error.message; } };
@@ -217,20 +239,50 @@ test("SEC: C-10 two plugins, and one plugin's instances in two partitions, have 
   };
   const a = await load(source);
   const b = await load(source);
-  // The same plugin running in a second partition: another instance of its code, another worker.
-  const directory = join(home, "plugin-packages", a.plugin);
-  const second: Record<string, PluginFn> = Object.fromEntries(Object.entries(await host.load(`${a.plugin}:second-partition`, join(directory, "index.mjs"), { plugin_uuid: a.plugin, name: `Plugin ${a.plugin.slice(-4)}` })));
-  try {
-    assert.deepEqual(await a.definition.probe(b.definition.threadId()), refused);
-    assert.deepEqual(await b.definition.probe(a.definition.threadId()), refused);
-    assert.deepEqual(await a.definition.probe(second.threadId()), refused);
-    assert.deepEqual(await second.probe(a.definition.threadId()), refused);
-    await new Promise(resolve => setTimeout(resolve, 50));
-    assert.deepEqual([a.definition.heard(), b.definition.heard(), second.heard()], [0, 0, 0]);
-  } finally { host.unload(`${a.plugin}:second-partition`); }
+  assert.notEqual(a.definition.threadId(), b.definition.threadId(), "each plugin has a worker of its own");
+  assert.deepEqual(await a.definition.probe(b.definition.threadId()), refused);
+  assert.deepEqual(await b.definition.probe(a.definition.threadId()), refused);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual([a.definition.heard(), b.definition.heard()], [0, 0]);
 });
 
-/** What only the Seatbelt around the process refuses: off macOS the ExtensionHost does not start in production (`extensionHostLaunch`). */
+// One worker per plugin (batch 113-5 ②, coordinator's ruling 12-05): a plugin's instances in two partitions share its worker, and each
+// is a channel of its own there. What the Host hands one instance is reached only through that instance's own calls; closing it drops
+// everything handed out for it, and the plugin's other instance goes on (C-09).
+test("SEC: C-09/C-10 one plugin's instances in two partitions reach nothing the Host handed the other, and closing one leaves the other running", async () => {
+  let calls = 0;
+  const source = `import threads from "node:worker_threads";
+  let kept;
+  export default {
+    threadId() { return threads.threadId; },
+    start(service) { kept ??= service; return "started"; },
+    useKept() { try { kept.touch(); return "used"; } catch (error) { return error.code; } },
+    usedInOwnCall(service) { service.touch(); return "used"; },
+  };`;
+  const first = await load(source);
+  const directory = join(home, "plugin-packages", first.plugin);
+  const instance = `${first.plugin}:second-partition`;
+  const second: Record<string, PluginFn> = Object.fromEntries(Object.entries(await host.load(instance, join(directory, "index.mjs"), { plugin_uuid: first.plugin, name: `Plugin ${first.plugin.slice(-4)}` })));
+  let closed = false;
+  try {
+    assert.equal(second.threadId(), first.definition.threadId(), "one worker runs the plugin's code for both partitions");
+    // The first partition's activation hands the plugin a Host service, which the plugin keeps in its own module state: the first
+    // partition's calls reach it, the second partition's never do.
+    assert.equal(first.definition.start({ touch: () => { calls++; } }), "started");
+    assert.equal(first.definition.useKept(), "used");
+    assert.equal(second.useKept(), "extension_host.call_refused");
+    assert.equal(calls, 1);
+    // Closing the second partition's instance: its functions are dropped, the first goes on.
+    host.unload(instance);
+    closed = true;
+    assert.throws(() => second.threadId(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.plugin_stopped");
+    assert.equal(first.definition.usedInOwnCall({ touch: () => { calls++; } }), "used");
+    assert.equal(first.definition.useKept(), "used");
+    assert.equal(calls, 3);
+  } finally { if (!closed) host.unload(instance); }
+});
+
+/** What only the Seatbelt around the process refuses: off macOS the ExtensionHost runs under Node's permission model alone (`extensionHostLaunch`). */
 const mac = { skip: process.platform !== "darwin" && "Seatbelt is macOS only" };
 
 /** A local server the plugin code could reach if anything let it: only a refusal of the connection itself counts. */

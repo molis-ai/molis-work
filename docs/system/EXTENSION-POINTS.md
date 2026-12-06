@@ -241,7 +241,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 | 能力 | 文件 | 平台情况 |
 | --- | --- | --- |
 | 常驻服务 | `apps/local-host/src/installer/web-service-platform.ts`、`web-service-detection.ts`、`web-service-process.ts`、`scripts/start.mjs`（4） | 全靠 `launchctl`；非 darwin 时 `detectWebService` 返回 `unsupported`（「当前系统尚未提供 Molis Work 常驻服务集成」） |
-| 装好的插件代码的 ExtensionHost | `apps/local-host/src/extension-host/launch.ts`（1） | `extensionHostLaunch` 非 darwin 直接抛 `extension_host.unsupported_platform`（失败即关闭） |
+| 装好的插件代码的 ExtensionHost | `apps/local-host/src/extension-host/launch.ts`（1） | `extensionHostLaunch` 在 macOS 上套 Seatbelt，别的系统上只用 Node 权限模型（用户 2026-12-05 定） |
 | 素材原生组件 | `apps/local-host/src/material-native.ts`、`apps/local-host/native/materials/build.mjs`（2；Swift 源码 `MolisMaterial.swift` 另算） | 非 darwin 报 `native_unavailable` |
 | 桌面外壳 | `apps/desktop/adapters/tauri/src/` 的 5 个 `*_macos.rs`；`apps/desktop/tooling/` 的 4 个 `*-macos-*.sh`；`apps/desktop/src-tauri/Cargo.toml`、`tauri.conf.json`（11） | 只有 macOS |
 

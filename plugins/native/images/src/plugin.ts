@@ -10,7 +10,9 @@ import { ImagesConnections } from "./connections.js";
 import { imagesUiContribution } from "./ui.js";
 
 export function createImagesPlugin(): PluginDefinition {
-  const services = new WeakMap<Parameters<PluginDefinition["start"]>[0], ImagesService>();
+  // By instance, not by the context object: a context the Host hands across a process boundary is a new object on every call.
+  const services = new Map<string, ImagesService>();
+  const instanceOf = (context: Parameters<PluginDefinition["start"]>[0]) => `${context.install_id}/${context.project_id ?? ""}`;
   return { manifest: imagesManifest, partitionSync: syncBindings, async start(context) {
     context.requireGrant("storage:private");
     const { database, ownerFiles, imageGeneration, background, personSettings, due } = context.services ?? {};
@@ -18,11 +20,11 @@ export function createImagesPlugin(): PluginDefinition {
     const connections = new ImagesConnections(personSettings);
     if (!context.project_id) throw new ActionError("actions.unredeemed", "宿主未提供图片运行服务");
     const current = new ImagesService({ installationGeneration: context.installation_generation, projectId: context.project_id, database, connections, ...(due ? { due } : {}), files: ownerFiles, imageGeneration, background, sync:context.sync, syncClient:context.services?.sync });
-    services.set(context, current);
+    services.set(instanceOf(context), current);
     let recovering = true;
     const control = (...needed: string[]) => {
       const check = () => {
-        if (!recovering || services.get(context) !== current) throw new ActionError("actions.plugin_unavailable", "图片启动恢复已结束");
+        if (!recovering || services.get(instanceOf(context)) !== current) throw new ActionError("actions.plugin_unavailable", "图片启动恢复已结束");
         for (const permission of needed) context.requireGrant(permission);
       };
       return { beforeEffect: async () => check(), assert_authority_current: check };
@@ -34,7 +36,7 @@ export function createImagesPlugin(): PluginDefinition {
       if (context.grants.includes(IMAGES_FILES_READ)) await current.reclaimAssets(control("storage:private", IMAGES_FILES_WRITE));
     }
     catch (error) {
-      services.delete(context);
+      services.delete(instanceOf(context));
       current.close();
       throw error;
     }
@@ -46,7 +48,7 @@ export function createImagesPlugin(): PluginDefinition {
       routes: imagesRoutes(context),
       onDue: (entry, due) => current.due(entry.entry_key, { signal: due.signal, beforeEffect: async () => due.beforeEffect(), assert_authority_current: () => due.beforeEffect() }) };
   }, async stop(context) {
-    services.get(context)?.close();
-    services.delete(context);
+    services.get(instanceOf(context))?.close();
+    services.delete(instanceOf(context));
   } };
 }

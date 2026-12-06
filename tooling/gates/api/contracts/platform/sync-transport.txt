@@ -56,7 +56,7 @@ export type SyncBlobSource = SyncBlobReference & ({
     readPart?: never;
 } | {
     bytes?: never;
-    readPart(offset: number, length: number, signal?: AbortSignal): Promise<Uint8Array>;
+    readPart(offset: number, target: Uint8Array, signal?: AbortSignal): Promise<number>;
 });
 
 export interface SyncConflictInspection {
@@ -167,5 +167,3 @@ export interface SyncReplicaAdapter {
     inspectRecovery?(id: string): SyncRecoveryInspection | null;
     restoreRecovery?(id: string, choice: 'local' | 'remote', expectedRevision: number): void;
 }
-
-export declare function guardSyncBlobReader(reader: SyncBlobReader, authorize: () => void): SyncBlobReader;

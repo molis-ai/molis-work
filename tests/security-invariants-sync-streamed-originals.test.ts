@@ -154,12 +154,14 @@ for(const [label,size] of [['50 MB',50_000_000],['150 MiB',150*1024*1024]] as co
 
   const allocate=Buffer.allocUnsafe;
   let largest=0;
-  const monitor=t.mock.method(Buffer,'allocUnsafe',(size:number)=>{
+  // MockTracker retains every return value, including all allocated chunks, until test teardown.
+  Buffer.allocUnsafe=(size:number)=>{
     largest=Math.max(largest,size);
     const bytes=allocate(size);
     sample();
     return bytes;
-  });
+  };
+  t.after(()=>{Buffer.allocUnsafe=allocate;});
   await measure('upload',()=>clients[0]!.run());
   const published=event as SyncEvent|undefined;
   assert.ok(published);
@@ -176,10 +178,15 @@ for(const [label,size] of [['50 MB',50_000_000],['150 MiB',150*1024*1024]] as co
   corrupt=false;
   await clients[1]!.history.inspect(namespace,published.key,1);
   assert.equal(existsSync(destination),false,'read-only inspection never installs original bytes');
+  // Measure the normal existing-project path separately from cold creation of all project databases.
+  // The 150 MiB retry below still covers a new project, including its first catalog publication.
+  if(!large)await withMolisWorkProjectCatalog({homeDirectory:homes[1]},catalog=>catalog.ensureSyncedProject({
+    project_id:project.project_id,display_name:project.display_name,actor_id:'alice',
+  },()=>{}));
   const beforeDownload=downloadedParts;
   await measure('download',()=>large?clients[1]!.retryItem(namespace,published.key,'download'):clients[1]!.run());
   assert.equal(downloadedParts-beforeDownload,Math.ceil(size/PART),'all fresh chunks arrive exactly once');
-  monitor.mock.restore();
+  Buffer.allocUnsafe=allocate;
   assert.ok(largest<=PART+4096,`largest explicit buffer allocation was ${largest} bytes`);
   assert.ok(downloadedParts>=Math.ceil(size/PART));
   assert.equal(clients[1]!.status().progress.complete,true);

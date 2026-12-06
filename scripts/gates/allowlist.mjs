@@ -1,5 +1,5 @@
-// The root allow-list (tooling/gates/root-allowlist.json), read once for every gate that needs it: root-entries.mjs counts
-// what is outside it, markdown.mjs reads exactly the root entries it names. Shared, like markdown.mjs, so
+// The root allow-list (tooling/gates/root-allowlist.json), read once for every reader that needs it:
+// markdown.mjs reads exactly the root entries it names (113-2 retired the gate that counted what is outside it). Shared, like markdown.mjs, so
 // the rule modules do not import each other (scripts/gates/README.md).
 export const ROOT_ALLOWLIST = "tooling/gates/root-allowlist.json";
 

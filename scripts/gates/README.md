@@ -1,144 +1,159 @@
-# 文档引用与仓库形状门禁
+# Guardrail modules (scripts/gates)
 
-`pnpm health:check`（入口 `scripts/check-health-gates.mjs`，CI 里对照 merge-base 跑）里，和数字门禁并列的一组规则：仓库根目录和 `.impeccable/` 只许变少，`contracts` 不许有占位子路径，`docs/` 下不放原始采集和开发机路径，页面里的 DOM 事件都在合同里登记。现行实现口径归本文；历史设计来源：[specs/archive/repository-anti-corruption](../../specs/archive/repository-anti-corruption/spec.md) §4.12–§4.14（W1-06）。
+Status: current. This folder holds the implementation of the repository guardrails and of a few on-demand tools. What each
+guardrail guards, how to run it, the CI layout and the data files are in [tooling/gates/README.md](../../tooling/gates/README.md);
+this file says which module does what, what each refuses and how to change one. Since `113-2` (decision 70) every module here
+is an absolute check on the working tree: no merge-base comparison, no baseline, no allow-list that only shrinks.
 
-入口引入四处：`doc-gates.mjs`（文档与仓库形状的规则都经它）、`dom-events.mjs`（页面事件，直接挂在入口的 `absolute()` 里，因为它读的是浏览器源码和一份合同，不属于文档类）、`table-owners.mjs`（库与表的 owner，见下一节）和 `kernel-contextual.mjs`（内核的两半，见再下一节）；每条规则一个模块，互不引用（共用的只有两个读取模块：Markdown 在 `markdown.mjs`，根目录允许名单在 `allowlist.mjs`）。哪些顶层文件夹算文档、哪些能起头一个被引用的路径，只有一份来源：`tooling/gates/root-allowlist.json`（`allowlist.mjs` 的 `allowedRoots` 读它）；往名单里加一个文件夹，它的 `.md` 链接和被引用的路径就自动被查，名单之外的（stray）两者都不查。
+## Entry points
 
-## 两种规则
+| Entry | Runs |
+| --- | --- |
+| `scripts/check-health-gates.mjs` (`pnpm health:check`) | `security-invariants.mjs`, `table-owners.mjs`, `platform-plugin-names.mjs`, `test-import-splits.mjs`, `test-assert-matchers.mjs`, the plugin registry check (`scripts/generate-plugin-registry.mjs`), `vendored-provenance.mjs`, `translations.mjs` |
+| `scripts/check-package-boundaries.mjs` (`pnpm boundary:check`) | The test kit's import and cycle rules (`packages/test-kit/src/boundaries.ts`), `project-sqlite-driver.mjs`, `platform-plugin-imports.mjs`, `plugin-builtin-imports.mjs`, `plugin-package-integrity.mjs`, `action-contract-cycle.mjs`, `artifacts-platform-ui.mjs`, and the workspace package list (`scripts/workspace-packages.mjs`) |
+| `scripts/check-secrets.mjs` (`pnpm secrets:check`) | The secret scan, with `tooling/gates/secret-allowlist.txt` |
+| `native-checks.mjs` | Rust, Swift, shell and Python checks |
 
-| 种类 | 含义 | 在哪里算 |
+Every check module exports a function of a snapshot `{ files, read(file) }` (the tracked files of the working tree and a
+reader; a tracked file deleted from the tree reads as `null`) or of a repository root, and returns a list of problems. A
+module never imports another rule module; shared reading lives in `markdown.mjs`, `allowlist.mjs`, `giant-units.mjs`
+(`isSource`), `catalog-entries.mjs`, `home-runtime-entries.mjs` and the `browser-*.mjs` graph helpers.
+
+## Security invariants (`security-invariants.mjs`)
+
+Reads every record under `docs/system/security-invariants/` and fails when:
+
+- an ID is not unique or does not match its file name;
+- a record names no test, a named test file does not exist, or a reference has no non-blank title fragment
+  (`tests/x.test.ts「first」「second」`), or a fragment does not occur in its file;
+- a test in the CI column is not run by CI: it must be named (or matched by a glob) in the root `package.json` scripts
+  `test:security` or `test:contracts`, in `.github/workflows/ci.yml`, or be an entry of `tests/ci-product-subset.txt` that is
+  not in `tests/quarantine.json` (a subset list with a problem of its own counts for nothing);
+- a `tests/security-invariants-*.test.ts` or `*.e2e.test.ts` file is named by no record;
+- a `.ts` path in the code column is not a tracked file written from the repository root.
+
+Not read: whether a named test asserts its row. That is review. Tests: `tests/security-invariants-doc.test.ts`,
+`tests/health-gates-ci-conflict-records.test.ts`.
+
+## Table owners (`table-owners.mjs`)
+
+A table is read and written only by the package that creates it.
+
+| Item | Rule |
+| --- | --- |
+| Owner | The nearest directory above a source file with a `package.json`, or an `areas` directory of `tooling/gates/table-owners.json`, whichever is nearer. A table's owner is the package whose SQL text has `CREATE [VIRTUAL] TABLE <name>` |
+| Refused | Another package's SQL that does `SELECT … FROM`, `JOIN`, `INSERT INTO`, `REPLACE INTO`, `UPDATE`, `DELETE FROM`, `ALTER TABLE` or `DROP TABLE` on it. Quoted names and `main.` / `temp.` prefixes are read |
+| Read | Strings and template strings (from the syntax tree, not comments) in TypeScript source under `apps`, `horizontal`, `modules`, `packages`, `plugins`, `server`, `tooling`; not tests, fixtures, `dist` or `.d.ts`. SQL keywords are upper case only |
+| Message | `<file>:<line> reads|writes table "<table>", which <owner> creates; go through that package's own API` |
+| Fix | Let the owner export a read function or a command and call it. Do not add an allowance to make it pass |
+| Allowances | `shared`, `same_name` and `areas` in `tooling/gates/table-owners.json`, each checked against the code in both directions (a listed package that no longer uses the table, an area that no longer creates one, a reason under 20 characters all fail) |
+| Not seen | Table names that are not literals (`FROM ${table}`), the second table of a comma join, attached databases, SQL built by concatenation or outside TypeScript, `PRAGMA table_info(…)` |
+
+Tests: `tests/health-gates-table-owners.test.ts`.
+
+## Test import splits (`test-import-splits.mjs`)
+
+Absolute zero: no test process loads a package from both source and build. The graph walk is `scripts/test-imports/graph.mjs`,
+shared with the rewrite tool `scripts/test-imports.mjs`; rules, limits and the fix are in
+[tooling/gates/README.md](../../tooling/gates/README.md#test-import-splits-guardrail-5). Tests:
+`tests/health-gates-test-imports-tool.test.ts`.
+
+## Refusal assertions (`test-assert-matchers.mjs`)
+
+F-TEST-03: a refusal test must check what was refused. Node treats the string second argument of `assert.throws(fn, "…")` and
+`assert.rejects(p, "…")` as a failure message only when nothing is thrown, and otherwise accepts any error, so such a test of a
+`C-01..C-12` refusal passes for the wrong reason. Every tracked `tests/**` file is read from the syntax tree; a two-argument
+call whose second argument is a string, a template, a string concatenation, `JSON.stringify(…)` or `undefined` fails. Three
+arguments (matcher plus message), an object, a `RegExp` or a function are fine. Tests:
+`tests/health-gates-test-assert-matchers.test.ts`.
+
+## Vendored packages (`vendored-provenance.mjs`)
+
+1. Every `vendor/**/*.tgz` has `<file>.sha256` and `<file>.provenance.json` beside it.
+2. The `.sha256` and the provenance's `artifact` (file, bytes, sha256, integrity) match the archive; `source.commit` is a full
+   commit and `source.dirty` is false.
+3. A `.sha256` or `.provenance.json` without its archive is left behind and fails.
+4. A patch named in `alsoBuildableFrom.patch` is in the folder with the recorded size and SHA-256.
+5. `vendor/prologue-sdk/patch-history.json` is well formed and none of the recorded patches is back in the folder.
+
+The numbers in `patch-history.json` and the existence of a recorded commit are checked for shape only; to check them again,
+use the commands in [vendor/prologue-sdk/README.md](../../vendor/prologue-sdk/README.md). Tests: `tests/vendor-provenance.test.ts`.
+
+## Plugin registry
+
+`pluginRegistryProblems` in `scripts/generate-plugin-registry.mjs` regenerates `apps/workbench/src/builtin-plugins.ts`,
+`apps/local-host/src/plugin-registry.generated.ts` and the built-in plugin dependencies of the three `package.json` files in
+memory and fails when the committed files differ. Fix: `node scripts/generate-plugin-registry.mjs`. Tests:
+`tests/plugin-registry-generation.test.ts`.
+
+## Interface words (`translations.mjs`)
+
+Missing keys and argument mismatches for every declared language, and the structure of word packs; see
+[tooling/gates/README.md](../../tooling/gates/README.md#interface-words-part-of-guardrail-6). On its own:
+`node scripts/gates/translations.mjs --missing`. Tests: `tests/translation-check.test.ts`.
+
+## Package boundary modules
+
+All of these are steps of `pnpm boundary:check`, with no baseline and no exception list unless the module says so.
+
+| Module | Refuses | Tests |
 | --- | --- | --- |
-| 问题（problems） | 没有基线，从 0 开始，出现一处就失败 | 只量工作树 |
-| 计数（metrics） | 只许减少，对照 merge-base 比，PR 里改 `baseline.json` 放不过 | 工作树与 merge-base 各量一遍 |
+| `project-sqlite-driver.mjs` | Any code that opens `better-sqlite3`, including text handed to `node -e`, `eval`, `new Function`, `vm` or an eval worker. Two SQLite libraries on one file in one process drop each other's locks (S-46) | `tests/project-sqlite-driver-boundary.test.mjs` |
+| `platform-plugin-imports.mjs` | Platform code that imports a plugin package (PEQ-03, `specs/plugin-equal-standing/spec.md` §3); the remaining Host wiring is locked to its existing entry files | `tests/builtin-plugin-assembly-gate.test.ts`, `tests/goals-host-no-direct-reads.test.ts` |
+| `plugin-builtin-imports.mjs` | `child_process` in `plugins/native/{git,coding,diff}`; `fs`, `fs/promises` and `module` in `plugins/native/git` (with or without `node:`), via `import`, `export … from`, `import()`, `require`, `process.getBuiltinModule`, or a computed specifier. Processes go through the platform's restricted execution service, files through private storage, `scratch()` and reviewed writes (109-2) | `tests/plugin-builtin-imports-boundary.test.mjs` |
+| `plugin-package-integrity.mjs` | A plugin under `plugins/` or `examples/` that ships a `manifest.json` that does not parse, has no UUID `plugin_uuid`, no `entrypoints`, is missing from `package.json` `files`, or disagrees with the `plugin_uuid` literal in `src/index.ts` | `tests/package-boundary-must-contain.test.mjs` |
+| `action-contract-cycle.mjs` | The public action contract inside a static runtime import cycle (AC-07) | `tests/package-boundary-must-contain.test.mjs` |
+| `artifacts-platform-ui.mjs` | The platform Artifact UI (`apps/workbench/src/artifacts`) importing more of the Artifacts Module than its presentation types and URL function | `tests/artifacts-platform-ui-boundary.test.mjs` |
 
-## 按需工具：文档断链
+## On-demand tools in this folder
 
-`node scripts/gates/doc-links.mjs` 列出活文档里的断链（`<文件>:<行>: link … points at …`），有断链时退出 1。它在 `113-2` G2 起不再卡 `pnpm health:check` 与 CI，想查时跑；文档引用核对（`doc-citations`）、spec 索引、BACKLOG 行与编号、评审与设计索引这几道文档整理检查同批退役。`archive/`、`node_modules/`、`.impeccable/`、`dist/` 与根目录允许名单之外的条目不查；围栏代码块与行内代码里的不算链接；外链不查。
-
-## 规则一览
-
-| 规则 | 模块 | 失败时说什么 | 怎么办 |
-| --- | --- | --- | --- |
-| 安全不变量文档里的测试存在 | `security-invariants.mjs` | `security invariants: docs/system/security-invariants/S-NN.md:行: S-NN lists <测试文件> in the <CI 或 local> column without a non-blank test title fragment` 等 | 每份独立记录至少点名一个测试。CI 和本机两列中，每次引用的测试文件都须存在且带至少一个非空白「标题片段」。一个文件后可连写几个片段，逐个在该文件中核对。「CI 里跑」一列的文件被根 `package.json` 的 `test:security` / `test:contracts`、`ci.yml` 跑到，或是 Verify 产品子集（`tests/ci-product-subset.txt`，按其运行器的同一读法）里列着、不在 `tests/quarantine.json` 的用例；子集清单或隔离表本身有错时不算。每个 `tests/security-invariants-*.test.ts` 与 `*.e2e.test.ts` 都被某一行点名。「代码位置」一列反引号里的 `.ts` 路径必须是从仓库根写起的已跟踪文件（`path.ts` 或 `path.ts:12`，行号不查），报记录、行与原文；上游来源用链接，历史用文字。改了测试名或搬了文件就改对应记录，新增不变量测试时补对应记录。 |
-| 根目录只放允许名单里的 | `root-entries.mjs` + `tooling/gates/root-allowlist.json` | `tracked files at the repository root outside the allow-list in <名>` | 放到合适的目录；确要放在根目录，把名字和理由写进允许名单。名单里的名字不在根目录了要删。名单之外的现存条目只许变少 |
-| `.impeccable/` 文件数只许减少 | `impeccable-files.mjs` | `tracked files under .impeccable in <组> n → m` | 评审截图默认写进被忽略的 `.impeccable/qa/review/`；原地覆盖已有图不改数量；删掉没有现行 spec、文档或测试引用的评审组 |
-| `contracts` 没有占位子路径 | `contract-placeholders.mjs` | `contract placeholder: descriptor-only, unused contracts subpath in ./<子路径>` | 占位子路径 = 源文件只导出一个 `ContractDescriptor` 常量，且仓内没有 import、也没有包的 `contract` 元数据指向它。没有基线，出现一个就失败（W2-01 已删掉原来的六个）。要用就放类型进去，不用就别加；`platform/kernel`、`platform/testing` 是描述符，但有包把它们声明为自己的合同入口，不算占位 |
-| `docs/` 下没有原始采集和开发机路径 | `doc-raw-data.mjs` + `tooling/gates/limits.json` 的 `docsJsonBytes` | `raw data in docs: docs/<文件> is <n> bytes, over the …` / `raw data in docs: docs/<文件>:<行>: /Users/<名> is a path on a developer's machine …` | 原始采集放在仓库之外；路径写成 `~/.molis-work`、`~/<路径>` 或仓库相对路径。`archive/` 也查，没有基线，没有例外名单。口径与阈值的依据见下面「文档里的原始数据」 |
-| 页面事件都登记了 | `dom-events.mjs` + `packages/contracts/src/platform/dom-events.ts` | `DOM events: <文件>:<行> dispatches "<名>", which is not registered` / `… listens to …` / `… is registered but no source dispatches or listens to it` / `… owned by "<主人>", but none of its files … it` | 新事件在合同的 `DOM_EVENTS` 里按名字顺序加一条，与发它的代码同一个改动，然后 `pnpm api:update`；名字写成字符串字面量（或「条件 ? 字面量 : 字面量」）。删了事件就删条目，主人的文件搬了就改 `PAGE_STATE_OWNERS`。不扫测试文件、`scripts/gates/`、夹具和构建产物。没有基线，直接挂在入口 `check-health-gates.mjs` 的 `absolute` 里（不经 `doc-gates.mjs`）；突变用例在 `tests/dom-events-contract.test.ts`（不在 `doc-reference-gates.test.ts`，CI 里单独一步）；`node scripts/gates/dom-events.mjs --report` 列出谁发谁听，并指出对不上的地方（那是线索不是失败，但真实代码里的每一条都要写进 UI Platform 的「现状与例外」，由同一个测试文件核对）。规则与登记含义见 [UI Platform](../../docs/platform/UI-PLATFORM.md#页面里的事件与状态归属) |
-
-包清单由健康门禁入口直接检查：`package-inventory.mjs` 只读 [PACKAGE-BOUNDARIES.md「现行包清单」](../../docs/system/PACKAGE-BOUNDARIES.md#7-现行包清单)（开发前 v1 锁定检查 `initial-versions.mjs` 已随第 113 批 `113-2` G1 退役）。完整口径、负例与已知局限见 [tooling/gates/README.md](../../tooling/gates/README.md)。
-
-## 文档里的原始数据
-
-`docs/` 下（含 `archive/`）不放原始采集，也不写开发机上的路径（`doc-raw-data.mjs`，用户 2026-10-18 定）。起因是 #717 把产品运营的两份原始采集（各约 1.5 MB 的 `.json`，满是一个私有仓库的本机路径）放进了 `docs/`，事情经过记在 [REPOSITORY-HYGIENE](../../docs/system/REPOSITORY-HYGIENE.md#原始采集与开发机路径)。这条规则经 `doc-gates.mjs` 接进入口，在工作树上量，没有基线，出现一处就失败（和上面「问题」同一类），也没有例外名单。这是用户 2026-10-18 批准的门禁改动。
-
-| 项 | 说明 |
+| Module | Use |
 | --- | --- |
-| 读什么 | `git ls-files` 里 `docs/` 下的每个文件，不分扩展名，`archive/` 也读 |
-| 大小 | `.json`（扩展名不分大小写）超过 `tooling/gates/limits.json` 的 `docsJsonBytes` 字节就失败。字节数按读出的文本以 UTF-8 计。`docs/` 里有 `.json` 而 `limits.json` 没有这个键，也失败：删掉这个键关不掉这条规则 |
-| 阈值从哪来 | 65,536（64 KiB），2026-10-19 在 main `4485ce809` 上量的：`docs/` 下有 6 个 `.json`，都是设计工具的记录。最大的是 28,822 字节（`docs/design/molis-work-onboarding/prototype/.impeccable/design.json`），其余在 1,577 到 26,622 之间。#717 的两份原始采集是 1,653,706 和 1,527,741 字节。64 KiB 是现存最大的两倍多，留给设计记录正常长大；又比原始采集小 23 倍以上。和别的阈值一样只许收紧：`--base` 拿它和 merge-base 的比，调大或删掉都失败（`limit "docsJsonBytes" loosened` / `removed`） |
-| 路径 | 指进某个人家目录的绝对路径：`/Users/` 或 `/home/` 后面跟一个名字。名字是一个以上的字符，不含斜杠、空白、引号、反引号、括号、`<>`、`*`、`$`、`%`、`\|`、`\`；末尾的 `.`、`,`、`;`、`:`、`!`、`?` 算句子的标点，不算进名字（报出来的路径也不带它）。所以 `/Users/<名>/`、`/home/$USER/`、`/home/*/` 这类占位写法，以及单独的 `/Users/`，都不算。`/Users`、`/home` 前一个字符是字母、数字、`.`、`_`、`~`、`-` 时也不算，所以带 `home/` 目录的仓库相对路径（`apps/x/home/y`）和 `~/home/y` 不会误报。`file:///Users/<名>`、`C:/Users/<名>`、`HOME=/Users/<名>` 都算 |
-| 量的时候 | main `4485ce809` 上 8 个文件命中 74 处：`archive/handoffs/` 下 4 份交接（33 处）、`docs/design/molis-work-onboarding/` 下 2 份 `detector.json`（33 处）、`docs/molis-work-bug-cards.md`（7 处）、一份评审记录（1 处）。产品运营的一份研究里有个新闻网址带 `/news/home/<数字>/`，前一个字符是字母，不算。统筹的文档 PR 删掉了这些路径，这条规则排在那个 PR 之后合入 |
-| 失败时说什么 | `raw data in docs: docs/<文件> is <n> bytes, over the 65536 a .json under docs/ may hold …` / `raw data in docs: docs/<文件>:<行>: /Users/<名> is a path on a developer's machine …` / `raw data in docs: tooling/gates/limits.json has no positive "docsJsonBytes" …` |
-| 怎么办 | 原始采集放在仓库之外。要指某台机器上的 Home 或工作树，写 `~/.molis-work`、`~/<路径>` 或仓库相对路径。设计记录真的需要超过阈值时，先拆小；拆不了就改阈值，这是改门禁，要过评审、先问用户 |
-| 读不到的（已知限制） | `docs/` 之外的文件（`specs/`、源码、测试里今天也有这类路径，不归这条规则管）；用反斜杠写的 Windows 路径；家目录的别种写法（`~user`、手写展开的 `/root/`、`/opt/<名>`）；扩展名不是 `.json` 的大文件（`.jsonl`、`.txt`、`.csv`）；内容是 JSON、扩展名不是 `.json` 的文件 |
+| `page-assets.mjs` (with `page-assets-measure.mjs`, `page-assets-baseline.mjs`, `page-assets-policy.mjs`) | `pnpm page-assets:check`: route and total payload sizes against `tooling/gates/page-asset-budgets.json` |
+| `first-screen.mjs` | First-screen bytes sampled over HTTP (`docs/cli-and-development.md`, "首屏字节") |
+| `spec-coverage.mjs` | Read by `node scripts/check-spec-coverage.mjs`; see below |
+| `package-inventory.mjs` | `--table` prints the machine columns of the package inventory in `docs/system/PACKAGE-BOUNDARIES.md` §7 |
+| `assembly.mjs` | Per-file counts of plugin-named Host files, used by `tests/plugin-registry-generation.test.ts` to prove a new plugin is named nowhere outside its package; not a health gate |
+| `record-metric.mjs` | Count helpers for `assembly.mjs` |
 
-验证：`node scripts/run-tests.mjs tests/doc-reference-gates.test.ts`。每种写法都有一个违例用例：大 `.json`、`archive/` 里的路径、`.json` 里的路径、`/home/<名>`、`file:///Users/<名>`、阈值调大、删掉阈值。另有一个干净底子上的用例：占位写法、仓库相对路径、正好等于阈值的 `.json`、`docs/` 之外的路径都不报。
+### Spec acceptance IDs (`spec-coverage.mjs`, report only)
 
-## 库与表的 owner（`table-owners.mjs`，W2-06）
+`node scripts/check-spec-coverage.mjs` reports whether the acceptance criteria of specs in progress have IDs and whether tests
+cite them. It exits 0 whatever it finds; `--strict` exits 1 on a problem; a wrong argument or an unreadable repository exits 2.
+It is no longer a CI step. The writing rules are in [specs/README.md](../../specs/README.md), "验收编号".
 
-一张表只由建它的包读写。入口 `scripts/check-health-gates.mjs` 单独引入 `table-owners.mjs`，在工作树上量，没有基线，出现一处就失败（和上面「问题」同一类）。
-
-| 项 | 说明 |
+| Problem | Meaning |
 | --- | --- |
-| 怎么判 | 包 = 源码文件向上最近的有 `package.json` 的目录，或登记在 `areas` 里的目录，哪个近算哪个。表的 owner = SQL 文本里有 `CREATE [VIRTUAL] TABLE <名>` 的包（同名表两个包各建一张，如 `workspaces`、`jobs`，两个都是 owner，库不同）。别的包的 SQL 里对它做 `SELECT … FROM`、`JOIN`、`INSERT INTO`、`REPLACE INTO`、`UPDATE`、`DELETE FROM`、`ALTER TABLE`、`DROP TABLE` 就失败。表名可以带引号（`"t"`、`` `t` ``、`[t]`），也可以带 `main.`、`temp.` 库名：`FROM main.t` 读的是 t，不是一张叫 main 的表 |
-| 读什么 | `apps`、`horizontal`、`modules`、`packages`、`plugins`、`server`、`tooling` 下 TypeScript 源码的字符串和模板字符串（语法树里找，注释不算；测试、夹具、`dist`、`.d.ts` 不看）。SQL 关键字只认大写：仓库里的 SQL 都这么写，不分大小写会把英文句子（`from Pages`）读成 SQL |
-| 失败时说什么 | `<文件>:<行> reads|writes table "<表>", which <owner 包> creates; go through that package's own API` |
-| 怎么办 | 让 owner 包导出一个函数（读就导出读取函数，写就走它的命令），宿主或别的包调用它。不要往基线或允许名单里加 |
-| 允许名单 | `tooling/gates/table-owners.json`，三节，都两头核对。`shared`：几个包有意共写的表，写 owner、用到它的其他包（`users`）、理由（至少 20 个字符）；用到而没登记的包失败，登记的包不再用它、owner 不是建表的包、没人建这张表、字段多余，都失败。`same_name`：两个包各建一张的同名表（不同库里的两张表，今天是 `workspaces`、`jobs`），写建它的包（`packages`，至少两个）和理由；一张表被不止一个包建而没登记就失败（所以给别的包的表自己再写一句 `CREATE TABLE` 不能让包变成共同 owner），登记的包和实际建表的包对不上、只剩一个包建了、同时登记在 `shared` 里，也失败。`areas`：一个包里自己当 owner 的目录，写目录和理由（BL-802：Feed 的 `src/store/` 是 Feed 那些表的主人，包里别的文件走 store 的函数）。登记以后，包里其余的文件算另一个 owner：它们的 SQL 碰到 store 的表就失败，再写一句 `CREATE TABLE` 也算第二个建表的。目录不存在、目录里有 `package.json`（它本来就是包）、在另一个 area 里面、已经不建任何表、理由不够 20 个字符、写法不是相对仓库根的目录，都失败 |
-| 读不到的（已知限制） | 表名不是字面量的 SQL（`FROM ${table}`：Artifacts 的 Repository 从选项取表名，助理清理项目时遍历一个表名数组）、逗号连接里第一张以后的表（`FROM a, t` 只读到 a）、`main`、`temp` 以外的库名（附加的库）、字符串拼接出来的 SQL、非 TypeScript 文件里的 SQL、`PRAGMA table_info(<表>)` 这类读结构的语句 |
+| `unnumbered` | A section whose title contains 验收 has no ID and no `验收编号：不适用（理由）` |
+| `criterion-without-id` | Under a heading that already has numbered items, another item or row has none |
+| `uncovered` | No test file cites the ID, and it is not marked `[人工]` or struck through |
+| `stale-reference` | A test cites an ID that no spec defines, or one that was withdrawn |
+| `duplicate-id`, `prefix-shared`, `prefix-mixed`, `reserved-prefix` | An ID defined twice; a prefix used by two specs; one spec using two prefixes; `BL` or `PMR` used |
+| `exempt-without-reason`, `exempt-but-numbered` | `验收编号：不适用` without a reason; an exemption that still defines IDs |
 
-加一条允许：改 `tooling/gates/table-owners.json`，评审时要说清为什么 owner 的函数接不住。今天 `shared` 是空的：`events` 和 `idempotency_records` 原先登记在里面，理由是依赖方向（Goals 插件包里的 Goal 与 Governance 存储模块只依赖 contracts，没法 import storage 的日志函数）；这两个模块改用宿主注入的日志端口之后（PG-094 S9-1），两条登记已经删掉，`tests/health-gates-table-owners.test.ts` 钉着真实名单里的 `shared` 没有键。验证：`node scripts/run-tests.mjs tests/health-gates-table-owners.test.ts`（每种写法在临时仓库里被违反一次，门禁必须变红；注释、小写、测试、夹具、动态表名与自己的表必须不变红）。
+Archived specs (`specs/archive/<dir>/spec.md`) count as definitions only. Tests: `tests/health-gates-spec-coverage.test.ts`.
 
-## 内核的两半（`kernel-contextual.mjs`，W3-04）
+## platform-plugin-names.mjs (guardrail 7)
 
-`packages/kernel` 有两半：**核心**（目录、分发、可用性、授权、场景兼容：`index.ts`、`action-service.ts`、`action-schema.ts`、`subject-offer-choices.ts`、`action-authorship.ts`）和放在内核里的平台产品服务**情境排序**（`contextual.ts`，将来可以是 `contextual/` 目录；纯函数，决定 N-03：位置不变）。入口 `scripts/check-health-gates.mjs` 单独引入 `kernel-contextual.mjs`，在工作树上量，没有基线，出现一处就失败（和上面「问题」同一类）。
+`platformPluginNameProblems(snapshot, isSource)` counts, per platform source, the places that name a plugin (the ids come from
+the plugin directories and their Manifests' `plugin_uuid`, never written here; the two generated registries are not counted;
+`createElement("form")` names an HTML element, not the Form plugin) and compares each file with its line in
+`tooling/gates/platform-plugin-names.json`: an unlisted file or a higher count fails, and a line its file no longer matches must
+be lowered or deleted. Tests: `tests/health-gates-platform-plugin-names.test.ts`.
 
-| 项 | 说明 |
-| --- | --- |
-| 怎么判 | 按目录认文件：`packages/kernel/src/contextual.ts` 和 `packages/kernel/src/contextual/**/*.ts` 是情境排序，`packages/kernel/src` 里的其他 `.ts` 是核心。五条规则，用 TypeScript 语法树读（`import`、`import type`、`export … from`、动态 `import()`、`require()`、`import x = require()`、`import("x").T`），不用正则读代码 |
-| K1 | 核心不依赖情境排序：核心文件不导入、不转出、不动态加载情境排序，也不从别的核心文件取它转出的名字（例如 `import { planContextualLayout } from "./index.js"`：核心已经导入包入口，入口转出了情境排序，这样取是绕了一圈的同一个依赖）。所以包入口不转出情境排序：它走自己的子入口 `@molis-ai/molis-work-kernel/contextual`（`package.json` 的 `exports`），加载核心不会带上它。`ENTRY_REEXPORTS`（核心里允许用具名的 `export { … } from` 转出情境排序的文件）是空的；`export *` 一律不许，它列不出名字，上一句就查不了 |
-| K2 | 内核里只有情境排序读 `@molis-ai/molis-work-contracts/services/*`，且只读 `services/contextual`（PACKAGE-BOUNDARIES §1 的规则落到内核） |
-| K3 | 情境排序的包导入只能出自 `CONTEXTUAL_PACKAGES`（两份合同：`platform/actions`、`services/contextual`，加做摘要的 `node:crypto`）。相对导入可以指向内核里的任何文件（核心文件或情境排序自己的目录），但不能出 `packages/kernel/src`，也不能指向 `index.ts`（那会和入口转出形成环）。参数不是字符串字面量的动态导入也报 |
-| K4 | 纯：对每个情境排序文件跑 `contracts-purity.mjs` 的 `purityOf`，`effects`（定时器、时钟、随机数、`process`、全局对象）与 `mutable-state` 都是 0。缓存、计时、取消、模型调用留在 `apps/local-host/src/contextual/` |
-| K5 | 情境排序和 `subject-offer-choices.ts`（从目录派生的文件）里没有这几种字符串字面量（含无替换的模板字符串，和模板开头去掉末尾那个点之后）：形如能力 id 的小写带点字符串（`"pages.discard"`、`"memory.recall"`）、以 `io.molis.work.` 开头的、`@molis-ai/molis-work-plugin-` 包名。豁免只有两处位置：`new ActionError(…)` 的第一个参数，和对象里 `code:` 的值（内核自己的错误码）；模块路径与类型位置的字面量不算。基本合同 C1「注册一次」的**部分**守卫：候选只从目录来，不点名插件、不按能力 id 开分支 |
-| 失败时说什么 | `<文件>:<行> K1: the kernel core loads contextual ranking (import): "./contextual.js"; …`、`K2: the kernel reads …`、`K3: contextual ranking reads …`、`<文件> K4: contextual ranking is pure but has …`、`<文件>:<行> K5: "pages.discard" looks like a capability id …` |
-| 怎么办 | K1：核心要用的东西，从定义它的核心文件取；两半都要的，放进核心文件，情境排序去导入。K2、K3：新的合同子路径或包要在评审里加进 `CONTEXTUAL_PACKAGES`（改门禁本身要过门禁负责人的评审）；I/O 留在宿主。K4：缓存、计时挪到宿主。K5：点名能力 id 的逻辑不属于从目录派生的代码，改成读目录里的声明 |
-| 读不到的（已知限制） | 拼出来的能力 id（`"pages" + ".discard"`）、不带点的前缀比较（`startsWith("pages")`）、从合同包导入的能力 id 常量；没有类型检查器：别名、变量里的模块名、通过全局对象的依赖；核心里参数不是字面量的动态导入（情境排序里的会报）；经一串 K1 没点名的转出链取到的名字（链上的每一环自己就是 K1 的命中）。名叫 `contextual-*.ts`、不在 `contextual/` 目录里的文件按核心算，所以拆文件请进目录 |
+## Adding or changing a guardrail
 
-W4-08 给记忆、放置、搜索加同类规则时，可以在同一个模块里加表项，或改名为 `platform-product-services.mjs`。验证：`node scripts/run-tests.mjs tests/health-gates-kernel-contextual.test.ts`（真实的内核没有问题；每条规则在内存里的内核源码上被违反一次，必须报出对应的规则编号；拆成 `contextual/` 目录、情境排序导入新的核心文件、核心自己的错误码与定时器不能变红；入口里的接线在临时仓库里验证，`--base main` 要失败，改 `baseline.json` 没用）。该测试文件名落在 CI「Health gates reject what they claim to」那一步的 `tests/health-gates-*.test.ts` 里，不用改 `ci.yml`。
+A new blocking check must hold a `C-01..C-12` floor or prevent real, irreversible damage, and must be absolute: it fails on a
+problem in the working tree and has no baseline, no number that may only fall and no merge-base comparison. Changing a
+guardrail or CI is a red line: ask the user first. Quality rules go to the development requirements, the Skills and the
+reviewers' prompts instead.
 
-## 改仓库的插件不碰 Node 内置模块（`plugin-builtin-imports.mjs`，109-2）
-
-用户 2026-11-28 定（[设计稿 §4](../../specs/unified-partition-plugins/git-plugin-contract-design.md#4-拍板记录)，[第 109 批 109-2](../../specs/post-anticorruption-roadmap/reference/batches/109.md#batch-109-item-2)）。Git、Coding、Diff 随宿主跑在同一个进程里，「起进程只经平台的受限执行服务」「Git 写用户仓库只经两步审查写入」没有门禁就只是约定。它不属于 `pnpm health:check`，挂在 `pnpm boundary:check`（入口 `scripts/check-package-boundaries.mjs`，报错前缀 `[plugin-builtin-import]`），没有基线、没有例外名单，出现一处就失败。
-
-| 项 | 说明 |
-| --- | --- |
-| (a) | `plugins/native/{git,coding,diff}` 不许引入 `child_process`（含 `node:` 前缀） |
-| (b) | `plugins/native/git` 不许引入 `fs`、`fs/promises`、`module`（含 `node:` 前缀）。读自己打好的页面脚本也不例外：构建经 `scripts/client-module.mjs` 把它写成默认导出字符串的 `dist/git-client-bundle.js`，`src/client.ts` import 它 |
-| 怎么判 | 扫这几个包目录下全部代码文件（不只 `src`；`dist`、`node_modules` 不走），用 test-kit 的 `extractImportSpecifiers` 抽静态 `import`、`export … from`、动态 `import()`、`require`，另认 `process.getBuiltinModule("…")`；`import()`/`require` 的参数是带 `${…}` 的模板（门禁读不出名字）也拒绝 |
-| 失败时说什么 | `<文件>: plugins/native/<包> may not import <名> (109-2 a: …)`、`… (109-2 b: …)`、`… may not load a computed module \`…\`` |
-| 怎么办 | 起进程用平台的受限执行服务；读写文件用平台的私有存储、`scratch()` 与审查写入原语；随包的文本在构建时打成模块再 import |
-| 已知限制 | `createRequire` 本身来自 `module`，在 Git 里已被 (b) 拒；Coding、Diff 里经别名间接加载不在此检查内 |
-
-验证：`node scripts/run-tests.mjs tests/plugin-builtin-imports-boundary.test.mjs`（`pnpm boundary:test:built` 里跑，CI 的边界作业经它）。真实的树通过；三个插件里静态 `import`、`export … from`、动态 `import()`、`require`、`getBuiltinModule` 各违反一次都必须报；Git 的 `client.ts` 同样被拒；规则只在设定的目录生效（Coding 的 `fs`、别的插件的 `child_process`、`gitlab` 一类前缀相同的目录不报），注释与字符串不算；在临时树里核对走到了 `src` 以外的代码、跳过 `dist` 与依赖。
-
-## 插件包完整性（`plugin-package-integrity.mjs`，用户 12-01 决定 ②）
-
-原来边界脚本只对 github、gmail、rss 三个集成包写死检查 Manifest；用户 12-01 定改为对所有插件通用（门禁变严）。挂在 `pnpm boundary:check`（报错前缀 `[plugin-package-integrity]`），没有基线、没有例外名单，不点名任何插件。
-
-| 项 | 说明 |
-| --- | --- |
-| 查哪些包 | `plugins/`、`examples/` 下同时有 `manifest.json` 与 `package.json` 的目录（随包带 Manifest 的插件）。原生插件的 Manifest 写在 TS 里、由注册生成器核对，不在此列 |
-| 查什么 | `manifest.json` 能解析；`plugin_uuid` 是 UUID；`entrypoints` 非空；`package.json` 的 `files` 含 `manifest.json`；`src/index.ts` 若写了 `plugin_uuid: "…"` 字面值，须与 Manifest 一致 |
-| 怎么办 | 照报错补 Manifest 或 `files`；两处 UUID 以 Manifest 为准 |
-
-D5-07（第 113 批，用户第 100 条「只留代码里那份」）：官方集成合成一个包 `plugins/official-integrations/catalog`，它和 GitHub、Gmail、RSS 的 Manifest 只写在 TS 里，不再带 `manifest.json`。原先「`plugins/official-integrations` 下每个包都必须带 `kind: "integration"` 的 `manifest.json`」的目录规则（`KIND_BY_FOLDER`）随之删除；外装插件与 `examples/` 的检查不变。
-
-验证：`node scripts/run-tests.mjs tests/package-boundary-must-contain.test.mjs`（QEA-67：真实的树通过；临时目录里的样例插件通过；每一项各违反一次都必须报）。
-
-## 报告模式：spec 验收编号（还不是门禁）
-
-`node scripts/check-spec-coverage.mjs`（读取在 `spec-coverage.mjs`）：在做的 spec 的验收标准有没有编号，编号有没有测试引用。写法、`[人工]`、`~~` 作废和 `验收编号：不适用（理由）` 都在 [specs/README.md](../../specs/README.md) 的「验收编号」。默认是**报告模式**：打印结果，不管找到什么退出码都是 0（`--strict` 才在有问题时退出 1；参数写错、或 git 读不了仓库退出 2；`--root`、`--json` 见脚本开头）；CI 里这一步带 `continue-on-error`，所以它现在不会让任何构建变红。该仓库自己的内容让脚本崩溃，会被 `tests/health-gates-*.test.ts` 那一步里的「on this repository the report prints and exits 0」拦下。`pnpm health:check --report` 里有它的一行摘要。
-
-它会报的问题（`--strict` 会失败的就是这些）：
-
-| 问题 | 含义 |
-| --- | --- |
-| `unnumbered` | spec 有标题含「验收」的一节，却一个编号都没有，也没有写 `验收编号：不适用（理由）` |
-| `criterion-without-id` | 同一个标题下已有带编号的条目，另有列表项或表格行没有编号 |
-| `uncovered` | 编号没有被任何测试文件引用，也没有标 `[人工]` 或作废 |
-| `stale-reference` | 测试引用了 spec 里没有的编号（前缀是某份 spec 的），或已作废的编号 |
-| `duplicate-id`、`prefix-shared`、`prefix-mixed`、`reserved-prefix` | 编号定义了两次；一个前缀被两份 spec 用（已归档的算一份）；一份 spec 用了两个前缀；用了 `BL`、`PMR` |
-| `exempt-without-reason`、`exempt-but-numbered` | `验收编号：不适用` 没写理由；写了不适用却又定义了编号 |
-
-读法：在做的 spec 读 `specs/<目录>/spec.md`，已归档的读 `specs/archive/<目录>/spec.md`，但只当定义用（前缀继续被占着，编号继续算有人定义，老测试的引用不会变成「没人认」；不要求覆盖、不报它自己的缺口；两份归档 spec 之间的重号和串用前缀也不报，因为已经改不了）。读不到的：spec 目录里的其他文件；编号写在 spec 里别的节或正文里不算定义；进度中的编号范围和证据表中指回定义的 Markdown 链接只算引用。测试中用斜杠逐个列出的同前缀编号均算引用，范围不作枚举。JS/TS 测试文件及 Rust 带测试属性的函数体里提到编号就算测试引用，不看提到的位置是不是真的在证明那一条；只认 `git ls-files` 里的文件，新文件要先 `git add`。验证：`node scripts/run-tests.mjs tests/health-gates-spec-coverage.test.ts`（每种问题在临时仓库里被故意造一次，报告模式仍退出 0、`--strict` 退出 1；读法的每条规则也各有一个删掉就失败的用例：哪些文件算测试（`fixtures/` 下的 `*.test.*` 也不算；`vendor/`、`node_modules/`、`dist/`、`.impeccable/`、`fixtures/` 在仓库根和嵌在任何一层都一样）、豁免只认前 12 行里行首的那一句、编号不能粘在更长的词上（左边的大小写字母、数字、`_`、`-`，右边的字母、数字、`-`；紧挨着中文不算粘）、`[人工]` 只认带两个括号的整个标记（正文里的「人工」二字不算）、列表标记 `-`、`*`、`+`、`1.`、`1)` 都读、归档 spec 留下什么、仓库路径带空格与非 ASCII 字符）。
-
-## 动作输入的两项过渡计数（`action-input-counts.mjs`，AIC-20）
-
-处理器输入上的 `as`（`handlerInputCasts`）和定义处手写的输入类型（`handwrittenActionInputs`）。N22 迁移期间按文件、对照 merge-base 只许减少，N22-G 开绝对门禁时删掉（路线书决定 29）。它们读代码，不属于文档类，所以直接挂在入口的 `METRICS` 上（三行：import、注释、push），不经 `doc-gates.mjs`。口径和看不到的写法在 [tooling/gates/README.md](../../tooling/gates/README.md#按文件计数只许减少的项) 的那两行；用例是 `tests/health-gates-action-input-counts.test.ts`，CI 的 `tests/health-gates-*.test.ts` 那一步跑。
-
-删的时候删这个模块、入口那三行、这一节、那两行和这个测试文件。
-
-## 怎么加一条规则
-
-1. 没有基线的检查：写 `scripts/gates/<名>.mjs`，导出 `(snapshot) => string[]`；`snapshot` 是 `{ files, read(file) }`（入库文件与读取函数）；在 `doc-gates.mjs` 的 `docGateProblems` 里加一行。不是文档类、要读合同或浏览器源码的检查（页面事件 `dom-events.mjs` 就是）自己挂在入口 `check-health-gates.mjs` 的 `absolute()` 里，入口只加一行引入和一处调用，规则与突变用例留在自己的模块和测试文件里，并在 `.github/workflows/ci.yml` 里给这个测试文件加一步（它不匹配 `tests/health-gates-*.test.ts`，也不在 `doc-reference-gates.test.ts` 里，不加这一步 CI 就不跑它的突变用例）。
-2. 只许减少的计数：模块导出一个规则对象（`id`、`baselineKey`、`totalKey`、`measure(snapshot)`、`grewWhat`、`grewHint`、`title`、`summary`），在 `doc-gates.mjs` 的 `docGateMetrics` 里加进去；merge-base 一侧读不到的文件在 `docGateInputs` 里登记。
-3. 在 `tests/doc-reference-gates.test.ts` 里加突变用例：干净的底子上加一处违规，`--base main` 要失败；计数类再确认 `--update --base main` 拒绝写入、本机改基线后 CI 的比法仍然失败。
-4. 脚本主入口一律写 `if (isMainScript(import.meta.url))`（`scripts/script-paths.mjs`）。比路径字符串的旧写法，从符号链接或编码过的路径运行时什么都不做就退出 0，门禁显示通过却根本没跑。
-
-## 验证
-
-`node scripts/run-tests.mjs tests/doc-reference-gates.test.ts`（CI 里 `gates` 作业的「Gate rules reject what they claim to」一步跑）。每条规则在临时仓库里被故意违反一次，门禁必须变红；还有「合法写法不误报」与「变小时通过」的用例。
-
-页面事件门禁另有 `node scripts/run-tests.mjs tests/dom-events-contract.test.ts`（CI 里 `gates` 作业的「Build product contracts hold」一步；它 import 构建出的 contracts，要在 `pnpm workspace:verify` 或 `pnpm build` 之后跑）：登记对照合同里已有的事件常量，门禁对照真实的树，每条规则都有突变用例（在内存里的真实树上或临时仓库里违反一次，必须变红），包括登记的形状（名字、载荷、含义、主人的字段、前缀）、扫哪些根目录和文件类型，以及构造函数与监听器带 TypeScript 类型实参的写法；报告在真实树上的每一条发现都写在 UI Platform 的「现状与例外」里（按事件名和文件名核对，新的死路或被主人以外的文件发的公告没人记录就会变红）。
+1. Write `scripts/gates/<name>.mjs` exporting `(snapshot) => string[]`; each problem names the file, the line and the fix.
+2. Add one line to the `guardrails` list of `scripts/check-health-gates.mjs`, or to the error list of
+   `scripts/check-package-boundaries.mjs` when it needs the built test kit.
+3. Add a test that breaks the rule once in a scratch repository and checks it fails, and checks the lawful forms do not. Name it
+   `tests/health-gates-<name>.test.ts` so the `checks` job's "Guardrail and CI script tests" step picks it up, or add it to the
+   required list in `scripts/run-tests/strata.mjs`.
+4. Start every script's main block with `if (isMainScript(import.meta.url))` (`scripts/script-paths.mjs`); comparing path
+   strings exits 0 without running from a symlinked or encoded path.
+5. Update [tooling/gates/README.md](../../tooling/gates/README.md) and this file in the same change.

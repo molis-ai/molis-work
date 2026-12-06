@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { BASELINE_FONT, BASELINE_SKIN, BASELINE_SPEC, renderLookCard, renderLookProof, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
@@ -162,7 +162,10 @@ test("FSS-66, FSS-67, FSS-68: every word of the three sections has an English, a
 });
 
 test("FSS-66, FSS-67, FSS-68: the parts sit on the board only: the SDK's published API and the page sheets do not change", () => {
-  const sdk = readFileSync(fileURLToPath(new URL("../tooling/gates/api/plugin-sdk/ui.txt", import.meta.url)), "utf8");
+  // The SDK's `./ui` subpath and every file it re-exports.
+  const uiDir = fileURLToPath(new URL("../packages/plugin-sdk/src/ui/", import.meta.url));
+  const sdk = [fileURLToPath(new URL("../packages/plugin-sdk/src/ui.ts", import.meta.url)), ...readdirSync(uiDir, { recursive: true }).map(name => `${uiDir}${name}`).filter(file => file.endsWith(".ts"))]
+    .map(file => readFileSync(file, "utf8")).join("\n");
   assert.doesNotMatch(sdk, /renderLookCard|renderLookProof|renderLookCanvas|LOOK_BOARD/u, "the render functions are lifted with the page that draws them");
   assert.doesNotMatch(source("styles/craft-finish.ts") + source("styles/foundation.ts"), /mw-look-|data-look/u, "no rule for these parts is in the served sheets");
 });

@@ -24,6 +24,7 @@ export function nativeLanguagePublisher(language: () => NativeDocumentLanguage):
       disconnected: t.text("workbench.native-tray.disconnected"), disconnected_tip: t.text("workbench.native-tray.disconnected-tip"),
       syncing: t.text("workbench.native-tray.syncing"), syncing_tip: t.text("workbench.native-tray.syncing-tip"),
       open: t.text("workbench.native-tray.open"), quit: t.text("workbench.native-tray.quit"),
+      open_logs: t.text("workbench.native-tray.open-logs"),
       quit_keep_service: t.text("workbench.native-tray.quit-keep-service"), restore_appearance: t.text("workbench.native-tray.restore-appearance"),
       stopped: t.text("workbench.native-tray.stopped"), stopped_tip: t.text("workbench.native-tray.stopped-tip"),
       quit_confirm_title: t.text("workbench.native-tray.quit-confirm-title"),

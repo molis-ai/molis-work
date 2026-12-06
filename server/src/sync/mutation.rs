@@ -1,4 +1,4 @@
-use super::change_store;
+use super::{change_store, quota};
 use crate::error::{ApiResult, Failure, require};
 use crate::validation::{fields, integer, string};
 use serde_json::{Value, json};
@@ -36,8 +36,9 @@ impl<'a> Mutation<'a> {
             fields(reference, &["digest", "size"])?;
             let digest = super::protocol::digest_field(reference, "digest")?;
             require(seen.insert(digest), 400, "INVALID_BLOBS")?;
+            // The reserved blob row and the account quota trigger bound it further.
             require(
-                (1..=100000000).contains(&integer(reference, "size")?),
+                (1..=super::blob_store::MAX_BYTES).contains(&integer(reference, "size")?),
                 400,
                 "INVALID_BLOBS",
             )?;
@@ -76,12 +77,22 @@ impl<'a> Mutation<'a> {
         change_store::replay(db, space, self.namespace, self.operation, &self.fingerprint).await
     }
 
-    pub async fn commit(&self, db: &D1Database, space: &str) -> ApiResult<Value> {
+    pub async fn commit(&self, db: &D1Database, space: &str, limit: i64) -> ApiResult<Value> {
         // A new event returns its revision from the guarded insert. Only replays
         // need to load and verify the original fingerprint, even after pruning.
-        let inserted = change_store::prepare_insert(db, space, self)?
-            .first::<i64>(Some("revision"))
-            .await;
+        let inserted = db
+            .batch(vec![
+                quota::prepare_publish(db, space, limit)?,
+                change_store::prepare_insert(db, space, self)?,
+            ])
+            .await
+            .and_then(|results| match results.get(1) {
+                Some(result) => Ok(result
+                    .results::<Value>()?
+                    .first()
+                    .and_then(|row| row["revision"].as_i64())),
+                None => Ok(None),
+            });
         let revision = match inserted {
             Ok(Some(revision)) => revision,
             result => {
@@ -103,8 +114,10 @@ pub(super) async fn commit_batch(
     db: &D1Database,
     space: &str,
     mutations: &[Mutation<'_>],
+    limit: i64,
 ) -> ApiResult<Value> {
-    let mut statements = Vec::with_capacity(2 * mutations.len());
+    let mut statements = Vec::with_capacity(1 + 2 * mutations.len());
+    statements.push(quota::prepare_publish(db, space, limit)?);
     for m in mutations {
         statements.push(change_store::prepare_insert(db, space, m)?);
         statements.push(
@@ -119,8 +132,12 @@ pub(super) async fn commit_batch(
         .await
         .map_err(|error| write_failure(&super::d1_message(&error)))?;
     let mut receipts = Vec::with_capacity(mutations.len());
-    require(results.len() == mutations.len() * 2, 503, "INVALID_STORAGE")?;
-    for result in results.iter().skip(1).step_by(2) {
+    require(
+        results.len() == 1 + mutations.len() * 2,
+        503,
+        "INVALID_STORAGE",
+    )?;
+    for result in results.iter().skip(2).step_by(2) {
         let rows = result.results::<Value>()?;
         let revision = rows
             .first()
@@ -182,6 +199,7 @@ pub(super) async fn restore(
     row: &Value,
     base: i64,
     source: Option<i64>,
+    limit: i64,
 ) -> ApiResult<Value> {
     let policy_revision = integer(request, "policyRevision")?;
     let value: Value = serde_json::from_str(string(row, "value", 524288)?)?;
@@ -194,7 +212,7 @@ pub(super) async fn restore(
     });
     Mutation::parse(&input, "restore", source)
         .await?
-        .commit(db, space)
+        .commit(db, space, limit)
         .await
 }
 

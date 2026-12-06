@@ -3,6 +3,15 @@ use crate::error::{ApiResult, Failure, require};
 use worker::Bucket;
 
 pub(crate) const CHUNK: usize = 4 * 1024 * 1024;
+/// Largest object, in parts. This is a physical per-request floor (C-12 / DoS, which AGENTS
+/// allows), not a business quota: `complete` reads every part from R2 and streams them all
+/// through SHA-256 in a single request, so the work one request may take on stays fixed however
+/// high the operator sets the account quota (`SYNC_QUOTA_BYTES`). 24 parts of 4 MiB is the
+/// largest object this Worker has always verified in one request (the old fixed 100000000-byte
+/// object limit rounded up to whole parts); the client checks the same count.
+pub(crate) const MAX_PARTS: usize = 24;
+/// `MAX_PARTS` whole parts: 100663296 bytes. `0001_sync.sql` repeats it in the `sync_blobs` CHECK.
+pub(crate) const MAX_BYTES: i64 = (MAX_PARTS * CHUNK) as i64;
 pub(crate) fn key(
     space: &str,
     digest: &str,

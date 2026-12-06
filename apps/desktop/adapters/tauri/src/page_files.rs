@@ -204,7 +204,7 @@ pub fn plugin_page_files(
     let payload = post_json_with(
         endpoint,
         &serde_json::json!({ "paths": relative }),
-        &format!("x-molis-plugin-page: {page_id}\r\n"),
+        &[("x-molis-plugin-page", page_id)],
     )?;
     let home = molis_work_home().canonicalize().map_err(|_| {
         tr(

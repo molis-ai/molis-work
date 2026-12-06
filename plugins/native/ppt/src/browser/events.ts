@@ -9,6 +9,8 @@ export function installEvents(page: PptPage): void {
   const { signal } = host.scope;
   if (host.onRefresh) host.scope.own(host.onRefresh(event => page.refresh(event)));
   let selection: AbortController | undefined;
+  // Opening a selected deck is a command like a row click: it holds the editor busy for its whole length.
+  let holding: AbortController | undefined;
   page.el.bench.addEventListener("molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: string | null; intent?: string; quiet?: boolean }>).detail;
     if (detail?.itemId === undefined) return;
@@ -21,11 +23,17 @@ export function installEvents(page: PptPage): void {
     if (typeof id !== "string" || !id) return;
     event.preventDefault();
     if (s.selected?.id === id) return;
-    selection = new AbortController();
-    const current = AbortSignal.any([signal, selection.signal]);
+    const mine = selection = new AbortController();
+    const current = AbortSignal.any([signal, mine.signal]);
+    // A click command already running keeps its own hold.
+    if (!s.busy || holding) { holding = mine; page.setBusy(true); }
     void openDeck(page, id, current).catch((error: unknown) => {
       if (current.aborted) return;
       if (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404) page.showNote(messageOf(error), true);
+    }).finally(() => {
+      if (holding !== mine) return;
+      holding = undefined;
+      if (!signal.aborted) page.setBusy(false);
     });
   }, { signal });
   document.addEventListener("molis-work:model-ready", () => {

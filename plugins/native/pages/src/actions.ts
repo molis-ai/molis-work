@@ -99,8 +99,6 @@ type WrittenFields = Fields & { markdown?: string };
 export const PAGES_READABLE_EXTENSIONS = [".md", ".markdown", ".txt", ".html", ".htm", ".csv", ".docx", ".zip"];
 export const PAGES_READABLE_FILE = new RegExp(`(?:${PAGES_READABLE_EXTENSIONS.map(extension => extension.replace(".", "\\.")).join("|")})$`, "iu");
 const afterCommit = { invalidates: [] } as const;
-export const pagesSearchSource = { kinds: [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: "pages", glyph: "note" }],
-  list_action: "pages.search.entries", refresh: { revalidate_on_visible: true } };
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[], execution?: ActionDefinition["action"]["execution"], scheduling?: ActionDefinition["action"]["scheduling"]): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`pages.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
     audiences: ["user", "workflow", "agent", "mcp"],
@@ -109,6 +107,9 @@ function define<I, O>(name: string, version: number, title: string, description:
     ...(scheduling ? { scheduling } : {}) }, version);
 }
 const withAction = <I, O>(definition: ActionDefinition<I, O>, extra: Partial<ActionDefinition["action"]>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, ...extra } });
+/** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
+const searchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =>
+  withAction(definition, { search_source: { ...definition.action.search_source!, refresh: { revalidate_on_visible: true } } });
 const readOnly = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => withAction(definition, { effect: "read" });
 /**
  * 「存为文档」 for what the person has in hand (context-program §21.10): a creation entry on `pages.create`, which is already taken back by
@@ -131,7 +132,7 @@ export const pagesActions = {
   /** The input of 「存为文档」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `create`. */
   intakeOffers: defineFragmentOffersAction("pages.intake.offers", 1, [FRAGMENT_ANY_OBJECT], "选中的内容可以存为文档", read, []),
   /** System search: every document of the project by version; its text is read back through `subject`. */
-  searchEntries: withAction(defineSearchEntriesAction(pagesSearchSource.list_action, 1, pagesSearchSource.kinds, "文档", read), { search_source: pagesSearchSource }),
+  searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", 1, [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: "pages", glyph: "note" }], "文档", read)),
   /** The side panel's file tab (specs/archive/side-panel): documents by folder; the preview reads the same `subject` text. */
   fileEntries: defineFileEntriesAction("pages.files.entries", 1, [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: "pages" }], "Pages 文档", read),
   /** The document as Markdown, the same conversion Pages uses when it hands a page to another plugin. */

@@ -15,8 +15,8 @@ export const feedSourceSubjectAction = defineSubjectContextAction("feed.source.s
  * System search: materials by title, summary, source and tags, and sources by name. Retained bodies are encrypted at rest
  * and only this owner decrypts them on request, so they never enter the plain-text index.
  */
-export const feedSearchKinds = [{ kind: "feed_item", title: "Feed 材料", surface: "feed", glyph: "inbox" }, { kind: "source", title: "来源", surface: "feed", glyph: "inbox" }];
-export const feedSearchEntriesAction = defineSearchEntriesAction("feed.search.entries", 1, feedSearchKinds, "Feed 材料与来源", ["feed:read"]);
+export const feedSearchEntriesAction = defineSearchEntriesAction("feed.search.entries", 1,
+  [{ kind: "feed_item", title: "Feed 材料", surface: "feed", glyph: "inbox" }, { kind: "source", title: "来源", surface: "feed", glyph: "inbox" }], "Feed 材料与来源", ["feed:read"]);
 
 export function createFeedContentHandlers(feed: FeedApplication, board: string, hydrate: FeedHydrate, readSubject?: (subject: ActionSubject, caller: ActionCallContext) => Promise<ActionSubjectContext>) {
   return [createFeedHomeEventsHandler(feed, board, hydrate, readSubject), feedArtifactPreviewHandler, ...bindWorkflowContentHandlers(feedContentActions, {

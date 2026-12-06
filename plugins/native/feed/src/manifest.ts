@@ -1,6 +1,4 @@
 import { FEED_PAGE_INPUTS } from "./page-input.js";
-import { feedSearchEntriesAction, feedSearchKinds } from "./content-actions.js";
-import { feedWorkEventsAction } from "./work-events.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -51,8 +49,7 @@ export const feedManifest: PluginManifest = {
   // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17).
   overview_projection: { kinds: ["scheduled_run"], refresh: { revalidate_on_visible: true } },
   home: { refresh: { revalidate_on_visible: true } },
-  search: { sources: [{ kinds: feedSearchKinds, list_action: feedSearchEntriesAction.capability_id }] },
-  mainline: { events_action: feedWorkEventsAction.capability_id, refresh: { revalidate_on_visible: true } },
+  mainline: { refresh: { revalidate_on_visible: true } },
   // The kinds of Inbox entry Feed adds and removes: an item's, and a source's fault. Both are the person's Inbox: Feed writes them under
   // its own plugin id, and the platform lists an owned entry in the Inbox only for the kinds its owner declares there (PG-094 S12).
   attention: {

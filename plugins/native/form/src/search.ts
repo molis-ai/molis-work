@@ -6,14 +6,14 @@ import { formErrors } from "./error.js";
 const subjectReader = defineSubjectContextAction("form.subject.read", 1, "form", "问卷", ["form:read"]);
 
 const entries = defineSearchEntriesAction("form.search.entries", 1, [{ kind: "form", title: "问卷", surface: FORM_PROJECT_PLUGIN_ID, glyph: "note" }], "问卷", ["form:read"]);
-export const formSearchSource = { kinds: entries.action.search_source!.kinds, list_action: entries.capability_id, refresh: { revalidate_on_visible: true } };
 
 /**
  * Form's part in the system search: the questionnaire itself (title, description, questions and options).
  * Answers belong to the people who filled them in and stay in Form's results.
  */
 export const formSearchActions = {
-  entries: { ...entries, action: { ...entries.action, search_source: formSearchSource } },
+  /** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
+  entries: { ...entries, action: { ...entries.action, search_source: { ...entries.action.search_source!, refresh: { revalidate_on_visible: true } } } },
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 

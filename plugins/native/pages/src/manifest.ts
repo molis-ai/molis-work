@@ -1,4 +1,4 @@
-import { PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, pagesSearchSource } from "./actions.js";
+import { PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { pagesContentActions } from "./content-actions.js";
@@ -21,7 +21,6 @@ export const pagesManifest: PluginManifest = {
   plugin_uuid: PAGES_PLUGIN_ID,
   sync: pagesSyncDeclaration,
   presentation: pagesPresentation,
-  search: { sources: [pagesSearchSource] },
   version: "0.1.0",
   name: "Pages",
   summary: "写文档，可导出 Markdown / PDF。", summary_text: { key: "pages.directory.summary" },

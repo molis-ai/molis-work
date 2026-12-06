@@ -1,4 +1,4 @@
-import { inboxContentActions, inboxSearchEntriesAction, inboxSearchSource, inboxSubjectAction } from "./content-actions.js";
+import { inboxContentActions, inboxSearchEntriesAction, inboxSubjectAction } from "./content-actions.js";
 import { inboxWorkEventsAction } from "./work-events.js";
 import { inboxNextScene } from "./scenes.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -48,8 +48,7 @@ export const inboxManifest: PluginManifest = {
     ...PLATFORM_PERMISSIONS],
   presentation: inboxPresentation,
   home: { refresh: { revalidate_on_visible: true } },
-  search: { sources: [inboxSearchSource] },
-  mainline: { events_action: inboxWorkEventsAction.capability_id, refresh: { revalidate_on_visible: true } },
+  mainline: { refresh: { revalidate_on_visible: true } },
   actions: localizeManifestActions([...INBOX_ACTIONS, ...inboxPresentationActions, ...Object.values(inboxContentActions), inboxSubjectAction, inboxSearchEntriesAction, inboxWorkEventsAction], ACTION_TEXT),
   action_scenes: [inboxNextScene],
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).

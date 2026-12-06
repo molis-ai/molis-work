@@ -11,6 +11,7 @@ type Change = Omit<Invalidation, "seq">;
 type Word = Change | { kind: "attention" | "directory"; partition_id: string | null };
 type PendingChange = { target: InvalidateTarget; origin?: string; onlyIfChanged: boolean };
 type Listener = (frame: ShellEventFrame) => void;
+type AcceptedListener = (owner: RefreshOwner, target: InvalidateTarget) => void;
 type RetainedFrame = { frame: ShellEventFrame; owner?: WeakRef<RefreshOwner>; reader?: WeakRef<AbortSignal> };
 export type CheckSubjects = (frame: Change, signal: AbortSignal) => Promise<NonNullable<InvalidateTarget["subjects"]>>;
 export interface RefreshOwner {
@@ -96,6 +97,7 @@ export class ShellEvents {
   get cursor(): string { return this.epoch + ":" + this.seq; }
   private subjectReader?: CheckSubjects;
   private readonly local = new Set<Listener>();
+  private readonly accepted = new Set<AcceptedListener>();
   private readonly history: RetainedFrame[] = [];
   private readonly listeners = new Set<(entry: RetainedFrame) => void>();
   private readonly pending = new Map<RefreshOwner, Map<string, PendingChange>>();
@@ -107,7 +109,7 @@ export class ShellEvents {
   close(): void {
     this.lifetime.abort();
     this.pending.clear(); this.history.length = 0;
-    this.local.clear(); this.listeners.clear();
+    this.local.clear(); this.accepted.clear(); this.listeners.clear();
   }
 
   bindSubjectReader(read: CheckSubjects): () => void {
@@ -123,6 +125,15 @@ export class ShellEvents {
     if (this.lifetime.signal.aborted) return () => {};
     this.local.add(listener);
     return () => { this.local.delete(listener); };
+  }
+  /**
+   * Host-side readers that must not trail the owner's change (the search index): each accepted invalidation, at once, before page
+   * delivery coalesces it and before the subject proof. Only topics and revision are for them; subjects stay with the shell's proof.
+   */
+  onInvalidate(listener: AcceptedListener): () => void {
+    if (this.lifetime.signal.aborted) return () => {};
+    this.accepted.add(listener);
+    return () => { this.accepted.delete(listener); };
   }
   subscribe(after: string | undefined, listener: (frame: ShellEventFrame, current: () => boolean, id: string) => void, session?: AbortSignal, end?: () => void): () => void {
     if (this.lifetime.signal.aborted) { end?.(); return () => {}; }
@@ -156,6 +167,9 @@ export class ShellEvents {
       target = { ...target, topics };
     }
     this.slices.invalidate(owner, target);
+    for (const listener of this.accepted) {
+      try { listener(owner, target); } catch { /* Other readers and the shell still receive the change. */ }
+    }
     this.queue(owner, target, origin, onlyIfChanged);
   }
 

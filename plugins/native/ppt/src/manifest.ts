@@ -13,7 +13,6 @@ import { pptContentActions } from "./content-actions.js";
 import { pptSync } from "./replication.js";
 import { PPT_DATABASE } from "./database.js";
 
-import { pptSearchSource } from "./search.js";
 
 export { PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID };
 
@@ -29,7 +28,6 @@ export const pptManifest: PluginManifest = {
   publisher: { publisher_id: "molis", signature: "official-ppt-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   actions: localizeManifestActions([...Object.values(pptActions), ...Object.values(pptContentActions)], ACTION_TEXT),
-  search: { sources: [pptSearchSource] },
   databases: { partition: PPT_DATABASE },
   routes: [
     { route_id: "ppt.list", method: "GET", path: "/ppt" },

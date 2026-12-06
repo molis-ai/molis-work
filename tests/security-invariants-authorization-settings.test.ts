@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { agentAuthorizationActions, type AuthorizationDetail, type AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
 import { HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -35,7 +36,7 @@ test("C-09: the permissions page lists what an uninstalled plugin left, and only
   const service = f.host.permissions!.service, me: Parameters<typeof service.revoke>[0] = { principal: { kind: "human", entry: "workbench" }, project_id: null };
   await service.recordGrant(me, { scope: { kind: "home" }, subjectKey: `plugin:${uuid}`, capability: "local:network", origin: "explicit_grant", source: "install_consent" });
   const told: string[] = [];
-  t.after(service.onRevoked(event => { told.push(event.subjectKey); }));
+  t.after(service.onRevoked((event: PermissionRevokedEvent) => { told.push(event.subjectKey); }));
   const listed = await settingsRead<AuthorizationList>(f, { owner: "uninstalled-plugin" });
   assert.deepEqual(listed.owners, [{ owner: "uninstalled-plugin", state: "complete" }]);
   // Plugins shipped with the app or installed somewhere are not listed: only the UUID that is gone.

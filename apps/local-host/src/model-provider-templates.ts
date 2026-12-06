@@ -29,6 +29,8 @@ interface ModelProviderTemplate {
   model_ids: readonly string[];
   /** Where the person gets a key: the console and its section, as a stable interface key (no link to follow blind). */
   key_hint: string;
+  /** `none`: a model served on this machine, reached without a key (D-30). Absent: the provider needs a key. */
+  auth_mode?: "none";
 }
 
 /**
@@ -74,6 +76,15 @@ export const MODEL_PROVIDER_TEMPLATES: readonly ModelProviderTemplate[] = [
     key_hint: "workbench.model-provider-template.glm-key" },
   { template_id: "openrouter", display_name: "OpenRouter", base_url: "https://openrouter.ai/api/v1", api_format: "openai-chat-completions", model_ids: [],
     key_hint: "workbench.model-provider-template.openrouter-key" },
+  // Gemini's OpenAI-compatible address (Google AI for Developers, "OpenAI compatibility").
+  { template_id: "gemini", display_name: "Gemini", base_url: "https://generativelanguage.googleapis.com/v1beta/openai", api_format: "openai-chat-completions", model_ids: [],
+    key_hint: "workbench.model-provider-template.gemini-key" },
+  // Models served on this machine, at each app's default port, reached without a key (BLIND-18). A model on another machine of the
+  // local network is not reached without a key in this batch (user, 2026-12-01): the person types that address and its key.
+  { template_id: "ollama", display_name: "Ollama", base_url: "http://127.0.0.1:11434/v1", api_format: "openai-chat-completions", model_ids: [],
+    key_hint: "workbench.model-provider-template.local-no-key", auth_mode: "none" },
+  { template_id: "lm-studio", display_name: "LM Studio", base_url: "http://127.0.0.1:1234/v1", api_format: "openai-chat-completions", model_ids: [],
+    key_hint: "workbench.model-provider-template.local-no-key", auth_mode: "none" },
   { template_id: "anthropic-compatible", display_name: "Anthropic 兼容", display_name_key: "workbench.model-provider-template.anthropic-compatible-name", base_url: "", api_format: "anthropic-messages", model_ids: [], key_hint: ANY_CONSOLE },
   { template_id: "openai-compatible", display_name: "OpenAI 兼容", display_name_key: "workbench.model-provider-template.openai-compatible-name", base_url: "", api_format: "openai-chat-completions", model_ids: [], key_hint: ANY_CONSOLE },
 ];
@@ -116,5 +127,6 @@ export function modelTemplateChoices(): readonly ModelTemplateChoice[] {
     display_name: modelTemplateName(template),
     fills_base_url: template.base_url !== "",
     fills_model: template.model_ids.length > 0,
+    ...(template.auth_mode === "none" ? { no_key: true as const } : {}),
   }));
 }

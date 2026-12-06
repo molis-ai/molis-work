@@ -17,14 +17,16 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 export interface ModelListAsk { base_url: string; api_format: ModelApiFormat; api_key: string }
 
 /** Read the form's fields; throws the words the page shows. */
-export function readModelListBody(body: Record<string, unknown>): { base_url: string; api_format: ModelApiFormat; api_key: string; connection_id: string } {
+export function readModelListBody(body: Record<string, unknown>): { base_url: string; api_format: ModelApiFormat; api_key: string; connection_id: string; keyless: boolean } {
   if (typeof body.base_url !== "string" || !["anthropic-messages", "openai-chat-completions"].includes(String(body.api_format))
+    || (body.auth_mode !== undefined && !["key", "none"].includes(String(body.auth_mode)))
     || (body.api_key !== undefined && typeof body.api_key !== "string")
     || (body.connection_id !== undefined && typeof body.connection_id !== "string")) throw new Error(uiText.text("workbench.model-provider-list.provider-settings-not-valid-format"));
   return {
     base_url: body.base_url.trim(), api_format: body.api_format as ModelApiFormat,
     api_key: typeof body.api_key === "string" ? body.api_key.trim() : "",
     connection_id: typeof body.connection_id === "string" ? body.connection_id.trim() : "",
+    keyless: body.auth_mode === "none",
   };
 }
 
@@ -34,7 +36,9 @@ export function readModelListBody(body: Record<string, unknown>): { base_url: st
  */
 export function modelListKey(catalog: MolisWorkProjectCatalog, home: string | undefined, providerId: string,
   form: ReturnType<typeof readModelListBody>): ModelListAsk {
-  const { base_url, api_format, api_key, connection_id } = form;
+  const { base_url, api_format, api_key, connection_id, keyless } = form;
+  // A model reached without a key (D-30) is asked without one: no key is read or sent.
+  if (keyless) return { base_url, api_format, api_key: "" };
   if (api_key && connection_id) throw new Error(uiText.text("workbench.model-provider-list.choose-saved-connection-enter-new-api-key-not"));
   if (api_key) return { base_url, api_format, api_key };
   if (!home) throw new Error(uiText.text("workbench.model-provider-list.local-connection-store-unavailable"));

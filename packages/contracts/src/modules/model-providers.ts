@@ -43,6 +43,15 @@ export interface ModelRecord {
  */
 export type ModelPromptCacheMode = "off" | "best-effort" | "required";
 
+/** The cache mode a provider that names none gets (D-53): ask for a cached prefix where the protocol has one, never fail for want of it. */
+export const DEFAULT_PROMPT_CACHE_MODE: ModelPromptCacheMode = "best-effort";
+
+/**
+ * How a provider is reached. `key`: with the API key its connection holds. `none`: with no key at all, as a model served on this
+ * machine (Ollama, LM Studio) is (D-30); the runtime sends no key to it, and reaches only a loopback address that way.
+ */
+export type ModelAuthMode = "key" | "none";
+
 /**
  * Whether the model thinks before answering. `adaptive` lets the model decide how much; it costs more tokens and time,
  * so it is the user's choice per provider and is off unless they turn it on.
@@ -55,10 +64,12 @@ export interface ModelProviderRecord {
   /** Base URL as the user typed it, without a trailing slash. */
   base_url: string;
   api_format: ModelApiFormat;
-  /** Opaque handle into the secret store. Never the key itself. */
+  /** Opaque handle into the secret store. Never the key itself. Empty while no key was given, and always for `auth_mode: "none"`. */
   credential_ref: string;
+  /** Absent means `key`. */
+  auth_mode?: ModelAuthMode;
   enabled: boolean;
-  /** Absent means `off`, which behaves exactly as if caching did not exist. */
+  /** Absent means `DEFAULT_PROMPT_CACHE_MODE` (`best-effort`). `off` behaves exactly as if caching did not exist. */
   prompt_cache?: ModelPromptCacheMode;
   /** Absent means `off`: no thinking field is sent at all. */
   thinking?: ModelThinkingMode;
@@ -90,7 +101,7 @@ export function promptCacheIsClientControlled(format: ModelApiFormat): boolean {
 export function inspectPromptCacheChoice(
   provider: Pick<ModelProviderRecord, "api_format" | "prompt_cache">,
 ): string | null {
-  if ((provider.prompt_cache ?? "off") !== "required") return null;
+  if ((provider.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) !== "required") return null;
   if (promptCacheIsClientControlled(provider.api_format)) return null;
   return "这个 API 格式没有可以由我们打开的缓存断点，选不了「要求缓存支持」";
 }
@@ -151,7 +162,7 @@ export function providerHealth(
   if (!provider.enabled) {
     return { provider_id: provider.provider_id, status: "disabled", detail: "已关闭" };
   }
-  if (!hasCredential) {
+  if (!hasCredential && provider.auth_mode !== "none") {
     return { provider_id: provider.provider_id, status: "needs-credential", detail: "还没有填 API Key" };
   }
   if (!provider.models.some((model) => model.enabled)) {

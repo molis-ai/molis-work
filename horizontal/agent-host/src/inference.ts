@@ -56,6 +56,10 @@ export interface PrologueImageInput extends PrologueCredentialInput {
   output?: PrologueImageOutputLimits;
 }
 export interface PrologueImageOutputLimits { max_images: number; max_image_bytes: number; max_total_bytes: number }
+export interface PrologueProbeInput extends PrologueCredentialInput {
+  protocol: string; endpoint: string; model: string;
+  signal?: AbortSignal; timeout_ms: number;
+}
 export interface PrologueTypeSafeInput extends PrologueCredentialInput {
   endpoint: string; model: string; state: string; questions: Record<string, unknown>;
   signal?: AbortSignal; timeout_ms: number;
@@ -65,6 +69,11 @@ export interface PrologueInferenceClient {
   completeTextResult(input: PrologueTextInput): Promise<PrologueTextResult>;
   generateImages(input: PrologueImageInput): Promise<readonly { bytes: Uint8Array; mime?: string }[]>;
   evaluateTypeSafe(input: PrologueTypeSafeInput): Promise<unknown>;
+  /**
+   * Whether this exact model answers now: the runtime's own fixed, minimal request (`Runtime.probeModel`), with no Session, Run or
+   * storage of its own. Resolves when it answered; throws `agent.inference.unreachable` with the runtime's reason when it did not.
+   */
+  probeModel(input: PrologueProbeInput): Promise<void>;
 }
 export class PrologueInferenceError extends Error {
   constructor(readonly code: string, message: string, readonly status?: number, readonly execution?: PrologueExecutionReceipt) {

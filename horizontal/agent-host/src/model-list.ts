@@ -27,9 +27,10 @@ export function modelListRequest(baseUrl: string, format: ModelApiFormat, apiKey
     throw modelListErrors.invalid_url("Base URL 必须使用 HTTPS 或本机 HTTP，不能包含密码、查询参数或片段");
   }
   const base = endpoint.href.replace(/\/+$/u, "");
+  // An empty key is a model reached without one (D-30): the request names none.
   return format === "anthropic-messages"
-    ? { url: new URL(`${base}/v1/models?limit=1000`), headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", accept: "application/json" } }
-    : { url: new URL(`${base}/models`), headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" } };
+    ? { url: new URL(`${base}/v1/models?limit=1000`), headers: { ...(apiKey ? { "x-api-key": apiKey } : {}), "anthropic-version": "2023-06-01", accept: "application/json" } }
+    : { url: new URL(`${base}/models`), headers: { ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}), accept: "application/json" } };
 }
 
 /** Reads `{ data: [{ id, display_name? }] }`, the shape both formats answer with; at most 500 models, each once, sorted by id. */

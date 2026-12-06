@@ -9,7 +9,7 @@ import type {
   ModelRecord,
   ModelThinkingMode,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderCollapsible, renderCombobox } from "@molis-ai/molis-work-design-system";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { renderConnectionProgress } from "./service-connection-parts.js";
@@ -46,6 +46,8 @@ export interface ModelTemplateChoice {
   readonly fills_base_url: boolean;
   /** Whether choosing it fills a model ID the provider keeps stable. */
   readonly fills_model: boolean;
+  /** A model served on this machine, reached without a key (D-30): the form asks for none. */
+  readonly no_key?: true;
 }
 
 export interface ModelSettingsModel {
@@ -244,7 +246,8 @@ function renderFormatField(provider: ModelProviderRecord, p: ModelSettingsPrimit
 function renderDraftTemplates(model: ModelSettingsModel, p: ModelSettingsPrimitives): string {
   const template = model.templates.find((choice) => choice.template_id === model.draft_template_id) ?? null;
   const name = template === null ? "" : p.escape(template.display_name);
-  const note = template === null ? "" : !template.fills_base_url ? uiText.text("workbench.settings-models.name-format-chosen-still-needed-base-url-api", { name })
+  const note = template === null ? "" : template.no_key ? uiText.text("workbench.settings-models.name-runs-computer-still-needed-model-id", { name })
+    : !template.fills_base_url ? uiText.text("workbench.settings-models.name-format-chosen-still-needed-base-url-api", { name })
     : !template.fills_model ? uiText.text("workbench.settings-models.name-address-format-filled-still-needed-api-key", { name })
     : uiText.text("workbench.settings-models.name-address-format-model-filled-still-needed-api", { name });
   return `<section class="model-section" aria-label="${uiText("workbench.settings-models.common-providers")}">
@@ -296,7 +299,8 @@ function renderFacts(provider: ModelProviderRecord, health: ModelProviderHealth 
   const users = !ready(provider) ? uiText.text("workbench.settings-models.nothing-can-use-right-now")
     : model.providers.find(ready)?.provider_id === provider.provider_id ? uiText.text("workbench.settings-models.default-used-wherever-no-model-chosen") : uiText.text("workbench.settings-models.used-only-where-chosen");
   return renderCard({ className: "model-facts", body: [
-    row(uiText.text("workbench.settings-models.key"), uiText.text("workbench.settings-models.encrypted-computer-neither-page-nor-assistant-sees"), `<strong>${key ? p.escape(key.display_name) : uiText("workbench.settings-models.no-key-yet")}</strong>`),
+    row(uiText.text("workbench.settings-models.key"), uiText.text("workbench.settings-models.encrypted-computer-neither-page-nor-assistant-sees"), `<strong>${provider.auth_mode === "none" ? uiText("workbench.settings-models.no-key-needed")
+      : key ? p.escape(key.display_name) : uiText("workbench.settings-models.no-key-yet")}</strong>`),
     row(uiText.text("workbench.settings-models.reachable"), uiText.text("workbench.settings-models.checked-before-each-save"), reachability(health, p)),
     row(uiText.text("workbench.settings-models.what-can-do"), uiText.text("workbench.settings-models.each-call-billed-account-service"), `<span>${p.escape(models)}</span>`),
     row(uiText.text("workbench.settings-models.used"), sharing.length ? uiText.text("workbench.settings-models.same-key-also-serves-names", { names: sharing.join(uiText.text("common.list.separator")) }) : uiText.text("workbench.settings-models.changing-key-turning-off-affects-these"), `<span>${users}</span>`),
@@ -327,7 +331,7 @@ function renderPromptCacheField(
   p: ModelSettingsPrimitives,
 ): string {
   const controllable = promptCacheIsClientControlled(provider.api_format);
-  const current = provider.prompt_cache ?? "off";
+  const current = provider.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE;
   const options = PROMPT_CACHE_MODES
     .filter((mode) => controllable || mode.value !== "required")
     .map((mode) => `<option value="${mode.value}"${mode.value === current ? " selected" : ""}>${p.escape(uiText.text(mode.label))}</option>`)
@@ -374,20 +378,24 @@ function renderCredentialField(provider: ModelProviderRecord, hasCredential: boo
   const missing = selectedId && !connections.some(row => row.service_id === "model-api" && row.connection_id === selectedId);
   const replacing = hasCredential || Boolean(selectedId);
   const where = model.key_hint ?? uiText.text("workbench.settings-models.find-api-key-services-console");
+  // A model served on this machine is reached without a key (D-30): the switch hides the key and nothing is sent or stored.
+  const keyless = provider.auth_mode === "none";
+  const noKey = `<div class="model-field">${renderSwitch({ label: uiText.text("workbench.settings-models.no-key-needed-local-service"), checked: keyless, attrs: { "data-model-no-key": provider.provider_id } })}
+      <p class="model-field-note">${uiText("workbench.settings-models.local-service-no-key-only-this-computer")}</p></div>`;
   const keyField = `<div class="model-field" data-model-key-field${selectedId ? " hidden" : ""}>
       <label for="model-api-key">${replacing ? uiText("workbench.settings-models.new-api-key") : uiText("workbench.settings-models.name-api-key", { name: provider.display_name })}</label>
       <input class="mw-input" id="model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" data-model-api-key>
       <p class="model-field-note">${replacing ? uiText("workbench.settings-models.current-key-keeps-working-new-one-replaces-only") : `${p.escape(where)}${uiText.text("workbench.settings-models.encrypted-computer-never-shown-again-after-saving")}`}</p>
     </div>`;
-  if (!usable.length && !missing) return keyField;
-  return `<div class="model-field"><label for="model-connection">${uiText("workbench.settings-models.which-key")}</label>
+  if (!usable.length && !missing) return `${noKey}<div data-model-key-area${keyless ? " hidden" : ""}>${keyField}</div>`;
+  return `${noKey}<div data-model-key-area${keyless ? " hidden" : ""}><div class="model-field"><label for="model-connection">${uiText("workbench.settings-models.which-key")}</label>
     <select class="mw-select" id="model-connection" data-model-connection>
       <option value="">${uiText(replacing ? "workbench.settings-models.use-new-key" : "workbench.settings-models.enter-new-key")}</option>
       ${usable.map((row) => `<option value="${p.escape(row.connection_id)}"${row.connection_id === selectedId ? " selected" : ""}${row.state !== "connected" ? " disabled" : ""}>${p.escape(row.display_name)}${row.state !== "connected" ? ` · ${uiText.text("workbench.settings-models.connection-unavailable")}` : ""}</option>`).join("")}
       ${missing ? `<option value="${p.escape(selectedId)}" selected disabled>${uiText("workbench.settings-models.previous-connection-unavailable-choose-another")}</option>` : ""}
     </select><a class="mw-btn mw-btn--link" href="/settings/connectors?connector=model-api">${uiText("workbench.settings-models.manage-keys-service-connections")}</a>
   </div>
-    ${keyField}`;
+    ${keyField}</div>`;
 }
 
 function renderModelList(provider: ModelProviderRecord, p: ModelSettingsPrimitives): string {

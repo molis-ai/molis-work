@@ -65,7 +65,7 @@ SourcePort 也只接 AgentHost 的 snake_case 引用、身份与短期正文快�
 
 ## 插件怎么够到它
 
-有界模型结果由 SDK `collectRun` 从同一 Run 收集；Host 的 `completeTextResult` 返回原引用、终态、实际模型和 typed usage，并可显式请求结构校验或观察文字/用量进度。失败保留可用的运行回执，不自动重试格式。公共模型绑定、Coding 草稿、Cognia 的具体例子见 [AI 手册](../../docs/platform/PROLOGUE-AI.md)。
+有界模型结果由 SDK `collectRun` 从同一 Run 收集；Host 的 `completeTextResult` 返回原引用、终态、实际模型和 typed usage，并可显式请求结构校验或观察文字/用量进度。失败保留可用的运行回执，不自动重试格式。模型设置的连通检查用同一推理客户端的 `probeModel`：Prologue `runtime.probeModel` 的一条固定最小请求，不开会话、不起 Run、不落库；尚未保存的密钥只为这次探测写入 Prologue 凭据库、结束即销毁，免密钥（`credential_ref` 为空，D-30）的不带凭据。失败按状态码给 `MODEL_HTTP_ERROR`（带 `status`），其余为 `MODEL_NETWORK_FAILED`。公共模型绑定、Coding 草稿、Cognia 的具体例子见 [AI 手册](../../docs/platform/PROLOGUE-AI.md)。
 
 插件不持有 Agent Host，只能调它登记的动作：运行时列表、角色可用性、方法库与 MCP、会话创建与读取、
 Run 的启动/读取/控制/等待、接续的等待。每一条只给插件、不要权限，宿主先检查插件在 Manifest 里声明消费了它；

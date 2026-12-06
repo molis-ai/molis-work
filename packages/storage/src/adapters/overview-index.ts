@@ -1,10 +1,10 @@
-import { existsSync, lstatSync, realpathSync, rmSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { OVERVIEW_KINDS, OVERVIEW_MAIN_TABLE, OVERVIEW_TABLE, type OverviewKind } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewIndexLibrary, OverviewIndexPort, OverviewIndexStoredRow, OverviewTableRow } from "@molis-ai/molis-work-contracts/services/search";
-import { homeSqlitePath, openHomeSqliteDatabase, openHomeSqliteFile } from "../home-sqlite.js";
-import { isRebuildableSearchDbError, searchIndexIntegrityError, TEXT_SEARCH_STORE } from "./text-search-index.js";
+import { openHomeSqliteFile } from "../home-sqlite.js";
+import { openSearchStoreDatabase } from "./text-search-index.js";
 
 /**
  * Where a partition's files live in a Home: the Home's layout has one owner (`modules/projects`' `partitionRoot`), which the Host passes in;
@@ -66,32 +66,7 @@ const LIBRARY_PAGE_SIZE = 256;
 type Row = Record<string, unknown>;
 
 export function openOverviewIndex(options: { readonly homeDirectory: string; readonly partitionRoot: PartitionRootOf }): OverviewIndexPort {
-  const dbPath = homeSqlitePath(options.homeDirectory, TEXT_SEARCH_STORE);
-  const open = (): DatabaseSync => {
-    const handle = openHomeSqliteDatabase(options.homeDirectory, TEXT_SEARCH_STORE, undefined, {
-      busyTimeoutMs: 5000,
-      journalMode: "wal",
-      synchronous: "NORMAL",
-    });
-    try {
-      const check = handle.prepare("PRAGMA quick_check").all() as Row[];
-      if (!check.every(row => Object.values(row).every(value => value === "ok"))) {
-        throw searchIndexIntegrityError("overview index failed integrity check");
-      }
-      return handle;
-    } catch (error) {
-      try { handle.close(); } catch { /* closing failed handle */ }
-      throw error;
-    }
-  };
-  let db: DatabaseSync;
-  try {
-    db = open();
-  } catch (error) {
-    if (!isRebuildableSearchDbError(error)) throw error;
-    for (const suffix of ["", "-wal", "-shm"]) if (existsSync(dbPath + suffix)) rmSync(dbPath + suffix, { force: true });
-    db = open();
-  }
+  const db = openSearchStoreDatabase(options.homeDirectory, "overview index");
   const transaction = (run: () => void) => {
     db.exec("BEGIN IMMEDIATE");
     try {

@@ -71,12 +71,16 @@ for (const change of ["exclude", "delete"] as const) {
         model.release();
         // The record owners have finished deletion. A late provider response and another event-loop turn cannot recreate any row.
         await new Promise<void>(resolve => setImmediate(resolve));
-        const db = new DatabaseSync(homeSqlitePath(home.home, "knowledge"), { readOnly: true });
+        const db = new DatabaseSync(homeSqlitePath(home.home, "home"), { readOnly: true });
         try {
           for (const table of ["knowledge_cards", "knowledge_usage", "knowledge_receipts"]) {
             assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table} WHERE project_id = ?`).get(project.project_id)?.n, 0, table);
           }
         } finally { db.close(); }
+        // The cards' words in search.db go with them (113-5 ⑥).
+        const index = new DatabaseSync(homeSqlitePath(home.home, "search"), { readOnly: true });
+        try { assert.equal(index.prepare("SELECT count(*) AS n FROM knowledge_card_index WHERE project_id = ?").get(project.project_id)?.n, 0, "knowledge_card_index"); }
+        finally { index.close(); }
       }
       assert.equal(model.sent.length, 1, "queued material never crosses the model HTTP boundary");
     } finally { model.release(); cards.close(); }

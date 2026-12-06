@@ -223,11 +223,15 @@ export function isRebuildableSearchDbError(error: unknown): boolean {
   return typeof name === "string" && REBUILDABLE_SQLITE_ERRORS.has(name);
 }
 
-/** Open (or create) the Home's search index. A missing, corrupt or outdated index is rebuilt empty. */
-export function openTextSearchIndex(options: TextSearchIndexOptions): SearchIndexPort {
-  const path = homeSqlitePath(options.homeDirectory, TEXT_SEARCH_STORE);
+/**
+ * A connection to the Home's rebuildable `search/search.db`, for the search index and the indexes kept beside it (the overview index,
+ * the knowledge cards' words): a file that fails its integrity check or is not SQLite is deleted and made again empty, since everything
+ * in it is rebuilt from its owners. Lock contention and foreign space ownership are thrown as they are.
+ */
+export function openSearchStoreDatabase(homeDirectory: string, what: string): DatabaseSync {
+  const path = homeSqlitePath(homeDirectory, TEXT_SEARCH_STORE);
   const open = (): DatabaseSync => {
-    const handle = openHomeSqliteDatabase(options.homeDirectory, TEXT_SEARCH_STORE, undefined, {
+    const handle = openHomeSqliteDatabase(homeDirectory, TEXT_SEARCH_STORE, undefined, {
       busyTimeoutMs: 5000,
       journalMode: "wal",
       synchronous: "NORMAL",
@@ -235,7 +239,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
     try {
       const check = prepareFtsStatement(handle, "PRAGMA quick_check").all() as Row[];
       if (!check.every(row => Object.values(row).every(value => value === "ok"))) {
-        throw searchIndexIntegrityError("search index failed integrity check");
+        throw searchIndexIntegrityError(`${what} failed integrity check`);
       }
       return handle;
     } catch (error) {
@@ -243,14 +247,18 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
       throw error;
     }
   };
-  let db: DatabaseSync;
   try {
-    db = open();
+    return open();
   } catch (error) {
     if (!isRebuildableSearchDbError(error)) throw error;
     for (const suffix of ["", "-wal", "-shm"]) if (existsSync(path + suffix)) rmSync(path + suffix, { force: true });
-    db = open();
+    return open();
   }
+}
+
+/** Open (or create) the Home's search index. A missing, corrupt or outdated index is rebuilt empty. */
+export function openTextSearchIndex(options: TextSearchIndexOptions): SearchIndexPort {
+  const db = openSearchStoreDatabase(options.homeDirectory, "search index");
   try {
     inTransaction(db, () => {
       db.exec("CREATE TABLE IF NOT EXISTS search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");

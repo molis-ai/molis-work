@@ -4,8 +4,11 @@ import test from "node:test";
 import { ActionError, subjectContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KNOWLEDGE_TEXT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, RoundBudget, knowledgeCatalog } from "@molis-ai/molis-work-service-knowledge";
-import { clearKnowledgeProject, openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { KNOWLEDGE_HOME_TABLES, forgetHomeProject, openKnowledgeCards, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
+
+// The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
+registerHomeTables(KNOWLEDGE_HOME_TABLES);
 
 // specs/project-knowledge K1 (rest): long pieces read page by page, a round's fill of original text, and who read what.
 
@@ -116,7 +119,8 @@ test("PMAT-12 receipts are kept 30 days and go with a deleted project", async t 
   f.setNow("2026-10-19T00:00:00.000Z");
   await f.knowledge.read(f.access(round("new")), { subject: { kind: "page", id: "p1" } });
   assert.deepEqual(f.manage.receipts(person("a"), {}).receipts.map(item => item.call_id), ["new"]);
-  assert.equal(clearKnowledgeProject(f.home, "a"), 0, "no cards, but the receipts are cleared with the project");
+  assert.deepEqual(f.cards.list("a"), [], "no cards, but the receipts are cleared with the project");
+  forgetHomeProject(f.home, KNOWLEDGE_HOME_TABLES, "a");
   assert.equal(f.cards.receipts("a", { limit: 10, offset: 0 }).total, 0);
 });
 

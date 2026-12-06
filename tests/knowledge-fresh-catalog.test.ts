@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +11,7 @@ import type { KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/ser
 import type { ArtifactImportResult } from "@molis-ai/molis-work-module-artifacts";
 import { KnowledgeOrganizer } from "@molis-ai/molis-work-service-knowledge";
 import { SearchService } from "@molis-ai/molis-work-service-search";
-import { KNOWLEDGE_CARDS_STORE, openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openKnowledgeCards } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // specs/project-knowledge PMAT-41, PMAT-44: what is imported reaches the project's catalog (the cards each round's directory and
@@ -108,8 +107,7 @@ async function restoredHome(t: TestContext) {
   };
   const cards = () => { const store = openKnowledgeCards({ homeDirectory: home }); try { return store.list(project.project_id); } finally { store.close(); } };
   const rows = () => {
-    const file = readdirSync(join(home, KNOWLEDGE_CARDS_STORE)).find(name => /\.(db|sqlite)$/u.test(name)); assert.ok(file, "the card library");
-    const db = new DatabaseSync(join(home, KNOWLEDGE_CARDS_STORE, file), { readOnly: true });
+    const db = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
     try { return Object.fromEntries((db.prepare("SELECT object_id, card_id FROM knowledge_cards WHERE project_id = ?").all(project.project_id) as Array<{ object_id: string; card_id: number }>)
       .map(row => [row.object_id, row.card_id])); } finally { db.close(); }
   };

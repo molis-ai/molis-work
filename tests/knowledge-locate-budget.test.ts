@@ -5,8 +5,11 @@ import { knowledgeActions, type KnowledgeOutline, type KnowledgeSection } from "
 import * as modelPrompts from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError, defineSubjectContextAction } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { openKnowledgeCards, KNOWLEDGE_HOME_TABLES, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
+
+// The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
+registerHomeTables(KNOWLEDGE_HOME_TABLES);
 
 // T-132: the section trees `knowledge.locate` shows the model go after the instruction as data, and the Host's text model port takes
 // at most 180,000 characters (code points) of data (`MODEL_DATA_MAX_CHARS`, apps/local-host/src/host-complete-text.ts). At their

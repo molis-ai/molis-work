@@ -23,7 +23,7 @@ export function studioProbeRuntime() {
     async start(request: AgentStartRequest) {
       starts.push(request);
       return { ref: { session_id: request.session.session_id, run_id: `run-${starts.length}` }, frozen: {
-        role_id: request.role!.role_id, role_version: request.role!.version, execution: request.role!.execution, model_id: "m",
+        role_id: request.role!.role_id, execution: request.role!.execution, model_id: "m",
         prompts: request.role!.prompts.map(({ prompt_id, version, layer }) => ({ prompt_id, version, layer })), skills: [], mcp_tools: [],
         host_tools: [...request.role!.host_tools], text_materials: request.text_materials ?? [], budget: request.budget ?? null,
         ...(request.directory ? { directory: request.directory } : {}),

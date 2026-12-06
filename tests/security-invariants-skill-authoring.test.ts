@@ -8,7 +8,7 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, skillDraftActions, type SkillAuthoredFields, type SkillAuthoredSaveResult, type SkillAuthoredSource,
-  type SkillBodyReadResult, type SkillCatalogEntry, type SkillDraft, type SkillScope, type SkillVersion } from "@molis-ai/molis-work-contracts/services/skills";
+  type SkillBodyReadResult, type SkillCatalogEntry, type SkillDraft, type SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { signedContentPackage } from "./fixtures/content-package.js";
 import { newPublisher } from "./fixtures/code-package.js";
@@ -142,8 +142,6 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
     assert.equal(fresh.ref.version, 1);
     assert.equal(fresh.recent_uses, undefined);
     assert.deepEqual(uses.uses(old.ref.install_id, old.ref.skill_id).map(use => use.ref), [old.ref]);
-    const versions = await h.client.invoke(h.person, ref(skillDraftActions.versions), { scope: "project", skill_id: fresh.ref.skill_id }) as { versions: SkillVersion[] };
-    assert.deepEqual(versions.versions.map(version => version.fields.body), [written.body]);
     const oldDraft = await h.client.invoke(h.person, ref(skillDraftActions.read), { draft_id: orphan.draft_id }) as SkillDraft;
     assert.equal(oldDraft.base, undefined);
     await assert.rejects(h.post("drafts/adopt", { draft_id: orphan.draft_id, expected_revision: orphan.revision }), refused("skills.authored_unknown"));

@@ -236,7 +236,6 @@ export type SkillDraftCreateTarget = {
 } | {
     kind: "own";
     skill_id: string;
-    from_version?: number;
     from_source?: true;
 } | {
     kind: "custom";
@@ -484,17 +483,6 @@ export type SkillTrialVerdict = (typeof SKILL_TRIAL_VERDICTS)[number];
 
 export type SkillUnavailableReason = (typeof SKILL_UNAVAILABLE_REASONS)[number];
 
-export interface SkillVersion {
-    version: number;
-    fields: SkillAuthoredFields;
-    adopted_at?: string;
-}
-
-export interface SkillVersionsListRequest {
-    scope: SkillScope;
-    skill_id: string;
-}
-
 export declare const isSkillPickConsumer: (value: unknown) => value is SkillPickConsumer;
 
 export declare const servicesSkillsContract: {
@@ -538,9 +526,6 @@ export declare const skillDraftActions: {
         case_id: string;
     }>;
     runTrial: ActionDefinition<SkillTrialRunRequest, SkillTrial>;
-    versions: ActionDefinition<SkillVersionsListRequest, {
-        versions: SkillVersion[];
-    }>;
     dismissSource: ActionDefinition<SkillLineageDismissRequest, {
         skill_id: string;
         seen_version: number;

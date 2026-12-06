@@ -9,12 +9,12 @@ import { localWebActionContext } from "../local-web-actions.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "../project-host.js";
 
-/** A Skill's drafts, known answers, replays, versions and source (batch 42); adopting is under `/api/plugin-trust/skills/drafts/adopt`. */
+/** A Skill's drafts, known answers, replays and source (batch 42); adopting is under `/api/plugin-trust/skills/drafts/adopt`. */
 const WORKSHOP_ROUTES = new Map<string, ActionDefinition>([
   ["/api/skills/drafts/list", skillDraftActions.list], ["/api/skills/drafts/read", skillDraftActions.read], ["/api/skills/drafts/create", skillDraftActions.create],
   ["/api/skills/drafts/update", skillDraftActions.update], ["/api/skills/drafts/revise", skillDraftActions.revise], ["/api/skills/drafts/discard", skillDraftActions.discard],
   ["/api/skills/drafts/cases/put", skillDraftActions.putCase], ["/api/skills/drafts/cases/remove", skillDraftActions.removeCase], ["/api/skills/drafts/trial", skillDraftActions.runTrial],
-  ["/api/skills/versions", skillDraftActions.versions], ["/api/skills/lineage/dismiss", skillDraftActions.dismissSource],
+  ["/api/skills/lineage/dismiss", skillDraftActions.dismissSource],
 ] as Array<[string, ActionDefinition]>);
 
 /** Both settings scopes invoke the same catalog, through the authenticated person's transport. */

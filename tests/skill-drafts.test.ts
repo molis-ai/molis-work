@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_DRAFT_PERMISSION, SKILLS_PERMISSIONS, skillCatalogActions, skillDraftActions, skillPlaceholders, type SkillAuthoredFields,
-  type SkillBodyReadResult, type SkillCatalogEntry, type SkillDraft, type SkillDraftAdoptResult, type SkillDraftSummary, type SkillTrial, type SkillVersion } from "@molis-ai/molis-work-contracts/services/skills";
+  type SkillBodyReadResult, type SkillCatalogEntry, type SkillDraft, type SkillDraftAdoptResult, type SkillDraftSummary, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
 import { currentObservationSource, readRecords } from "@molis-ai/molis-work-service-observation";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -20,7 +20,7 @@ import { observed } from "./fixtures/observation-block.js";
 // Batch 42 (specs/skill-packs/authoring-path-design.md; 定样 docs/design/skill-improvement, scheme B): making a Skill better. Every
 // change is a draft first and only adopting it makes a version; an Assistant may open a draft from a piece of work, with the known
 // answer of that work, and replay it, never adopt it; a replay calls only the text model, in the `trial` observation source, for
-// each entry the Skill applies to and the version in use beside the draft; versions are the package's signed releases; a copy of a
+// each entry the Skill applies to and the version in use beside the draft; only the latest version is kept (decision 70); a copy of a
 // general Skill remembers its source and is told of the source's newer version without being changed (BL-166).
 
 const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
@@ -360,24 +360,10 @@ test("PWA-104 five known answers each replayed on this revision; re-running one 
   } finally { await h.close(); }
 });
 
-test("PWA-14 PWA-105 every version of one's own Skill is listed from the signed releases; restoring one opens a draft and is adopted as the next version; a discarded draft can be taken back", mac, async () => {
+test("PWA-105 a discarded draft can be taken back; the catalog says which Skill has an open draft", mac, async () => {
   const h = await harness(null);
   try {
     const first = await h.write(fields("周报整理", { body: "第一版做法。" }));
-    const second = await h.draft({ scope: "project", target: { kind: "own", skill_id: first.skill_id }, fields: fields("周报整理", { body: "第二版做法。" }) });
-    await h.adopt({ draft_id: second.draft_id, expected_revision: 1 });
-    await h.write(fields("别的技能"));
-    const listed = await h.call<{ versions: SkillVersion[] }>(h.person, skillDraftActions.versions, { scope: "project", skill_id: first.skill_id });
-    assert.deepEqual(listed.versions.map(version => [version.version, version.fields.body]), [[2, "第二版做法。"], [1, "第一版做法。"]], "another Skill's change is no version of this one");
-    assert.ok(listed.versions.every(version => version.adopted_at));
-
-    const restoring = await h.draft({ scope: "project", target: { kind: "own", skill_id: first.skill_id, from_version: 1 } });
-    assert.deepEqual([restoring.fields.body, restoring.base?.version, restoring.base?.fields.body], ["第一版做法。", 2, "第二版做法。"], "a restore is compared with the version in use");
-    const restored = await h.adopt({ draft_id: restoring.draft_id, expected_revision: 1 });
-    assert.equal(restored.skill_version, 3, "history is not rewritten: the old version comes back as the next one");
-    assert.deepEqual((await h.call<{ versions: SkillVersion[] }>(h.person, skillDraftActions.versions, { scope: "project", skill_id: first.skill_id })).versions.map(version => [version.version, version.fields.body]),
-      [[3, "第一版做法。"], [2, "第二版做法。"], [1, "第一版做法。"]]);
-
     const dropped = await h.draft({ scope: "project", target: { kind: "new" }, fields: fields("不要了") });
     assert.deepEqual(await h.call(h.person, skillDraftActions.discard, { draft_id: dropped.draft_id }), { draft_id: dropped.draft_id, discarded: true });
     assert.deepEqual(await h.drafts(), []);

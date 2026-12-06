@@ -180,22 +180,8 @@ test("SKP-11 PWA-14 PWA-103 PWA-105 SKL-41-2-AU-10 B42-F02 B42-F05 B42-F06 B42-F
   [skill] = await mine();
   assert.deepEqual([skill?.ref.version, skill?.state], [2, "auto"], "adopting keeps the person's choice of state");
 
-  // 版本：列出全部；对照旧版；恢复第 1 版先开一份草稿（已知答案跟着技能走，要先回放两条），采用存成第 3 版。
-  await page.wait("document.querySelectorAll('.sk-version').length === 2", { describe: state });
-  await page.click(act("sk-version-diff", "1"));
-  await page.wait("!!document.querySelector('.sk-version-diff .sk-diff')", { describe: state });
-  await page.evaluate("document.querySelector('[data-sk-versions]').scrollIntoView({ block: 'start' })");
-  await shot("versions-1440");
-  await page.click(act("sk-version-restore", "1"));
-  await page.wait("!!document.querySelector('[data-sk-work] .sk-compare')", { describe: state });
-  assert.match(await text("[data-sk-bar]"), /先回放/);
-  await page.click(`[data-sk-bar] [data-kit-act="sk-run"]`);
-  await page.wait("document.querySelectorAll('.sk-case [data-kit-act=sk-run]').length === 2 && document.querySelectorAll('.sk-case [data-kit-act=sk-run]')[0].innerText.includes('再回放')", { describe: state });
-  await page.click(`[data-sk-bar] [data-kit-act="sk-run"]`);
-  await page.wait("[...document.querySelectorAll('.mw-replay-cell')].some(cell => cell.dataset.verdict === 'match') && document.querySelector('[data-sk-bar]')?.innerText.includes('采用为新版')", { describe: state });
-  await page.click(act("sk-adopt"));
-  await page.wait(noticeHas("已采用为第 3 版"), { describe: state });
-  assert.equal((await mine())[0]?.ref.version, 3);
+  // 只留最新版（决定 70）：详情里没有版本列表，也没有恢复旧版的入口。
+  assert.equal(await page.evaluate("!!document.querySelector('[data-sk-versions], [data-kit-act^=sk-version]')"), false);
 
   // 放弃草稿可以撤销。
   await page.click(act("skill-edit"));
@@ -223,7 +209,7 @@ test("SKP-11 PWA-14 PWA-103 PWA-105 SKL-41-2-AU-10 B42-F02 B42-F05 B42-F06 B42-F
   assert.deepEqual(await mine(), []);
   const orphan = `.sk-drafts [data-kit-act="sk-open"][data-kit-v="${kept!.draft_id}"]`;
   assert.match(await text(orphan), /技能已删除/);
-  assert.match(await text("[data-kit-notice]"), /从第 1 版开始.*已知答案和来源无法找回/);
+  assert.match(await text("[data-kit-notice]"), /恢复后内容会回来.*已知答案和来源无法找回/);
   assert.equal((await text('[data-kit-notice] [data-kit-act="au-undelete"]')).trim(), "只恢复内容");
   await page.click(`[data-kit-notice] [data-kit-act="au-undelete"]`);
   await page.wait(noticeHas("已恢复「每周周报」的内容"), { describe: state });

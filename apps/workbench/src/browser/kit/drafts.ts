@@ -2,7 +2,7 @@ import { skillScenes } from "./scenes.js";
 import type { UiRequest, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { skillPlaceholders } from "@molis-ai/molis-work-contracts/services/skill-placeholders";
 import type { SkillAuthoredFields, SkillCase, SkillCaseFields, SkillDraft, SkillDraftAdoptResult, SkillDraftCreateTarget,
-  SkillDraftSummary, SkillDraftUpdateResult, SkillScope, SkillTrial, SkillTrialConsumer, SkillVersion } from "@molis-ai/molis-work-contracts/services/skills";
+  SkillDraftSummary, SkillDraftUpdateResult, SkillScope, SkillTrial, SkillTrialConsumer } from "@molis-ai/molis-work-contracts/services/skills";
 
 // A Skill's drafts on the 「能力包」 page (batch 42, 定样 docs/design/skill-improvement scheme B): every change is a draft first and
 // only adopting it makes a version. This keeps the requests and what the page holds of one open draft; workshop.ts draws it and
@@ -26,7 +26,6 @@ export const putCase = (project: string, draftId: string, fields: SkillCaseField
 export const removeCase = (project: string, draftId: string, caseId: string) => call<{ case_id: string }>(project, "drafts/cases/remove", { draft_id: draftId, case_id: caseId });
 export const runTrial = (project: string, draft: SkillDraft, caseId: string) =>
   call<SkillTrial>(project, "drafts/trial", { draft_id: draft.draft_id, expected_revision: draft.revision, case_id: caseId });
-export const listVersions = (project: string, scope: SkillScope, skillId: string) => call<{ versions: SkillVersion[] }>(project, "versions", { scope, skill_id: skillId }).then(result => result.versions);
 export const dismissSource = (project: string, scope: SkillScope, skillId: string, sourceVersion: number) =>
   call<object>(project, "lineage/dismiss", { scope, skill_id: skillId, source_version: sourceVersion });
 /** Adopting signs and installs the person's own package, so it is the install service's (as removing a Skill is). */

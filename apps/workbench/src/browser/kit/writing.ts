@@ -126,7 +126,7 @@ export function skillWriting(page: WritingPage) {
 
   /** One of the page's actions that is the drafts'; others are left to the page. */
   async function run(name: string, value: string | undefined, origin: HTMLElement): Promise<void> {
-    if (await skill.start(name, value, origin) || await skill.inDetail(name, value)) return;
+    if (await skill.start(name, value, origin) || await skill.inDetail(name)) return;
     if (view.asking && name.startsWith("au-")) return fromSentence(name, value);
     if (view.workshop) return turns.run(view.workshop, name, value, origin);
   }
@@ -137,7 +137,7 @@ export function skillWriting(page: WritingPage) {
    */
   function holds(name: string, go: () => void): boolean {
     if (name !== "retry") addressedDraft = null;
-    const opensAnother = ["skill-new", "skill-edit", "skill-copy", "skill-delete", "sk-open", "sk-undiscard", "au-undelete", "sk-version-restore", "sk-up-take"].includes(name);
+    const opensAnother = ["skill-new", "skill-edit", "skill-copy", "skill-delete", "sk-open", "sk-undiscard", "au-undelete", "sk-up-take"].includes(name);
     if (!opensAnother && (name.startsWith("au-") || name.startsWith("sk-") || name.startsWith("skill-"))) return false;
     if (view.asking && !view.asking.busy) view.asking = undefined;
     const w = view.workshop;

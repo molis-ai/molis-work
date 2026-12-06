@@ -36,13 +36,10 @@ export function systemSkillPackWords(pack: SystemSkillPack, callerLocale?: strin
  * person's configured model.
  */
 export function skillCatalogProviderFor(home: string, source: ProjectPluginHost, systemSkillsDirectory?: string, completion?: HostCompleteText | null) {
-  const definitions = homeAgentDefinitions(home), packages = new PluginPackageStore(home);
+  const definitions = homeAgentDefinitions(home);
   const ports = skillCatalogPorts(home, source, definitions, scopeInstallations, true, systemSkillsDirectory);
   const model = () => hostTextForCommit(home, completion);
-  const workshop = new SkillWorkshop({ drafts: definitions.skillDrafts, withSkills: ports.withSkills,
-    release: (pluginId, keyId, version) => { try { return packages.load(pluginId, keyId, version).packaged; } catch { return undefined; } },
-    savedAt: (pluginId, keyId) => new Map(packages.retainedVersions(pluginId, keyId).map(row => [row.version, row.saved_at])),
-    model, resolve: prompt => resolveModelPrompt(home, prompt, SKILLS_PROVIDER_ID) }, home);
+  const workshop = new SkillWorkshop({ drafts: definitions.skillDrafts, withSkills: ports.withSkills, model, resolve: prompt => resolveModelPrompt(home, prompt, SKILLS_PROVIDER_ID) }, home);
   return skillCatalogProvider(ports, workshop);
 }
 

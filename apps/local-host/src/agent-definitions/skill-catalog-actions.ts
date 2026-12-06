@@ -7,7 +7,7 @@ import type { SkillWorkshop } from "./skill-workshop.js";
 /** The catalog's Skills as AI kit entries (specs/capability-pack/contract-design.md §4.8): only this provider reports Skills. */
 const skillsKitReport = defineKitReportAction("skills.kit.report", 1, "技能的能力包条目", [SKILLS_READ_PERMISSION], { title_text: { key: "workbench.kit-report.skills.title" } });
 
-/** Drafts, known answers, replays, versions and copies (batch 42); adopting a draft is the install provider's, as saving was. */
+/** Drafts, known answers, replays and copies (batch 42); adopting a draft is the install provider's, as saving was. */
 const { adopt: _adopt, ...workshopActions } = skillDraftActions;
 
 export function skillCatalogProvider(ports: SkillCatalogPorts, workshop?: SkillWorkshop): ActionProviderRegistration {
@@ -39,7 +39,6 @@ function workshopHandlers(workshop: SkillWorkshop): ActionHandlerBinding[] {
     // handler's `withObservationSource("trial")` scope closes. Only a `system` provider's binding is honored.
     { ...bindActionHandler(skillDraftActions.runTrial, (input, caller) => workshop.runTrial(caller, input)), observation_source: "trial" as const,
       availability: () => workshop.modelAvailability("回放技能") },
-    bindActionHandler(skillDraftActions.versions, (input, caller) => workshop.versions(caller, input.scope, input.skill_id)),
     bindActionHandler(skillDraftActions.dismissSource, (input, caller) => workshop.dismissSource(caller, input.scope, input.skill_id, input.source_version)),
   ];
 }

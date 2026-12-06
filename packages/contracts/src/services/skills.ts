@@ -456,13 +456,13 @@ export interface SkillDraftSummary {
 export interface SkillDraftListRequest { include_discarded?: boolean }
 
 /**
- * Where a new draft starts. `own`: one of the person's own Skills in the scope, from the version in use or from an older one
- * (`from_version`, restoring); `from_source` instead starts from the newer version of the Skill it was copied from, with the copy's
+ * Where a new draft starts. `own`: one of the person's own Skills in the scope, from the version in use (only the latest is kept,
+ * decision 70); `from_source` instead starts from the newer version of the Skill it was copied from, with the copy's
  * placeholders replaced again. `custom`: the person's copy of any catalog Skill.
  */
 export type SkillDraftCreateTarget =
   | { kind: "new" }
-  | { kind: "own"; skill_id: string; from_version?: number; from_source?: true }
+  | { kind: "own"; skill_id: string; from_source?: true }
   | { kind: "custom"; ref: SkillRef };
 export interface SkillDraftCreateRequest {
   scope: SkillScope;
@@ -527,17 +527,6 @@ export interface SkillTrialRunRequest {
   draft_id: string;
   expected_revision: number;
   case_id: string;
-}
-/** One version of one of the person's own Skills, read from the scope's signed releases: nothing keeps a second history. */
-export interface SkillVersion {
-  version: number;
-  fields: SkillAuthoredFields;
-  /** When the release that holds this version was signed. */
-  adopted_at?: string;
-}
-export interface SkillVersionsListRequest {
-  scope: SkillScope;
-  skill_id: string;
 }
 export interface SkillLineageDismissRequest {
   scope: SkillScope;
@@ -706,7 +695,7 @@ const personDraft = { ...drafter, audiences: ["user"] as ("user")[] };
 const personRead = { ...personDraft, kind: "query" as const, effect: "read" as const };
 
 /**
- * Drafts, known answers, replays, versions and copies of Skills (batch 42), registered by the catalog's owner (`system.skills`), except
+ * Drafts, known answers, replays and copies of Skills (batch 42), registered by the catalog's owner (`system.skills`), except
  * adopting, which signs and installs and so is the install provider's as saving was. Opening a draft and replaying it are offered to
  * the Assistant (a draft is used by nothing and grants nothing); adopting, and switching a Skill on, stay the person's alone.
  */
@@ -719,9 +708,9 @@ export const skillDraftActions = {
     title: "读取一份技能草稿", description: "本人一次读出一份草稿：字段、修订号、已知答案、最近一次回放，以及拿来对照的版本（自己的技能现在在用的那一版，或改的那份通用技能）。",
     input_schema: inputSchemaFor<SkillDraftReadRequest>()(object({ draft_id: draftId })), output_schema: draftSchema } } as ActionDefinition<SkillDraftReadRequest, SkillDraft>,
   create: { capability_id: "skills.drafts.create", version: 1, operation: "command", action: { ...drafter,
-    title: "起一份技能草稿", description: `把一种做法起成技能草稿，交给用户在设置里改、回放、采用；草稿不生效，也不给 AI 任何新权限。用户说「存成技能」或者刚才的过程明显值得反复用时，从这次真实的过程里提取固定步骤、可变参数（写成「先弄清」里要问的事）和要问用户的地方，写进 fields（正文是给 AI 读的做法，不写这次的具体内容；会发送、花钱、发布或删除的步骤写明要什么授权，按已有的许可放行，不写成每次都要批准的关卡），再把这次的任务、材料摘要和用户认可的结果作为 case 一起给（已知答案，采用前要回放）。target 为 new 起新技能；own 改用户自己的某个技能（from_version 从旧版恢复）；custom 改一份别的技能（通用技能），记住来源。scope 为 project 放在当前项目，home 放在个人空间。`,
+    title: "起一份技能草稿", description: `把一种做法起成技能草稿，交给用户在设置里改、回放、采用；草稿不生效，也不给 AI 任何新权限。用户说「存成技能」或者刚才的过程明显值得反复用时，从这次真实的过程里提取固定步骤、可变参数（写成「先弄清」里要问的事）和要问用户的地方，写进 fields（正文是给 AI 读的做法，不写这次的具体内容；会发送、花钱、发布或删除的步骤写明要什么授权，按已有的许可放行，不写成每次都要批准的关卡），再把这次的任务、材料摘要和用户认可的结果作为 case 一起给（已知答案，采用前要回放）。target 为 new 起新技能；own 改用户自己的某个技能；custom 改一份别的技能（通用技能），记住来源。scope 为 project 放在当前项目，home 放在个人空间。`,
     input_schema: inputSchemaFor<SkillDraftCreateRequest>()(object({ scope, target: { oneOf: [object({ kind: { const: "new" } }),
-      object({ kind: { const: "own" }, skill_id: skillIdText, from_version: skillVersion, from_source: { const: true } }, ["kind", "skill_id"]), object({ kind: { const: "custom" }, ref: skillRef })] },
+      object({ kind: { const: "own" }, skill_id: skillIdText, from_source: { const: true } }, ["kind", "skill_id"]), object({ kind: { const: "custom" }, ref: skillRef })] },
       fields: draftFieldsSchema, case: object({ ...caseFields }, [...caseRequired]) }, ["scope", "target"])),
     output_schema: draftSchema,
     result_view: { summary: "已起草技能草稿，打开后可以改、回放和采用；采用前不生效", title_pointer: "/fields/name",
@@ -759,10 +748,6 @@ export const skillDraftActions = {
     title: "回放技能草稿", description: "拿草稿的一个已知答案回放：在技能适用的入口（助理、Coding）各跑一次，改已有技能时现在的版本和草稿并排跑，再把各个结果和用户认可的结果对照，给出一致、有几处不同或判断不了。只调文字模型、不调任何工具，所以改不了项目、发不出去；回放记录和真实工作分开。按读到的 expected_revision 提交。",
     input_schema: inputSchemaFor<SkillTrialRunRequest>()(object({ draft_id: draftId, expected_revision: revision, case_id: draftId })),
     output_schema: trialSchema } } as ActionDefinition<SkillTrialRunRequest, SkillTrial>,
-  versions: { capability_id: "skills.versions.list", version: 1, operation: "query", action: { ...person, kind: "query" as const, effect: "read" as const,
-    title: "列出自己的技能的各版", description: "本人列出这个范围里自己的一个技能的全部版本（从「我的技能」包签名的各版里读）：每版的字段和采用时间，用来对照和恢复。",
-    input_schema: inputSchemaFor<SkillVersionsListRequest>()(object({ scope, skill_id: skillIdText })),
-    output_schema: object({ versions: { type: "array", items: object({ version: skillVersion, fields: object({ ...authoredFields }, [...authoredRequired]), adopted_at: text }, ["version", "fields"]) } }) } } as ActionDefinition<SkillVersionsListRequest, { versions: SkillVersion[] }>,
   dismissSource: { capability_id: "skills.lineage.dismiss", version: 1, operation: "command", action: { ...person,
     title: "先不管来源的新版", description: "本人看过自己那份技能的来源出的新版、决定先不管：记下看过的版本，出更新的版本前不再提示。自己的那份照旧在用。",
     input_schema: inputSchemaFor<SkillLineageDismissRequest>()(object({ scope, skill_id: skillIdText, source_version: skillVersion })),

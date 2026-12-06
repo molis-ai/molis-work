@@ -1,5 +1,5 @@
 import type { KitEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import type { SkillCatalogEntry, SkillDraftSummary, SkillScope, SkillVersion } from "@molis-ai/molis-work-contracts/services/skills";
+import type { SkillCatalogEntry, SkillDraftSummary, SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SkillWritingLimits } from "./authoring.js";
 import { readText, type Kit } from "./common.js";
@@ -46,9 +46,8 @@ export interface WritingContext extends WritingPage {
   showOwn(scope: SkillScope, skillId: string): SkillEntry | undefined;
   /** Reads the kit and the drafts again; what was read for a Skill's detail is read again too. */
   reload(): Promise<void>;
-  /** Drafts not adopted yet; each own Skill's versions; a source's differences being shown. */
+  /** Drafts not adopted yet; a source's differences being shown. */
   drafts: SkillDraftSummary[];
-  versions: Map<string, SkillVersion[] | "failed">;
   upstream: Map<string, string>;
 }
 
@@ -70,11 +69,11 @@ export function writingContext(page: WritingPage): WritingContext {
       return entry;
     },
     async reload() {
-      context.versions.clear(); context.upstream.clear();
+      context.upstream.clear();
       const [, listed] = await Promise.all([page.load(), listDrafts(project, true).catch(() => context.drafts)]);
       context.drafts = listed;
     },
-    drafts: [], versions: new Map(), upstream: new Map(),
+    drafts: [], upstream: new Map(),
   };
   return context;
 }

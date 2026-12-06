@@ -126,11 +126,6 @@ test("UPP-31 R22 personal space refuses scope: project drafts/settings and unifi
       refusedScope,
       "personal space refuses creating a project-scoped draft",
     );
-    await assert.rejects(
-      client.invoke(personalCaller, { ...skillDraftActions.versions, provider_id: SKILLS_PROVIDER_ID }, { scope: "project", skill_id: "weekly" }),
-      refusedScope,
-      "personal space refuses reading project-scoped versions",
-    );
     const homeDraft = await client.invoke(
       personalCaller,
       { ...skillDraftActions.create, provider_id: SKILLS_PROVIDER_ID },

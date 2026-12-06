@@ -13,6 +13,8 @@ import { pptContentActions } from "./content-actions.js";
 import { pptSync } from "./replication.js";
 import { PPT_DATABASE } from "./database.js";
 
+import { pptSearchSource } from "./search.js";
+
 export { PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID };
 
 const PPT_BODY_BYTES = 1_000_000;
@@ -27,6 +29,7 @@ export const pptManifest: PluginManifest = {
   publisher: { publisher_id: "molis", signature: "official-ppt-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   actions: localizeManifestActions([...Object.values(pptActions), ...Object.values(pptContentActions)], ACTION_TEXT),
+  search: { sources: [pptSearchSource] },
   databases: { partition: PPT_DATABASE },
   routes: [
     { route_id: "ppt.list", method: "GET", path: "/ppt" },
@@ -72,7 +75,7 @@ export const pptManifest: PluginManifest = {
     },
     contributions: [PPT_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "directory", slot: "navigator", title: "PPT", contribution_id: PPT_UI_CONTRIBUTION_ID, icon: "presentation", hue: "red", order: 59, group: "make" },
+      { view_id: "directory", slot: "navigator", refresh: { revalidate_on_visible: true }, title: "PPT", contribution_id: PPT_UI_CONTRIBUTION_ID, icon: "presentation", hue: "red", order: 59, group: "make" },
     ],
   },
 };

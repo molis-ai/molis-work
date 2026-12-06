@@ -1,3 +1,6 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { DEFAULT_PAGE_SIZE, type ResultAnalysis } from "../pagination.js";
+import { pagePath } from "./directory.js";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FormQuestion, FormSubmissionRecord } from "../contract.js";
 import { make } from "./dom.js";
@@ -8,7 +11,8 @@ import type { Translate } from "./types.js";
 
 const uiText = globalThis.t;
 
-export type Results = { analysis?: { submission_count?: number }; submissions?: FormSubmissionRecord[] };
+type Results = Page<FormSubmissionRecord> & { analysis: ResultAnalysis };
+type Statistics = NonNullable<ResultAnalysis["statistics"]>;
 type Imported = { imported: number; skipped: number; rejected: Array<{ name: string; reason: string }> };
 
 /** A submission's source as a person reads it; a source this page does not know is shown as it came. */
@@ -16,51 +20,60 @@ const sourceLabel = (_L: Translate, source: string) => source === "preview" ? ui
   : source === "agent" ? uiText.text("form.source.agent") : source === "mcp" ? uiText.text("form.source.mcp") : source === "workflow" ? uiText.text("form.source.workflow") : source === "plugin" ? uiText.text("form.source.plugin") : source;
 
 /** One question's counts for choices and ratings (with the average), or its recent answers for text. */
-const questionStat = (_L: Translate, question: FormQuestion, index: number, submissions: readonly FormSubmissionRecord[]) => {
+const questionStat = (question: FormQuestion, index: number, groups: Statistics["answers"], submissions: readonly FormSubmissionRecord[]) => {
   const card = make("article", "form-stat");
   const head = make("strong", "", (index + 1) + ". " + (question.title || uiText.text("form.result.untitled-question")));
   card.append(head);
-  const values = submissions.map((submission) => String(submission.answers?.[question.id] ?? "")).filter(Boolean);
-  const meta = make("small", "", uiText.text("form.result.answered", { count: values.length }));
+  const answered = groups.reduce((sum, group) => sum + group.count, 0);
+  const meta = make("small", "", uiText.text("form.result.answered", { count: answered }));
   card.append(meta);
   if (["singleChoice", "multiChoice", "dropdown", "rating"].includes(question.type)) {
     const counts = new Map<string, number>();
     const labels = question.type === "rating" ? ["5", "4", "3", "2", "1"] : (question.options || []).map((option) => option.label);
     labels.forEach((label) => counts.set(label, 0));
-    values.forEach((value) => (question.type === "multiChoice" ? value.split("\n") : [value]).forEach((item) => counts.set(item, (counts.get(item) || 0) + 1)));
+    for (const { value, count } of groups) {
+      for (const label of question.type === "multiChoice" ? value.split("\n") : [value]) counts.set(label, (counts.get(label) || 0) + count);
+    }
     const bars = make("div", "form-stat-bars");
     counts.forEach((count, label) => {
       const row = document.createElement("div");
       const name = make("span", "", question.type === "rating" ? uiText.text("form.result.score", { score: label }) : label);
       const track = make("span", "form-stat-track");
-      const fill = document.createElement("i"); fill.style.width = (values.length ? Math.round(count / values.length * 100) : 0) + "%"; track.append(fill);
+      const fill = document.createElement("i"); fill.style.width = (answered ? Math.round(count / answered * 100) : 0) + "%"; track.append(fill);
       const value = make("span", "form-stat-count"); value.textContent = String(count);
       row.append(name, track, value); bars.append(row);
     });
     card.append(bars);
-    if (question.type === "rating" && values.length) {
-      const average = values.reduce((sum, value) => sum + Number(value), 0) / values.length;
+    if (question.type === "rating" && answered) {
+      const average = groups.reduce((sum, { value, count }) => sum + Number(value) * count, 0) / answered;
       meta.textContent += " · " + uiText.text("form.result.average", { score: average.toFixed(1) });
     }
-  } else if (values.length) {
+  } else if (answered) {
     const texts = make("ul", "form-stat-texts");
-    values.slice(-3).reverse().forEach((value) => { const item = make("li", "", value); texts.append(item); });
+    for (const { answers } of submissions) {
+      if (Object.hasOwn(answers, question.id) && answers[question.id]) texts.append(make("li", "", answers[question.id]));
+    }
     card.append(texts);
   }
   return card;
 };
 
 /** Each question at a glance, under a line that says where the answers came from. */
-const renderStats = (page: FormPage, questions: readonly FormQuestion[], submissions: readonly FormSubmissionRecord[]) => {
+const renderStats = (page: FormPage, questions: readonly FormQuestion[]) => {
   const { readText, statsEl } = page;
   statsEl.replaceChildren();
-  if (!submissions.length) return;
-  const sources: Record<string, number> = {};
-  submissions.forEach((submission) => { const key = submission.source || "preview"; sources[key] = (sources[key] || 0) + 1; });
+  const stats = page.statistics;
+  if (!stats?.sources.length) return;
   const origin = make("p", "form-stats-origin");
-  origin.textContent = Object.entries(sources).map(([key, count]) => sourceLabel(readText, key) + " " + count).join(" · ");
+  origin.textContent = stats.sources.map(({ source, count }) => sourceLabel(readText, source) + " " + count).join(" · ");
   statsEl.append(origin);
-  questions.forEach((question, index) => statsEl.append(questionStat(readText, question, index, submissions)));
+  const byQuestion = new Map<string, Statistics["answers"]>();
+  for (const group of stats.answers) {
+    const existing = byQuestion.get(group.question_id);
+    if (existing) existing.push(group);
+    else byQuestion.set(group.question_id, [group]);
+  }
+  questions.forEach((question, index) => statsEl.append(questionStat(question, index, byQuestion.get(question.id) ?? [], page.submissions)));
 };
 
 const submissionCard = (_L: Translate, submission: FormSubmissionRecord, index: number) => {
@@ -83,23 +96,36 @@ const submissionCard = (_L: Translate, submission: FormSubmissionRecord, index: 
   return card;
 };
 
-export const loadResults = async (page: FormPage) => {
-  const { readText, sel, summaryEl, resultListEl } = page;
-  if (!sel) return;
-  const id = sel.id;
-  const seq = ++page.resultsSeq;
-  summaryEl.textContent = uiText.text("form.result.loading");
-  resultListEl.replaceChildren();
-  page.statsEl.replaceChildren();
-  const payload = await page.request<Results>("GET", "/" + encodeURIComponent(id) + "/results");
-  // Only the newest request for the form still open paints.
-  if (seq !== page.resultsSeq || page.sel?.id !== id) return;
-  const current = page.sel;
-  const count = payload.analysis?.submission_count || 0;
-  summaryEl.textContent = count ? uiText.text("form.result.count", { count }) : uiText.text("form.result.none");
-  resultListEl.replaceChildren();
-  (payload.submissions || []).forEach((submission, index) => resultListEl.append(submissionCard(readText, submission, index)));
-  renderStats(page, current.questions || [], payload.submissions || []);
+export const loadResults = (page: FormPage, more = false, signal = page.host.scope.signal): Promise<void> => {
+  const id = page.sel?.id, seq = page.resultsSeq;
+  const stale = () => seq !== page.resultsSeq || page.sel?.id !== id || signal.aborted;
+  const read = page.resultRead.then(async () => {
+    if (!id || stale() || (more && page.resultCursor === null)) return;
+    if (!page.statistics) page.summaryEl.textContent = uiText.text("form.result.loading");
+    const path = pagePath("/" + encodeURIComponent(id) + "/results", more ? DEFAULT_PAGE_SIZE : page.resultDepth, more ? page.resultCursor : null);
+    const payload = await page.request<Results>("GET", path, undefined, signal);
+    if (stale()) return;
+    if (more) {
+      const rows = new Map(page.submissions.map(row => [row.id, row]));
+      for (const row of payload.items) rows.set(row.id, row);
+      page.submissions = [...rows.values()];
+      page.resultDepth += DEFAULT_PAGE_SIZE;
+    } else {
+      page.submissions = [...payload.items];
+      page.statistics = payload.analysis.statistics;
+    }
+    page.resultCursor = payload.next_cursor;
+    const top = page.workspace.scrollTop, count = payload.analysis.submission_count;
+    page.summaryEl.textContent = count ? uiText.text("form.result.count", { count }) : uiText.text("form.result.none");
+    const cards = document.createDocumentFragment();
+    page.submissions.forEach((row, index) => cards.append(submissionCard(page.readText, row, index)));
+    page.resultListEl.replaceChildren(cards);
+    page.one<HTMLButtonElement>("[data-form-results-more]")!.hidden = page.resultCursor === null;
+    renderStats(page, page.sel!.questions);
+    page.workspace.scrollTop = top;
+  });
+  page.resultRead = read.catch(() => { /* Keep later refreshes and retries available. */ });
+  return read;
 };
 
 /** The preview's 提交: a trial answer, sent once per distinct set of answers. */

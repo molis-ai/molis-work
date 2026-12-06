@@ -5,12 +5,15 @@ import { formErrors } from "./error.js";
 
 const subjectReader = defineSubjectContextAction("form.subject.read", 1, "form", "问卷", ["form:read"]);
 
+const entries = defineSearchEntriesAction("form.search.entries", 1, [{ kind: "form", title: "问卷", surface: FORM_PROJECT_PLUGIN_ID, glyph: "note" }], "问卷", ["form:read"]);
+export const formSearchSource = { kinds: entries.action.search_source!.kinds, list_action: entries.capability_id, refresh: { revalidate_on_visible: true } };
+
 /**
  * Form's part in the system search: the questionnaire itself (title, description, questions and options).
  * Answers belong to the people who filled them in and stay in Form's results.
  */
 export const formSearchActions = {
-  entries: defineSearchEntriesAction("form.search.entries", 1, [{ kind: "form", title: "问卷", surface: FORM_PROJECT_PLUGIN_ID, glyph: "note" }], "问卷", ["form:read"]),
+  entries: { ...entries, action: { ...entries.action, search_source: formSearchSource } },
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 

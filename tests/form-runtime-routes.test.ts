@@ -39,8 +39,8 @@ test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit
   const second = await home.web.post<{ form: FormRecord; artifact: { artifact_id: string; version: number } }>(`${forms}/${form.id}/promote`, {});
   assert.deepEqual([first.artifact, second.artifact], [{ artifact_id: "form-" + form.id, version: 1 }, { artifact_id: "form-" + form.id, version: 2 }]);
   assert.equal(second.form.artifact_version, 2);
-  const listed = await home.web.get<{ forms: FormRecord[] }>(forms);
-  assert.deepEqual(listed.forms.map(item => item.title), ["周报"]);
+  const listed = await home.web.get<{ items: FormRecord[] }>(forms);
+  assert.deepEqual(listed.items.map(item => item.title), ["周报"]);
 
   // The data stays where it was: the Home's form library, at its one baseline.
   const store = openFormStore(home.home, project.project_id);
@@ -56,7 +56,7 @@ test("W4-04-04 a page asking one project's Forms about another project is refuse
   await home.web.post(`/projects/${other.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`, { title: "别处的问卷" });
   await assert.rejects(home.web.get(`${forms}?project_id=${encodeURIComponent(other.project_id)}`), { code: "actions.scope_mismatch" });
   await assert.rejects(home.web.post(forms, { title: "写到别处", project_id: other.project_id }), { code: "actions.scope_mismatch" });
-  assert.deepEqual((await home.web.get<{ forms: FormRecord[] }>(forms)).forms, [], "nothing was written, and the other project's form is not listed here");
+  assert.deepEqual((await home.web.get<{ items: FormRecord[] }>(forms)).items, [], "nothing was written, and the other project's form is not listed here");
 
   let { form } = await home.web.post<{ form: FormRecord }>(forms, { title: "回访" });
   form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}`, { questions: [{ id: "q", type: "text", title: "哪里可以更好？" }] })).form;

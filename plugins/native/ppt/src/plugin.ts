@@ -25,6 +25,7 @@ export function createPptPlugin(): PluginDefinition {
     const partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "演示稿需要在个人空间或项目里打开");
     const stores: PptStores = {
+      ui: context.services?.ui,
       read: run => run(new PptStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
         run: () => { throw new ActionError("actions.execution_failed", "演示稿的读取不写入"); } }, partition)),
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new PptStore(transaction, partition))),
@@ -77,12 +78,14 @@ export function createPptPlugin(): PluginDefinition {
 function pptRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
     bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "演示稿项目与当前项目不一致")) as never, routeId);
-  const empty = () => ({}), fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
+  const page = ({ query }: PluginRouteRequest) => ({ ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
+    ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}) });
+  const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   return [
-    route(pptActions.list, "ppt.list", empty),
-    route(pptActions.outlinePages, "ppt.outline_pages", empty),
+    route(pptActions.list, "ppt.list", page),
+    route(pptActions.outlinePages, "ppt.outline_pages", page),
     route(pptActions.create, "ppt.create", fields),
     route(pptActions.get, "ppt.get", id),
     route(pptActions.update, "ppt.update", identified),

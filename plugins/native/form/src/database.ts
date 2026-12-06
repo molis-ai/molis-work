@@ -22,6 +22,7 @@ export const FORM_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { l
     artifact_version INTEGER NOT NULL DEFAULT 0,
     publication_pending_json TEXT
   );
+  CREATE INDEX forms_page ON forms (updated_at DESC, id DESC);
   CREATE TABLE submissions (
     id TEXT PRIMARY KEY,
     form_id TEXT NOT NULL,
@@ -32,6 +33,7 @@ export const FORM_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { l
     request_id TEXT,
     source TEXT NOT NULL
   );
+  CREATE INDEX submissions_page ON submissions (form_id, submitted_at DESC, id DESC);
   CREATE UNIQUE INDEX submissions_request ON submissions (form_id, request_id) WHERE request_id IS NOT NULL;
   CREATE TABLE form_copies (request_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, target_id TEXT NOT NULL, created_at TEXT NOT NULL);
 ` };

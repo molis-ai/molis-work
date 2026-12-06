@@ -9,7 +9,7 @@ is an absolute check on the working tree: no merge-base comparison, no baseline,
 
 | Entry | Runs |
 | --- | --- |
-| `scripts/check-health-gates.mjs` (`pnpm health:check`) | `security-invariants.mjs`, `table-owners.mjs`, `test-import-splits.mjs`, `test-assert-matchers.mjs`, the plugin registry check (`scripts/generate-plugin-registry.mjs`), `vendored-provenance.mjs`, `translations.mjs` |
+| `scripts/check-health-gates.mjs` (`pnpm health:check`) | `security-invariants.mjs`, `table-owners.mjs`, `platform-plugin-names.mjs`, `test-import-splits.mjs`, `test-assert-matchers.mjs`, the plugin registry check (`scripts/generate-plugin-registry.mjs`), `vendored-provenance.mjs`, `translations.mjs` |
 | `scripts/check-package-boundaries.mjs` (`pnpm boundary:check`) | The test kit's import and cycle rules (`packages/test-kit/src/boundaries.ts`), `project-sqlite-driver.mjs`, `platform-plugin-imports.mjs`, `plugin-builtin-imports.mjs`, `plugin-package-integrity.mjs`, `action-contract-cycle.mjs`, `artifacts-platform-ui.mjs`, and the workspace package list (`scripts/workspace-packages.mjs`) |
 | `scripts/check-secrets.mjs` (`pnpm secrets:check`) | The secret scan, with `tooling/gates/secret-allowlist.txt` |
 | `native-checks.mjs` | Rust, Swift, shell and Python checks |
@@ -132,6 +132,14 @@ It is no longer a CI step. The writing rules are in [specs/README.md](../../spec
 | `exempt-without-reason`, `exempt-but-numbered` | `验收编号：不适用` without a reason; an exemption that still defines IDs |
 
 Archived specs (`specs/archive/<dir>/spec.md`) count as definitions only. Tests: `tests/health-gates-spec-coverage.test.ts`.
+
+## platform-plugin-names.mjs (guardrail 7)
+
+`platformPluginNameProblems(snapshot, isSource)` counts, per platform source, the places that name a plugin (the ids come from
+the plugin directories and their Manifests' `plugin_uuid`, never written here; the two generated registries are not counted;
+`createElement("form")` names an HTML element, not the Form plugin) and compares each file with its line in
+`tooling/gates/platform-plugin-names.json`: an unlisted file or a higher count fails, and a line its file no longer matches must
+be lowered or deleted. Tests: `tests/health-gates-platform-plugin-names.test.ts`.
 
 ## Adding or changing a guardrail
 

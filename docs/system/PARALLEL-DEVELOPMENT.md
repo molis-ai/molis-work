@@ -1,6 +1,6 @@
 # 多会话并行开发
 
-> **决定 70 口径（`113-2`，2026-12-05 落地）**：中央版本表、合并驱动（`.gitattributes`、`scripts/merge-drivers/`、`pnpm merge:regenerate`）、公开 API 快照（`tooling/gates/api/`、`pnpm api:update`）、只许变小的数字门禁与 `visual-audit.yml` 均已退役；CI 里能挡合并的只剩六道护栏（[tooling/gates/README.md](../../tooling/gates/README.md)），每道只看当前工作树、没有基线。`113-8` 还会再整理本文其余部分。
+> **决定 70 口径（`113-2`，2026-12-05 落地）**：中央版本表、合并驱动（`.gitattributes`、`scripts/merge-drivers/`、`pnpm merge:regenerate`）、公开 API 快照（`tooling/gates/api/`、`pnpm api:update`）、只许变小的数字门禁与 `visual-audit.yml` 均已退役；CI 里能挡合并的只剩七道护栏（[tooling/gates/README.md](../../tooling/gates/README.md)），每道只看当前工作树、没有基线。`113-8` 还会再整理本文其余部分。
 
 状态：现行规范（2026-10-08 入库）。同一台机器上常有几个会话（人和 Agent）、很多个工作树、几个在途 PR 同时在改这个仓库。这份文档写它们怎样不互相踩：开工、改枢纽文件、构建与测试排时段、合并、清理。每条规则后面写了依据；还没做、还开着的在最后一节「还没做、还开着」。`AGENTS.md`「协作」一节指到这里。
 

@@ -39,7 +39,7 @@ CI 的 `checks` 作业跑密钥扫描（推送前先跑 `pnpm secrets:check`）�
 
 ## 评审时看的规矩
 
-<!-- 113-2（决定 70）起这些不再机器核对，规矩照旧（docs/system/DEVELOPMENT-REQUIREMENTS.md 末节）：不加兼容标记与就地补表；平台代码不点名插件；DOM 事件在 dom-events.ts 登记；不新增 `.impeccable/` 入库图与根目录条目；Biome 提醒（空 catch、`as unknown as`、浮动 promise、显式 `any`、`console`、`debugger`）。 -->
+<!-- 113-2（决定 70）起这些不再机器核对，规矩照旧（docs/system/DEVELOPMENT-REQUIREMENTS.md 末节）：不加兼容标记与就地补表；DOM 事件在 dom-events.ts 登记；不新增 `.impeccable/` 入库图与根目录条目；Biome 提醒（空 catch、`as unknown as`、浮动 promise、显式 `any`、`console`、`debugger`）。 -->
 
 - [ ] 上面几条有违反的逐条写明理由；不涉及写「无」：
 

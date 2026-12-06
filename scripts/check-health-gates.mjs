@@ -10,7 +10,9 @@
 //   2. table owners: a table is read and written only by the package that creates it (scripts/gates/table-owners.mjs; C-10/C-12)
 //   3. test import splits: no test process loads a package from both its source and its build (scripts/gates/test-import-splits.mjs)
 //      and no refusal test asserts with a bare string matcher, which accepts any error (scripts/gates/test-assert-matchers.mjs)
-//   4. generated and vendored files match their sources: the built-in plugin registry (scripts/generate-plugin-registry.mjs --check),
+//   4. plugin names in the platform: platform code names no plugin; every place still on main is listed, one line per file, with
+//      the lane that removes it, and anything else fails (scripts/gates/platform-plugin-names.mjs, tooling/gates/platform-plugin-names.json)
+//   5. generated and vendored files match their sources: the built-in plugin registry (scripts/generate-plugin-registry.mjs --check),
 //      the vendored package archives and their records (scripts/gates/vendored-provenance.mjs), and the interface words every
 //      t(…) call reads (scripts/gates/translations.mjs)
 // The package boundaries (dependency direction and cycles, deep imports, node:sqlite only, plugin built-in imports, install
@@ -27,6 +29,7 @@ import { acquireSlot } from "./machine-slot.mjs";
 import { isSource } from "./gates/giant-units.mjs";
 import { securityInvariantProblems } from "./gates/security-invariants.mjs";
 import { tableOwnerProblems } from "./gates/table-owners.mjs";
+import { platformPluginNameProblems } from "./gates/platform-plugin-names.mjs";
 import { testImportSplitProblems } from "./gates/test-import-splits.mjs";
 import { testAssertMatcherProblems } from "./gates/test-assert-matchers.mjs";
 import { vendoredProvenanceProblems } from "./gates/vendored-provenance.mjs";
@@ -73,6 +76,7 @@ const ownPackages = root === ownRoot ? WORKSPACE_PACKAGES : null;
 const guardrails = [
   ["security invariants", () => securityInvariantProblems(snapshot)],
   ["table owners", () => tableOwnerProblems(snapshot, { isSource })],
+  ["plugin names in the platform", () => platformPluginNameProblems(snapshot, isSource)],
   ["test import splits", () => testImportSplitProblems(snapshot)],
   ["refusal assertions", () => testAssertMatcherProblems(snapshot)],
   ["plugin registry", () => (ownPackages ? pluginRegistryProblems(snapshot, ownPackages) : [])],

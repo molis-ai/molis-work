@@ -63,10 +63,9 @@
 
 ## 不再机器核对、评审时看的规矩（`113-2`，决定 70）
 
-CI 里能挡合并的只剩守 `C-01..C-12` 或防真实损毁的六道护栏（[tooling/gates/README.md](../../tooling/gates/README.md)）。下面这些原先由数字门禁守，门禁已退役，规矩照旧，作者自查、评审时看：
+CI 里能挡合并的只剩守 `C-01..C-12` 或防真实损毁的七道护栏（[tooling/gates/README.md](../../tooling/gates/README.md)）。下面这些原先由数字门禁守，门禁已退役，规矩照旧，作者自查、评审时看：
 
 - 页面里跨模块的 DOM `CustomEvent` 在 `packages/contracts/src/platform/dom-events.ts` 登记，与发它的代码同一个改动（[UI Platform](../platform/UI-PLATFORM.md#页面里的事件与状态归属)）。
-- 平台代码（`apps`、`packages`、`horizontal`、`modules`、`server`）不点名插件、不按插件开分支（`AGENTS.md`）。
 - 不加兼容标记与历史格式读取（`legacy`、`compat`、`backfill`），开发前阶段零迁移（[合同变更流程](CONTRACT-CHANGES.md)第 3 节）。
 - 改公开 API（contracts 子路径、插件 SDK、包的 `./contract`）在 PR 里写对调用方的影响；不再有 API 快照要刷新。
 - 内核核心不导入情境排序，情境排序保持纯函数（[`packages/kernel/README.md`](../../packages/kernel/README.md)）。

@@ -8,7 +8,7 @@ down", no comparison with the merge-base, no baseline to update and no `--base`,
 in review. The implementation of each check is described in [scripts/gates/README.md](../../scripts/gates/README.md); the
 history of the retired gates is in [specs/archive/repository-anti-corruption](../../specs/archive/repository-anti-corruption/spec.md) §5a.
 
-## The six guardrails
+## The seven guardrails
 
 | # | Guardrail | What it guards | Where it runs |
 | --- | --- | --- | --- |
@@ -18,13 +18,14 @@ history of the retired gates is in [specs/archive/repository-anti-corruption](..
 | 4 | Table owners: a table is read and written only by the package that creates it, except what `table-owners.json` lists | C-10 / C-12 (independent partition libraries; no second writer corrupting another owner's rows) | `pnpm health:check` |
 | 5 | Test evidence: no test process loads one package from both its source (`../P/src`) and its build (package name, `../P/dist`), absolute zero; and no test under `tests/` writes a two-argument `assert.throws` / `assert.rejects` whose second argument is a string or `undefined` (F-TEST-03) | The evidence behind every floor: a split process tests a different module instance from the one the product runs, and a string matcher accepts any error, so a refusal test passes for the wrong reason | `pnpm health:check`; fix splits with `node scripts/test-imports.mjs --write`, matchers with a `RegExp`, an error object or a validation function |
 | 6 | Generated, vendored and interface words consistent: the built-in plugin registry matches its generator; every `vendor/**/*.tgz` has a `.sha256` and `.provenance.json` that match the archive; every `t(…)` key exists for every declared language with the same arguments | Real damage: a stale registry assembles the wrong plugins; an unrecorded vendored archive is code nobody can rebuild; a missing word shows a raw key to the user | `pnpm health:check` |
+| 7 | Plugin names in the platform: platform sources (`apps`, `packages`, `horizontal`, `modules`, `server`) name no plugin (its id, package, quoted short id, id-prefixed permission/type/action, class or data attribute, `plugin_uuid`, or a file named after it). Every place still on main is listed in `platform-plugin-names.json`, one line per file with its count and the item or lane that removes it; any other place fails at once, a listed file that names more fails, and a line its file no longer matches must be lowered or deleted. Lines are only ever deleted, never added (user 2026-12-05) | Decision 70's platform–plugin decoupling: the platform branches on no plugin, so every plugin is treated alike | `pnpm health:check` |
 
-`pnpm health:check` (`scripts/check-health-gates.mjs`) runs guardrails 2, 4, 5 and 6 in one pass and prints which passed. The
+`pnpm health:check` (`scripts/check-health-gates.mjs`) runs guardrails 2, 4, 5, 6 and 7 in one pass and prints which passed. The
 secret scan reads the commits of a change and the package boundaries need the test kit built, so they are their own commands;
 in CI all of them are steps of the one `checks` job.
 
 ```sh
-pnpm health:check                     # guardrails 2, 4, 5, 6 on this working tree
+pnpm health:check                     # guardrails 2, 4, 5, 6, 7 on this working tree
 node scripts/check-health-gates.mjs --root <dir>   # the same on another repository root (the guardrails' own tests use scratch repositories)
 pnpm boundary:check                   # guardrail 3 (builds the test kit first)
 git fetch origin main && pnpm secrets:check        # guardrail 1, every commit of the branch since its merge base with origin/main
@@ -57,6 +58,7 @@ is gone. The release workflow still runs `scripts/verify-release-versions.mjs --
 
 | Path | What it is | Who changes it |
 | --- | --- | --- |
+| `platform-plugin-names.json` | Every platform file that still names a plugin on main: its count and the item or lane that removes it (guardrail 7). Lines are lowered or deleted as the names go; a new line is never added | The lane that removes a name lowers or deletes its line in the same PR |
 | `secret-allowlist.txt` | Known test values the secret scan lets through, each with a reason (read by `scripts/check-secrets.mjs`) | People, in review |
 | `table-owners.json` | The table-owner allowances: `shared` (tables several packages write on purpose: owner, users, reason; empty today), `same_name` (a table two packages each create in different databases: `workspaces`, `jobs`), `areas` (a directory inside a package that owns its tables as a package would: Feed's `src/store`). Checked in both directions, so an entry that no longer matches the code fails | People, in review |
 | `root-allowlist.json` | What sits at the repository root, with a reason for each name. No gate counts strays any more; a new root entry is a reviewed decision. The same names say which root folders are documentation for `scripts/gates/markdown.mjs` (used by the spec coverage report) | People, in review |
@@ -165,8 +167,6 @@ authors and reviewers:
 
 - Register every page-level DOM `CustomEvent` in `packages/contracts/src/platform/dom-events.ts`, in the same change as the code
   that dispatches it ([UI Platform](../../docs/platform/UI-PLATFORM.md#页面里的事件与状态归属)).
-- Keep platform code (`apps`, `packages`, `horizontal`, `modules`, `server`) free of plugin names, plugin ids and plugin-specific
-  branches (`AGENTS.md`, decision 70).
 - No compatibility markers or historical-format readers (`legacy`, `compat`, `backfill`): the pre-release stage keeps no
   migrations (`AGENTS.md`).
 - A change to a public API (contracts subpaths, the plugin SDK, a package's `./contract`) says in the PR what it means for

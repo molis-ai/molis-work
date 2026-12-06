@@ -50,6 +50,7 @@ const GATE_INPUTS = [
   { inputs: ["scripts/gates/table-owners.mjs", "tooling/gates/table-owners.json"], tests: ["tests/health-gates-table-owners.test.ts"] },
   { inputs: ["scripts/gates/vendored-provenance.mjs"], tests: ["tests/vendor-provenance.test.ts"] },
   { inputs: ["scripts/gates/test-import-splits.mjs", "scripts/test-imports.mjs", "scripts/test-imports/"], tests: ["tests/health-gates-test-imports-tool.test.ts"] },
+  { inputs: ["scripts/gates/platform-plugin-names.mjs", "tooling/gates/platform-plugin-names.json"], tests: ["tests/health-gates-platform-plugin-names.test.ts"] },
   { inputs: ["scripts/gates/test-assert-matchers.mjs"], tests: ["tests/health-gates-test-assert-matchers.test.ts"] },
   { inputs: ["scripts/gates/security-invariants.mjs"], tests: ["tests/health-gates-ci-conflict-records.test.ts"] },
   { inputs: ["scripts/check-health-gates.mjs"], tests: ["tests/health-gates-table-owners.test.ts", "tests/vendor-provenance.test.ts", "tests/health-gates-test-imports-tool.test.ts"] },

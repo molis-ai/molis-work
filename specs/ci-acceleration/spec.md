@@ -4,7 +4,7 @@
 
 ## 2026-12-05 113-2 瘦身
 
-第 113 批 `113-2`（决定 70）：能挡合并的只剩守 `C-01..C-12` 或防真实损毁的六道护栏，每道只看当前工作树，不再对照 merge-base（口径见 [tooling/gates/README.md](../../tooling/gates/README.md)）。runner 数随之调整，下文较早各节的片数是当时的记录：
+第 113 批 `113-2`（决定 70）：能挡合并的只剩守 `C-01..C-12` 或防真实损毁的七道护栏（用户 2026-12-05 加回第七道：平台代码不点名插件，必须为零），每道只看当前工作树，不再对照 merge-base（口径见 [tooling/gates/README.md](../../tooling/gates/README.md)）。runner 数随之调整，下文较早各节的片数是当时的记录：
 
 - `ci.yml`：一个 `checks` 作业（密钥扫描、shell/Python、护栏、包边界、产品启动器类型检查、产品合同用例、`test:contracts`、改动碰到时的护栏与 CI 脚本自测）取代 `gates`、`gates-built`、两片 `gate-rules`、`secret-scan` 与 `shell-checks`。安全不变量 8 → 5 片，产品子集 6 → 3 片，macOS 安全不变量仍 2 片（按选择）。必需检查仍是 `Verify`。
 - `full-suite.yml`：60 → 30 片。

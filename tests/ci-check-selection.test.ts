@@ -85,6 +85,7 @@ test("CIP-12 directory walkers and indirect rule imports still run for their inp
     assert.equal(decideChecks({ affected: change(tool) }).gate_rules.mode, "whole", tool);
   }
   assert.ok(files("scripts/gates/test-assert-matchers.mjs").includes("tests/health-gates-test-assert-matchers.test.ts"));
+  assert.ok(files("tooling/gates/platform-plugin-names.json").includes("tests/health-gates-platform-plugin-names.test.ts"));
   assert.ok(files("docs/releases/POLICY.md").includes("tests/verify-release-versions.test.ts"));
   assert.ok(files("tooling/gates/table-owners.json").includes("tests/health-gates-table-owners.test.ts"));
   assert.ok(files("scripts/gates/vendored-provenance.mjs").includes("tests/vendor-provenance.test.ts"));

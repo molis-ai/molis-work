@@ -42,7 +42,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   const hasReference=(projectId:string,reference:Parameters<typeof hasPluginReference>[1])=>reference.owner==='artifacts'
     ? hasArtifact(projectId,reference.assetId,reference.version) : hasPluginReference(projectId,reference);
   const plugins=createPersonalPluginRegistrations(home,space.spaceId,lease.userId,check,withCatalog,hasArtifact,hasReference);
-  plugins.push(createPersonalCharacterRegistration(home,space.spaceId,lease.userId,check));
+  plugins.push(createPersonalCharacterRegistration(home,space.spaceId,lease.userId,check,withCatalog,readCatalog));
   for(const plugin of plugins)await plugin.refresh();
   const catalog=createPersonalCatalogRegistration(home,space.spaceId,lease.userId,check,withCatalog,'molis',lifecycleService?{service:lifecycleService,refreshChildren:async()=>{for(const child of [...children,...discovered]){await child.refresh();check();}},assertChildrenSettled:projectId=>assertProjectSyncChildren([...children,...discovered],projectId,check)}:undefined);await catalog.refresh();
   const projectPlugins=createPersonalProjectRegistrations(home,space.spaceId,lease.userId,check,withCatalog,readCatalog);

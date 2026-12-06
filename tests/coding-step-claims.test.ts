@@ -87,7 +87,7 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
     }
     if (turn === 1) {
       system = JSON.stringify(body.system); opening = messages; ({ board, prefix } = placeIn(system));
-      const character = system.match(/molis-child-[a-z0-9-]+@\d+/)![0];
+      const character = system.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)![0];
       return response("", { name: "dispatch-subagent", input: { instruction: "CHILD_TWO 改 b.ts，完成条件：b 的测试通过。", tools: ["read", "search", "context-remaining", "write", "edit", "run-command"],
         character, workspace: "writer-0", idempotencyKey: "two", background: true, node: `${prefix}.step-2` } });
     }

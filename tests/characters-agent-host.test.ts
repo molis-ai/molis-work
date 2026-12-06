@@ -11,7 +11,7 @@ function fixture() {
   const character: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "profile" }, character_id: "profile", title: "Verifier",
     instructions: "Verify results. Mark unknowns explicitly.", host_tools: ["read-file"], project_id: null, owner_actor_id: "user", saved_at: "2026-09-22T00:00:00Z" };
   const authority: AgentStartAuthority = { authorizedDirectories: ["/tmp/ws"],
-    manifest: { roles: [{ role_id: "reader", version: 1, name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }],
+    manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }],
       prompts: [{ prompt_id: "base", version: 1, layer: "base" }, { prompt_id: "reader", version: 1, layer: "role" }],
       characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
     prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "base" }, { prompt_id: "reader", version: 1, layer: "role", body: "reader" }],
@@ -24,7 +24,7 @@ function fixture() {
     async readSession(session) { return { session, owner: { project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user" }, title: "Read", runs: [], latest_run: previous ? { ref: { run_id: "r0", session_id: "s" }, frozen: { character: previous } } : null } as never; },
     async start(input) {
       captured.push(input); const role = input.role!;
-      return { ref: { run_id: "r", session_id: "s" }, frozen: { role_id: role.role_id, role_version: role.version, execution: role.execution, model_id: "fixture",
+      return { ref: { run_id: "r", session_id: "s" }, frozen: { role_id: role.role_id, execution: role.execution, model_id: "fixture",
         ...(role.reply_locale === undefined ? {} : { reply_locale: role.reply_locale }),
         ...(input.action_tools === undefined ? {} : { action_tools: structuredClone(input.action_tools) }),
         ...(role.character ? { character: structuredClone(role.character) } : {}), ...(role.character_skill_ids === undefined ? {} : {character_skill_ids: [...role.character_skill_ids]}), prompts: role.prompts.map(p => ({ prompt_id: p.prompt_id, version: p.version, layer: promptLayerOf(p) })),
@@ -37,7 +37,7 @@ function fixture() {
 
 test("Host freezes the authoritative Character instructions separately from declared prompts, narrows tools and ignores the supplied role body", async () => {
   const f = fixture();
-  f.request.role = { role_id: "forged", version: 99, execution: "workspace-write", prompts: [{ prompt_id: "forged", version: 99, body: "forged" }], host_tools: ["run-command"] };
+  f.request.role = { role_id: "forged", execution: "workspace-write", prompts: [{ prompt_id: "forged", version: 99, body: "forged" }], host_tools: ["run-command"] };
   const result = await f.host.start("probe", f.request, f.authority);
   const role = f.captured[0]!.role!;
   assert.deepEqual(role.prompts.map(p => p.body), ["base", "reader", "project"]);
@@ -223,7 +223,7 @@ test("SAI-08 SAI-10 ROLE-08: child continuation checks the original parent's fro
   f.character.ref = { kind: "project", member_id: "board-member",
     original: { kind: "personal", character_id: "profile" } };
   f.character.project_id = f.request.project_id;
-  const child = { role_id: "child", version: 1, name: "Child", execution: "read-only" as const, host_tools: [] };
+  const child = { role_id: "child", name: "Child", execution: "read-only" as const, host_tools: [] };
   const { frozen } = await f.host.start("probe", f.request, f.authority);
 
   f.authority.manifest.subagents = { parent_role_ids: ["reader"], roles: [child] };

@@ -474,6 +474,33 @@ test("权限服务：持有判断规则管理许可的已启用插件能改任�
   assert.equal(edit(plugin, capability.assetEdit("judgment-rule", "r2")).verdict, "deny");
 });
 
+// User decision 61 and the person's answer of 2026-12-05 「助理直接抹」: their asking the Assistant is the consent to erase a passage from their own
+// memory (`assistant_on_request`, from the one table `ASSISTANT_ON_REQUEST`), in the space the call comes from and for no other subject or effect.
+test("权限服务：本人开口时助理能抹本人自己空间里的记忆；别的空间、别的主体、别的作用、别的资产种类、停用或明确拒绝仍拒", async (t) => {
+  const library = permissionLibrary(t), service = library.open();
+  const memory = capability.assetEdit("memory", "m1"), assistant: PermissionSubject = { kind: "assistant" };
+  const erase = (subject: PermissionSubject, scope: PermissionScope = p1, extra: Partial<PermissionCheckRequest> = {}, cap: string = memory) =>
+    service.check(ask(scope, subject, cap, "destructive", extra));
+  assert.deepEqual(erase(assistant), { verdict: "allow", via: "assistant_on_request" }, "本人自己的项目空间");
+  assert.deepEqual(erase(assistant, { kind: "home" }), { verdict: "allow", via: "assistant_on_request" }, "个人记忆（Home 范围，调用不在任何项目里）");
+  const refused = { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" };
+  assert.deepEqual(erase(assistant, p1, { caller: { principal: { kind: "assistant" }, project_id: "p2" } }), { verdict: "deny", floorId: "cross_space_not_allowed", reasonKey: "permissions.deny.cross_space" }, "别的项目");
+  assert.deepEqual(erase(assistant, { kind: "home" }, { caller: { principal: { kind: "assistant" }, project_id: "p2" } }), refused, "从项目里抹个人空间的");
+  assert.deepEqual(service.check(ask(p1, assistant, memory, "local_write")), refused, "改正文、停用这类不在表里");
+  assert.deepEqual(erase(assistant, p1, {}, capability.assetEdit("skill", "s1")), refused, "别的资产种类");
+  for (const subject of [plugin, { kind: "workflow", workflowId: "w" }, { kind: "mcp_client", clientId: "agent:codex" }, { kind: "mcp", serverId: "srv" },
+    { kind: "scheduled_task", taskId: "t1" }, { kind: "system" }] as PermissionSubject[]) {
+    library.enable(subject, true);
+    assert.deepEqual(erase(subject), refused, subject.kind);
+  }
+  // Disabled (C-09) or explicitly denied this memory: refused before the table is looked at.
+  library.enable(assistant, false);
+  assert.deepEqual(erase(assistant), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
+  library.enable(assistant, true);
+  await service.recordGrant(me(), { scope: p1, subjectKey: "assistant", capability: memory, origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  assert.deepEqual(erase(assistant), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.explicit" });
+});
+
 test("权限服务 C-05：七个写方法只认本人直接操作，Agent、插件、MCP 客户端、定时任务、system、插件转交与场景代跑一律拒，什么都不落", async (t) => {
   const { open, rows } = permissionLibrary(t), service = open();
   const { grantId } = await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("mail.send"), origin: "explicit_grant", source: "approval_card" });

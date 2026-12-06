@@ -28,7 +28,7 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   for (let i = 0; i < 51; i++) store.create({ actor_id: "web-user", title: `Newer ${i}`, scope: { kind: "personal" }, origin: null });
   assert.equal(store.list("web-user").some(work => work.work_id === parent.work_id), false);
   const child: AgentSubagentView = { subagent_id: "child", parent_run: { session_id: session.session_id, run_id: "parent-run" },
-    child_run: { session_id: "child-session", run_id: "child-run-2" }, role_id: "reader", role_version: 1, execution: "read-only",
+    child_run: { session_id: "child-session", run_id: "child-run-2" }, role_id: "reader", execution: "read-only",
     task: "Read", state: "completed", result: "Second result", workspace_path: null,
     budget: { attempt: 2, max_attempts: 2, prior_attempts: [{ attempt: 1, run_id: "child-run-1", state: "completed" }] } };
   let gate: Promise<void> | undefined, reading: (() => void) | undefined, reads = 0, starts = 0;

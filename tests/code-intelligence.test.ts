@@ -284,7 +284,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     }
     if (parentStep === 2) {
       parentSymbolResult = JSON.stringify(body.messages);
-      const readerRef = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]+@[0-9]+(?=:\s*代码调查)/)?.[0];
+      const readerRef = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=:\s*代码调查)/)?.[0];
       assert.ok(readerRef, "coding-reader character ref is published in system prompt");
       return callTool("dispatch-subagent", {
         instruction: "CHILD_READ_CHECK: inspect src/a.ts.",

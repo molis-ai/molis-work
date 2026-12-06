@@ -1,4 +1,3 @@
-import { capability, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { openMemoryLedger, type StorageOwner } from "@molis-ai/molis-work-storage";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -34,7 +33,7 @@ import { pluginMemoryLearning } from "./memory-learning-owner.js";
 import { learnFromQueuedWork } from "./memory-learning.js";
 import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemoryLearningRequest } from "../assistant/assistant-memory-sources.js";
 import { objectTitles, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
-import { controlledMemoryService, isMemoryPerson, memoryCallService, memoryCaller, memoryCommandBody, memoryPrincipal } from "./memory-effect.js";
+import { controlledMemoryService, memoryCallService, memoryCaller, memoryCommandBody, memoryEditBinding, memoryEditCheck } from "./memory-effect.js";
 import { bindMemorySession, type AssistantMemoryBindingReader, type MemorySessionOwnerView } from "./memory-session-binding.js";
 import { memorySources } from "./memory-sources.js";
 import { hostLog } from "../host-log.js";
@@ -60,7 +59,11 @@ interface MemoryHost {
     mode: "read" | "write" | "delete";
     projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader; operation_id?: string }): ReturnType<typeof bindMemorySession>;
   readonly policy: MemoryRuntimePolicyOwner;
-  withExecution(control: AgentMemoryExecutionControl, bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]>): MemoryService;
+  /**
+   * The memory service under one trusted execution. `editor`: the call these edits are checked for (the Assistant's own context), so every
+   * edit it makes is asked of the permission service exactly as the directory's actions are (`memoryEditCheck`).
+   */
+  withExecution(control: AgentMemoryExecutionControl, bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]>, editor?: ActionCallContext): MemoryService;
   /** The same SourcePort, restricted to the Assistant's fixed Host installation. */
   readonly checkAssistantSources: ReturnType<typeof memorySources>["check"];
   /** Who the call is for, from its trusted context: the consumer from the audience, never from input. */
@@ -255,14 +258,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const service = controlledMemoryService(servicePorts, control => prologueMemoryBackend(store, control),
     { beforeEffect: async () => assertBusiness(), assert_current: assertBusiness });
   const forCall = (context: ActionExecutionContext) => memoryCallService(context, servicePorts, control => prologueMemoryBackend(store, control), businessAlive,
-    id => {
-      const principal = memoryPrincipal(context);
-      if (context.actor_id !== LOCAL_PERSON || (principal.kind === "human" && !isMemoryPerson(context)))
-        throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
-      const decision = permissions.check({ scope: context.project_id ? { kind: "partition", partitionId: context.project_id } : { kind: "home" },
-        subject: permissionSubjectOf(principal), caller: context, capability: capability.assetEdit("memory", id), effect: "local_write" });
-      if (decision.verdict !== "allow") throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
-    });
+    memoryEditCheck(permissions, context));
   const caller = memoryCaller;
   const input = <T>(value: unknown) => (value ?? {}) as T;
   const { upkeepNow, learnLater, pluginLearning } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness });
@@ -277,6 +273,8 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     { ...memoryActions.change, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).change(caller(context), input<MemoryChangeRequest>(value)); } },
     { ...memoryActions.remove, handle: async (context, value) => { await context.beforeEffect();
       return forCall(context).change(caller(context), { ...input<{ memory_id: string; expected_version: number }>(value), action: "remove" }); } },
+    { ...memoryActions.erase, handle: async (context, value) => { await context.beforeEffect();
+      return forCall(context).change(caller(context), { ...input<{ memory_id: string; expected_version?: number; passage: string }>(value), action: "erase" }); } },
     { ...memoryActions.history, handle: (context, value) => forCall(context).history(caller(context), String(input<{ memory_id: string }>(value).memory_id)) },
     { ...memoryActions.candidates, handle: async (context, value) => { return { candidates: await forCall(context).candidates(caller(context), input(value)) }; } },
     { ...memoryActions.accept, handle: async (context, value) => { await context.beforeEffect(); const request = input<MemoryCandidateDecision>(value);
@@ -308,11 +306,14 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     service,
     bindSession: input => bindMemorySession({ ...input, localHost: ports.localHost, agentHost: ports.agentHost, assertBusiness,
       acceptedPlan: binding => !!input.operation_id && service.sessionClear.acceptedBinding(input.caller.actor_id, input.operation_id, binding) }),
-    withExecution: (control, bindChangeTarget) => controlledMemoryService({ ...servicePorts, bindChangeTarget },
-      current => prologueMemoryBackend(store, current), {
-        beforeEffect: () => control.beforeEffect(),
-        assert_current: () => { assertBusiness(); control.assert_current(); },
-      }),
+    withExecution: (control, bindChangeTarget, editor) => {
+      const edits = editor ? memoryEditBinding(memoryEditCheck(permissions, editor)) : undefined;
+      return controlledMemoryService({ ...servicePorts, bindChangeTarget, ...(edits ? { bindEditTargets: edits.bindEditTargets } : {}) },
+        current => prologueMemoryBackend(store, current), {
+          beforeEffect: async () => { await control.beforeEffect(); edits?.check(); },
+          assert_current: () => { assertBusiness(); control.assert_current(); edits?.check(); },
+        });
+    },
     checkAssistantSources: (caller, request) => assistantSources.check(caller, request),
     policy: {
       alive: businessAlive,

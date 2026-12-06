@@ -37,7 +37,7 @@ async function adapterFor(options: { steer: (input: Steer) => unknown; queue?: b
   await adapter.createSession({ ...owner, title: "t", directory });
   const handle = await adapter.start({
     ...owner, session: { session_id: "session-1", runtime_id: "prologue" }, task: "看看这段代码", role_id: "reader", directory,
-    role: { role_id: "reader", version: 1, execution: "read-only", prompts: [{ prompt_id: "p", version: 1, body: "b" }], host_tools: [] },
+    role: { role_id: "reader", execution: "read-only", prompts: [{ prompt_id: "p", version: 1, body: "b" }], host_tools: [] },
   });
   const send = (input: AgentInputSend, beforeQueue?: () => void) => adapter.inputs.send(handle.ref, input, beforeQueue);
   return { adapter, ref: handle.ref, send, steered, queued, taken, emit: (event: PrologueEvent) => { for (const listener of listeners) listener(event); } };

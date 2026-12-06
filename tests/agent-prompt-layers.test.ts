@@ -53,7 +53,7 @@ test("排序只决定哪一组在前，不打乱组内顺序", () => {
 
 test("包里不能声明 task 层的 prompt：任务是用户这一次写的", () => {
   const manifest: AgentManifest = {
-    roles: [{ role_id: "r", version: 1, name: "r", prompts: ["p"] }],
+    roles: [{ role_id: "r", name: "r", prompts: ["p"] }],
     prompts: [{ prompt_id: "p", version: 1, layer: "task" }],
   };
   assert.match(manifestProblems(declarationManifest({ agent: manifest })), /不能声明为 task 层/);
@@ -61,7 +61,7 @@ test("包里不能声明 task 层的 prompt：任务是用户这一次写的", (
 
 test("不认识的层级被拒，而不是当成默认值收下", () => {
   const manifest = {
-    roles: [{ role_id: "r", version: 1, name: "r", prompts: ["p"] }],
+    roles: [{ role_id: "r", name: "r", prompts: ["p"] }],
     prompts: [{ prompt_id: "p", version: 1, layer: "whatever" }],
   } as unknown as AgentManifest;
   assert.match(manifestProblems(declarationManifest({ agent: manifest })), /层级不合法/);
@@ -143,7 +143,7 @@ test("项目那一层由宿主补，而且被强制标成 project —— 不管�
         ref: { runtime_id: "probe", session_id: "session-1", run_id: "run-1" },
         frozen: {
           role_id: request.role.role_id,
-          role_version: request.role.version,
+
           execution: request.role.execution,
           model_id: "m",
           prompts: request.role.prompts.map((prompt) => ({
@@ -181,7 +181,7 @@ test("项目没确认过指引时，这一层是空的而不是塞一句「没�
   // 组合的结果只有包自己那两段——空的项目层不会变成一条指令。
   const layers = projectCodingIdentity({
     frozen: {
-      role_id: "reader", role_version: 1, execution: "read-only", model_id: "m",
+      role_id: "reader", execution: "read-only", model_id: "m",
       prompts: [
         { prompt_id: "coding-base", version: 1, layer: "base" },
         { prompt_id: "coding-reader", version: 1, layer: "role" },
@@ -202,7 +202,7 @@ test("项目没确认过指引时，这一层是空的而不是塞一句「没�
 test("四层都出现，任务排在最后，而且任务不是包里带的", () => {
   const view = projectCodingIdentity({
     frozen: {
-      role_id: "reader", role_version: 1, execution: "read-only", model_id: "m",
+      role_id: "reader", execution: "read-only", model_id: "m",
       prompts: [{ prompt_id: "coding-base", version: 1, layer: "base" }],
       skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null,
       directory: { canonical_path: "/tmp/ws", realpath_verified: true },
@@ -218,7 +218,7 @@ test("四层都出现，任务排在最后，而且任务不是包里带的", ()
 test("这一轮不能调工具时，说出来而不是画一个空列表", () => {
   const view = projectCodingIdentity({
     frozen: {
-      role_id: "reader", role_version: 1, execution: "read-only", model_id: "m",
+      role_id: "reader", execution: "read-only", model_id: "m",
       prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null,
       directory: { canonical_path: "/tmp/ws", realpath_verified: true },
     },
@@ -241,7 +241,7 @@ test("这一轮不能调工具时，说出来而不是画一个空列表", () =>
 test("身份面是只读的：渲染出来不含任何控件", () => {
   const view = projectCodingIdentity({
     frozen: {
-      role_id: "writer", role_version: 1, execution: "text-edit", model_id: "m",
+      role_id: "writer", execution: "text-edit", model_id: "m",
       prompts: [{ prompt_id: "coding-writer", version: 1, layer: "role" }],
       skills: [], mcp_tools: [], host_tools: ["edit-file"], text_materials: [], budget: null,
       directory: { canonical_path: "/tmp/ws", realpath_verified: true },

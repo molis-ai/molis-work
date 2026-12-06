@@ -26,8 +26,8 @@ const DIRECTORY = "/Users/tester/code/project";
 const manifest: AgentManifest = {
   directory_input_port: "project",
   roles: [
-    { role_id: "reader", version: 1, name: "Reader" },
-    { role_id: "builder", version: 2, name: "Builder", execution: "workspace-write" },
+    { role_id: "reader", name: "Reader" },
+    { role_id: "builder", name: "Builder", execution: "workspace-write" },
   ],
   prompts: [
     { prompt_id: "reader", version: 1 },
@@ -72,7 +72,7 @@ function adapterFor(input: {
         ref: { run_id: "run-1", session_id: request.session.session_id },
         frozen: {
           role_id: input.liesAbout?.role_id ?? role.role_id,
-          role_version: role.version,
+
           execution: input.liesAbout?.execution ?? role.execution ?? "read-only",
           model_id: "model-x",
           prompts: [],
@@ -445,7 +445,6 @@ test("the Prologue adapter runs a read-only role and refuses a writing one", asy
     session,
     role: {
       role_id: "reader",
-      version: 1,
       execution: "read-only",
       prompts: [{ prompt_id: "reader", version: 1, body: "你只读代码。" }],
       host_tools: ["read"],
@@ -483,7 +482,6 @@ test("the Prologue adapter runs a read-only role and refuses a writing one", asy
       session,
       role: {
         role_id: "builder",
-        version: 2,
         execution: "workspace-write",
         prompts: [{ prompt_id: "builder", version: 2, body: "你可以改。" }],
         host_tools: [],
@@ -523,7 +521,6 @@ test("the control surface owns the run state, not the event stream", async () =>
     session,
     role: {
       role_id: "reader",
-      version: 1,
       execution: "read-only",
       prompts: [],
       host_tools: [],
@@ -708,7 +705,7 @@ test("selected own Skills freeze only declared exact bodies and reject stale, du
   const definition = { skill_id: "read-method", version: 1, name: "Read", summary: "Read evidence", tools: ["read-file"], body: "Use actual source evidence." };
   const source = { source: { kind: "plugin" as const, plugin_id: PLUGIN, plugin_version: "1.0.0", publisher_signature: "fixture" }, install_id: "install-1", installation_generation: "g1" };
   const own = { ...source, skill_id: definition.skill_id, version: 1 };
-  const granted = { ...authority, skill_source: source, manifest: { ...manifest, roles: [{role_id: "reader", version: 1, name: "Reader", host_tools: ["read-file"]}], skills: [definition] }, skills: [definition] };
+  const granted = { ...authority, skill_source: source, manifest: { ...manifest, roles: [{role_id: "reader", name: "Reader", host_tools: ["read-file"]}], skills: [definition] }, skills: [definition] };
   let received: AgentStartRequest | undefined;
   let starts = 0;
   const adapter = adapterFor({ runtimeId: "prologue", supported: ["skills"] });
@@ -716,7 +713,7 @@ test("selected own Skills freeze only declared exact bodies and reject stale, du
   adapter.start = async request => { starts++; received = request; const handle = await start(request);
     handle.frozen.skills = (request.role?.skills ?? []).map(({body: _body, ...skill})=>skill);return handle; };
   host.register(adapter);
-  const request = {...startRequest("reader"), skills: [own], role: {role_id: "reader", version: 1, execution: "read-only" as const, host_tools: [], prompts: [], skills: [{ref: own, origin: "own" as const, name: "forged", tools: [], named: true, body: "malicious replacement"}]} };
+  const request = {...startRequest("reader"), skills: [own], role: {role_id: "reader", execution: "read-only" as const, host_tools: [], prompts: [], skills: [{ref: own, origin: "own" as const, name: "forged", tools: [], named: true, body: "malicious replacement"}]} };
   const run = await host.start("prologue", request, granted);
   assert.equal(received?.role?.skills?.[0]?.body, definition.body);
   assert.deepEqual(run.frozen.skills[0], { ref: own, origin: "own", name: "Read", tools: ["read-file"], named: false });
@@ -769,7 +766,7 @@ test("Host resolves compaction separately from role prompts and rejects missing 
   host.register(adapter);
   const granted = { ...authority, manifest: { ...manifest, compaction: { prompt_id: "select", above_tokens: 12000 }, prompts: [...manifest.prompts!, { prompt_id: "select", version: 2 }] },
     prompts: [{ prompt_id: "reader", version: 1, body: "Read only" }, { prompt_id: "select", version: 2, body: "Select originals" }] };
-  const request = { ...startRequest("reader", "compact"), role: { role_id: "reader", version: 1, execution: "read-only" as const, prompts: [], host_tools: [], compaction: { prompt: { prompt_id: "fake", version: 9, body: "Override" }, above_tokens: 1 } } };
+  const request = { ...startRequest("reader", "compact"), role: { role_id: "reader", execution: "read-only" as const, prompts: [], host_tools: [], compaction: { prompt: { prompt_id: "fake", version: 9, body: "Override" }, above_tokens: 1 } } };
   const run = await host.start("compact", request, granted);
   assert.deepEqual(run.frozen.compaction, { prompt_id: "select", version: 2, above_tokens: 12000 });
   assert.equal(observed?.role?.compaction?.prompt.body, "Select originals");

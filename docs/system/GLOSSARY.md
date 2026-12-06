@@ -242,7 +242,7 @@
 
 **Agent role（角色声明）**
 
-- 定义：插件或系统声明的一种 Agent 工作方式：`role_id`、版本、名称、执行档位（`read-only`、`text-edit`、`workspace-write`、`operate`）、工作区方式、由哪几段提示词按层（`base`、`role`、`project`、`task`）组成。起跑前 Host 从声明里冻结它，运行中不能变宽（`AgentRoleDeclaration`，`packages/contracts/src/platform/plugin-agent.ts`；`docs/horizontal/agent-host.md`）。
+- 定义：插件或系统声明的一种 Agent 工作方式：`role_id`、名称、执行档位（`read-only`、`text-edit`、`workspace-write`、`operate`）、工作区方式、由哪几段提示词按层（`base`、`role`、`project`、`task`）组成。起跑前 Host 从声明里冻结它，运行中不能变宽（`AgentRoleDeclaration`，`packages/contracts/src/platform/plugin-agent.ts`；`docs/horizontal/agent-host.md`）。
 - 来源：插件 Manifest 的 `agent.roles`，或系统内置（`apps/local-host/src/agent-definitions/builtin-agents.ts`）。设置的「角色」页把它们列在「系统与插件带来的角色」下。
 
 **Character**

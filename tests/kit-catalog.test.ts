@@ -63,7 +63,7 @@ test("CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your characters; 
   assert.ok(entriesOf(kit, content.skills).every(row => row.source.kind === "plugin" && row.source.install_id === fromCatalog[0]!.ref.install_id && row.reporter.provider_id === "system.skills"));
   assert.ok(kit.entries.some(row => row.kind === "role" && row.ref.kind === "personal" && row.ref.character_id === character.character_id));
   for (const row of kit.entries) {
-    if (row.source.kind === "character") assert.equal(row.version, undefined, "a Character always refers to its current content");
+    if (row.source.kind === "character" || row.kind === "role") assert.equal(row.version, undefined, "a role or Character always refers to its current content");
     else assert.ok(row.version?.label, "each versioned entry names its version");
   }
 });

@@ -44,12 +44,12 @@ export const PLUGIN_STUDIO_AGENT: AgentManifest = {
     ...(layer ? { layer } : {}), ...(override_policy ? { override_policy } : {}) })),
   compaction: { prompt_id: "plugin-studio-compaction", above_tokens: 48_000, window_ratio: 0.75 },
   roles: [{
-    role_id: PLUGIN_STUDIO_ROLE_ID, version: 1, name: "插件创作助理", workspace: "required", execution: "workspace-write",
+    role_id: PLUGIN_STUDIO_ROLE_ID, name: "插件创作助理", workspace: "required", execution: "workspace-write",
     prompts: [PLUGIN_STUDIO_STANDARDS_PROMPT_ID, PLUGIN_STUDIO_ROLE_ID],
     host_tools: [...FILE_TOOLS, "context-remaining", "dispatch-subagent", "await-subagents", "steer-subagent"],
   }],
   subagents: { parent_role_ids: [PLUGIN_STUDIO_ROLE_ID], roles: [
-    { role_id: PLUGIN_STUDIO_REVIEWER_ROLE_ID, version: 1, name: "插件评审", parent_role_ids: [PLUGIN_STUDIO_ROLE_ID], execution: "read-only",
+    { role_id: PLUGIN_STUDIO_REVIEWER_ROLE_ID, name: "插件评审", parent_role_ids: [PLUGIN_STUDIO_ROLE_ID], execution: "read-only",
       host_tools: ["read-file", "list", "search"] },
   ] },
   characters: { selection: "optional-role", scope: "owner", role_ids: [PLUGIN_STUDIO_ROLE_ID] },

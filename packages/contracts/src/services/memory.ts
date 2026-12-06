@@ -87,7 +87,7 @@ export interface MemoryApplies {
 export interface MemoryEvidence {
   /** Read projection preserves an unrecognized stored kind; it is not admissible new evidence. */
   kind: string;
-  /** The person's words (bounded); never secrets — the write gate refuses those. */
+  /** The person's words (bounded). A vendor key's fixed shape is refused at the runtime's content boundary (C-02). */
   text?: string;
   ref?: { kind: string; id: string; revision?: string | null; project_id?: string | null } | string;
   at: string | null;
@@ -338,7 +338,9 @@ export interface MemoryChangeRequest {
   memory_id: string;
   /** Observed current version; distinct from the historical version selected by restore. */
   expected_version?: number;
-  action: "renew" | "reclassify" | "update" | "disable" | "enable" | "remove" | "restore" | "move";
+  action: "renew" | "reclassify" | "update" | "disable" | "enable" | "remove" | "restore" | "move" | "erase";
+  /** For `erase`: the exact passage to take out (a password, a key); `memory.erase` only. */
+  passage?: string;
   text?: string;
   kind?: MemoryFormalKind;
   classification?: { scenes: string[]; lifecycle: "long-term" | "short-term" | "session" };
@@ -583,7 +585,7 @@ export const memoryActions = {
       counts: { type: "object", properties: { personal: { type: "integer" }, project: { type: "integer" }, auto_this_week: { type: "integer" }, pending: { type: "integer" } }, required: ["personal", "project", "auto_this_week", "pending"] } },
       required: ["items", "counts"] } } } as ActionDefinition<MemoryListRequest, MemoryListResponse>,
   write: { capability_id: "memory.write", version: 1, operation: "command", action: { ...writes, ...notForPlugins, audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_WRITE_PERMISSION],
-    title: "记住一件事", description: "按用户的明确要求记住一条偏好、约定、背景或经验（个人或当前项目）。经写入门：形似秘密的不写，像指令的文字只作为待认可的建议；本人可以替换选中的记忆；助理提出的替换需本人认可。Agent 调用时必须在 said 里附上用户原话，但宿主没有保存用户对这个 Agent 说过的话，没法核对，said 是 Agent 自己写的，不算；所以经这个动作写的一律只是待认可的建议，等用户认可才生效，不记作“用户说的”（只有助理自己的工具，把宿主保存的用户原话交给写入门核对后，才可能记作“用户说的”）。",
+    title: "记住一件事", description: "按用户的明确要求记住一条偏好、约定、背景或经验（个人或当前项目）。经写入门：用户要求记住的照记，含密码也照记（要抹掉用 memory.erase）；像指令的文字只作为待认可的建议；本人可以替换选中的记忆；助理提出的替换需本人认可。Agent 调用时必须在 said 里附上用户原话，但宿主没有保存用户对这个 Agent 说过的话，没法核对，said 是 Agent 自己写的，不算；所以经这个动作写的一律只是待认可的建议，等用户认可才生效，不记作“用户说的”（只有助理自己的工具，把宿主保存的用户原话交给写入门核对后，才可能记作“用户说的”）。",
     input_schema: { type: "object", properties: { scope: scopeSchema, text: memoryText, classification: classificationSchema, kind: kindSchema, applies: appliesSchema, said: { type: "string", maxLength: 400 },
       expires_at: nullableText, replaces: memoryId, rests_on: { type: "object", properties: { kind: { type: "string", minLength: 1, maxLength: 200 }, id: { type: "string", minLength: 1, maxLength: 200 } },
         required: ["kind", "id"] } }, required: ["scope", "text"] },
@@ -600,6 +602,12 @@ export const memoryActions = {
     title: "删除一条记忆", description: "从存储里清除一条记忆，任何路径都不再带出，不能撤回。只想不再使用、以后还要的，用 memory.change 停用。",
     input_schema: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id", "expected_version"] },
     output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version: number }, MemoryChangeResult>,
+  /** User decision 61: what the person asked to keep is kept, a password included; this takes such a passage out again, everywhere memory holds it. */
+  erase: { capability_id: "memory.erase", version: 1, operation: "command", action: { ...writes, ...notForPlugins, effect: "destructive", audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_WRITE_PERMISSION],
+    title: "抹掉记忆里的一段内容", description: "把一条记忆里的一段内容（例如密码、密钥）彻底抹掉：这段换成 ••••，其余照旧另存为新的一条；原来那条连同历史版本、召回索引、使用记录、最近变动与由它而来的建议里的这段内容一起清除，不能撤回。passage 要和记忆正文里的写法一字不差。对话原文不归记忆管，不在此列。谁能抹由统一权限服务定：本人，以及本人开口要抹时的助理；只限本人自己空间里的记忆。",
+    input_schema: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 }, passage: { type: "string", minLength: 1, maxLength: 400, pattern: "\\S" } },
+      required: ["memory_id", "passage"] },
+    output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version?: number; passage: string }, MemoryChangeResult>,
   history: { capability_id: "memory.history", version: 1, operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_READ_PERMISSION],
     title: "记忆的历史版本", description: "一条记忆每次修改前后的版本。",
     input_schema: { type: "object", properties: { memory_id: memoryId }, required: ["memory_id"] },

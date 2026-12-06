@@ -377,7 +377,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
       ...(business ? { workspace: "business" as const } : {}),
       parent_run: { session_id: observed.parentSession.id, run_id: observed.parentRun.id },
       attempts: [{ started_at: new Date().toISOString(), task: caller, run_id: childRun.run_id, ...(granted ? { root_ref: granted.rootRef } : {}),
-        frozen: { ...input.provenance.frozen, role_id: role.role_id, role_version: role.version, execution: role.execution,
+        frozen: { ...input.provenance.frozen, role_id: role.role_id, execution: role.execution,
           subagent_workspaces: undefined, character: undefined, compaction: undefined, execution_plan: undefined,
           ...(granted ? { workspace: "required" as const, directory: { canonical_path: granted.path, realpath_verified: true } } : { workspace: "business" as const, directory: undefined }),
           host_tools: [...role.host_tools], text_materials: [], skills: [], mcp_tools: [], mcp_sources: [], budget: null,

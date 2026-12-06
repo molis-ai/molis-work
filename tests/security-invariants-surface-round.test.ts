@@ -221,7 +221,7 @@ test("APR-11: actual Adapter credential failure after attach releases that Surfa
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const original = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Original Surface" });
-  const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
+  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
   const request = { ...owner, session: original, workspace: "business" as const, role_id: role.role_id, role, task: "Read this page." };
   await assert.rejects(adapter.start(request), /credential temporarily unreadable/);
   assert.equal(modelCalls, 0); assert.equal(page.releases.length, 1); assert.throws(() => page.releases[0]!.assertCurrent());
@@ -266,7 +266,7 @@ async function sdkFixture(t: TestContext, surface: HostSurfaceDriver, script: (b
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const original = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Original Surface" });
-  const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
+  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
   const request = { ...owner, session: original, workspace: "business" as const, role_id: role.role_id, role, task: "Use the attached interface.", budget: { max_turns: 8 } };
   const finished = (ref: Parameters<typeof adapter.read>[0]) => until(async () => {
     const view = await adapter.read(ref); return ["completed", "failed", "cancelled", "stopped"].includes(view.phase) ? view : undefined;

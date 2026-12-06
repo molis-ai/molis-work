@@ -103,7 +103,10 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
     const {identity,space,busy,configured,expired} = state();
     const name = identity?.displayName || identity?.email || uiText.text(document.body.hasAttribute('data-local-workbench')
       ? "workbench.account-menu.local-user" : "workbench.account-menu.not-signed");
-    document.querySelectorAll('[data-personal-name]').forEach(el => { el.textContent = name; el.setAttribute('translate', identity ? 'no' : 'yes'); });
+    document.querySelectorAll('[data-personal-name]').forEach(el => {
+      el.textContent = !identity && el.closest('.arrival-tools') ? uiText.text("workbench.shell.not-signed") : name;
+      el.setAttribute('translate', identity ? 'no' : 'yes');
+    });
     // Expired, the bar's small line is a short word that fits; the whole sentence is its hover text and the menu's note.
     document.querySelectorAll<HTMLElement>('[data-personal-status]').forEach(el => {
       el.textContent = uiText.text(expired ? "workbench.account-menu.login-expired" : space === 'account' ? "workbench.account-menu.personal-space" : "workbench.account-menu.local-space");

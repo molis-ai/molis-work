@@ -66,6 +66,8 @@ try{
  let authRequests=0;
  const countAuth=()=>{authRequests++;};authServer.on('request',countAuth);
  await openEntry();
+ await page.wait("document.querySelector('#mw-account-menu [data-menu-name]')?.textContent==='本地用户'");
+ assert.equal(await page.evaluate("document.querySelector('.arrival-tools [data-personal-name]')?.textContent"),'未登录');
  const localProject=(await json('/api/settings/projects',{display_name:'Device only',user_confirmed:true},201)).project;
  assert.ok(existsSync(localProject.database_path));
  const syncPage=navigationTo(url=>url.origin===origin);

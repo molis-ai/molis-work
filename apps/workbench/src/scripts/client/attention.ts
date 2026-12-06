@@ -167,6 +167,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     } catch { /* A closed or revoked slice leaves the other providers' display alone. */ }
     finally { patching = false; lineController = undefined; }
   };
+  let requestedAddress;
   const read = async (immediate = false) => {
     if (document.hidden || gone.has(route("/api/attention"))) return;
     const address = readAddress();
@@ -174,6 +175,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     if (immediate && scheduled) { clearTimeout(scheduled.timer); scheduled = null; }
     if (reading || scheduled) { again = true; return; }
     const current = { address, controller: new AbortController() };
+    requestedAddress = address;
     lineController?.abort(); reading = current; again = false;
     const started = performance.now(), sequence = ++readSequence;
     try {
@@ -194,7 +196,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     finally {
       if (reading === current) {
         reading = null;
-        // Restoring a tab can select its rail entry without a click or an SSE frame.
+        // A different surface may have been selected while this request was in flight.
         if (address !== readAddress()) void read(true);
         else {
           void patchLine();
@@ -240,7 +242,11 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
   // A hidden page hears nothing (N54); coming back it connects again, and the stream's first word reads. A page told it is shown
   // while its stream is still open reads once: what changed outside the Host's word (a store a crash left) shows when it is looked at.
   document.addEventListener("visibilitychange", () => listen());
-  document.querySelector(".plugin-rail-items")?.addEventListener("click", () => setTimeout(read, 300));
+  // The rail reflects the selected plugin for both tab and rail navigation.
+  const rail = document.querySelector(".plugin-rail-items");
+  if (rail) new MutationObserver(() => {
+    if (readAddress() !== requestedAddress) void read(true);
+  }).observe(rail, { subtree: true, attributes: true, attributeFilter: ["aria-current"], childList: true });
   // The chooser reads the new project at once, independent of the shared stream.
   const chooser = document.querySelector(".chooser");
   let selected = chooser?.dataset.selected;

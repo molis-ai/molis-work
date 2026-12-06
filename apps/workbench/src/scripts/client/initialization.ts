@@ -94,8 +94,6 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
         return tab ? tab.kind === "system" ? { owner: tab.owner, id: tab.itemId } : { surface: tab.plugin, id: tab.itemId || "" } : { surface: pane.viewPlugin || "", id: "" }; },
       positions: () => projectPositions, positionRead: (path, body, signal) => molisWorkRequest(route(path), { body, signal }),
       openItem: (plugin, id, title) => tabWorkspace?.openItem(plugin, id, title), openSurface: (plugin) => openSurfaceEntry(plugin) });
-    (${ATTENTION_FACTORY_SCRIPT})({ translate: readText, route, projectId: project.project_id,
-      openItem: (plugin, id, title) => tabWorkspace?.openItem(plugin, id, title) });
     (${PLUGIN_NOTIFICATIONS_FACTORY_SCRIPT})({ projectId: project.project_id });
     // The main area's reader of the project's folders, where the side panel's 「在主区打开」 shows a file. Both places share one
     // copy of the design system's file preview and of the reader.
@@ -362,6 +360,9 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       if (navigationType !== "reload" && navigationType !== "back_forward" && !tabWorkspace.isEmbedded?.()) tabWorkspace.landAtProjectRoot();
     }
     pages.forEach((page) => page.afterTabs?.(restoredUi));
+    // The restored tab selects the plugin whose notices the shared attention read should include.
+    (${ATTENTION_FACTORY_SCRIPT})({ translate: readText, route, projectId: project.project_id,
+      openItem: (plugin, id, title) => tabWorkspace?.openItem(plugin, id, title) });
     if (!(pageAddressed && !restoredNavigation) && matchMedia("(max-width: 760px)").matches && (restoredMobileView === "tree" || restoredMobileView === "document")) {
       setMobileView(restoredMobileView);
     }

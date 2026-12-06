@@ -110,7 +110,8 @@ export interface ObservationEvidence { readonly role: string; readonly ref: Obse
 
 /** The versions in force: references only. The platform version is stamped by the observation layer. */
 export interface ObservationConditionsInput {
-  readonly plugin?: { readonly id: string; readonly version: string };
+  /** A plugin has no version (decision 70): it is named by its UUID alone. */
+  readonly plugin?: { readonly id: string };
   readonly prompts?: readonly { readonly key: string; readonly version: string | number }[];
   /** A Skill keeps only its latest version (decision 70): it is named by its id alone. */
   readonly skills?: readonly { readonly id: string }[];
@@ -214,7 +215,7 @@ const FACT_SCHEMA = objectSchema({
   source_class: { enum: OBSERVATION_OWNER_SOURCE_CLASSES },
   work: objectSchema({ run_id: token, work_ref: token }, []),
   conditions: objectSchema({
-    plugin: objectSchema({ id: token, version: token }),
+    plugin: objectSchema({ id: token }),
     prompts: { type: "array", items: objectSchema({ key: token, version }) },
     skills: { type: "array", items: objectSchema({ id: token }) },
     model: objectSchema({ provider: token, model_id: token }),

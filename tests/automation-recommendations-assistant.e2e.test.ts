@@ -55,7 +55,8 @@ test("AUT-06 AUT-08: the Assistant work summary opens the suggestion and returns
 });
 
 test("QRF-04 a presented automation card records only a final choice, joined to the adopted work", { timeout: 95_000 }, async t => {
-  const { fixture, project, base, page, go } = await openAutomationBrowser(t);
+  // The sample is scored by the evaluation, which a Home mounts only when asked (BLIND-26).
+  const { fixture, project, base, page, go } = await openAutomationBrowser(t, { evaluation: true });
   const offered = await fixture.web.post<{work_id: string}>(base + "/api/automation/recommendations/offer", {});
   const actor = await fixture.host.localPersonContext();
   const facts = async () => (await fixture.host.homeActionClient().invoke(actor, observationActions.recordsQuery, {

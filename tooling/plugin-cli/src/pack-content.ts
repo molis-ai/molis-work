@@ -15,11 +15,9 @@ import { packDeclaredLocales, packageFileReader, writePluginPackageFile } from '
 export interface PackContentOptions {
   pluginId: string;
   name: string;
-  version?: string;
   publisherId: string;
   /** `home`: the person's own Skill pack, a member of every partition (user decision 2026-11-28). Only `pack-content` takes it. */
   scope?: 'project' | 'home';
-  upgradesFrom?: string[];
   nameText?: PluginManifest['name_text'];
   summary?: string;
   summaryText?: PluginManifest['summary_text'];
@@ -78,11 +76,11 @@ export async function contentDraftFromFolder(directory: string, options: PackCon
   // Only read to check the locale declaration: a draft carries no publisher, so any well-formed one does.
   const publisher = { publisher_id: options.publisherId };
   const localeSource = options.localeSource;
-  const draft = contentPackageDraft({ plugin_uuid: options.pluginId, version: options.version, name: options.name,
+  const draft = contentPackageDraft({ plugin_uuid: options.pluginId, name: options.name,
     ...(options.nameText !== undefined ? { name_text: options.nameText } : {}), ...(options.summary ? { summary: options.summary } : {}),
     ...(options.summaryText !== undefined ? { summary_text: options.summaryText } : {}),
     ...(localeSource ? { locales: localeSource.declaration } : {}), scope: options.scope ?? 'project',
-    ...(options.upgradesFrom ? { compatible_from: options.upgradesFrom } : {}), skills });
+    skills });
   if (!localeSource) return draft;
   const manifest = parsePluginManifest({ ...draft.manifest, publisher });
   const files = [...draft.files];
@@ -96,7 +94,7 @@ export async function contentDraftFromFolder(directory: string, options: PackCon
  * content package is the only kind that may ask for it.
  */
 export function contentPackOptions(args: readonly string[]): PackContentOptions {
-  const allowed = new Set(['plugin-id', 'name', 'version', 'publisher-id', 'scope', 'compatible-from']);
+  const allowed = new Set(['plugin-id', 'name', 'publisher-id', 'scope']);
   const fields = new Map<string, string>();
   for (let i = 0; i < args.length; i += 2) {
     const key = args[i]?.slice(2), value = args[i + 1];
@@ -106,6 +104,5 @@ export function contentPackOptions(args: readonly string[]): PackContentOptions 
   const need = (key: string) => fields.get(key)?.trim() || invalid('pack-content 缺少 --' + key);
   const scope = fields.get('scope') ?? 'project';
   if (scope !== 'project' && scope !== 'home') return invalid('scope 只能是 project 或 home');
-  return { pluginId: need('plugin-id'), name: need('name'), version: fields.get('version'), publisherId: need('publisher-id'), scope,
-    ...(fields.has('compatible-from') ? { upgradesFrom: fields.get('compatible-from')!.split(',') } : {}) };
+  return { pluginId: need('plugin-id'), name: need('name'), publisherId: need('publisher-id'), scope };
 }

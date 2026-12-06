@@ -11,6 +11,9 @@
 > [!IMPORTANT]
 > **2026-11-22 / 2026-11-25 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66) + 第 [`112`](../post-anticorruption-roadmap/reference/batches/112.md) 批）**：§8.2 N22 迁移矩阵排在 [`111`](../post-anticorruption-roadmap/reference/batches/111.md) 与 [`112`](../post-anticorruption-roadmap/reference/batches/112.md) 之后收口：① Shelf 收归纯平台 `modules/shelf` 单套动作，解除原 `T06/S6` 双快照锁；② 删除已彻底移除的 Alchemist（原 `N22-Z`）、已退役的 Files 与已于 `#2243` 删除的 Text Stats；③ 第 `112-2` 批将 Jelly 瘦身重构为 4 张关系表（删除私有 AI 与 53 动作 `JellyCommand` 大泥球分发器），§5.1 原「④ Jelly `unknown` 特例」自然消除；④ `T09/S5` 扩展覆盖 `109`（D6=B）迁入 `plugins/native/git` 的工作区 Git 与 `projects.workspace.writers.*` 动作；⑤ `T01`～`T13` / `S1`～`S9` 映射到终态 20 个平等 UPP 分区插件与纯平台 `system.*`。
 
+> [!IMPORTANT]
+> **2026-12-05 第 56-3 批反返工校准（[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-01，对齐 `#2392` 与[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)）**：① **`tooling/gates/actions/*.tsv`（`actions.tsv`/`host-actions.tsv`）已随 `#2392` 删除**，§8.4 快照排队规则与 `pnpm actions:update` 均已作废，不再据此切分或串行排队；② **取消旧 S 片的运行时 Schema 收紧**：按决定 70（只守 `C-01..C-12` 硬底线、反对在运行期叠设非安全收紧与 `additionalProperties: false`），`56-3` 不再新增运行期输入拒绝约束，专注纯编译期 `InferActionInput` + `bindActionHandler` 类型安全收口；③ **两波收口、仍严守第 `57` 批前归零**：Wave 1（在 `111`/`112` 后）仅迁接口已稳定插件与共享核心，明确跳过即将在 `114`–`125` 重写的 `Schedule`/`Workflows`/`Goals`/`Feed`/`judgment-rules`/`agent-host`；阶段 2 新写或重写的动作全部原生用 `InferActionInput`；Wave 2 收尾剩余重写完的包并开 `N22-Z`＋编译期 `N22-G` 0-cast 门禁，确保进入第 `57` 批前处理器输入 `as` 清零。
+
 ## 0. 给人讲清楚
 
 这份设计管两件小而散的事，都关于「动作收到的输入」。
@@ -701,6 +704,8 @@ N22 只动 N12 第 ④ 块（`normalizeProjectId`）；①②③⑤（两段固�
 分不开的地方：**同一个包不能两片同时做**（同一批文件）。S 片必须排在本包 T 片之后，因为 T 片的编译报错就是 S 清单的来源。
 
 ### 8.4 快照怎么排队
+
+> **2026-12-05 [决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) 注记**：`tooling/gates/actions/*.tsv` 已随 PR `#2392` 彻底删除，下表关于 `actions.tsv`/`host-actions.tsv` 的串行排队及旧 S 片运行时收紧已退役；`56-3` 实际执行按顶部决定 84 校准（Wave 1 稳定包纯编译期 `InferActionInput` → 阶段 2 新/改动作原生写 `InferActionInput` → Wave 2 ＋ 编译期 `N22-Z`/`N22-G` 在第 `57` 批前归零），仅 `tooling/gates/api/` 队列规则保持有效。
 
 **不是每包一份。** `tooling/gates/actions/` 一共 4 个文件：
 

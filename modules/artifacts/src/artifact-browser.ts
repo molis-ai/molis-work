@@ -78,7 +78,7 @@ export function artifactAnalysisContext(record: ArtifactVersionRecord, attached:
     revision: JSON.stringify([record.version, record.content_digest, related]), title: record.title,
     content: importedDocumentText(record) ?? JSON.stringify({ artifact_id: record.artifact_id, version: record.version,
       artifact_type_id: record.artifact_type_id, schema_version: record.schema_version,
-      producer: { plugin_id: record.producer_plugin_id, plugin_version: record.producer_plugin_version,
+      producer: { plugin_id: record.producer_plugin_id,
         binding_signature: record.producer_binding_signature },
       created_at: record.created_at, payload: record.payload, metadata: record.metadata }),
     attached_to: related,

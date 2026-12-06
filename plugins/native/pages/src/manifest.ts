@@ -21,7 +21,6 @@ export const pagesManifest: PluginManifest = {
   plugin_uuid: PAGES_PLUGIN_ID,
   sync: pagesSyncDeclaration,
   presentation: pagesPresentation,
-  version: "0.1.0",
   name: "Pages",
   summary: "写文档，可导出 Markdown / PDF。", summary_text: { key: "pages.directory.summary" },
   // Offered to other Agents for business work; bodies in ./skills.ts.

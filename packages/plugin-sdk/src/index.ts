@@ -14,7 +14,7 @@ import { parsePluginManifest } from "./manifest.js";
 
 export { parseConnectionSlots } from "./connection-declarations.js";
 export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure } from "./json-schema.js";
-export { parsePluginManifest, comparePluginVersions } from "./manifest.js";
+export { parsePluginManifest } from "./manifest.js";
 export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories.js";
 export { bindPresentationOverviewHandler, collectPages, pageByKey, readPages, readPresentationOverview, workflowListCursor, workflowStartPage } from "./pagination.js";
 export { pageCaller, pageCursor } from "./page-cursor.js";
@@ -238,7 +238,6 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
     signal_adapter: {
       adapter: {
         plugin_id: manifest.plugin_uuid,
-        version: manifest.version,
       },
       toSignalDraft(event, source) {
         const payload = structuredClone(event.payload);
@@ -253,7 +252,6 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
           content_refs: [],
           provenance: {
             provider_plugin_id: manifest.plugin_uuid,
-            provider_plugin_version: manifest.version,
             project_id: source.project_id,
             source_id: source.source_id,
           },

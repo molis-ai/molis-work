@@ -58,7 +58,6 @@ export const LISTENER_SCHEMA_SQL = `
       raw_event_json TEXT NOT NULL,
       cursor_after_json TEXT,
       adapter_plugin_id TEXT NOT NULL,
-      adapter_version TEXT NOT NULL,
       state TEXT NOT NULL CHECK (state IN ('pending', 'retry_wait', 'accepted', 'quarantined')),
       attempt INTEGER NOT NULL DEFAULT 0,
       signal_id TEXT,
@@ -753,9 +752,9 @@ const isThenable = (value: unknown): boolean => typeof value === "object" && val
 const INSERT_LISTENER_DELIVERY_SQL = `
   INSERT OR IGNORE INTO listener_deliveries (
     source_id, operation_id, raw_event_id, provider_dedupe_id,
-    raw_event_json, cursor_after_json, adapter_plugin_id, adapter_version,
+    raw_event_json, cursor_after_json, adapter_plugin_id,
     state, attempt, signal_id, last_error_code, created_at, updated_at
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, NULL, ?, ?)
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, NULL, ?, ?)
 `;
 
 function persistListenerDeliveries(
@@ -780,7 +779,6 @@ function persistListenerDeliveries(
         JSON.stringify(event),
         event.cursor_after === undefined ? null : JSON.stringify(event.cursor_after),
         input.adapter.adapter.plugin_id,
-        input.adapter.adapter.version,
         at,
         at,
       );

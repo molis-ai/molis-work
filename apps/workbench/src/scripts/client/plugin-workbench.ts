@@ -146,13 +146,13 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
       const upgradeButton = card.querySelector("[data-market-upgrade]");
       upgradeButton.dataset.marketUpgrade = update?.plugin_id || "";
       upgradeButton.hidden = !update;
-      upgradeButton.disabled = !current || pending || marketDirty || !update?.can_upgrade;
+      upgradeButton.disabled = !current || pending || marketDirty || !update;
       const version = card.querySelector("[data-market-version]");
       if (update) {
         version.hidden = false;
-        version.textContent = globalThis.t.text("workbench.plugin-workbench.installed") + " v" + update.installed_version + " · " + globalThis.t.text("workbench.plugin-workbench.upgrade-available") + " v" + update.target_version;
-        upgradeButton.textContent = update.can_upgrade ? globalThis.t.text("workbench.plugin-workbench.upgrade") : globalThis.t.text("workbench.plugin-workbench.cannot-upgrade-yet");
-        upgradeButton.title = update.can_upgrade ? globalThis.t.text("workbench.plugin-workbench.existing-data-granted-permissions-will-be-preserved") : globalThis.t.text("workbench.plugin-workbench.target-release-does-not-yet-declare-support-installed");
+        version.textContent = globalThis.t.text("workbench.plugin-workbench.upgrade-available");
+        upgradeButton.textContent = globalThis.t.text("workbench.plugin-workbench.upgrade");
+        upgradeButton.title = globalThis.t.text("workbench.plugin-workbench.existing-data-granted-permissions-will-be-preserved");
       } else {
         version.hidden = true;
         version.textContent = "";
@@ -248,9 +248,9 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
       pending = true; selector.disabled = true; filter();
       status.textContent = globalThis.t.text("workbench.plugin-workbench.upgrading-plugin");
       try {
-        const result=await molisWorkRequest(route("/api/plugins/"+encodeURIComponent(pluginId)+"/upgrade"),{body:{},fallback:globalThis.t.text("workbench.plugin-workbench.plugin-upgrade-failed")});
+        await molisWorkRequest(route("/api/plugins/"+encodeURIComponent(pluginId)+"/upgrade"),{body:{},fallback:globalThis.t.text("workbench.plugin-workbench.plugin-upgrade-failed")});
         updates = updates.filter(item => item.plugin_id !== pluginId);
-        status.textContent = globalThis.t.text("workbench.plugin-workbench.upgraded") + " v" + result.version;
+        status.textContent = globalThis.t.text("workbench.plugin-workbench.upgraded");
         filter();
       } catch (error) { molisWorkRequest.show(status,error); }
       finally { pending = false; selector.disabled = !projects?.length; filter(); if (marketDirty) void loadMarket(); }

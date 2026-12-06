@@ -36,7 +36,6 @@ export type PluginConsentRecord = PluginConsentRecordFields & { readonly kind: P
 /** What a person sees before an install is confirmed. */
 export interface PluginInstallPreview {
   readonly plugin_id: string;
-  readonly version: string;
   readonly permissions: readonly PluginPermissionView[];
   readonly declarations: readonly PluginDeclarationNeedingConsent[];
   /** The background jobs the Manifest declares: what the plugin keeps doing without being opened, and on which permissions. */
@@ -66,7 +65,6 @@ export interface PluginInstalledView {
   readonly install_id: string;
   readonly plugin_id: string;
   readonly name: string;
-  readonly version: string;
   readonly state: string;
   readonly manifest_available: boolean;
   readonly permissions: readonly PluginPermissionView[];
@@ -80,7 +78,7 @@ export interface PluginInstalledView {
   /** Why the Host's plugin host could not start this installation when it last tried (its kept package missing, its start failing); null when nothing is wrong with it. The `state` is the record's own. */
   readonly recovery_error: string | null;
   /** An installed package's installation the person can take off in the settings (BL-915), even when its package is gone or altered: the exact installation
-   * an uninstall made from this row names, so it reaches this generation and version and nothing installed after it. Absent on every other row. */
+   * an uninstall made from this row names, so it reaches this generation and content and nothing installed after it. Absent on every other row. */
   readonly uninstall_target?: PluginUninstallTarget;
   /** Present while an uninstall of this installation has not finished its cleanup (`plugin.uninstall_cleanup_pending`): the data choice it was
    * made with, which a retry keeps. The row stays listed, stopped, until the cleanup finishes. */
@@ -91,7 +89,6 @@ export interface PluginInstalledView {
 export interface PluginUninstallTarget {
   readonly install_id: string;
   readonly installation_generation: string;
-  readonly version: string;
   readonly manifest_digest: string;
 }
 

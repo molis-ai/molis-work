@@ -142,77 +142,32 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (topLevelSurface(plugin)?.dataset.expanded === "true") return;
     setTimeout(() => jumpToRecord(plugin, itemId, true), 0);
   };
-  // Wait for the plugin to list the record, then choose it the way a person would.
+  // Tell the plugin's page which record to open (the shell's \`open-record\`): its frame claims the ask, hands it to the page once the
+  // page is ready (a frame not mounted yet is mounted first) and answers whether the page showed it. A page the workbench draws itself
+  // claims nothing and is given the record as its selection.
   const jumpToRecord = (plugin, itemId, quiet) => {
-    const spec = SEARCH_ROWS.find(([id]) => id === plugin);
-    if (!spec) return;
+    if (!SEARCH_ROWS.some(([id]) => id === plugin)) return;
     cancelRecordJump?.();
     const pane = ops.focused(state);
     const current = () => !state.exclusive && ops.focused(state) === pane && pane.viewPlugin === plugin && !pane.activeTabId;
-    let observer = null, timer = null, asked = null, done = false, clicks = 0, lastClick = 0;
+    let done = false;
     const finish = () => {
       done = true;
-      observer?.disconnect();
-      clearTimeout(timer);
-      clearTimeout(asked);
       if (cancelRecordJump === finish) cancelRecordJump = null;
     };
-    const surfaceIn = () => paneSurface(pane, plugin);
-    // The plugin says it has the record open (its current object), however it got there; on a quiet reopen the workbench's own name counts only while the page is open.
-    const showsIt = () => {
-      const node = surfaceIn();
-      const holder = node && (node.hasAttribute("data-assistant-context") ? node : node.querySelector("[data-assistant-context]"));
-      try {
-        const context = JSON.parse(holder?.getAttribute("data-assistant-context") || "{}");
-        return Boolean(context.object && context.object.id === itemId && (context.named_by !== "workbench" || !quiet || node.getAttribute("data-expanded") !== "false"));
-      } catch {
-        return false;
-      }
-    };
-    const check = () => {
-      if (done) return;
-      if (!current()) { finish(); return; }
-      if (showsIt()) { finish(); return; }
-      const scope = surfaceIn() || document;
-      const row = [...scope.querySelectorAll(spec[1])].find(el => el.dataset[spec[2]] === itemId);
-      if (!row) return;
-      // A row the server drew can be there before the plugin has read its records, and a click then does nothing.
-      // A plugin that says its page is still closed gets the click again once it is ready; others get one click.
-      const shell = row.closest("[data-work-surface]");
-      const stillClosed = () => shell?.getAttribute("data-expanded") === "false";
-      if (clicks && !stillClosed()) { finish(); return; }
-      if (clicks >= 3 || Date.now() - lastClick < 400) return;
-      clicks += 1;
-      lastClick = Date.now();
-      row.click();
-      row.scrollIntoView({ block: "nearest", behavior: "instant" });
-      if (!shell?.hasAttribute("data-expanded")) { finish(); return; }
-      setTimeout(check, 450);
-    };
-    const watch = () => {
-      observer?.disconnect();
-      const watchTarget = surfaceIn() || panesEl;
-      if (watchTarget) {
-        observer = new MutationObserver(check);
-        observer.observe(watchTarget, { childList: true, subtree: true });
-      }
-      check();
-    };
     cancelRecordJump = finish;
-    const ask = () => {
-      if (done || !current()) return;
-      surfaceIn()?.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } }));
-    };
-    asked = setTimeout(ask, 1500);
-    timer = setTimeout(() => {
+    const reply = (shown) => {
+      if (done) return;
       const stillCurrent = current();
-      const opened = showsIt();
       finish();
-      if (opened) return;
+      if (shown) return;
       if (quiet) { if (openRecords[plugin] === itemId) forgetRecord(plugin); } // quiet: no error, and only the record it looked for is forgotten
       else if (stillCurrent) showToast?.(globalThis.t.text("workbench.tab-workspace-plugins.could-not-open-item-try-again-select-list"), true);
-    }, quiet ? 8000 : 10000);
-    watch();
+    };
+    const request = { id: itemId, reason: quiet ? "restore" : "link" };
+    if (!document.dispatchEvent(new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface: plugin, request, reply } }))) return;
+    finish();
+    paneSurface(pane, plugin)?.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } }));
   };
   // \`opened.from\`: the plugin whose own frame asked (plugin-frame/parent), never read from the page's own words.
   const openItem = (plugin, itemId, title, view, opened) => {
@@ -328,7 +283,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   const nativeHomeMount = (mount, result) => {
     if (typeof result.producer !== "string") return null;
     const proof = JSON.parse(result.producer), installation = result.installation;
-    if (!Array.isArray(proof) || [installation.scope, installation.install_id, installation.installation_generation, installation.version,
+    if (!Array.isArray(proof) || [installation.scope, installation.install_id, installation.installation_generation,
       installation.manifest_digest].some((value, index) => value !== proof[index])) return null;
     return [mount, ...mount.querySelectorAll("[data-plugin-producer]")].find(node => node.dataset.pluginOwner === result.owner_plugin_id
       && node.dataset.pluginProducer === result.producer && node.dataset.pluginSlot === "workbench.main") || null;

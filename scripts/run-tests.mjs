@@ -28,7 +28,9 @@ import { prepareIsolatedTestEnv } from "./ci-linux-probe/run.mjs";
 // Any other `--` option is handed to `node --test` (e.g. `--test-name-pattern=…`).
 // One file: one `node --test` process, as before. Several files: each file runs alone in its own process with its own
 // MOLIS_WORK_HOME and secret store (this script again, with that one file), several at once (scripts/run-tests/pool.mjs).
-// All local batches share the machine slot with builds and health checks.
+// Heavy local batches (4+ files, any `.e2e.test.*` browser test, sharded runs, or `--gate-rules`) share the global machine slot
+// with builds and health checks. Under Decision 85 (T0 fast loop), 1..3 explicit non-browser unit test files without `--shard` or
+// `--gate-rules` bypass the global slot so inner-loop tests finish in seconds without queueing behind other worktrees.
 // --gate-rules <JSON> runs the selected CI self-tests. An empty string requests the complete gate suite.
 const USAGE = "usage: run-tests.mjs [--jobs <n>] [--browser-jobs <n>] [--timeout-seconds <n>] [--verbose] [--retries <n>] [--bail] [--shard <k>/<n>] [--skip-macos-only] [--with-macos-cases] [--gate-rules <JSON>] [--exclude-gate-meta] [--exclude-visual-audit] [node --test options] [files…]";
 const die = (message) => { console.error(`run-tests: ${message}\n${USAGE}`); process.exit(2); };
@@ -97,7 +99,11 @@ if (options.withMacosCases) {
   }
 }
 const label = targets.length ? targets.join(", ").slice(0, 90) : (options.gateRules === undefined ? "all tests" : "gate self-tests");
-await acquireSlot("test", { label });
+// Decision 85 (T0 fast loop): 1..3 explicit non-browser unit test files without sharding bypass the global heavy machine slot
+// so inner-loop test runs finish in seconds without queueing behind builds or suites in other worktrees.
+const isLightweightT0 = targets.length > 0 && targets.length <= 3 && !options.shard && options.gateRules === undefined
+  && targets.every((file) => !/\.e2e\.test\./.test(file));
+if (!isLightweightT0) await acquireSlot("test", { label });
 if (!targets.length) {
   const files = (await readdir("tests")).filter(name => /\.test\.(ts|mjs)$/.test(name)).sort().map(name => `tests/${name}`);
   if (!files.length) die("no test files found in tests/");

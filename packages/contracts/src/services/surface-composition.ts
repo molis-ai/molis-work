@@ -95,7 +95,6 @@ export interface SurfaceInstallationRef {
   scope: "project" | "home";
   install_id: string;
   installation_generation: string;
-  version: string;
   manifest_digest: string;
 }
 
@@ -220,8 +219,8 @@ const ITEM_SCHEMA = { type: "object", required: ["subject", "owner_plugin_id", "
 const EXCLUSION_SCHEMA = { type: "object", required: ["reason"],
   properties: { reason: { const: "disabled" }, count: { type: "integer", minimum: 1 }, owner_plugin_id: text } };
 const REVISION = text;
-const INSTALLATION = { type: "object", required: ["scope", "install_id", "installation_generation", "version", "manifest_digest"],
-  properties: { scope: { enum: ["project", "home"] }, install_id: text, installation_generation: text, version: { type: "string" }, manifest_digest: text } } as const;
+const INSTALLATION = { type: "object", required: ["scope", "install_id", "installation_generation", "manifest_digest"],
+  properties: { scope: { enum: ["project", "home"] }, install_id: text, installation_generation: text, manifest_digest: text } } as const;
 export const PROJECT_INSTALLATION = { ...INSTALLATION, properties: { ...INSTALLATION.properties, scope: { const: "project" } } } as const;
 const HOME_INSTALLATION = { ...INSTALLATION, properties: { ...INSTALLATION.properties, scope: { const: "home" } } };
 const CARD_ACTION = { type: "object", required: ["ref", "provider_id", "primary"], properties: {

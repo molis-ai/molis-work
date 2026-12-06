@@ -22,7 +22,7 @@ import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from
 /** The one thing the page hears when a sheet cannot be drawn, whatever the reason. */
 export const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
 
-type Confirmed = { plugin_id: string; version: string; open_surface?: string; retained_cleanup_incomplete?: boolean };
+type Confirmed = { plugin_id: string; open_surface?: string };
 interface Entry extends PackageInstallView {
   id: number;
   readonly bundle: object;
@@ -130,7 +130,7 @@ export function pagePackageInstall(
       entry.sheet = sheet;
       if (sheet.already_installed) {
         entry.stage = "done";
-        answer(entry, { status: "installed", plugin_id: sheet.plugin_id, version: sheet.version });
+        answer(entry, { status: "installed", plugin_id: sheet.plugin_id });
       } else {
         entry.stage = "review";
       }
@@ -143,13 +143,6 @@ export function pagePackageInstall(
   };
   /** The person's confirmation: one agreement for every permission the sheet lists, one request. */
   const install = async (entry: Entry) => {
-    const discard = entry.stage === "discard";
-    if (entry.sheet?.kept_data_incompatible && !discard) {
-      entry.stage = "discard";
-      entry.note = "";
-      draw(entry, true);
-      return;
-    }
     const sheet = entry.sheet!;
     entry.stage = "working";
     entry.step = 1;
@@ -157,17 +150,12 @@ export function pagePackageInstall(
     entry.note = "";
     draw(entry, true);
     try {
-      const done = await ask<Confirmed>({
-        operation: "confirm",
-        preview_id: sheet.preview_id,
-        ...(discard ? { discard_kept_data: true } : {}),
-      });
+      const done = await ask<Confirmed>({ operation: "confirm", preview_id: sheet.preview_id });
       if (!live(entry)) return;
       entry.stage = "done";
       entry.surface = done.open_surface;
       entry.openable = typeof done.open_surface === "string";
-      entry.cleanupIncomplete = done.retained_cleanup_incomplete;
-      answer(entry, { status: "installed", plugin_id: String(done.plugin_id), version: String(done.version) });
+      answer(entry, { status: "installed", plugin_id: String(done.plugin_id) });
     } catch (error) {
       if (!live(entry) || (error as { name?: string }).name === "AbortError") return;
       failed(entry, error);
@@ -185,7 +173,6 @@ export function pagePackageInstall(
     confirm: (entry) => {
       if (entry.stage === "review") void install(entry);
     },
-    discard: (entry) => { if (entry.stage === "discard") void install(entry); },
     retry: (entry) => {
       if (entry.stage === "failed") void read(entry);
     },
@@ -349,7 +336,7 @@ export function childPackageInstall(port: MessagePort, scope: FrameScope): Child
       entry.stop?.();
       settle?.resolve(
         outcome.status === "installed"
-          ? { status: "installed", plugin_id: String(outcome.plugin_id), version: String(outcome.version) }
+          ? { status: "installed", plugin_id: String(outcome.plugin_id) }
           : outcome.status === "failed"
             ? { status: "failed", code: String(outcome.code) }
             : { status: "cancelled" },

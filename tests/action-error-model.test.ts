@@ -30,6 +30,7 @@ import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { grantMcpActions } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { todoErrors } from "@molis-ai/molis-work-plugin-todo";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
@@ -520,6 +521,53 @@ test("Host error edge localizes account.*, technical leaks, and opposite-languag
     assert.doesNotMatch(String(zhDomainInEn.body.error), /\p{Script=Han}/u);
     const zhDomainInJa = await server.post("/todo-missing?locale=ja", "{}");
     assert.match(String(zhDomainInJa.body.error), /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
+  } finally {
+    await server.close();
+  }
+});
+
+test("B-14 an input that does not fit its contract says which field and why in zh, en and ja, and its Chinese sentence never reaches en/ja", async () => {
+  const schema = { type: "object", required: ["title"], properties: {
+    title: { type: "string", maxLength: 20 }, kind: { type: "string", enum: ["bug", "feature"] }, count: { type: "integer" } } };
+  const refusal = (input: unknown) => {
+    try { assertActionInput(schema, input); } catch (error) { return error; }
+    assert.fail("the input should be refused");
+  };
+  const failures = {
+    "/missing": refusal({}),
+    "/type": refusal({ title: "a", count: "three" }),
+    "/enum": refusal({ title: "a", kind: "chore" }),
+    "/long": refusal({ title: "x".repeat(21) }),
+  };
+  assert.equal((failures["/missing"] as ActionError).code, "actions.input_invalid");
+  const server = await serveNativeHttp(async (request, response, url) => {
+    const failure = failures[url.pathname as keyof typeof failures];
+    if (!failure) return false;
+    const locale = (url.searchParams.get("locale") ?? "zh") as "zh" | "en" | "ja";
+    // Thrown in the Host, and as a body that crossed the extension process.
+    if (url.searchParams.get("routed")) runWithLocale(locale, () => sendLocalWebJson(response, 400, actionErrorBody(failure)));
+    else runWithLocale(locale, () => sendUnhandledWebError(response, failure, request));
+    return true;
+  });
+  try {
+    const expected = {
+      zh: { "/missing": "请填写「title」。", "/type": "「count」填的内容类型不对。", "/enum": "「kind」不是可选的值，请从给出的选项里选。", "/long": "「title」太长了，最多 20 个字符。" },
+      en: { "/missing": "Please fill in “title”.", "/type": "“count” has the wrong kind of value.", "/enum": "“kind” isn’t one of the allowed choices.",
+        "/long": "“title” is too long. Keep it to 20 characters or fewer." },
+      ja: { "/missing": "「title」を入力してください。", "/type": "「count」の値の種類が違います。", "/enum": "「kind」は選べる値ではありません。用意された選択肢から選んでください。",
+        "/long": "「title」が長すぎます。20 文字以内にしてください。" },
+    } as const;
+    for (const [locale, words] of Object.entries(expected)) {
+      for (const [path, sentence] of Object.entries(words)) {
+        for (const routed of ["", "&routed=1"]) {
+          const answer = await server.post(`${path}?locale=${locale}${routed}`, "{}");
+          assert.equal(answer.status, 400);
+          assert.equal(answer.body.code, "actions.input_invalid", `${locale} ${path}`);
+          assert.equal(answer.body.error, sentence, `${locale} ${path}${routed}`);
+          if (locale !== "zh") assert.doesNotMatch(String(answer.body.error), /不符合能力合同|请|内容/u, `${locale} ${path}: no Chinese backend sentence`);
+        }
+      }
+    }
   } finally {
     await server.close();
   }

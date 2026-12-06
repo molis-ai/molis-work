@@ -24,9 +24,9 @@ Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**�
 | 本机登录看真实界面（dev 模式起 Auth 与 Molis Work、测试账号） | `docs/cli-and-development.md`「本机登录测试」 |
 | 仓库里放什么 | `docs/system/REPOSITORY-HYGIENE.md` |
 | 开一项需求、什么要用户拍板、该不该落成平台能力（第 4.1 节） | `specs/post-anticorruption-roadmap/reference/development-workflow.md` |
-| 推进路线书的一批：主会话怎样开工、同步 main、评审、入队、收尾 | `specs/post-anticorruption-roadmap/reference/batch-runbook.md` |
+| 推进路线书泳道/批次：Wave 0 合同冻结、目录隔离并行、栈式分支、单轮聚焦评审与合入（决定 85） | `specs/post-anticorruption-roadmap/reference/batch-runbook.md` |
 | 某项任务 | `specs/<task>/spec.md`（开头写状态句，完成后按 `specs/README.md` 归档） |
-| 多会话、工作树、子代理并行 | `docs/system/PARALLEL-DEVELOPMENT.md` |
+| 多会话、工作树、并行写手子代理与 T0/T1/T2 三档测试（决定 85） | `docs/system/PARALLEL-DEVELOPMENT.md` |
 | 改合同、库结构、版本、发版 | `docs/system/CONTRACT-CHANGES.md`、`docs/releases/POLICY.md` |
 | 包归谁、请谁评审 | `docs/SSOT-MATRIX.md`「归属」列、`.github/CODEOWNERS` |
 | 门禁怎么量、红了怎么办 | `tooling/gates/README.md`、`scripts/gates/README.md` |
@@ -60,7 +60,7 @@ Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**�
   - 中央账号（`horizontal/account`）合同以 Auth 仓库为准，不得在 Work 侧独立修改（更新经 Auth 仓库同步脚本生成）。
 - **状态与状态机：** 平台能力的公开状态从 contracts 的[公开词表](docs/platform/STATE-VOCABULARY.md)派生，转换归原来的包；插件自己的 `state_machines` 为**按需自愿申报**（仅对真正存在多方协作或防越权流转的业务对象按需在 Manifest 声明，简单数据模型可直接省略，开发/构建期校验一致性）。运行期仅硬拦越权或非法状态转移，清单次要展示微差降级告警、绝不阻塞插件启动；已申报的状态机经 `system.state-machines` 只读查询（`state_machines.list@1`、`state_machines.get@1`），登记是投影、不建表（`packages/plugin-runtime/README.md`）。
 - **模型调用只经 `horizontal/agent-host`**（唯一依赖 `@prologue/sdk` 的包）。一个 Home 只有一个执行进程，其他入口转发给常驻宿主。
-- **外部插件作者只装 `packages/contracts` 与 `packages/plugin-sdk`。** SDK 只依赖 contracts，不转出私有包；作者和平台共用的运行时工具放在 SDK 里，平台各层取同一份。SDK 算共享核心，改它按共享核心跑全量。
+- **外部插件作者只装 `packages/contracts` 与 `packages/plugin-sdk`。** SDK 只依赖 contracts，不转出私有包；作者和平台共用的运行时工具放在 SDK 里，平台各层取同一份。SDK 算共享核心，改它按共享核心规则验证（决定 85：日常 PR 走 T1 精准受影响测试与护栏，全量仅夜间 `main`、阶段关口与核心引擎换包；见 `docs/system/PARALLEL-DEVELOPMENT.md` 第 3、6–7 节）。
 - **取消、撤权、停用的调用不再写业务记录。** 等模型或外部服务的动作声明 `scheduling: "concurrent"`，返回后 `beforeEffect()` 再按读取时的版本提交。处理器开始前就被拒的只留一行不含内容的诊断。三个由用户定的例外：跨分区移动被拒后平台把对象移回原处（S-35），OAuth 共用刷新的凭据写回（S-95），一轮的开始被拒后任务板上刚被拒的那一步改回「没开始、被拒」（S-18：只认这次起步自己开出的尝试、每种变化只写一次，只写状态与被拒的原因代码、不含工作内容；总规范 §5.9 第 84 条），条件见 `docs/system/SECURITY-INVARIANTS.md`。
 - **开发前阶段：零存量、零迁移、零兼容（2026-11-26 定，2026-11-28 决定 70 扩充）。** 产品尚未对外发布、没有存量用户数据，不保留旧开发 Home、不写任何数据迁移步骤、不保留历史格式读时兼容、不维护开发金样，也不保留休眠期全量升级连续性/回滚引擎（旧本机开发 Home 直接删除并干净重建；仅守单 Home 独占写锁、`CREATE TABLE IF NOT EXISTS` 与多端云同步冲突出口等最小 `C-12` 底线）。改合同或存储结构直接原地修改现行基线与全部仓内消费者，禁止新增历史兼容读取、一次性旧 Home 补丁、插件版本号或库升版方案，也不得就此询问是否保留旧 Home 或写迁移。
 - **可信身份从调用上下文来**，不从输入读；密钥只给引用。
@@ -79,14 +79,15 @@ Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**�
 ## 构建与测试
 
 - **环境与安装：** 锁定 `Node 24.15.x` 与 `pnpm@11.9.0`（见 `package.json` 的 `engines` 与 `packageManager`）；安装用 `pnpm install --frozen-lockfile --offline`。单包构建：`pnpm --filter <包> run build`（`--filter` 在 `run` 前）。
-- **构建与回归隔离：** 改过 `*/src`、`scripts`、`package.json` 后，跑测试前先 `pnpm build`；全量回归期间不改源码、脚本、`package.json` 和 `skills/`，也不并发构建。
-- **定向测试、排队与全量：** 跑测试用 `node scripts/run-tests.mjs <文件…>`，挑相关用例用 `node scripts/affected-tests.mjs`。本机整体构建、工作区清理、类型检查、定向测试（含非浏览器）和健康检查经 `scripts/machine-slot.mjs` 共用重任务槽（默认一个，本机用 `node scripts/machine-slot.mjs capacity <n>` 调多；同一检出同时只占一个），每批默认执行一个测试文件或同时编译至多两个包；单包构建按开发手册显式取槽；**本机不跑全量**（全量交 CI `full-suite` 标签）；停进程只按 `pid`，不用 `pkill`。详见 `docs/system/PARALLEL-DEVELOPMENT.md` 第 5–8 节。
+- **三档分层测试与构建隔离（决定 85）：** 编码循环走 **T0**（单包构建 `pnpm --filter <包> run build` 或 `tsc --noEmit` + 单文件 `node --test`，2–10s，免全局槽）；PR 定稿前执行 1 次 **T1**（`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`）；**T2 全量 `full-suite` 彻底从日常 PR 摘除**，仅夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）在 CI 运行，**本机不跑全量**。回归期间不在该检出改源码、脚本、`package.json` 和 `skills/`，也不并发构建。
+- **机器槽、物理隔离与进程边界：** 重任务（全仓构建、多文件套件、浏览器用例、健康检查）经 `scripts/machine-slot.mjs` 共享并发槽（决定 85 默认按核数扩至 2–3 槽，`MOLIS_WORK_SLOTS` 或 `capacity <n>` 可覆盖；同一检出同时只占一个），1–3 个显式非浏览器单测文件走 T0 免槽快路径；新插件/模块单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零内置插件物理隔离，禁跨插件/脆性文案或总数断言）；停进程只按 `pid`，不用 `pkill`。详见 `docs/system/PARALLEL-DEVELOPMENT.md` 第 5–8 节。
+- **Token 与耗时效率定期自检（`pnpm dev:efficiency`，决定 85）：** 执行三节点自检——① **会话中段脉检**（约每 30 分钟 / 25 次工具调用，或连续 2 次测试/CI 失败后）跑 `pnpm dev:efficiency --hours 4`，命中任一红灯（`TEST_SPAM`、`BUILD_SPAM`、`CI_POLL_LOOP`、`GIT_CHURN`、`COORD_SPAM`、`NON_DEV_RATIO_HIGH > 40%`）立即停下纠偏（切回 T0 单文件 `node --test`、改用 `createIsolatedPluginHarness`、切栈式分支或当场删改脆性测试）；② **PR 定稿 T1 交接**跑 1 次 `pnpm dev:efficiency --hours 24`，有红灯即在 PR 说明中记录纠偏措施；③ **每周 / 阶段关口（`57`/`76`/`90`）**跑 `pnpm dev:efficiency --hours 168`，持续将非开发空转控制在 `< 30%`（详见 `docs/system/PARALLEL-DEVELOPMENT.md` §5.2）。
 - **门禁只守护栏（`113-2`，决定 70）。** CI 里能挡合并的检查只剩守 `C-01..C-12` 或防真实损毁的七道护栏，每道只看当前工作树、要么通过要么失败，不再有对照 merge-base「只许变小」的数字、基线或 `--update`：① 密钥扫描（`pnpm secrets:check`）；② 安全不变量记录点名的测试存在且 CI 在跑；③ 包边界（`pnpm boundary:check`：依赖方向与环、deep import、只用 `node:sqlite`、插件代码不碰 Node 内置、平台不 import 插件包、安装包自检）；④ 表的主人；⑤ 测试证据有效：测试双加载绝对零（同一测试进程不能既读 `src` 又读包名/`dist`，可用 `node scripts/test-imports.mjs --write` 修复），拒绝用例不用只带字符串的 `assert.throws`/`assert.rejects`（它接受任何错误）；⑥ 生成与 vendored 文件、界面词一致（插件登记表、vendor 来源记录、界面翻译）；⑦ 平台代码不点名插件：必须为零，主线上还剩的每一处逐文件登记在 `tooling/gates/platform-plugin-names.json`（写明由哪一项或哪条线删），名单外新写一处即失败，只许删行、不许加行（用户 2026-12-05）。②④⑤⑥⑦ 由 `pnpm health:check` 一次跑完。Biome 留作 `pnpm lint` 与编辑器提醒，不进 CI；`pnpm test:security`、`pnpm test:contracts` 照常在 CI 里跑。口径见 `tooling/gates/README.md`。
 - **公开 API 与合并：** 中央版本表、版本声明与开发前 v1 锁定检查、动作合同快照、公开 API 快照（原 `tooling/gates/api/` 与 `pnpm api:update`）和合并驱动（原 `pnpm merge:regenerate`）都已在 `113-2` 退役（版本号直接写在用它的地方；同步 `main` 后照常解冲突）。有意改公开 API（contracts 子路径、插件 SDK、包的 `./contract`）时在 PR 里写对调用方的影响（不新增插件版本号、库升级段或历史格式兼容），不再机器核对，评审时看。
 - **页面资源与首屏字节是按需工具（`113-2` G2 起不卡 CI）：** 想看体积时跑静态资源（`pnpm page-assets:check`）与首屏字节（`node scripts/gates/first-screen.mjs --base origin/main`），对照 `tooling/gates/page-asset-budgets.json` 的路由、总载荷与首屏冷热参考值；调高预算表上限或把资源移出路由在 PR 里写明原因、评审时看（量法见 `docs/cli-and-development.md`「页面资源体积」「首屏字节」）；函数与文件长度、调用次数、插件样式条数、错误码前缀登记等只许变小的数字锁已在同批退役，建议写在开发规范与 Skill 里、评审时看。改共用样式或外壳另跑 `pnpm visual:compare`。
 - **原生与脚本检查：** 改 Rust（`apps/desktop`、`server/src/sync`、`apps/sync-worker`）、Swift 或 `.sh`/`.py` 时，跑 `node scripts/gates/native-checks.mjs <rust|swift|shell|python>`（对应 CI 的 `native-checks` 作业与 `checks` 作业里的 shell/Python 一步）。
 - spec 的验收标准逐条带编号，证明它的测试在名字或注释里写出编号（`specs/README.md`「验收编号」）。
-- 不为变绿而跳过、放宽或删除断言；先分清产品回归、预期变化、测试缺陷、环境与时序。偶发失败写进 `tests/quarantine.json`（带 owner 与到期日），不从 `tests/ci-product-subset.txt` 删行（规则见 `docs/system/PACKAGE-BOUNDARIES.md`「产品子集作业」）。
+- 不为变绿而跳过、放宽或删除有效断言；先分清产品回归、预期变化、测试缺陷、环境与时序。**存量重测童子军法则与脆测防滑坡红线（决定 85）**：后续泳道改到某插件时顺手将其重型整机单测迁至 `createIsolatedPluginHarness` 并清重复；若合理改动触发无关的白盒脆性测试（硬编码文案/精确总数/私有 DOM 或无故拉起全量无关插件），当场改写或删除该脆测，但**严禁**借此触碰或削弱 `C-01..C-12` 安全拒绝或公开合同断言，且必须在 PR 说明中逐条列出删改的脆测文件与理由（见 `docs/system/PARALLEL-DEVELOPMENT.md` 第 6 节）。偶发失败写进 `tests/quarantine.json`（带 owner 与到期日），不随意从 `tests/ci-product-subset.txt` 删行（规则见 `docs/system/PACKAGE-BOUNDARIES.md`「产品子集作业」）。
 - 插件创作台的旧 380 条回放门禁（`studio:replay`）已随 `113-5` 波 2 删除旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替；提示词默认正文改动不再要求手工升 `version` 或维护 `content-versions`（`113-2` 退役版本脚本、`127-1` 改由正文哈希自动检测，见决定 74）。
 - 测试截图默认写进已忽略的 `.impeccable/qa/review/`；常规评审截图使用 `shouldSaveReviewScreenshots()`（`MOLIS_WORK_SAVE_SCREENSHOTS=1` 按需开启），仅失败诊断和像素断言测试无条件截屏；入库的评审图只许刷新已有的（`docs/system/REPOSITORY-HYGIENE.md`）。
 - **测试卫生防膨胀与「三不写」铁律：** 修 bug 或加断言优先并入对应功能/owner 测试文件，不按单次修复或单次收口新开一次性小文件；浏览器测试同夹具场景复用单个 Chrome 实例，不用超过 500ms 的硬编码 `sleep` 替代真实 DOM/事件就绪条件；不把抓图脚本写进 `*.test.ts`。坚持测试**「三不写」**：① 不写锁死任意数值、字面风格/文案细节或内部私有实现的脆弱测试；② 不写服务于非安全机械限流、人工冷却或伪严谨拦截的测试；③ 不写用源码字符串正则或机械计数充数的测试（如收口清单 / spec 文案正则检查）。真安全测试聚焦断言 `C-01..C-12` 的真实拒绝语义本身。
@@ -94,6 +95,7 @@ Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**�
 
 ## 协作
 
-- **工作树与真实 Home 隔离：** 同一台机器上常有多个会话与工作树，开工前看 `git worktree list`；从最新 `origin/main` 开独立工作树，不在主检出里改、不重置或覆盖别人的未提交改动，只提交自己的。测试与预览一律用隔离 Home（`MOLIS_WORK_HOME` 或 `pnpm dev`），不直接动真实 Home（`~/.molis-work`，常驻服务占 `4173` / `4207` / `4208` 与唯一存储锁）。
+- **开工前 30 秒研发模式评估（Mode S / L / P / C，决定 85）：** 开工前先按需求四问选模式、不搞一刀切——**Mode C**（触碰 `C-01..C-12` / `storage` / `kernel` / `@prologue/sdk` 换包 / CI / 发版：独占单写手、先问红线、真拒绝测试＋独立复验、引擎换包走 T2）、**Mode P**（跨 `≥3` 目录正交插件或共享合同：`<200` 行 Wave 0 冻结→并行泳道/Swarm＋枢纽写锁）、**Mode L**（单模块多步骤或依赖未合入上游：1 条高内聚泳道分支有序 commit 或栈式分支，不拆串行小 PR）、**Mode S**（单包小修：1 短会话 1 PR、T0→单次 T1，不开 Swarm、不跑 `full-suite`），详见 `specs/post-anticorruption-roadmap/reference/batch-runbook.md` 第零节与 `docs/system/PARALLEL-DEVELOPMENT.md` §1。
+- **工作树与真实 Home 隔离：** 同一台机器上常有多个会话与工作树，开工前看 `git worktree list`；优先用 `pnpm worktree:new <lane>`（支持 `--from <ref>` 栈式分支与安全构建缓存预热）从最新 `origin/main` 开独立工作树，不在主检出里改、不重置或覆盖别人的未提交改动，只提交自己的。测试与预览一律用隔离 Home（`MOLIS_WORK_HOME` 或 `pnpm dev`），不直接动真实 Home（`~/.molis-work`，常驻服务占 `4173` / `4207` / `4208` 与唯一存储锁）。
 - **以下红线必须先问用户：** 触碰正在运行的本机真实 Home（按指示重建时可直接清空重建，无需保留旧数据）、换 `vendor/prologue-sdk/` 或改上游、推送 / 开 PR / 发版 / 改版本号、改门禁或 CI、改变产品语义或推翻已定决定。**开发前阶段一律禁止新增历史兼容读取、数据迁移步骤或旧 Home 一次性补丁，也不得就此向用户提出迁移方案。**
-- **并行规则与包登记：** 并行开发规矩见 `docs/system/PARALLEL-DEVELOPMENT.md`；包归属与 CODEOWNERS 规则维护在 `scripts/package-owners.mjs`（改了跑 `node scripts/package-owners.mjs --write`），包成熟度维护在 `scripts/workspace-packages.mjs`（内置插件写在各自 `package.json` 的 `"molis-work"` 块，变更同步 `docs/SSOT-MATRIX.md` 并由 `pnpm boundary:check` 核对）。
+- **并行规则与包登记（决定 85）：** 执行 Wave 0 合同冻结、目录隔离并行泳道（允许泳道内对互不重叠子目录派并行写手子代理）、栈式分支、枢纽文件写锁、单轮聚焦评审、去仪式自治（废除手工双刷 `#1743` 认领板与 `sleep` 轮询 CI）与会话分角色治理（写手会话短平快、PR 完成即关；统筹会话保持常驻且上下文极薄——只留摘要与 `#seq`、不贴大文件/长日志、波次边界 `/compact`），详见 `docs/system/PARALLEL-DEVELOPMENT.md` 与 `specs/post-anticorruption-roadmap/reference/batch-runbook.md`；包归属与 CODEOWNERS 规则维护在 `scripts/package-owners.mjs`（改了跑 `node scripts/package-owners.mjs --write`），包成熟度维护在 `scripts/workspace-packages.mjs`（内置插件写在各自 `package.json` 的 `"molis-work"` 块，变更同步 `docs/SSOT-MATRIX.md` 并由 `pnpm boundary:check` 核对）。

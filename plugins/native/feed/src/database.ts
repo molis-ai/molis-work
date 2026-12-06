@@ -12,7 +12,6 @@ import { FEED_MISSED_PULLS_SCHEMA_SQL, SOURCES_SCHEMA_SQL } from "./store/source
  */
 export const FEED_PROJECT_DATABASE: PluginDatabaseDeclaration = {
   version: 1,
-  upgrades: [],
   schema: [FEED_OUT_RULES_SCHEMA_SQL, FEED_ITEMS_SCHEMA_SQL, SOURCES_SCHEMA_SQL, SIGNALS_SCHEMA_SQL, LISTENER_SCHEMA_SQL, FEED_MISSED_PULLS_SCHEMA_SQL].join("\n"),
   read_permission: "storage:private",
   write_permission: "storage:private",

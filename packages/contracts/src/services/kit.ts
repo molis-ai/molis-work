@@ -3,8 +3,8 @@ import { defineErrorCodes, type ActionDefinition, type ActionSchema } from "../p
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema as object } from "../platform/object-schema.js";
 import {
-  KIT_ENTRY_SCHEMA, KIT_MANAGE_LINK_SCHEMA, KIT_PACK_ID_SCHEMA, KIT_PLUGIN_SOURCE_SCHEMA, KIT_UPGRADED_SCHEMA, KIT_VERSION_SCHEMA,
-  type KitEntry, type KitEntryKey, type KitKind, type KitManageLink, type KitPackId, type KitReportedEntry, type KitSource, type KitVersion,
+  KIT_ENTRY_SCHEMA, KIT_MANAGE_LINK_SCHEMA, KIT_PACK_ID_SCHEMA, KIT_PLUGIN_SOURCE_SCHEMA,
+  type KitEntry, type KitEntryKey, type KitKind, type KitManageLink, type KitPackId, type KitReportedEntry, type KitSource,
 } from "../platform/kit-report.js";
 import type { PromptOverridesFile, SkillSelection } from "./agent-definitions.js";
 import { SKILL_SCENE_CHOICE_SCHEMA, type SkillSceneChoice } from "./skills.js";
@@ -56,9 +56,6 @@ export interface KitPack {
   description: string;
   /** For a plugin pack: its installation (stamped from the install record); absent for the two system packs. */
   source?: Extract<KitSource, { kind: "plugin" }>;
-  version?: KitVersion;
-  /** The last upgrade, from the install record: SemVer before and after. */
-  upgraded?: { from: string; to: string; at: string };
   state: KitPackState;
   /** Roles in order; each with its own prompts. A plugin pack's role-less prompts hang under `{ kind: "assistant" }` (§4.2). */
   roles: Array<{ role: KitEntryKey; prompts: KitEntryKey[] }>;
@@ -88,8 +85,6 @@ export interface KitCatalog {
 export interface PluginPackageExportRequest { install_id: string }
 export interface PluginPackageExport {
   plugin_id: string;
-  version: string;
-  /** The signing key named by the retained package export. */
   filename: string;
   media_type: "application/json";
   /** The bundle JSON exactly as the Host keeps it from the install: never re-encoded. */
@@ -101,7 +96,7 @@ export interface KitPackFile {
   format: "molis.kit-pack";
   format_version: 1;
   exported_at: string;
-  pack: { name: string; plugin_id?: string; version?: string };
+  pack: { name: string; plugin_id?: string };
   /** The content package exactly as kept (`plugins.package.export@1`), when the pack is an exportable content package. */
   package?: PluginPackageExport;
   /** The person's own edits of this pack's prompts (`agent-definitions.prompt-overrides.export@1`). */
@@ -127,7 +122,7 @@ const PACK_STATE_SCHEMA = { oneOf: [object({ kind: { const: "uninstalled" } }), 
 /** `KitPack`, closed. */
 export const KIT_PACK_SCHEMA: ActionSchema = object({
   pack_id: KIT_PACK_ID_SCHEMA, kind: { enum: ["plugin", "builtin", "characters"] }, name: id, description: text,
-  source: KIT_PLUGIN_SOURCE_SCHEMA, version: KIT_VERSION_SCHEMA, upgraded: KIT_UPGRADED_SCHEMA, state: PACK_STATE_SCHEMA,
+  source: KIT_PLUGIN_SOURCE_SCHEMA, state: PACK_STATE_SCHEMA,
   roles: { type: "array", items: object({ role: keys.items, prompts: keys }) }, skills: keys, mcp: keys, tools: keys,
   manage: KIT_MANAGE_LINK_SCHEMA, export: object({ package: { type: "boolean" }, prompt_overrides: { type: "boolean" }, references: { type: "boolean" } }),
 }, ["pack_id", "kind", "name", "description", "state", "roles", "skills", "mcp", "tools", "export"]);

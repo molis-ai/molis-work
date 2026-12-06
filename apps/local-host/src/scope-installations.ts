@@ -30,7 +30,7 @@ export interface ScopeInstallation extends InstalledPluginEntry {
 
 /** Installation identity, including its current state, is rechecked after any asynchronous permission check. */
 function currentInstallation(record: PluginInstanceRecord, current: () => PluginInstanceRecord | null): () => void {
-  const identity = (value: PluginInstanceRecord) => [value.install_id, value.installation_generation, value.plugin_id, value.version,
+  const identity = (value: PluginInstanceRecord) => [value.install_id, value.installation_generation, value.plugin_id,
     value.manifest_digest, value.state, value.grants];
   const expected = identity(record);
   return () => {
@@ -48,7 +48,6 @@ function currentWords(record: PluginInstanceRecord, supervisors: readonly (Plugi
   for (const supervisor of supervisors) {
     const source = supervisor?.activeInstance?.(record.plugin_id)?.source?.();
     if (source && source.activation.install_id === record.install_id && source.activation.installation_generation === record.installation_generation
-      && source.manifest.version === record.version
       && pluginManifestDigest(source.manifest) === record.manifest_digest) return pluginTextReader(source.activation);
   }
   return registeredInstallationText(record);
@@ -205,7 +204,7 @@ export async function keptUninstalled(source: ProjectPluginHost, reference: Loca
 
 /** The install record supplies the identity and publisher shown in the kit. */
 export function kitPluginSource(record: PluginInstanceRecord, manifest: PluginManifest | undefined, title = manifest?.name ?? record.plugin_id): Extract<KitSource, { kind: "plugin" }> {
-  return { kind: "plugin", plugin_id: record.plugin_id, title, version: record.version, install_id: record.install_id,
+  return { kind: "plugin", plugin_id: record.plugin_id, title, install_id: record.install_id,
     publisher_label: manifest?.publisher.publisher_id ?? record.publisher_id };
 }
 

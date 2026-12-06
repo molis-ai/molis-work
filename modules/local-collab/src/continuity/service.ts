@@ -224,14 +224,14 @@ export class ContinuityService {
         : [];
       return {format:"molis-work-assets",version:1,source_project_id:projectId,title:scope.title,sections,
         artifacts:artifacts.map(a => ({artifact_id:a.artifact_id,version:a.version,artifact_type_id:a.artifact_type_id,schema_version:a.schema_version,
-          owner_actor_id:a.owner_actor_id,producer:{plugin_id:a.producer_plugin_id,plugin_version:a.producer_plugin_version,binding_signature:a.producer_binding_signature},
+          owner_actor_id:a.owner_actor_id,producer:{plugin_id:a.producer_plugin_id,binding_signature:a.producer_binding_signature},
           content:a.content_kind === "inline" ? {kind:"inline",payload:a.payload} : {kind:"reference",content_ref:`unavailable://${encodeURIComponent(a.artifact_id)}/${a.version}`,digest:a.content_digest,size_bytes:a.size_bytes,available:false},
           expected_digest:a.content_digest,metadata:typeof a.metadata.title === "string" ? {title:a.metadata.title} : {},scope:a.scope,
           // A 成果 travels with its origin, title and media type; its trace names process items that stay on the source device.
           origin:a.origin,title:a.title,media_type:a.media_type,trace:[],
           availability:a.availability,lifecycle_state:a.lifecycle_state,supersedes_version:null,
           source_supersedes_version:a.supersedes_version})),
-        dependencies:artifacts.map(a => ({plugin_id:a.producer_plugin_id,plugin_version:a.producer_plugin_version,credential_required:a.content_kind === "reference"})),
+        dependencies:artifacts.map(a => ({plugin_id:a.producer_plugin_id,credential_required:a.content_kind === "reference"})),
         notes:["只包含明确选中的固定成果版本和目标接续摘要。","目标摘要不包含原项目完整事件历史、权限或完成验收证据。","外部引用不携带文件路径和凭据，换设备后保持不可用，须重新连接来源。"]};
     });
   }

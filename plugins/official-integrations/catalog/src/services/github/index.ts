@@ -14,10 +14,6 @@ export { readResearchLibrary, type ResearchLibraryEntry } from "./research-libra
 
 export const githubIntegrationManifest = {
   plugin_uuid: "07f1ab23-3499-4e60-b804-8c6150d9c277",
-  // 1.2.0: the account check moved to the connector action `connectors.account.read`.
-  // 1.3.0: declares its connection service and its Feed source (`connection_services`, `integrations`).
-  // 1.4.0: declares its OAuth flow as data (W5-11).
-  version: "1.5.0",
   name: "GitHub",
   kind: "integration",
   publisher: {

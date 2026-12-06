@@ -88,7 +88,6 @@ export function parseArtifactSubjectId(subjectId: string): ArtifactReference | n
 
 export interface ArtifactProducerIdentity {
   plugin_id: string;
-  plugin_version: string;
   binding_signature: string;
 }
 
@@ -125,7 +124,6 @@ export interface FixedVersionRecord extends ArtifactReference {
   artifact_type_id: string;
   schema_version: number;
   producer_plugin_id: string;
-  producer_plugin_version: string;
   producer_binding_signature: string;
   owner_actor_id: string;
   content_kind: ArtifactContentInput["kind"];

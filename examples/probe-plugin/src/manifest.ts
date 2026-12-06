@@ -5,8 +5,6 @@ import { probeMethods } from "./methods.js";
 export const PROBE_PLUGIN_ID = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
 /** The plugin's key inside a project. */
 export const PROBE_PROJECT_PLUGIN_ID = "probe";
-/** Its tests raise this to walk an upgrade; the Host follows the build's version for a built-in. */
-export const PROBE_VERSION = "1.0.0";
 
 /**
  * The probe's whole surface is declarations the platform reads (W4-01): one route, an undoable command, a search source, a file
@@ -14,7 +12,6 @@ export const PROBE_VERSION = "1.0.0";
  */
 export const probeManifest: PluginManifest = {
   plugin_uuid: PROBE_PLUGIN_ID,
-  version: PROBE_VERSION,
   name: "Probe",
   summary: "只为测试平台的生命周期：记下几条笔记，可搜索、可在侧栏文件里看到、可撤销。",
   kind: "app",

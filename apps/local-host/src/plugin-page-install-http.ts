@@ -3,14 +3,12 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import {
   ActionError,
   defineErrorCodes,
-  type ActionUserAction,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { installedStageSurface } from "./installed-stage-section.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { pluginInstallActions } from "./plugin-install-actions.js";
-import { withPackageDiscardEntry } from "./plugin-consent-settings-entry.js";
 import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
 import type { WebRequestContext } from "./web-route-table.js";
 
@@ -49,13 +47,11 @@ export interface PageInstallPermission {
 
 /** What only the trusted shell reads (never the frame): the package as the Host verified it, and how it stands against what is installed. */
 export interface PageInstallView {
-  kept_data_incompatible: boolean;
   preview_id: string;
   plugin_id: string;
   name: string;
-  version: string;
-  /** The display version currently installed under this UUID, or null on first installation. */
-  from_version: string | null;
+  /** Other content of this UUID is installed: confirming replaces it. */
+  replacing: boolean;
   replacing_author?: string;
   /** An earlier uninstall of this UUID left kept data or agreements in force that this other content takes over. */
   takes_over_uninstalled?: { data_kept: boolean; agreements_kept: boolean };
@@ -82,11 +78,10 @@ const sheetClient = (
   context: WebRequestContext,
   project: LocalHostProjectReference,
   page: ReturnType<typeof trustedPluginPage>["page"],
-  action?: ActionUserAction,
 ): Promise<BoundActionClient> =>
   pageOwnerClient(context, project, page, {
     actor_kind: "user",
-    user_action: action ?? {
+    user_action: {
       source: "web",
       conversation_ref: `web:${project.project_id}`,
       message_ref: `web:request:${randomUUID()}`,
@@ -133,11 +128,9 @@ export async function pagePackageInstall(
     return {
       preview_id: shown.preview_id,
       already_installed: shown.already_installed && Boolean(installed),
-      kept_data_incompatible: shown.kept_data_incompatible,
       plugin_id: shown.preview.plugin_id,
       name: shown.name,
-      version: shown.preview.version,
-      from_version: shown.replacing_version,
+      replacing: shown.replacing,
       ...(shown.replacing_author !== undefined ? { replacing_author: shown.replacing_author } : {}),
       ...(shown.takes_over_uninstalled ? { takes_over_uninstalled: shown.takes_over_uninstalled } : {}),
       ...(shown.already_installed && !installed ? { installed_elsewhere: true as const } : {}),
@@ -160,8 +153,7 @@ export async function pagePackageInstall(
   if (
     body?.operation === "confirm" &&
     typeof body.preview_id === "string" &&
-    (body.discard_kept_data === undefined || typeof body.discard_kept_data === "boolean") &&
-    keys.every((key) => ["operation", "preview_id", "discard_kept_data"].includes(key))
+    keys.every((key) => ["operation", "preview_id"].includes(key))
   ) {
     const sheet = sheets.get(body.preview_id);
     // The preview is the one this page's sheet showed the person, in this project; another page's, or one that has lapsed, installs nothing.
@@ -169,14 +161,9 @@ export async function pagePackageInstall(
       throw pageInstallErrors.preview_unknown("这次安装的确认已经失效，请重新打开");
     sheets.delete(body.preview_id);
     const preview_id = body.preview_id;
-    const confirm = async (action?: ActionUserAction) => {
-      const client = await sheetClient(context, project, page, action);
-      await page.beforeEffect();
-      return client.invoke(pluginInstallActions.confirm, {
-        preview_id, consent: true, ...(action ? { discard_kept_data: true } : {}),
-      });
-    };
-    const done = body.discard_kept_data === true ? await withPackageDiscardEntry(preview_id, confirm) : await confirm();
+    const client = await sheetClient(context, project, page);
+    await page.beforeEffect();
+    const done = await client.invoke(pluginInstallActions.confirm, { preview_id, consent: true });
     // Where the installed plugin opens, for the sheet's own 「打开」: the shell's, never told to the page.
     const release = sheet.home
       ? undefined

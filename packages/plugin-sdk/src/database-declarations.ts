@@ -6,8 +6,7 @@ import { isRecord } from "./json-value.js";
 import { partitionDeletionProblems, pinnedRowsProblems } from "./partition-library-declarations.js";
 
 const SCOPES = ["project", "home", "partition"] as const;
-const DECLARATION_FIELDS = new Set(["version", "schema", "read_permission", "write_permission", "upgrades"]);
-const STEP_FIELDS = new Set(["from", "sql", "reduces_rows"]);
+const DECLARATION_FIELDS = new Set(["version", "schema", "read_permission", "write_permission"]);
 /** A partition's own library may name the table its pinned 成果 versions are recorded on, and what a project's deletion says of it. */
 const PARTITION_FIELDS = new Set([...DECLARATION_FIELDS, "pinned_rows", "deletion"]);
 const PARTITION_SCHEMA_LIMITS = { bytes: 256 * 1024, statements: 128 } as const;
@@ -42,36 +41,8 @@ function declarationProblems(scope: (typeof SCOPES)[number], declaration: unknow
     const permission = declaration[field];
     if (typeof permission !== "string" || !permissions.has(permission)) problems.push(`${path}.${field} 必须是这份 Manifest 在 permissions 里声明的权限`);
   }
-  problems.push(...upgradeStepsProblems(path, declaration.upgrades, declaration.version));
   if (scope === "partition" && declaration.pinned_rows !== undefined) problems.push(...pinnedRowsProblems(`${path}.pinned_rows`, declaration.pinned_rows, declaration.schema));
   if (scope === "partition") problems.push(...partitionDeletionProblems(`${path}.deletion`, declaration.deletion));
-  return problems;
-}
-
-/**
- * The shape of `upgrades` (upgrade-chain-design §2.4): steps of SQL, each `from` once, below the declaration's version. Which statements a
- * step may hold, and that the chain reaches the version from where a library is, are the platform's checks (`packages/plugin-runtime`).
- */
-function upgradeStepsProblems(path: string, steps: unknown, version: unknown): string[] {
-  if (steps === undefined) return [];
-  if (!Array.isArray(steps)) return [`${path}.upgrades 必须是升级段的数组`];
-  const problems: string[] = [], seen = new Set<number>();
-  steps.forEach((step: unknown, index) => {
-    const at = `${path}.upgrades[${index}]`;
-    if (!isRecord(step)) { problems.push(`${at} 必须为对象`); return; }
-    const unknown = Object.keys(step).filter(field => !STEP_FIELDS.has(field));
-    if (unknown.length > 0) problems.push(`${at} 不认这些字段：${unknown.join("、")}（升级段只有 SQL）`);
-    const from = step.from;
-    if (typeof from !== "number" || !Number.isSafeInteger(from) || from < 1 || (typeof version === "number" && from >= version)) {
-      problems.push(`${at}.from 必须是 1 到 version - 1 之间的整数`);
-    } else if (seen.has(from)) problems.push(`${at}.from 重复：每个版本只能有一段`);
-    else seen.add(from);
-    if (typeof step.sql !== "string" || step.sql.trim().length === 0) problems.push(`${at}.sql 必须写出这一段的语句`);
-    const reduces = step.reduces_rows;
-    if (reduces !== undefined && (!Array.isArray(reduces) || !reduces.every(table => typeof table === "string" && table.length > 0))) {
-      problems.push(`${at}.reduces_rows 必须是表名的数组`);
-    }
-  });
   return problems;
 }
 

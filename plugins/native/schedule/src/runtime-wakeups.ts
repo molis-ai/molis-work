@@ -6,7 +6,7 @@ import { scheduleInstallations } from "./runtime-installations.js";
 import type { ScheduleRuntime } from "./runtime-actions.js";
 import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
-import { scheduleManifest, SCHEDULE_PLUGIN_ID } from "./manifest.js";
+import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
 import { roundRole, type ScheduleTaskGrants } from "./task-grants.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { handleScheduleTaskWakeup, type ScheduledTaskRunner } from "./wakeup.js";
@@ -74,7 +74,7 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
       await services.actions?.invoke(observationActions.report, { facts: [{
         fact: "4bf2ba62-9fbf-4992-afb8-a439d8224336.task_turn", stage: delivered ? "completed" : "executed", outcome: delivered ? "succeeded" : "failed",
         occurred_at: turn.created_at, work: { work_ref: turn.turn_id }, subjects: [{ kind: "schedule_task", id: turn.task_id }],
-        conditions: { plugin: { id: SCHEDULE_PLUGIN_ID, version: scheduleManifest.version } },
+        conditions: { plugin: { id: SCHEDULE_PLUGIN_ID } },
       }] });
     });
   }
@@ -96,7 +96,7 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
       const beforeEffect = () => {
         control.beforeEffect();
         const current = owners.current(run.pluginId);
-        if (!current || current.install_id !== run.installationId || current.installation_generation !== run.installationGeneration || current.version !== installation.version) {
+        if (!current || current.install_id !== run.installationId || current.installation_generation !== run.installationGeneration) {
           throw new ActionError("actions.plugin_unavailable", "定时操作的安装执行入口已改变");
         }
       };

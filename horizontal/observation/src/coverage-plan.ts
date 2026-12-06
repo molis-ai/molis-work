@@ -37,7 +37,8 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Project guidance proposals and the person's answer to them (`projects.guidance.propose`, `.withdraw`, `.decide`) use the same action exit.
   // The person's home layout — updated by the person or the assistant (`surfaces.home-layout.save`), undone (`.undo`) and back to the default (`.reset`) — uses the same action exit.
   // The action exit also covers the work line's `mainline.line.contains` and `background.tasks.decide` and Coding's `agent.reviews.pending-ids` and `agent.write-checks.read`.
-  // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a) and `plugin_builder.build` use this catalog exit.
+  // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a), `plugin_builder.build` and
+  // `plugin_builder.package` (3b: the latest build as an install package; installing it is the install sheet's own action) use this catalog exit.
   // So do its Advanced Settings (`plugin_builder.settings.get`, `.save`, `.reset`), its builder's conversation (`plugin_builder.session.send`,
   // `.get`, `.control`; the rounds themselves are the Agent Host's runs, recorded as every round is) and its sandbox (`plugin_builder.sandbox.test`,
   // `.invoke`, `.reset`; the sandboxed plugin's own calls are feedback inside that action, not the person's records).

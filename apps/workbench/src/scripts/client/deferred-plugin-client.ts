@@ -9,7 +9,16 @@ import { slowSurface } from "./slow-surface.js";
 export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
   // Each failure says what went wrong (F-21); the toast carries it, and the button on the surface only offers to load it again.
   const packs = ${JSON.stringify(deferredSurfaceClients().map(({ id, plugin_id, bundle, assets, searchRow, recordRow }) => [id, plugin_id, bundle, assets, searchRow, recordRow]))}.map(([id, plugin_id, bundle, assets, searchRow, recordRow]) => ({ id, plugin_id, bundle, assets, searchRow, recordRow }));
-  const scripts = new Map(), mounting = new WeakMap(), selections = new WeakMap();
+  const scripts = new Map(), mounting = new WeakMap(), selections = new WeakMap(), records = new WeakMap();
+  // A record asked of a framed page that is not mounted yet (\`open-record\`) is handed to its frame once the frame listens; the
+  // ask is answered \`false\` when the mount fails or the page is put away first.
+  const framed = root => Boolean(root.dataset.pluginPageSource || packs.find(pack => pack.id === (root.dataset.pluginClient || root.dataset.workSurface))?.plugin_id);
+  const releaseRecord = (root, mounted) => {
+    const ask = records.get(root);
+    if (!ask) return;
+    records.delete(root);
+    if (!mounted || document.dispatchEvent(new CustomEvent('molis-work:open-record', { cancelable: true, detail: ask }))) ask.reply(false);
+  };
   const scope = host.scope;
   const platformScripts = ${JSON.stringify(PLATFORM_SURFACE_CLIENT_PATHS)};
   const loadPlatformClient = id => Object.hasOwn(platformScripts, id) ? load(platformScripts[id])
@@ -69,7 +78,7 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
         if (pack.plugin_id) {
           await frameAssets(root);
           if (!root.isConnected || scope.signal.aborted) return;
-          if(root.closest('[hidden], [data-surface-pool]')){mounting.delete(root);settle(root,'idle');return;}
+          if(root.closest('[hidden], [data-surface-pool]')){mounting.delete(root);settle(root,'idle');releaseRecord(root,false);return;}
           await globalThis.molisPluginFrames.mount(root, host, pack);
         } else {
           for (const asset of pack.assets) await noted(root, load(asset));
@@ -85,7 +94,9 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
           selections.delete(root);
           root.dispatchEvent(new CustomEvent('molis-work:select-item', { detail }));
         }
+        releaseRecord(root, true);
       } catch (error) {
+        releaseRecord(root, false);
         if (!root.isConnected || scope.signal.aborted) return;
         settle(root, 'failed'); mounting.delete(root);
         const notice = document.createElement('div'); notice.style.cssText = 'position:absolute;right:12px;top:12px;z-index:30';
@@ -103,6 +114,18 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
     const detail = event.detail;
     selections.set(root, detail);
     event.stopImmediatePropagation(); void prepare(root, detail?.intent === "restore" ? "restore" : "open");
+  }, true);
+  document.addEventListener('molis-work:open-record', event => {
+    const ask = event.detail;
+    if (event.defaultPrevented || typeof ask?.surface !== 'string' || typeof ask.reply !== 'function') return;
+    const root = [...document.querySelectorAll('[data-deferred-surface]')].find(root => root.dataset.workSurface === ask.surface
+      && !root.closest('[hidden], [data-surface-pool]') && framed(root));
+    if (!root) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    // The latest ask stands, as the latest selection does.
+    records.get(root)?.reply(false);
+    records.set(root, ask);
+    void prepare(root);
   }, true);
   const visible = () => document.querySelectorAll('[data-deferred-surface]').forEach(root => {
     if (!root.closest('[hidden], [data-surface-pool]') && root.dataset.uiClientState !== 'failed') void prepare(root);

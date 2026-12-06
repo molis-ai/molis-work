@@ -42,8 +42,8 @@ export async function servePluginInstall(request: IncomingMessage, response: Ser
       user_action: { source: "management" as const, conversation_ref: `management:${reference.project_id}`, message_ref: `management:plugin-install:${step}` } });
     const preview = await client.invoke(person("preview"), ref(pluginInstallActions.preview), { bundle: body.bundle }) as PluginInstallPreviewResult;
     if (body.confirm !== true) {
-      const { plugin_id, version } = preview.preview;
-      sendJson(response, 200, preview.already_installed_here ? { preview, installed: { plugin_id, version } } : { preview });
+      const { plugin_id } = preview.preview;
+      sendJson(response, 200, preview.already_installed_here ? { preview, installed: { plugin_id } } : { preview });
       return;
     }
     const installed = await client.invoke(person("confirm"), ref(pluginInstallActions.confirm),

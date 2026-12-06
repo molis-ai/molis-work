@@ -37,7 +37,7 @@ const state_machines = [collection.describe()];
 
 ## 改已保存的状态
 
-所有插件（内置、创作台与外部安装完全一致，取消插件版本号、第三方签名包特例与休眠期 `upgrades` 升级链，见决定 70）的状态机与独立分区库均按现行结构原地演进；开发期旧本机开发 Home 直接清空重建，不写迁移（`docs/system/CONTRACT-CHANGES.md` 第 3 节）。发布破坏性结构变化的新版插件时，新插件分配全新唯一 UUID 并启用全新独立分区库（旧插件与旧库保持不动）；确有承接旧数据需求时，由新插件声明前代插件 UUID 并调用平台轻量可选迁移工具完成一次性状态映射。发布与跨项目放置读取原对象的状态和修订号，流水账存在同一主人独立分区库里。
+All plugins (built-in, Studio-made and installed alike; decision 70 removed plugin versions, the signed-package special case and plugin library `upgrades` steps) evolve their state machines and partition libraries in place on the current structure; during development an old local dev Home is wiped and rebuilt, with no migration (`docs/system/CONTRACT-CHANGES.md` section 3). A plugin whose library structure changes in a breaking way is published as a new plugin with a new UUID and a new partition library (the old plugin and its library stay untouched); a way for the new plugin to take over the old data comes later. Publishing and cross-project placement read the original object's state and revision, and the log lives in the same owner's partition library.
 
 ## 启动核对与查询
 

@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPage } from "./pagination.js";
 import { randomUUID } from "node:crypto";
 import type { PagesCommentAnchor, PagesCommentMessage, PagesCommentThread, PagesRecord } from "./contract.js";
 import { pagesErrors } from "./error.js";
@@ -36,6 +38,12 @@ export function pageAnnotations(body: PagesRecord["body"]): Map<string, { text: 
 export class PagesComments {
   constructor(private readonly db: PagesSql, private readonly atomically: <T>(run: () => T) => T,
     private readonly page: (id: string) => PagesRecord) {}
+
+  pageOfThreads(pageId: string, request: PageRequest): Page<PagesCommentThread> {
+    const marks = pageAnnotations(this.page(pageId).body);
+    return readPage(this.db, request, "SELECT body, created_at, thread_id FROM page_comments WHERE page_id = ?", [pageId], ["created_at", "thread_id"],
+      row => this.present(JSON.parse(String(row.body)) as StoredThread, marks));
+  }
 
   list(pageId: string): PagesCommentThread[] {
     const page = this.page(pageId);

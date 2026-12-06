@@ -30,9 +30,11 @@ export async function createDeck(page: PptPage): Promise<void> {
   page.placed({ verb: "created", title: payload.presentation.title, object: { kind: "presentation", id: payload.presentation.id } });
 }
 
-export async function openDeck(page: PptPage, id: string): Promise<void> {
+export async function openDeck(page: PptPage, id: string, current = () => true): Promise<void> {
   await page.save();
+  if (!current()) return;
   const payload = await page.request<Reply>("GET", urlOf(page, id));
+  if (!current()) return;
   page.fillEditor(payload.presentation);
 }
 

@@ -3,11 +3,13 @@ import { WORKFLOWS_PROJECT_PLUGIN_ID, type Workflow } from "./model.js";
 import type { WorkflowsStores } from "./store.js";
 import { workflowsErrors } from "./error.js";
 
+export const workflowsSearchSource = { list_action: "workflows.search.entries", kinds: [{ kind: "workflow", title: "工作流程", surface: WORKFLOWS_PROJECT_PLUGIN_ID, glyph: "workflow" }], refresh: {} };
+
 const subjectReader = defineSubjectContextAction("workflows.subject.read", 1, "workflow", "工作流程", ["workflows:read"]);
 
 /** Workflows' part in the system search: a flow's title, its steps and the rules written on each handoff. Runs are not indexed. */
 export const workflowsSearchActions = {
-  entries: defineSearchEntriesAction("workflows.search.entries", 1, [{ kind: "workflow", title: "工作流程", surface: WORKFLOWS_PROJECT_PLUGIN_ID, glyph: "workflow" }], "工作流程", ["workflows:read"]),
+  entries: defineSearchEntriesAction(workflowsSearchSource.list_action, 1, workflowsSearchSource.kinds, "工作流程", ["workflows:read"]),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 

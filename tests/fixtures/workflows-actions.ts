@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient, type ActionAvailability, type ActionClient, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createWorkflowContentPorts, createWorkflowsActionHandlers, ownWorkflowsStores, workflowsManifest, type WorkflowsActionPorts, type WorkflowsStore } from "@molis-ai/molis-work-plugin-workflows";
@@ -34,4 +35,16 @@ export function workflowsTestService(store: WorkflowsStore, projectId: string, o
   service.registerProvider({ provider: { provider_id: workflowsManifest.plugin_uuid, title: workflowsManifest.name, kind: "plugin", project_id: projectId },
     definitions: workflowsManifest.actions!, handlers: createWorkflowsActionHandlers(projectId, workflowsTestPorts(store, service, options)) });
   return service;
+}
+
+/** Read through the same cursors used by the workflow step picker before checking which choices a caller can see. */
+export async function workflowChoices<T>(get: (cursor: string | null) => Promise<Page<T>>): Promise<T[]> {
+  const rows: T[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: Page<T> = await get(cursor);
+    for (const row of page.items) rows.push(row);
+    cursor = page.next_cursor;
+  } while (cursor !== null);
+  return rows;
 }

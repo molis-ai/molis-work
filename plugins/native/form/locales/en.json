@@ -98,6 +98,7 @@
     "form.import.skipped": "{count} already imported, skipped",
     "form.import.too-large": "The answer files you picked are too large to import together. Import them in a few rounds, a few files at a time.",
     "form.list.collecting": "Collecting",
+    "form.list.more": "Show more",
     "form.list.failed-hint": "Try again in a moment",
     "form.list.failed-title": "Couldn’t load the list",
     "form.list.question-count": {

@@ -1,3 +1,4 @@
+import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -87,9 +88,9 @@ async function flush() {
 
 test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正文写进旧文档", async () => {
   const posts: Array<{ url: string; body: { title?: string; body?: string } }> = [];
-  const documents = new Map<string, { id: string; title: string; body: string; goal_id: string; artifact_version: number }>([
-    ["A", { id: "A", title: "A", body: "A stored", goal_id: "", artifact_version: 0 }],
-    ["B", { id: "B", title: "B", body: "B stored", goal_id: "", artifact_version: 0 }],
+  const documents = new Map<string, { id: string; title: string; body: string; version: number; goal_id: string; artifact_version: number }>([
+    ["A", { id: "A", title: "A", body: "A stored", version: 1, goal_id: "", artifact_version: 0 }],
+    ["B", { id: "B", title: "B", body: "B stored", version: 1, goal_id: "", artifact_version: 0 }],
   ]);
   let editorBody = "";
   let change: (() => void) | null = null;
@@ -165,12 +166,15 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
   const previousDocument = globalThis.document;
   const previousWindow = globalThis.window;
   Object.assign(globalThis, { document: documentStub, window: windowStub });
+  const reads: string[] = [];
   const fetchStub = (async (url: string, init?: RequestInit) => {
     const parsed = new URL(url, "http://pages.test");
+    if ((init?.method ?? "GET") === "GET") reads.push(parsed.pathname);
     const payload = init?.body ? JSON.parse(String(init.body)) as { title?: string; body?: string } : {};
     if (init?.method === "POST") posts.push({ url: parsed.pathname, body: payload });
+    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/folders") return json({ items: [], next_cursor: null });
     if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" && (!init?.method || init.method === "GET")) {
-      return json({ documents: [...documents.values()], folders: [] });
+      return json({ items: [...documents.values()], next_cursor: null });
     }
     if (parsed.pathname === "/api/board") return json({ goals: [] });
     const id = decodeURIComponent(parsed.pathname.split("/").pop() || "");
@@ -189,11 +193,30 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
   const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
   try {
     const factory = Function(`return (${PAGES_CLIENT_FACTORY_SCRIPT})`)() as (host: ReturnType<typeof pagesHost>) => void;
-    factory(pagesHost(fakeLifetime(), { mountPluginClient: undefined }));
+    let refresh!: (event: RefreshEvent) => void | Promise<void>;
+    const life = fakeLifetime();
+    factory(pagesHost(life, { mountPluginClient: undefined, scope: life.mount(),
+      onRefresh(handler: typeof refresh) { refresh = handler; return () => {}; } }));
     await flush();
     await workbench.listeners.click(click("button[data-page-id]", { pageId: "A" }));
     await flush();
     assert.equal(editorBody, "A stored");
+    const target = (id: string) => ({ topics: ["self"] as const, subjects: [{ kind: "pages_document", id }] });
+    reads.length = 0;
+    await refresh({ trigger: "invalidated", signal: new AbortController().signal, target: target("B") });
+    assert.deepEqual(reads.map(path => path.split("/").at(-1)), ["B"], "another document refreshes only its own directory row");
+    const abort = new AbortController(), entered = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
+    globalThis.fetch = (async () => {
+      entered.resolve(); await reply.promise;
+      return json({ document: { ...documents.get("A"), version: 2, body: "late body" } });
+    }) as typeof fetch;
+    const lateRefresh = Promise.resolve(refresh({ trigger: "invalidated", target: target("A"), signal: abort.signal }));
+    await entered.promise;
+    abort.abort(); reply.resolve();
+    try { await lateRefresh; } catch (error) { assert.equal((error as Error).name, "AbortError"); }
+    assert.equal(editorBody, "A stored", "a refresh cancelled during the read cannot replace the open document");
+    globalThis.fetch = fetchStub;
+
     editorBody = "A edited";
     titleInput.value = "A edited title";
     change?.();
@@ -332,7 +355,8 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     const parsed = new URL(url, "http://pages.test");
     calls.push(`${init?.method || "GET"} ${parsed.pathname}`);
-    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" && (!init?.method || init.method === "GET")) return json({ documents, folders: [] });
+    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/folders") return json({ items: [], next_cursor: null });
+    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" && (!init?.method || init.method === "GET")) return json({ items: documents, next_cursor: null });
     if (parsed.pathname === "/api/board") return json({ goals: [] });
     if (init?.method === "POST" && parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/A") return json({ error: "磁盘满了" }, 500);
     if (parsed.pathname.endsWith("/promote")) return json({ document: documents[0], artifact: { artifact_id: "wrong", version: 1 } });

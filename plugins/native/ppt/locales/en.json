@@ -73,6 +73,7 @@
     "ppt.help.scope": "Decks stay on this computer in your project; AI outline drafting runs only when you request it and is billed by your text model provider.",
     "ppt.help.title": "PPT",
     "ppt.help.what": "Edit slide decks in your project, pick themes, present full-screen, export PowerPoint files, and save fixed versions.",
+    "ppt.list.more": "Show more",
     "ppt.list.failed-hint": "Try again in a moment",
     "ppt.list.failed-title": "Couldn’t load the list",
     "ppt.list.retry": "Retry",

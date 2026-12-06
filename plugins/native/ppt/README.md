@@ -21,6 +21,10 @@ JSON 导出由动作服务读取已保存的演示稿，返回文件名、MIME �
 - Contract: `@molis-ai/molis-work-contracts/platform/plugin`
 - Migration: `goal-reorg-f2`
 
+## 刷新与分页
+
+`ppt.list` 和 `ppt.outline_pages` 接受 `cursor`、`page_size`，返回 `items` 和 `next_cursor`。目录用“显示更多”读取下一页，大纲来源选择器沿游标读取可用文档。演示稿变更会通知目录与本地搜索，其他演示稿的变更不会重新打开当前编辑器。
+
 ## 开发要求
 
 - 负责：幻灯片目录、大纲、预览与 JSON／PPTX 导出。

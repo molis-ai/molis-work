@@ -1,3 +1,4 @@
+import { routePage } from "./pagination.js";
 import { syncBindings } from "./sync-binding.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -36,7 +37,7 @@ export function createPagesPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new PagesStore(transaction, partition, attempts))),
     };
     const model = context.services?.model;
-    const ports: PagesActionPorts = { ...stores,
+    const ports: PagesActionPorts = { ...stores, ui: context.services?.ui,
       readFixedVersion: (id, version) => readFixedVersion(artifacts, id, version),
       ...(database.transactionProjectRow && artifacts.join ? {
         promote: (id: string, goalId?: string) => promotePagesDocument(database, artifacts, partition, id, goalId),
@@ -97,9 +98,10 @@ function pagesRoutes(context: PluginStartContext) {
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   return [
-    route(pagesCommentActions.list, "pages.comments.list", request => ({ page_id: request.params.id })),
+    route(pagesCommentActions.list, "pages.comments.list", request => ({ page_id: request.params.id, ...routePage(request) })),
     route(pagesCommentActions.append, "pages.comments.append", (request, value) => ({ ...value, page_id: request.params.id })),
-    route(pagesActions.list, "pages.list", empty),
+    route(pagesActions.list, "pages.list", routePage),
+    route(pagesActions.folders, "pages.folders.list", routePage),
     route(pagesActions.templates, "pages.templates", empty),
     route(pagesActions.create, "pages.create", fields),
     route(pagesActions.previewImport, "pages.import.preview", fields),

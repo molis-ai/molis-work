@@ -1,3 +1,4 @@
+import { pptSearchSource } from "./search.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   PPT_ARTIFACT_SCHEMA_VERSION,
@@ -18,6 +19,7 @@ export { PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID };
 const PPT_BODY_BYTES = 1_000_000;
 
 export const pptManifest: PluginManifest = {
+  search: { sources: [pptSearchSource] },
   plugin_uuid: PPT_PLUGIN_ID,
   sync: pptSync,
   version: "0.1.0",

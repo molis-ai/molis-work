@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPage } from "./pagination.js";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { PPT_SUBJECT_KIND, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
@@ -50,6 +52,11 @@ export class PptStore {
 
   close(): void {
     this.release();
+  }
+
+  listPage(request: PageRequest): Page<PptRecord> {
+    return readPage(this.db, request, "SELECT * FROM presentations", [], ["-unixepoch(updated_at)", "title COLLATE NOCASE", "id"],
+      row => fromRow(row as PptRow, this.partition));
   }
 
   list(): PptRecord[] {

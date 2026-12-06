@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageFields, nextCursor } from "./pagination.js";
 import { createActionDefinition, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -19,10 +21,11 @@ const thread = object({ thread_id: id, page_id: id, revision: { type: "integer",
   detached: { type: "boolean" }, messages: { type: "array", items: message } });
 const define = <I, O>(suffix: string, version: number, title: string, input: ActionSchema, output: ActionSchema, write = false, role?: "context" | "reply"): ActionDefinition<I, O> => ({ ...createActionDefinition<I, O>(`pages.comments.${suffix}`, write ? "local_write" : "query", { title, description: title, kind: write ? "operation" : "query", scope: "project", audiences: ["user"],
     permissions: write ? ["pages:read", "pages:write"] : ["pages:read"], subject_kinds: ["pages_document"],
+    ...(write ? { invalidates: ["view:comments"] as const, result_subject: { id: "thread.page_id" } } : {}),
     input_schema: input, output_schema: output, ...(role ? { thread_source: { role, subject_kind: "pages_document" } } : {}) }, version), provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" });
 const target = { subject_id: id, thread_id: id };
 export const pagesCommentActions = {
-  list: define<{ page_id: string }, { threads: PagesCommentThread[] }>("list", 1, "查看文档评论", object({ page_id: id }), object({ threads: { type: "array", items: thread } })),
+  list: define<PageRequest & { page_id: string }, Page<PagesCommentThread>>("list", 1, "查看文档评论", object({ page_id: id, ...pageFields }, ["page_id"]), object({ items: { type: "array", items: thread }, next_cursor: nextCursor })),
   append: define<AppendPagesComment, { thread: PagesCommentThread }>("append", 1, "发送评论", object({ page_id: id, thread_id: id, request_id: id,
     body: { type: "string", minLength: 1, maxLength: 20000 }, reply_to: id,
     anchor: object({ kind: { enum: ["document", "text"] }, mark_id: id, excerpt: { type: "string", maxLength: 2000 } }, ["kind"]) }, ["page_id", "thread_id", "request_id", "body"]), object({ thread }), true),
@@ -40,7 +43,7 @@ export function createPagesCommentHandlers(stores: PagesStores): ActionHandlerBi
     capability_id: definition.capability_id, version: definition.version, handle: (caller, input) => handle(input as I, caller),
   });
   return [
-    bind(pagesCommentActions.list, (input) => stores.read(store => ({ threads: store.comments.list(input.page_id) }))),
+    bind(pagesCommentActions.list, (input) => stores.read(store => store.comments.pageOfThreads(input.page_id, input))),
     bind(pagesCommentActions.append, (input, caller) => stores.write(caller, store => ({ thread: store.comments.append(input) }))),
     bind(pagesCommentActions.context, (input) => stores.read(store => {
       const page = store.get(input.subject_id);

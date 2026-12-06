@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -221,7 +222,18 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
     assert.equal(t1.steps[0]!.handoff?.output.source_ref, undefined, "transformed content becomes its own Feed message");
 
     // Runs keep their own content; history lists every run and reopens each one where it stopped.
-    const history = (await call("GET", `/workflows/${workflow.workflow_id}`)).body.instances as WorkflowInstance[];
+    const history: WorkflowInstance[] = [];
+    const historyPath = "/workflows/" + workflow.workflow_id + "?page_size=1";
+    let cursor: string | null = null;
+    do {
+      const response = await call("GET", historyPath + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+      assert.equal(response.status, 200);
+      const page = response.body as unknown as Page<WorkflowInstance>;
+      assert.equal(page.items.length, 1);
+      history.push(...page.items);
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    assert.equal(new Set(history.map(row => row.instance_id)).size, history.length);
     assert.equal(history.length, 3);
     assert.equal(history.filter((run) => run.status === "active").length, 2);
     const reopenedSecond = (await call("GET", `/workflows/instances/${second.instance_id}`)).body.instance as WorkflowInstance;
@@ -235,7 +247,7 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
     const stopped = (await call("POST", `/workflows/instances/${second.instance_id}/stop`)).body.instance as WorkflowInstance;
     assert.equal(stopped.status, "stopped");
     assert.equal((await call("POST", `/workflows/${workflow.workflow_id}/delete`)).status, 200);
-    assert.equal(((await call("GET", "/workflows")).body.workflows as unknown[]).length, 0);
+    assert.equal(((await call("GET", "/workflows")).body.items as unknown[]).length, 0);
     assert.equal((await call("GET", `/workflows/instances/${first.instance_id}`)).body.workflow_title, "已删除的流程");
   });
 });

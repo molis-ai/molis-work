@@ -22,6 +22,7 @@ const withOpen = (selector: string, run: Run): Command => ({ find: at(selector),
 const COMMANDS: readonly Command[] = [
   { find: (_target, button) => button.closest<HTMLElement>("[data-ppt-reload]"), needsOpen: true, run: (page) => record.reload(page) },
   withOpen("[data-ppt-swatch]", (page, found) => slide.pickColor(page, found)),
+  always("[data-ppt-more]", page => page.loadList(undefined, true)),
   always("[data-ppt-new]", (page) => record.createDeck(page)),
   always("[data-ppt-artifact]", (page, found) => record.pinFixed(page, found.dataset.pptArtifact || "")),
   always("[data-ppt-id]", (page, found) => record.openDeck(page, found.dataset.pptId ?? "")),

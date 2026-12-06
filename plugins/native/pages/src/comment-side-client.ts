@@ -1,3 +1,5 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPages } from "./browser/request.js";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiSideContext, UiPageMessage } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -22,9 +24,9 @@ export function mountComments(host: CommentSideHost): void {
   const draft=(): CommentDraft=>savedDraft(draftKey()) ?? (saved[draftKey()]={body:'',ai:false,reply_to:null,request_id:crypto.randomUUID()});
   const persist=()=>{try{localStorage.setItem(key,JSON.stringify(saved));}catch{error(uiText.text('pages.comments.draft-unsaved'));}};
   const error=(text: string)=>{q('error').textContent=text||'';q('error').hidden=!text;q('reload').hidden=!text;};
-  const request=async<T>(address: string,body?: object): Promise<T>=>{
+  const request=async<T>(address: string,body?: object,signal?: AbortSignal): Promise<T>=>{
     const url=address+(address.includes('?')?'&':'?')+'project_id='+encodeURIComponent(project);
-    return molisWorkRequest<T>(url,{...(body===undefined?{}:{body}),fallback:uiText.text('pages.error.request')});
+    return molisWorkRequest<T>(url,{signal,...(body===undefined?{}:{body}),fallback:uiText.text('pages.error.request')});
   };
   const pagePath=(id: string)=>host.pluginRoute('/pages/'+encodeURIComponent(id)+'/comments');
   const button=(label: string,fn: ()=>void)=>{const node=document.createElement('button');node.type='button';node.className='mw-btn mw-btn--ghost';node.textContent=label;node.addEventListener('click',fn);return node;};
@@ -66,11 +68,11 @@ export function mountComments(host: CommentSideHost): void {
     if(thread)choose(thread.thread_id);else fresh(value.mark_id,value.excerpt);
     q('draft').focus();
   };
-  const load=async()=>{
+  const load=async(signal?: AbortSignal)=>{
     if(!context)return;const id=context.object_ref.id,seq=++loadSeq;
-    try{const data=await request<{threads: PagesCommentThread[]}>(pagePath(id));if(seq!==loadSeq||context?.object_ref.id!==id)return;
-      threads=data.threads;loaded=id;if(!active)active=threads[0]?.thread_id||crypto.randomUUID();rememberActive();paint();applyOpening();
-    }catch(e){if(seq===loadSeq)error(commentErrorMessage(e));}
+    try{const data=await readPages(pagePath(id), path=>request<Page<PagesCommentThread>>(path,undefined,signal),{signal});if(signal?.aborted||seq!==loadSeq||context?.object_ref.id!==id)return;
+      threads=data.items;loaded=id;if(!active)active=threads[0]?.thread_id||crypto.randomUUID();rememberActive();paint();applyOpening();
+    }catch(e){if(!signal?.aborted&&seq===loadSeq&&context?.object_ref.id===id)error(commentErrorMessage(e));}
   };
   // A comment is at most 20000 characters (comment-actions.ts, comments-store.ts). A maxlength attribute counts UTF-16 units and stopped 🟢 (two units) at 10000, so the box is cut here, to whole characters, before the draft reads it.
   q('draft').addEventListener('input',()=>{const d=draft(),area=q('draft');if(area.value.length>20000){const chars=[...area.value];if(chars.length>20000)area.value=chars.slice(0,20000).join('');}d.body=area.value;q('send').disabled=busy||needsSave()||!d.body.trim();delete d.message_id;d.request_id=crypto.randomUUID();persist();});
@@ -112,16 +114,22 @@ export function mountComments(host: CommentSideHost): void {
     const waiting={resolve,reject,timeout,page:context!.object_ref.id,value,epoch};commands.set(request_id,waiting);ask(request_id,waiting);
   });
   q('locate').addEventListener('click',()=>{const thread=threads.find(t=>t.thread_id===active);if(thread)void command({kind:'focus-mark',mark_id:thread.anchor.mark_id}).catch(e=>error(commentErrorMessage(e)));});
-  const notes=async()=>{
+  const notes=async(signal?: AbortSignal)=>{
     const id=context?.object_ref.id,seq=++notesSeq;if(!id)return;
-    try{const data=await command({kind:'notes'});if(seq!==notesSeq||context?.object_ref.id!==id)return;q('notes').replaceChildren();
+    try{const data=await command({kind:'notes'});if(signal?.aborted||seq!==notesSeq||context?.object_ref.id!==id)return;q('notes').replaceChildren();
       if(!data.notes.length){const hint=document.createElement('p');hint.textContent=uiText.text('pages.comments.no-notes');q('notes').append(hint);}
       for(const note of data.notes){const label=document.createElement('label'),title=document.createElement('span'),area=document.createElement('textarea');title.textContent=note.text||uiText.text('pages.comments.blank-block');area.className='mw-input';area.rows=2;const noteKey='note:'+id+':'+data.version+':'+note.index;area.value=(saved[noteKey] as string|undefined)??note.note;area.maxLength=20000;area.addEventListener('input',()=>{saved[noteKey]=area.value;persist();});
         label.append(title,area,button(uiText.text('pages.comments.save-note'),()=>{void command({kind:'save-note',index:note.index,version:data.version,note:area.value}).then(()=>{delete saved[noteKey];persist();return notes();}).catch(e=>error(commentErrorMessage(e)));}),button(uiText.text('pages.comments.discuss'),()=>{void command({kind:'discuss-note',index:note.index,version:data.version}).catch(e=>error(commentErrorMessage(e)));}));q('notes').append(label);}
-    }catch(e){if(seq===notesSeq&&context?.object_ref.id===id)error(commentErrorMessage(e));}
+    }catch(e){if(!signal?.aborted&&seq===notesSeq&&context?.object_ref.id===id)error(commentErrorMessage(e));}
   };
   const paintMode=()=>{for(const node of root.querySelectorAll<HTMLElement>('[data-comment-mode]'))node.setAttribute('aria-pressed',String(node.dataset.commentMode===mode));q('discussion').hidden=mode!=='comments';q('notes').hidden=mode!=='notes';q('form').hidden=mode!=='comments'||!context;};
-  for(const node of root.querySelectorAll<HTMLElement>('[data-comment-mode]'))node.addEventListener('click',()=>{mode=node.dataset.commentMode!;paintMode();if(mode==='notes')void notes();});
+  for(const node of root.querySelectorAll<HTMLElement>('[data-comment-mode]'))node.addEventListener('click',()=>{mode=node.dataset.commentMode!;paintMode();if(mode==='notes')void notes();else void load();});
+  host.onRefresh?.(({ target, signal }) => {
+    if (!context || signal.aborted || (target?.topics && !target.topics.some(topic => topic === "self" || topic === "view:comments"))) return;
+    const id = context.object_ref.id;
+    if (target?.subjects?.length && !target.subjects.some(subject => subject.kind === "pages_document" && subject.id === id)) return;
+    return mode === "notes" ? notes(signal) : load(signal);
+  });
   host.messages.listen(message=>{
     const data=message as UiPageMessage & { context_epoch: number; context: UiSideContext|null; target: CommentOpening; request_id: string; object_id: string; stale?: boolean; error?: string } & CommentCommandResult;
     if(data?.type==='molis:side-context'){

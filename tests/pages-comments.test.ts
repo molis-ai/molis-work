@@ -31,6 +31,11 @@ test("PAS-02 PAS-09: Pages persists scoped threads, preserves annotations and no
     // The paragraph went away before the comment landed: it is kept on the words the person picked, shown as 「原文已不在」.
     const late = store.comments.append({ ...input, thread_id: "missing-mark", anchor: { kind: "text", mark_id: "absent", excerpt: "选中时的原文" } });
     assert.deepEqual([late.anchor.excerpt, late.detached, late.messages.at(-1)!.body], ["选中时的原文", true, "请比较这段"]);
+    const part = store.comments.pageOfThreads(page.id, { page_size: 1 });
+    assert.ok(part.next_cursor);
+    const rest = store.comments.pageOfThreads(page.id, { page_size: 1, cursor: part.next_cursor });
+    assert.equal(rest.next_cursor, null);
+    assert.deepEqual([...part.items, ...rest.items].map(thread => thread.thread_id).sort(), [first.thread_id, late.thread_id].sort());
     const changed = store.update(page.id, { body: body(false) });
     assert.equal(store.comments.get(page.id, first.thread_id).detached, true);
     const response = { message_id: randomUUID(), author: "assistant" as const, body: "基于引用的答复", reply_to: first.messages.at(-1)!.message_id, request_id: "send-1", work_id: "work-1", run_id: "run-1", created_at: new Date().toISOString() };

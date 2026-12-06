@@ -44,11 +44,11 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     // A project named in the arguments is dropped before the handler (W1-b): the document is made in A, the connection's own project, never in B.
     const { document } = await call(a, "pages.create", { title: "External", project_id: "b", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "MCP content" }] }] } }, 1);
     assert.deepEqual((await call(reader, "pages.get", { id: document.id })).document.body, document.body);
-    assert.deepEqual((await call(b, "pages.list", {})).documents, []);
+    assert.deepEqual((await call(b, "pages.list", {})).items, []);
     assert.equal((await b.callTool({ name: tool("pages.get"), arguments: { id: document.id } })).isError, true);
     assert.equal((await reader.callTool({ name: tool("pages.create", 1), arguments: { title: "Denied" } })).isError, true);
-    assert.deepEqual((await call(a, "pages.list", {})).documents.map((page: { id: string }) => page.id), [document.id], "refused calls created nothing");
-    assert.deepEqual((await call(b, "pages.list", {})).documents, []);
+    assert.deepEqual((await call(a, "pages.list", {})).items.map((page: { id: string }) => page.id), [document.id], "refused calls created nothing");
+    assert.deepEqual((await call(b, "pages.list", {})).items, []);
     // An AI source (here MCP) sends the version it read when it rewrites a document. A write on an older read is no longer
     // refused (roadmap item 75): it lands on the latest version, its title written and the body merged by block.
     const updated = (await call(a, "pages.update", { id: document.id, title: "Updated", read_version: document.version })).document;
@@ -83,7 +83,7 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     const restarted = await connect("a");
     const store = openPagesStore(home, projects.a.project_id);
     try {
-      const persisted = (await call(restarted, "pages.list", {})).documents;
+      const persisted = (await call(restarted, "pages.list", {})).items;
       assert.deepEqual(persisted, store.list());
       assert.equal(persisted.length, 4);
       assert.equal(store.get(document.id).title, "Later", "the later write is the one that persists");
@@ -115,6 +115,6 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     const saved = openPagesStore(home, projects.a.project_id);
     try { assert.deepEqual(recovered.document, saved.get(document.id)); } finally { saved.close(); }
     await call(recovering, "pages.delete", { id: document.id });
-    assert.equal((await call(reader, "pages.list", {})).documents.length, 3);
+    assert.equal((await call(reader, "pages.list", {})).items.length, 3);
   } finally { await Promise.all(clients.map(client => client.close())); }
 });

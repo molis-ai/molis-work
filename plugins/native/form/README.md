@@ -25,6 +25,10 @@
 - Contract: `@molis-ai/molis-work-contracts/platform/plugin`
 - Migration: `goal-reorg-f2`
 
+## 刷新与分页
+
+`form.list` 和 `form.results` 接受 `cursor`、`page_size`，最后一页的 `next_cursor` 为 `null`。目录用“显示更多”读取下一页。答卷页沿游标读取当前问卷的答卷，`analysis.submission_count` 是整份问卷的答卷数。问卷改动会刷新目录和本地搜索，新增答卷只通知本插件。后台刷新保留编辑与试填草稿。
+
 ## 开发要求
 
 - 负责：问卷目录、题目、预览填写与结果。

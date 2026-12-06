@@ -1,3 +1,4 @@
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -44,12 +45,12 @@ test("a judgment link hands content on only for the ticked results and records w
   const pages = () => { const store = openPagesStore(home, PROJECT); try { return store.list(); } finally { store.close(); } };
   try {
     // The rule list comes from the caller's own directory, with the rule's finite answers.
-    const { judgments } = await actions.invoke(w.judgments, {});
+    const judgments = await workflowChoices(cursor => actions.invoke(w.judgments, { cursor }));
     const rule = judgments.find(row => row.ref.capability_id === `functions.rule.${published.function_key}`)!;
     assert.ok(rule, JSON.stringify(judgments));
     assert.deepEqual([...rule.choices].sort(), ["handle", "skip"]);
     const hidden = await bindActionClient(host.actionClient(reference), () => ({ ...caller, permissions: caller.permissions.filter(p => p !== "functions:invoke") })).invoke(w.judgments, {});
-    assert.equal(hidden.judgments.length, 0, "rules the caller may not run are not offered");
+    assert.equal(hidden.items.length, 0, "rules the caller may not run are not offered");
 
     const judgmentLink = (pass: string[]) => ({ kind: "judgment", title_template: "", body_template: "", instructions: "", judgment: { ...rule.ref, title: rule.title }, pass });
     const { workflow } = await actions.invoke(w.create, { title: "只交要处理的", chain: { stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [judgmentLink([])] } });

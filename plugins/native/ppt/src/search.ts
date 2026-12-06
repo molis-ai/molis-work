@@ -1,13 +1,16 @@
+import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, searchText, subjectContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PPT_PROJECT_PLUGIN_ID, PPT_SUBJECT_KIND, type PptRecord } from "./contract.js";
 import type { PptStore } from "./store.js";
 import { pptErrors } from "./error.js";
 
+export const pptSearchSource = { list_action: "ppt.search.entries", kinds: [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PROJECT_PLUGIN_ID, glyph: "note" }], refresh: {} };
+
 const subjectReader = defineSubjectContextAction("ppt.subject.read", 1, PPT_SUBJECT_KIND, "演示稿", ["ppt:read"]);
 
 /** PPT's part in the system search: title, description and every slide's title, bullets and notes. */
 export const pptSearchActions = {
-  entries: defineSearchEntriesAction("ppt.search.entries", 1, [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PROJECT_PLUGIN_ID, glyph: "note" }], "演示稿", ["ppt:read"]),
+  entries: defineSearchEntriesAction(pptSearchSource.list_action, 1, pptSearchSource.kinds, "演示稿", ["ppt:read"]),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
   /** The side panel's file tab (specs/archive/side-panel): each deck; its preview is the outline `subject` reads. */
   files: defineFileEntriesAction("ppt.files.entries", 1, [{ kind: PPT_SUBJECT_KIND, title: "演示稿", surface: PPT_PROJECT_PLUGIN_ID }], "演示稿", ["ppt:read"]),
@@ -37,4 +40,8 @@ export function createPptSearchHandlers(withStore: <T>(run: (store: PptStore) =>
         content: pptSearchContent(presentation), open: { surface: PPT_PROJECT_PLUGIN_ID, id: presentation.id } });
     }) },
   ];
+}
+
+export function indexed<I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> {
+  return { ...definition, action: { ...definition.action, invalidates: ["self", "search"] } };
 }

@@ -15,7 +15,7 @@ declare global {
 }
 
 /** What the workbench hands the Pages client: the shared host fields it uses, and the page frame's own view, messages and lifetime. */
-export interface PagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "route" | "pluginRoute" | "pluginId" | "projectId" | "readRefusal" | "confirmBox" | "invokeAction" | "download" | "printDocument"> {
+export interface PagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "scope" | "onRefresh" | "route" | "pluginRoute" | "pluginId" | "projectId" | "readRefusal" | "confirmBox" | "invokeAction" | "download" | "printDocument"> {
   readonly surfaceFor?: UiPluginClientHost<HTMLElement, HTMLDialogElement>["surfaceFor"];
   /** The contextual side view of the comments, not the document page. */
   readonly side?: boolean;
@@ -31,7 +31,7 @@ export interface PagesLifetime {
 }
 
 /** One request to the Pages routes; `tail` follows `/pages`. Without a `body` a GET reads; with one a POST writes. */
-export type PagesRequest = <T>(method: "GET" | "POST", tail: string, body?: Record<string, unknown>) => Promise<T>;
+export type PagesRequest = <T>(method: "GET" | "POST", tail: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
 export interface Goal { readonly id: string; readonly title: string }
 
@@ -53,7 +53,6 @@ export interface Fresh { title: string; version: number }
 export interface LeftBlank { readonly id: string; readonly version: number }
 
 /** A list's answer and a document's answer. */
-export interface ListAnswer { readonly documents?: readonly PagesRecord[]; readonly folders?: readonly PagesFolder[] }
 export interface DocumentAnswer {
   readonly document: PagesRecord;
   readonly recovered?: boolean;

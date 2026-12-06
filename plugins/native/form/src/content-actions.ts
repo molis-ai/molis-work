@@ -1,11 +1,13 @@
+import { indexed } from "./actions.js";
 import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormQuestionInput, FormRecord } from "./contract.js";
 import { formErrors } from "./error.js";
 import { type FormStores } from "./store.js";
 
 /** A form is a workflow content station: it hands its questions on as a list, and turns a list it receives into questions. */
-export const formContentActions = defineWorkflowContentActions({ id: "form", title: "问卷", icon: "clipboard", create: { title: "问卷", title_text: { key: "form.create.kind-title" } }, subject_kind: "form",
+const stationActions = defineWorkflowContentActions({ id: "form", title: "问卷", icon: "clipboard", create: { title: "问卷", title_text: { key: "form.create.kind-title" } }, subject_kind: "form",
   read_permissions: ["form:read"], write_permissions: ["form:read", "form:write"] });
+export const formContentActions = { ...stationActions, receive: indexed(stationActions.receive), create: indexed(stationActions.create!) };
 
 export function formMarkdown(record: FormRecord): string {
   const lines = [`# ${record.title}`];

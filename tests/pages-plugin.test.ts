@@ -811,7 +811,7 @@ test("文档按项目隔离，缺项目拒绝，跨项目找不到", async () =>
     assert.throws(() => other.get(pageA.id));
     // The project a caller works in is the bound one: it reads its own page and gets the other project's page as missing.
     const { actions } = pagesTestPorts(store, PROJECT);
-    assert.deepEqual((await actions.invoke(pagesActions.list, {})).documents.map((item) => item.title), ["项目甲"]);
+    assert.deepEqual((await actions.invoke(pagesActions.list, {})).items.map((item) => item.title), ["项目甲"]);
     await assert.rejects(() => actions.invoke(pagesActions.get, { id: pageB.id }), { code: "pages.not_found" });
     store.close();
     other.close();
@@ -5325,9 +5325,9 @@ test("动作能从模板新建、改收藏，搜和文件夹入口挂在工作�
     assert.equal(moved.folder_id, folder.id);
     await actions.invoke(pagesActions.deleteFolder, { id: folder.id });
     const payload = await actions.invoke(pagesActions.list, {});
-    assert.equal(payload.documents[0]?.starred, true);
-    assert.equal(payload.documents[0]?.folder_id, "");
-    assert.deepEqual(payload.folders, []);
+    assert.equal(payload.items[0]?.starred, true);
+    assert.equal(payload.items[0]?.folder_id, "");
+    assert.deepEqual((await actions.invoke(pagesActions.folders, {})).items, []);
     store.close();
   });
 });
@@ -5415,7 +5415,7 @@ test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一�
   assert.equal(extractBody.created.length, 1);
   const extractedAgain = await actions.invoke(pagesActions.extract, { id: created.id });
   assert.equal(extractedAgain.created.length, 0);
-  assert.equal((await actions.invoke(pagesActions.list, {})).documents.filter(item => item.title.includes("完成")).length, 1);
+  assert.equal((await actions.invoke(pagesActions.list, {})).items.filter(item => item.title.includes("完成")).length, 1);
   const ai = await actions.invoke(pagesActions.ai, { id: created.id, command: "outline", text: "先写目标再写范围" });
   assert.equal("stub" in ai, false);
   assert.equal(ai.text, "先写目标，再写范围。");

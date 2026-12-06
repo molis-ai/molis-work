@@ -10,7 +10,7 @@ export type Version = DatasetVersionRecord;
 
 /** What the workbench hands Dataset's client: the shared host fields it uses. */
 export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal"> {
+  "root" | "scope" | "onRefresh" | "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal"> {
   mountPluginClient(root: HTMLElement): Scope | null;
 }
 
@@ -18,7 +18,7 @@ export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDi
 export type Failure = Error & { code?: string };
 
 /** One request to Dataset's routes; `path` is under the plugin (`/datasets`, `/datasets/<id>/versions`). */
-export type DatasetRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>) => Promise<T>;
+export type DatasetRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
 /** What the person has typed into the editor: the title, the description and the table as the cells hold it. */
 export interface Draft { title: string; description: string; columns: Column[]; rows: Row[] }
@@ -73,6 +73,7 @@ export interface DatasetState {
   /** Counts the editors opened and closed, so an answer that arrives after the editor changed is dropped. */
   editorSeq: number;
   listSeq: number;
+  nextCursor: string | null;
   /** The rows the last drawing put on screen: a drawn row gone from the screen was removed, a row not drawn is kept as it was. */
   renderedRowIds: Set<string>;
   /** How many of the rows the filter lets through are drawn, and the table that count is for. */
@@ -113,10 +114,11 @@ export interface DatasetPage {
   renderList(): void;
   markSelected(id: string): void;
   remember(record: Dataset, redraw: boolean): void;
-  loadList(): Promise<void>;
+  loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
   listFailed(error: unknown): void;
   // Installed by the editor part.
-  fillEditor(record: Dataset): Promise<void>;
+  loadVersions(id: string, signal?: AbortSignal): Promise<void>;
+  fillEditor(record: Dataset, signal?: AbortSignal): Promise<void>;
   closeEditor(): void;
   save(): Promise<Dataset | null>;
   queueSave(): void;

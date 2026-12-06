@@ -90,13 +90,16 @@ const version: Command = {
   },
 };
 
+export async function openForm(page: FormPage, id: string, current = () => true) {
+  if (!await leaveEditing(page) || !current()) return;
+  const payload = await page.request<FormAnswer>("GET", path(id));
+  if (!current()) return;
+  setTab(page, "editor"); fillEditor(page, payload.form);
+}
+
 const pick: Command = {
   find: on("[data-form-id]", false),
-  async run(page, found) {
-    if (!await leaveEditing(page)) return;
-    const payload = await page.request<FormAnswer>("GET", path(found.dataset.formId!));
-    setTab(page, "editor"); fillEditor(page, payload.form);
-  },
+  run: (page, found) => openForm(page, found.dataset.formId!),
 };
 
 const back: Command = {
@@ -281,7 +284,9 @@ const remove: Command = {
   },
 };
 
-const COMMANDS: readonly Command[] = [reload, create, version, pick, back, switchTab, addQuestion, addOption, removeOption, moveQuestion,
+const COMMANDS: readonly Command[] = [
+  { find: on("[data-form-more]", false), run: page => loadList(page, undefined, true) },
+  reload, create, version, pick, back, switchTab, addQuestion, addOption, removeOption, moveQuestion,
   removeQuestion, draftWithModel, generate, publish, stopCollecting, fill, exportFill, exportCsv, importFiles, toDataset, remove];
 
 /** A click on the page: the first command that answers runs while the page is busy; a failure is said in the note. */

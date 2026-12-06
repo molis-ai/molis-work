@@ -1,3 +1,5 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -144,7 +146,7 @@ test("W5-01-WORKFLOWS-01 a project runs the plugin, and every Workflows action i
 test("W5-01-WORKFLOWS-03 from the page, a station and a step are reached as the person: what the person holds and the plugin does not, not what the person lacks", async t => {
   const s = await setup(t);
   // The directory the editor offers is the person's: the step needing `projects:settings` is there, the one needing `delegate:admin` is not.
-  const offered = (await s.call("GET", "/workflows/steps/actions")).body.actions as Array<{ ref: ActionReference }>;
+  const offered = await workflowChoices(async cursor => (await s.call("GET", "/workflows/steps/actions" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""))).body as unknown as Page<{ ref: ActionReference }>);
   assert.ok(offered.some(row => row.ref.capability_id === SETTINGS.capability_id));
   assert.ok(offered.some(row => row.ref.capability_id === NOTE.capability_id));
   assert.equal(offered.some(row => row.ref.capability_id === ADMIN.capability_id), false);
@@ -227,7 +229,7 @@ for (const [effect, stops] of [["destructive", STOPS_AT_DELETE], ["external_send
     assert.notEqual((await s.instance(id)).status, "done");
     assert.equal(s.log(step.capability_id).length, 0);
 
-    const offered = (await s.call("GET", "/workflows/steps/actions")).body.actions as Array<{ ref: ActionReference }>;
+    const offered = await workflowChoices(async cursor => (await s.call("GET", "/workflows/steps/actions" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""))).body as unknown as Page<{ ref: ActionReference }>);
     assert.ok(offered.some(row => row.ref.capability_id === NOTE.capability_id));
     for (const hidden of [step.capability_id, charactersActions.state.capability_id]) assert.equal(offered.some(row => row.ref.capability_id === hidden), false, `${hidden} is not offered as a step`);
     const saved = await s.call("POST", "/workflows", { title: "交出去", chain: s.chain(step) });

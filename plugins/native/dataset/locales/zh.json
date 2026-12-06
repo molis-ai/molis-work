@@ -76,6 +76,7 @@
     "dataset.import.placeholder": "姓名,分数",
     "dataset.import.summary": "导入 CSV（会覆盖当前表）",
     "dataset.list.empty-table": "空表",
+    "dataset.list.more": "显示更多",
     "dataset.list.failed-hint": "请稍后重试",
     "dataset.list.failed-title": "列表暂时读不到",
     "dataset.list.retry": "重试",

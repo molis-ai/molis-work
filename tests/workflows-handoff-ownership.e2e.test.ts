@@ -1,3 +1,5 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test, { type TestContext } from "node:test";
@@ -235,8 +237,8 @@ async function replaceA(b: Handoffs, chain: { stations: unknown[]; links: unknow
 
 test("QEA-62 · explicitly retrying a manual action preserves the accepted edit and reaches the real target once more", { timeout: 90_000 }, async t => {
   const b = await handoffs(t);
-  const offered = await b.web.get<{ actions: { ref: { capability_id: string; version: number; provider_id: string }; title: string; group: string }[] }>(`${b.path}/steps/actions`);
-  const shelf = offered.actions.find(item => item.ref.capability_id === "shelf.items.admit"); assert.ok(shelf);
+  const offered = await workflowChoices(cursor => b.web.get<Page<{ ref: { capability_id: string; version: number; provider_id: string }; title: string; group: string }>>(b.path + "/steps/actions" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : "")));
+  const shelf = offered.find(item => item.ref.capability_id === "shelf.items.admit"); assert.ok(shelf);
   await replaceA(b, { stations: [{ plugin: "feed" }, { plugin: "action", action: { ref: shelf.ref, title: shelf.title, group: shelf.group, mapping: { text: { from: "body" }, title: { from: "title" } } } }],
     links: [{ kind: "manual", title_template: "", body_template: "", instructions: "" }] });
   const invoke = ActionService.prototype.invoke, inputs: unknown[] = [];

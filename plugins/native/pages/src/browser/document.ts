@@ -1,3 +1,5 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { blankLeaving, dropBlank, leaveOnFold } from "./blank.js";
 import { publishContext, syncEditorChrome } from "./context.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -7,31 +9,87 @@ import { renderList } from "./list.js";
 import { noteFailure, showNote } from "./notes.js";
 import type { PagesVersionDiffResult } from "../version-diff.js";
 import type { PagesPage } from "./page.js";
-import { pageTail } from "./request.js";
-import type { DocumentAnswer, ListAnswer, PagesRecord, PlacedDetail } from "./types.js";
+import { pageTail, readPages } from "./request.js";
+import type { DocumentAnswer, PagesFolder, PagesRecord, PlacedDetail } from "./types.js";
 
 const uiText = globalThis.t;
 
-/** Reads the list again; a document open here that changed elsewhere is shown as it is now unless the person has edits of their own waiting. */
-export async function loadList(page: PagesPage) {
+/** Keep the directory in its published order when replacing only the documents named by a refresh. */
+const foldedTitle = (title: string) => title.replace(/[A-Z]/g, letter => letter.toLowerCase());
+// SQLite's NOCASE folds ASCII; otherwise text sorts by Unicode scalar value.
+function compareText(a: string, b: string): number {
+  const right = b[Symbol.iterator]();
+  for (const letter of a) {
+    const other = right.next();
+    if (other.done) return 1;
+    if (letter !== other.value) return letter.codePointAt(0)! - other.value.codePointAt(0)!;
+  }
+  return right.next().done ? 0 : -1;
+}
+const directoryOrder = (a: PagesRecord, b: PagesRecord) => Number(b.starred) - Number(a.starred)
+  || Math.floor(Date.parse(b.updated_at) / 1000) - Math.floor(Date.parse(a.updated_at) / 1000)
+  || compareText(foldedTitle(a.title), foldedTitle(b.title)) || compareText(a.id, b.id);
+
+export async function loadList(page: PagesPage, signal?: AbortSignal, subjects?: readonly ActionSubject[]) {
   const seq = ++page.listSeq;
-  const payload = await page.api<ListAnswer>("GET", "");
-  if (seq !== page.listSeq) return;
-  page.records = [...(payload.documents || [])];
-  page.folders = [...(payload.folders || [])];
-  renderList(page);
-  const open = page.sel;
-  if (open) {
-    const next = page.records.find((item) => item.id === open.id);
-    if (!next) closeEditor(page);
-    else if (!page.saveTimer && !page.dirty) {
-      // Changed elsewhere (the Assistant, another window): show what is there now. The old text left on screen under
-      // the new version would be saved over the change by the next keystroke.
-      const moved = next.version !== open.version;
-      remember(page, next, moved);
-      if (moved) page.editRev += 1;
+  const scoped = page.directoryReady && subjects?.length ? subjects : undefined;
+  const starting = new Map(page.records.map(record => [record.id, record]));
+  const read = <T>(path: string) => page.api<T>("GET", path, undefined, signal);
+  const foldersChanged = !scoped || scoped.some(subject => subject.kind === "pages_folder");
+  const folders = foldersChanged ? (await readPages("/folders", path => read<Page<PagesFolder>>(path), { signal })).items : page.folders;
+  if (signal?.aborted || seq !== page.listSeq) return;
+  let records: PagesRecord[];
+  if (!scoped) {
+    records = (await readPages("", path => read<Page<PagesRecord>>(path), { signal, enough: batch => {
+      if (seq !== page.listSeq || signal?.aborted) return true;
+      // Group counts and title filtering need the whole tree. Show its first page as soon as it arrives.
+      if (!page.directoryReady && !page.records.length) {
+        page.folders = folders;
+        page.records = [...batch];
+        renderList(page);
+      }
+      return false;
+    } })).items;
+  } else {
+    const ids = new Set(scoped.filter(subject => subject.kind === "pages_document").map(subject => subject.id));
+    // Deleting a folder moves its former documents to the root and changes their versions.
+    if (foldersChanged) {
+      const remaining = new Set(folders.map(folder => folder.id));
+      for (const record of page.records) if (record.folder_id && !remaining.has(record.folder_id)) ids.add(record.id);
+    }
+    const current = new Map(page.records.map(record => [record.id, record]));
+    for (const id of ids) {
+      if (signal?.aborted || seq !== page.listSeq) return;
+      try { current.set(id, (await read<DocumentAnswer>(pageTail(id))).document); }
+      catch (error) {
+        if (statusOf(error) !== 404 && (error as { code?: string }).code !== "pages.not_found") throw error;
+        current.delete(id);
+      }
+    }
+    records = [...current.values()].sort(directoryOrder);
+  }
+  if (signal?.aborted || seq !== page.listSeq) return;
+  // A local save may have committed while the read was in flight.
+  const byId = new Map(records.map(record => [record.id, record]));
+  let localChanged = false;
+  for (const record of page.records) {
+    const received = byId.get(record.id);
+    if (record !== starting.get(record.id) && (!received || record.version > received.version)) {
+      byId.set(record.id, record);
+      localChanged = true;
     }
   }
+  page.records = localChanged ? [...byId.values()].sort(directoryOrder) : records;
+  page.folders = folders;
+  page.directoryReady = true;
+  renderList(page);
+  const open = page.sel;
+  if (!open) return;
+  const next = page.records.find(record => record.id === open.id);
+  if (next && next.version <= open.version) return;
+  if (page.saveTimer || page.dirty) { showNote(page, uiText.text("pages.note.changed-elsewhere"), true); return; }
+  if (next) { remember(page, next, true); page.editRev += 1; }
+  else closeEditor(page);
 }
 
 export async function save(page: PagesPage): Promise<PagesRecord | null> {
@@ -302,9 +360,9 @@ export function bindDocument(page: PagesPage) {
   page.commentOpen = page.Editor.bindComments({ workbench: bench, messages: host.messages, persistCurrent: () => persist(page), showNote: (message, isError) => showNote(page, message, isError), translate: readText,
     get selected() { return page.sel; }, get editor() { return page.editor; }, get unshowable() { return page.unshowable; }, get dirty() { return page.dirty || Boolean(page.saveTimer); } });
   bench.addEventListener("molis-work:select-item", (event) => {
-    const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean; invalidate?: boolean } | undefined>).detail;
+    const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean } | undefined>).detail;
     const id = detail?.itemId;
-    if (detail?.invalidate && id === undefined) return;
+    if (id === undefined) return;
     event.preventDefault(); // This owner reads, saves and opens the item; the frame must not also click its row.
     if (!id) { page.selectionSeq++; page.openingId = null; leaveOnFold(page); return; }
     if (page.sel?.id === id) {

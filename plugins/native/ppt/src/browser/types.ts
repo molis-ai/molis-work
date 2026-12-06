@@ -7,7 +7,7 @@ export type Ppt = PptRecord;
 export type Slide = PptSlide;
 
 /** What the workbench hands PPT's client: the shared host fields it uses. */
-export type PptHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "download" | "printDocument" | "pluginId" | "projectId" | "pluginRoute" | "confirmBox">;
+export type PptHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "onRefresh" | "download" | "printDocument" | "pluginId" | "projectId" | "pluginRoute" | "confirmBox">;
 
 /** A failed request: the Host's plain Error with its `code`. */
 export type Failure = Error & { code?: string };
@@ -84,6 +84,7 @@ export interface PptState {
   aiAvailable: boolean;
   aiUnavailableReason: string;
   listSeq: number;
+  nextCursor: string | null;
   editorSeq: number;
   outlineMode: OutlineMode;
   outlineKind: OutlineKind;
@@ -128,7 +129,7 @@ export interface PptPage {
   renderList(): void;
   markSelected(id: string): void;
   remember(record: Ppt, redraw: boolean): void;
-  loadList(): Promise<void>;
+  loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
   listFailed(error: unknown): void;
   // Installed by the editor part.
   fillEditor(record: Ppt): void;

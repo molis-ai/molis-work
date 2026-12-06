@@ -22,6 +22,7 @@ const withOpen = (selector: string, run: (page: DatasetPage, found: HTMLElement,
 /** In the order they are looked for: the first control the click is inside (and that can be used now) is the command. */
 const COMMANDS: readonly Command[] = [
   { find: (_target, button) => button.closest<HTMLElement>("[data-dataset-reload]"), needsOpen: true, run: (page) => record.reload(page) },
+  always("[data-dataset-more]", page => page.loadList(undefined, true)),
   always("[data-dataset-new]", (page) => record.createTable(page)),
   always("[data-dataset-artifact]", (page, found) => record.pinFixed(page, found.dataset.datasetArtifact || "")),
   always("[data-dataset-id]", (page, found) => record.openTable(page, found.dataset.datasetId ?? "")),

@@ -25,6 +25,10 @@
 - Contract: `@molis-ai/molis-work-contracts/platform/plugin`
 - Migration: `goal-reorg-f2`
 
+## 刷新与分页
+
+`dataset.list` 分页返回表格摘要，`dataset.versions` 分页返回指定表格的快照。两者均接受 `cursor`、`page_size`，返回 `items` 和 `next_cursor`。目录支持“显示更多”。表格内容改动会通知目录与本地搜索，保存快照只更新本插件。刷新当前表格时会保留未保存的单元格。
+
 ## 开发要求
 
 - 负责：表格目录、编辑、CSV 与版本。

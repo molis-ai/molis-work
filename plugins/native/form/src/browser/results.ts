@@ -1,3 +1,5 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPages } from "./request.js";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FormQuestion, FormSubmissionRecord } from "../contract.js";
 import { make } from "./dom.js";
@@ -8,7 +10,7 @@ import type { Translate } from "./types.js";
 
 const uiText = globalThis.t;
 
-export type Results = { analysis?: { submission_count?: number }; submissions?: FormSubmissionRecord[] };
+export type Results = Page<FormSubmissionRecord> & { analysis: { submission_count: number } };
 type Imported = { imported: number; skipped: number; rejected: Array<{ name: string; reason: string }> };
 
 /** A submission's source as a person reads it; a source this page does not know is shown as it came. */
@@ -83,23 +85,25 @@ const submissionCard = (_L: Translate, submission: FormSubmissionRecord, index: 
   return card;
 };
 
-export const loadResults = async (page: FormPage) => {
+export const loadResults = async (page: FormPage, signal?: AbortSignal) => {
   const { readText, sel, summaryEl, resultListEl } = page;
   if (!sel) return;
   const id = sel.id;
   const seq = ++page.resultsSeq;
-  summaryEl.textContent = uiText.text("form.result.loading");
-  resultListEl.replaceChildren();
-  page.statsEl.replaceChildren();
-  const payload = await page.request<Results>("GET", "/" + encodeURIComponent(id) + "/results");
+  if (!signal) {
+    summaryEl.textContent = uiText.text("form.result.loading");
+    resultListEl.replaceChildren();
+    page.statsEl.replaceChildren();
+  }
+  const payload = await readPages("/" + encodeURIComponent(id) + "/results", path => page.request<Results>("GET", path, undefined, signal), { signal });
   // Only the newest request for the form still open paints.
-  if (seq !== page.resultsSeq || page.sel?.id !== id) return;
+  if (signal?.aborted || seq !== page.resultsSeq || page.sel?.id !== id) return;
   const current = page.sel;
   const count = payload.analysis?.submission_count || 0;
   summaryEl.textContent = count ? uiText.text("form.result.count", { count }) : uiText.text("form.result.none");
   resultListEl.replaceChildren();
-  (payload.submissions || []).forEach((submission, index) => resultListEl.append(submissionCard(readText, submission, index)));
-  renderStats(page, current.questions || [], payload.submissions || []);
+  payload.items.forEach((submission, index) => resultListEl.append(submissionCard(readText, submission, index)));
+  renderStats(page, current.questions || [], payload.items);
 };
 
 /** The preview's 提交: a trial answer, sent once per distinct set of answers. */

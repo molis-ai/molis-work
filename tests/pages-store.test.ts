@@ -69,7 +69,7 @@ test("W5-01-PAGES-STORE-03 a refused beforeEffect does not enter the write", asy
 test("W5-01-PAGES-STORE-04 on the Runtime a failing import receipt rolls the imported documents back, and the same import works once the failure is gone", async t => {
   const pages = await servePages(t);
   // The partition's library is made the first time the plugin reads there (batch 107); the fixture's trigger goes into that one file.
-  assert.deepEqual((await pages.http<{ documents: unknown[] }>("")).documents, []);
+  assert.deepEqual((await pages.http<{ items: unknown[] }>("")).items, []);
   const db = new DatabaseSync(partitionLibraryFile(pages.home, pages.project.project_id, "pages"));
   t.after(() => db.close());
   const files = [{ name: "甲.md", data: Buffer.from("# 甲\n\n正文甲").toString("base64") }, { name: "乙.md", data: Buffer.from("# 乙\n\n正文乙").toString("base64") }];
@@ -78,11 +78,11 @@ test("W5-01-PAGES-STORE-04 on the Runtime a failing import receipt rolls the imp
   db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON page_imports BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END");
   const refused = await pages.request("/import", request);
   assert.notEqual(refused.status, 200);
-  assert.deepEqual((await pages.http<{ documents: unknown[] }>("")).documents, [], "no half-imported document is visible");
+  assert.deepEqual((await pages.http<{ items: unknown[] }>("")).items, [], "no half-imported document is visible");
   db.exec("DROP TRIGGER fail_receipt");
   const imported = await pages.http<{ documents: Array<{ title: string }> }>("/import", request);
   assert.equal(imported.documents.length, 2);
-  assert.equal((await pages.http<{ documents: unknown[] }>("")).documents.length, 2, "the retry of the same request id wrote each document once");
+  assert.equal((await pages.http<{ items: unknown[] }>("")).items.length, 2, "the retry of the same request id wrote each document once");
 });
 
 function openPagesSyncPair(t: { after(fn: () => void): void }, homeRoot: string) {

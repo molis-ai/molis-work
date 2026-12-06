@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPage } from "./pagination.js";
 import { ActionError, sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   questionContent,
@@ -78,6 +80,11 @@ export class FormStore {
 
   close(): void {
     this.release();
+  }
+
+  listPage(request: PageRequest): Page<FormRecord> {
+    return readPage(this.db, request, "SELECT * FROM forms", [], ["-unixepoch(updated_at)", "title COLLATE NOCASE", "id"],
+      row => fromRow(row as FormRow, this.partition));
   }
 
   list(): FormRecord[] {
@@ -315,6 +322,12 @@ export class FormStore {
       this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [submission.id, id, JSON.stringify(normalized), submission.submitted_at, form.version, JSON.stringify(submission.questions), options.requestId ?? null, source]);
       return submission;
     });
+  }
+
+  submissionPage(id: string, request: PageRequest): Page<FormSubmissionRecord> {
+    // The results handler also reads analyze(id), which checks that the form exists.
+    return readPage(this.db, request, "SELECT * FROM submissions WHERE form_id = ?", [id], ["-unixepoch(submitted_at)", "id"],
+      row => submissionFromRow(row as unknown as SubmissionRow));
   }
 
   listSubmissions(id: string): FormSubmissionRecord[] {

@@ -1,9 +1,11 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPages } from "./request.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { OutlineAttempt, Ppt, PptPage } from "./types.js";
 
 const uiText = globalThis.t;
 
-interface OutlinePages { documents?: { id: string; title?: string }[]; unavailable_reason?: string | null }
+interface OutlinePages extends Page<{ id: string; title: string }> { unavailable_reason?: string | null }
 interface OutlineReply { presentation: Ppt; slide_count: number }
 
 /** The outline action takes 20000 characters (actions.ts outlineInput.text.maxLength): a maxlength attribute counts UTF-16 units and
@@ -73,8 +75,8 @@ export function installOutline(page: PptPage): void {
       pageNote.textContent = uiText.text("ppt.outline.loading");
     }
     try {
-      const payload = await page.request<OutlinePages>("GET", page.api + "/outline-pages");
-      const documents = payload.documents || [];
+      const payload = await readPages(page.api + "/outline-pages", path => page.request<OutlinePages>("GET", path));
+      const documents = payload.items;
       if (select) {
         select.replaceChildren(...documents.map((doc) => {
           const option = document.createElement("option");

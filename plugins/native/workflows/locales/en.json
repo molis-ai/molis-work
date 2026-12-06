@@ -106,6 +106,7 @@
     "workflows.list.active-count": "{count} in progress",
     "workflows.list.empty-hint": "Chain existing plugins in order and decide how each step’s result is handed to the next. Every run keeps its own content.",
     "workflows.list.empty-title": "No workflows yet",
+    "workflows.list.more": "Load more",
     "workflows.list.example": "Start from this example",
     "workflows.list.not-run": "Not run yet",
     "workflows.list.run-count": {

@@ -112,7 +112,8 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
     requested.push(path);
     const gate = held.get(path);
     if (gate) await gate.promise;
-    if (path === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") return json({ documents: [DOC], folders: [] });
+    if (path === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/folders") return json({ items: [], next_cursor: null });
+    if (path === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") return json({ items: [DOC], next_cursor: null });
     if (path === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + DOC.id) return json({ document: DOC });
     if (path === "/api/contextual/surfaces") return json({ surfaces: { pages: { kind: "pages_document", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } } });
     if (path === "/api/board") return json({ goals: [] });

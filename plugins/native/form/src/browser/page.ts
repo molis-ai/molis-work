@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { FormQuestion, FormRecord } from "../contract.js";
 import type { formDraft } from "./draft.js";
 import type { FormClientHost, FormFailure, FormRequest, Translate } from "./types.js";
@@ -50,11 +51,12 @@ export interface FormPage {
   noteScope: string;
   resultsSeq: number;
   listSeq: number;
+  nextCursor: string | null;
   /** 「AI 生成题目」, bound once the page exists (it reports back through the page). */
   draft: ReturnType<typeof formDraft> | null;
 }
 
-export type FormList = { forms?: FormRecord[]; ai_available?: boolean; ai_unavailable_reason?: string | null };
+export type FormList = Page<FormRecord> & { ai_available?: boolean; ai_unavailable_reason?: string | null };
 export type FormAnswer = { form: FormRecord };
 
 /** Finds the page's nodes under `bench`; the state starts empty. */
@@ -83,7 +85,7 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     confirmDialog: one<HTMLDialogElement>("[data-form-confirm]"),
     records: [], sel: null, tab: "editor", saveTimer: undefined, editRev: 0, savedRevision: 0, savePromise: null, saveError: null,
     busy: false, aiAvailable: false, aiUnavailableReason: "", previewQuestions: [], dirty: false,
-    submitCall: null, noteScope: "", resultsSeq: 0, listSeq: 0, draft: null,
+    submitCall: null, noteScope: "", resultsSeq: 0, listSeq: 0, nextCursor: null, draft: null,
   };
 }
 

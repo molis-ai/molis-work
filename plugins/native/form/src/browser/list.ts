@@ -1,3 +1,4 @@
+import { readPages } from "./request.js";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FormRecord } from "../contract.js";
 import { arrive, firstLine, icon, make, textCell } from "./dom.js";
@@ -54,6 +55,14 @@ export const renderList = (page: FormPage) => {
   if (page.empty) page.empty.hidden = page.records.length > 0;
   page.rowsEl.replaceChildren();
   page.records.forEach((record) => page.rowsEl.append(listRow(page, record)));
+  if (page.nextCursor) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "mw-btn mw-btn--secondary";
+    more.dataset.formMore = "";
+    more.textContent = uiText.text("form.list.more");
+    page.rowsEl.append(more);
+  }
   const bar = page.one("[data-form-artifact-bar]");
   if (bar) bar.textContent = artifactLabel(page.readText, page.sel);
   if (page.list) page.list.scrollTop = top;
@@ -115,12 +124,20 @@ export const remember = (page: FormPage, record: FormRecord, redraw: boolean) =>
   if (redraw) fillEditor(page, record);
 };
 
-export const loadList = async (page: FormPage) => {
+export const loadList = async (page: FormPage, signal?: AbortSignal, more = false) => {
   const { one } = page;
   const seq = ++page.listSeq;
-  const payload = await page.request<FormList>("GET", "");
-  if (seq !== page.listSeq) return;
-  page.records = payload.forms || [];
+  if (more && !page.nextCursor) return;
+  const visible = page.records.length;
+  const payload = await readPages("", path => page.request<FormList>("GET", path, undefined, signal), {
+    signal, cursor: more ? page.nextCursor : null,
+    enough: items => seq !== page.listSeq || more || items.length >= visible,
+  });
+  if (signal?.aborted || seq !== page.listSeq) return;
+  const records = new Map((more ? page.records : []).map(item => [item.id, item]));
+  for (const item of payload.items) records.set(item.id, item);
+  page.records = [...records.values()];
+  page.nextCursor = payload.next_cursor;
   renderList(page);
   page.aiAvailable = payload.ai_available === true;
   page.aiUnavailableReason = payload.ai_unavailable_reason || "";

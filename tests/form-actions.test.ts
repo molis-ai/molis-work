@@ -43,7 +43,7 @@ test("Form actions share original data, six question types and snapshot-backed s
   const catalog = await f.bound.discover();
   for (const action of Object.values(actions)) assert.ok(catalog.some(item => item.capability_id === action.capability_id));
   let { form } = await invoke("create", { title: "原问卷" }); const id = form.id;
-  assert.equal((await invoke("list")).forms[0].id, id);
+  assert.equal((await invoke("list")).items[0].id, id);
   await assert.rejects(f.client.invoke({ ...f.caller, project_id: "b" }, actions.list, {}), { code: "actions.scope_mismatch" });
   await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["form:read"] }, actions.create, {}), { code: "actions.forbidden" });
   // A project named in the input is dropped before the handler: the form is made in the caller's own project.
@@ -65,7 +65,7 @@ test("Form actions share original data, six question types and snapshot-backed s
   // Answers to questions the form no longer has are not stored against the new questions (the answers are checked, not the version).
   await assert.rejects(f.bound.invoke(actions.submit, { ...input, request_id: "stale-preview" }), { code: "form.invalid" });
   assert.deepEqual((await invoke("submit", input)).submission, first, "a completed request can recover even after the form changes");
-  assert.equal((await invoke("results", { id })).submissions[0].questions[0].title, "原问题");
+  assert.equal((await invoke("results", { id })).items[0].questions[0].title, "原问题");
   const published = (await invoke("publish", { id })).form;
   assert.equal(published.status, "published"); assert.ok(published.share_id);
   assert.equal((await invoke("publish", { id })).form.share_id, published.share_id);
@@ -82,10 +82,10 @@ test("Form actions share original data, six question types and snapshot-backed s
   try { foreign = elsewhere.create({}).id; assert.equal(store.listSubmissions(id).length, 1); } finally { store.close(); elsewhere.close(); }
   for (const definition of [actions.get, actions.results, actions.delete]) await assert.rejects(f.bound.invoke(definition, { id: foreign }), { code: "form.not_found" });
   await f.host.closeProject(f.ref);
-  assert.deepEqual((await invoke("results", { id })).submissions[0], first);
+  assert.deepEqual((await invoke("results", { id })).items[0], first);
   assert.equal((await invoke("get", { id })).form.share_id, published.share_id);
-  await invoke("delete", { id }); assert.deepEqual((await invoke("list")).forms, []);
-  const another = await fixture(t); assert.deepEqual((await another.bound.invoke(actions.list, {})).forms, []);
+  await invoke("delete", { id }); assert.deepEqual((await invoke("list")).items, []);
+  const another = await fixture(t); assert.deepEqual((await another.bound.invoke(actions.list, {})).items, []);
 });
 
 test("a question list saved with the version it read keeps what another writer added or changed meanwhile (decision 70)", async t => {
@@ -121,7 +121,7 @@ test("Form deletion rolls back earlier rows when an undeclared trigger refuses t
     await f.bound.invoke(actions.submit, { id: form.id, answers, request_id: "kept-submission" });
     db.exec("CREATE TRIGGER fail_form_delete BEFORE DELETE ON forms BEGIN SELECT RAISE(ABORT, 'fixture delete failure'); END");
     await assert.rejects(f.bound.invoke(actions.delete, { id: form.id }), /not authorized/);
-    assert.equal((await f.bound.invoke(actions.results, { id: form.id })).submissions.length, 1);
+    assert.equal((await f.bound.invoke(actions.results, { id: form.id })).items.length, 1);
     db.exec("DROP TRIGGER fail_form_delete");
     await f.bound.invoke(actions.delete, { id: form.id });
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM submissions").get() as {n:number}).n, 0);
@@ -183,7 +183,7 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
     const kept = (outcome as { form: { title: string; questions: unknown[] } }).form;
     assert.deepEqual([kept.title, kept.questions.length], ["Concurrent edit", 2]); return;
   }
-  const forms = (await f.bound.invoke(actions.list, {})).forms;
+  const forms = (await f.bound.invoke(actions.list, {})).items;
   assert.equal(forms.length, mode === "delete" ? 0 : 1);
   if (forms.length) assert.equal(forms[0]!.questions.length, 1);
 });
@@ -195,7 +195,7 @@ test("a form that is not collecting takes no answer from an agent, MCP, a workfl
   let { form } = await f.bound.invoke(actions.create, { title: "收集中才收" });
   const id = form.id;
   form = (await f.bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Q?" }] })).form;
-  const stored = async () => (await f.bound.invoke(actions.results, { id })).submissions.map(submission => `${submission.source}:${submission.answers.q}`).sort();
+  const stored = async () => (await f.bound.invoke(actions.results, { id })).items.map(submission => `${submission.source}:${submission.answers.q}`).sort();
   // Refused whatever source the input claims: the call's audience decides, the refusal says why and what to do, and nothing is written.
   const refuse = async (reason: RegExp, remedy: RegExp) => {
     for (const audience of outside) for (const claimed of [undefined, "preview", "fill"] as const) {
@@ -267,7 +267,7 @@ test("answer files go into a form that is not collecting only when the person im
   let { form } = await f.bound.invoke(actions.create, { title: "答卷文件" });
   const id = form.id;
   form = (await f.bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Q?" }] })).form;
-  const stored = async () => (await f.bound.invoke(actions.results, { id })).submissions.map(submission => `${submission.source}:${submission.answers.q}`).sort();
+  const stored = async () => (await f.bound.invoke(actions.results, { id })).items.map(submission => `${submission.source}:${submission.answers.q}`).sort();
   const imports = (audience: ActionAudience, phase: string, label: string) => as(audience).invoke(actions.importAnswers, { id, files: [answerFile(form, `${phase}-${audience}-0001`, label)] });
   // Refused before any file is read, whatever the file holds: the call's audience decides, the refusal says why and what to do,
   // and nothing is written.
@@ -370,4 +370,23 @@ test("B-F2: a form takes any number of questions, long titles and long answers, 
   assert.deepEqual(imported.rejected, [
     { name, reason: "文件内容无法读取" }, { name: "foreign.json", reason: "不是 Molis 问卷答卷文件" }, { name: "elsewhere.json", reason: "这份答卷属于另一份问卷" },
   ], "an unreadable, foreign or misplaced file is listed under its whole name with why, and the others still import");
+});
+
+test("B1/B2: the results count includes later pages and excludes other forms", async t => {
+  const { bound } = await fixture(t);
+  const make = async (title: string) => {
+    const { form } = await bound.invoke(actions.create, { title });
+    await bound.invoke(actions.update, { id: form.id, questions: [{ id: "q", type: "text", title: "Name", required: true }] });
+    return form.id;
+  };
+  const id = await make("Attendees"), other = await make("Other form");
+  for (const value of ["Ada", "Lin", "Kai"]) await bound.invoke(actions.submit, { id, answers: { q: value }, request_id: value });
+  await bound.invoke(actions.submit, { id: other, answers: { q: "Other" }, request_id: "other" });
+  const first = await bound.invoke(actions.results, { id, page_size: 2 });
+  assert.equal(first.items.length, 2);
+  assert.equal(first.analysis.submission_count, 3);
+  assert.ok(first.next_cursor);
+  const last = await bound.invoke(actions.results, { id, page_size: 2, cursor: first.next_cursor });
+  assert.equal(last.next_cursor, null);
+  assert.deepEqual([...first.items, ...last.items].map(row => row.answers.q).sort(), ["Ada", "Kai", "Lin"]);
 });

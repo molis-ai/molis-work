@@ -88,6 +88,7 @@
     "dataset.import.placeholder": "Name,Score",
     "dataset.import.summary": "Import CSV (replaces the current table)",
     "dataset.list.empty-table": "Empty table",
+    "dataset.list.more": "Show more",
     "dataset.list.failed-hint": "Try again in a moment",
     "dataset.list.failed-title": "Couldn’t load the list",
     "dataset.list.retry": "Retry",

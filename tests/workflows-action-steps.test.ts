@@ -1,3 +1,4 @@
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -63,7 +64,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, ...SCHEDULE_ACTION_PERMISSIONS, "tickets:write"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   try {
-    const { actions: offered } = await actions.invoke(w.actionSteps, {});
+    const offered = await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }));
     const ticketStep = offered.find(row => row.ref.capability_id === "fixture.tickets.create")!;
     const scheduleStep = offered.find(row => row.ref.capability_id === scheduleActions.createTask.capability_id)!;
     assert.ok(ticketStep && scheduleStep, "the directory decides which steps exist");

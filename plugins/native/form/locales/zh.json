@@ -92,6 +92,7 @@
     "form.import.skipped": "{count} 份已导入过，跳过",
     "form.import.too-large": "这次选的答卷文件合起来太大，没能导入。可以分几次导入，每次少选几份。",
     "form.list.collecting": "正在收集",
+    "form.list.more": "显示更多",
     "form.list.failed-hint": "请稍后重试",
     "form.list.failed-title": "列表暂时读不到",
     "form.list.question-count": "{count} 题",

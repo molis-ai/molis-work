@@ -3,7 +3,7 @@ import { wireClicks } from "./click.js";
 import { wireDrag } from "./drag.js";
 import { required, statusOf } from "./dom.js";
 import { drawList } from "./list.js";
-import { loadList, onModelReady, openRun, recalled, remember, setMode, showFlow } from "./nav.js";
+import { loadList, onModelReady, openRun, recalled, refresh, remember, setMode, showFlow } from "./nav.js";
 import { cameBack } from "./returns.js";
 import { createPage } from "./page.js";
 import type { WorkflowsPage } from "./page.js";
@@ -59,6 +59,8 @@ export function workflowsClient(host: WorkflowsHost) {
   wireToast(page);
   restoreDrafts(page);
   document.addEventListener("molis-work:model-ready", () => { onModelReady(page).catch((error) => toast(page, messageOf(error), "error")); });
+  const off = host.onRefresh?.(event => refresh(page, event));
+  if (off) host.scope.own(off);
   wireClicks(page);
   wirePopover(page);
   wireRoot(page);
@@ -67,8 +69,8 @@ export function workflowsClient(host: WorkflowsHost) {
 
   new MutationObserver(() => { void start(page); }).observe(root, { attributes: true, attributeFilter: ["hidden"] });
   root.addEventListener("molis-work:select-item", async (event) => {
-    const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean; invalidate?: boolean } | undefined>).detail;
-    if (detail?.invalidate && detail.itemId === undefined) return;
+    const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean } | undefined>).detail;
+    if (detail?.itemId === undefined) return;
     event.preventDefault();
     const id = detail?.itemId || null;
     page.pickedItem = id; page.pickedQuiet = Boolean(detail?.quiet);

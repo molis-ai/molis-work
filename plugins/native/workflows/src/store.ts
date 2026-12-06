@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPage } from "./pagination.js";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   type Workflow,
@@ -64,6 +66,10 @@ export function ownWorkflowsStores(withStore: <T>(run: (store: WorkflowsStore) =
   return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
 }
 
+const instanceSummaries = `SELECT rowid AS ordinal, instance_id, workflow_id, title, status, current, chain_json, created_at, updated_at,
+      (SELECT json_group_array(json_remove(step.value, '$.payload', '$.result')) FROM json_each(instances.steps_json) AS step) AS steps_json
+      FROM instances WHERE workflow_id = ?`;
+
 /** One partition's workflows: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
 export class WorkflowsStore {
   constructor(private readonly db: WorkflowsSql, readonly partition: string, private readonly release: () => void = () => {}) {}
@@ -83,11 +89,18 @@ export class WorkflowsStore {
   }
 
   list(): WorkflowSummary[] {
-    return this.rows<WorkflowRow>("SELECT * FROM workflows WHERE deleted = 0 ORDER BY updated_at DESC, rowid DESC").map((row) => {
-      const count = this.db.get("SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active, MAX(updated_at) AS last FROM instances WHERE workflow_id = ?", [row.workflow_id]);
-      return { ...fromWorkflowRow(row, this.partition), instance_count: Number(count?.total ?? 0), active_count: Number(count?.active ?? 0),
-        last_activity_at: typeof count?.last === "string" ? count.last : null };
-    });
+    return this.rows<WorkflowRow>("SELECT * FROM workflows WHERE deleted = 0 ORDER BY updated_at DESC, rowid DESC").map(row => this.summary(row));
+  }
+
+  listPage(request: PageRequest): Page<WorkflowSummary> {
+    return readPage(this.db, request, "SELECT *, rowid AS ordinal FROM workflows WHERE deleted = 0", [],
+      ["-unixepoch(updated_at, 'subsec')", "-ordinal"], row => this.summary(row as unknown as WorkflowRow));
+  }
+
+  private summary(row: WorkflowRow): WorkflowSummary {
+    const count = this.db.get("SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active, MAX(updated_at) AS last FROM instances WHERE workflow_id = ?", [row.workflow_id]);
+    return { ...fromWorkflowRow(row, this.partition), instance_count: Number(count?.total ?? 0), active_count: Number(count?.active ?? 0),
+      last_activity_at: typeof count?.last === "string" ? count.last : null };
   }
 
   get(workflowId: string): Workflow {
@@ -140,11 +153,14 @@ export class WorkflowsStore {
    * The workflow's runs as its list shows them. SQLite leaves each step's received content and returned value behind, so a workflow
    * with many runs of large results is not read whole; `instance()` reads one run in full.
    */
+  instancePage(workflowId: string, request: PageRequest): Page<WorkflowInstanceSummary> {
+    return readPage(this.db, request, instanceSummaries, [workflowId], ["-unixepoch(created_at, 'subsec')", "-ordinal"],
+      row => fromInstanceRow(row as unknown as InstanceRow, this.partition));
+  }
+
   instances(workflowId: string): WorkflowInstanceSummary[] {
     this.get(workflowId);
-    return this.rows<InstanceRow>(`SELECT instance_id, workflow_id, title, status, current, chain_json, created_at, updated_at,
-      (SELECT json_group_array(json_remove(step.value, '$.payload', '$.result')) FROM json_each(instances.steps_json) AS step) AS steps_json
-      FROM instances WHERE workflow_id = ? ORDER BY created_at DESC, rowid DESC`, [workflowId]).map(row => fromInstanceRow(row, this.partition));
+    return this.rows<InstanceRow>(`${instanceSummaries} ORDER BY created_at DESC, ordinal DESC`, [workflowId]).map(row => fromInstanceRow(row, this.partition));
   }
 
   instance(instanceId: string): WorkflowInstance {

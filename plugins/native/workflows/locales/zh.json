@@ -100,6 +100,7 @@
     "workflows.list.active-count": "{count} 次进行中",
     "workflows.list.empty-hint": "把已有插件按顺序串起来，定好上一步的结果怎样交给下一步。每走一次都会留下这一次自己的内容。",
     "workflows.list.empty-title": "还没有工作流程",
+    "workflows.list.more": "加载更多",
     "workflows.list.example": "用这个例子新建",
     "workflows.list.not-run": "还没走过",
     "workflows.list.run-count": "{count} 次",

@@ -32,7 +32,7 @@ test("Pages auto-registers all business contracts; HTTP and workflow use the sam
     await assert.rejects(client.invoke({ ...caller, permissions: ["pages:read"] }, actions.create, { title: "Denied" }), { code: "actions.forbidden" });
     // W1-b: a project in the input is dropped before the handler, so the document is made in the caller's own project, never in b.
     const named = (await bound.invoke(actions.create, { title: "Named", project_id: "b" } as never)).document;
-    assert.ok((await bound.invoke(actions.list, {})).documents.some(row => row.id === named.id));
+    assert.ok((await bound.invoke(actions.list, {})).items.some(row => row.id === named.id));
     await assert.rejects(client.invoke({ ...caller, project_id: "b" }, actions.get, { id: named.id }), { code: "actions.scope_mismatch" });
     await bound.invoke(actions.delete, { id: named.id });
     const delivery = { title: "Workflow", body: "# Shared\nActual content", request_id: "workflow:workflow-1:1" };
@@ -70,7 +70,7 @@ test("Pages auto-registers all business contracts; HTTP and workflow use the sam
     await reopen();
     assert.equal((await bound.invoke(actions.get, { id: document.id })).document.artifact_id, promoted.artifact.artifact_id);
     await bound.invoke(actions.delete, { id: received.subject.id });
-    assert.deepEqual((await bound.invoke(actions.list, {})).documents.map(row => row.id), [document.id]);
+    assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id), [document.id]);
   });
 });
 
@@ -87,7 +87,7 @@ test("extract rolls back both source and new knowledge pages when any insert fai
       db.exec("CREATE UNIQUE INDEX fail_knowledge ON pages ((1))");
       await assert.rejects(bound.invoke(actions.extract, { id: document.id }), /UNIQUE constraint failed/);
       assert.deepEqual((await bound.invoke(actions.get, { id: document.id })).document, document);
-      assert.equal((await bound.invoke(actions.list, {})).documents.length, 1);
+      assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
       db.exec("DROP INDEX fail_knowledge");
       const result = await bound.invoke(actions.extract, { id: document.id });
       assert.equal(result.cards, 1); assert.equal(result.created.length, 1);
@@ -110,7 +110,7 @@ test("a new document can be taken back only while unchanged: create names its un
   await fixture(async ({ bound }) => {
     const { document: kept } = await bound.invoke(actions.create, { title: "Draft", body: body("First draft") });
     await bound.invoke(actions.discard, { id: kept.id, expected_version: kept.version });
-    assert.equal((await bound.invoke(actions.list, {})).documents.some(doc => doc.id === kept.id), false, "taken back while unchanged");
+    assert.equal((await bound.invoke(actions.list, {})).items.some(doc => doc.id === kept.id), false, "taken back while unchanged");
     const { document: edited } = await bound.invoke(actions.create, { title: "Plan", body: body("v1") });
     await bound.invoke(actions.update, { id: edited.id, body: body("v2 by the person"), read_version: edited.version });
     await assert.rejects(bound.invoke(actions.discard, { id: edited.id, expected_version: edited.version }), { code: "pages.conflict" });
@@ -148,7 +148,7 @@ test("what an agent writes is what the editor can show: Markdown is converted by
     const foreign = { type: "doc" as const, content: [{ type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "项目创建于 9 月 28 日" }] }] }] }] };
     await assert.rejects(client.invoke(agent, actions.create, { title: "现状报告", body: foreign }),
       (error: { code?: string; message?: string }) => error.code === "pages.invalid" && /bullet_list/.test(error.message ?? "") && /markdown/.test(error.message ?? ""));
-    assert.equal((await client.invoke(caller, actions.list, {})).documents.length, 0, "nothing was saved");
+    assert.equal((await client.invoke(caller, actions.list, {})).items.length, 0, "nothing was saved");
     const { document } = await client.invoke(agent, actions.create, { markdown: "# Q4 plan 项目现状报告\n\n## 目标清单\n\n| 目标 | 状态 |\n| --- | --- |\n| 卡片测试 | 待开始 |\n\n- 进展一\n- 进展二" });
     assert.equal(document.title, "Q4 plan 项目现状报告", "the Markdown's own heading names the page");
     const types = JSON.stringify(document.body);
@@ -265,15 +265,15 @@ test("W4-2-06: pages.create with a request id makes the document once; other con
     assert.equal(again.document.id, first.document.id, "the same request is the same document");
     // Only the call that made the document can take it back: the undo reads `created_version`, which a retry does not carry.
     assert.deepEqual([first.created_version, again.created_version], [1, undefined]);
-    assert.equal((await bound.invoke(actions.list, {})).documents.length, 1);
+    assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
     assert.equal(first.document.title, "接口先不改，只加一层适配。");
     const [other] = (await bound.invoke(actions.intakeOffers, selection({}, "req-other"))).offers;
     assert.notEqual((await bound.invoke(actions.create, other!.input as never)).document.id, first.document.id);
-    assert.equal((await bound.invoke(actions.list, {})).documents.length, 2);
+    assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
     await assert.rejects(bound.invoke(actions.create, { ...(offer!.input as object), markdown: "别的内容" } as never), { code: "pages.unavailable", message: /同一个请求的内容已改变，请重新发起/u });
     // Without a request id, create behaves as it always did.
     assert.equal((await bound.invoke(actions.create, { title: "无请求号" })).created_version, 1);
-    assert.equal((await bound.invoke(actions.list, {})).documents.length, 3);
+    assert.equal((await bound.invoke(actions.list, {})).items.length, 3);
     // A request whose document has been deleted since is not made again, and says so in create's own words.
     await bound.invoke(actions.delete, { id: first.document.id });
     await assert.rejects(bound.invoke(actions.create, offer!.input as never), { code: "pages.unavailable", message: /这个请求已完成，但其中的文档已被删除；不会重新创建/u });
@@ -301,7 +301,7 @@ test("F-pm3-15: pages.create and pages.update reject non-integer or out-of-range
         await assert.rejects(client.invoke(actor, actions.update, { id: document.id, body: nestedInvalid, read_version: document.version }), { code: "pages.invalid" });
       }
     }
-    assert.equal((await bound.invoke(actions.list, {})).documents.length, 1);
+    assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
   });
 });
 
@@ -333,7 +333,7 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
         const translated = await bound.invoke(actions.ai, { id: document.id, command: "translate_new", text: "Original" });
         assert.equal("stub" in translated, false, "the result no longer carries the retired placeholder flag");
         assert.equal(translated.text, "Actual candidate");
-        assert.equal((await bound.invoke(actions.list, {})).documents.length, 1, "a candidate is returned, not saved as a document");
+        assert.equal((await bound.invoke(actions.list, {})).items.length, 1, "a candidate is returned, not saved as a document");
       } else {
         // A document edited or deleted while the model writes still returns the paid candidate (decision 70); nothing is written.
         const outcome = mode === "edit" || mode === "delete"
@@ -356,7 +356,7 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
           release();
         }
         await outcome;
-        assert.equal((await bound.invoke(actions.list, {})).documents.length, mode === "delete" ? 0 : 1);
+        assert.equal((await bound.invoke(actions.list, {})).items.length, mode === "delete" ? 0 : 1);
       }
       if (mode !== "delete") {
         assert.deepEqual(pagesBodyContent((await bound.invoke(actions.get, { id: document.id })).document.body), body(mode === "edit" ? "Concurrent edit" : "Original"));
@@ -364,3 +364,15 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
     }, mode === "missing" ? null : provider);
   });
 }
+
+test("B1/B2: a Pages directory cursor survives removal of the last record it returned", () => fixture(async ({ bound }) => {
+  const records = await Promise.all(["One", "Two", "Three"].map(title => bound.invoke(actions.create, { title })));
+  const first = await bound.invoke(actions.list, { page_size: 2 });
+  assert.equal(first.items.length, 2);
+  assert.ok(first.next_cursor);
+  await bound.invoke(actions.delete, { id: first.items[1]!.id });
+  const last = await bound.invoke(actions.list, { page_size: 2, cursor: first.next_cursor });
+  const seen = [...first.items, ...last.items].map(item => item.id).sort();
+  assert.deepEqual(seen, records.map(record => record.document.id).sort());
+  assert.equal(last.next_cursor, null);
+}));

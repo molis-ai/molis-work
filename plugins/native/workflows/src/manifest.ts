@@ -1,3 +1,4 @@
+import { workflowsSearchSource } from "./search.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { WORKFLOWS_PLUGIN_ID } from "./model.js";
 import { WORKFLOWS_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -12,6 +13,7 @@ import { observationActions } from "@molis-ai/molis-work-contracts/services/obse
 const WORKFLOWS_BODY_BYTES = 400_000;
 
 export const workflowsManifest: PluginManifest = {
+  search: { sources: [workflowsSearchSource] },
   plugin_uuid: WORKFLOWS_PLUGIN_ID,
   sync: workflowsSync,
   version: "0.1.0",

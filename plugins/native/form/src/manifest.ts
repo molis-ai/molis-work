@@ -1,3 +1,4 @@
+import { formSearchSource } from "./search.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { formSync } from './replication.js';
 import {
@@ -20,6 +21,7 @@ export { FORM_PLUGIN_ID, FORM_PROJECT_PLUGIN_ID };
 const FORM_BODY_BYTES = 1_000_000;
 
 export const formManifest: PluginManifest = {
+  search: { sources: [formSearchSource] },
   plugin_uuid: FORM_PLUGIN_ID,
   sync: formSync,
   version: "0.1.0",

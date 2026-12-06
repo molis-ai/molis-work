@@ -1,6 +1,6 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { datasetContent } from "../contract.js";
-import type { Dataset, DatasetPage, Version } from "./types.js";
+import type { Dataset, DatasetPage } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -31,9 +31,11 @@ export async function createTable(page: DatasetPage): Promise<void> {
   page.placed({ verb: "created", title: payload.dataset.title, object: { kind: "dataset", id: payload.dataset.id } });
 }
 
-export async function openTable(page: DatasetPage, id: string): Promise<void> {
+export async function openTable(page: DatasetPage, id: string, current = () => true): Promise<void> {
   await page.save();
+  if (!current()) return;
   const payload = await page.request<Reply>("GET", urlOf(page, id));
+  if (!current()) return;
   await page.fillEditor(payload.dataset);
 }
 
@@ -153,9 +155,8 @@ export async function saveVersion(page: DatasetPage): Promise<void> {
   page.scope.assertCurrent();
   if (seq !== s.editorSeq || s.selected?.id !== id) return;
   el.versionNote.value = "";
-  const payload = await page.request<{ versions?: Version[] }>("GET", urlOf(page, id, "/versions"));
+  await page.loadVersions(id);
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
-  page.renderVersions(payload.versions || []);
   page.showNote(uiText.text("dataset.version.saved"), false);
 }
 

@@ -1,3 +1,7 @@
+import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { indexed } from "./search.js";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { choicePage, pageFields, nextCursor } from "./pagination.js";
 import { randomUUID } from "node:crypto";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
@@ -34,49 +38,52 @@ function define<I, O>(name: string, version: number, title: string, description:
 }
 const artifactPin = defineArtifactPinAction("ppt.artifacts.pin", 1, PPT_SUBJECT_KIND, "演示稿", [...write, "artifact:write"]);
 
+const remove = defineObjectRemoveAction("ppt.placement.remove", 1, [PPT_SUBJECT_KIND], "演示稿", write);
+
 export const pptActions = {
   /** A pinned version as the 成果库 and side panel show it (artifact-positioning A4). */
   artifactPreview: pptArtifactPreview,
   /** Pins the current revision on the spot, for a Goal handing it in (A5); the same publication as `promote`. */
-  artifactPin: { ...artifactPin, action: { ...artifactPin.action, scheduling: "concurrent" as const } },
+  artifactPin: { ...artifactPin, action: { ...artifactPin.action, scheduling: "concurrent" as const, invalidates: [] } },
   /** Whether a pinned version still matches the ppt object it came from (A4b, 「原文已改」); compares content, not revisions. */
   artifactCompare: defineArtifactCompareAction("ppt.artifacts.compare", 1, "演示稿", read),
   /** 「从这一版继续」 (A4b): a new 演示稿 with the content of a pinned version; the version itself is unchanged. */
-  artifactContinue: defineArtifactContinueAction("ppt.artifacts.continue", 1, "演示稿", write, { item_kind: PPT_SUBJECT_KIND, artifact_types: [{ artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION }] }),
-  list: define<Record<string, never>, { presentations: PptRecord[]; ai_available: boolean; ai_unavailable_reason: string | null }>("list", 1, "演示稿列表", "读取当前项目的演示稿，以及当前调用方能否让模型整理大纲", "query", object({}),
-    object({ presentations: array(record), ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
+  artifactContinue: indexed(defineArtifactContinueAction("ppt.artifacts.continue", 1, "演示稿", write, { item_kind: PPT_SUBJECT_KIND, artifact_types: [{ artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION }] })),
+  list: define<PageRequest, Page<PptRecord> & { ai_available: boolean; ai_unavailable_reason: string | null }>("list", 1, "演示稿列表", "读取当前项目的演示稿，以及当前调用方能否让模型整理大纲", "query", object(pageFields, []),
+    object({ items: array(record), next_cursor: nextCursor, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
   get: define<{ id: string }, { presentation: PptRecord }>("get", 1, "读取演示稿", "读取幻灯片、配色、版本和发布状态；id 来自列表或创建结果", "query", object({ id }), changed),
-  create: define<{ title?: string }, { presentation: PptRecord }>("create", 1, "新建演示稿", "创建带一页空白幻灯片的演示稿", "local_write", object({ title: { ...text, maxLength: 80 } }, []), changed),
-  update: define<Edit, { presentation: PptRecord }>("update", 1, "编辑演示稿", "替换指定字段或整组幻灯片。先读后改时带上读到的版本（read_version）和改过的幻灯片（edited）：别处在那之后加的、改的幻灯片会留下，同一页两边都改了就两份都留，另一份标为「另一处的修改」；只带 read_version 不带 edited 时，与存着的不同之处都算这次改的。", "local_write", object({ ...identity, read_version: version, edited: array(text), title: { ...text, maxLength: 80 }, description: { ...text, maxLength: 2000 }, color_primary: color, color_background: color, color_text: color,
-    slides: { ...array(object(slideFields, [])), minItems: 1 } }, ["id"]), changed),
-  delete: define<Identity, { ok: true }>("delete", 1, "删除演示稿", "删除当前项目演示稿，待恢复的成果发布需先完成", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
+  create: indexed(define<{ title?: string }, { presentation: PptRecord }>("create", 1, "新建演示稿", "创建带一页空白幻灯片的演示稿", "local_write", object({ title: { ...text, maxLength: 80 } }, []), changed)),
+  update: indexed(define<Edit, { presentation: PptRecord }>("update", 1, "编辑演示稿", "替换指定字段或整组幻灯片。先读后改时带上读到的版本（read_version）和改过的幻灯片（edited）：别处在那之后加的、改的幻灯片会留下，同一页两边都改了就两份都留，另一份标为「另一处的修改」；只带 read_version 不带 edited 时，与存着的不同之处都算这次改的。", "local_write", object({ ...identity, read_version: version, edited: array(text), title: { ...text, maxLength: 80 }, description: { ...text, maxLength: 2000 }, color_primary: color, color_background: color, color_text: color,
+    slides: { ...array(object(slideFields, [])), minItems: 1 } }, ["id"]), changed)),
+  delete: indexed(define<Identity, { ok: true }>("delete", 1, "删除演示稿", "删除当前项目演示稿，待恢复的成果发布需先完成", "destructive", object(identity, ["id"]), object({ ok: { const: true } }))),
   export: define<Identity, { filename: string; mime_type: "application/json"; content: string }>("export", 1, "导出演示稿 JSON", "返回已保存演示稿的完整 JSON、文件名和 MIME 类型；不是 PPTX", "query", object(identity, ["id"]), object({ filename: text, mime_type: { const: "application/json" }, content: text })),
-  promote: define<Identity, { presentation: PptRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }>("promote", 1, "演示稿存为成果", "将当前幻灯片与配色固定为成果，演示稿仍可编辑", "local_write", object(identity, ["id"]), object({ presentation: record, artifact: object({ artifact_id: id, version }), recovered: { type: "boolean" } }), [...write, "artifact:write"]),
+  promote: indexed(define<Identity, { presentation: PptRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }>("promote", 1, "演示稿存为成果", "将当前幻灯片与配色固定为成果，演示稿仍可编辑", "local_write", object(identity, ["id"]), object({ presentation: record, artifact: object({ artifact_id: id, version }), recovered: { type: "boolean" } }), [...write, "artifact:write"])),
   pptx: define<Identity, { filename: string; mime_type: typeof PPTX_MIME_TYPE; content_base64: string; slide_count: number }>("pptx", 1, "导出 PowerPoint 文件",
     "按已保存的版本生成 .pptx（每页标题、要点、讲者备注与配色），PowerPoint、Keynote、WPS 可直接打开和放映；不含图片与图表", "query", object(identity, ["id"]),
     object({ filename: text, mime_type: { const: PPTX_MIME_TYPE }, content_base64: text, slide_count: { type: "integer", minimum: 1 } })),
-  outline: define<OutlineInput, { presentation: PptRecord; slide_count: number }>("outline", 1, "按文字生成大纲",
+  outline: indexed(define<OutlineInput, { presentation: PptRecord; slide_count: number }>("outline", 1, "按文字生成大纲",
     "把一段要点或 Markdown 变成幻灯片：`#` 是演示稿标题，`##` 分页，列表成为要点，`>` 成为讲者备注；没有标题时每 6 条要点一页。也可以给 page_id 用一篇 Pages 文档的正文（以调用者自己的权限读取）。追加到现有页之后，或替换现有页；带上读到的版本 read_version，演示稿在那之后被改过时「替换」改为追加，两边都保留；本地处理，不调用模型", "local_write",
-    outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } })),
-  outlineAi: define<OutlineInput, { presentation: PptRecord; slide_count: number }>("outline_ai", 1, "AI 整理成大纲",
+    outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } }))),
+  outlineAi: indexed(define<OutlineInput, { presentation: PptRecord; slide_count: number }>("outline_ai", 1, "AI 整理成大纲",
     "让当前文字模型把一段文字或一篇 Pages 文档整理成幻灯片大纲，再按标题分页；模型失败或返回空时不写入；带上读到的版本 read_version，演示稿在那之后（含等待模型期间）被改过时，「替换」改为追加到现有页之后，两边都保留", "local_write",
-    outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } }), [...write, "model:invoke"], { cost: "metered" }),
-  outlinePages: define<Record<string, never>, { documents: Array<{ id: string; title: string; updated_at: string | null }>; unavailable_reason: string | null }>("outline_pages", 1, "可做成大纲的文档",
-    "列出当前项目里已装的文档内容站中可拿来生成大纲的文档（以调用者自己的权限按角色发现读取）；无可用内容站或无权读取时返回空列表与原因", "query", object({}),
-    object({ documents: array(object({ id, title: text, updated_at: { type: ["string", "null"] } })), unavailable_reason: { type: ["string", "null"] } }, ["documents"]), read),
+    outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } }), [...write, "model:invoke"], { cost: "metered" })),
+  outlinePages: define<PageRequest, Page<{ id: string; title: string; updated_at: string | null }> & { unavailable_reason: string | null }>("outline_pages", 1, "可做成大纲的文档",
+    "列出当前项目里已装的文档内容站中可拿来生成大纲的文档（以调用者自己的权限按角色发现读取）；无可用内容站或无权读取时返回空列表与原因", "query", object(pageFields, []),
+    object({ items: array(object({ id, title: text, updated_at: { type: ["string", "null"] } })), next_cursor: nextCursor, unavailable_reason: { type: ["string", "null"] } }), read),
   /**
    * Where a deck lives (specs/archive/work-placement): each partition keeps its own library, so placement carries a deck across
    * (export here, put there, then remove here for a move); the platform rolls the carry back if a step fails.
    */
   placementExport: defineObjectExportAction("ppt.placement.export", 1, [PPT_SUBJECT_KIND], "演示稿", read),
-  placementPut: defineObjectPutAction("ppt.placement.put", 1, [PPT_SUBJECT_KIND], "演示稿", write),
-  placementRemove: defineObjectRemoveAction("ppt.placement.remove", 1, [PPT_SUBJECT_KIND], "演示稿", write),
+  placementPut: indexed(defineObjectPutAction("ppt.placement.put", 1, [PPT_SUBJECT_KIND], "演示稿", write)),
+  placementRemove: { ...remove, action: { ...remove.action, invalidates: [] } },
   searchEntries: pptSearchActions.entries,
   files: pptSearchActions.files,
   subject: pptSearchActions.subject,
 };
 export const PPT_ACTION_PERMISSIONS = [...new Set(Object.values(pptActions).flatMap(definition => definition.action.permissions))];
 export interface PptActionPorts extends PptStores {
+  ui?: PluginUiClient;
   /** Whether the current text model can be asked; absent means no model in this environment. */
   modelAvailability?(): ActionAvailability;
   /** The full result, so the synchronous `validateResult()` can run inside the write transaction. */
@@ -124,10 +131,10 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
   const publishable = () => ports.promote ? { available: true as const } : { available: false as const, code: "ppt.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
   return [
     pptArtifactPreviewHandler,
-    bind(pptActions.list, (_, caller) => {
+    bind(pptActions.list, (input, caller) => {
       const ai = modelAvailability(), permitted = pptActions.outlineAi.action.permissions.every(p => caller.permissions.includes(p))
         && (!caller.allowed_capability_ids || caller.allowed_capability_ids.includes(pptActions.outlineAi.capability_id));
-      return ports.read(store => ({ presentations: store.list(), ai_available: ai.available && permitted,
+      return ports.read(store => ({ ...store.listPage(input), ai_available: ai.available && permitted,
         ai_unavailable_reason: !permitted ? t.text("ppt.actions.model-unavailable-permission") : ai.available ? null : ai.reason ?? t.text("ppt.actions.configure-model-first") }));
     }),
     bind(pptActions.get, (input) => ports.read(store => ({ presentation: store.get(input.id) }))),
@@ -139,7 +146,11 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       return { filename: presentation.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };
     })),
     bind(pptActions.promote, async (input, caller) => await promote(input.id, caller), publishable),
-    bind(pptActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); return { artifact, recovered }; }, publishable),
+    bind(pptActions.artifactPin, async (input, caller) => {
+      const { artifact, recovered } = await promote(input.subject_id, caller);
+      ports.ui?.invalidate({ topics: ["self", "search"], subjects: [{ kind: PPT_SUBJECT_KIND, id: input.subject_id }] });
+      return { artifact, recovered };
+    }, publishable),
     bindArtifactContinue(pptActions.artifactContinue, [PPT_ARTIFACT_TYPE_ID], (artifact, caller) => ports.write(caller, store => {
       const payload = (artifact.payload ?? {}) as Record<string, unknown>;
       const created = store.create({ title: typeof payload.title === "string" ? payload.title : artifact.title });
@@ -156,10 +167,10 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       const presentation = store.get(input.id);
       return { filename: pptxFilename(presentation.title), mime_type: PPTX_MIME_TYPE, content_base64: Buffer.from(buildPptx(presentation)).toString("base64"), slide_count: presentation.slides.length };
     })),
-    bind(pptActions.outlinePages, async (_input, caller) => {
-      if (!ports.listPages) return { documents: [], unavailable_reason: t.text("ppt.actions.pages-unavailable") };
-      try { return { documents: await ports.listPages(caller), unavailable_reason: null }; }
-      catch (error) { return { documents: [], unavailable_reason: error instanceof Error ? error.message : t.text("ppt.actions.pages-unreadable") }; }
+    bind(pptActions.outlinePages, async (input, caller) => {
+      if (!ports.listPages) return { items: [], next_cursor: null, unavailable_reason: t.text("ppt.actions.pages-unavailable") };
+      try { return { ...choicePage(await ports.listPages(caller), input, doc => JSON.stringify([doc.title, doc.id])), unavailable_reason: null }; }
+      catch (error) { return { items: [], next_cursor: null, unavailable_reason: error instanceof Error ? error.message : t.text("ppt.actions.pages-unreadable") }; }
     }),
     bind(pptActions.outline, async (input, caller) => {
       const asked = input.read_version ?? ports.read(store => store.get(input.id)).version;
@@ -187,7 +198,11 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
         return { subject: { kind: PPT_SUBJECT_KIND, id: presentation.id }, project_id: presentation.project_id, revision: String(presentation.version) };
       });
     }),
-    bind(pptActions.placementRemove, (input, caller) => ports.write(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
+    bind(pptActions.placementRemove, async (input, caller) => {
+      const removed = await ports.write(caller, store => store.removeCarried(input.subject.id, input.revision));
+      if (removed) ports.ui?.invalidate({ topics: ["self", "search"], subjects: [input.subject] });
+      return { subject: input.subject, removed };
+    }),
     ...createPptSearchHandlers(ports.read),
   ];
 }

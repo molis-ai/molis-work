@@ -1,3 +1,4 @@
+import { routePage } from "./pagination.js";
 import { syncBindings } from './sync-binding.js';
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -78,12 +79,12 @@ function workflowsRoutes(context: PluginStartContext) {
   const route = <Input, Output>(definition: ActionDefinition<Input, Output>, routeId: string, input: (request: PluginRouteRequest, body: Record<string, unknown>) => Input) =>
     bindPluginActionRoute(context, definition, request => input(request, fields(request)), routeId);
   return [
-    route(workflowsActions.list, "workflows.list", () => ({})),
+    route(workflowsActions.list, "workflows.list", routePage),
     route(workflowsActions.create, "workflows.create", (_, body) => ({ ...(text(body.title) !== undefined ? { title: text(body.title) } : {}),
       ...(body.chain !== undefined ? { chain: body.chain } : {}) })),
-    route(workflowsActions.judgments, "workflows.judgments", () => ({})),
-    route(workflowsActions.actionSteps, "workflows.step_actions", () => ({})),
-    route(workflowsActions.stationItems, "workflows.station_items", request => ({ plugin: request.params.plugin ?? "" })),
+    route(workflowsActions.judgments, "workflows.judgments", routePage),
+    route(workflowsActions.actionSteps, "workflows.step_actions", routePage),
+    route(workflowsActions.stationItems, "workflows.station_items", request => ({ plugin: request.params.plugin ?? "", ...routePage(request) })),
     route(workflowsActions.instance, "workflows.instance_get", request => ({ id: id(request) })),
     route(workflowsActions.preview, "workflows.instance_preview", (request, body) => ({ id: id(request),
       ...(integer(body.from) !== undefined ? { from: integer(body.from) } : {}) })),
@@ -94,7 +95,7 @@ function workflowsRoutes(context: PluginStartContext) {
       ...(text(body.body) !== undefined ? { body: text(body.body) } : {}),
       ...(body.retry_action === true ? { retry_action: true } : {}) })),
     route(workflowsActions.stop, "workflows.instance_stop", request => ({ id: id(request) })),
-    route(workflowsActions.get, "workflows.get", request => ({ id: id(request) })),
+    route(workflowsActions.get, "workflows.get", request => ({ id: id(request), ...routePage(request) })),
     route(workflowsActions.update, "workflows.update", (request, body) => ({ id: id(request), revision: Number(body.revision),
       ...(text(body.title) !== undefined ? { title: text(body.title) } : {}),
       ...(body.chain !== undefined ? { chain: body.chain } : {}) })),

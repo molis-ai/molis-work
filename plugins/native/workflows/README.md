@@ -23,6 +23,10 @@
 
 触屏回归由原生 CDP `touchStart/move/end` 驱动浏览器手势识别，不在页面合成事件或写入滚动位置。横向指轨保持已观察的 95px、120px/s，点击保持 60ms；手势结束立即核对滚动、页面和焦点，再核对按钮动作的持久结果，不增加结束后的等待或重试。
 
+## 刷新与分页
+
+`workflows.list` 的 `items` 是流程摘要，`workflows.get` 的 `items` 是所选流程的运行摘要。`workflows.stations.items`、`workflows.steps.actions` 和 `workflows.judgments.list` 也支持 `cursor`、`page_size` 和 `next_cursor`。目录可加载下一页，候选选择器沿游标读取可见的全部候选。流程定义变更会刷新本地搜索，运行进度只通知本插件。
+
 ## 开发要求
 
 项目变更观察由 owner 解码稳定日志键，覆盖已删除记录、冻结上传与保留冲突，未启用上传也不能冒充无本机修改；`hasProjectChanges` 不读取或导出正文，不跨其他 owner 查询。

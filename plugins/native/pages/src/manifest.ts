@@ -1,3 +1,4 @@
+import { pagesSearchSource } from "./actions.js";
 import { PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
@@ -18,6 +19,7 @@ const PAGES_BODY_BYTES = 1_000_000;
 const PAGES_IMPORT_BYTES = 15_000_000;
 
 export const pagesManifest: PluginManifest = {
+  search: { sources: [pagesSearchSource] },
   plugin_uuid: PAGES_PLUGIN_ID,
   sync: pagesSyncDeclaration,
   presentation: pagesPresentation,
@@ -39,6 +41,7 @@ export const pagesManifest: PluginManifest = {
     { route_id: "pages.create", method: "POST", path: "/pages", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.import.preview", method: "POST", path: "/pages/import/preview", max_body_bytes: PAGES_IMPORT_BYTES },
     { route_id: "pages.import", method: "POST", path: "/pages/import", max_body_bytes: PAGES_IMPORT_BYTES },
+    { route_id: "pages.folders.list", method: "GET", path: "/pages/folders" },
     { route_id: "pages.folders.create", method: "POST", path: "/pages/folders", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.folders.update", method: "POST", path: "/pages/folders/:id", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.folders.delete", method: "POST", path: "/pages/folders/:id/delete", max_body_bytes: PAGES_BODY_BYTES },
@@ -84,7 +87,7 @@ export const pagesManifest: PluginManifest = {
     contributions: [PAGES_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "comments", slot: "side", context_binding: "focused-object", title: "评论与备注", title_text: { key: "pages.directory.view-comments" }, contribution_id: PAGES_UI_CONTRIBUTION_ID, icon: "message" },
-      { view_id: "directory", slot: "navigator", title: "Pages", contribution_id: PAGES_UI_CONTRIBUTION_ID, icon: "note", hue: "cyan", order: 54, group: "make", accepts_objects: true },
+      { view_id: "directory", slot: "navigator", refresh: { revalidate_on_visible: true, revalidate_on_focus: true }, title: "Pages", contribution_id: PAGES_UI_CONTRIBUTION_ID, icon: "note", hue: "cyan", order: 54, group: "make", accepts_objects: true },
     ],
   },
 };

@@ -68,7 +68,7 @@ test("W5-01-PAGES-08 Inbox generates via Pages (a Runtime provider under the sam
   const result = await f.bound.invoke(inboxActions.generatePages, input);
   assert.equal(result.document.project_id, f.project.project_id);
   assert.match(JSON.stringify(result.document.body), new RegExp(`/projects/${f.project.project_id}/`));
-  assert.equal((await f.bound.invoke(pagesActions.list, {})).documents[0]!.id, result.document.id);
+  assert.equal((await f.bound.invoke(pagesActions.list, {})).items[0]!.id, result.document.id);
   const record = (await f.bound.invoke(pagesActions.generation, { request_id: input.request_id })).record!;
   assert.equal(record.status, "completed"); assert.equal(record.inputs[0]!.item_id, item.item_id);
   assert.equal(record.inputs[0]!.revision, item.revision);

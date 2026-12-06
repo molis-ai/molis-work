@@ -29,6 +29,8 @@ export interface WorkflowsPage {
   toastAct: ToastAction | null;
   /** Counts navigations: an answer that arrives for an older one is dropped. */
   navId: number;
+  listSeq: number;
+  nextCursor: string | null;
   /** The station to focus once the chain is drawn again. */
   focusNext: string | null;
   /** Saves run one after the other. */
@@ -63,7 +65,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
       workflow: null, instances: [], instance: null, instanceWorkflowTitle: "", step: 0, handoff: null, busy: null, openLink: null, openGap: null, returnTo: null,
     },
     edits: new Map(), pendingEdits: new Map(), undos: [],
-    toastId: undefined, toastAct: null, navId: 0, focusNext: null, queue: Promise.resolve(), saveId: undefined, popAt: null, submitForm: null,
+    toastId: undefined, toastAct: null, navId: 0, listSeq: 0, nextCursor: null, focusNext: null, queue: Promise.resolve(), saveId: undefined, popAt: null, submitForm: null,
     lastRun: { id: null, steps: null, links: null }, started: false, listReady: null, pickedItem: undefined, pickedQuiet: false,
     dragging: null, dropGap: null, dragFrom: null,
   };

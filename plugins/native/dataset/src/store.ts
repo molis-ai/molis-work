@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPage } from "./pagination.js";
 import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -31,6 +33,11 @@ type DatasetRowDb = {
   publication_pending_json?: string | null;
 };
 
+const summarySelect = `SELECT id, title, description, status,
+      created_at, updated_at, version, artifact_id, artifact_version, publication_pending_json,
+      json_array_length(columns_json) AS column_count, json_array_length(rows_json) AS row_count
+      FROM datasets`;
+
 const COLUMN_TYPES: readonly DatasetColumnType[] = ["text", "number", "date"];
 
 /** The SQL the store runs: its own connection, or the library the Runtime gives the plugin, read or inside one write transaction. */
@@ -62,13 +69,16 @@ export class DatasetStore {
 
   /** Every table, counted in the library: a listing never parses or carries the tables' cells, however many rows they hold. */
   list(): DatasetSummary[] {
-    return this.rows<Omit<DatasetRowDb, "columns_json" | "rows_json"> & { column_count: number; row_count: number }>(`SELECT id, title, description, status,
-      created_at, updated_at, version, artifact_id, artifact_version, publication_pending_json,
-      json_array_length(columns_json) AS column_count, json_array_length(rows_json) AS row_count
-      FROM datasets ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE`).map(({ column_count, row_count, ...row }) => {
-      const { columns: _columns, rows: _rows, ...summary } = fromRow({ ...row, columns_json: "[]", rows_json: "[]" }, this.partition);
-      return { ...summary, column_count: Number(column_count), row_count: Number(row_count) };
-    });
+    return this.db.all(`${summarySelect} ORDER BY datetime(updated_at) DESC, title COLLATE NOCASE`).map(row => this.summary(row));
+  }
+
+  listPage(request: PageRequest): Page<DatasetSummary> {
+    return readPage(this.db, request, summarySelect, [], ["-unixepoch(updated_at)", "title COLLATE NOCASE", "id"], row => this.summary(row));
+  }
+
+  private summary(row: Readonly<Record<string, unknown>>): DatasetSummary {
+    const { columns: _columns, rows: _rows, ...summary } = fromRow({ ...row, columns_json: "[]", rows_json: "[]" } as DatasetRowDb, this.partition);
+    return { ...summary, column_count: Number(row.column_count), row_count: Number(row.row_count) };
   }
 
   get(id: string): DatasetRecord {
@@ -279,16 +289,15 @@ export class DatasetStore {
     });
   }
 
+  versionPage(id: string, request: PageRequest): Page<DatasetVersionRecord> {
+    this.get(id);
+    return readPage(this.db, request, "SELECT * FROM dataset_versions WHERE dataset_id = ?", [id], ["-unixepoch(created_at)", "id"], versionOf);
+  }
+
   listVersions(id: string): DatasetVersionRecord[] {
     this.get(id);
     const rows = this.db.all("SELECT id, dataset_id, note, snapshot_json, created_at FROM dataset_versions WHERE dataset_id = ? ORDER BY datetime(created_at) DESC", [id]);
-    return rows.map((row) => ({
-      id: String(row.id),
-      dataset_id: String(row.dataset_id),
-      note: String(row.note),
-      snapshot: JSON.parse(String(row.snapshot_json)) as DatasetRecord,
-      created_at: String(row.created_at),
-    }));
+    return rows.map(versionOf);
   }
 
   rollback(id: string, versionId: string): DatasetRecord {
@@ -553,4 +562,14 @@ function carriedDataset(record: PlacementRecord): { title: string; description: 
   });
   return { title: normalizeTitle(title), description, columns: parse(columns_json) as DatasetColumnInput[],
     rows: parse(rows_json) as DatasetRowInput[], created_at, updated_at, version: version as number, versions: saved };
+}
+
+function versionOf(row: Readonly<Record<string, unknown>>): DatasetVersionRecord {
+  return {
+    id: String(row.id),
+    dataset_id: String(row.dataset_id),
+    note: String(row.note),
+    snapshot: JSON.parse(String(row.snapshot_json)) as DatasetRecord,
+    created_at: String(row.created_at),
+  };
 }

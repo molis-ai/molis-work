@@ -24,6 +24,7 @@ export function wireClicks(page: WorkflowsPage) {
     const tgt = targetOf(event)?.closest<HTMLElement>("[data-wf-action], [data-wf-open], [data-wf-open-instance], [data-wf-step]");
     if (!tgt || !root.contains(tgt) || pop.contains(tgt)) return;
     const act = tgt.dataset.wfAction;
+    if (act === "more") { await loadList(page, undefined, true); return; }
     try {
       if (tgt.dataset.wfOpen) { if (ui.workflow?.workflow_id !== tgt.dataset.wfOpen || ui.instance) await showFlow(page, tgt.dataset.wfOpen); return; }
       if (tgt.dataset.wfOpenInstance) { await openRun(page, tgt.dataset.wfOpenInstance); return; }

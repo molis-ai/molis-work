@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPage } from "./pagination.js";
 import { PagesComments } from "./comments-store.js";
 import { extractFromPagesBody, unpublishedKnowledgePages } from "./extract.js";
 import { ActionError, sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -38,7 +40,7 @@ export interface PagesImportDocumentsInput {
   readonly request_hash: string;
   readonly folder_id?: string;
   readonly documents: readonly { readonly title?: string; readonly body?: PagesBody; readonly starred?: boolean; readonly goal_id?: string; readonly template_id?: string }[];
-  /** How a request that was already made is told, and who learns it was: the import dialog keeps `IMPORT_REPLAY`. */
+  /** Messages for a retried request: the import dialog keeps `IMPORT_REPLAY`. */
   readonly replay?: PagesReplay;
 }
 
@@ -47,8 +49,6 @@ interface PagesReplay {
   readonly changed: string;
   /** Said when a document the request made has since been deleted. */
   readonly removed: string;
-  /** Called once the request is answered from what it made before, instead of making the documents again. */
-  readonly onReplay?: () => void;
 }
 
 const IMPORT_REPLAY: PagesReplay = { changed: "这次导入的文件、选择或文件夹已改变，请重新预览后导入", removed: "这批导入已完成，但部分文档已删除；不会重新创建" };
@@ -74,8 +74,17 @@ export class PagesStore extends PagesGenerationStore {
     this.release();
   }
 
+  listPage(request: PageRequest): Page<PagesRecord> {
+    return readPage(this.db, request, "SELECT * FROM pages", [], ["-starred", "-unixepoch(updated_at)", "title COLLATE NOCASE", "id"],
+      row => fromPageRow(row, this.partition));
+  }
+
   list(): PagesRecord[] {
     return this.db.all("SELECT * FROM pages ORDER BY starred DESC, datetime(updated_at) DESC, title COLLATE NOCASE").map(row => fromPageRow(row, this.partition));
+  }
+
+  folderPage(request: PageRequest): Page<PagesFolder> {
+    return readPage(this.db, request, "SELECT * FROM folders", [], ["title COLLATE NOCASE", "id"], row => fromFolderRow(row, this.partition));
   }
 
   listFolders(): PagesFolder[] {
@@ -131,6 +140,10 @@ export class PagesStore extends PagesGenerationStore {
 
   /** Create a selected batch once; a retry returns current records without overwriting edits. */
   importDocuments(input: PagesImportDocumentsInput): PagesRecord[] {
+    return this.importBatch(input).documents;
+  }
+
+  importBatch(input: PagesImportDocumentsInput): { documents: PagesRecord[]; replayed: boolean } {
     if (!input.documents.length || input.documents.length > 100) throw pagesErrors.invalid("请选择 1 到 100 篇文档");
     return this.atomically(() => {
       const prior = this.db.get("SELECT request_hash, document_ids_json FROM page_imports WHERE request_id = ?", [input.request_id]);
@@ -147,8 +160,7 @@ export class PagesStore extends PagesGenerationStore {
             throw error;
           }
         });
-        replay.onReplay?.();
-        return documents;
+        return { documents, replayed: true };
       }
       const folder_id = normalizeFolderId(input.folder_id, this);
       const documents = input.documents.map((document) => this.create({
@@ -157,7 +169,7 @@ export class PagesStore extends PagesGenerationStore {
       }));
       this.db.run("INSERT INTO page_imports (request_id, request_hash, document_ids_json, created_at) VALUES (?, ?, ?, ?)",
         [input.request_id, input.request_hash, JSON.stringify(documents.map((document) => document.id)), new Date().toISOString()]);
-      return documents;
+      return { documents, replayed: false };
     });
   }
 
@@ -335,11 +347,13 @@ export class PagesStore extends PagesGenerationStore {
     return next;
   }
 
-  deleteFolder(id: string): void {
-    this.atomically(() => {
+  deleteFolder(id: string): string[] {
+    return this.atomically(() => {
       this.getFolder(id);
+      const documents = this.db.all("SELECT id FROM pages WHERE folder_id = ?", [id]);
       this.db.run("UPDATE pages SET folder_id = '', version = version + 1, updated_at = ? WHERE folder_id = ?", [new Date().toISOString(), id]);
       this.db.run("DELETE FROM folders WHERE id = ?", [id]);
+      return documents.map(row => String(row.id));
     });
   }
 }

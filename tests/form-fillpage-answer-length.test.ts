@@ -219,7 +219,7 @@ const runWorkbenchFillPage = async (record: FormRecord) => {
     const method = init?.method ?? "GET";
     requests.push({ method, path: url });
     if (method === "GET" && url.includes("/forms/")) return { form: record };
-    if (method === "GET") return { forms: [record], ai_available: false };
+    if (method === "GET") return { next_cursor: null, items: [record], ai_available: false };
     return {};
   };
   const factory = vm.runInNewContext(`${pageTextScript("zh", "form")}\n(${FORM_CLIENT_FACTORY_SCRIPT})`, {

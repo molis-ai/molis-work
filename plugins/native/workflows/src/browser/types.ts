@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPageView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WorkflowInstance, WorkflowStepSummary, WorkflowLink, WorkflowPayload, WorkflowPayloadField, WorkflowStation } from "../model.js";
@@ -5,12 +6,12 @@ import type { WorkflowInstance, WorkflowStepSummary, WorkflowLink, WorkflowPaylo
 export type { WorkflowPayload, WorkflowStartItem };
 
 /** What the workbench hands the Workflows client: the shared host fields it uses, and the shell's view for an embedded step. */
-export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "route" | "pluginRoute" | "pluginId" | "readRefusal" | "returns"> {
+export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "scope" | "onRefresh" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "returns"> {
   readonly view: Pick<UiPageView<HTMLElement>, "embed">;
 }
 
 /** One request to the Workflows routes; `path` follows `/workflows`. Without a `body` it reads; with one it writes. */
-export type WorkflowsRequest = <T>(path: string, body?: Record<string, unknown>) => Promise<T>;
+export type WorkflowsRequest = <T>(path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
 export type ActionRef = { readonly capability_id: string; readonly version: number; readonly provider_id: string };
 
@@ -104,10 +105,10 @@ export interface Edit { flow: Flow; patch: { chain?: Chain; title?: string }; pe
 export interface PendingEdit { flow: Flow; patch: Patch; timer: ReturnType<typeof setTimeout> }
 export interface Undo { id: string; chain: Chain }
 
-export interface ListAnswer { workflows: FlowSummary[]; stations: StationInfo[]; ai_available: boolean }
-export interface FlowAnswer { workflow: Flow; instances: RunSummary[]; ai_available: boolean }
+export interface ListAnswer extends Page<FlowSummary> { stations: StationInfo[]; ai_available: boolean }
+export interface FlowAnswer extends Page<RunSummary> { workflow: Flow; ai_available: boolean }
 export interface RunAnswer { instance: Run; workflow_title: string; ai_available: boolean }
 export interface InstanceAnswer { instance: Run }
 export interface SaveAnswer { workflow: Flow }
-export interface PicksAnswer { items: WorkflowStartItem[]; can_start_blank: boolean }
+export interface PicksAnswer extends Page<WorkflowStartItem> { can_start_blank: boolean }
 export interface PreviewAnswer { input: WorkflowPayload }

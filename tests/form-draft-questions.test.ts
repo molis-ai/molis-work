@@ -1,3 +1,4 @@
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -33,12 +34,14 @@ async function fixture(t: import("node:test").TestContext, replies: unknown[]) {
   const forms = openFormStore(home, "p");
   t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
   const heard: string[] = [];
-  const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), modelAvailability: () => ({ available: true }),
+  const notifications: (InvalidateTarget | undefined)[] = [];
+  const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)),
+    ui: { register() {}, unregister() {}, invalidate: target => { notifications.push(target); } }, modelAvailability: () => ({ available: true }),
     completeText: async prompt => { heard.push(JSON.stringify(prompt)); const next = replies.shift(); return typeof next === "string" ? next : JSON.stringify(next); } });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title: "试用反馈" });
-  return { forms, form, heard, call: (input: Record<string, unknown>) => draft.handle(caller, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted> };
+  return { forms, form, heard, notifications, call: (input: Record<string, unknown>) => draft.handle(caller, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted> };
 }
 
 test("AC-09 AC-26 a request that does not say enough is asked about first, in questions the shared card draws", async t => {
@@ -70,8 +73,10 @@ test("AC-09 AC-26 the answer is checked against the questions asked, each field 
 test("AC-26 B-F1 a form changed while the person answered still gets the questions, on its latest version; a made-up interaction is refused", async t => {
   const f = await fixture(t, [ASK, DONE]);
   const { interaction } = await f.call({});
+  assert.deepEqual(f.notifications, [], "asking for input has changed no searchable question");
   const edited = f.forms.update(f.form.id, { title: "试用反馈（改）" });
   const done = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } });
+  assert.deepEqual(f.notifications, [{ topics: ["self", "search"], subjects: [{ kind: "form", id: f.form.id }] }]);
   assert.equal(done.status, "done", "the asked questions and the person's answer are not thrown away");
   assert.deepEqual([done.form.title, done.form.questions.length, done.form.version], ["试用反馈（改）", 3, edited.version + 1], "the questions land on the edited form");
   await assert.rejects(f.call({ interaction: { interaction_id: "draft-made-up", values: {} } }), (error: { code?: string }) => error.code === "form.invalid");

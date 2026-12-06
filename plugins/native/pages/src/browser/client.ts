@@ -17,7 +17,7 @@ const uiText = globalThis.t;
 export function pagesClient(host: PagesHost) {
   const Editor = window.MolisWorkPagesEditor;
   if (host.side) {
-    Editor.mountComments({ messages: host.messages, translate: uiText.text, projectId: host.projectId, pluginRoute: (path) => host.pluginRoute(path) });
+    Editor.mountComments({ onRefresh: host.onRefresh, messages: host.messages, translate: uiText.text, projectId: host.projectId, pluginRoute: (path) => host.pluginRoute(path) });
     return;
   }
   const page = createPage(host, Editor);

@@ -1,3 +1,4 @@
+import { routePage } from "./pagination.js";
 import { syncBindings } from './sync-binding.js';
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -28,7 +29,7 @@ export function createDatasetPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new DatasetStore(transaction, partition))),
     };
     const model = context.services?.model;
-    const ports: DatasetActionPorts = { ...stores,
+    const ports: DatasetActionPorts = { ...stores, ui: context.services?.ui,
       ...(database.transactionProjectRow && artifacts.join ? {
         promote: (id: string) => promoteDataset(database, artifacts, partition, id),
       } : {}),
@@ -44,11 +45,11 @@ export function createDatasetPlugin(): PluginDefinition {
 function datasetRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
     bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "数据表项目与当前项目不一致")) as never, routeId);
-  const empty = () => ({}), fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
+  const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   return [
-    route(datasetActions.list, "dataset.list", empty),
+    route(datasetActions.list, "dataset.list", routePage),
     route(datasetActions.create, "dataset.create", fields),
     route(datasetActions.get, "dataset.get", id),
     route(datasetActions.update, "dataset.update", identified),
@@ -58,7 +59,7 @@ function datasetRoutes(context: PluginStartContext) {
     route(datasetActions.generateAi, "dataset.generate-ai", identified),
     route(datasetActions.import, "dataset.import", identified),
     route(datasetActions.export, "dataset.export", id),
-    route(datasetActions.versions, "dataset.versions", id),
+    route(datasetActions.versions, "dataset.versions", request => ({ ...id(request), ...routePage(request) })),
     route(datasetActions.snapshot, "dataset.snapshot", identified),
     route(datasetActions.rollback, "dataset.rollback", identified),
   ];

@@ -105,6 +105,7 @@
     "workflows.list.active-count": "{count} 件が進行中",
     "workflows.list.empty-hint": "既存のプラグインを順番につなぎ、各ステップの結果を次へどう引き継ぐか設定できます。実行ごとに内容が独立して残ります。",
     "workflows.list.empty-title": "ワークフローがまだありません",
+    "workflows.list.more": "さらに読み込む",
     "workflows.list.example": "この例から作成",
     "workflows.list.not-run": "未実行",
     "workflows.list.run-count": {

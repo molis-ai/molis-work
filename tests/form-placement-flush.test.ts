@@ -77,7 +77,7 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
         const method = init?.method ?? "GET";
         calls.push({ method, url, body: init?.body });
         if (url.includes("/forms/f1")) return { form: { ...form, title: String(init?.body?.title ?? form.title), version: method === "POST" ? form.version + 1 : form.version } };
-        return { forms: [form], ai_available: false };
+        return { next_cursor: null, items: [form], ai_available: false };
       },
     });
     const factory = Function(`return (${FORM_CLIENT_FACTORY_SCRIPT})`)() as (host: { translate: (text: string) => string; projectId: () => string; pluginId: string; route: (path: string) => string; pluginRoute: (path: string) => string }) => void;

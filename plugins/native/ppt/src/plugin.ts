@@ -1,3 +1,4 @@
+import { routePage } from "./pagination.js";
 import { syncBindings } from './sync-binding.js';
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition, type ActionView, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -30,7 +31,7 @@ export function createPptPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new PptStore(transaction, partition))),
     };
     const model = context.services?.model, directory = context.services?.actions?.directory;
-    const ports: PptActionPorts = { ...stores,
+    const ports: PptActionPorts = { ...stores, ui: context.services?.ui,
       ...(database.transactionProjectRow && artifacts.join ? {
         promote: (id: string) => promotePpt(database, artifacts, partition, id),
       } : {}),
@@ -77,12 +78,12 @@ export function createPptPlugin(): PluginDefinition {
 function pptRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
     bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "演示稿项目与当前项目不一致")) as never, routeId);
-  const empty = () => ({}), fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
+  const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   return [
-    route(pptActions.list, "ppt.list", empty),
-    route(pptActions.outlinePages, "ppt.outline_pages", empty),
+    route(pptActions.list, "ppt.list", routePage),
+    route(pptActions.outlinePages, "ppt.outline_pages", routePage),
     route(pptActions.create, "ppt.create", fields),
     route(pptActions.get, "ppt.get", id),
     route(pptActions.update, "ppt.update", identified),

@@ -2,13 +2,12 @@ import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { WorkflowVerdict } from "../model.js";
 import { MOD, ico, kindName, when } from "./dom.js";
-import { drawList } from "./list.js";
-import { openRun, remember } from "./nav.js";
+import { loadList, openRun, readFlow, remember } from "./nav.js";
 import type { WorkflowsPage } from "./page.js";
 import { drawRun } from "./run.js";
 import { label, readyState } from "./state.js";
 import { toast } from "./toast.js";
-import type { FlowAnswer, InstanceAnswer, ListAnswer, PreviewAnswer, Run, WorkflowPayload } from "./types.js";
+import type { InstanceAnswer, PreviewAnswer, Run, WorkflowPayload } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -145,8 +144,8 @@ export function refreshFlow(page: WorkflowsPage) {
   const { ui } = page;
   if (!ui.workflow) return;
   const id = ui.workflow.workflow_id, revision = page.navId;
-  page.api<FlowAnswer>("/" + id).then((answer) => { if (page.navId === revision && ui.workflow?.workflow_id === id) ui.instances = answer.instances; }).catch(() => undefined);
-  page.api<ListAnswer>("").then((answer) => { if (page.navId === revision) { ui.workflows = answer.workflows; drawList(page); } }).catch(() => undefined);
+  readFlow(page, id).then((answer) => { if (page.navId === revision && ui.workflow?.workflow_id === id) ui.instances = answer.items; }).catch(() => undefined);
+  void loadList(page);
 }
 
 export function selectStep(page: WorkflowsPage, index: number) {

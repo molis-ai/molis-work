@@ -1,48 +1,20 @@
 import { loadGoals, closeCreate, closeMore, closeMove } from "./menus.js";
 import { bindClick } from "./click.js";
-import { enqueueSave, draftOf, fillEditor, remember } from "./editor.js";
+import { enqueueSave, draftOf } from "./editor.js";
 import { loadList, movePage, queueSave } from "./document.js";
 import { bindListKeyboard, listFailed, renderList } from "./list.js";
-import { noteFailure, showNote } from "./notes.js";
+import { noteFailure } from "./notes.js";
 import type { PagesPage } from "./page.js";
-import { pageTail } from "./request.js";
 import { stop } from "./dom.js";
-import type { DocumentAnswer } from "./types.js";
 
 const uiText = globalThis.t;
 
-// Back in this window: the open document may have changed elsewhere (another window, the Assistant in another tab).
-// Only it is read again; the change shows at once when nothing of the person's own waits, and otherwise they are told.
-async function recheckOpen(page: PagesPage) {
-  if (!page.sel || document.hidden) return;
-  const id = page.sel.id, version = page.sel.version;
-  const payload = await page.api<DocumentAnswer>("GET", pageTail(id));
-  const next = payload && payload.document;
-  if (!next || !page.sel || page.sel.id !== id || next.version === version) return;
-  if (page.saveTimer || page.dirty) { showNote(page, uiText.text("pages.note.changed-elsewhere"), true); return; }
-  remember(page, next, true);
-  page.editRev += 1;
-}
-
-function bindWindow(page: PagesPage) {
-  window.addEventListener?.("focus", () => { void recheckOpen(page).catch(() => {}); });
-  document.addEventListener?.("visibilitychange", () => { void recheckOpen(page).catch(() => {}); });
-  // The Assistant changed a Pages document: show the saved version, unless the person has edits of their own in flight.
-  window.addEventListener?.("molis:assistant-effect", (event) => {
-    const capability = (event as CustomEvent<{ capability_id?: unknown } | undefined>).detail?.capability_id;
-    if (typeof capability !== "string" || capability.indexOf("pages.") !== 0) return;
-    void (async () => {
-      const before = page.sel ? { id: page.sel.id, version: page.sel.version } : null;
-      await loadList(page);
-      if (!before || !page.sel || page.sel.id !== before.id) return;
-      const next = page.records.find((item) => item.id === before.id);
-      if (!next || next.version === before.version) return;
-      if (page.saveTimer || page.dirty) { showNote(page, uiText.text("pages.note.assistant-changed"), true); return; }
-      fillEditor(page, next);
-      page.dirty = false;
-      page.editRev += 1;
-    })().catch(() => {});
+function bindRefresh(page: PagesPage) {
+  const off = page.host.onRefresh?.(({ target, signal }) => {
+    if (signal.aborted || (target?.topics && !target.topics.some(topic => topic === "self" || topic === "view:directory"))) return;
+    return loadList(page, signal, target?.subjects);
   });
+  if (off) page.host.scope.own(off);
 }
 
 function bindFields(page: PagesPage) {
@@ -158,7 +130,7 @@ function bindMenus(page: PagesPage) {
 
 /** Wires every listener of the page and reads the list and the goals. */
 export function bindEvents(page: PagesPage) {
-  bindWindow(page);
+  bindRefresh(page);
   bindFields(page);
   bindClick(page);
   bindListKeyboard(page);

@@ -24,7 +24,7 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   const catalog = await f.bound.discover();
   for (const action of Object.values(actions)) assert.ok(catalog.some(item => item.capability_id === action.capability_id));
   let { presentation } = await invoke("create", { title: "季度演示" }); const id = presentation.id;
-  assert.equal((await invoke("list")).presentations[0].id,id);
+  assert.equal((await invoke("list")).items[0].id,id);
   assert.equal(presentation.slides.length,1);
   await assert.rejects(f.client.invoke({ ...f.caller, project_id: "b" }, actions.list, {}), { code: "actions.scope_mismatch" });
   await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["ppt:read"] }, actions.create, {}), { code: "actions.forbidden" });
@@ -48,8 +48,8 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   try{foreign=store.create({}).id;}finally{store.close();}
   for(const action of [actions.get,actions.export,actions.delete])await assert.rejects(f.bound.invoke(action,{id:foreign}),{code:'ppt.not_found'});
   await f.host.closeProject(f.ref); assert.deepEqual((await invoke('get',{id})).presentation,published.presentation);
-  await invoke('delete',{id}); assert.deepEqual((await invoke('list')).presentations,[]);
-  const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).presentations,[]);
+  await invoke('delete',{id}); assert.deepEqual((await invoke('list')).items,[]);
+  const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).items,[]);
 });
 
 test("a slide list saved with the version it read keeps what another writer added or changed meanwhile (decision 70)", async t => {
@@ -158,7 +158,7 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   const { document: page } = await both.invoke(pagesActions.create, { title: "周会纪要" });
   await both.invoke(pagesActions.update, { id: page.id, markdown: "## 进展\n\n- 上线灰度\n" });
   const listed = await both.invoke(actions.outlinePages, {});
-  assert.deepEqual(listed.documents.map(doc => doc.title), ["周会纪要"]);
+  assert.deepEqual(listed.items.map(doc => doc.title), ["周会纪要"]);
   const { presentation } = await both.invoke(actions.create, {});
   const outlined = await both.invoke(actions.outline, { id: presentation.id, page_id: page.id });
   // An untitled deck takes the document's title; its sections become slides.
@@ -170,7 +170,7 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   // Without Pages permission the caller sees no Pages documents and cannot read the document through PPT either.
   const pptOnly = bindActionClient(f.client, () => ({ ...f.caller, permissions: PPT_ACTION_PERMISSIONS.filter(permission => permission !== "pages:read") }));
   const unreadable = await pptOnly.invoke(actions.outlinePages, {});
-  assert.deepEqual(unreadable.documents, []);
+  assert.deepEqual(unreadable.items, []);
   assert.ok(unreadable.unavailable_reason);
   await assert.rejects(pptOnly.invoke(actions.outline, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
 });
@@ -239,4 +239,15 @@ test("F-plugins-rest-w2-09: slidesFromMarkdown keeps 7-12 bullets on headed slid
 
   const unheaded = slidesFromMarkdown(Array.from({ length: 8 }, (_, i) => `纯段落 ${i + 1}`).join("\n"), "默认");
   assert.deepEqual(unheaded.slides.map(slide => slide.bullets?.length), [6, 2]);
+});
+
+test("B1/B2: equal deck titles remain individually reachable across directory pages", async t => {
+  const { bound } = await fixture(t);
+  const one = (await bound.invoke(actions.create, { title: "Slides" })).presentation;
+  const two = (await bound.invoke(actions.create, { title: "Slides" })).presentation;
+  const first = await bound.invoke(actions.list, { page_size: 1 });
+  assert.ok(first.next_cursor);
+  const last = await bound.invoke(actions.list, { page_size: 1, cursor: first.next_cursor });
+  assert.equal(last.next_cursor, null);
+  assert.deepEqual([...first.items, ...last.items].map(row => row.id).sort(), [one.id, two.id].sort());
 });

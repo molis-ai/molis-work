@@ -67,6 +67,7 @@
     "ppt.help.scope": "演示稿都保存在当前项目的本机数据里；只有当你主动用 AI 整理大纲时才会调用文字模型，费用按服务商规则计算。",
     "ppt.help.title": "演示稿",
     "ppt.help.what": "在项目里编辑幻灯片、切换配色主题、直接全屏放映，并支持导出 PowerPoint 文件和存为固定版本。",
+    "ppt.list.more": "显示更多",
     "ppt.list.failed-hint": "请稍后重试",
     "ppt.list.failed-title": "列表暂时读不到",
     "ppt.list.retry": "重试",

@@ -1,6 +1,6 @@
-import type { UiPageMessages } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageMessages, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 /** Browser-only ports and view state; Pages owns the corresponding HTTP records. */
-export interface CommentSideHost {
+export interface CommentSideHost extends Pick<UiPluginClientHost, "onRefresh"> {
   messages: UiPageMessages;
   translate(value: string): string;
   projectId: string | (() => string);

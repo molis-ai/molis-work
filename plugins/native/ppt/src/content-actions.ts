@@ -1,11 +1,13 @@
+import { indexed } from "./search.js";
 import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PPT_SUBJECT_KIND, type PptRecord, type PptSlideInput } from "./contract.js";
 import { pptErrors } from "./error.js";
 import type { PptStores } from "./store.js";
 
 /** A deck is a workflow content station: it hands its outline on as Markdown and turns Markdown it receives into slides. */
-export const pptContentActions = defineWorkflowContentActions({ id: "ppt", title: "演示稿", icon: "image", create: { title: "演示稿", title_text: { key: "ppt.create.kind-title" } }, subject_kind: PPT_SUBJECT_KIND,
+const stationActions = defineWorkflowContentActions({ id: "ppt", title: "演示稿", icon: "image", create: { title: "演示稿", title_text: { key: "ppt.create.kind-title" } }, subject_kind: PPT_SUBJECT_KIND,
   read_permissions: ["ppt:read"], write_permissions: ["ppt:read", "ppt:write"] });
+export const pptContentActions = { ...stationActions, receive: indexed(stationActions.receive), create: indexed(stationActions.create!) };
 
 /** The deck as an outline: one `##` per slide, its bullets, notes as a quote. */
 export function pptMarkdown(record: PptRecord): string {

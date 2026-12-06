@@ -69,7 +69,7 @@ test("a run a judgment held back keeps its reason and verdict when it is read ag
     const reread = (await call(w.instance, { id: instance.instance_id })).instance;
     assert.equal(reread.status, "stopped");
     assert.deepEqual(reread.stopped, held.stopped, "instances.get shows why the run stopped and what the rule answered");
-    const listed = (await call(w.get, { id: workflow.workflow_id })).instances.find((row: { instance_id: string }) => row.instance_id === instance.instance_id);
+    const listed = (await call(w.get, { id: workflow.workflow_id })).items.find((row: { instance_id: string }) => row.instance_id === instance.instance_id);
     assert.deepEqual(listed.stopped, held.stopped, "workflows.get lists the same reason");
 
     // A store opened afresh from the same file says the same, and what the save returned is what a reload gives.

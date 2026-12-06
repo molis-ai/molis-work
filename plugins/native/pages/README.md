@@ -35,6 +35,10 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
 
 标准 MCP 的查询、写入、AI、生成、历史及固定失败后重新保存有独立 stdio 客户端验证；生产客户端授权管理和系统生命周期仍属于系统服务未完成范围，测试启动授权不能替代它。
 
+## 刷新与分页
+
+目录动作 `pages.list`、`pages.folders.list` 和 `pages.comments.list` 接受 `cursor`、`page_size`，返回 `items` 和 `next_cursor`。文件夹树和本地标题筛选会沿游标读取完整目录，评论按当前文档读取。文档目录在切回可见或获得焦点时接收宿主刷新。指定文档的变更只重读对应记录，评论写入只通知评论侧栏。批量导入按实际新建的文档通知目录与搜索。
+
 ## 开发要求
 
 有限委托声明覆盖新建、编辑、移动、关联、发布、删除与撤销新建。修改正文的范围不含移动或关联；发布同时需要保存成果及关联权限，并且自动范围必须明确提供 goal_id，不能猜当前文稿／未完成快照的目标。非空 Goal 因 Pages 尚无 Goals owner 的最终校验继续确认，完整参数匹配不能绕过。beginPublication 在原事务内比较明确目标、未完成快照与已有成果目标，不一致时不写新 intent。文稿和文件夹的名称由 `pages.presentation.values` 按当前项目一次批量读元数据，不读正文、不逐条查库；它只提供名称与状态，不能替代执行授权。相关新增证据在 `tests/security-invariants-pages-delegation.test.ts`，完整授权入口和运行时接线仍由 agent-host 实现。

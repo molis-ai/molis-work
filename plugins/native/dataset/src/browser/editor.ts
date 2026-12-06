@@ -1,3 +1,5 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPages } from "./request.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mergeUnseenItems } from "@molis-ai/molis-work-plugin-sdk/merge";
 import type { DatasetEditedCell } from "../contract.js";
@@ -61,14 +63,21 @@ export function installEditor(page: DatasetPage): void {
   const { el, s, scope } = page;
   scope.own(() => clearTimeout(s.saveTimer));
 
-  page.fillEditor = async (record) => {
+  let versionRead = 0;
+  page.loadVersions = async (id, signal) => {
+    const seq = ++versionRead, editor = s.editorSeq;
+    const versions = await readPages(`${page.api}/${encodeURIComponent(id)}/versions`, path => page.request<Page<Version>>("GET", path, undefined, signal), { signal });
+    if (!signal?.aborted && scope.alive && seq === versionRead && editor === s.editorSeq && s.selected?.id === id) page.renderVersions(versions.items);
+  };
+
+  page.fillEditor = async (record, signal) => {
     scope.assertCurrent();
     clearTimeout(s.saveTimer);
     s.editRev = s.savedRev = 0;
     s.saveError = null;
     s.saveRun = null;
     page.showNote("", false);
-    const seq = ++s.editorSeq;
+    s.editorSeq++;
     const opening = el.workspace.hidden;
     el.bench.setAttribute("data-expanded", "true");
     el.workspace.hidden = false;
@@ -77,9 +86,7 @@ export function installEditor(page: DatasetPage): void {
     el.descInput.value = record.description || "";
     s.read = record;
     page.remember(record, true);
-    const payload = await page.request<{ versions?: Version[] }>("GET", `${page.api}/${encodeURIComponent(record.id)}/versions`);
-    if (seq !== s.editorSeq) return;
-    page.renderVersions(payload.versions || []);
+    await page.loadVersions(record.id, signal);
   };
 
   page.closeEditor = () => {

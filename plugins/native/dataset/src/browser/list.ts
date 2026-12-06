@@ -1,6 +1,10 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPages } from "./request.js";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { textCell } from "./dom.js";
 import type { Dataset, DatasetPage, Summary } from "./types.js";
+
+type DirectoryPage = Page<Summary> & { ai_available: boolean; ai_unavailable_reason: string | null };
 
 const uiText = globalThis.t;
 
@@ -50,6 +54,14 @@ export function installList(page: DatasetPage): void {
   const paintList = () => {
     el.empty.hidden = s.records.length > 0;
     el.rowsEl.replaceChildren(...s.records.map(listRow));
+    if (s.nextCursor) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "mw-btn mw-btn--secondary";
+      more.dataset.datasetMore = "";
+      more.textContent = uiText.text("dataset.list.more");
+      el.rowsEl.append(more);
+    }
     if (el.artifactBar) el.artifactBar.textContent = artifactLabel(s.selected);
   };
 
@@ -100,12 +112,19 @@ export function installList(page: DatasetPage): void {
   };
 
   // A directory refresh must not advance the editor's acknowledged version.
-  page.loadList = async () => {
+  page.loadList = async (signal, more = false) => {
     const seq = ++s.listSeq;
-    const payload = await page.request<{ datasets?: Summary[]; ai_available?: boolean; ai_unavailable_reason?: string }>("GET", page.api);
-    page.scope.assertCurrent();
-    if (seq !== s.listSeq) return;
-    s.records = payload.datasets || [];
+    if (more && !s.nextCursor) return;
+    const visible = s.records.length;
+    const payload = await readPages(page.api, path => page.request<DirectoryPage>("GET", path, undefined, signal), {
+      signal, cursor: more ? s.nextCursor : null,
+      enough: items => seq !== s.listSeq || more || items.length >= visible,
+    });
+    if (signal?.aborted || seq !== s.listSeq) return;
+    const records = new Map((more ? s.records : []).map(item => [item.id, item]));
+    for (const item of payload.items) records.set(item.id, item);
+    s.records = [...records.values()];
+    s.nextCursor = payload.next_cursor;
     page.renderList();
     s.aiAvailable = payload.ai_available === true;
     s.aiUnavailableReason = payload.ai_unavailable_reason || "";

@@ -107,8 +107,9 @@ async function mounted(t: TestContext, initial: Doc[], options: { discard?: (doc
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     calls.push({ method, path: parsed.pathname, body, keepalive: init?.keepalive });
     if (parsed.pathname === "/api/board") return json({ goals: [] });
+    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/folders") return json({ items: [], next_cursor: null });
     if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") {
-      if (method === "GET") return json({ documents: [...store.values()], folders: [] });
+      if (method === "GET") return json({ items: [...store.values()], next_cursor: null });
       created += 1;
       const doc: Doc = { id: `N${created}`, title: String(body.title ?? (body.template_id ? "周报模板" : "未命名文档")), body: body.body ?? (body.template_id ? text("模板正文") : EMPTY), version: 1, goal_id: "", artifact_version: 0,
         ...(body.template_id ? options.template : {}) };

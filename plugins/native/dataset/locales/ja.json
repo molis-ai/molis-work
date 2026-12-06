@@ -86,6 +86,7 @@
     "dataset.import.placeholder": "氏名,点数",
     "dataset.import.summary": "CSV をインポート（現在のテーブルを上書き）",
     "dataset.list.empty-table": "空のテーブル",
+    "dataset.list.more": "さらに表示",
     "dataset.list.failed-hint": "少し待ってからもう一度お試しください",
     "dataset.list.failed-title": "一覧を読み込めませんでした",
     "dataset.list.retry": "再試行",

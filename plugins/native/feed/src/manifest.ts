@@ -51,7 +51,7 @@ export const feedManifest: PluginManifest = {
   // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17).
   overview_projection: { kinds: ["scheduled_run"], refresh: { revalidate_on_visible: true } },
   home: { refresh: { revalidate_on_visible: true } },
-  search: { sources: [{ kinds: feedSearchKinds, list_action: feedSearchEntriesAction.capability_id, refresh: {} }] },
+  search: { sources: [{ kinds: feedSearchKinds, list_action: feedSearchEntriesAction.capability_id }] },
   mainline: { events_action: feedWorkEventsAction.capability_id, refresh: { revalidate_on_visible: true } },
   // The kinds of Inbox entry Feed adds and removes: an item's, and a source's fault. Both are the person's Inbox: Feed writes them under
   // its own plugin id, and the platform lists an owned entry in the Inbox only for the kinds its owner declares there (PG-094 S12).

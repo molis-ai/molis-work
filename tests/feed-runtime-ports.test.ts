@@ -257,10 +257,12 @@ test("113-6 Feed publishes each committed target once and stays quiet on replay,
   assert.deepEqual(notices.slice(3), [target, target], "only the new missed pull and its first decision change the overview");
 
   const controller = new AbortController();
-  const late = await writer.commitAs({ signal: controller.signal, beforeEffect: async () => {
-    if (w.count(FEED_ITEMS) === 2) controller.abort();
-    controller.signal.throwIfAborted();
-  } }, ACTOR, () => w.app.ingestItem({ ...input, externalId: "already-committed" }));
+  // The call is cancelled once its write is in: the commit stands and no notice goes out. The check is not asked again after the commit.
+  const late = await writer.commitAs({ signal: controller.signal, beforeEffect: async () => controller.signal.throwIfAborted() }, ACTOR, () => {
+    const written = w.app.ingestItem({ ...input, externalId: "already-committed" });
+    controller.abort();
+    return written;
+  });
   assert.equal(w.app.getFeedItem(PROJECT, late.item.item_id).external_id, "already-committed");
   assert.equal(notices.length, 5, "cancellation after commit suppresses delivery while preserving the committed receipt");
 });

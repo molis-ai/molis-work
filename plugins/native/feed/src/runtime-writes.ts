@@ -51,14 +51,9 @@ export function createFeedWriter(database: PluginProjectDatabase, ports: Pick<Fe
       return value;
     }, changes.add));
     const targets = changes.targets();
-    if (targets.length && ui && !guard.signal?.aborted) {
-      // Revocation can land between the commit and publication. Keep the committed receipt.
-      try { await guard.beforeEffect(); } catch { return result; }
-      for (const target of targets) {
-        if (guard.signal?.aborted) break;
-        ui.invalidate(target);
-      }
-    }
+    // The notice writes nothing: it asks open views to read again what this commit wrote. `beforeEffect` is not asked again here,
+    // because a caller may compose it with its own pre-write checks (a scheduled pull's source guard) that this very commit changes.
+    if (targets.length && ui && !guard.signal?.aborted) for (const target of targets) ui.invalidate(target);
     return result;
   };
   const commit = <T>(

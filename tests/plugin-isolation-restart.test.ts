@@ -172,6 +172,44 @@ test("a Plugin blocked by an unsatisfied dependency never starts and is not repo
   assert.equal(dependent.starts(), 0, "被阻塞的插件不应被执行");
 });
 
+test("B-10 independent Plugins start concurrently and a dependent waits only for its own provider", async () => {
+  const providerId = "5d7f2a64-6c1b-4b39-9a51-0f3f4d2b8a11", siblingId = "8e0c1b52-2f7a-4a6e-b1d3-7c9e4a5f6b22";
+  const dependentId = "a1b2c3d4-0e1f-4a2b-8c3d-4e5f6a7b8c33";
+  const begun: string[] = [];
+  const releases = new Map<string, () => void>();
+  const gated = (id: string, input: Partial<Parameters<typeof appPlugin>[0]> = {}): Probe => {
+    const probe = appPlugin({ id, ...input });
+    const start = probe.definition.start.bind(probe.definition);
+    probe.definition.start = async (context) => {
+      begun.push(id);
+      await new Promise<void>((resolve) => { releases.set(id, resolve); });
+      return await start(context);
+    };
+    return probe;
+  };
+  const provider = gated(providerId, { provides: ["probe.capability@1"] });
+  const sibling = gated(siblingId);
+  const dependent = gated(dependentId, { requires: [{ capability_id: "probe.capability", version: 1 }] });
+  const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
+
+  const report = supervisor.start([{ definition: dependent.definition }, { definition: sibling.definition }, { definition: provider.definition }]);
+  const until = async (done: () => boolean) => { while (!done()) await new Promise((resolve) => setImmediate(resolve)); };
+  await until(() => releases.has(providerId) && releases.has(siblingId));
+  assert.deepEqual([...begun].sort(), [providerId, siblingId].sort(), "互不依赖的插件应同时开始启动，依赖方还不能开始");
+
+  releases.get(siblingId)!();
+  await until(() => supervisor.state(siblingId)?.status === "running");
+  for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(dependent.starts(), 0, "依赖方只等自己的提供方，不因无关插件启动完成而开始");
+  assert.equal(releases.has(dependentId), false);
+
+  releases.get(providerId)!();
+  await until(() => releases.has(dependentId));
+  assert.equal(supervisor.state(providerId)?.status, "running", "依赖方开始时它的提供方已在运行");
+  releases.get(dependentId)!();
+  assert.deepEqual((await report).running, [providerId, siblingId, dependentId].sort());
+});
+
 test("a Plugin that does not deliver its declared views fails to start", async () => {
   const unredeemed = appPlugin({
     id: "a53a1df4-da48-4730-bbf3-ab2164d20c50",

@@ -148,7 +148,7 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
       const policies = ports.assistant().policies.read(LOCAL_PERSON_ACTOR_ID), known = (await names()).actions;
       return [...new Set([...policies.disabled, ...policies.confirmation])].map(key => assistantPolicyEntry(key, policies.forAction(key), undefined, known.get(key)));
     },
-    "uninstalled-plugin": () => uninstalledPluginAuthorizations(ports.home),
+    "uninstalled-plugin": () => uninstalledPluginAuthorizations(ports.home, caller),
   };
   const owners = AUTHORIZATION_OWNERS.filter(owner => !filter.owners?.length || filter.owners.includes(owner));
   // A broken owner reports its own failure without hiding the healthy owners.

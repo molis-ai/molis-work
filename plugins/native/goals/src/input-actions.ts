@@ -8,7 +8,7 @@ import type { GoalEventApplication } from "./goal-event-application.js";
 import type { GoalSourceReviewOffer } from "./contract/goal-entry-actions.js";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { MATERIALS_PINNED_MAX, MATERIAL_REF_SCHEMA, type MaterialRef, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { MATERIAL_REF_SCHEMA, type MaterialRef, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { GOAL_MATERIAL_SNAPSHOT_SOURCE, GOAL_PLUGIN_OBJECT_SOURCE, goalMaterialSnapshotRef, goalPluginObjectRef, parseGoalMaterialSnapshotRef, parseGoalPluginObjectRef,
   type GoalAcceptanceReading, type GoalInputBindingRecord, type GoalInputBindingsApi } from "./contract/goals.js";
 import { CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, personAsked, usingServices } from "./action-contract.js";
@@ -236,7 +236,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
         const batch = rows.map(view).filter((item): item is GoalBoundObject => item !== null && item.state !== "inactive");
         const visible = await restored(caller, batch);
         return visible.filter(item => !request.subject || (item.subject.kind === request.subject.kind && item.subject.id === request.subject.id));
-      }, caller.signal, MATERIALS_PINNED_MAX)),
+      }, caller.signal)),
   ];
 }
 

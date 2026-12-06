@@ -1,5 +1,5 @@
-import { objectSchema as object, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, bindActionHandler, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
+import { objectSchema as object, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, bindActionHandler, defineSubjectContextAction, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Issue, IssueCreate, IssueDelete, IssueList, IssueListResult, IssueUpdate, IssueStore } from "./store.js";
 import { IssueCaptures, type IssueDraft, type IssueCapture, type IssueNamed } from "./capture.js";
@@ -68,11 +68,11 @@ export function issueActionHandlers(store: IssueStore, model?: PluginModelClient
     { ...issuesActions.capture, handle: (caller, input) => captures.capture(input as IssueCapture, caller) },
     { ...issuesActions.discard, handle: (caller, input) => store.discard(input as IssueDelete, caller) },
     { ...issuesActions.list, handle: (_caller, input) => store.list(input as IssueList) },
-    bindActionHandler(issuesActions.subject, input => {
+    bindActionHandler(issuesActions.subject, (input, caller) => {
       const [issue] = store.list({ id: input.subject_id }).items;
       if (!issue) throw new ActionError("actions.subject_unavailable", "这条问题不存在或已删除");
-      return subjectContext({ subject: { kind: "issue", id: issue.id }, revision: String(issue.version),
-        title: issue.title, content: issue.description, open: { surface: "issues", id: issue.id } }, input);
+      return subjectContextPage({ subject: { kind: "issue", id: issue.id }, revision: String(issue.version),
+        title: issue.title, content: issue.description, open: { surface: "issues", id: issue.id } }, input, caller);
     }),
     { ...issuesActions.read, handle: (_caller, input) => store.read((input as { id: string }).id) },
     { ...issuesActions.create, handle: (caller, input) => store.create(input as IssueCreate, caller) },

@@ -264,6 +264,8 @@ export function openSearchStoreDatabase(homeDirectory: string, what: string): Da
 /** Open (or create) the Home's search index. A missing, corrupt or outdated index is rebuilt empty. */
 export function openTextSearchIndex(options: TextSearchIndexOptions): SearchIndexPort {
   const db = openSearchStoreDatabase(options.homeDirectory, "search index");
+  // Page positions are bound to this index file, so a token from another Home's index is refused.
+  const path = homeSqlitePath(options.homeDirectory, TEXT_SEARCH_STORE);
   try {
     inTransaction(db, () => {
       db.exec("CREATE TABLE IF NOT EXISTS search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");

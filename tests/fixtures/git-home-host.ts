@@ -7,6 +7,7 @@ import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, recordInstallConsent, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { gitManifest } from "@molis-ai/molis-work-plugin-git";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 
@@ -23,6 +24,7 @@ type HostOptions = NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[
  */
 export async function gitHomeHost(t: TestContext, options: {
   readonly plugins?: readonly string[];
+  readonly pluginManifests?: readonly PluginManifest[];
   readonly readWorkspaces?: (read: () => Promise<ProjectWorkspaceRef[]>) => Promise<ProjectWorkspaceRef[]>;
   readonly output?: boolean;
   readonly host?: Omit<HostOptions, "homeDirectory" | "workspacesFor" | "workspaceFor" | "directoriesFor" | "prepareDirectory">;
@@ -56,7 +58,7 @@ export async function gitHomeHost(t: TestContext, options: {
   let { opened: host, catalog: withCatalog } = open();
   t.after(async () => { await host.close(); await rm(root, { recursive: true, force: true }); });
   /** Another project of this Home, with `plugins` on and, unless `output` is false, a fresh repository `root/<name>` set as its output. */
-  const project = async (name: string, projectOptions: { readonly plugins?: readonly string[]; readonly output?: boolean } = {}) => {
+  const project = async (name: string, projectOptions: { readonly plugins?: readonly string[]; readonly pluginManifests?: readonly PluginManifest[]; readonly output?: boolean } = {}) => {
     const { repo, git } = await repository(name);
     const created = await withCatalog({ homeDirectory: home }, async catalog => {
       const made = await catalog.createProject({ display_name: name === "repo" ? "Git fixture" : name, actor_id: LOCAL_PERSON_ACTOR_ID });
@@ -64,10 +66,14 @@ export async function gitHomeHost(t: TestContext, options: {
       return made;
     });
     const projectId = created.project_id;
-    // Turning Git on is the person's agreement to what it uses only on a stored allow (running Git, batch 113 P3), as the membership action records it.
+    // Turning plugins on is the person's agreement to what they use only on a stored allow (batch 113 P3), as the membership action records it.
     const service = host.permissions?.service;
+    const caller = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId };
     if (service && (projectOptions.plugins ?? ["git"]).includes("git")) {
-      await recordInstallConsent(service, gitManifest, projectId, { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
+      await recordInstallConsent(service, gitManifest, projectId, caller);
+    }
+    if (service && projectOptions.pluginManifests?.length) {
+      for (const manifest of projectOptions.pluginManifests) await recordInstallConsent(service, manifest, projectId, caller);
     }
     const reference = molisWorkHostProjectReference({ databasePath: created.database_path, projectId });
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["projects:settings"] };
@@ -80,7 +86,7 @@ export async function gitHomeHost(t: TestContext, options: {
     return { repo, git, projectId, reference, person, workspaceId: output.workspace_id, output,
       worktrees: () => git("worktree", "list", "--porcelain").split("\n").filter(line => line.startsWith("worktree ")).length };
   };
-  const first = await project("repo", { ...(options.plugins ? { plugins: options.plugins } : {}), ...(options.output === false ? { output: false } : {}) });
+  const first = await project("repo", { ...(options.plugins ? { plugins: options.plugins } : {}), ...(options.pluginManifests ? { pluginManifests: options.pluginManifests } : {}), ...(options.output === false ? { output: false } : {}) });
   const agent = ensureSystemAgentService(host, home);
   /**
    * Closes this Host and opens another over the same Home, as the next start of the computer does: the projects, their folders and

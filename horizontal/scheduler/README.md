@@ -50,7 +50,7 @@ node scripts/run-tests.mjs tests/scheduler.test.ts tests/schedule-plugin.test.ts
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。方向：合同、公共执行生命周期（来自 plugin-sdk）与同目录适配端口；不决定业务状态（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 到点只叫一次；once 与 interval 由 Schedule 插件的 job 模型解释。
-  - 到期登记表（`src/due-registry.ts`，统一工作分区 §6.1，第 106 批）：Home 一份 `due-registry` 库按（安装, 分区, 键）登记插件自己的到期项与从总览表提醒列读来的提醒；一个 `DueTimer` 到点只经按分区装配唤醒那一个（插件, 分区），不起别的分区（`S-partition-wake-scope`）；到点后满七天才处理到的项只记为过期、不执行（95-3 的规则归这里，`RUN_MISSED_KEPT_MS`）；总览提醒按键与时间只响一次；分区删除、插件在分区停用或卸载时这里的项一并清掉（`tests/partition-platform-services.test.ts`）。第 106 批只加不删，插件的投递处理随第 108 批。
+  - 到期登记表（`src/due-registry.ts`，统一工作分区 §6.1，第 106 批）：Home 一份 `due-registry` 库按（安装, 分区, 键）登记插件自己的到期项与从总览表提醒列读来的提醒；一个 `DueTimer` 到点只经按分区装配唤醒那一个（插件, 分区），不起别的分区（`S-partition-wake-scope`）；关机或休眠期间错过的项（超过宽限期 `RUN_MISSED_GRACE_MS`）一律不补跑，直接记为过期、不唤醒（用户 2026-12-06 §5.3 裁定，已删 7 天补跑窗口）；总览提醒按键与时间只响一次；分区删除、插件在分区停用或卸载时这里的项一并清掉（`tests/partition-platform-services.test.ts`）。第 106 批只加不删，插件的投递处理随第 108 批。
   - 插件通过公共 `services.scheduler` 与本插件数据库事务登记闹钟，安装身份和项目由 Runtime 绑定，输入不读取 `plugin_id`；结束的事务、另一插件与另一项目的句柄、停用的安装均拒绝。唤醒只走 Manifest 声明的动作与现行动作网关（`tests/security-invariants-plugin-scheduler.test.ts`、`tests/scheduler-plugin-identity.test.ts`）。
   - 不执行业务，只叫醒闹钟主人自己的能力。
 - 改动后必跑：`node scripts/run-tests.mjs tests/scheduler.test.ts tests/scheduler-plugin-identity.test.ts tests/schedule-conversation-tasks.test.ts`

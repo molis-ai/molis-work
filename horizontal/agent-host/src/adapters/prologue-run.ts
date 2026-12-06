@@ -1,4 +1,4 @@
-import { addMaterialBytes } from "./prologue-frozen.js";
+import { addMaterialBytes, windowOutputCeiling } from "./prologue-frozen.js";
 import { markDispatchRefusal } from "../inference.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { childSetup } from "./prologue-child-setup.js";
@@ -454,8 +454,10 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       ...(input.provenance.frozen.model_context ? { windowTokens: input.provenance.frozen.model_context.window_tokens } : {}),
     } } : {}),
     ...(input.compaction ? {
-      compactor: createPrologueCompactor({ runtime: deps.runtime, prompt: input.compaction.prompt, connection: {
-        protocol: input.model.protocol, endpoint: input.model.endpoint, model: input.model.model, credentialRef, ...cache } }),
+      compactor: createPrologueCompactor({ runtime: deps.runtime, prompt: input.compaction.prompt,
+        maxOutputTokens: windowOutputCeiling(input.provenance.frozen.model_context?.window_tokens),
+        connection: {
+          protocol: input.model.protocol, endpoint: input.model.endpoint, model: input.model.model, credentialRef, ...cache } }),
     } : {}),
     start: {
       protocol: input.model.protocol,

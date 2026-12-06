@@ -122,10 +122,24 @@ test("summary uses the frozen model without tools, retains data provenance and c
   const f = fixture([{ type: "text-delta", text: '{"selections":[{"record":0,"startPart":2,"endPart":3}]}' }, { type: "completed" }]);
   assert.deepEqual(await f.compact({ older, instructions: ["不要重跑副作用"], retained: [{ role: "user", text: "保留决定" }] }), { excerpts: [{ record: 0, text: "已批准 ≠ 已发生\n尾部青杉渡" }] });
   assert.equal(f.input().model, "frozen-model"); assert.equal(f.input().tools, undefined);
+  assert.ok(f.input().params.maxOutputTokens > 4096, "default compaction output ceiling derives from model window instead of hardcoded 4096");
   const supplied = JSON.parse(f.input().messages[1].text);
   assert.equal(supplied.older[0].source, "tool-result"); assert.equal(supplied.older[0].parts[0].text, "未执行\r\n");
   assert.deepEqual(supplied.instructions, ["不要重跑副作用"]);
   assert.deepEqual(f.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
+});
+
+test("compactor forwards model-window maxOutputTokens passed from prologue-run", async () => {
+  let seen: any;
+  const runtime = { sessions: { create: async () => ({ startRun: async (request: unknown) => {
+    seen = request;
+    return { cancel: async () => {}, subscribe: (fn: (event: any) => void) => {
+      fn({ type: "text-delta", text: '{"selections":[]}' }); fn({ type: "completed" }); return () => {};
+    } };
+  } }) } };
+  const compact = createPrologueCompactor({ runtime: runtime as never, connection, prompt: "仅选原文", maxOutputTokens: 32_768 });
+  assert.deepEqual(await compact({ older }), { excerpts: [] });
+  assert.equal(seen.params.maxOutputTokens, 32_768);
 });
 
 test("parent stop cancels an in-flight selection once, never commits late output", async () => {

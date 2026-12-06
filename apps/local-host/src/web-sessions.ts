@@ -291,6 +291,9 @@ export function revokeWebSession(request: IncomingMessage): void { requestSessio
 
 export function withWebSessionRequest<T>(request: IncomingMessage, operation: () => T): T { return currentRequest.run(request, operation); }
 
+/** Leave any inherited HTTP request's web session when starting host-owned background work (search/knowledge refresh). */
+export function outsideWebSessionRequest<T>(operation: () => T): T { return currentRequest.exit(operation); }
+
 /** Prepared workbench actions belong to an actual page session, never the bare control credential. */
 export function webSurfaceSession(): AbortSignal | undefined {
   const request = currentRequest.getStore(), context = request ? requestSessions.get(request) : undefined;

@@ -8,7 +8,7 @@ import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-stor
 import {openMolisWorkProjectCatalog,withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {bindPersonalSpaceAuthority,executeLocalProjectsCopy,handleProjectRecycleHttp,listCopyableLocalProjects,molisWorkHostProjectReference,MolisWorkLocalHost,openProjectVersionStores,previewLocalProjectsCopy,projectCopyContent,ProjectDeletionService,LocalProjectDatabase,type LocalProjectsCopyContext} from '@molis-ai/molis-work-app-local-host';
 import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/artifacts';
-import {artifactOriginalPath,storeArtifactOriginal} from '@molis-ai/molis-work-module-artifacts';
+import {ArtifactsModule,artifactOriginalPath,storeArtifactOriginal} from '@molis-ai/molis-work-module-artifacts';
 import {openLingguangStore,openPagesStore,openTodoSyncStore} from './fixtures/plugin-sync-stores.js';
 import {prepareSyncTestHome} from './fixtures/runtime-personal-sync.js';
 import {partitionLibraryFile} from './fixtures/plugin-home-stores.js';
@@ -255,7 +255,7 @@ test('SYNC-GAP-01 actual passive copy keeps document, Todo, notes, and a stored 
   const original=await storeArtifactOriginal(sourceHome,projectId,originalFile);
   const store=new LocalProjectDatabase(project.database_path);
   try{
-    const owner=openProjectVersionStores(store).artifacts;
+    const owner=new ArtifactsModule({db:store.db,appendEvent:store.appendEvent.bind(store),eventCursor:store.eventCursor.bind(store)});
     owner.commands.registerVersion({project_id:projectId,artifact_id:'original-artifact',version:1,actor_id:'alice',
       artifact_type_id:IMPORTED_DOCUMENT_TYPE,schema_version:1,origin:{kind:'imported',file_name:'original.bin'},title:'Imported original',media_type:'application/octet-stream',
       producer:{plugin_id:'c12b8e72-eaf4-48a7-9f77-6407e2a7b45a',plugin_version:'1.0.0',binding_signature:'synthetic'},

@@ -14,7 +14,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SqlitePluginPrivateStorage, outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ensureProjectPlugins, projectPluginPlatform } from "../apps/local-host/dist/project-plugins.js";
-import { codingSubtaskFollow, SUBTASK_FOLLOWERS } from "../plugins/native/coding/dist/subtask-follow.js";
+import { codingSubtaskFollow, SUBTASK_FOLLOWERS } from "@molis-ai/molis-work-plugin-coding";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { continuationEvents } from "./fixtures/continuation-ready.js";

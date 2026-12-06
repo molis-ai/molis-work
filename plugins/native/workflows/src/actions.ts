@@ -97,6 +97,7 @@ const workflow = { type: "object", properties: { workflow_id: text, revision: { 
 const instance = { type: "object", properties: { instance_id: text, workflow_id: text }, required: ["instance_id", "workflow_id", "status", "current", "chain", "steps"] };
 const payload = { type: "object", required: ["title", "body"] };
 const read = ["workflows:read"], write = ["workflows:write"];
+const instancesInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, ...pageFields }, ["id"]);
 const undoStepInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, step: { type: "integer", minimum: 0 }, retry: { type: "boolean", description: "上次撤销已经发出、还没确认结果时，确认原处还没撤回后再发一次" } }, ["id", "step"]);
 type Declared = Partial<Pick<ActionDefinition["action"], "execution" | "invalidates" | "result_subject">>;
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
@@ -116,8 +117,8 @@ export const workflowsActions = {
     object({ ...pageOutput(workflow), stations: { type: "array" }, ai_available: { type: "boolean" } }), read),
   get: define<{ id: string }, { workflow: Workflow; ai_available: boolean }>("get", 1, "读取工作流程", "读取一条流程（它的运行用「一条流程的运行」分页读；每步收到的内容与返回值用「读取一次运行」读）",
     "query", object({ id }), object({ workflow, ai_available: { type: "boolean" } }), read),
-  instances: define<{ id: string } & PageRequest, Page<WorkflowInstanceSummary> & { total: number }>("instances.list", 1, "一条流程的运行",
-    "按开始时间从新到旧分页列出一条流程的每一次运行（只含进度）和总次数", "query", object({ id, ...pageFields }, ["id"]),
+  instances: define<InferActionInput<typeof instancesInput>, Page<WorkflowInstanceSummary> & { total: number }>("instances.list", 1, "一条流程的运行",
+    "按开始时间从新到旧分页列出一条流程的每一次运行（只含进度）和总次数", "query", instancesInput,
     object({ ...pageOutput(instance), total: { type: "integer" } }), read),
   create: define<{ title?: string; chain?: unknown }, { workflow: Workflow }>("create", 1, "新建工作流程", "按站点与交接方式新建流程；站点固定到当时授权的能力版本",
     "local_write", object({ title: { type: "string", maxLength: 200 }, chain }, []), object({ workflow }), write, workflowWrite),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,7 +8,7 @@ import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-wo
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { createMcpActionGrant, resolveMcpActionContext, assertMcpActionAuthority, openByDefault } from "../apps/local-host/dist/mcp-action-grants.js";
-import { parseMcpToolPreference, readMcpToolPreference, writeMcpActionGrant, writeMcpActionGrants, mcpToolPreferencePath } from "../apps/local-host/dist/mcp-settings-store.js";
+import { parseMcpToolPreference, readMcpToolPreference, readMcpToolPreferenceSync, writeMcpActionGrant, writeMcpActionGrants, mcpToolPreferencePath } from "../apps/local-host/dist/mcp-settings-store.js";
 
 import { hostOwnCall } from "./fixtures/principals.js";
 const caller: ActionCallContext = { actor_id: "runtime:client-a", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:client-a" }, permissions: [] };
@@ -49,6 +49,36 @@ test("persisted grants keep concurrent management updates; duplicates and other 
   await writeFile(mcpToolPreferencePath(home), otherVersion);
   await assert.rejects(writeMcpActionGrant(home, first, { host_reason: "fixture" }), /已保留原文件/);
   assert.equal(await readFile(mcpToolPreferencePath(home), "utf8"), otherVersion);
+});
+
+test("B-03 C-09 the grants are kept in memory only while the file stays the same: a revocation written here or by another process is seen by the next check", async t => {
+  const home = await mkdtemp(join(tmpdir(), "mcp-grants-cache-")); t.after(() => rm(home, { recursive: true, force: true }));
+  const granted = createMcpActionGrant(caller.actor_id, "a", view(), true);
+  await writeMcpActionGrant(home, granted, { host_reason: "fixture" });
+  const first = readMcpToolPreferenceSync(home);
+  assert.equal(readMcpToolPreferenceSync(home), first, "an unchanged file is not read again");
+  assert.equal(await readMcpToolPreference(home), first);
+  assert.throws(() => { (first.action_grants as unknown[]).push(granted); }, TypeError, "what is kept cannot be changed in place");
+  // Revoked through Settings, in this process.
+  await writeMcpActionGrant(home, { ...granted, enabled: false }, { host_reason: "fixture" });
+  assert.equal(readMcpToolPreferenceSync(home).action_grants[0]!.enabled, false);
+  const reference = { capability_id: "unknown.project.write", version: 1, provider_id: "unknown-plugin" };
+  assert.throws(() => assertMcpActionAuthority(caller, [view()], readMcpToolPreferenceSync(home), reference), { code: "mcp.action_revoked" });
+  // Granted again, then revoked by another process that publishes its own file by rename.
+  await writeMcpActionGrant(home, granted, { host_reason: "fixture" });
+  assert.equal(readMcpToolPreferenceSync(home).action_grants[0]!.enabled, true);
+  assertMcpActionAuthority(caller, [view()], readMcpToolPreferenceSync(home), reference);
+  const file = mcpToolPreferencePath(home), stored = JSON.parse(await readFile(file, "utf8"));
+  await writeFile(file + ".other.tmp", JSON.stringify({ ...stored, action_grants: stored.action_grants.map((row: object) => ({ ...row, enabled: false, generation: "other-process" })) }));
+  await rename(file + ".other.tmp", file);
+  assert.throws(() => assertMcpActionAuthority(caller, [view()], readMcpToolPreferenceSync(home), reference), { code: "mcp.action_revoked" });
+  assert.equal((await readMcpToolPreference(home)).action_grants[0]!.enabled, false);
+  // A file broken in place is refused on every read, never answered from memory.
+  await writeFile(file, "{");
+  assert.throws(() => readMcpToolPreferenceSync(home), { code: "actions.configuration_unavailable" });
+  await assert.rejects(readMcpToolPreference(home), { code: "actions.configuration_unavailable" });
+  await rm(file);
+  assert.deepEqual(readMcpToolPreferenceSync(home).action_grants, [], "a removed file has no grants");
 });
 
 test("ACA005-04/06 management owns each generation, preserving permission sets, unrelated grants and atomic failures", async t => {

@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { formatHomePageSubject } from "@molis-ai/molis-work-contracts/services/home";
 import { currentCallId, markCallRecorded, refusalExpected, type CallContext, type CallDescription, type CallOutcome } from "@molis-ai/molis-work-kernel";
@@ -51,6 +51,8 @@ const FOLDED = 20;
 /** A prefix shorter than this would match nearly every operation. The settings page that looks a number up says so by the same count. */
 export const MIN_CALL_ID_PREFIX = 6;
 const COALESCE_MS = 10 * 60_000;
+/** How much of the file's end is read for its last line (B-06); a longer line reads further back. */
+const TAIL_BYTES = 16 * 1024;
 const OPERATIONS: readonly string[] = ["command", "query", "unknown"];
 
 /** A client asking for ids that do not exist is one entry whatever it asked for; any other repeat needs the same call. */
@@ -158,7 +160,7 @@ export class ActionCallLog {
       return;
     }
     this.append(row, size);
-    if (this.lines < 0) this.lines = this.read().lines; else this.lines++;
+    if (this.lines < 0) this.lines = this.countLines(); else this.lines++;
     // Rewrite atomically after the line limit to keep the newest executed commands and a separate diagnostics tail.
     if (this.lines > LIMIT) this.rewrite(tidy(this.read().rows));
   }
@@ -182,13 +184,25 @@ export class ActionCallLog {
     try { return statSync(this.file).size; } catch { return 0; }
   }
 
+  /** The file's last line and where it starts, read from the end of the file rather than all of it (B-06). */
   private readTail(size: number): ActionCallLog["tail"] {
     if (!size) return undefined;
-    const text = readFileSync(this.file, "utf8");
-    const body = text.endsWith("\n") ? text.slice(0, -1) : text;
-    const start = body.lastIndexOf("\n") + 1;
-    const row = parseRow(body.slice(start));
-    return row ? { row, offset: Buffer.byteLength(body.slice(0, start)), end: size } : undefined;
+    for (let length = Math.min(size, TAIL_BYTES); ; length = Math.min(size, length * 4)) {
+      const end = Buffer.alloc(length), file = openSync(this.file, "r");
+      try { readSync(file, end, 0, length, size - length); } finally { closeSync(file); }
+      const body = end.at(-1) === 0x0a ? end.subarray(0, -1) : end;
+      const newline = body.lastIndexOf(0x0a);
+      if (newline < 0 && length < size) continue;
+      const row = parseRow(body.subarray(newline + 1).toString("utf8"));
+      return row ? { row, offset: size - length + newline + 1, end: size } : undefined;
+    }
+  }
+
+  /** How many lines count towards the limit, without reading each row. */
+  private countLines(): number {
+    let text = "";
+    try { text = readFileSync(this.file, "utf8"); } catch { return 0; }
+    return text.split("\n").filter(line => line.trim()).length;
   }
 
   /** The rows of the current shape, oldest first, and how many lines the file has (what counts towards its limit). */

@@ -21,23 +21,38 @@ export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, ta
   }
   const db = connection as AuthorizedConnection, own = new Set([...tables].map(fold));
   let active = false;
+  // What the main schema says, kept while its `schema_version` stays the same (B-03). SQLite moves that number on every change to the
+  // schema, by any connection, and no plugin statement can set it (PRAGMA is refused below), so a changed trigger or a new view is seen
+  // on the very next statement. A schema whose triggers do not match is never kept: every statement then refuses again.
+  type MainSchema = {version: unknown; schema: readonly SchemaRow[]; schemaOrigins: ReadonlySet<string>; jsonTables: ReadonlySet<string>; trusted: ReadonlySet<string>};
+  let known: MainSchema | undefined;
+  const mainSchema = (): MainSchema => {
+    const version = (db.prepare('PRAGMA main.schema_version').get() as {schema_version: unknown}).schema_version;
+    if (known && known.version === version) return known;
+    known = undefined;
+    const schema = db.prepare('SELECT name, type, sql FROM main.sqlite_schema').all() as SchemaRow[];
+    const triggers = new Map(schema.filter(row => row.type === 'trigger').map(row => [row.name, row.sql]));
+    const trusted = new Set<string>();
+    for (const [name, expected] of [...expectedTriggers, ...businessTriggers]) {
+      if (triggers.get(name) !== expected) throw forbidden();
+      if (expectedTriggers.has(name)) trusted.add(fold(name));
+    }
+    known = {
+      version, schema, trusted,
+      schemaOrigins: new Set(schema.filter(row => row.type === 'trigger' || row.type === 'view').map(row => fold(row.name))),
+      jsonTables: new Set(['json_each','json_tree'].filter(name => !schema.some(row => fold(row.name) === name))),
+    };
+    return known;
+  };
   return <T>(sql: string, _parameters: readonly PluginSqlValue[], mode: 'read' | 'write', execute: () => T): T => {
     if (active) throw forbidden();
     // SQLite reports CTE aliases in the same origin slot as triggers. Reserve every trusted trigger identifier in caller SQL,
     // so a CTE named after a trigger cannot borrow its technical-table privilege (quoted identifiers preserve this substring).
     const foldedSql = fold(sql);
     if ([...expectedTriggers.keys()].some(name => foldedSql.includes(fold(name)))) throw forbidden();
-    // Re-read live metadata for every statement, in one query rather than one query per trusted trigger.
-    const schema = db.prepare('SELECT name, type, sql FROM main.sqlite_schema').all() as SchemaRow[];
-    const schemaOrigins = new Set(schema.filter(row => row.type === 'trigger' || row.type === 'view').map(row => fold(row.name)));
-    const triggers = new Map(schema.filter(row => row.type === 'trigger').map(row => [row.name, row.sql]));
-    const jsonTables = new Set(['json_each','json_tree'].filter(name => !schema.some(row => fold(row.name) === name)));
+    const {schema, schemaOrigins, jsonTables, trusted} = mainSchema();
+    // Attached and temporary schemas carry their own numbers and can come and go, so they are read for every statement.
     const unambiguous = unambiguousMainTables(db, schema);
-    const trusted = new Set<string>();
-    for (const [name, expected] of [...expectedTriggers, ...businessTriggers]) {
-      if (triggers.get(name) !== expected) throw forbidden();
-      if (expectedTriggers.has(name)) trusted.add(fold(name));
-    }
     const authorize: Authorizer = (action, first, second, database, origin) => {
       const denied = codes.SQLITE_DENY!, allowed = codes.SQLITE_OK!;
       // Only the exact baseline trigger checked above may reach the platform journal; package-created views/triggers do not inherit it.

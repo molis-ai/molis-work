@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { nativeSqliteOwnerBoundary } from '@molis-ai/molis-work-storage';
 
 test('Home owner boundary executes ordinary SQL but refuses foreign tables and connection controls', () => {
@@ -109,4 +112,30 @@ test('live schema inspection refuses foreign tables with case-variant JSON table
     }
     assert.deepEqual(read("SELECT value FROM json_each('[1,2]')").map(row => row.value), [1,2]);
   } finally { db.close(); }
+});
+
+test('B-03 C-10: the schema read is kept only while schema_version stays; another connection\'s change is refused on the next statement', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'owner-boundary-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const file = join(dir, 'plugin.db');
+  const db = new DatabaseSync(file), other = new DatabaseSync(file);
+  try {
+    db.exec('CREATE TABLE records(id TEXT); CREATE TABLE journal(value TEXT); CREATE TABLE secret(value TEXT); CREATE TRIGGER sync_owner_track AFTER INSERT ON records BEGIN INSERT INTO journal VALUES(NEW.id); END;');
+    const expected = String(db.prepare("SELECT sql FROM sqlite_schema WHERE name='sync_owner_track'").get()!.sql);
+    const boundary = nativeSqliteOwnerBoundary(db, new Set(['records']), new Map([['sync_owner_track', expected]]));
+    const prepare = db.prepare.bind(db); let schemaReads = 0;
+    t.mock.method(db, 'prepare', (sql: string) => { if (sql.includes('main.sqlite_schema')) schemaReads++; return prepare(sql); });
+    const write = (id: string) => boundary(`INSERT INTO records VALUES('${id}')`, [], 'write', () => db.prepare(`INSERT INTO records VALUES('${id}')`).run());
+    const read = (sql: string) => boundary(sql, [], 'read', () => db.prepare(sql).all());
+    write('one'); write('two'); read('SELECT id FROM records');
+    assert.equal(schemaReads, 1, 'an unchanged schema is read once');
+    // A table that shadows a JSON table function, made by another connection, is foreign on the very next statement.
+    other.exec("CREATE TABLE json_each(value TEXT); INSERT INTO json_each VALUES('foreign secret');");
+    assert.throws(() => read('SELECT value FROM json_each'), {code: 'ERR_SQLITE_ERROR', message: /prohibited|not authorized/}, 'SQLite\'s own authorizer refuses it');
+    other.exec('DROP TABLE json_each; DROP TRIGGER sync_owner_track; CREATE TRIGGER sync_owner_track AFTER INSERT ON records BEGIN INSERT INTO secret VALUES(NEW.id); END;');
+    assert.throws(() => write('three'), {code: 'actions.forbidden'}, 'a replaced trusted trigger is seen at once');
+    assert.throws(() => write('four'), {code: 'actions.forbidden'}, 'a schema that failed the check is not kept');
+    assert.equal(other.prepare('SELECT count(*) AS n FROM secret').get()!.n, 0);
+    assert.equal(other.prepare('SELECT count(*) AS n FROM records').get()!.n, 2);
+  } finally { db.close(); other.close(); }
 });

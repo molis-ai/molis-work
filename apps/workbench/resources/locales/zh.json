@@ -2917,6 +2917,7 @@
     "workbench.context-onboarding.change": "更换",
     "workbench.context-onboarding.chat-history": "聊天记录",
     "workbench.context-onboarding.chat-source-hint": "导入飞书、Slack 等导出的文本记录",
+    "workbench.context-onboarding.drop-files-here": "也可以把文件或文件夹直接拖到上面。",
     "workbench.context-onboarding.sessions": "AI 工具里的会话",
     "workbench.context-onboarding.sessions-hint": "读归到这个项目的 Claude Code、Codex 等会话",
     "workbench.context-onboarding.sessions-hint-new": "项目建好后接着读归到它的会话",

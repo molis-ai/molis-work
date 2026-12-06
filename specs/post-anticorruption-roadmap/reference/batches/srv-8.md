@@ -19,9 +19,10 @@ M2 剩余两项外部用户运维兜底服务彼此完全独立、各等各的�
 - **阶段／类型**：服务端；产品线（发布与长线运维 M2）；底层与架构
 - **需求来源**：[C 端就绪 M2][CEND]、[BL-115][BL]、[决定 70](../decisions.md#decision-70)（`D-40` B/`D-56`/`D-57`/`D-58` ⑤/`C-12`；`BL-812` 已在 [`REL-3-B`](rel-3.md#rel-3-item-2) 收口）
 - **前置／待决**：由用户发令开工并提供对应云账号（严守[决定 24](../decisions.md#decision-24)与 `D-56` 排在个人主力打磨之后）；三项互不等待，各自只等自身前置与账号条件。按[决定 66](../decisions.md#decision-66)、[决定 70](../decisions.md#decision-70)、[`112`](112.md)、[`113`](113.md) 与 `REL-2`：聚焦 `arm64` 单架构，在线备份经 `listPartitions()` + `partitionRoot()` 热备覆盖全分区主库与全部有状态插件独立分区库 `<partition>/libraries/<uuid>.db`（`WAL + NORMAL`，零内置／沙箱分叉）与 `portable` `personSettings`。
-- **可并行项**：`SRV-8-B` 与 `SRV-8-C` 两条轨道互不等待，且与 `SRV-1`～`SRV-7` 完全并行（原 `SRV-8-A` 已移入 [`REL-4-D`](rel-4.md#rel-4-item-4)）
+- **可并行项**：按[决定 86](../decisions.md#decision-86)，**`SRV-8-B` 与 `SRV-8-C` 在 `REL-5` 后 Day-1 即刻同步解锁**，彼此且与 `SRV-1`～`SRV-7` **100% 文件隔离完全并行**（原 `SRV-8-A` 已移入 [`REL-4-D`](rel-4.md#rel-4-item-4)）
 - **UI 要求**：先定样：端到端加密在线备份／恢复与可选崩溃上报预览开关及温和反馈条（覆盖 `zh`/`en`/`ja` 中英日三语，零二元语言分支；自动更新提示定样已随 `REL-4-D` 移入 `rel-4.md`）
-- **粒度**（用户 2026-11-25 拍板 ＋ [决定 82](../decisions.md#decision-82) ②／[决定 84](../decisions.md#decision-84) 校准）：现留 **2 个互不等待的独立并行 PR（`SRV-8-B` ∥ `SRV-8-C`）**。
+- **粒度**（2026-11-25 ＋ [决定 82](../decisions.md#decision-82) ② ＋ [决定 86](../decisions.md#decision-86)）：现留 **2 个互不等待的独立并行小 PR（`SRV-8-B` ∥ `SRV-8-C`）**，哪项云账号条件就绪哪项直接上线。
+- **Decision 86 预评估摘要**（[决定 86](../decisions.md#decision-86)）：切片为 **`SRV-8-B`**（Mode L / T0→T1，沿 `home-backup.ts` 单主人链 `62-1A → 73-B → REL-4-B → SRV-8-B` 紧接 `REL-4-B`/`REL-5`，独占 `home-backup.ts` 云端上传端＋加密备份 Worker/桶＋备份设置 UI）∥ **`SRV-8-C`**（Mode S/L / T0→T1，承接 `REL-3-A` 的 `host-log.ts` 接缝，独占可选崩溃上报客户端＋脱敏透明预览 UI＋零外发拒绝测试）；两张小 PR 均为 post-`REL-5` Day-1 零依赖并发，与 `SRV-1`～`SRV-7` 零冲突。**开工前仍须基于当时 `origin/main` 实查执行 Step-0 批前拆解与模式评估。**
 
 | 交付项 | 做什么、产出什么 | 该项前置 |
 | --- | --- | --- |

@@ -16,10 +16,11 @@
 
 - **阶段／类型**：发行；产品线（发布）；系统能力
 - **需求来源**：[C 端就绪 M1][CEND]、[产品建议 A1～5／H14][P]
-- **前置／待决**：开工由用户定；[26-9](26.md#batch-26-item-9) 的发行配置（`tooling/release/profile.mjs`）、[`111`](111.md)、[`112-1`](112.md#batch-112-item-1)、[`113`](113.md)、[`119-6`](119.md#batch-119-item-6)（原 `75-B`，macOS 系统服务入口声明）与 **[`120-2`](120.md#batch-120-item-2)（[决定 84](../decisions.md#decision-84) R-19：Swift 语音听写 helper 二进制、entitlements 与 `Info.plist` 声明）**；真实签名与公证等 [`REL-1-1`](rel-1.md#rel-1-item-1)（未填入前先在 `arm64` 开发档 `ad-hoc` 走通全流程）；改 `.github/workflows/release-macos.yml` 前按仓库红线先向用户确认
-- **可并行项**：[REL-3](rel-3.md)、[REL-4](rel-4.md)
+- **前置／待决**：开工由用户定；按[决定 86](../decisions.md#decision-86) 拆为先后两段解除过早阻塞——① **`REL-2-PREP`**（早启动：仅等 `26-9`、[`112-1`](112.md#batch-112-item-1) 与 [`113-8`](113.md#batch-113-item-8)，先行落 `tooling/release/profile.mjs`、`.github/workflows/release-macos.yml` 去 `x64`＋接 `.p8` 分支［改 CI 前先问用户］及 `REL-2-3` 字体核对）；② **`REL-2-FINAL`**（叠在 `REL-2-PREP` 上，等 [`111`](111.md)、[`119-6`](119.md#batch-119-item-6)［原 `75-B`］、[`120-2`](120.md#batch-120-item-2)［[决定 84](../decisions.md#decision-84) R-19］与 [`REL-1-1`](rel-1.md#rel-1-item-1) 正式凭据，完成 `tauri.macos.conf.json`/`Info.plist`/entitlements、逐件重签公证与 `REL-2-2` 首次自检；正式凭据未填入前可先用 `arm64` 开发档 `ad-hoc` 走通）。
+- **可并行项**：[REL-3](rel-3.md)（独占 `host_log.rs`/`host-log.ts`）、[`REL-4-B`](rel-4.md#rel-4-item-2)（独占 `rollback.rs`/`home-backup.ts`）——严格按文件分权与本批互不碰 `apps/desktop/src-tauri/{Cargo.toml,tauri.conf.json}` 与 `main.rs`（`REL-4-D` 排在本批之后叠栈）
 - **UI 要求**：复用：安装与首次启动自检已定样（[docs/design/runtime-and-recovery](../../../../docs/design/runtime-and-recovery/README.md)，用户 2026-11-04 五题选 A），三语文案对齐 `#2307`
-- **粒度**（用户 2026-11-25 拍板 ＋ [决定 70](../decisions.md#decision-70)校准）：**全批 1 个独立 PR**（聚焦 `arm64` 单架构、接通 `.p8` `api-key` 公证分支、对齐 `112-1` 瘦身原生组件与 OFL／三语字体随包核对；已移除随包官方包发布者密钥签名）。
+- **粒度**（[决定 86](../decisions.md#decision-86) 取代原单 PR 写法）：拆为 **2 个清晰顺序小 PR（`REL-2-PREP` → `REL-2-FINAL`）**——绝不把 CI 工作流修改与 `120-2`/`119-6` 桌面签名打包、自检恢复捆成一个跨 TS＋Rust＋CI 的大 PR。
+- **Decision 86 预评估摘要**（[决定 86](../decisions.md#decision-86)）：切片为 **`REL-2-PREP`**（Mode C / T1，早启动 post-`113-8`+`112-1`，独占 `tooling/release/profile.mjs`、`.github/workflows/release-macos.yml` 与 `REL-2-3` 字体核对）→ **`REL-2-FINAL`**（Mode C / T1+macOS 签名验，叠在 `REL-2-PREP` 后且等 `120-2`+`119-6`+`REL-1-1`，独占 `apps/desktop/src-tauri/tauri.macos.conf.json`、`Info.plist`/entitlements 与 `REL-2-2` 自检）；与 `REL-3-A`（`host_log.rs`）/`REL-4-B`（`rollback.rs`）文件隔离，`REL-4-D` 排在本批之后改 `Cargo.toml`/`tauri.conf.json`/`main.rs`。**开工前仍须基于当时 `origin/main` 实查执行 Step-0 批前拆解与模式评估。**
 
 | 交付项 | 做什么、产出什么 | 该项前置 |
 | --- | --- | --- |
@@ -38,21 +39,34 @@
 
 ## Goal Prompt
 
-把下面整段复制给执行这一批的会话。
+把下面对应那一段复制给执行该 PR 的会话（按[决定 86](../decisions.md#decision-86) 拆为 `REL-2-PREP` → `REL-2-FINAL` 两个顺序小 PR）。
+
+### `REL-2-PREP`（PR 1，早启动：发行流水线去 `x64`/接 `.p8` 与字体随包核对）
 
 ```text
-你在 Molis Work 仓库里推进发行批 REL-2「发行物：签名、公证与随包组件」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 从头做到尾：全批一个 PR，由你这个主会话自己写、派评审、入合并队列，并在合入前做收尾五问、清理和需求映射与依赖图的更新。交付、前置、可并行项和界面要求以本批文件 specs/post-anticorruption-roadmap/reference/batches/rel-2.md 为准；它和这段对不上时以它为准，并顺手改正这段。完成程度按每项交付写的来，不停在方案、原型或几个样例，也不自行降级。
+你在 Molis Work 仓库里推进发行批 REL-2 的早启动小 PR `REL-2-PREP`「发行配置去 x64、接通 .p8 公证分支与 SIL OFL/三语字体随包核对」（post-113-8 + 112-1 即可开工，不等 120-2/119-6）。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/rel-2.md 为准。
 
-发行批：我没明确说这一批开工之前，只做只读核查和设计（手册「发行批」）。发行用的配置统一走 26-9 的 tooling/release/profile.mjs，不在业务代码里另写；修改 .github/workflows/release-macos.yml、动凭据或真实账号前必须先问我确认。
+发行批：我没明确说这一批开工之前，只做只读核查和设计（手册「发行批」）；修改 .github/workflows/release-macos.yml 前必须先问我确认；绝不碰 apps/desktop/adapters/tauri/src/{host_log,rollback,main}.rs 或 Cargo.toml/tauri.conf.json（与 REL-3/4 文件分权）。
 
-原需求（行为与验收以它们为准）：specs/archive/repository-anti-corruption/c-end-readiness.md；docs/product-operations/产品优化建议.md；docs/releases/POLICY.md；docs/releases/CHECKLIST.md
+原需求：specs/archive/repository-anti-corruption/c-end-readiness.md；docs/releases/POLICY.md；docs/releases/CHECKLIST.md
 
-本批交付：
-1. `REL-2-1` Apple Silicon（arm64 单架构）逐件重签（含 120-2 Swift 语音 helper）、App Store Connect .p8 api-key 公证分支接通、com.apple.security.device.audio-input 与麦克风/语音识别 Info.plist 声明、119-6（原 75-B）NSServices/App Intents 声明与 stapler/spctl 核验（#rel-2-item-1，决定 84）
-2. `REL-2-2` 瘦身后 arm64 原生组件（molis-material、120-2 Swift 语音 helper、Computer Helper.app、Node、node-pty，零 jelly-whisper 与 626MB 模型）随包预置与首次自检恢复（#rel-2-item-2）
-3. `REL-2-3` SIL OFL 字体（Inter Variable + Noto Sans SC 400/500/600 许可随附）与零新增字节 :lang(ja) 系统日文字体栈随包分发核对（#rel-2-item-3；已按决定 70 移除全部随包官方包发布者密钥签名，插件签名留待未来插件市场独立服务）
+本 PR 交付：
+1. `REL-2-1`（流水线部分）：在 tooling/release/profile.mjs 与 .github/workflows/release-macos.yml 聚焦 arm64 单架构（移除老旧 macos-15-intel x64 矩阵），补通 notarization: "api-key"（.p8 + Key ID + Issuer ID）分支（#rel-2-item-1）。
+2. `REL-2-3` SIL OFL 字体（Inter Variable + Noto Sans SC 400/500/600 许可随附）与零新增字节 :lang(ja) 系统日文字体栈随包分发核对（#rel-2-item-3；零随包官方包发布者密钥签名）。
+```
 
-界面：安装与首次启动自检复用已定的样（docs/design/runtime-and-recovery/），同步支持 zh/en/ja 中英日三语，不重新出样。
+### `REL-2-FINAL`（PR 2，叠在 `REL-2-PREP` 后：签名公证、桌面声明与随包原生组件首次自检）
+
+```text
+你在 Molis Work 仓库里推进发行批 REL-2 的收口小 PR `REL-2-FINAL`「arm64 逐件签名公证、桌面声明与瘦身原生组件首次自检」（等 REL-2-PREP、120-2、119-6 与 REL-1-1）。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 推进，开工前先过决定 86 Step-0 批前拆解与模式评估。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/rel-2.md 的 #rel-2-item-1 与 #rel-2-item-2 为准。
+
+发行批：我没明确说开工之前只做只读核查和设计；动凭据或真实签名公证前先问我确认；仅独占 tauri.macos.conf.json、Info.plist、entitlements 与随包自检恢复代码（不碰 REL-3-A host_log.rs、REL-4-B rollback.rs、REL-4-D 更新器）。
+
+原需求：specs/archive/repository-anti-corruption/c-end-readiness.md；docs/product-operations/产品优化建议.md；docs/releases/POLICY.md；docs/releases/CHECKLIST.md
+
+本 PR 交付：
+1. `REL-2-1`（签名公证与声明部分，#rel-2-item-1，决定 84 R-19）：对 Resources 内各 arm64 Mach-O 逐件重签（含内嵌 Node 去 get-task-allow、node-pty arm64、molis-material、120-2 Swift 语音 helper、Computer Helper.app，零 better_sqlite3.node 与 jelly-whisper），补齐 com.apple.security.device.audio-input、NSMicrophoneUsageDescription/NSSpeechRecognitionUsageDescription 与 119-6 NSServices/App Intents 声明，过公证、stapler、spctl 与 /api/platform/shelf 核验。
+2. `REL-2-2` 瘦身后 arm64 原生组件随包预置与首次自检恢复（#rel-2-item-2；复用 docs/design/runtime-and-recovery/ 已定样与 zh/en/ja 三语）。
 ```
 
 [ASC]: ../../../assistant-service-connections/spec.md

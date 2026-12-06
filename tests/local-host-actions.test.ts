@@ -163,7 +163,7 @@ test("existing project workspace capability is discoverable and executable throu
     const service = host.actionClient(project);
     const folders = await service.invoke(c, projectDirectoryActions.get, {}) as ProjectDirectories;
     assert.equal(folders.project_id, created.project_id);
-    assert.deepEqual(folders.directories.map(row => row.roles), [["output"]], "a new project has its one output");
+    assert.deepEqual(folders.directories.map(row => [row.default, row.access]), [[true, "read_write"]], "a new project has its one default directory");
     const ports = createActionMcpPorts({ service, context: () => c, serverInfo: { name: "local-host", version: "1" } });
     const name = actionMcpToolName(projectDirectoryActions.get);
     assert.ok((await ports.tools).some(tool => tool.name === name));

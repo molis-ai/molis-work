@@ -115,9 +115,10 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
         env_allowlist: review.envAllowlist, background: review.background === true, outlives_run: review.outlivesRun === true });
       if (input) {
         const tree = directories.execution.kind === "worktree" ? directories.execution.worktree_id : undefined;
+        const folder = directories.execution.kind === "folder" ? directories.execution.workspace_id : directories.default;
         // A missing directory proof limits reuse. The original SDK review can still describe a one-time decision.
-        const control = await deps.options.checks?.holdCommandWorkspace?.(index.owner.project_id, directories.output, directory, tree).catch(() => undefined);
-        if (control) hold({ title: index.title, scope: { kind: "command-exact", workspace_id: control.identity ?? tree ?? directories.output, workspace_path: directory, input_json: input }, control, work });
+        const control = await deps.options.checks?.holdCommandWorkspace?.(index.owner.project_id, folder, directory, tree).catch(() => undefined);
+        if (control) hold({ title: index.title, scope: { kind: "command-exact", workspace_id: control.identity ?? tree ?? folder, workspace_path: directory, input_json: input }, control, work });
       }
     }
     return { kind: "command", ...(childDirectory ? { workspace_path: childDirectory } : {}), command: review.executable, args: review.argv, cwd: review.cwd,

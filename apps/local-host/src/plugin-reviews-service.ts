@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { directoryInputOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
+import { directoryReadOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { isTerminalAgentPhase, type AgentPluginOperation, type AgentPluginReviewDocument, type AgentReviewReceipt, type AgentReviewRequest, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   assertPluginReviewHeld, pluginOperationOf, reviewProposalVersion,
@@ -35,9 +35,11 @@ export interface PluginReviewsHostPorts {
   runtime(): Promise<PluginReviewSourceRuntime | undefined>;
   /** The project's folders from the directory library, verified. */
   workspaces(projectId: string): Promise<readonly ProjectWorkspaceRef[]>;
-  /** The project's output folder: the only one a writing kind runs in (SSC-15). */
-  output(projectId: string): Promise<ProjectWorkspaceRef | null>;
-  /** Whether a folder is on disk; a default output not made yet is not, and nothing makes it here. Absent, every folder is. */
+  /** The project's default working directory: whose worktrees a finished run's source comes from. */
+  defaultDirectory(projectId: string): Promise<ProjectWorkspaceRef | null>;
+  /** The project's read-write folders, read now: the only ones a writing kind runs in (batch 113 D-10, SSC-15). */
+  writable(projectId: string): Promise<readonly string[]>;
+  /** Whether a folder is on disk; a default location not made yet is not, and nothing makes it here. Absent, every folder is. */
   made?(projectId: string, workspaceId: string): Promise<boolean>;
 }
 
@@ -327,14 +329,14 @@ function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration,
 }
 
 /**
- * The folder the operation is about, from the directory library now: verified, on disk, and for a writing kind the project's output (SSC-15).
+ * The folder the operation is about, from the directory library now: verified, on disk, and for a writing kind read-write (SSC-15).
  * The quiet folders are the project's own, verified too. Asked when the review is asked, at approval and before execution.
  */
 async function resolvePlace(ports: PluginReviewsHostPorts, projectId: string, workspaceId: string, writes: boolean, quiet: readonly string[]) {
   const workspaces = await ports.workspaces(projectId);
   const workspace = workspaces.find(item => item.workspace_id === workspaceId && item.realpath_verified);
   if (!workspace) throw new ActionError("actions.missing", "这个目录已不在项目里，或位置未核实");
-  if (writes && (await ports.output(projectId))?.workspace_id !== workspaceId) throw directoryInputOnly(workspaceId);
+  if (writes && !(await ports.writable(projectId)).includes(workspaceId)) throw directoryReadOnly(workspaceId);
   if (ports.made && !await ports.made(projectId, workspaceId)) throw new ActionError("actions.conflict", "这个文件夹还没有建立");
   const quietPaths = quiet.map(id => {
     const found = workspaces.find(item => item.workspace_id === id && item.realpath_verified);
@@ -348,7 +350,7 @@ async function resolvePlace(ports: PluginReviewsHostPorts, projectId: string, wo
  * A finished agent run as an operation's source (design §2(b) B3), resolved and checked by the platform as the Host's own writer entries
  * did: the session is this project's and belongs to the plugin that called the action (plugin and installation together, from the call),
  * it awaits no reconciling, the run and the session's latest run have ended, no child still runs or awaits reconciling, and its frozen place
- * still comes back to the folder the review is about while that is the project's output. Asked when the review is asked, at approval and
+ * still comes back to the project's default directory. Asked when the review is asked, at approval and
  * before execution.
  */
 async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string, source: PluginVcsSourceRun,
@@ -368,11 +370,11 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
   if (!ref) throw vcsErrors.source_missing("这一轮不在来源会话里", { reason: "run" });
   const run = await runtime.read(ref);
   if (!isTerminalAgentPhase(run.phase) || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) throw vcsErrors.source_unsettled("这一轮或会话里后来的一轮仍在执行或需核对");
-  if (!output.realpath_verified) throw new ActionError("actions.conflict", "项目的输出目录位置未核实");
+  if (!output.realpath_verified) throw new ActionError("actions.conflict", "项目的默认工作目录位置未核实");
   if (source.subagent_id === undefined) {
     const place = run.frozen.directories?.execution, directory = run.frozen.directory;
     if (place?.kind !== "worktree" || !directory?.realpath_verified) throw vcsErrors.source_missing("这一轮没有在独立目录里跑，没有可取的来源", { reason: "worktree" });
-    if (run.frozen.directories!.output !== output.workspace_id) throw new ActionError("actions.conflict", "这一轮冻结的输出目录已不是这个目录");
+    if (run.frozen.directories!.default !== output.workspace_id) throw new ActionError("actions.conflict", "这一轮冻结的默认工作目录已不是这个目录");
     await runtime.assertDirectoriesIdle([output.canonical_path, directory.canonical_path]);
     return { directory: directory.canonical_path };
   }
@@ -381,7 +383,7 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
   if (!child || !["completed", "failed", "cancelled"].includes(child.state) || children.some(item => ["running", "reconcile-required"].includes(item.state))) {
     throw vcsErrors.source_unsettled("子任务尚未结束或有结果待核对");
   }
-  if (run.frozen.directory?.canonical_path !== output.canonical_path) throw new ActionError("actions.conflict", "这一轮跑的目录已不是这个项目的输出目录");
+  if (run.frozen.directory?.canonical_path !== output.canonical_path) throw new ActionError("actions.conflict", "这一轮跑的目录已不是这个项目的默认工作目录");
   const frozen = run.frozen.subagent_workspaces?.find(entry => entry.directory.canonical_path === child.workspace_path);
   if (!frozen || !child.workspace_path) throw new ActionError("actions.conflict", "子任务的目录已不是这一轮为它建的");
   await runtime.assertDirectoriesIdle([output.canonical_path, child.workspace_path]);
@@ -390,7 +392,7 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
 
 /**
  * The same `source_run` checks for whoever else needs a finished run's frozen place (the version-control executor's `{ source_run }`
- * directory, `plugin-vcs-service.ts` `VcsSourceRunPort`): the calling installation from the call, the project's output read now.
+ * directory, `plugin-vcs-service.ts` `VcsSourceRunPort`): the calling installation from the call, the project's default directory read now.
  */
 export function pluginSourceRunResolver(ports: () => PluginReviewsHostPorts | undefined) {
   return Object.freeze({
@@ -398,8 +400,8 @@ export function pluginSourceRunResolver(ports: () => PluginReviewsHostPorts | un
       if (!caller.project_id) throw new ActionError("actions.forbidden", "来源只能在项目里读取");
       const found = ports();
       if (!found) throw new ActionError("actions.connection_required", "这个 Home 的审查服务尚未接通");
-      const output = await found.output(caller.project_id);
-      if (!output) throw new ActionError("actions.conflict", "项目还没有输出目录");
+      const output = await found.defaultDirectory(caller.project_id);
+      if (!output) throw new ActionError("actions.conflict", "项目还没有默认工作目录");
       return resolveSourceRun(found, caller.project_id, sourceRunOf(source_run), { plugin_id: caller.plugin_id, install_id: caller.install_id }, output);
     },
   });

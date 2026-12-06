@@ -29,7 +29,7 @@ function fixture() {
   mkdirSync(docs);
   for (let n = 1; n <= 7; n += 1) writeFileSync(path.join(docs, `${n}.md`), `file ${n}`);
   const directories: ProjectDirectories = { project_id: "p", revision: "r1", source_links: [], instructions: { off: false, trusted: false },
-    directories: [{ workspace_id: "ws1", canonical_path: docs, realpath_verified: true, display_name: "docs", roles: ["input"], state: "ok" }] };
+    directories: [{ workspace_id: "ws1", canonical_path: docs, realpath_verified: true, display_name: "docs", access: "read", default: false, state: "ok" }] };
   return { root, directories, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 const fileRef = (n: number, revision = sha(`file ${n}`)): MaterialRef => ({ subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId("ws1", [`${n}.md`]) }, pin: { mode: "current", read_revision: revision } });

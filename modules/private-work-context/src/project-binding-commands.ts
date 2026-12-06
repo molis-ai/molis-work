@@ -12,8 +12,8 @@ export interface RuntimeProjectBindingPorts {
   query: Pick<ProjectsQueryApi, "getProject" | "listWorkspaceMemberships" | "workspaceIdAt">;
   lifecycle: {
     upsertWorkspaceMembership(workspace: NormalizedRuntimeWorkspaceContext, projectId: string, actorId: string): void;
-    /** Only `unlinked` changed anything; the output stays (SSC-17), and so does a relation the person made, which Projects judges. */
-    unlinkWorkspaceMembership(workspaceId: string, projectId: string, actorId: string): "unlinked" | "absent" | "output_kept" | "person_kept";
+    /** Only `unlinked` changed anything; the default directory stays (SSC-17), and so does a relation the person made, which Projects judges. */
+    unlinkWorkspaceMembership(workspaceId: string, projectId: string, actorId: string): "unlinked" | "absent" | "default_kept" | "person_kept";
     appendEvent(projectId: string, type: string, actorId: string, payload: Record<string, string | null>): void;
   };
 }

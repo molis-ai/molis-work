@@ -44,7 +44,7 @@ test("Manifest gates the project's directories; host scopes them to the call's p
     const hostClient = hostOwnClient(host, reference(a));
     const own = await hostClient.invoke(get, {});
     assert.equal(own.project_id, a);
-    assert.equal(own.directories.filter(item => item.roles.includes("output")).length, 1);
+    assert.equal(own.directories.filter(item => item.default).length, 1);
     const registered = host.status().capabilities;
     assert.ok(registered.some(row => row.capability_id === get.capability_id && row.version === 1 && row.action));
     for (const id of ["projects.workspaces.list", "projects.settings.workspaces.read", "projects.settings.browsing-workspace.read", "projects.settings.browsing-workspace.select"]) {

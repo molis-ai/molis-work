@@ -130,9 +130,10 @@ test("the declarations are complete, version 1, and the ones the design names", 
   assert.deepEqual(inspectActionDeclarations(declared, undefined), []);
   assert.deepEqual(declared.map(definition => `${definition.capability_id}@${definition.version}:${definition.operation}`), [
     "projects.directories.get@1:query",
-    "projects.directories.add_input@1:command",
-    "projects.directories.remove_input@1:command",
-    "projects.directories.set_output@1:command",
+    "projects.directories.add@1:command",
+    "projects.directories.remove@1:command",
+    "projects.directories.set_access@1:command",
+    "projects.directories.set_default@1:command",
     "projects.directories.repair@1:command",
     "projects.directories.map_source@1:command",
     "projects.directories.set_instructions@1:command",
@@ -171,9 +172,9 @@ test("SSC-30: materials.origins takes 1 to 20 references or subjects and answers
 
 test("a plugin cannot change a project's directories, even with a legal input and the settings permission", async () => {
   const changes: ReadonlyArray<readonly [unknown, unknown]> = [
-    [projectDirectoryActions.addInput, { workspace_path: "/w", expected_revision: "r" }],
-    [projectDirectoryActions.removeInput, { workspace_id: "w", expected_revision: "r" }],
-    [projectDirectoryActions.setOutput, { workspace_id: "w", expected_revision: "r" }],
+    [projectDirectoryActions.add, { workspace_path: "/w", expected_revision: "r" }],
+    [projectDirectoryActions.remove, { workspace_id: "w", expected_revision: "r" }],
+    [projectDirectoryActions.setDefault, { workspace_id: "w", expected_revision: "r" }],
     [projectDirectoryActions.repair, { workspace_id: "w", workspace_path: "/w", expected_revision: "r" }],
     [projectDirectoryActions.mapSource, { source_workspace_id: "s", workspace_id: "w", expected_revision: "r" }],
     [projectDirectoryActions.unmapSource, { source_workspace_id: "s", expected_revision: "r" }],
@@ -208,31 +209,36 @@ test("BCD-06 S-project-instructions-trust: plugin, agent and mcp callers are ref
   assert.deepEqual(calls, ["projects.directories.set_instructions"], "the person's own switch goes through, so the refusals were about who called");
 });
 
-test("WMD-02: removing an input or a mapping leaves the folder on disk, so neither is irreversible", () => {
-  for (const { capability_id, action } of [projectDirectoryActions.removeInput, projectDirectoryActions.unmapSource]) assert.equal(action.effect, "local_write", capability_id);
+test("WMD-02: removing a folder, a mapping or setting a folder read-only leaves the folder on disk, so none is irreversible", () => {
+  for (const { capability_id, action } of [projectDirectoryActions.remove, projectDirectoryActions.unmapSource, projectDirectoryActions.setAccess]) assert.equal(action.effect, "local_write", capability_id);
 });
 
 test("SSC-03: every change to the directories commits from a revision; a call without one is refused", async () => {
   const { service, calls } = serving(() => noDirectories);
   const ask = (definition: unknown, input: unknown) => service.invoke(person, reference(definition), input);
-  await assert.rejects(ask(projectDirectoryActions.addInput, { workspace_path: "/w" }), invalid);
-  await assert.rejects(ask(projectDirectoryActions.removeInput, { workspace_id: "w" }), invalid);
-  await assert.rejects(ask(projectDirectoryActions.setOutput, { workspace_id: "w" }), invalid);
+  await assert.rejects(ask(projectDirectoryActions.add, { workspace_path: "/w" }), invalid);
+  await assert.rejects(ask(projectDirectoryActions.remove, { workspace_id: "w" }), invalid);
+  await assert.rejects(ask(projectDirectoryActions.setDefault, { workspace_id: "w" }), invalid);
+  await assert.rejects(ask(projectDirectoryActions.setAccess, { workspace_id: "w", access: "read" }), invalid);
+  await assert.rejects(ask(projectDirectoryActions.setAccess, { workspace_id: "w", access: "write", expected_revision: "r1" }), invalid);
   await assert.rejects(ask(projectDirectoryActions.repair, { workspace_id: "w", workspace_path: "/w" }), invalid);
   await assert.rejects(ask(projectDirectoryActions.mapSource, { source_workspace_id: "s", workspace_id: "w" }), invalid);
   await assert.rejects(ask(projectDirectoryActions.unmapSource, { source_workspace_id: "s" }), invalid);
   assert.deepEqual(calls, []);
-  await ask(projectDirectoryActions.addInput, { workspace_path: "/w", expected_revision: "r1" });
-  await ask(projectDirectoryActions.removeInput, { workspace_id: "w", expected_revision: "r1" });
+  await ask(projectDirectoryActions.add, { workspace_path: "/w", expected_revision: "r1" });
+  await ask(projectDirectoryActions.remove, { workspace_id: "w", expected_revision: "r1" });
   await ask(projectDirectoryActions.repair, { workspace_id: "w", workspace_path: "/w", expected_revision: "r1" });
   await ask(projectDirectoryActions.unmapSource, { source_workspace_id: "s", expected_revision: "r1" });
-  assert.equal(calls.length, 4);
+  await ask(projectDirectoryActions.setAccess, { workspace_id: "w", access: "read", expected_revision: "r1" });
+  await ask(projectDirectoryActions.add, { workspace_path: "/w", access: "read", expected_revision: "r1" });
+  assert.equal(calls.length, 6);
   await assert.rejects(ask(projectDirectoryActions.unmapSource, { expected_revision: "r1" }), invalid);
-  assert.equal(calls.length, 4);
+  await assert.rejects(ask(projectDirectoryActions.add, { workspace_path: "/w", access: "write", expected_revision: "r1" }), invalid);
+  assert.equal(calls.length, 6);
 });
 
 for (const [name, definition, extra] of [
-  ["set_output", projectDirectoryActions.setOutput, {}],
+  ["set_default", projectDirectoryActions.setDefault, {}],
   ["map_source", projectDirectoryActions.mapSource, { source_workspace_id: "s" }],
 ] as const) {
   test(`SSC-03, SSC-26, SSC-27: ${name} names one folder, by id, by path or as the default location, never both or neither`, async () => {
@@ -260,21 +266,22 @@ test("trusted identity does not come from input: the project, the actor and the 
   const { service, seen } = serving(() => { throw new ActionError("test.reached", "reached"); });
   const reached = code("test.reached");
   await assert.rejects(service.invoke(person, reference(projectDirectoryActions.get), { project_id: "other" }), reached);
-  await assert.rejects(service.invoke(person, reference(projectDirectoryActions.addInput), { workspace_path: "/w", expected_revision: "r", user_confirmed: true }), reached);
+  await assert.rejects(service.invoke(person, reference(projectDirectoryActions.add), { workspace_path: "/w", expected_revision: "r" }), reached);
   await assert.rejects(service.invoke(person, reference(materialRecentActions.read), { actor_id: "someone-else" }), reached);
   await assert.rejects(service.invoke(person, reference(materialRecentActions.record), { refs: [currentFile], actor_id: "someone-else" }), reached);
   assert.deepEqual(seen, [{}, { workspace_path: "/w", expected_revision: "r" }, {}, { refs: [currentFile] }]);
 });
 
-test("SSC-03: a directory has at least one role, none repeated, and a known state", async () => {
+test("SSC-03, D-10: a directory says whether it is read-only or read-write and whether it is the default, and has a known state", async () => {
   const directory = { workspace_id: "w", canonical_path: "/w", realpath_verified: true, display_name: "w" };
   const answer = (directories: unknown[]) => serving(() => ({ ...noDirectories, directories })).service.invoke(person, reference(projectDirectoryActions.get), {});
-  await answer([{ ...directory, roles: ["input", "output"], state: "ok" }]);
-  await assert.rejects(answer([{ ...directory, roles: [], state: "ok" }]));
-  await assert.rejects(answer([{ ...directory, roles: ["input", "input"], state: "ok" }]));
-  await assert.rejects(answer([{ ...directory, roles: ["reference"], state: "ok" }]));
-  await assert.rejects(answer([{ ...directory, roles: ["output"], state: "gone" }]));
-  await assert.rejects(answer([{ ...directory, roles: ["output"], state: "revoked" }]), code("actions.output_invalid"), "a revoked folder is a refusal when it is used, not a state of the directory");
+  await answer([{ ...directory, access: "read_write", default: true, state: "ok" }]);
+  await answer([{ ...directory, access: "read", default: false, state: "ok" }]);
+  await assert.rejects(answer([{ ...directory, default: true, state: "ok" }]));
+  await assert.rejects(answer([{ ...directory, access: "write", default: true, state: "ok" }]));
+  await assert.rejects(answer([{ ...directory, access: "read_write", state: "ok" }]));
+  await assert.rejects(answer([{ ...directory, access: "read_write", default: true, state: "gone" }]));
+  await assert.rejects(answer([{ ...directory, access: "read_write", default: true, state: "revoked" }]), code("actions.output_invalid"), "a revoked folder is a refusal when it is used, not a state of the directory");
 });
 
 test("SSC-26: the answer always lists the source links, and a link holds two ids", async () => {
@@ -295,7 +302,7 @@ test("SSC-12: one record call takes 1 to 10 references", async () => {
 
 test("SSC-12, SSC-25: recent materials come back with an origin read just now, at most 20 of them", async () => {
   const origin: MaterialOrigin = { source: "directory", owner: { kind: "system", id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录" },
-    directory: { workspace_id: "ws1", display_name: "docs", roles: ["input"] }, state: "ok" };
+    directory: { workspace_id: "ws1", display_name: "docs", access: "read" }, state: "ok" };
   const read = (items: unknown[]) => serving(() => ({ items })).service.invoke(person, reference(materialRecentActions.read), {});
   const item = { ref: currentFile, origin };
   assert.deepEqual(await read([item]), { items: [item] });
@@ -315,14 +322,14 @@ test("SSC-12, SSC-25: recent materials come back with an origin read just now, a
   // A directory origin the caller may not read, or whose file is gone, need not say which directory (SSC-30); one that is there must.
   for (const state of ["forbidden", "missing"] as const) await read([{ ref: currentFile, origin: { source: "directory", owner: origin.owner, state } }]);
   await assert.rejects(read([{ ref: fixedArtifact, origin: { source: "import", owner: origin.owner, directory: origin.directory, state: "ok" } }]), code("actions.output_invalid"), "an import has no directory");
-  await read([{ ref: currentFile, origin: { source: "directory", owner: origin.owner, state: "unmapped", note: "这个项目原来的默认输出目录" } }]);
+  await read([{ ref: currentFile, origin: { source: "directory", owner: origin.owner, state: "unmapped", note: "这个项目原来的默认位置" } }]);
   // To the person, a line whose object has no one owner now (uninstalled, or declared twice) comes back without an origin (合同台第二十二轮).
   await read([{ ref: fixedArtifact, origin: null }]);
 });
 
 test("the refusals are declared codes of one error model, not error classes", () => {
   const cases = [
-    [projectDirectoryErrors.directory_input_only("x", { workspace_id: "ws1" }), "projects.directory_input_only", "forbidden"],
+    [projectDirectoryErrors.directory_read_only("x", { workspace_id: "ws1" }), "projects.directory_read_only", "forbidden"],
     [projectDirectoryErrors.directory_missing("x"), "projects.directory_missing", "not_found"],
     [projectDirectoryErrors.directory_unmapped("x"), "projects.directory_unmapped", "not_found"],
     [projectDirectoryErrors.directory_revoked("x"), "projects.directory_revoked", "forbidden"],

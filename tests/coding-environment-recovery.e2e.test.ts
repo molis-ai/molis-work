@@ -6,7 +6,7 @@ import test from "node:test";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { scriptedModelServer } from "./fixtures/connector-assistant-model.js";
 import { CODING_BOX, CODING_OPEN, CODING_SEND, codingControl, codingType, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
@@ -31,7 +31,7 @@ test("QEA-47 QEA-166 · real Coding environment controls preserve the draft, ope
   git("checkout", "-b", "other"); await writeFile(join(directory, "conflict.txt"), "other\n"); git("commit", "-am", "fixture other");
   git("checkout", "main"); await writeFile(join(directory, "conflict.txt"), "main\n"); git("commit", "-am", "fixture main");
   assert.throws(() => git("merge", "other"));
-  await setProjectOutputFolder(b.web, b.projectId!, directory);
+  await setProjectDefaultFolder(b.web, b.projectId!, directory);
   const child = await pluginFrameBrowser(t, b, "coding");
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=coding` }, b.sessionId));
   const visible = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`;

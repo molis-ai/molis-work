@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { addProjectInputFolder, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder, setProjectFolderAccess } from "./fixtures/project-directories-http.js";
 import { CODING_OPEN, codingAdd } from "./fixtures/coding-composer.js";
 import { gitEditor, chooseConflict, edit, decide } from "./fixtures/git-edit-drafts.js";
 import test from "node:test";
@@ -92,10 +92,10 @@ test("QEA-34: a conflict read survives same-directory refresh but cannot return 
 test("QEA-34: making a read-only conflict directory writable reopens current disk instead of resubmitting an old resolution", { timeout: 150_000 }, async t => {
   const ctx = await gitEditor(t, "coding", true); if (!ctx) return;
   const { browser, frame, root, workspace } = ctx;
-  await addProjectInputFolder(browser.web, browser.projectId!, root);
   const other = join(browser.homeDirectory, "other-output"); await mkdir(other);
   execFileSync("git", ["init", "-q", "-b", "other-output", other]);
-  await setProjectOutputFolder(browser.web, browser.projectId!, other);
+  await setProjectDefaultFolder(browser.web, browser.projectId!, other);
+  await setProjectFolderAccess(browser.web, browser.projectId!, root, "read");
   await browser.reloadPage(); await ctx.show();
   await ctx.startCodingSession();
   // QEA-192: the bar can belong to Coding before its first draft is ready for input.
@@ -110,7 +110,7 @@ test("QEA-34: making a read-only conflict directory writable reopens current dis
   await edit(ctx, "conflict-text", "Resolution against the old file\n");
   const original = await readFile(join(root, "one.txt"), "utf8");
   await frame.click("[data-git-conflict-resolve]");
-  await frame.waitFor("document.querySelector('[data-git-conflict-state] .git-set-output')?.checkVisibility()");
+  await frame.waitFor("document.querySelector('[data-git-conflict-state] .git-set-read-write')?.checkVisibility()");
   assert.equal(await readFile(join(root, "one.txt"), "utf8"), original, "input-only rejection writes no file");
   const associations = await browser.evaluate<number[]>(`(async () => {
     const counts = [], key = new URL('/.molis-draft/' + encodeURIComponent(${JSON.stringify(`git.edit.v1:${workspace.workspace_id}`)}), location.origin).href;
@@ -123,7 +123,7 @@ test("QEA-34: making a read-only conflict directory writable reopens current dis
   assert.deepEqual(associations, [0], "a definitive pre-review refusal leaves no operation association to wait for forever");
   const changed = original.replace("current one.txt", "edited while changing directory permissions");
   await writeFile(join(root, "one.txt"), changed);
-  await frame.click("[data-git-conflict-state] .git-set-output");
+  await frame.click("[data-git-conflict-state] .git-set-read-write");
   await browser.waitFor("document.querySelector('[data-page-dialog=confirm]')?.checkVisibility()");
   await browser.click("[data-page-dialog=confirm] [type=submit]");
   await frame.waitFor("!document.querySelector('[data-git-conflict-changed]').hidden").catch(async error => {

@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 // Files retirement S4 (specs/batch-06-shared-tools/materials-ui-contract §4, design A「就地预览」): a file of the project's folders
 // opens in the side panel with what the person can take from it. A dragged selection is fixed exactly; without one the person
@@ -20,7 +20,7 @@ test("BSH-08 the side panel reads a project-folder file in place: quote, choose 
   const line = "资料 🙂 abc\n", long = line.repeat(Math.ceil((600 * 1024) / Buffer.byteLength(line)));
   await writeFile(join(directory, "notes.txt"), notes);
   await writeFile(join(directory, "long.txt"), long);
-  const workspaceId = (await setProjectOutputFolder(web, projectId, directory)).workspace_id;
+  const workspaceId = (await setProjectDefaultFolder(web, projectId, directory)).workspace_id;
   const row = (name: string) => `[data-side-file][data-kind="workspace_file"][data-id=${JSON.stringify(`${workspaceId}:${name}`)}]`;
   const readBack = async (ref: unknown) => (await web.post<{ text: string }>(`${prefix}/api/materials/read`, { ref, mode: "text" })).text;
   const key = async (name: string, code: number) => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code }, sessionId); };

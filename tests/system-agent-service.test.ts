@@ -48,7 +48,7 @@ test("MCP composes a lazy Host-owned review service before Web; later Web approv
     const project = await c.createProject({ display_name: "Headless Git", actor_id: "web-user" });
     c.addProjectPlugin({ project_id: project.project_id, plugin_id: "coding", actor_id: "web-user" });
     // The repository is the project's output: Git reads the output when no folder is named (batch 05).
-    c.changeDirectories({ project_id: project.project_id, actor_id: "web-user", change: { kind: "set_output", target: { workspace_path: directory } },
+    c.changeDirectories({ project_id: project.project_id, actor_id: "web-user", change: { kind: "set_default", target: { workspace_path: directory } },
       expected_revision: c.projectDirectories(project.project_id).revision });
     return project;
   });

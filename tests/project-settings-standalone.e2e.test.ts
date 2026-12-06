@@ -427,7 +427,7 @@ for (const mode of ["A", "B"] as const) test(`RAC-2848 RAC-2849 FSS-35 ${mode}: 
   const workspace = join(b.homeDirectory, "mcp-workspace"); await mkdir(workspace, { recursive: true });
   const directories = "/projects/" + b.projectId + "/api/project-settings/directories";
   const { revision } = await b.web.get<{ revision: string }>(directories);
-  await b.web.post(directories, { change: "add_input", input: { workspace_path: workspace, expected_revision: revision } });
+  await b.web.post(directories, { change: "add", input: { workspace_path: workspace, expected_revision: revision } });
   const prefix = "/projects/" + b.projectId, api = prefix + "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   let surface = await settingsSurface(b, "/settings/coding-settings?project=" + b.projectId, mode === "B");
   if (mode === "A") assert.ok(traffic.responses.some(item => item.frame === surface.frameId && item.status === 200 && item.url === b.origin + "/settings/coding-settings?project=" + b.projectId));

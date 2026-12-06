@@ -1582,7 +1582,7 @@
  "tests/security-invariants-default-consent.test.ts": 14,
  "tests/security-invariants-delegation-actions.test.ts": 2,
  "tests/security-invariants-desktop-ipc.test.ts": 1,
- "tests/security-invariants-directory-output-only.test.ts": 27,
+ "tests/security-invariants-directory-read-only.test.ts": 27,
  "tests/security-invariants-directory.test.ts": 33,
  "tests/security-invariants-doc.test.ts": 44,
  "tests/security-invariants-draft-references.test.ts": 13,

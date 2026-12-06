@@ -12,6 +12,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { HomePluginHost, LocalHost, LocalProjectDatabase, PluginHostExecutor, captureHostLog, hostDependencyCheck, partitionMembersMoved, runningPluginPlatform, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
@@ -107,23 +108,30 @@ async function closeSocket(socket: WebSocket): Promise<void> {
 /**
  * A folder outside the Home linked to the project as its workspace, with a sub-folder, a file, a link that leaves it, and a folder named
  * `trail ` (ending in a space) beside a link `trail` that leaves it. (The catalog trims a linked folder's path, so the workspace's own name
- * never ends in a space.) A linked folder is an input; a terminal runs only in the output (SSC-15), so it is made the output, as the person
- * does on the settings page, unless `role` says it stays an input.
+ * never ends in a space.) It is made the project's default directory, as the person does on the settings page, unless `role` says the
+ * person set it read-only (a terminal starts only in a read-write folder, SSC-15).
  */
-async function linkWorkspace(t: TestContext, f: Served, project: Project, role: "output" | "input" = "output") {
+async function linkWorkspace(t: TestContext, f: Served, project: Project, role: "default" | "read" = "default") {
   const folder = await realpath(await mkdtemp(join(tmpdir(), "terminal-workspace-")));
   t.after(() => rm(folder, { recursive: true, force: true }));
   await mkdir(join(folder, "sub")); await writeFile(join(folder, "file.txt"), "not a folder");
   await symlink(tmpdir(), join(folder, "outside"));
   await mkdir(join(folder, "trail ")); await symlink(tmpdir(), join(folder, "trail"));
   const workspace = await f.withCatalog({ homeDirectory: f.home }, async catalog => {
-    await catalog.commit(() => catalog.addWorkspaceProject({ canonical_path: folder, project_id: project.project_id, actor_id: "test-user", user_confirmed: true }));
+    await catalog.commit(() => catalog.addWorkspaceProject({ canonical_path: folder, project_id: project.project_id, actor_id: "test-user" }));
     const linked = catalog.listWorkspaceDirectory(project.project_id).find(record => record.canonical_path === folder)!;
-    if (role === "output") await catalog.commit(() => catalog.changeDirectories({ project_id: project.project_id, actor_id: "test-user",
-      change: { kind: "set_output", target: { workspace_id: linked.workspace_id } }, expected_revision: catalog.projectDirectories(project.project_id).revision }));
+    if (role === "default") await catalog.commit(() => catalog.changeDirectories({ project_id: project.project_id, actor_id: "test-user",
+      change: { kind: "set_default", target: { workspace_id: linked.workspace_id } }, expected_revision: catalog.projectDirectories(project.project_id).revision }));
     return linked;
   });
   assert.ok(workspace, "the folder is linked to the project");
+  // Read-only is the person's switch, kept in the Home's permission service: set through the project setting's own action, as the page does.
+  if (role === "read") {
+    const person = await f.host.localPersonContext(project.reference), client = f.host.actionClient(project.reference);
+    const before = await client.invoke(person, projectDirectoryActions.get, {});
+    const after = await client.invoke(person, projectDirectoryActions.setAccess, { workspace_id: workspace.workspace_id, access: "read", expected_revision: before.revision });
+    assert.equal(after.directories.find(row => row.workspace_id === workspace.workspace_id)?.access, "read");
+  }
   return { folder, workspace_id: workspace.workspace_id };
 }
 
@@ -403,15 +411,15 @@ test("RAC-2554 S-103 the folder must be in the project's own linked workspace (w
   }
 });
 
-test("S-directory-output-only SSC-15 a terminal does not start in a folder that is only an input: nothing runs; in the output it does", { timeout: 60_000 }, async t => {
+test("S-directory-read-only SSC-15 a terminal does not start in a folder that is read-only: nothing runs; in a read-write folder it does", { timeout: 60_000 }, async t => {
   const probe = launchProbe("launchinput");
-  const f = await open(t, [probe]), project = await f.project("只作输入");
-  const input = await linkWorkspace(t, f, project, "input"), output = await linkWorkspace(t, f, project);
+  const f = await open(t, [probe]), project = await f.project("只读目录");
+  const input = await linkWorkspace(t, f, project, "read"), output = await linkWorkspace(t, f, project);
   const { install } = await grantInProject(f, project, probe);
   const marker = f.marker();
   const answer = await run(f, probe, "project", "run", own => opened(own, launch(f, "input", marker, { root: "workspace", workspace_id: input.workspace_id })), { project });
-  await refused(f, answer, "projects.directory_input_only", marker, panelOf(install.install_id, project.project_id, "input"), "a folder that is only an input");
-  // The same start in the output runs there: the refusal is the folder's role, not the fixture.
+  await refused(f, answer, "projects.directory_read_only", marker, panelOf(install.install_id, project.project_id, "input"), "a folder that is read-only");
+  // The same start in a read-write folder runs there: the refusal is the folder's switch, not the fixture.
   const ran = f.marker();
   const started = await run(f, probe, "project", "run", own => opened(own, launch(f, "output", ran, { root: "workspace", workspace_id: output.workspace_id })), { project });
   assert.equal(started.outcome, "ok", started.message);

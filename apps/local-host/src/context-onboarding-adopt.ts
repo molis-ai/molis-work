@@ -134,7 +134,7 @@ export function draftPartition(journey: Pick<ContextJourney, "existing" | "proje
 /**
  * The folder goes to the plugin the person picked, by that plugin's own declared action, called as the person with its permissions
  * only (batch12-design §7.3, §7.7 C1). Once it answered, a retry does not call it again. Only the folder the person picked goes: when
- * the project's output is no longer it, nothing is handed. A plugin that is gone or refuses does not hold the round: the project and
+ * the project's default directory is no longer it, nothing is handed. A plugin that is gone or refuses does not hold the round: the project and
  * its materials are already made, so the round completes, `take_result.not_taken` says why, and the person lands on the plugin's page.
  */
 export async function handToTaker(home: string, journey: ContextJourney, handed: readonly { version: ArtifactReference; title: string }[], ports: OnboardingHandoffPorts): Promise<void> {
@@ -144,7 +144,7 @@ export async function handToTaker(home: string, journey: ContextJourney, handed:
   const notTaken = (why: "unavailable" | "moved" | "refused") => done({ open: null, materials: 0, of: handed.length, not_taken: why });
   const taker = ports.takers?.("code_root").find(one => one.plugin_id === take.plugin_id);
   if (!taker || !ports.take) return notTaken("unavailable");
-  const output = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.projectDirectories(journey.project_id).directories.find(folder => folder.roles.includes("output")));
+  const output = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.projectDirectories(journey.project_id).directories.find(folder => folder.default));
   if (!output || output.canonical_path !== await realpath(take.code_root).catch(() => null)) return notTaken("moved");
   const materials = handed.slice(0, ONBOARDING_TAKE_MATERIALS_MAX).map(item => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId(item.version) }, pin: { mode: "fixed" as const, version: item.version } }, title: item.title.slice(0, 500) }));
   let answered: OnboardingTakeResult;

@@ -15,11 +15,11 @@ import { createGitWorktreePort, writerId } from "./worktrees.js";
  * Git never reads them from input, and Coding never names a worktree.
  */
 
-/** The project's output: the only folder a worktree is made beside or a child's result comes back to (SSC-15). */
+/** The project's default working directory: the only folder a worktree is made beside or a child's result comes back to (SSC-15). */
 async function outputFolder(platform: GitPlatform) {
-  const output = (await platform.directories()).directories.find(item => item.roles.includes("output"));
-  if (!output) throw gitWriterErrors.workspace_unavailable("这个项目还没有输出目录，请在项目设置的「输入与输出」里指定");
-  return output;
+  const chosen = (await platform.directories()).directories.find(item => item.default);
+  if (!chosen) throw gitWriterErrors.workspace_unavailable("这个项目还没有默认工作目录，请在项目设置的「目录」里指定");
+  return chosen;
 }
 
 const sourceRun = (source: WriterIntegrationSource): PluginVcsSourceRun => ({ session_id: source.session_id, run_id: source.run_id, ...(source.subagent_id === undefined ? {} : { subagent_id: source.subagent_id }) });
@@ -45,11 +45,11 @@ export async function listWriters(platform: GitPlatform, workspaceId: string): P
 /** A writer's worktree: a review of kind `git-worktree`; the derived directory is allocated and the worktree made only in its execution. */
 export async function prepareWriter(platform: GitPlatform, input: { workspace_id: string; operation_id: string }, beforeWrite: () => Promise<void>) {
   if (!/^[a-zA-Z0-9-]{8,80}$/.test(input.operation_id)) throw new ActionError("actions.input_invalid", "工作树操作标识无效");
-  const { row, client } = await platform.writableOutput(input.workspace_id);
+  const { row, client } = await platform.writableFolder(input.workspace_id);
   const port = createGitWorktreePort(client, input.workspace_id), id = writerId(input.operation_id);
   const preview = await port.preview(id);
   const check = async (given?: PluginVcsClient) => {
-    const current = await platform.writableOutput(input.workspace_id, given);
+    const current = await platform.writableFolder(input.workspace_id, given);
     if (JSON.stringify(await createGitWorktreePort(current.client, input.workspace_id).preview(id)) !== JSON.stringify(preview)) throw gitWriterErrors.changed("主仓库或授权已改变，请重新预览独立目录");
   };
   await beforeWrite();
@@ -79,7 +79,7 @@ export async function readIntegration(platform: GitPlatform, source: WriterInteg
 export async function prepareIntegration(platform: GitPlatform, input: WriterIntegrationSource & { operation_id: string; files: readonly { path: readonly string[]; revision: string; resolution?: string }[] },
   beforeWrite: () => Promise<void>, caller: ActionExecutionContext) {
   const output = await outputFolder(platform);
-  const { client } = await platform.writableOutput(output.workspace_id);
+  const { client } = await platform.writableFolder(output.workspace_id);
   const prepared = await fromSource(input, () => prepareWriterIntegration(platform.readContext(client), { workspace_id: output.workspace_id, source_run: sourceRun(input), files: input.files }));
   await beforeWrite();
   const source = sourceRun(input);
@@ -91,12 +91,12 @@ export async function prepareIntegration(platform: GitPlatform, input: WriterInt
     // (`quiet_directories` names other folders of the project, by id).
     source_run: source }, {
     async check({ vcs }) {
-      const { client } = await platform.writableOutput(output.workspace_id, vcs);
+      const { client } = await platform.writableFolder(output.workspace_id, vcs);
       await prepared.check(client);
     },
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
-      await platform.writableOutput(output.workspace_id);
+      await platform.writableFolder(output.workspace_id);
       await prepared.execute(vcs);
     },
   }));

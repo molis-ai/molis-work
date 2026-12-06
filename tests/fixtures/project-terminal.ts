@@ -30,11 +30,11 @@ export type ProjectTerminalProbe = ReturnType<typeof projectTerminalProbe>;
 
 /** Links `folder` (a real path) to the project and makes it the project's output, as the person does on the settings page: the folder a terminal runs in. */
 export async function linkOutputFolder(catalog: Catalog, projectId: string, folder: string): Promise<void> {
-  await catalog.commit(() => catalog.addWorkspaceProject({ canonical_path: folder, project_id: projectId, actor_id: "test-user", user_confirmed: true }));
+  await catalog.commit(() => catalog.addWorkspaceProject({ canonical_path: folder, project_id: projectId, actor_id: "test-user" }));
   const linked = catalog.listWorkspaceDirectory(projectId).find(record => record.canonical_path === folder);
   assert.ok(linked, "the folder is linked to the project");
   await catalog.commit(() => catalog.changeDirectories({ project_id: projectId, actor_id: "test-user",
-    change: { kind: "set_output", target: { workspace_id: linked.workspace_id } }, expected_revision: catalog.projectDirectories(projectId).revision }));
+    change: { kind: "set_default", target: { workspace_id: linked.workspace_id } }, expected_revision: catalog.projectDirectories(projectId).revision }));
 }
 
 /** Grants the probe terminal:run and workspace:read in the project and restarts it, as the person's switch does. */

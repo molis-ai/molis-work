@@ -46,7 +46,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await b.navigate(() => command("Page.navigate", { url: b.origin + "/__ui/catalog?chapter=all" }, sessionId));
   const boardFrame = await evaluate(`(()=>{const h=document.querySelector('.mw-catalog-shell .mw-frame__header'),title=h.querySelector('h2');return {padding:getComputedStyle(h).padding,font:getComputedStyle(title).fontSize,weight:getComputedStyle(title).fontWeight};})()`);
   await b.navigate(() => command("Page.navigate", { url: prefix + "/" }, sessionId));
-  // Folders are added in project settings (「输入与输出」); the output is the folder Git and Coding use when none is named.
+  // Folders are added in project settings (「文件夹」); the default working directory is the folder Git and Coding use when none is named.
   const showWorkspaceSettings = async () => {
     active = b;
     await click('.navigator-project-settings');
@@ -57,9 +57,9 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await showWorkspaceSettings();
   await fill('[data-directories-add] [name=path]', workspace);
   await click('[data-directories-add] [type=submit]');
-  await waitFor("document.querySelector('[data-directories-inputs]').textContent.includes('coding-fixture') && !document.querySelector('[data-directories-add] [type=submit]').disabled");
-  await click("[data-directories-inputs] [data-directory-row]:has([title$='/coding-fixture']) [data-act=set-output]");
-  await waitFor("document.querySelector('[data-directories-output] [data-directory-row] [data-text=path]')?.title.endsWith('/coding-fixture')");
+  await waitFor("document.querySelector('[data-directories-list]').textContent.includes('coding-fixture') && !document.querySelector('[data-directories-add] [type=submit]').disabled");
+  await click("[data-directories-list] [data-directory-row]:has([title$='/coding-fixture']) [data-act=set-default]");
+  await waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/coding-fixture')");
   await capture("workspace-desktop");
   // Coding's files face reads the folder it works in through the platform; a file opens in the side panel's reader, and 固定快照
   // there fixes it as Diff's version before or after (materials-ui-contract §2, §5).

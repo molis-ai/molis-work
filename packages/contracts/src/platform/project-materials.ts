@@ -1,5 +1,5 @@
 import type { ArtifactReference } from "../modules/artifacts.js";
-import type { DirectoryRole } from "../modules/projects.js";
+import type { DirectoryAccess } from "../modules/projects.js";
 import type { ActionDefinition, ActionSchema } from "./actions.js";
 import { defineFileContentAction, defineFileEntriesAction } from "./file-sources.js";
 import { defineSubjectContextAction, type ActionSubject } from "./action-subjects.js";
@@ -20,7 +20,7 @@ export interface MaterialOrigin {
    * With source "directory": always for ok, changed, truncated and unreadable; for missing and forbidden only when the platform could tell
    * which directory; never for unmapped.
    */
-  directory?: { workspace_id: string; display_name: string; roles: DirectoryRole[] };
+  directory?: { workspace_id: string; display_name: string; access: DirectoryAccess };
   /** `unmapped`: the id is not a directory of this project, and no folder has been named for it. Only with `source: "directory"`, and then without `directory`. */
   state: "ok" | "changed" | "missing" | "forbidden" | "truncated" | "unreadable" | "unmapped";
   note?: string;
@@ -49,8 +49,8 @@ export const MATERIAL_ORIGINS_COMPARE = 5;
 /** The notes the platform writes into an origin (Chinese source text, translated where shown). */
 export const MATERIAL_ORIGIN_NOTES = {
   unchecked: "内容没有核对",
-  former_default_output: "这个项目原来的默认输出目录",
-  other_default_output: "另一台设备的默认输出目录",
+  former_default_output: "这个项目原来的默认位置",
+  other_default_output: "另一台设备的默认位置",
 } as const;
 
 export const MATERIAL_REF_LIMITS = {
@@ -71,7 +71,7 @@ const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength }
 const positive = { type: "integer", minimum: 1 };
 const closed = (properties: Record<string, unknown>, required = Object.keys(properties)): ActionSchema => ({ type: "object", properties, required });
 const version = closed({ artifact_id: text(MATERIAL_REF_LIMITS.artifact_id), version: positive });
-const roles = ["input", "output"] satisfies DirectoryRole[];
+const accesses = ["read", "read_write"] satisfies DirectoryAccess[];
 
 /** The JSON shape only. A workspace file id's path also has to stay inside its folder, and its `read_revision` has to be the sha256 of its bytes or `size:<bytes>`, so an owner runs `assertMaterialRef` on what it accepts. */
 const subject = closed({ kind: text(MATERIAL_REF_LIMITS.subject_kind), id: text(MATERIAL_REF_LIMITS.subject_id) });
@@ -90,7 +90,7 @@ export const MATERIAL_ORIGIN_SCHEMA: ActionSchema = {
   ...closed({
     source: { enum: ["directory", "import", "object"] },
     owner: closed({ kind: { enum: ["plugin", "system"] }, id: anyText, title: anyText }),
-    directory: closed({ workspace_id: anyText, display_name: anyText, roles: { type: "array", items: { enum: roles }, minItems: 1, uniqueItems: true } }),
+    directory: closed({ workspace_id: anyText, display_name: anyText, access: { enum: accesses } }),
     state: { enum: ["ok", "changed", "missing", "forbidden", "truncated", "unreadable", "unmapped"] },
     note: anyText,
   }, ["source", "owner", "state"]),
@@ -98,7 +98,7 @@ export const MATERIAL_ORIGIN_SCHEMA: ActionSchema = {
   then: { properties: { source: { const: "directory" } }, not: { required: ["directory"] } },
   else: {
     if: { properties: { source: { const: "directory" } } },
-    // A folder this project no longer has, or one the caller may not read, can leave its name and roles out.
+    // A folder this project no longer has, or one the caller may not read, can leave its name and access out.
     then: { if: { properties: { state: { enum: ["missing", "forbidden"] } } }, then: true, else: { required: ["directory"] } },
     else: { not: { required: ["directory"] } },
   },

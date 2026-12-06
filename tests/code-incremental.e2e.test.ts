@@ -124,9 +124,9 @@ test("VUX-33: Coding's streamed code block grows in place, coloured from its las
   await browser.waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
   await fill("[data-directories-add] [name=path]", workspace, true);
   await browser.click("[data-directories-add] [type=submit]");
-  await browser.waitFor("document.querySelector('[data-directories-inputs]').textContent.includes('code-grow')");
-  await browser.click("[data-directories-inputs] [data-directory-row]:has([title$='/code-grow']) [data-act=set-output]");
-  await browser.waitFor("document.querySelector('[data-directories-output] [data-directory-row] [data-text=path]')?.title.endsWith('/code-grow')");
+  await browser.waitFor("document.querySelector('[data-directories-list]').textContent.includes('code-grow')");
+  await browser.click("[data-directories-list] [data-directory-row]:has([title$='/code-grow']) [data-act=set-default]");
+  await browser.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/code-grow')");
   const coding = "[data-coding-workbench]";
   await browser.click(`[data-plugin-strip] [data-plugin-id="coding"]`);
   await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.getBoundingClientRect().width > 100`);

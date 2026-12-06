@@ -665,12 +665,12 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
         const take = journey.adoption!.take;
         if (take) {
           catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: take.project_plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
-          // The person's code folder becomes the project's output: their choice, kept by Projects and written here, not by the plugin
-          // (and, with it, the project is trusted: batch12-design §3, user 2026-11-13). Once: a retry does not undo an output the person changed since.
-          if (!take.output_set) {
+          // The person's code folder becomes the project's default directory: their choice, kept by Projects and written here, not by the
+          // plugin (and, with it, the project is trusted: batch12-design §3, user 2026-11-13). Once: a retry does not undo a default the person changed since.
+          if (!take.default_set) {
             await catalog.commit(() => catalog.changeDirectories({ project_id: journey.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
-              change: { kind: "set_output", target: { workspace_path: take.code_root } }, expected_revision: catalog.projectDirectories(journey.project_id).revision }));
-            take.output_set = true; withContextJourneys(home, store => store.save(journey));
+              change: { kind: "set_default", target: { workspace_path: take.code_root } }, expected_revision: catalog.projectDirectories(journey.project_id).revision }));
+            take.default_set = true; withContextJourneys(home, store => store.save(journey));
           }
         }
       });

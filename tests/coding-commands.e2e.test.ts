@@ -205,7 +205,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   const directoriesBefore = await opened.web.get<{ revision: number }>(`/projects/${opened.projectId}/api/project-settings/directories`);
   const directoriesAfter = await opened.web.post<{ directories: Array<{ workspace_id: string; canonical_path: string }> }>(
     `/projects/${opened.projectId}/api/project-settings/directories`,
-    { change: "add_input", input: { workspace_path: secondWorkspace, expected_revision: directoriesBefore.revision } },
+    { change: "add", input: { workspace_path: secondWorkspace, expected_revision: directoriesBefore.revision } },
   );
   const registered = directoriesAfter.directories.find(item => item.canonical_path.endsWith("coding-second-read"));
   assert.ok(registered?.workspace_id);

@@ -1,5 +1,5 @@
 /**
- * Project operations initialize independently of the Runtime settings dialog. The project's 「输入与输出」 and the after-write
+ * Project operations initialize independently of the Runtime settings dialog. The project's 「文件夹」 and the after-write
  * checkers below them (specs/prologue-adoption §6.0p.13) are separate programs (PROJECT_DIRECTORIES_CLIENT_SCRIPT, which hands
  * WRITE_CHECKERS_CLIENT_SCRIPT its part), loaded only by the pages drawing that section; here they are bound with the rest. The Runtime
  * row on the general page (BL-372) is in view with more than one Runtime to pick, or when the picked one is gone, so it can be
@@ -7,7 +7,7 @@
  */
 export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
   (() => {
-    // A project's 「输入与输出」 is its own typed program (src/browser/project-directories.ts), loaded before this one.
+    // A project's 「文件夹」 is its own typed program (src/browser/project-directories.ts), loaded before this one.
     const bindWorkspaces = (scope) => globalThis.molisWorkBindProjectDirectories?.(scope);
     const bindRename = (scope) => {
       (scope || document).querySelectorAll("[data-project-rename]").forEach((form) => {
@@ -69,7 +69,7 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = `
         const cancel = dialog.querySelector("[data-project-delete-cancel]");
         const names = dialog.querySelector("[data-project-delete-scope] span");
         const description = dialog.querySelector(".runtime-plan-body > p[id]");
-        // The default output directory's question (A3): its two option cards are the confirmation, so the checkbox goes while it shows.
+        // The default location's question (A3): its two option cards are the confirmation, so the checkbox goes while it shows.
         const question = dialog.querySelector("[data-project-delete-output]");
         const options = [...question.querySelectorAll("[data-ix-option]")];
         const busyNotice = dialog.querySelector("[data-project-delete-busy]");

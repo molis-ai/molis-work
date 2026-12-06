@@ -89,7 +89,7 @@ export class ProjectService {
 
   rollbackRegistration(projectId: string): void {
     const id = this.requiredProjectId(projectId);
-    // The default output directory's row went in with the project; it goes with it, not left behind with no member.
+    // The default location's row went in with the project; it goes with it, not left behind with no member.
     this.repository.transaction(() => {
       this.repository.workspaces.removeWorkspaceMembershipsForProject(id);
       this.repository.projects.removeProject(id);

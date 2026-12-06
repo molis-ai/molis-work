@@ -96,7 +96,7 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
 
   const initDirs = await home.web.get<DirectoriesHttpView>(`/projects/${alpha.project_id}/api/project-settings/directories`);
   await home.web.post(`/projects/${alpha.project_id}/api/project-settings/directories`, {
-    change: "add_input",
+    change: "add",
     input: { workspace_path: projDir, expected_revision: initDirs.revision },
   });
 
@@ -238,9 +238,9 @@ test("SRB-14 S-sessions-person-decides: Project Settings distinguishes tool-brou
   const listBefore = await home.web.get<ExternalSessionListOutput>(`/projects/${proj.project_id}/api/sessions/list?view=project`);
   assert.equal(listBefore.sessions.length, 0, "tool-brought folder does not enter linked_projects scope before person confirms");
 
-  // Person clicks `确认连入` (`add_input`) in Project Settings -> `tool_brought_ids` clears and folder becomes person-linked!
+  // Person clicks `确认连入` (`add`) in Project Settings -> `tool_brought_ids` clears and folder becomes person-linked!
   const after = await home.web.post<DirectoriesHttpView>(`/projects/${proj.project_id}/api/project-settings/directories`, {
-    change: "add_input",
+    change: "add",
     input: { workspace_path: toolDir, expected_revision: before.revision },
   });
   assert.equal(after.page.tool_brought_ids, undefined);

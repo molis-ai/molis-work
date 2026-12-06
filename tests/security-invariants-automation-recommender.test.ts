@@ -64,7 +64,7 @@ test("AUT-01–05: cold project uses its authorized folder, a bounded parser and
   await assert.rejects(access(preferencesPath(fixture.home)), { code: "ENOENT" });
   assert.equal(await readFile(join(own, "package.json"), "utf8"), packageText);
 
-  // Onboarding binds the chosen workspace via set_output (without adding an input role); recommendations must still scan it.
+  // Onboarding binds the chosen workspace via set_default; recommendations must still scan it.
   const onboarded = await fixture.createProject("Onboarding output workspace project", ["pages"]);
   const onboardFolder = join(fixture.home, "onboard-output");
   await mkdir(onboardFolder);
@@ -72,7 +72,7 @@ test("AUT-01–05: cold project uses its authorized folder, a bounded parser and
   await fixture.host.ensureWebCatalog(fixture.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: fixture.home }, owner => {
     const beforeDirs = owner.projectDirectories(onboarded.project_id);
     owner.changeDirectories({ project_id: onboarded.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, expected_revision: beforeDirs.revision,
-      change: { kind: "set_output", target: { workspace_path: onboardFolder } } });
+      change: { kind: "set_default", target: { workspace_path: onboardFolder } } });
   });
   const onboardReport = await scan(fixture, onboarded);
   assert.ok(!onboardReport.gaps.some(gap => gap.code === "no-workspace"));
@@ -99,10 +99,10 @@ test("AUT-01/05: a directory removed during its original read cannot produce or 
     await waiting.promise;
     await fixture.host.ensureWebCatalog(fixture.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: fixture.home }, owner => {
       const { directories, revision } = owner.projectDirectories(project.project_id);
-      const input = directories.find(row => row.roles.includes("input"));
+      const input = directories.find(row => !row.default);
       assert.ok(input);
       owner.changeDirectories({ project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, expected_revision: revision,
-        change: { kind: "remove_input", workspace_id: input.workspace_id } });
+        change: { kind: "remove", workspace_id: input.workspace_id } });
     });
   } finally { released.resolve(); }
   await refused;

@@ -149,7 +149,7 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
     send = true;
     return adapter.start({ ...owner, session, directory, role_id: "worker", task: "Run the specified local fixture.", budget: { max_turns: 2 },
       role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: ["run-command"],
-        directories: { output, inputs: [], directories_revision: "original", execution: { kind: "output" } } } }, {
+        directories: { default: output, read_write: [output], read: [], directories_revision: "original", execution: { kind: "folder", workspace_id: output } } } }, {
       delegation: { subject, session_owner_id: owner.project_id }, beforeDispatch,
     });
   };

@@ -10,7 +10,7 @@ import { GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-wo
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { addProjectInputFolder } from "./fixtures/project-directories-http.js";
+import { addProjectFolder } from "./fixtures/project-directories-http.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 
@@ -218,7 +218,7 @@ test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is dec
   const actions = host.actionClient(project.reference), user = bindActionClient(actions, () => person);
   const folder = await mkdtemp(join(tmpdir(), "goals-review-source-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
-  const { workspace_id } = await addProjectInputFolder(served.web, project.project_id, folder);
+  const { workspace_id } = await addProjectFolder(served.web, project.project_id, folder);
   const file = join(folder, "source.txt");
   const write = async (text: string) => {
     await writeFile(file, text);

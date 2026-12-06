@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { deferred } from "./fixtures/home-runtime.js";
-import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 test("FSS-18 changing the mono role remeasures the attached terminal without starting it again", { timeout: 75_000 }, async t => {
   const b = await openGoalBrowser(t, true);
@@ -20,7 +20,7 @@ test("FSS-18 changing the mono role remeasures the attached terminal without sta
   process.env.PATH = `${bin}:${path ?? ""}`;
   t.after(() => { if (path === undefined) delete process.env.PATH; else process.env.PATH = path; });
 
-  const workspace = await setProjectOutputFolder(b.web, b.projectId, config);
+  const workspace = await setProjectDefaultFolder(b.web, b.projectId, config);
   const characters = openCharacters(b.homeDirectory, "web-user");
   const rule = join(config, "AGENTS.md");
   const { character } = characters.service.import({ runtime_id: "codex", config_root: config, captured_at: new Date().toISOString(),

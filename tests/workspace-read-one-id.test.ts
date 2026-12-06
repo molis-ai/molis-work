@@ -19,7 +19,7 @@ import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-c
 import { HOST_WORKSPACE_CHANGED_EVENT, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DEMO_PROJECT_ID, HOST_PROVIDER_ID, LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, molisWorkHostProjectReference, seedDemoBoard, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { directoriesWebOf, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { directoriesWebOf, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { initializeBoard } from "./fixtures/goals-board.js";
@@ -150,7 +150,7 @@ test("one read action serves everyone: the whole file is for plugins, and a call
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "repository", actor_id: "web-user" });
   const projectId = project.project_id;
-  catalog.changeDirectories({ project_id: projectId, actor_id: "web-user", change: { kind: "set_output", target: { workspace_path: folder } },
+  catalog.changeDirectories({ project_id: projectId, actor_id: "web-user", change: { kind: "set_default", target: { workspace_path: folder } },
     expected_revision: catalog.projectDirectories(projectId).revision });
   for (const plugin_id of ["goals", "git"]) catalog.addProjectPlugin({ project_id: projectId, plugin_id, actor_id: "web-user" });
   catalog.close();
@@ -268,7 +268,7 @@ test("Git and Coding read the linked folder through the one action in a real Hos
     await writeFile(join(directory, "src", "streaks.ts"), "export function currentStreak(days: number) { return days; }\n");
     execFileSync("git", ["init", "-q", "-b", "main"], { cwd: directory });
     // The folder is the project's output, set in its settings as the person does: the side panel and Git show the output (SSC-17).
-    const workspace = (await setProjectOutputFolder(directoriesWebOf(request), id, directory)).workspace_id;
+    const workspace = (await setProjectDefaultFolder(directoriesWebOf(request), id, directory)).workspace_id;
     const plugin = (name: string, suffix: string) => `/projects/${id}/api/plugins/${builtinPluginUuid(name)}${suffix}`;
 
     // The side panel lists the project's folders and previews a picture whole: the platform's materials service, not a plugin, reads it.

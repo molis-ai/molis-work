@@ -63,7 +63,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("apps/local-host", ...at("projects", "logs")),
     // The personal space's partition root (specs/unified-partition-plugins §4.1, `partitionRoot`): kept like a project's, made at Home initialization.
     ...owned("apps/local-host", ...at(PERSONAL_SPACE_DIRECTORY)),
-    // Each project's default output directory, `outputs/<project_id>/` (specs/shared-sources-and-surfaces §3): the person's own files, made
+    // Each project's default location, `outputs/<project_id>/` (specs/shared-sources-and-surfaces §3): the person's own files, made
     // the first time something writes or runs there. A snapshot carries none of it and a restore leaves it as it is (SSC-23); purge clears it.
     ...owned("modules/projects", ...at("outputs")),
     ...owned("apps/local-host", ...at(UPGRADE_DIRECTORY)),

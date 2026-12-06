@@ -180,7 +180,7 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
     dispatched = true;
     answer = await request(page, "/operations", "POST", { workspace_id: workspace, operation_id: operationId, revision, operation });
   } catch (error) {
-    if (!dispatched || (error as { code?: string } | null)?.code === "projects.directory_input_only") forgetUnsentOperation(page, form, operationId);
+    if (!dispatched || (error as { code?: string } | null)?.code === "projects.directory_read_only") forgetUnsentOperation(page, form, operationId);
     if (stillShowing()) {
       await loadSource(page);
       if (stillShowing() && operation.action === "resolve" && typeof operation.path === "string") selection = await openConflict(page, operation.path);

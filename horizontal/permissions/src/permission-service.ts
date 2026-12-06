@@ -280,6 +280,11 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       requirePerson(caller);
       setSpaceGrant(partitionId, capabilities.dirWrite(dirId), mode === "read-write" ? "allow" : "deny");
     },
+    directoryAccess: (partitionId, dirId) => {
+      current();
+      const slot = lookup.find(permissionScopeKey({ kind: "partition", partitionId }), spaceSubjectKey(partitionId), capabilities.dirWrite(dirId));
+      return slot.deny ? "read-only" : slot.allow ? "read-write" : undefined;
+    },
     setProjectTrustTier: async (caller, partitionId, tier) => {
       requirePerson(caller);
       setSpaceGrant(partitionId, capabilities.workspaceAuto, tier === "workspace-auto" ? "allow" : undefined);

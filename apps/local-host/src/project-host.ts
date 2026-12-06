@@ -189,7 +189,7 @@ export interface MolisWorkLocalHostOptions {
   directoriesFor?: (projectId: string) => ProjectDirectories | Promise<ProjectDirectories>;
   /**
    * Before a folder of the project is touched on disk (specs/shared-sources-and-surfaces §3 「碰磁盘的调用方」): `write` for what writes or
-   * starts a process there, `read` for what only reads. It checks a default output directory and, for `write`, makes it.
+   * starts a process there, `read` for what only reads. It checks a default location and, for `write`, makes it.
    */
   prepareDirectory?: PrepareProjectDirectory;
   /** The native terminal a Character launch starts in; the web entry owns it and supplies it once it is up. */
@@ -569,7 +569,8 @@ export class MolisWorkLocalHost {
     };
   }
 
-  readAuthorizationOutput(projectId: string) {
+  /** One read-write folder of the project as the catalog has it now (undefined when it is not one, or is read-only), for holding a command's folder. */
+  readAuthorizationFolder(projectId: string, workspaceId: string) {
     const catalog = this.webCatalog;
     return catalog?.access.read(current => {
       assertPassiveProjectAvailable(catalog.home, projectId);
@@ -577,7 +578,8 @@ export class MolisWorkLocalHost {
       if (current.recycle.isRecycled(projectId)) throw new ActionError("actions.conflict", "原项目已回收");
       const reference = molisWorkHostProjectReference({ projectId, databasePath: project.database_path });
       this.host.assertProjectOpenForCatalog(reference);
-      return { reference, created: project.created_at, output: current.outputDirectory(projectId) };
+      const folder = current.projectDirectories(projectId).directories.find(item => item.workspace_id === workspaceId && item.access === "read_write");
+      return { reference, created: project.created_at, folder };
     });
   }
 

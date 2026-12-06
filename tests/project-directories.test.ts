@@ -86,22 +86,22 @@ test("SSC-20 a new project has its default output directory: no path in the cata
     const directories = env.projects.query.projectDirectories(id);
     assert.equal(directories.directories.length, 1);
     const [output] = directories.directories;
-    assert.deepEqual(output!.roles, ["output"]);
+    assert.deepEqual([output!.default, output!.access], [true, "read_write"]);
     assert.equal(output!.canonical_path, join(env.outputs, id));
-    assert.equal(output!.display_name, "默认输出目录");
+    assert.equal(output!.display_name, "默认位置");
     assert.equal(output!.state, "not_created", "a default output directory that is not made yet is not missing: it is not created yet");
     assert.equal(existsSync(env.outputs), false, "registering a project makes no folder");
     const firstEvent = (env.db.prepare("SELECT event_id FROM project_events WHERE project_id = ? ORDER BY created_at, rowid LIMIT 1").get(id) as { event_id: string }).event_id;
     assert.equal(output!.workspace_id, projectOutputWorkspaceId(projectOutputHash(id, firstEvent)));
     assert.ok(isProjectOutputWorkspaceId(output!.workspace_id));
     assert.deepEqual(storedRows(env.db), [{ workspace_id: output!.workspace_id, canonical_path: `project-output:${id}`, realpath_verified: 0 }]);
-    assert.deepEqual(env.projects.query.outputDirectory(id).canonical_path, join(env.outputs, id));
+    assert.deepEqual(env.projects.query.defaultDirectory(id).canonical_path, join(env.outputs, id));
 
     // The same catalog read from a Home copied elsewhere answers the new place; nothing in the catalog named the old one.
     const copied = realpathSync(mkdtempSync(join(tmpdir(), "molis-work-directories-copy-")));
     try {
       const elsewhere = moduleOver(env.db, copied);
-      assert.equal(elsewhere.query.outputDirectory(id).canonical_path, join(copied, "outputs", id));
+      assert.equal(elsewhere.query.defaultDirectory(id).canonical_path, join(copied, "outputs", id));
     } finally {
       rmSync(copied, { recursive: true, force: true });
     }
@@ -112,20 +112,22 @@ test("SSC-20 a project id with a colon still has its own default output director
   withHome(env => {
     const record = env.projects.lifecycle.prepareRecord({ project_id: "personal:notes", display_name: "带冒号", data_class: "user" });
     env.projects.lifecycle.register(record, "project.created", "user-1");
-    assert.equal(env.projects.query.outputDirectory(record.project_id).canonical_path, join(env.outputs, record.project_id));
+    assert.equal(env.projects.query.defaultDirectory(record.project_id).canonical_path, join(env.outputs, record.project_id));
   });
 });
 
-test("SSC-22 moving the output to a folder and back to the default finds the same row again, without the folder being made", () => {
+test("SSC-22 moving the default directory to a folder and back to the default location finds the same row again, without the folder being made", () => {
   withHome(env => {
     const id = env.create("甲");
-    const defaultId = env.projects.query.outputDirectory(id).workspace_id;
+    const defaultId = env.projects.query.defaultDirectory(id).workspace_id;
     const mine = folder(env, "mine");
-    const moved = change(env, id, { kind: "set_output", target: { workspace_path: mine } });
-    assert.deepEqual(moved.directories.map(item => [item.canonical_path, item.roles]), [[mine, ["output"]]]);
+    const moved = change(env, id, { kind: "set_default", target: { workspace_path: mine } });
+    // Batch 113 D-10: the project's own default location, which no one chose, leaves the project once another folder is the default.
+    assert.deepEqual(moved.directories.map(item => [item.canonical_path === mine ? "mine" : item.workspace_id, item.default]), [["mine", true]]);
+    const mineId = moved.directories.find(item => item.canonical_path === mine)!.workspace_id;
     assert.equal(storedRows(env.db).some(row => row.workspace_id === defaultId), false, "the default row went with its last link; the files would stay");
-    const back = change(env, id, { kind: "set_output", target: { default_output: true } });
-    assert.deepEqual(back.directories.map(item => [item.workspace_id, item.roles]), [[defaultId, ["output"]]]);
+    const back = change(env, id, { kind: "set_default", target: { default_output: true } });
+    assert.deepEqual(back.directories.map(item => [item.workspace_id, item.default]).sort(), [[defaultId, true], [mineId, false]].sort());
     assert.equal(existsSync(env.outputs), false);
   });
 });
@@ -133,36 +135,40 @@ test("SSC-22 moving the output to a folder and back to the default finds the sam
 test("SSC-22 the default output keeps the id it was written with when later events share its first event's millisecond", () => {
   withHome(env => {
     const id = env.create("甲");
-    const written = env.projects.query.outputDirectory(id).workspace_id;
+    const written = env.projects.query.defaultDirectory(id).workspace_id;
     const mine = folder(env, "mine");
-    change(env, id, { kind: "add_input", workspace_path: mine });
-    assert.equal(env.projects.query.outputDirectory(id).workspace_id, written, "an event at the same instant does not change which came first");
-    const again = change(env, id, { kind: "set_output", target: { default_output: true } });
-    assert.equal(again.directories.find(item => item.roles.includes("output"))?.workspace_id, written, "setting the default it already has is the same row, not a second one");
-    change(env, id, { kind: "set_output", target: { workspace_path: mine } });
-    const back = change(env, id, { kind: "set_output", target: { default_output: true } });
-    assert.equal(back.directories.find(item => item.roles.includes("output"))?.workspace_id, written, "and back from another folder, the same id again");
+    change(env, id, { kind: "add", workspace_path: mine });
+    assert.equal(env.projects.query.defaultDirectory(id).workspace_id, written, "an event at the same instant does not change which came first");
+    const again = change(env, id, { kind: "set_default", target: { default_output: true } });
+    assert.equal(again.directories.find(item => item.default)?.workspace_id, written, "setting the default it already has is the same row, not a second one");
+    change(env, id, { kind: "set_default", target: { workspace_path: mine } });
+    const back = change(env, id, { kind: "set_default", target: { default_output: true } });
+    assert.equal(back.directories.find(item => item.default)?.workspace_id, written, "and back from another folder, the same id again");
     assert.equal(storedRows(env.db).filter(row => row.canonical_path === `project-output:${id}`).length, 1);
   }, { sameMillisecond: true });
 });
 
-test("SSC-22 path to row: the project's own default place is its row, another project's or anywhere else in outputs is refused", () => {
+test("SSC-22 path to row: a project's default location is its row, here or in another project (batch 113 D-10); anywhere else in outputs is refused", () => {
   withHome(env => {
     const first = env.create("甲"), second = env.create("乙");
-    const own = env.projects.query.outputDirectory(first).workspace_id;
-    const added = change(env, first, { kind: "add_input", workspace_path: join(env.outputs, first) });
-    assert.deepEqual(added.directories.map(item => [item.workspace_id, item.roles]), [[own, ["input", "output"]]], "the same row, now an input too");
-    assert.throws(() => change(env, first, { kind: "add_input", workspace_path: join(env.outputs, second) }), refusedWith("projects.directory_duplicate"));
-    assert.throws(() => change(env, first, { kind: "set_output", target: { workspace_path: join(env.outputs, second) } }), refusedWith("projects.directory_duplicate"));
-    assert.throws(() => change(env, first, { kind: "add_input", workspace_path: join(env.outputs, first, "sub") }), refusedWith("projects.directory_duplicate"));
-    assert.throws(() => change(env, first, { kind: "add_input", workspace_path: env.outputs }), refusedWith("projects.directory_duplicate"));
+    const own = env.projects.query.defaultDirectory(first).workspace_id, others = env.projects.query.defaultDirectory(second).workspace_id;
+    const added = change(env, first, { kind: "add", workspace_path: join(env.outputs, first) });
+    assert.deepEqual(added.directories.map(item => [item.workspace_id, item.default]), [[own, true]], "the same row, linked once");
+    // Another project's default location is the same folder in both projects: its one row, not a copy (was refused before D-10).
+    const shared = change(env, first, { kind: "add", workspace_path: join(env.outputs, second) });
+    assert.deepEqual(shared.directories.map(item => [item.workspace_id, item.default]).sort(), [[others, false], [own, true]].sort());
+    assert.deepEqual(env.projects.query.projectDirectories(second).directories.map(item => item.workspace_id), [others], "still the other project's own");
+    const chosen = change(env, first, { kind: "set_default", target: { workspace_path: join(env.outputs, second) } });
+    assert.equal(chosen.directories.find(item => item.default)?.workspace_id, others);
+    assert.throws(() => change(env, first, { kind: "add", workspace_path: join(env.outputs, first, "sub") }), refusedWith("projects.directory_duplicate"));
+    assert.throws(() => change(env, first, { kind: "add", workspace_path: env.outputs }), refusedWith("projects.directory_duplicate"));
 
     // A different case of the Home's path still lands on the same row (APFS and NTFS fold case; realpath gives the stored spelling).
     mkdirSync(join(env.outputs, first), { recursive: true });
     const upper = join(env.home.toUpperCase(), "outputs", first);
     if (existsSync(upper)) {
-      const again = change(env, first, { kind: "add_input", workspace_path: upper });
-      assert.equal(again.directories.length, 1);
+      const again = change(env, first, { kind: "add", workspace_path: upper });
+      assert.equal(again.directories.filter(item => item.workspace_id === own).length, 1);
     }
   });
 });
@@ -178,67 +184,89 @@ test("SSC-22 a session bound in the default output directory or under it writes 
     assert.deepEqual(storedRows(env.db), before, "still one row each, and neither names an absolute path");
     assert.equal(storedRows(env.db).every(row => row.canonical_path.startsWith("project-output:")), true);
     // A path read back from a row and passed in again leaves the row as it was.
-    const output = env.projects.query.outputDirectory(first);
+    const output = env.projects.query.defaultDirectory(first);
     env.projects.lifecycle.upsertWorkspaceMembership({ canonical_path: output.canonical_path, realpath_verified: true }, first, "user-1");
     assert.deepEqual(storedRows(env.db), before);
   });
 });
 
-test("SSC-22 a path names its folder's row: an input by its path, a default output by its place in outputs, nothing else in outputs or unlinked", () => {
+test("SSC-22 a path names its folder's row: a folder by its path, a default location by its place in outputs, nothing else in outputs or unlinked", () => {
   withHome(env => {
     const first = env.create("甲"), second = env.create("乙"), mine = folder(env, "mine");
-    const added = change(env, first, { kind: "add_input", workspace_path: mine }).directories.find(item => item.canonical_path === mine)!;
+    const added = change(env, first, { kind: "add", workspace_path: mine }).directories.find(item => item.canonical_path === mine)!;
     assert.equal(env.projects.query.workspaceIdAt(mine), added.workspace_id, "the row the folder was given, not one computed from its path");
-    assert.equal(env.projects.query.workspaceIdAt(join(env.outputs, first)), env.projects.query.outputDirectory(first).workspace_id);
-    assert.equal(env.projects.query.workspaceIdAt(join(env.outputs, second)), env.projects.query.outputDirectory(second).workspace_id);
+    assert.equal(env.projects.query.workspaceIdAt(join(env.outputs, first)), env.projects.query.defaultDirectory(first).workspace_id);
+    assert.equal(env.projects.query.workspaceIdAt(join(env.outputs, second)), env.projects.query.defaultDirectory(second).workspace_id);
     assert.equal(env.projects.query.workspaceIdAt(join(env.outputs, first, "sub")), null);
     assert.equal(env.projects.query.workspaceIdAt(env.outputs), null);
     assert.equal(env.projects.query.workspaceIdAt(folder(env, "unlinked")), null);
-    // A runtime context's folder that stops offering the project: an input link goes; the project's output stays (SSC-17).
-    assert.equal(env.projects.lifecycle.unlinkWorkspaceMembership(env.projects.query.outputDirectory(first).workspace_id, first, "user-1"), "output_kept");
+    // A runtime context's folder that stops offering the project: a folder's link goes; the project's default directory stays (SSC-17).
+    assert.equal(env.projects.lifecycle.unlinkWorkspaceMembership(env.projects.query.defaultDirectory(first).workspace_id, first, "user-1"), "default_kept");
     assert.equal(env.projects.lifecycle.unlinkWorkspaceMembership(added.workspace_id, first, "user-1"), "unlinked");
-    assert.deepEqual(env.projects.query.projectDirectories(first).directories.map(item => [item.workspace_id, item.roles]),
-      [[env.projects.query.outputDirectory(first).workspace_id, ["output"]]]);
+    assert.deepEqual(env.projects.query.projectDirectories(first).directories.map(item => [item.workspace_id, item.default]),
+      [[env.projects.query.defaultDirectory(first).workspace_id, true]]);
   });
 });
 
-test("SSC-03 a folder is linked once, may be input and output at once, and a change from an old revision is refused", () => {
+test("SSC-03 a folder is linked once, in several projects, may be made the default, and a change from an old revision is refused", () => {
   withHome(env => {
     const first = env.create("甲"), second = env.create("乙");
     const shared = folder(env, "shared");
-    const one = change(env, first, { kind: "add_input", workspace_path: shared });
-    const two = change(env, second, { kind: "add_input", workspace_path: shared });
+    const one = change(env, first, { kind: "add", workspace_path: shared });
+    const two = change(env, second, { kind: "add", workspace_path: shared });
     const sharedId = one.directories.find(item => item.canonical_path === shared)!.workspace_id;
     assert.equal(two.directories.find(item => item.canonical_path === shared)!.workspace_id, sharedId, "one row for the folder");
-    const again = change(env, first, { kind: "add_input", workspace_path: shared });
+    const again = change(env, first, { kind: "add", workspace_path: shared });
     assert.equal(again.directories.filter(item => item.canonical_path === shared).length, 1, "adding it again links it once");
     assert.equal(Number((env.db.prepare("SELECT COUNT(*) AS n FROM workspace_project_memberships WHERE workspace_id = ?").get(sharedId) as { n: number }).n), 2);
 
-    const both = change(env, first, { kind: "set_output", target: { workspace_id: sharedId } });
-    assert.deepEqual(both.directories.map(item => item.roles), [["input", "output"]], "the old default went; the folder is input and output");
-    assert.equal(both.directories.filter(item => item.roles.includes("output")).length, 1);
+    const both = change(env, first, { kind: "set_default", target: { workspace_id: sharedId } });
+    assert.equal(both.directories.find(item => item.default)?.workspace_id, sharedId, "the folder is the default now");
+    assert.equal(both.directories.filter(item => item.default).length, 1);
 
     const stale = env.projects.query.projectDirectories(first).revision;
-    change(env, first, { kind: "add_input", workspace_path: folder(env, "other") });
-    assert.throws(() => env.projects.commands.changeDirectories({ project_id: first, actor_id: "user-1", change: { kind: "remove_input", workspace_id: sharedId }, expected_revision: stale }),
+    change(env, first, { kind: "add", workspace_path: folder(env, "other") });
+    assert.throws(() => env.projects.commands.changeDirectories({ project_id: first, actor_id: "user-1", change: { kind: "remove", workspace_id: sharedId }, expected_revision: stale }),
       refusedWith("actions.conflict"));
-    assert.throws(() => env.db.prepare("UPDATE workspace_project_memberships SET role_output = 1 WHERE project_id = ?").run(first), /UNIQUE/u, "one output per project, in the catalog itself");
+    assert.throws(() => env.db.prepare("UPDATE workspace_project_memberships SET is_default = 1 WHERE project_id = ?").run(first), /UNIQUE/u, "one default directory per project, in the catalog itself");
   });
 });
 
-test("SSC-03 removing an input: a folder that is also the output stays as the output, one that is only an input goes", () => {
+test("SSC-03 removing a folder: the default directory is not removed until another is chosen; any other folder goes", () => {
   withHome(env => {
     const id = env.create("甲");
     const mine = folder(env, "mine"), other = folder(env, "other");
-    change(env, id, { kind: "set_output", target: { workspace_path: mine } });
-    const mineId = change(env, id, { kind: "add_input", workspace_path: mine }).directories.find(item => item.canonical_path === mine)!.workspace_id;
-    const otherId = change(env, id, { kind: "add_input", workspace_path: other }).directories.find(item => item.canonical_path === other)!.workspace_id;
-    const kept = change(env, id, { kind: "remove_input", workspace_id: mineId });
-    assert.deepEqual(kept.directories.find(item => item.workspace_id === mineId)!.roles, ["output"]);
-    const gone = change(env, id, { kind: "remove_input", workspace_id: otherId });
+    const mineId = change(env, id, { kind: "set_default", target: { workspace_path: mine } }).directories.find(item => item.canonical_path === mine)!.workspace_id;
+    const otherId = change(env, id, { kind: "add", workspace_path: other }).directories.find(item => item.canonical_path === other)!.workspace_id;
+    assert.throws(() => change(env, id, { kind: "remove", workspace_id: mineId }), refusedWith("actions.input_invalid"), "the default directory stays");
+    assert.equal(env.projects.query.projectDirectories(id).directories.find(item => item.workspace_id === mineId)?.default, true);
+    const gone = change(env, id, { kind: "remove", workspace_id: otherId });
     assert.equal(gone.directories.some(item => item.workspace_id === otherId), false);
     assert.equal(storedRows(env.db).some(row => row.workspace_id === otherId), false, "no project left, so the row went too");
-    assert.throws(() => change(env, id, { kind: "remove_input", workspace_id: mineId }), refusedWith("catalog.context.workspace_membership_not_found"));
+    assert.throws(() => change(env, id, { kind: "remove", workspace_id: otherId }), refusedWith("catalog.context.workspace_membership_not_found"));
+  });
+});
+
+test("D-10 a folder's read-only switch: the catalog reads it from the stored access, the default stays read-write, and a read-only folder is not made the default", () => {
+  withHome(env => {
+    const stored = new Map<string, "read" | "read_write">();
+    const projects = new ProjectsModule({ db: env.db, projects_directory: join(env.home, "projects"), outputs_directory: env.outputs, root_home_directory: env.home,
+      plugins: { has: () => false, companions: () => [] }, directory_access: (_project, workspaceId) => stored.get(workspaceId) });
+    const id = env.create("甲"), mine = folder(env, "mine");
+    const read = () => projects.query.projectDirectories(id);
+    const step = (next: DirectoryChange) => projects.commands.changeDirectories({ project_id: id, actor_id: LOCAL_PERSON_ACTOR_ID, change: next, expected_revision: read().revision });
+    const mineId = step({ kind: "add", workspace_path: mine }).directories.find(item => item.canonical_path === mine)!.workspace_id;
+    assert.equal(read().directories.find(item => item.workspace_id === mineId)?.access, "read_write", "a folder the person linked is read-write until they say otherwise");
+    const before = read().revision;
+    stored.set(mineId, "read");
+    assert.equal(read().directories.find(item => item.workspace_id === mineId)?.access, "read", "the stored switch is what the folder reads as");
+    assert.notEqual(read().revision, before, "a switch changes the revision a change is committed from");
+    assert.throws(() => step({ kind: "set_default", target: { workspace_id: mineId } }), refusedWith("projects.directory_read_only"));
+    const defaultId = projects.query.defaultDirectory(id).workspace_id;
+    assert.throws(() => step({ kind: "set_access", workspace_id: defaultId, access: "read" }), refusedWith("actions.input_invalid"), "the default directory is always read-write");
+    stored.set(defaultId, "read");
+    assert.equal(read().directories.find(item => item.workspace_id === defaultId)?.access, "read_write", "even a stored switch does not make the default read-only");
+    assert.throws(() => step({ kind: "set_access", workspace_id: "workspace-unknown", access: "read" }), refusedWith("catalog.context.workspace_membership_not_found"));
   });
 });
 
@@ -246,11 +274,11 @@ test("SSC-16 repair only a folder that is gone: the id stays for every project, 
   withHome(env => {
     const first = env.create("甲"), second = env.create("乙");
     const old = folder(env, "old"), taken = folder(env, "taken");
-    const oldId = change(env, first, { kind: "add_input", workspace_path: old }).directories.find(item => item.canonical_path === old)!.workspace_id;
-    change(env, second, { kind: "add_input", workspace_path: old });
-    change(env, second, { kind: "add_input", workspace_path: taken });
+    const oldId = change(env, first, { kind: "add", workspace_path: old }).directories.find(item => item.canonical_path === old)!.workspace_id;
+    change(env, second, { kind: "add", workspace_path: old });
+    change(env, second, { kind: "add", workspace_path: taken });
     assert.throws(() => change(env, first, { kind: "repair", workspace_id: oldId, workspace_path: folder(env, "new") }), refusedWith("actions.input_invalid"), "still where it was");
-    assert.throws(() => change(env, first, { kind: "add_input", workspace_path: join(env.outside, "never") }), refusedWith("projects.directory_missing"));
+    assert.throws(() => change(env, first, { kind: "add", workspace_path: join(env.outside, "never") }), refusedWith("projects.directory_missing"));
 
     renameSync(old, join(env.outside, "moved"));
     assert.equal(env.projects.query.projectDirectories(first).directories.find(item => item.workspace_id === oldId)!.state, "missing");
@@ -277,9 +305,9 @@ test("SSC-26 a folder named for another device's directory: map, change, unmap, 
     assert.deepEqual(change(env, first, { kind: "unmap_source", source_workspace_id: "workspace-from-laptop" }).source_links, []);
 
     change(env, first, { kind: "map_source", source_workspace_id: "workspace-from-laptop", target: { workspace_id: mineId } });
-    assert.deepEqual(change(env, first, { kind: "remove_input", workspace_id: mineId }).source_links, [], "the folder went, and the link with it");
+    assert.deepEqual(change(env, first, { kind: "remove", workspace_id: mineId }).source_links, [], "the folder went, and the link with it");
     const toDefault = change(env, first, { kind: "map_source", source_workspace_id: "workspace-output-from-laptop", target: { default_output: true } });
-    assert.deepEqual(toDefault.source_links.map(link => link.workspace_id), [env.projects.query.outputDirectory(first).workspace_id]);
+    assert.deepEqual(toDefault.source_links.map(link => link.workspace_id), [env.projects.query.defaultDirectory(first).workspace_id]);
   });
 });
 
@@ -298,7 +326,7 @@ test("SSC-26 one rule names the folder an id stands for here, for a reference an
 test("SSC-27 a folder for another device's directory may not be in the Home, hold it, be this project's own directory, or not resolve", () => {
   withHome(env => {
     const id = env.create("甲");
-    const own = env.projects.query.outputDirectory(id).workspace_id;
+    const own = env.projects.query.defaultDirectory(id).workspace_id;
     assert.throws(() => change(env, id, { kind: "map_source", source_workspace_id: own, target: { workspace_path: folder(env, "a") } }), refusedWith("projects.directory_duplicate"));
     const inHome = join(env.home, "notes");
     mkdirSync(inHome);
@@ -309,7 +337,7 @@ test("SSC-27 a folder for another device's directory may not be in the Home, hol
     symlinkSync(env.home, through);
     assert.throws(() => change(env, id, { kind: "map_source", source_workspace_id: "workspace-x", target: { workspace_path: through } }), refusedWith("actions.input_invalid"), "through a symbolic link");
     // A folder that is already an input here and lies inside the Home is refused too.
-    const linked = change(env, id, { kind: "add_input", workspace_path: inHome }).directories.find(item => item.canonical_path === inHome)!.workspace_id;
+    const linked = change(env, id, { kind: "add", workspace_path: inHome }).directories.find(item => item.canonical_path === inHome)!.workspace_id;
     assert.throws(() => change(env, id, { kind: "map_source", source_workspace_id: "workspace-x", target: { workspace_id: linked } }), refusedWith("actions.input_invalid"));
     // A folder with a link may not be repaired into the Home either.
     const away = folder(env, "away");
@@ -333,7 +361,7 @@ test("SSC-21 a default output directory under a symbolic link, or with an id tha
     rmSync(env.outputs);
     mkdirSync(env.outputs);
     symlinkSync(elsewhere, join(env.outputs, id));
-    assert.throws(() => env.projects.lifecycle.prepareWorkspaceDirectory(env.projects.query.outputDirectory(id).workspace_id, "write"), refusedWith("catalog.project_storage_invalid"));
+    assert.throws(() => env.projects.lifecycle.prepareWorkspaceDirectory(env.projects.query.defaultDirectory(id).workspace_id, "write"), refusedWith("catalog.project_storage_invalid"));
     assert.throws(() => prepareProjectOutputDirectory(env.outputs, "../../x", "write"), refusedWith("catalog.project_storage_invalid"));
     env.db.prepare("UPDATE workspaces SET canonical_path = 'project-output:../../x'").run();
     assert.throws(() => env.projects.query.projectDirectories(id), refusedWith("catalog.project_storage_invalid"), "a row edited by hand to another project's id");
@@ -343,13 +371,13 @@ test("SSC-21 a default output directory under a symbolic link, or with an id tha
 test("SSC-24 the default output directory is made on the first write, and a read before that answers that it is not there", () => {
   withHome(env => {
     const id = env.create("甲");
-    const output = env.projects.query.outputDirectory(id).workspace_id;
+    const output = env.projects.query.defaultDirectory(id).workspace_id;
     assert.deepEqual(env.projects.lifecycle.prepareWorkspaceDirectory(output, "read"), { path: join(env.outputs, id), exists: false });
     assert.equal(existsSync(env.outputs), false);
     assert.deepEqual(env.projects.lifecycle.prepareWorkspaceDirectory(output, "write"), { path: join(env.outputs, id), exists: true });
     assert.equal(existsSync(join(env.outputs, id)), true);
     const mine = folder(env, "mine");
-    const mineId = change(env, id, { kind: "add_input", workspace_path: mine }).directories.find(item => item.canonical_path === mine)!.workspace_id;
+    const mineId = change(env, id, { kind: "add", workspace_path: mine }).directories.find(item => item.canonical_path === mine)!.workspace_id;
     assert.deepEqual(env.projects.lifecycle.prepareWorkspaceDirectory(mineId, "read"), { path: mine, exists: true });
     assert.throws(() => env.projects.lifecycle.prepareWorkspaceDirectory("workspace-none", "read"), refusedWith("projects.directory_revoked"));
   });
@@ -366,17 +394,17 @@ test("BCD-04 the repository's instruction files are read only from an output the
     const project = env.create("代码");
     assert.deepEqual(env.projects.query.projectDirectories(project).instructions, { off: false, trusted: false, why_not: "default_output" }, "the default output is not the person's folder");
     const repo = folder(env, "repo");
-    const chosen = personChange(env, project, { kind: "set_output", target: { workspace_path: repo } });
+    const chosen = personChange(env, project, { kind: "set_default", target: { workspace_path: repo } });
     assert.deepEqual(chosen.instructions, { off: false, trusted: true }, "the person's own folder as the output");
     const off = personChange(env, project, { kind: "set_instructions", off: true });
     assert.deepEqual(off.instructions, { off: true, trusted: false, why_not: "off" });
     assert.notEqual(off.revision, chosen.revision, "BCD-09: the switch is part of the revision");
     // Off belongs to the project, not the folder: another output stays off.
-    const other = personChange(env, project, { kind: "set_output", target: { workspace_path: folder(env, "other") } });
+    const other = personChange(env, project, { kind: "set_default", target: { workspace_path: folder(env, "other") } });
     assert.deepEqual(other.instructions, { off: true, trusted: false, why_not: "off" });
     personChange(env, project, { kind: "set_instructions", off: false });
     // Back to the default location: not trusted, at once.
-    assert.deepEqual(personChange(env, project, { kind: "set_output", target: { default_output: true } }).instructions, { off: false, trusted: false, why_not: "default_output" });
+    assert.deepEqual(personChange(env, project, { kind: "set_default", target: { default_output: true } }).instructions, { off: false, trusted: false, why_not: "default_output" });
   });
 });
 
@@ -386,9 +414,9 @@ test("BCD-04 an output a tool linked or the catalog upgrade picked is trusted on
     const repo = folder(env, "repo"), next = folder(env, "next");
     // A folder a tool brought in, then made the output by someone other than the person (as the 1→2 upgrade did for a lone folder).
     // It stays an input too, so switching the output away keeps the folder in the project (one that was only the output would leave it).
-    change(env, project, { kind: "add_input", workspace_path: repo });
-    const linked = change(env, project, { kind: "set_output", target: { workspace_path: repo } });
-    const repoId = linked.directories.find(item => item.roles.includes("output"))!.workspace_id;
+    change(env, project, { kind: "add", workspace_path: repo });
+    const linked = change(env, project, { kind: "set_default", target: { workspace_path: repo } });
+    const repoId = linked.directories.find(item => item.default)!.workspace_id;
     env.db.prepare("UPDATE workspace_project_memberships SET bound_by = 'molis-work-upgrade' WHERE project_id = ? AND workspace_id = ?").run(project, repoId);
     const before = env.projects.query.projectDirectories(project);
     assert.deepEqual(before.instructions, { off: false, trusted: false, why_not: "not_chosen" }, "not the person's until confirmed");
@@ -396,11 +424,11 @@ test("BCD-04 an output a tool linked or the catalog upgrade picked is trusted on
     assert.deepEqual(confirmed.instructions, { off: false, trusted: true });
     assert.notEqual(confirmed.revision, before.revision, "BCD-09: a change of trust is a new revision");
     // The confirmation names that folder: a new output linked by a tool is not trusted by it; back to the confirmed folder, it is again.
-    change(env, project, { kind: "set_output", target: { workspace_path: next } });
-    const nextId = env.projects.query.projectDirectories(project).directories.find(item => item.roles.includes("output"))!.workspace_id;
+    change(env, project, { kind: "set_default", target: { workspace_path: next } });
+    const nextId = env.projects.query.projectDirectories(project).directories.find(item => item.default)!.workspace_id;
     env.db.prepare("UPDATE workspace_project_memberships SET bound_by = 'binding:tool' WHERE project_id = ? AND workspace_id = ?").run(project, nextId);
     assert.equal(env.projects.query.projectDirectories(project).instructions.trusted, false);
-    change(env, project, { kind: "set_output", target: { workspace_id: repoId } });
+    change(env, project, { kind: "set_default", target: { workspace_id: repoId } });
     assert.equal(env.projects.query.projectDirectories(project).instructions.trusted, true, "the same folder again keeps its confirmation");
   });
 });
@@ -422,18 +450,18 @@ test("F-modules-server-02/08 regular files are refused as project directories an
     const project = env.create("文件校验");
     const plainFile = join(env.outside, "not-a-dir.txt");
     writeFileSync(plainFile, "plain file");
-    assert.throws(() => change(env, project, { kind: "add_input", workspace_path: plainFile }), refusedWith("projects.directory_missing"));
-    assert.throws(() => change(env, project, { kind: "set_output", target: { workspace_path: plainFile } }), refusedWith("projects.directory_missing"));
+    assert.throws(() => change(env, project, { kind: "add", workspace_path: plainFile }), refusedWith("projects.directory_missing"));
+    assert.throws(() => change(env, project, { kind: "set_default", target: { workspace_path: plainFile } }), refusedWith("projects.directory_missing"));
     assert.throws(() => change(env, project, { kind: "map_source", source_workspace_id: "remote-ws", target: { workspace_path: plainFile } }), refusedWith("projects.directory_missing"));
     const gone = folder(env, "gone-for-repair");
-    const goneId = change(env, project, { kind: "add_input", workspace_path: gone }).directories.find(item => item.canonical_path === gone)!.workspace_id;
+    const goneId = change(env, project, { kind: "add", workspace_path: gone }).directories.find(item => item.canonical_path === gone)!.workspace_id;
     rmSync(gone, { recursive: true });
     assert.throws(() => change(env, project, { kind: "repair", workspace_id: goneId, workspace_path: plainFile }), refusedWith("projects.directory_missing"));
 
     const live = env.create("保留项目");
     const liveDir = folder(env, "live-dir"), recycledDir = folder(env, "recycled-dir");
-    change(env, live, { kind: "add_input", workspace_path: liveDir });
-    change(env, project, { kind: "add_input", workspace_path: recycledDir });
+    change(env, live, { kind: "add", workspace_path: liveDir });
+    change(env, project, { kind: "add", workspace_path: recycledDir });
     env.db.prepare("INSERT INTO project_recycle (project_id, recycled, generation, observed_at) VALUES (?, 1, 1, ?)").run(project, "2026-11-08T00:00:00.000Z");
     const listed = env.projects.query.listWorkspaceDirectory().map(row => row.canonical_path);
     assert.ok(listed.includes(liveDir));

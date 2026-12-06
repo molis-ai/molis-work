@@ -22,7 +22,7 @@ test('PCSYNC-17/20 owner recycling keeps facts, rejects stale confirmations, and
     const p = projects.lifecycle.prepareRecord({ display_name: '原项目', data_class: 'user' });
     projects.lifecycle.register(p, 'project.created', 'alice');
     projects.commands.addProjectPlugin({ project_id: p.project_id, plugin_id: 'pages', actor_id: 'alice' });
-    const workspace = projects.commands.addWorkspaceProject({ project_id: p.project_id, canonical_path: folder, actor_id: 'alice', user_confirmed: true });
+    const workspace = projects.commands.addWorkspaceProject({ project_id: p.project_id, canonical_path: folder, actor_id: 'alice' });
     const original = projects.query.getProject(p.project_id);
     const plugins = projects.query.listProjectPlugins(p.project_id);
     const portable = projectReplicationOwner(db, { spaceId: 'personal:test', authorize() {}, excludedProjectIds: [] });
@@ -36,14 +36,14 @@ test('PCSYNC-17/20 owner recycling keeps facts, rejects stale confirmations, and
     assert.deepEqual(projects.query.workspaceProjectSelections(workspace.workspace_id), []);
     assert.throws(() => projects.query.getProject(p.project_id), { code: 'catalog.project_not_found' });
     assert.throws(() => projects.commands.renameProject(p.project_id, '禁止编辑', 'alice', p.display_name), { code: 'catalog.project_not_found' });
-    assert.throws(() => projects.commands.addWorkspaceProject({ project_id: p.project_id, canonical_path: '/tmp/other', actor_id: 'alice', user_confirmed: true }), { code: 'catalog.project_not_found' });
+    assert.throws(() => projects.commands.addWorkspaceProject({ project_id: p.project_id, canonical_path: '/tmp/other', actor_id: 'alice' }), { code: 'catalog.project_not_found' });
     assert.equal(portable.read(p.project_id), null);
     assert.throws(() => portable.apply(p.project_id, body), { code: 'catalog.sync_project_scope' });
     const restored = projects.recycle.change({ ...input, operation_id: 'restore-one', expected_state: archived.state, recycled: false }, () => {});
     assert.equal(restored.generation, 2);assert.notEqual(restored.state, first.state);
     assert.deepEqual(projects.query.getProject(p.project_id), original);assert.deepEqual(projects.query.listProjectPlugins(p.project_id), plugins);
-    assert.deepEqual(projects.query.projectDirectories(p.project_id).directories.map(item => [item.canonical_path, item.roles]),
-      [[join('/tmp/recycle-outputs', p.project_id), ['output']], [folder, ['input']]], 'restored with its default output and the folder');
+    assert.deepEqual(projects.query.projectDirectories(p.project_id).directories.map(item => [item.canonical_path, item.default, item.access]),
+      [[join('/tmp/recycle-outputs', p.project_id), true, 'read_write'], [folder, false, 'read']], 'restored with its default location and the folder, as it was (linked by an actor that is not the person: read-only)');
     assert.deepEqual(portable.read(p.project_id), body);
     assert.deepEqual(projects.recycle.change(input, () => {}), archived, 'retry returns original receipt');
     assert.equal(projects.recycle.inspect(p.project_id).recycled, false, 'old receipt never rearchives restored project');

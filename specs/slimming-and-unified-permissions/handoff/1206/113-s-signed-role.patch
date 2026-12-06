@@ -1,0 +1,561 @@
+diff --git a/apps/local-host/src/agent-definitions/agent-definitions.ts b/apps/local-host/src/agent-definitions/agent-definitions.ts
+index 7dba6c8588..943327743d 100644
+--- a/apps/local-host/src/agent-definitions/agent-definitions.ts
++++ b/apps/local-host/src/agent-definitions/agent-definitions.ts
+@@ -20,7 +20,7 @@ import {
+   AGENT_PROMPT_MAX_CHARS, agentDefinitionErrors,
+   type AgentDefinitionRegistration, type AgentDefinitionSource, type AgentPromptRegistration, type AgentPromptRevision, type AgentPromptUse,
+   type AgentPromptView, type AgentRoleRegistration, type AgentRoleView, type AgentDefinitionsDiagnostics,
+-  type AgentSkillRegistration, type AgentSkillView, type SignedAgentReference, type SignedAgentMaterial,
++  type AgentSkillRegistration, type AgentSkillView,
+ } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+ 
+ /** The Home SQLite handle, as the storage package opens it (the App boundary does not import `node:sqlite`). */
+@@ -33,21 +33,24 @@ export const PROMPT_USES_KEPT = 200;
+ /** The current schema covers prompt definitions, Skill settings and activity, and the prompt override sync journal. */
+ export const AGENT_DEFINITIONS_BASELINE: SqliteBaseline = { version: 1, schema: `
+ CREATE TABLE prompt_overrides (
+-  key TEXT PRIMARY KEY, revision INTEGER NOT NULL, base_version INTEGER NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL, actor_id TEXT NOT NULL, default_ref TEXT
++  key TEXT PRIMARY KEY, revision INTEGER NOT NULL, base_version INTEGER NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL, actor_id TEXT NOT NULL
+ );
+ CREATE TABLE prompt_history (
+-  key TEXT NOT NULL, revision INTEGER NOT NULL, action TEXT NOT NULL, body TEXT, base_version INTEGER NOT NULL, at TEXT NOT NULL, actor_id TEXT NOT NULL, default_ref TEXT,
++  key TEXT NOT NULL, revision INTEGER NOT NULL, action TEXT NOT NULL, body TEXT, base_version INTEGER NOT NULL, at TEXT NOT NULL, actor_id TEXT NOT NULL,
+   PRIMARY KEY (key, revision)
+ );
+ CREATE TABLE prompt_uses (
+-  key TEXT NOT NULL, at TEXT NOT NULL, version INTEGER NOT NULL, user_revision INTEGER, caller TEXT NOT NULL, source_ref TEXT
++  key TEXT NOT NULL, at TEXT NOT NULL, version INTEGER NOT NULL, user_revision INTEGER, caller TEXT NOT NULL
+ );
+ CREATE INDEX prompt_uses_by_key ON prompt_uses(key, at);${SKILL_TABLES_SQL}${SKILL_WORK_TABLES_SQL}` + promptConfigJournal.schema };
+ 
+ export const agentDefinitionsErrors = defineErrorCodes("agent_definitions", { not_found: "not_found", invalid: "invalid", conflict: "conflict" });
+ 
+-/** A running signed package's role in one installation, with the signed default its material is read by. */
+-export interface SignedRoleView {
++/**
++ * A role one installation of a running Plugin offers, named by the Plugin's id (its `plugin_uuid`) and the role's id. The installation
++ * stays inside the Host: it only tells which project or Home install row the role belongs to.
++ */
++export interface OfferedRoleView {
+   install_id: string;
+   owner_id: string;
+   source: AgentDefinitionSource;
+@@ -55,18 +58,32 @@ export interface SignedRoleView {
+   version: number;
+   name: string;
+   purpose: string;
+-  default_ref: SignedAgentReference;
+ }
+ 
+-interface Override { default_ref: string | null; key: string; revision: number; base_version: number; body: string; updated_at: string; actor_id: string }
++/** An offered role's material as one read gives it: its own prompt, in the person's version when they edited it. */
++export interface RoleMaterial {
++  plugin_id: string;
++  role_id: string;
++  prompt_id: string;
++  /** The prompt's shipped version. */
++  version: number;
++  effective: "default" | "user";
++  user_revision: number | null;
++  body: string;
++}
++
++interface Override { key: string; revision: number; base_version: number; body: string; updated_at: string; actor_id: string }
+ 
+ const keyOf = (ownerId: string, promptId: string) => `${ownerId}/${promptId}`;
+ const isProtectedPrompt = (prompt: { override_policy?: PromptOverridePolicy }): boolean => prompt.override_policy === "protected";
+ const MULTI_INSTALL_NOTE = "此插件有多个安装：优先显示启用安装中的最新 Prompt 默认版本；各次调用仍使用自己的发布版本，你的修改由这些安装共享。";
+ 
+-const storedRef = (value: string | null | undefined): SignedAgentReference | undefined => value ? JSON.parse(value) as SignedAgentReference : undefined;
+-const sameRef = (left: SignedAgentReference | undefined, right: SignedAgentReference | undefined) => left?.kind === right?.kind && left?.entry_id === right?.entry_id
+-  && left?.source.plugin_id === right?.source.plugin_id && left?.source.plugin_version === right?.source.plugin_version && left?.source.publisher_signature === right?.source.publisher_signature;
++/**
++ * The prompt a role's material is: the first of its prompts that no later role of the same owner also composes. A role whose prompts all
++ * belong to later roles has none and is not offered.
++ */
++const ownPrompt = (owner: AgentDefinitionRegistration, role: AgentRoleRegistration): AgentPromptRegistration | undefined =>
++  owner.prompts.find(prompt => role.prompt_ids.includes(prompt.prompt_id) && [...owner.roles].reverse().find(item => item.prompt_ids.includes(prompt.prompt_id)) === role);
+ 
+ /**
+  * The Host's register of Agent definitions and the person's edits of them.
+@@ -180,12 +197,11 @@ export class AgentDefinitions {
+       ...(prompt.layer ? { layer: prompt.layer } : {}),
+       ...(prompt.override_policy ? { override_policy: prompt.override_policy } : {}),
+       title: prompt.title, purpose: prompt.purpose, used_by: [...prompt.used_by],
+-      ...(prompt.default_ref ? { default_ref: structuredClone(prompt.default_ref) } : {}),
+       default_version: prompt.version, default_body: body,
+       effective: edited ? "user" : "default", body: edited?.body ?? body,
+-      ...(edited ? { user: { revision: edited.revision, base_version: edited.base_version, ...(edited.default_ref ? { default_ref: storedRef(edited.default_ref) } : {}), updated_at: edited.updated_at } } : {}),
+-      default_updated: Boolean(edited && (prompt.default_ref ? !sameRef(prompt.default_ref, storedRef(edited.default_ref)) : prompt.version > edited.base_version)),
+-      ...(used ? { last_used: { ...(used.source_ref ? { source_ref: used.source_ref } : {}), at: used.at, version: used.version, user_revision: used.user_revision, caller: used.caller } } : {}),
++      ...(edited ? { user: { revision: edited.revision, base_version: edited.base_version, updated_at: edited.updated_at } } : {}),
++      default_updated: Boolean(edited && prompt.version > edited.base_version),
++      ...(used ? { last_used: { at: used.at, version: used.version, user_revision: used.user_revision, caller: used.caller } } : {}),
+     };
+   }
+ 
+@@ -208,36 +224,40 @@ export class AgentDefinitions {
+     const view = (owner: AgentDefinitionRegistration, method: AgentSkillRegistration, install_id?: string): AgentSkillView => ({ key: keyOf(owner.owner_id, method.skill_id),
+       owner_id: owner.owner_id, source: structuredClone(owner.source), skill_id: method.skill_id, version: method.version, name: method.name, summary: method.summary,
+       tools: [...method.tools], ...(install_id ? { install_id } : {}) });
+-    const native = [...this.owners.values()].filter(owner => offering(owner) && !signedSourceOf(owner)).flatMap(owner => (owner.methods ?? []).map(method => view(owner, method)));
+-    return [...native, ...signedScopes(this.scopes).flatMap(([install_id, owner]) => (owner.methods ?? []).map(method => view(owner, method, install_id)))];
++    const native = [...this.owners.values()].filter(owner => offering(owner) && !signedPackage(owner)).flatMap(owner => (owner.methods ?? []).map(method => view(owner, method)));
++    const perInstallation = installationScopes(this.scopes).filter(([, owner]) => signedPackage(owner));
++    return [...native, ...perInstallation.flatMap(([install_id, owner]) => (owner.methods ?? []).map(method => view(owner, method, install_id)))];
+   }
+ 
+-  /** Each running signed package's roles, per installation: the role material a round may be handed (`signedMaterial`). */
+-  signedRoles(): SignedRoleView[] {
+-    return signedScopes(this.scopes).flatMap(([install_id, owner]) => owner.roles.map(role => ({ install_id, owner_id: owner.owner_id, source: structuredClone(owner.source),
+-      role_id: role.role_id, version: role.version, name: role.name, purpose: role.purpose, default_ref: { source: signedSourceOf(owner)!, kind: "role" as const, entry_id: role.role_id } })));
++  /**
++   * The roles each installation of a running Plugin offers, by Plugin id and role id: those with an own prompt (`ownPrompt`). Which
++   * installations count is the caller's scope (the project's and the Home's running install rows).
++   */
++  offeredRoles(): OfferedRoleView[] {
++    return installationScopes(this.scopes).filter(([, owner]) => owner.source.kind === "plugin").flatMap(([install_id, owner]) => owner.roles.flatMap(role => {
++      const prompt = ownPrompt(owner, role);
++      return prompt ? [{ install_id, owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
++        version: role.version, name: role.name, purpose: role.purpose }] : [];
++    }));
+   }
+ 
+-  /** Read the selected installation's role, never the settings aggregation or a newer default. No use is recorded here. */
+-  signedMaterial(installId: string, ref: SignedAgentReference, locale?: string, edition: "effective" | "package" = "effective"): SignedAgentMaterial {
+-    const owner = this.scopes.get(ref.source.plugin_id)?.get(installId), source = owner?.source;
+-    if (!owner || !offering(owner) || source?.kind !== "plugin" || source.plugin_version !== ref.source.plugin_version
+-      || source.publisher_signature !== ref.source.publisher_signature) throw agentDefinitionsErrors.not_found("签名正文来源已变化，请重新选择");
+-    const role = owner.roles.find(item => item.role_id === ref.entry_id);
+-    const prompt = role && owner.prompts.find(item => role.prompt_ids.includes(item.prompt_id) && sameRef(item.default_ref, ref));
+-    if (!prompt) throw agentDefinitionsErrors.not_found("没有登记这个角色资料版本");
+-    const edited = edition === "package" || isProtectedPrompt(prompt) ? null : this.override(keyOf(owner.owner_id, prompt.prompt_id));
+-    return { default_ref: structuredClone(ref), effective: edited ? "user" : "default", user_revision: edited?.revision ?? null, body: edited?.body ?? agentBodyIn(prompt, locale) };
++  /**
++   * One installation's role material, never the settings aggregation's: `effective` is what a round is handed (the person's version
++   * when they edited it and the prompt is not protected), `package` what the Plugin ships. No use is recorded here.
++   */
++  roleMaterial(installId: string, pluginId: string, roleId: string, locale?: string, edition: "effective" | "package" = "effective"): RoleMaterial {
++    const owner = this.scopes.get(pluginId)?.get(installId);
++    const role = owner && offering(owner) && owner.source.kind === "plugin" ? owner.roles.find(item => item.role_id === roleId) : undefined;
++    const prompt = role && ownPrompt(owner!, role);
++    if (!prompt) throw agentDefinitionsErrors.not_found("这个角色已不再提供，请重新选择");
++    const edited = edition === "package" || isProtectedPrompt(prompt) ? null : this.override(keyOf(pluginId, prompt.prompt_id));
++    return { plugin_id: pluginId, role_id: roleId, prompt_id: prompt.prompt_id, version: prompt.version, effective: edited ? "user" : "default",
++      user_revision: edited?.revision ?? null, body: edited?.body ?? agentBodyIn(prompt, locale) };
+   }
+ 
+-  /** Called only after an accepted handoff; a later withdrawal does not erase the accepted historical fact. */
+-  recordSignedUse(material: SignedAgentMaterial, caller: string): void {
+-    const ref = material.default_ref;
+-    // The role's own prompt, as `signedMaterial` found it: a role's prompt ids are what its Manifest declares, never derived from the role id.
+-    const prompt = [...this.scopes.get(ref.source.plugin_id)?.values() ?? []].flatMap(owner => owner.prompts).find(item => sameRef(item.default_ref, ref));
+-    if (!prompt) return;
+-    this.uses.record({ key: keyOf(ref.source.plugin_id, prompt.prompt_id), source_ref: ref,
+-      version: 1, user_revision: material.user_revision, caller, at: this.now().toISOString() });
++  /** Called only after an accepted handoff, as a use of the role's own prompt; a later withdrawal does not erase the accepted historical fact. */
++  recordRoleUse(material: RoleMaterial, caller: string): void {
++    this.uses.record({ key: keyOf(material.plugin_id, material.prompt_id), version: material.version, user_revision: material.user_revision, caller, at: this.now().toISOString() });
+   }
+ 
+   roles(): AgentRoleView[] {
+@@ -255,8 +275,7 @@ export class AgentDefinitions {
+ 
+   history(key: string): AgentPromptRevision[] {
+     this.registered(key);
+-    return (this.db.prepare("SELECT revision, body, base_version, at, actor_id, action, default_ref FROM prompt_history WHERE key = ? ORDER BY revision DESC").all(key) as unknown as Array<Omit<AgentPromptRevision, "default_ref"> & { default_ref: string | null }>)
+-      .map(({ default_ref, ...row }) => ({ ...row, ...(default_ref ? { default_ref: storedRef(default_ref) } : {}) }));
++    return this.db.prepare("SELECT revision, body, base_version, at, actor_id, action FROM prompt_history WHERE key = ? ORDER BY revision DESC").all(key) as unknown as AgentPromptRevision[];
+   }
+ 
+   /** Save the person's version. `expected` is the revision they edited (null when they edited the default). */
+@@ -272,9 +291,9 @@ export class AgentDefinitions {
+     const revision = this.nextRevision(key);
+     const at = this.now().toISOString();
+     this.transaction(() => {
+-      this.db.prepare("INSERT INTO prompt_overrides(key,revision,base_version,body,updated_at,actor_id,default_ref) VALUES (?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision, base_version=excluded.base_version, body=excluded.body, updated_at=excluded.updated_at, actor_id=excluded.actor_id, default_ref=excluded.default_ref")
+-        .run(key, revision, prompt.version, body, at, actorId, prompt.default_ref ? JSON.stringify(prompt.default_ref) : null);
+-      this.db.prepare("INSERT INTO prompt_history(key,revision,action,body,base_version,at,actor_id,default_ref) VALUES (?,?,?,?,?,?,?,?)").run(key, revision, "save", body, prompt.version, at, actorId, prompt.default_ref ? JSON.stringify(prompt.default_ref) : null);
++      this.db.prepare("INSERT INTO prompt_overrides(key,revision,base_version,body,updated_at,actor_id) VALUES (?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision, base_version=excluded.base_version, body=excluded.body, updated_at=excluded.updated_at, actor_id=excluded.actor_id")
++        .run(key, revision, prompt.version, body, at, actorId);
++      this.db.prepare("INSERT INTO prompt_history(key,revision,action,body,base_version,at,actor_id) VALUES (?,?,?,?,?,?,?)").run(key, revision, "save", body, prompt.version, at, actorId);
+     });
+     return this.view(owner, prompt, locale);
+   }
+@@ -291,7 +310,7 @@ export class AgentDefinitions {
+     const revision = this.nextRevision(key);
+     this.transaction(() => {
+       this.db.prepare("DELETE FROM prompt_overrides WHERE key = ?").run(key);
+-      this.db.prepare("INSERT INTO prompt_history(key,revision,action,body,base_version,at,actor_id,default_ref) VALUES (?,?,?,?,?,?,?,?)").run(key, revision, "reset", null, prompt.version, this.now().toISOString(), actorId, prompt.default_ref ? JSON.stringify(prompt.default_ref) : null);
++      this.db.prepare("INSERT INTO prompt_history(key,revision,action,body,base_version,at,actor_id) VALUES (?,?,?,?,?,?,?)").run(key, revision, "reset", null, prompt.version, this.now().toISOString(), actorId);
+     });
+     return this.view(owner, prompt, locale);
+   }
+@@ -404,13 +423,13 @@ class PromptUses {
+ 
+   record(use: AgentPromptUse): void {
+     try {
+-      this.db.prepare("INSERT INTO prompt_uses(key,at,version,user_revision,caller,source_ref) VALUES (?,?,?,?,?,?)").run(use.key, use.at, use.version, use.user_revision, use.caller, use.source_ref ? JSON.stringify(use.source_ref) : null);
++      this.db.prepare("INSERT INTO prompt_uses(key,at,version,user_revision,caller) VALUES (?,?,?,?,?)").run(use.key, use.at, use.version, use.user_revision, use.caller);
+       this.db.prepare("DELETE FROM prompt_uses WHERE key = ? AND rowid NOT IN (SELECT rowid FROM prompt_uses WHERE key = ? ORDER BY at DESC LIMIT ?)").run(use.key, use.key, PROMPT_USES_KEPT);
+     } catch (error) { const [owner, prompt] = use.key.split("/"); hostLog.warn("agents", "prompt_use_unrecorded", error, { owner, prompt }); } // Written as owner and prompt, since a key has no `/`.
+   }
+ 
+   list(key: string, limit = 20): AgentPromptUse[] {
+-    return (this.db.prepare("SELECT * FROM prompt_uses WHERE key = ? ORDER BY at DESC LIMIT ?").all(key, limit) as unknown as Array<Omit<AgentPromptUse, "source_ref"> & { source_ref: string | null }>).map(({ source_ref, ...row }) => ({ ...row, ...(source_ref ? { source_ref: storedRef(source_ref) } : {}) }));
++    return this.db.prepare("SELECT * FROM prompt_uses WHERE key = ? ORDER BY at DESC LIMIT ?").all(key, limit) as unknown as AgentPromptUse[];
+   }
+ 
+   /** How many uses each prompt has on record and the last one, by key: one read for a whole list. */
+@@ -486,12 +505,11 @@ function selectedBody<T extends { body: string; body_by_locale?: Readonly<Record
+   return { ...selected, body: agentBodyIn({ body: selected.body, body_by_locale }, locale) };
+ }
+ 
+-/** A signed package's source, as its role material names it; none for the system and an unsigned Plugin. */
+-const signedSourceOf = ({ source }: AgentDefinitionRegistration): SignedAgentReference["source"] | undefined => source.kind === "plugin" && source.publisher_signature
+-  ? { kind: "plugin", plugin_id: source.plugin_id, plugin_version: source.plugin_version, publisher_signature: source.publisher_signature } : undefined;
+-/** Running signed installations across scopes, each with its install id. */
+-const signedScopes = (scopes: ReadonlyMap<string, ReadonlyMap<string, AgentDefinitionRegistration>>): Array<[string, AgentDefinitionRegistration]> =>
+-  [...scopes.values()].flatMap(scope => [...scope].filter(([, owner]) => offering(owner) && signedSourceOf(owner)));
++/** A signed package's Skills are listed per installation, since the Skill catalog's `SkillRef` names one; the system's and other Plugins' once. */
++const signedPackage = ({ source }: AgentDefinitionRegistration): boolean => source.kind === "plugin" && Boolean(source.publisher_signature);
++/** Running installations across scopes, each with its install id; the Host's own registrations (scope `""`) are none. */
++const installationScopes = (scopes: ReadonlyMap<string, ReadonlyMap<string, AgentDefinitionRegistration>>): Array<[string, AgentDefinitionRegistration]> =>
++  [...scopes.values()].flatMap(scope => [...scope].filter(([installId, owner]) => installId !== "" && offering(owner)));
+ 
+ /** The Home's remembered installation declarations (PG-051 Q1 b), opened once. */
+ export function agentDeclarationsFor(homeDirectory: string): AgentDeclarations {
+diff --git a/apps/local-host/src/agent-definitions/prompt-overrides-replica.ts b/apps/local-host/src/agent-definitions/prompt-overrides-replica.ts
+index d2c53645ab..c8041f72a2 100644
+--- a/apps/local-host/src/agent-definitions/prompt-overrides-replica.ts
++++ b/apps/local-host/src/agent-definitions/prompt-overrides-replica.ts
+@@ -80,14 +80,13 @@ export function promptOverrideConfigReplica(db: ReplicaDatabase, actor: string,
+       const revision = Number(db.prepare('SELECT MAX(revision) AS revision FROM prompt_history WHERE key=?').get(key)?.revision ?? 0) + 1;
+       if (!Number.isSafeInteger(revision)) throw invalid();
+       const at = new Date().toISOString();
+-      const ref = prompt.default_ref ? JSON.stringify(prompt.default_ref) : null;
+       if (incoming) {
+-        db.prepare(`INSERT INTO prompt_overrides(key,revision,base_version,body,updated_at,actor_id,default_ref) VALUES (?,?,?,?,?,?,?)
+-          ON CONFLICT(key) DO UPDATE SET revision=excluded.revision,base_version=excluded.base_version,body=excluded.body,updated_at=excluded.updated_at,default_ref=excluded.default_ref`)
+-          .run(key, revision, incoming.baseVersion, incoming.body, at, actor, ref);
++        db.prepare(`INSERT INTO prompt_overrides(key,revision,base_version,body,updated_at,actor_id) VALUES (?,?,?,?,?,?)
++          ON CONFLICT(key) DO UPDATE SET revision=excluded.revision,base_version=excluded.base_version,body=excluded.body,updated_at=excluded.updated_at`)
++          .run(key, revision, incoming.baseVersion, incoming.body, at, actor);
+       } else db.prepare('DELETE FROM prompt_overrides WHERE key=? AND actor_id=?').run(key, actor);
+-      db.prepare('INSERT INTO prompt_history(key,revision,action,body,base_version,at,actor_id,default_ref) VALUES (?,?,?,?,?,?,?,?)')
+-        .run(key, revision, incoming ? 'save' : 'reset', incoming?.body ?? null, prompt.default_version, at, actor, ref);
++      db.prepare('INSERT INTO prompt_history(key,revision,action,body,base_version,at,actor_id) VALUES (?,?,?,?,?,?,?)')
++        .run(key, revision, incoming ? 'save' : 'reset', incoming?.body ?? null, prompt.default_version, at, actor);
+     },
+   });
+ }
+diff --git a/apps/local-host/src/characters-http.ts b/apps/local-host/src/characters-http.ts
+index 73ac97930a..1acfac3535 100644
+--- a/apps/local-host/src/characters-http.ts
++++ b/apps/local-host/src/characters-http.ts
+@@ -36,8 +36,8 @@ const ROUTES: readonly CharacterRoute[] = [
+   { method: "GET", path: /^\/drafts\/([^/]+)\/runs$/u, action: a.runs, input: (_body, id) => ({ id }) },
+   { method: "POST", path: /^\/drafts$/u, action: a.create, input: body => ({ title: body().title, instructions: body().instructions, host_tools: body().host_tools,
+     ...(body().action_tools === undefined ? {} : { action_tools: body().action_tools }) }) },
+-  { method: "GET", path: /^\/roles\/templates$/u, action: a.signedTemplates, input: () => ({}) },
+-  { method: "POST", path: /^\/roles\/templates\/adopt$/u, action: a.adoptSigned, input: body => body() },
++  { method: "GET", path: /^\/roles\/templates$/u, action: a.pluginTemplates, input: () => ({}) },
++  { method: "POST", path: /^\/roles\/templates\/adopt$/u, action: a.adoptPluginTemplate, input: body => body() },
+   // The roles (role-service-design §3, §6): one catalog read, versions, this project's members, defaults and restoring a version.
+   { method: "GET", path: /^\/roles$/u, action: a.rolesList, input: () => ({}) },
+   { method: "POST", path: /^\/roles\/versions$/u, action: a.versions, input: body => ({ role: body().role }) },
+diff --git a/apps/local-host/src/plugin-instructions.ts b/apps/local-host/src/plugin-instructions.ts
+index ea7b6850b4..35feef7838 100644
+--- a/apps/local-host/src/plugin-instructions.ts
++++ b/apps/local-host/src/plugin-instructions.ts
+@@ -136,13 +136,6 @@ export function pluginAgentRegistration(definition: PluginDefinition, source: Ag
+   for (const item of instructions) if (item.owner_id !== owner) throw new Error(`插件 ${owner} 不能登记别人的指令`);
+   const { methods, notes } = declaredMethods(definition.manifest.methods ?? [], bodies);
+   const declared = agent ? agentRegistration(owner, source, agent, definition.agent_prompts ?? [], { prompts: definition.agent_prompt_names }) : { prompts: [], roles: [] };
+-  if (source.kind === "plugin" && source.publisher_signature) {
+-    const signedSource = { kind: "plugin" as const, plugin_id: source.plugin_id, plugin_version: source.plugin_version, publisher_signature: source.publisher_signature };
+-    for (const role of declared.roles) for (const id of role.prompt_ids) {
+-      const prompt = declared.prompts.find(item => item.prompt_id === id);
+-      if (prompt) { prompt.default_ref = { source: signedSource, kind: "role", entry_id: role.role_id }; role.purpose = prompt.purpose; }
+-    }
+-  }
+   const registration: AgentDefinitionRegistration = { owner_id: owner, source, prompts: [...declared.prompts, ...instructions.map(instructionRegistration)], roles: declared.roles,
+     ...(methods.length ? { methods } : {}), ...(notes.length ? { notes } : {}) };
+   assertInstructionRoles(registration);
+diff --git a/modules/characters/src/action-bindings.ts b/modules/characters/src/action-bindings.ts
+index 701946a87e..d909d62f14 100644
+--- a/modules/characters/src/action-bindings.ts
++++ b/modules/characters/src/action-bindings.ts
+@@ -52,8 +52,8 @@ export function bindCharactersActions(actorId: string, handlersFor: (caller: Act
+     own(a.memberState, (h, input) => h.memberState(input)),
+     own(a.restore, (h, input) => h.restore(input)),
+     own(a.defaults, (h, input) => h.defaults(input)),
+-    own(a.signedTemplates, h => h.signedTemplates()),
+-    own(a.adoptSigned, (h, input) => h.adoptSigned(input)),
++    own(a.pluginTemplates, h => h.pluginTemplates()),
++    own(a.adoptPluginTemplate, (h, input) => h.adoptPluginTemplate(input)),
+     own(a.fromTemplate, (h, input) => h.fromTemplate(input)),
+     own(a.actions, h => h.actions()),
+     own(a.create, (h, input) => h.create(input)),
+diff --git a/modules/characters/src/action-handlers.ts b/modules/characters/src/action-handlers.ts
+index 5c7ec8c3a8..212a686117 100644
+--- a/modules/characters/src/action-handlers.ts
++++ b/modules/characters/src/action-handlers.ts
+@@ -4,7 +4,7 @@ import type { KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts
+ import type { PluginArtifactClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+ import { characterErrors, parseCharacterContent, type CharacterDefaultSelection, type CharacterDraft, type CharacterDraftPatch, type CharacterMemberAddInput,
+   type CharacterMemberSaveInput, type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRestoreInput, type CharacterRoleReadInput,
+-  type CharacterRoleResolveInput, type CharacterState, type CharacterTemplateAdoptionInput, type SignedCharacterTemplate, type SignedCharacterTemplateRef, type CharacterVersionsReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
++  type CharacterRoleResolveInput, type CharacterState, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterVersionsReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
+ import { inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
+ import { agentActionCatalog, validateDraftActions, type CharactersAgentCatalog } from "./agent-actions.js";
+ import { characterArtifactMarkdown } from "./artifact-preview.js";
+@@ -23,9 +23,13 @@ export interface CharactersActionPorts {
+   /** Includes every publication version in the current project, including archived versions. */
+   references(): ArtifactReference[];
+   imports?: CharactersImportPorts;
+-  signedTemplates?: {
+-    list(): SignedCharacterTemplate[];
+-    read(ref: SignedCharacterTemplateRef): { origin: CharacterTemplateAdoptionInput["origin"]; name: string; body: string; assertCurrent(): void };
++  /**
++   * The roles Plugins running in this project offer as templates, found by Plugin id and role id; `assertCurrent` holds while the
++   * role is still offered under that Plugin id and role id.
++   */
++  pluginTemplates?: {
++    list(): PluginRoleTemplate[];
++    read(ref: PluginRoleTemplateRef): { origin: CharacterTemplateAdoptionInput["origin"]; name: string; body: string; assertCurrent(): void };
+   };
+ }
+ 
+@@ -173,7 +177,7 @@ function memberKitEntry(entry: CatalogOf["members"][number]): KitReportedEntry {
+  * The person's roles (role-service-design §3): the catalog, the role a new task gets, versions, members of this project, defaults and
+  * template adoption. Every write is made after the binding's checks (`beforeWrite`) in one transaction on the store.
+  */
+-function roleHandlers(drafts: CharactersService, projectId: string, validate: Validate, beforeWrite: () => Promise<void>, signed?: CharactersActionPorts["signedTemplates"]) {
++function roleHandlers(drafts: CharactersService, projectId: string, validate: Validate, beforeWrite: () => Promise<void>, templates?: CharactersActionPorts["pluginTemplates"]) {
+   const roles = drafts.roles;
+   const write = async <T>(operation: () => T): Promise<T> => { await beforeWrite(); return drafts.transaction(operation); };
+   return {
+@@ -217,10 +221,10 @@ function roleHandlers(drafts: CharactersService, projectId: string, validate: Va
+       return write(() => ({ role: drafts.restoreMember(project, version, expected_revision, expected_original_version, expected_original_draft_revision) }));
+     },
+     defaults: (input: CharacterDefaultSelection) => write(() => { roles.setDefault(projectId, input); return roles.defaultsWithEffective(projectId); }),
+-    signedTemplates: () => ({ templates: signed?.list() ?? [] }),
+-    adoptSigned: async (input: SignedCharacterTemplateRef & { request_id: string }) => {
+-      if (!signed) throw characterErrors.invalid("当前项目没有可用的随包角色");
+-      const selected = signed.read(input);
++    pluginTemplates: () => ({ templates: templates?.list() ?? [] }),
++    adoptPluginTemplate: async (input: PluginRoleTemplateRef & { request_id: string }) => {
++      if (!templates) throw characterErrors.invalid("当前项目没有可用的随包角色");
++      const selected = templates.read({ plugin_id: input.plugin_id, role_id: input.role_id });
+       const adopted: CharacterTemplateAdoptionInput = { origin: selected.origin, layer: "project", selection: { kind: "create" },
+         request_id: input.request_id, template: { title: { literal: selected.name }, instructions: selected.body } };
+       const problems = inspectCharacterTemplateAdoption(adopted);
+@@ -258,7 +262,7 @@ export function createCharactersActionHandlers(ports: CharactersActionPorts, run
+   const imports = (): CharactersImportPorts => { if (!ports.imports) throw new Error("外部 AI 工具导入服务尚未就绪"); return ports.imports; };
+   const validate: Validate = refs => validateDraftActions(runtime.agent, refs);
+   return { artifactPreview: characterArtifactMarkdown, dispose: () => store.close(),
+-    ...recordHandlers(drafts), ...draftHandlers(drafts, validate, beforeWrite), ...roleHandlers(drafts, runtime.projectId, validate, beforeWrite, ports.signedTemplates),
++    ...recordHandlers(drafts), ...draftHandlers(drafts, validate, beforeWrite), ...roleHandlers(drafts, runtime.projectId, validate, beforeWrite, ports.pluginTemplates),
+     ...publicationHandlers(drafts, scope, runtime, validate, imports), ...importHandlers(drafts, runtime.projectId, imports) };
+ }
+ 
+diff --git a/modules/characters/src/actions.ts b/modules/characters/src/actions.ts
+index 407274f3b6..e64eb7f0c0 100644
+--- a/modules/characters/src/actions.ts
++++ b/modules/characters/src/actions.ts
+@@ -32,8 +32,8 @@ export const charactersActions = {
+   /** A published character as the 成果库 and side panel show it (artifact-positioning A4): Markdown of its instructions and tools. */
+   artifactPreview: characterArtifactPreviewAction,
+   /** The roles (role-service-design §3), defined in the contracts where the Assistant, Coding and plugins find them. */
+-  signedTemplates: characterRoleActions.signedTemplates,
+-  adoptSigned: characterRoleActions.adoptSigned,
++  pluginTemplates: characterRoleActions.pluginTemplates,
++  adoptPluginTemplate: characterRoleActions.adoptPluginTemplate,
+   fromTemplate: characterRoleActions.fromTemplate,
+   rolesRead: characterRoleActions.read,
+   rolesList: characterRoleActions.list,
+diff --git a/packages/contracts/src/modules/characters.ts b/packages/contracts/src/modules/characters.ts
+index ba861d855f..a778ae4fd0 100644
+--- a/packages/contracts/src/modules/characters.ts
++++ b/packages/contracts/src/modules/characters.ts
+@@ -155,9 +155,10 @@ type CharacterTemplateRequest = { origin: BlueprintPartOrigin; request_id: strin
+ export type CharacterTemplateAdoptionInput = CharacterTemplateRequest & CharacterTemplateSelection<RoleTemplate>;
+ 
+ const observation = { type: "string", pattern: "\\S" } as const;
+-export interface SignedCharacterTemplateRef { install_id: string; generation: string; role_id: string }
+-export interface SignedCharacterTemplate extends SignedCharacterTemplateRef { name: string; purpose: string }
+-const signedTemplateRef = { install_id: observation, generation: observation, role_id: observation };
++/** A role a Plugin running in this project offers as a template: the Plugin's id (its `plugin_uuid`) and the role's id name it. */
++export interface PluginRoleTemplateRef { plugin_id: string; role_id: string }
++export interface PluginRoleTemplate extends PluginRoleTemplateRef { name: string; purpose: string; plugin_title: string }
++const pluginTemplateRef = { plugin_id: observation, role_id: observation };
+ const templateRequest = { origin: BLUEPRINT_PART_ORIGIN_SCHEMA, request_id: observation };
+ // TextRef's combinations are checked by the SDK after the gateway checks the wire envelope.
+ type CharacterTemplateAdoptionEnvelope = CharacterTemplateRequest & CharacterTemplateSelection<InferActionInput<typeof ROLE_TEMPLATE_SCHEMA>>;
+@@ -197,8 +198,8 @@ function roleAction<I, O>(capabilityId: string, version: number, operation: "que
+  * work there is no project layer. Choosing a role grants nothing: a role only narrows what a task already opens.
+  */
+ export const characterRoleActions: {
+-  signedTemplates: ActionDefinition<Record<string, never>, { templates: SignedCharacterTemplate[] }>;
+-  adoptSigned: ActionDefinition<SignedCharacterTemplateRef & { request_id: string }, CharacterTemplateAdoptionResult>;
++  pluginTemplates: ActionDefinition<Record<string, never>, { templates: PluginRoleTemplate[] }>;
++  adoptPluginTemplate: ActionDefinition<PluginRoleTemplateRef & { request_id: string }, CharacterTemplateAdoptionResult>;
+   fromTemplate: ActionDefinition<CharacterTemplateAdoptionInput, CharacterTemplateAdoptionResult>;
+   read: ActionDefinition<CharacterRoleReadInput, CharacterRoleReadOutput>;
+   list: ActionDefinition<CharacterRoleListInput, CharacterRoleCatalog>;
+@@ -211,10 +212,10 @@ export const characterRoleActions: {
+   restore: ActionDefinition<CharacterRestoreInput, { role: CharacterRole }>;
+   defaults: ActionDefinition<CharacterDefaultSelection, { defaults: CharacterDefaults; effective: EffectiveCharacterSelection }>;
+ } = {
+-  signedTemplates: roleAction("characters.roles.templates.list", 1, "query", "随包角色", "列出此项目可采用的签名插件角色", ["user"], {
+-    input: objectSchema({}), output: objectSchema({ templates: { type: "array", items: objectSchema({ ...signedTemplateRef, name: observation, purpose: observation }) } }) }),
+-  adoptSigned: roleAction("characters.roles.templates.adopt", 1, "command", "采用随包角色", "从选定安装的签名正文创建项目角色", ["user"], {
+-    input: objectSchema({ ...signedTemplateRef, request_id: observation }), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
++  pluginTemplates: roleAction("characters.roles.templates.list", 1, "query", "随包角色", "列出此项目运行中的插件提供的角色", ["user"], {
++    input: objectSchema({}), output: objectSchema({ templates: { type: "array", items: objectSchema({ ...pluginTemplateRef, name: observation, purpose: observation, plugin_title: observation }) } }) }),
++  adoptPluginTemplate: roleAction("characters.roles.templates.adopt", 1, "command", "采用随包角色", "按插件与角色找到随包角色，用插件提供的正文创建项目角色", ["user"], {
++    input: objectSchema({ ...pluginTemplateRef, request_id: observation }), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
+   fromTemplate: roleAction("characters.from_template", 1, "command", "采用角色模板", "按已确认的选择创建或复用角色；同一请求重放原回执",
+     ["user"], { input: CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA, output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
+   read: roleAction("characters.roles.read", 1, "query", "批读角色与采用回执", "按角色引用或采用请求读取角色及回执",
+diff --git a/packages/contracts/src/services/agent-definitions.ts b/packages/contracts/src/services/agent-definitions.ts
+index ae6c8d4a3f..fd4f433f2e 100644
+--- a/packages/contracts/src/services/agent-definitions.ts
++++ b/packages/contracts/src/services/agent-definitions.ts
+@@ -23,20 +23,9 @@ export const servicesAgentDefinitionsContract = {
+ export const AGENT_PROMPT_MAX_CHARS = 20_000;
+ 
+ /**
+- * The exact signed default of a role. A user edit is identified separately, never attributed to this signature. A method is a Skill and
+- * is named by `SkillRef` only (specs/capability-pack/contract-design.md §2.2); `kind` stays so stored `prompt_uses.source_ref` rows read
+- * as they were written.
+- */
+-export interface SignedAgentReference {
+-  source: { kind: "plugin"; plugin_id: string; plugin_version: string; publisher_signature: string };
+-  kind: "role";
+-  entry_id: string;
+-}
+-
+-/**
+- * The exact reference to one Skill (specs/skill-packs/contract-design.md §4.3): the signed source of `SignedAgentReference` with the
+- * Skill's own `version`, and the installation of `SignedAgentInstallation`. A round freezes these; a read is refused, never moved to
+- * another version, once any part of it is no longer current. Delegation's "this round's Skills" use it too (batch 09, 9-1).
++ * The exact reference to one Skill (specs/skill-packs/contract-design.md §4.3): the Skill's owner and its own `version`, with the
++ * installation that registered it. A round freezes these; a read is refused, never moved to another version, once any part of it is
++ * no longer current. Delegation's "this round's Skills" use it too (batch 09, 9-1).
+  */
+ export interface SkillRef {
+   source: { kind: "plugin"; plugin_id: string; plugin_version: string; publisher_signature: string };
+@@ -46,20 +35,6 @@ export interface SkillRef {
+   installation_generation: string;
+ }
+ 
+-/** Current installation selected by the Host, checked again at each new handoff. */
+-export interface SignedAgentInstallation {
+-  install_id: string;
+-  installation_generation: string;
+-  project_id: string | null;
+-}
+-
+-export interface SignedAgentMaterial {
+-  default_ref: SignedAgentReference;
+-  effective: "default" | "user";
+-  user_revision: number | null;
+-  body: string;
+-}
+-
+ /** Who a definition comes from. */
+ export type AgentDefinitionSource =
+   | { kind: "system"; module: string; title: string }
+@@ -74,7 +49,6 @@ export type AgentDefinitionSource =
+ export type AgentPromptKind = "agent" | "instruction";
+ 
+ export interface AgentPromptRegistration extends LocalizedAgentBody {
+-  default_ref?: SignedAgentReference;
+   prompt_id: string;
+   /** The shipped default's version. A newer default after the person's edit is shown as “default updated”. */
+   version: number;
+@@ -129,7 +103,7 @@ export interface AgentSkillRegistration extends LocalizedAgentBody {
+ 
+ /**
+  * A registered method as its owner declared it. Who may read it, and its exact reference (`SkillRef`), are the shared catalog's
+- * (`skills.catalog.list@1`): this view names no second reference. A signed role is listed once, with the roles.
++ * (`skills.catalog.list@1`): this view names no second reference.
+  */
+ export interface AgentSkillView {
+   /** The installation that registered it, for a signed package's. */
+@@ -158,16 +132,15 @@ export interface AgentPromptView {
+   title: string;
+   purpose: string;
+   used_by: string[];
+-  default_ref?: SignedAgentReference;
+   default_version: number;
+   default_body: string;
+   /** What runs now: the person's version when there is one, otherwise the default. */
+   effective: "default" | "user";
+   body: string;
+-  user?: { revision: number; base_version: number; default_ref?: SignedAgentReference; updated_at: string };
++  user?: { revision: number; base_version: number; updated_at: string };
+   /** The shipped default moved on after the person's edit; their version still runs until they choose. */
+   default_updated: boolean;
+-  last_used?: { source_ref?: SignedAgentReference; at: string; version: number; user_revision: number | null; caller: string };
++  last_used?: { at: string; version: number; user_revision: number | null; caller: string };
+ }
+ 
+ export interface AgentRoleView {
+@@ -188,7 +161,6 @@ export interface AgentRoleView {
+ 
+ /** A saved edit, for history and restore. */
+ export interface AgentPromptRevision {
+-  default_ref?: SignedAgentReference;
+   revision: number;
+   body: string | null;
+   base_version: number;
+@@ -200,7 +172,6 @@ export interface AgentPromptRevision {
+ 
+ /** What a model call used: the registered prompt, and whether it was the person's version. */
+ export interface AgentPromptUse {
+-  source_ref?: SignedAgentReference;
+   key: string;
+   version: number;
+   user_revision: number | null;
+diff --git a/packages/contracts/src/services/assistant.ts b/packages/contracts/src/services/assistant.ts
+index f808c0de07..2d0c1beea6 100644
+--- a/packages/contracts/src/services/assistant.ts
++++ b/packages/contracts/src/services/assistant.ts
+@@ -2,7 +2,7 @@ import type { AssistantSubtaskBinding } from "./assistant-subtasks.js";
+ export type { AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-subtasks.js";
+ import type { CharacterRoleVersionRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
+ import type { MaterialRef } from "../platform/project-materials.js";
+-import type { SignedAgentReference, SignedAgentInstallation, SkillRef } from "./agent-definitions.js";
++import type { SkillRef } from "./agent-definitions.js";
+ import type { SkillCatalogEntry, SkillPick } from "./skills.js";
+ import type { AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-memory.js";
+ export type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, AssistantRoundMemory } from "./assistant-memory.js";
+@@ -638,19 +638,19 @@ export interface AssistantUsage {
+ 
+ /**
+  * What the person chose with “/” for one round (specs/capability-pack/contract-design.md §2.2): a Skill of the shared catalog by its exact
+- * reference, or a signed package's role material by its signed default and installation. Nothing else names a method.
++ * reference, or a running Plugin's role material by the Plugin's id (its `plugin_uuid`) and the role's id. Nothing else names a method.
+  */
+ export type AssistantMethodSelection =
+   | { kind: "skill"; ref: SkillRef }
+-  | { kind: "role"; /** `signed/<role_id>`. */ method_id: string; version?: number; default_ref: SignedAgentReference; installation: SignedAgentInstallation };
++  | { kind: "role"; plugin_id: string; role_id: string };
+ 
+ /**
+- * What a work in this scope may follow: a Skill the shared catalog (`skills.catalog.list@1`) offers the Assistant here, or a signed
+- * package's role material.
++ * What a work in this scope may follow: a Skill the shared catalog (`skills.catalog.list@1`) offers the Assistant here, or the role
++ * material of a Plugin running here.
+  */
+ export type AssistantMethod =
+   | { kind: "skill"; skill: SkillCatalogEntry }
+-  | (Extract<AssistantMethodSelection, { kind: "role" }> & { plugin_id: string; plugin_title: string; version: number; name: string; summary: string });
++  | (Extract<AssistantMethodSelection, { kind: "role" }> & { plugin_title: string; name: string; summary: string });
+ 
+ /**
+  * `material`: new items elsewhere (Feed, Inbox…) that share a Goal with the work — a light notice, merged per work.

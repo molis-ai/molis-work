@@ -1,0 +1,1038 @@
+From 975666c47ae074f9aa394053ae2a1959368ff824 Mon Sep 17 00:00:00 2001
+From: yijunw0212 <yijunw0212@gmail.com>
+Date: Sat, 5 Dec 2026 04:38:33 -0800
+Subject: [PATCH] =?UTF-8?q?=E5=8F=96=E6=B6=88=E6=AF=8F=E9=A1=B5=E5=9B=9B?=
+ =?UTF-8?q?=E4=B8=AA=E6=A1=86=E5=8C=BA=E7=9A=84=E4=B8=8A=E9=99=90=EF=BC=8C?=
+ =?UTF-8?q?=E5=8F=AA=E6=8C=82=E8=BD=BD=E5=8F=AF=E8=A7=81=E6=A1=86=E5=8C=BA?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+插件页面可以预留第五个及后续框区。占位滚出可见范围时卸载控件，滚回来时按当前状态重建。
+补上六个框区在滚动容器里切换的测试。
+
+Co-Authored-By: Codex <noreply@openai.com>
+---
+ .../browser/plugin-frame/connection-need.ts   |  35 ++-
+ .../src/browser/plugin-frame/framed-area.ts   | 295 ++++++++++--------
+ .../src/browser/plugin-frame/over-frame.ts    |  39 ++-
+ .../browser/plugin-frame/package-install.ts   |  33 +-
+ .../src/browser/plugin-frame/parent.ts        |   2 +-
+ .../plugin-frame/surface-slot-child.ts        |   2 +-
+ .../plugin-frame/surface-slot-parent.ts       |  30 +-
+ .../browser/plugin-frame/task-grants-area.ts  |  28 +-
+ .../src/browser/plugin-frame/types.ts         |   3 +-
+ docs/platform/UI-PLATFORM.md                  |   2 +-
+ .../S-package-install-sheet.md                |   2 +-
+ .../security-invariants/S-task-grants-area.md |   2 +-
+ tests/images-plugin.e2e.test.ts               |   3 +-
+ ...ty-invariants-task-grants-area.e2e.test.ts |  58 +++-
+ 14 files changed, 326 insertions(+), 208 deletions(-)
+
+diff --git a/apps/workbench/src/browser/plugin-frame/connection-need.ts b/apps/workbench/src/browser/plugin-frame/connection-need.ts
+index 4febc8d528..e067caa576 100644
+--- a/apps/workbench/src/browser/plugin-frame/connection-need.ts
++++ b/apps/workbench/src/browser/plugin-frame/connection-need.ts
+@@ -114,7 +114,7 @@ function loginSteps(c: Card) {
+   };
+   /** A key typed in the card: an image target's is checked, saved, pinned and put on it by C2 in one pass; a service's through the connections page's own check-before-save. */
+   const save = (entry: Entry) => {
+-    const input = entry.area.surface.querySelector<HTMLInputElement>(KEY), value = input?.value.trim() ?? "";
++    const input = entry.area.surface?.querySelector<HTMLInputElement>(KEY), value = input?.value.trim() ?? "";
+     if (!value) { input?.focus(); return; }
+     void c.act(entry, async () => {
+       if (entry.target.kind === "image") { const answer = await c.host<Read>(entry, { operation: "save_key", api_key: value }); if (live(entry)) c.settle(entry, answer); return; }
+@@ -150,8 +150,9 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas:
+   const close = (key: string) => { const entry = entries.get(key); if (!entry) return; stopAuth(entry); entry.area.close(); entries.delete(key); };
+   scope.own(() => { opening.clear(); for (const key of [...entries.keys()]) close(key); });
+   const draw = (entry: Entry) => {
+-    if (!live(entry)) return;
+-    const surface = entry.area.surface, typed = surface.querySelector<HTMLInputElement>(KEY)?.value ?? "";
++    const surface = entry.area.surface;
++    if (!surface || !live(entry)) return;
++    const typed = surface.querySelector<HTMLInputElement>(KEY)?.value ?? "";
+     surface.dataset.stage = entry.stage;
+     entry.area.redraw(connectionNeedHtml(translate, owner, entry as ConnectionNeedView & { read: Read }));
+     const key = surface.querySelector<HTMLInputElement>(KEY); if (key) key.value = typed;
+@@ -159,11 +160,11 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas:
+   /** Folds the card into its one line, after the page has its answer; the focus, if it was in the card, lands on the line. */
+   const fold = (entry: Entry, line: string, outcome?: UiConnectionNeedOutcome) => {
+     stopAuth(entry);
+-    const held = entry.area.surface.contains(document.activeElement);
++    const held = entry.area.surface?.contains(document.activeElement);
+     if (outcome && !entry.answered) { entry.answered = true; send("done", entry.id, { outcome }); }
+     entry.heights.narrow = entry.heights.wide = CONNECTION_NEED_HEIGHTS.line;
+     entry.stage = "line"; entry.line = line; entry.busy = false; draw(entry);
+-    if (held) entry.area.surface.querySelector<HTMLElement>("[role=status]")?.focus({ preventScroll: true });
++    if (held) entry.area.surface?.querySelector<HTMLElement>("[role=status]")?.focus({ preventScroll: true });
+   };
+   const c: Card = {
+     t, scope, live, draw, host: (entry, body) => ask(entry.target, body),
+@@ -237,7 +238,7 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas:
+   /** A press on one of the card's controls: the six checks of §3.3 (18 P3), then at most one step. */
+   const press = (entry: Entry, event: MouseEvent) => {
+     const control = (event.target as Element).closest<HTMLElement>("[data-framed-control]");
+-    if (!control || !entry.area.surface.contains(control)) return;
++    if (!control || !entry.area.surface?.contains(control)) return;
+     event.preventDefault();
+     const refusal = entry.area.gate(event, control);
+     if (refusal?.reason === "silent" || refusal?.reason === "cramped" || entry.busy || !live(entry) || !entry.read) return;
+@@ -285,14 +286,22 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas:
+     if (!scope.alive || !scope.visible) { fail(); return; }
+     if (read.connection?.state === "connected") { send("done", message.id, { outcome: { status: "connected", account: { label: read.connection.label } } }); return; }
+     const heights = { narrow: CONNECTION_NEED_HEIGHTS.narrow, wide: CONNECTION_NEED_HEIGHTS.wide } as { narrow: number; wide: number };
+-    const area = areas.open({ heights, onHeight: height => send("size", entries.get(key)?.id ?? message.id, { height }) });
+-    if (!area) { fail(); return; }
+-    area.surface.className = "mw-platform-area connection-need-area";
+-    area.surface.dataset.connectionNeedArea = "";
+-    area.surface.setAttribute("aria-label", wordsFor(target)("common.connection-need.connect-name-owner", { name: read.service_title, owner }));
++    let draft = "";
++    const area = areas.open({ heights, onHeight: height => send("size", entries.get(key)?.id ?? message.id, { height }),
++      mount(surface) {
++        surface.className = "mw-platform-area connection-need-area";
++        surface.dataset.connectionNeedArea = "";
++        surface.setAttribute("aria-label", wordsFor(target)("common.connection-need.connect-name-owner", { name: read.service_title, owner }));
++        surface.addEventListener("click", event => press(entry, event));
++        draw(entry);
++        const input = surface.querySelector<HTMLInputElement>(KEY);
++        if (input) input.value = draft;
++        draft = "";
++        return () => { draft = surface.querySelector<HTMLInputElement>(KEY)?.value ?? ""; };
++      },
++    });
+     const entry: Entry = { id: message.id, key, target, area, heights, read, stage: "ask", accounts: [], note: "", danger: false, busy: false, answered: false };
+     entries.set(key, entry);
+-    area.surface.addEventListener("click", event => press(entry, event));
+     send("shown", entry.id, { service: read.service_title });
+     // Cancelled once on this page: asked again, only the folded line shows, opened by the person (§13.5 三第 1 条).
+     if (refused.has(key)) { heights.narrow = heights.wide = CONNECTION_NEED_HEIGHTS.line; entry.stage = "line"; entry.line = t("common.connection-need.not-connected"); draw(entry); return; }
+@@ -336,7 +345,7 @@ export function childConnectionNeed(port: MessagePort, scope: FrameScope): Child
+     entry.restoreLabel?.();
+     entry.element.style.removeProperty("height"); up({ type: "connection-need-close", id });
+   };
+-  const places = childPlaces(scope, (id, box) => up({ type: "connection-need-layout", id, box }), id => close(id));
++  const places = childPlaces(scope, (id, box) => up({ type: "connection-need-layout", id, box }), id => close(id), "framed");
+   scope.own(() => { for (const id of [...entries.keys()]) close(id); });
+   port.addEventListener("message", (event: MessageEvent<ConnectionNeedDown>) => {
+     const message = event.data, entry = entries.get(message.id), kind = typeof message.type === "string" && message.type.startsWith("connection-need-") ? message.type.slice(16) : "";
+diff --git a/apps/workbench/src/browser/plugin-frame/framed-area.ts b/apps/workbench/src/browser/plugin-frame/framed-area.ts
+index b96b0fb17a..dd0805eda2 100644
+--- a/apps/workbench/src/browser/plugin-frame/framed-area.ts
++++ b/apps/workbench/src/browser/plugin-frame/framed-area.ts
+@@ -4,13 +4,10 @@ import type { FrameBox, FrameScope, Translate } from "./types.js";
+ /**
+  * A platform area drawn outside an opaque plugin page, over a place the page keeps for it (specs/proactive-assistant/
+  * task-grants-platform-area.md §3.1–§3.3). The page only reports where its empty element is; the trusted document draws the
+- * area as a sibling of the frame, follows that place, and lets a control in it act only on a real, deliberate press. Every
+- * area a page has goes through the one registry of its page (`pageFramedAreas`): the task reads area does now, and the
+- * connection card of specs/assistant-service-connections §13.5 is to (four areas a page in all, whatever their kind).
++ * area as a sibling of the frame while the place is in view. All kinds share the page's registry and its checks for a
++ * real, deliberate press.
+  */
+ 
+-/** At most this many areas on one page, of every kind together. */
+-export const FRAMED_AREA_LIMIT = 4;
+ /** Narrower than this the area is not drawn; a page narrower than it hides the area. */
+ export const FRAMED_AREA_MIN_WIDTH = 280;
+ /** The width from which an area takes its wide height step. */
+@@ -51,18 +48,20 @@ export interface FramedAreaOptions {
+   readonly whole?: boolean;
+   /** Says when the height the page should give its element changes: a step, or 0 while the frame is too narrow for the area. */
+   onHeight(height: number): void;
++  /** Draws the current content and wires its controls on each mount. The optional cleanup runs on unmount. */
++  mount(surface: HTMLElement): void | (() => void);
+   /** Geometry stays local. The consumer may drop its view when the area stops showing. */
+   onShown?(shown: boolean): void;
+ }
+ 
+ export interface FramedArea {
+-  /** Clips the area to the frame's visible box. */
+-  readonly holder: HTMLDivElement;
+-  /** What the kind draws into; carries `data-framed-area-head` and `data-framed-area-foot` parts for the hit test. */
+-  readonly surface: HTMLElement;
++  /** The trusted surface while its slot is in view. */
++  readonly surface: HTMLElement | null;
++  /** Whether the mounted area is showing, including the overlap check. */
++  readonly shown: boolean;
+   /** Height already reserved for the current width, or -1 before the first layout. */
+   readonly height: number;
+-  /** Follows the page's reported box; `null` hides the area until the next box. */
++  /** Follows the page's reported box while visible. A missing or out-of-view box unmounts the surface. */
+   layout(box: FrameBox | null): void;
+   /**
+    * Replaces what the area shows. A control that had the keyboard focus (by its `data-framed-control` name) has it again, and
+@@ -79,7 +78,7 @@ const rect = (box: DOMRectReadOnly): Rect => ({ left: box.left, top: box.top, ri
+ const meet = (a: Rect, b: Rect): Rect => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
+ // Half a CSS pixel of tolerance: layout rounds, a person's area does not move by less.
+ const within = (inner: Rect, outer: Rect) => inner.left >= outer.left - .5 && inner.top >= outer.top - .5 && inner.right <= outer.right + .5 && inner.bottom <= outer.bottom + .5;
+-const crosses = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
++const crosses = (a: Rect, b: Rect) => Math.max(a.left, b.left) < Math.min(a.right, b.right) && Math.max(a.top, b.top) < Math.min(a.bottom, b.bottom);
+ const same = (a: Rect | null, b: Rect | null) => a === b || Boolean(a && b && Math.abs(a.left - b.left) < .5 && Math.abs(a.top - b.top) < .5
+   && Math.abs(a.right - b.right) < .5 && Math.abs(a.bottom - b.bottom) < .5);
+ const clips = (element: Element) => { const style = getComputedStyle(element); return style.overflowX !== "visible" || style.overflowY !== "visible"; };
+@@ -90,36 +89,47 @@ const clips = (element: Element) => { const style = getComputedStyle(element); r
+  * resized, the shell laid out again) restarts the steady time as well.
+  */
+ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, visible: () => boolean, t: Translate) {
++  // Only slots reported in view need to follow subsequent movements of the shell.
+   const areas = new Set<Entry>();
+   const view = root.ownerDocument.defaultView ?? window;
+   let scheduled = 0;
+-  interface Entry { area: FramedArea; box: FrameBox | null; shown: Rect | null; movedAt: number; height: number; step: number; crossed: boolean;
++  interface Mounted { holder: HTMLElement; surface: HTMLElement; notice: HTMLElement; cleanup?: void | (() => void) }
++  interface Entry { dom: Mounted | null; box: FrameBox | null; shown: Rect | null; movedAt: number; height: number; step: number; crossed: boolean;
+     focus: { name: string; at: number } | null; redrawing: boolean; press: { at: number; shown: Rect | null } | null;
+-    reported: boolean; cramped: boolean; notice: HTMLElement; options: FramedAreaOptions; place(): void }
++    reported: boolean; cramped: boolean; options: FramedAreaOptions }
+ 
+   /**
+-   * The tallest an area can be and still lie wholly in view once scrolled there: no taller than the frame, the window or any
+-   * clipping box of the trusted document it is drawn in (the same boxes `wholeInView` checks). Sizes, not where they are now, so
+-   * scrolling the shell does not change it.
++   * All areas share the frame's visible rectangle. Their reserved height uses the sizes of these boxes, so scrolling
++   * the shell changes which areas mount without changing the height reserved for them.
+    */
+-  const room = (owner: DOMRect) => {
++  const measureFrame = () => {
++    const owner = frame.getBoundingClientRect();
++    let clip = meet(owner, { left: 0, top: 0, right: view.innerWidth, bottom: view.innerHeight });
+     let tallest = Math.min(owner.height, view.innerHeight);
+-    for (let node: HTMLElement | null = root; node && node !== root.ownerDocument.documentElement; node = node.parentElement)
+-      if (clips(node)) tallest = Math.min(tallest, node.clientHeight);
+-    return Math.max(0, Math.floor(tallest));
++    for (let node: HTMLElement | null = root; node && node !== root.ownerDocument.documentElement; node = node.parentElement) {
++      if (!clips(node)) continue;
++      tallest = Math.min(tallest, node.clientHeight);
++      clip = meet(clip, node.getBoundingClientRect());
++    }
++    return { owner, clip, room: Math.max(0, Math.floor(tallest)) };
+   };
+   /** Where the frame shows on screen, for one entry: its box clamped to the frame, and whether the frame is wide enough at all. */
+-  const place = (entry: Entry) => {
+-    const { holder, surface } = entry.area, box = entry.box, owner = frame.getBoundingClientRect();
++  const place = (entry: Entry, { owner, clip, room }: ReturnType<typeof measureFrame>) => {
++    const box = entry.box;
+     const fits = owner.width >= FRAMED_AREA_MIN_WIDTH;
+     const width = box ? Math.min(owner.width, Math.max(FRAMED_AREA_MIN_WIDTH, box.width)) : 0;
+     // The step follows the width the area is drawn at, lowered to the room there is here and in the page; without a box the element keeps the height it has.
+     if (box) entry.step = width >= FRAMED_AREA_WIDE_FROM ? entry.options.heights.wide : entry.options.heights.narrow;
+-    const height = !fits ? 0 : box ? Math.min(entry.step, room(owner), entry.options.whole ? Infinity : box.room ?? Infinity) : entry.height;
++    const height = !fits ? 0 : box ? Math.min(entry.step, room, entry.options.whole ? Infinity : box.room ?? Infinity) : entry.height;
+     if (height !== entry.height) { entry.height = height; entry.options.onHeight(height); }
+-    if (!box || !fits || !visible() || !scope.visible) { hide(entry); return; }
+-    if (overFrame(root, owner, holder, surface, { x: Math.min(box.x, owner.width - width), y: box.y, width, height })) holder.hidden = false;
+-    else hide(entry);
++    if (!box || !areas.has(entry) || !height || !visible() || !scope.visible || root.ownerDocument.hidden) { unmount(entry); return; }
++    const left = owner.left + box.x, top = owner.top + box.y;
++    const x = Math.min(box.x, owner.width - width);
++    const slot = { left, top, right: left + box.width, bottom: top + box.height };
++    const overlay = { left: owner.left + x, top, right: owner.left + x + width, bottom: top + height };
++    if (!crosses(clip, meet(slot, overlay))) { unmount(entry); return; }
++    const dom = entry.dom ?? mount(entry);
++    overFrame(root, owner, dom.holder, dom.surface, { x, y: box.y, width, height });
+   };
+   /**
+    * Whether the area as drawn is under its floor: a scrolling part shows less than `FRAMED_AREA_BODY_LEAST` (or less than all it
+@@ -127,8 +137,8 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
+    * for a `whole` area, the platform's measure draws it lower than its step at all. Measured from what is drawn, never from what the page says, so a
+    * page cannot talk its way past it.
+    */
+-  const cramped = (entry: Entry) => {
+-    const { surface } = entry.area, own = rect(surface.getBoundingClientRect());
++  const cramped = (entry: Entry, surface: HTMLElement) => {
++    const own = rect(surface.getBoundingClientRect());
+     if (entry.options.whole && own.bottom - own.top < entry.step - .5) return true;
+     for (const part of surface.querySelectorAll<HTMLElement>("[data-framed-scroll]"))
+       if (part.clientHeight < Math.min(FRAMED_AREA_BODY_LEAST, part.scrollHeight) - .5) return true;
+@@ -136,148 +146,169 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
+     return fixed.some(part => !within(rect(part.getBoundingClientRect()), own));
+   };
+   /** Under the floor the area's controls are not drawn (and cannot take a press or the focus); one plain line says why. */
+-  const crampedState = (entry: Entry, now: number) => {
+-    const under = !entry.area.holder.hidden && cramped(entry);
++  const crampedState = (entry: Entry, dom: Mounted, now: number) => {
++    const under = cramped(entry, dom.surface);
+     if (under === entry.cramped) return;
+     entry.cramped = under; entry.movedAt = now;
+-    const { surface } = entry.area;
++    const { surface } = dom;
+     surface.inert = under; surface.style.visibility = under ? "hidden" : "";
+-    entry.notice.hidden = !under;
++    dom.notice.hidden = !under;
+   };
+-  const hide = (entry: Entry) => { entry.area.holder.hidden = true; entry.shown = null; };
+   const report = (entry: Entry, shown: boolean) => {
+     if (entry.reported === shown) return;
+     entry.reported = shown; entry.options.onShown?.(shown);
+   };
+ 
++  function unmount(entry: Entry) {
++    const dom = entry.dom;
++    if (!dom) return;
++    dom.cleanup?.();
++    entry.dom = null;
++    dom.holder.remove();
++    entry.shown = null; entry.press = null; entry.focus = null;
++    entry.crossed = false; entry.cramped = false;
++    report(entry, false);
++  }
++
+   /** One frame: place every area, note which moved, hide the ones that cross another, and show which are not ready yet. */
+   const tick = () => {
+     scheduled = 0;
+     if (!scope.alive || !areas.size) return;
+-    const now = performance.now();
++    const now = performance.now(), geometry = measureFrame();
++    const mounted: Entry[] = [];
+     for (const entry of areas) {
+-      entry.place();
+-      crampedState(entry, now);
+-      const shown = entry.area.holder.hidden ? null : rect(entry.area.surface.getBoundingClientRect());
++      place(entry, geometry);
++      if (!entry.dom) continue;
++      mounted.push(entry);
++      crampedState(entry, entry.dom, now);
++      const shown = rect(entry.dom.surface.getBoundingClientRect());
+       if (!same(shown, entry.shown)) { entry.shown = shown; entry.movedAt = now; }
+     }
+-    for (const entry of areas) {
++    for (const entry of mounted) {
++      const { holder, surface } = entry.dom!;
+       // Two areas crossing could pair one's header with the other's switches (§3.1): both hide until they part.
+-      const crossed = Boolean(entry.shown) && [...areas].some(other => other !== entry && other.shown && crosses(entry.shown!, other.shown));
+-      if (crossed !== entry.crossed) { entry.crossed = crossed; entry.area.holder.style.visibility = crossed ? "hidden" : ""; entry.area.holder.inert = crossed; }
+-      report(entry, Boolean(entry.shown && !crossed && !root.ownerDocument.hidden));
++      const crossed = mounted.some(other => other !== entry && crosses(entry.shown!, other.shown!));
++      if (crossed !== entry.crossed) { entry.crossed = crossed; holder.style.visibility = crossed ? "hidden" : ""; holder.inert = crossed; }
++      report(entry, !crossed);
+       // Not ready yet (§3.3): within the steady time every control, and a control the focus only just reached, is faded and
+       // said to be unavailable, so a person sees why a press does nothing now.
+       const settling = now - entry.movedAt < FRAMED_AREA_STEADY_MS;
+       const focused = entry.focus && now - entry.focus.at < FRAMED_AREA_STEADY_MS ? entry.focus.name : null;
+-      if (settling !== entry.area.surface.hasAttribute("data-unready")) entry.area.surface.toggleAttribute("data-unready", settling);
+-      for (const control of entry.area.surface.querySelectorAll<HTMLElement>("[data-framed-control]")) {
++      if (settling !== surface.hasAttribute("data-unready")) surface.toggleAttribute("data-unready", settling);
++      for (const control of surface.querySelectorAll<HTMLElement>("[data-framed-control]")) {
+         const unready = settling || control.dataset.framedControl === focused;
+         if (unready !== control.hasAttribute("aria-disabled")) { if (unready) control.setAttribute("aria-disabled", "true"); else control.removeAttribute("aria-disabled"); }
+       }
+     }
+-    if (scope.visible) scheduled = view.requestAnimationFrame(tick);
++    run();
+   };
+   const run = () => { if (!scheduled && areas.size && scope.visible) scheduled = view.requestAnimationFrame(tick); };
+-  scope.whenVisible(() => { for (const entry of areas) entry.movedAt = performance.now(); run(); return () => { view.cancelAnimationFrame(scheduled); scheduled = 0; for (const entry of areas) { hide(entry); report(entry, false); } }; });
+-  scope.own(() => { view.cancelAnimationFrame(scheduled); for (const entry of [...areas]) entry.area.close(); });
+-
+-  /** Whether the whole area is in view: the frame's visible box, the window and every clipping box of the trusted document. */
+-  const wholeInView = (entry: Entry, shown: Rect) => {
+-    let room = meet(rect(frame.getBoundingClientRect()), { left: 0, top: 0, right: view.innerWidth, bottom: view.innerHeight });
+-    for (let node = entry.area.holder.parentElement; node && node !== root.ownerDocument.documentElement; node = node.parentElement)
+-      if (clips(node)) room = meet(room, rect(node.getBoundingClientRect()));
+-    return within(shown, room);
+-  };
++  scope.whenVisible(() => { run(); return () => { view.cancelAnimationFrame(scheduled); scheduled = 0; for (const entry of areas) unmount(entry); }; });
++  scope.own(() => { view.cancelAnimationFrame(scheduled); for (const entry of areas) unmount(entry); areas.clear(); });
+   /** Whether the control lies wholly inside every scrolling part of the area (a list row half scrolled out does not act). */
+-  const controlInView = (entry: Entry, control: Element) => {
++  const controlInView = (surface: HTMLElement, control: Element) => {
+     const own = rect(control.getBoundingClientRect());
+-    for (let node = control.parentElement; node && node !== entry.area.surface; node = node.parentElement)
++    for (let node = control.parentElement; node && node !== surface; node = node.parentElement)
+       if (clips(node) && !within(own, rect(node.getBoundingClientRect()))) return false;
+     return true;
+   };
+   /** The topmost element at a part's centre is in the area: nothing of the page or the shell lies over it. */
+-  const onTop = (entry: Entry, part: Element | null) => {
++  const onTop = (surface: HTMLElement, part: Element | null) => {
+     if (!part) return false;
+     const box = part.getBoundingClientRect(), hit = root.ownerDocument.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+-    return Boolean(hit && entry.area.surface.contains(hit));
++    return Boolean(hit && surface.contains(hit));
+   };
+ 
++  function mount(entry: Entry): Mounted {
++    const holder = root.ownerDocument.createElement("div"), surface = root.ownerDocument.createElement("section"), notice = root.ownerDocument.createElement("p");
++    holder.dataset.framedArea = "";
++    notice.dataset.framedAreaCramped = ""; notice.hidden = true; notice.setAttribute("role", "status");
++    notice.textContent = t("common.framed-area.window-too-small");
++    // Above the reviews and embeds a page asks for (z-index 1), so neither can lie over it.
++    holder.style.cssText = "position:absolute;overflow:hidden;z-index:2";
++    surface.style.cssText = "position:absolute;box-sizing:border-box";
++    holder.append(surface, notice); root.append(holder);
++    // Capture, so a control's own handler sees the press already noted; the area measured as it was at that moment. A pointerdown a
++    // script dispatched is no press: it must not stand in for the person's before a scripted click.
++    surface.addEventListener("pointerdown", event => {
++      if (!event.isTrusted) return;
++      const now = rect(surface.getBoundingClientRect());
++      if (!same(now, entry.shown)) { entry.shown = now; entry.movedAt = event.timeStamp; }
++      entry.press = { at: event.timeStamp, shown: now };
++    }, true);
++    // The focus is kept by the control's name, so a redraw that puts it back on the same control keeps its time.
++    surface.addEventListener("focusin", event => {
++      const name = (event.target as HTMLElement).dataset?.framedControl ?? "";
++      if (!(entry.redrawing && entry.focus?.name === name)) entry.focus = { name, at: event.timeStamp };
++      run();
++    });
++    surface.addEventListener("focusout", () => { if (!entry.redrawing) entry.focus = null; });
++    const dom: Mounted = { holder, surface, notice };
++    entry.dom = dom;
++    entry.movedAt = performance.now();
++    dom.cleanup = entry.options.mount(surface);
++    return dom;
++  }
++
+   return {
+-    /** A new area, or `null` when the page has its four already. */
+-    open(options: FramedAreaOptions): FramedArea | null {
+-      if (areas.size >= FRAMED_AREA_LIMIT) return null;
+-      const holder = document.createElement("div"), surface = document.createElement("section"), notice = document.createElement("p");
+-      holder.dataset.framedArea = ""; holder.hidden = true;
+-      notice.dataset.framedAreaCramped = ""; notice.hidden = true; notice.setAttribute("role", "status");
+-      notice.textContent = t("common.framed-area.window-too-small");
+-      // Above the reviews and embeds a page asks for (z-index 1), so neither can lie over it.
+-      holder.style.cssText = "position:absolute;overflow:hidden;z-index:2";
+-      surface.style.cssText = "position:absolute;box-sizing:border-box";
+-      holder.append(surface, notice); root.append(holder);
+-      const entry: Entry = { box: null, shown: null, movedAt: performance.now(), height: -1, step: 0, crossed: false, focus: null, redrawing: false, press: null, reported: false, cramped: false, notice, options, place: () => place(entry),
+-        area: {
+-          holder, surface,
+-          get height() { return entry.height; },
+-          layout(box) {
+-            entry.box = box && [box.x, box.y, box.width, box.height].every(Number.isFinite) && box.width > 0
+-              ? { x: box.x, y: box.y, width: box.width, height: box.height, ...typeof box.room === "number" && box.room >= 0 ? { room: Math.floor(box.room) } : {} } : null;
+-            entry.place(); run();
+-          },
+-          redraw(html, rearm) {
+-            const name = entry.focus?.name;
+-            // A scrolling part keeps its place across a redraw, so a row changed low in a list stays where the person left it.
+-            const scrolled = [...surface.querySelectorAll<HTMLElement>("[data-framed-scroll]")].map(part => part.scrollTop);
+-            entry.redrawing = true;
+-            try {
+-              surface.innerHTML = html;
+-              surface.querySelectorAll<HTMLElement>("[data-framed-scroll]").forEach((part, index) => { part.scrollTop = scrolled[index] ?? 0; });
+-              if (name) surface.querySelector<HTMLElement>(`[data-framed-control="${CSS.escape(name)}"]`)?.focus({ preventScroll: true });
+-              if (rearm) {
+-                entry.press = null;
+-                if (entry.focus) entry.focus.at = performance.now();
+-              }
+-            } finally { entry.redrawing = false; }
+-          },
+-          gate(event, control) {
+-            if (!event.isTrusted || !surface.contains(control)) return { reason: "silent" };
+-            // Judged as drawn now, not as the last frame left it.
+-            crampedState(entry, event.timeStamp);
+-            if (entry.cramped) return { reason: "cramped" };
+-            // Measured now, not as the last frame left it: a move within this frame is judged where the area really is.
+-            const shown = holder.hidden ? null : rect(surface.getBoundingClientRect());
+-            if (shown && !same(shown, entry.shown)) { entry.shown = shown; entry.movedAt = event.timeStamp; }
+-            if (!shown || entry.crossed || holder.hidden || !visible() || !wholeInView(entry, shown)) return { reason: "partial", reveal: true };
+-            if (!controlInView(entry, control)) return { reason: "partial", reveal: false };
+-            if (![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => onTop(entry, part))) return { reason: "covered" };
+-            // A press is timed from its pointerdown, as the browser stamped it, never from when this handler runs; one made with the
+-            // keyboard (no pointer, `detail` 0) also needs the focus to have stayed on the control for the steady time.
+-            const keyboard = event.detail === 0, press = entry.press;
+-            entry.press = null;
+-            const at = keyboard ? event.timeStamp : press?.at;
+-            if (at === undefined || at - entry.movedAt < FRAMED_AREA_STEADY_MS || !keyboard && !same(press!.shown, shown)) return { reason: "moved" };
+-            if (keyboard && (!entry.focus || entry.focus.name !== (control as HTMLElement).dataset.framedControl || at - entry.focus.at < FRAMED_AREA_STEADY_MS)) return { reason: "moved" };
+-            return null;
+-          },
+-          close() { if (!areas.delete(entry)) return; holder.remove(); },
+-        } };
+-      // Capture, so a control's own handler sees the press already noted; the area measured as it was at that moment. A pointerdown a
+-      // script dispatched is no press: it must not stand in for the person's before a scripted click.
+-      surface.addEventListener("pointerdown", event => {
+-        if (!event.isTrusted) return;
+-        const now = rect(surface.getBoundingClientRect());
+-        if (!same(now, entry.shown)) { entry.shown = now; entry.movedAt = event.timeStamp; }
+-        entry.press = { at: event.timeStamp, shown: now };
+-      }, true);
+-      // The focus is kept by the control's name, so a redraw that puts it back on the same control keeps its time.
+-      surface.addEventListener("focusin", event => {
+-        const name = (event.target as HTMLElement).dataset?.framedControl ?? "";
+-        if (!(entry.redrawing && entry.focus?.name === name)) entry.focus = { name, at: event.timeStamp };
+-        run();
+-      });
+-      surface.addEventListener("focusout", () => { if (!entry.redrawing) entry.focus = null; });
+-      areas.add(entry);
+-      return entry.area;
++    /** Reserves an area. Its controls live in the trusted document only while its slot is in view. */
++    open(options: FramedAreaOptions): FramedArea {
++      const entry: Entry = { dom: null, box: null, shown: null, movedAt: 0, height: -1, step: 0, crossed: false,
++        focus: null, redrawing: false, press: null, reported: false, cramped: false, options };
++      let closed = false;
++      return {
++        get surface() { return entry.dom?.surface ?? null; },
++        get shown() { return entry.reported; },
++        get height() { return entry.height; },
++        layout(box) {
++          if (closed || !scope.alive) return;
++          entry.box = box && [box.x, box.y, box.width, box.height].every(Number.isFinite) && box.width > 0
++            ? { x: box.x, y: box.y, width: box.width, height: box.height, ...typeof box.room === "number" && box.room >= 0 ? { room: Math.floor(box.room) } : {} } : null;
++          if (entry.box && box?.inView !== false) areas.add(entry);
++          else areas.delete(entry);
++          place(entry, measureFrame()); run();
++        },
++        redraw(html, rearm) {
++          const surface = entry.dom?.surface;
++          if (!surface) return;
++          const name = entry.focus?.name;
++          // A scrolling part keeps its place across a redraw, so a row changed low in a list stays where the person left it.
++          const scrolled = [...surface.querySelectorAll<HTMLElement>("[data-framed-scroll]")].map(part => part.scrollTop);
++          entry.redrawing = true;
++          try {
++            surface.innerHTML = html;
++            surface.querySelectorAll<HTMLElement>("[data-framed-scroll]").forEach((part, index) => { part.scrollTop = scrolled[index] ?? 0; });
++            if (name) surface.querySelector<HTMLElement>(`[data-framed-control="${CSS.escape(name)}"]`)?.focus({ preventScroll: true });
++            if (rearm) {
++              entry.press = null;
++              if (entry.focus) entry.focus.at = performance.now();
++            }
++          } finally { entry.redrawing = false; }
++        },
++        gate(event, control) {
++          const dom = entry.dom;
++          if (!event.isTrusted || !dom || !dom.surface.contains(control)) return { reason: "silent" };
++          const { surface, holder } = dom;
++          // Judged as drawn now, not as the last frame left it.
++          crampedState(entry, dom, event.timeStamp);
++          if (entry.cramped) return { reason: "cramped" };
++          // Measured now, not as the last frame left it: a move within this frame is judged where the area really is.
++          const shown = holder.hidden ? null : rect(surface.getBoundingClientRect());
++          if (shown && !same(shown, entry.shown)) { entry.shown = shown; entry.movedAt = event.timeStamp; }
++          if (!shown || entry.crossed || holder.hidden || !visible() || !within(shown, measureFrame().clip)) return { reason: "partial", reveal: true };
++          if (!controlInView(surface, control)) return { reason: "partial", reveal: false };
++          if (![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => onTop(surface, part))) return { reason: "covered" };
++          // A press is timed from its pointerdown, as the browser stamped it, never from when this handler runs; one made with the
++          // keyboard (no pointer, `detail` 0) also needs the focus to have stayed on the control for the steady time.
++          const keyboard = event.detail === 0, press = entry.press;
++          entry.press = null;
++          const at = keyboard ? event.timeStamp : press?.at;
++          if (at === undefined || at - entry.movedAt < FRAMED_AREA_STEADY_MS || !keyboard && !same(press!.shown, shown)) return { reason: "moved" };
++          if (keyboard && (!entry.focus || entry.focus.name !== (control as HTMLElement).dataset.framedControl || at - entry.focus.at < FRAMED_AREA_STEADY_MS)) return { reason: "moved" };
++          return null;
++        },
++        close() { closed = true; areas.delete(entry); unmount(entry); },
++      };
+     },
+   };
+ }
+diff --git a/apps/workbench/src/browser/plugin-frame/over-frame.ts b/apps/workbench/src/browser/plugin-frame/over-frame.ts
+index b7d664db68..a3b0a076fc 100644
+--- a/apps/workbench/src/browser/plugin-frame/over-frame.ts
++++ b/apps/workbench/src/browser/plugin-frame/over-frame.ts
+@@ -17,10 +17,28 @@ export function overFrame(root: HTMLElement, owner: DOMRectReadOnly, holder: HTM
+ /**
+  * The page's half of every such sibling: reports, every frame while it has places, where each empty element is, in the frame's
+  * coordinates. A hidden document, an open dialog, an element that is not rendered or has no width reports `null`; an element
+- * that left the document calls `gone`. `resend` reports a place again even if it has not moved (the shell has just drawn it).
++ * that left the document calls `gone`. Framed areas follow only intersecting slots. `resend` reports a place again
++ * even if it has not moved (the shell has just drawn it).
+  */
+-export function childPlaces(scope: FrameScope, report: (id: number, box: FrameBox | null) => void, gone: (id: number) => void) {
++export function childPlaces(scope: FrameScope, report: (id: number, box: FrameBox | null) => void, gone: (id: number) => void, kind?: "framed") {
+   const places = new Map<number, { element: HTMLElement; last: string }>();
++  const visible = new WeakSet<Element>(), changed = new WeakSet<Element>();
++  // The browser includes clipping by scroll containers inside the opaque frame. A positive threshold distinguishes
++  // a visible sliver from edges that only touch. Offscreen slots still report their size on placement and resize.
++  const intersection = kind === "framed" ? new IntersectionObserver(entries => {
++    for (const entry of entries) {
++      if (entry.isIntersecting && entry.intersectionRatio > 0) visible.add(entry.target);
++      else visible.delete(entry.target);
++      changed.add(entry.target);
++    }
++  }, { threshold: Number.EPSILON }) : null;
++  const resize = intersection && new ResizeObserver(entries => { for (const entry of entries) changed.add(entry.target); });
++  const untrack = (id: number) => {
++    const place = places.get(id);
++    if (!place) return;
++    intersection?.unobserve(place.element); resize?.unobserve(place.element);
++    visible.delete(place.element); places.delete(id);
++  };
+   let scheduled = 0;
+   // Only the page can see its own scrolling boxes: a platform area no taller than this can always be scrolled wholly into view.
+   const room = (element: HTMLElement) => {
+@@ -34,19 +52,26 @@ export function childPlaces(scope: FrameScope, report: (id: number, box: FrameBo
+   const frame = () => {
+     scheduled = 0;
+     for (const [id, place] of places) {
+-      if (!place.element.isConnected) { places.delete(id); gone(id); continue; }
++      if (!place.element.isConnected) { untrack(id); gone(id); continue; }
++      const inView = !intersection || visible.has(place.element);
++      if (!inView && place.last && !changed.has(place.element)) continue;
++      changed.delete(place.element);
+       const box = place.element.getBoundingClientRect();
+       const value = document.body.hidden || document.querySelector("dialog[open]") || !place.element.checkVisibility() || !box.width ? null
+-        : { x: box.x, y: box.y, width: box.width, height: box.height, room: room(place.element) };
++        : { x: box.x, y: box.y, width: box.width, height: box.height, room: room(place.element), ...(inView ? {} : { inView: false }) };
+       const text = JSON.stringify(value);
+       if (text !== place.last) { place.last = text; report(id, value); }
+     }
+     if (places.size) scheduled = requestAnimationFrame(frame);
+   };
+-  scope.own(() => cancelAnimationFrame(scheduled));
++  scope.own(() => { cancelAnimationFrame(scheduled); intersection?.disconnect(); resize?.disconnect(); });
+   return {
+-    track(id: number, element: HTMLElement) { places.set(id, { element, last: "" }); if (!scheduled) scheduled = requestAnimationFrame(frame); },
+-    untrack(id: number) { places.delete(id); },
++    track(id: number, element: HTMLElement) {
++      places.set(id, { element, last: "" });
++      intersection?.observe(element); resize?.observe(element);
++      if (!scheduled) scheduled = requestAnimationFrame(frame);
++    },
++    untrack,
+     resend(id: number) { const place = places.get(id); if (place) place.last = ""; },
+   };
+ }
+diff --git a/apps/workbench/src/browser/plugin-frame/package-install.ts b/apps/workbench/src/browser/plugin-frame/package-install.ts
+index 751bc1cace..bd6be0e138 100644
+--- a/apps/workbench/src/browser/plugin-frame/package-install.ts
++++ b/apps/workbench/src/browser/plugin-frame/package-install.ts
+@@ -86,9 +86,9 @@ export function pagePackageInstall(
+   };
+   scope.own(close);
+   const draw = (entry: Entry, focus = false) => {
+-    if (!live(entry)) return;
+-    const surface = entry.area.surface,
+-      held = focus && surface.contains(document.activeElement);
++    const surface = entry.area.surface;
++    if (!surface || !live(entry)) return;
++    const held = focus && surface.contains(document.activeElement);
+     surface.dataset.stage = entry.stage;
+     entry.area.redraw(packageInstallHtml(translate, owner(), {
+       ...entry, note: entry.note && t(entry.note), line: entry.line && t(entry.line), failure: entry.failure && t(entry.failure),
+@@ -172,8 +172,9 @@ export function pagePackageInstall(
+     entry.busy = false;
+     draw(entry);
+     // The button that was pressed is gone: the focus it left lands on what came of it.
+-    if (document.activeElement === document.body || entry.area.surface.contains(document.activeElement))
+-      entry.area.surface.querySelector<HTMLElement>("[data-install-focus]")?.focus({ preventScroll: true });
++    const surface = entry.area.surface;
++    if (surface && (document.activeElement === document.body || surface.contains(document.activeElement)))
++      surface.querySelector<HTMLElement>("[data-install-focus]")?.focus({ preventScroll: true });
+   };
+   const steps: Record<string, (entry: Entry) => void> = {
+     later: (entry) => fold(entry, "common.package-install.kept-for-later", { status: "cancelled" }),
+@@ -193,7 +194,7 @@ export function pagePackageInstall(
+   /** A press on one of the sheet's controls: the checks of §3.3 (18 P3), then at most one step. */
+   const press = (entry: Entry, event: MouseEvent) => {
+     const control = (event.target as Element).closest<HTMLElement>("[data-framed-control]");
+-    if (!control || !entry.area.surface.contains(control)) return;
++    if (!control || !entry.area.surface?.contains(control)) return;
+     const name = control.dataset.framedControl!,
+       refusal = entry.area.gate(event, control);
+     event.preventDefault();
+@@ -238,14 +239,16 @@ export function pagePackageInstall(
+           : PACKAGE_INSTALL_HEIGHTS.loading;
+       },
+     };
+-    const area = areas.open({ heights, whole: true, onHeight: (height) => send("size", message.id, { height }) });
+-    if (!area) {
+-      fail();
+-      return;
+-    }
+-    area.surface.className = "mw-platform-area install-sheet";
+-    area.surface.dataset.installSheet = "";
+-    area.surface.setAttribute("aria-label", t("common.package-install.install-confirmation-owner", { owner: owner() }));
++    const area = areas.open({
++      heights, whole: true, onHeight: (height) => send("size", message.id, { height }),
++      mount(surface) {
++        surface.className = "mw-platform-area install-sheet";
++        surface.dataset.installSheet = "";
++        surface.setAttribute("aria-label", t("common.package-install.install-confirmation-owner", { owner: owner() }));
++        surface.addEventListener("click", (event) => press(entry, event));
++        draw(entry);
++      },
++    });
+     const entry: Entry =
+       (held.entry =
+       current =
+@@ -262,7 +265,6 @@ export function pagePackageInstall(
+           code: "unknown",
+           width: 0,
+         });
+-    area.surface.addEventListener("click", (event) => press(entry, event));
+     send("shown", entry.id);
+     void read(entry);
+   };
+@@ -314,6 +316,7 @@ export function childPackageInstall(port: MessagePort, scope: FrameScope): Child
+     scope,
+     (id, box) => up({ type: "package-install-layout", id, box }),
+     (id) => close(id),
++    "framed",
+   );
+   scope.own(() => {
+     for (const id of [...entries.keys()]) close(id);
+diff --git a/apps/workbench/src/browser/plugin-frame/parent.ts b/apps/workbench/src/browser/plugin-frame/parent.ts
+index c156faa0d5..bd5ce9417c 100644
+--- a/apps/workbench/src/browser/plugin-frame/parent.ts
++++ b/apps/workbench/src/browser/plugin-frame/parent.ts
+@@ -446,7 +446,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
+   const environment = frameEnvironment(port, scope, root, frame);
+   const { visible } = environment;
+   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
+-  // One registry of framed areas a page: the reads area and the connection card share its four places, layer and checks (§13.5).
++  // The page's framed areas share one trusted layer and the same visibility and press checks.
+   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
+   const surfaceSlot = pageSurfaceSlots(port, scope, areas, grant.page_id, JSON.stringify([grant.storage_scope, mount ?? pack.id]), route, host, root);
+   const taskGrants = pageTaskGrants(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title);
+diff --git a/apps/workbench/src/browser/plugin-frame/surface-slot-child.ts b/apps/workbench/src/browser/plugin-frame/surface-slot-child.ts
+index b6f977ac55..43b6715405 100644
+--- a/apps/workbench/src/browser/plugin-frame/surface-slot-child.ts
++++ b/apps/workbench/src/browser/plugin-frame/surface-slot-child.ts
+@@ -16,7 +16,7 @@ export function childSurfaceSlots(port: MessagePort, scope: FrameScope): UiPageV
+     mount.reject(new DOMException("Slot closed", "AbortError"));
+     send({ type: "surface-slot-close", id });
+   };
+-  const places = childPlaces(scope, (id, box) => send({ type: "surface-slot-layout", id, box }), close);
++  const places = childPlaces(scope, (id, box) => send({ type: "surface-slot-layout", id, box }), close, "framed");
+   scope.own(() => { for (const id of mounts.keys()) close(id); });
+   port.addEventListener("message", (event: MessageEvent<SurfaceSlotDown>) => {
+     const message = event.data;
+diff --git a/apps/workbench/src/browser/plugin-frame/surface-slot-parent.ts b/apps/workbench/src/browser/plugin-frame/surface-slot-parent.ts
+index 9021974e9e..6b3bbb1c53 100644
+--- a/apps/workbench/src/browser/plugin-frame/surface-slot-parent.ts
++++ b/apps/workbench/src/browser/plugin-frame/surface-slot-parent.ts
+@@ -26,7 +26,7 @@ const renderers = () => {
+ };
+ 
+ const visibleArea = (entry: Entry, document: Document) => !document.hidden && entry.box !== null
+-  && entry.area && !entry.area.holder.hidden && !entry.area.holder.inert;
++  && entry.area?.shown;
+ 
+ const commandControl = (entry: Entry, { owner, subject, command }: FramedSurfaceControl) =>
+   command ? JSON.stringify([entry.slot_id, owner, subject.kind, subject.id, command]) : null;
+@@ -34,7 +34,8 @@ const commandControl = (entry: Entry, { owner, subject, command }: FramedSurface
+ function drawSurfaceSlot(entry: Entry, unsettled: ReturnType<typeof unsettledSurfaceActions>,
+   confirmation?: { label: string; consequence: readonly string[] }) {
+   const { area, render } = entry, sdk = renderers();
+-  if (!area || !sdk) return;
++  const surface = area?.surface;
++  if (!area || !surface || !sdk) return;
+   entry.corrections.clear();
+   let unknown = entry.note?.kind === "unknown";
+   const labels = (entry.choices ?? render?.controls ?? []).flatMap(control => {
+@@ -48,7 +49,7 @@ function drawSurfaceSlot(entry: Entry, unsettled: ReturnType<typeof unsettledSur
+   const button = (kind: string, key: string, primary = false) => '<button class="mw-btn mw-btn--' + (primary ? "primary" : "secondary") +
+     '" type="button" data-framed-control="' + kind + '">' + escapeHtml(uiText.text(key)) + "</button>";
+   const note = entry.note && (entry.note.title ?? uiText.text(slotNotes[entry.note.kind]));
+-  const template = area.surface.ownerDocument.createElement("template");
++  const template = surface.ownerDocument.createElement("template");
+   template.innerHTML = '<div class="surface-slot-body"><div data-framed-area-head class="surface-slot-edge"></div><div data-framed-scroll>' +
+     (entry.description ? '<p>' + escapeHtml(entry.description) + '</p>' : '') + (content || "") + '</div><div data-framed-area-foot class="surface-slot-edge">' +
+     (entry.correcting ? '<span>' + escapeHtml(sdk.surfaceCorrectionWord("confirm-reset")) + ' · ' + escapeHtml(sdk.surfaceCorrectionWord("scope.plugin-slot")) + '</span>'
+@@ -68,11 +69,11 @@ function drawSurfaceSlot(entry: Entry, unsettled: ReturnType<typeof unsettledSur
+   }
+   area.redraw(template.innerHTML, true);
+   markPending(entry);
+-  const focus = entry.focusAfter, doc = area.surface.ownerDocument;
++  const focus = entry.focusAfter, doc = surface.ownerDocument;
+   entry.focusAfter = undefined;
+   if (focus && (doc.activeElement === doc.body || doc.activeElement === focus.original))
+-    (area.surface.querySelector<HTMLElement>(focus.selector) ?? (focus.fallback ? area.surface.querySelector<HTMLElement>(focus.fallback) : null)
+-      ?? area.surface.querySelector<HTMLElement>(".surface-correction-default summary"))?.focus({ preventScroll: true });
++    (surface.querySelector<HTMLElement>(focus.selector) ?? (focus.fallback ? surface.querySelector<HTMLElement>(focus.fallback) : null)
++      ?? surface.querySelector<HTMLElement>(".surface-correction-default summary"))?.focus({ preventScroll: true });
+ }
+ 
+ function correctionFocus(input: SurfaceDisplayCorrection, original: HTMLElement) {
+@@ -179,7 +180,7 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
+     const correction = id === "correction-confirm" ? entry.correcting : entry.corrections.get(id);
+     if (correction && !correction.subject && id !== "correction-confirm") {
+       entry.correcting = correction; draw(entry);
+-      area.surface.querySelector<HTMLElement>('[data-framed-control="correction-cancel"]')?.focus(); return;
++      area.surface?.querySelector<HTMLElement>('[data-framed-control="correction-cancel"]')?.focus(); return;
+     }
+     entry.correcting = undefined;
+     const preparation = entry.preparation;
+@@ -216,7 +217,7 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
+       entry.preparation = result.preparation;
+       if (result.preparation) {
+         draw(entry, { label: result.label ?? "", consequence: result.consequence ?? [] });
+-        area.surface.querySelector<HTMLElement>('[data-framed-control="cancel"]')?.focus();
++        area.surface?.querySelector<HTMLElement>('[data-framed-control="cancel"]')?.focus();
+       } else if (result.choices) { entry.choices = result.choices; entry.description = result.description; draw(entry); }
+       else if (result.result?.kind === "stage") navigate?.(result.result);
+       else if (result.result?.kind === "peek") { entry.peek = result.result.row; draw(entry); }
+@@ -247,7 +248,7 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
+       }
+       hit.removeAttribute("aria-busy");
+       if (id === "confirm") entry.commandSource = undefined;
+-      if ((id === "confirm" || correction) && shown(entry)) void read(entry);
++      if ((id === "confirm" || correction || !entry.render) && shown(entry)) void read(entry);
+     }
+   }
+   async function reserve(entry: Entry) {
+@@ -258,14 +259,15 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
+       if (!current(entry)) return;
+       const area = entry.area = areas.open({ heights: result.heights,
+         onHeight: height => { if (entry.ready && current(entry)) send({ type: "surface-slot-size", id: entry.id, height }); },
++        mount(surface) {
++          surface.addEventListener("pointerdown", event => { if (event.isTrusted) entry.press = entry.render?.render; }, true);
++          surface.addEventListener("click", event => { void click(entry, event); });
++          surface.addEventListener("keydown", positionMenuKey);
++        },
+         onShown: visible => { if (visible) void read(entry); else forgetSlot(entry); },
+-      }) ?? undefined;
+-      if (!area) throw new Error("Surface slot unavailable");
++      });
+       entry.slot = held; held = undefined;
+       if (!entry.ready) { entry.ready = true; send({ type: "surface-slot-ready", id: entry.id }); }
+-      area.surface.addEventListener("pointerdown", event => { if (event.isTrusted) entry.press = entry.render?.render; }, true);
+-      area.surface.addEventListener("click", event => { void click(entry, event); });
+-      area.surface.addEventListener("keydown", positionMenuKey);
+       area.layout(entry.box);
+     } catch {
+       if (current(entry) && !entry.ready) { send({ type: "surface-slot-ready", id: entry.id, error: "unavailable" }); close(entry); }
+diff --git a/apps/workbench/src/browser/plugin-frame/task-grants-area.ts b/apps/workbench/src/browser/plugin-frame/task-grants-area.ts
+index 9aa4dd28bf..4065255d89 100644
+--- a/apps/workbench/src/browser/plugin-frame/task-grants-area.ts
++++ b/apps/workbench/src/browser/plugin-frame/task-grants-area.ts
+@@ -112,12 +112,14 @@ interface Entry { readonly id: number; readonly key: string; readonly area: Fram
+ 
+ /** Replay the feedback only when its text changes, so a write's busy state does not make it flicker. */
+ function drawTaskGrantEntry(entry: Entry, t: Translate, owner: string): void {
++  const surface = entry.area.surface;
++  if (!surface) return;
+   const rows = entry.reads ? taskGrantRows(entry.reads) : [];
+   const { key, category, name, ...line } = entry.line;
+   const title = category ? rows.find(row => row.name === category)?.title ?? name : name;
+   const text = t(key, title === undefined ? undefined : { name: title }), fresh = entry.drawn !== undefined && entry.drawn !== text;
+   entry.drawn = text;
+-  entry.area.surface.setAttribute("aria-label", t("workbench.task-grants-area.permission-owner") + " · " + owner);
++  surface.setAttribute("aria-label", t("workbench.task-grants-area.permission-owner") + " · " + owner);
+   entry.area.redraw(taskGrantsAreaHtml(t, owner, rows, { ...line, text }, entry.busy, fresh));
+ }
+ 
+@@ -184,7 +186,7 @@ export function pageTaskGrants(port: MessagePort, scope: FrameScope, areas: Page
+   /** A press on one of the area's controls: the six checks of §3.3, then at most one write. */
+   const press = (entry: Entry, event: MouseEvent) => {
+     const control = (event.target as Element).closest<HTMLElement>("[data-framed-control]");
+-    if (!control || !entry.area.surface.contains(control)) return;
++    if (!control || !entry.area.surface?.contains(control)) return;
+     const name = control.dataset.framedControl!, act = name.split(":", 1)[0];
+     // A switch shows the answer, not the press: the browser does not flip it. A scripted click that cannot be cancelled flips it
+     // anyway, so a refused press draws the area again from what the task holds (an area already closed is drawn to nothing seen).
+@@ -241,18 +243,20 @@ export function pageTaskGrants(port: MessagePort, scope: FrameScope, areas: Page
+     const visible = shaped && (scope.visible || await wait(message.id));
+     if (shaped && !visible) return;
+     const valid = visible && scope.alive && scope.visible && !entries.has(message.id);
+-    const area = valid ? areas.open({ heights: TASK_GRANTS_AREA_HEIGHTS, onHeight: height => send({ type: "task-grants-size", id: message.id, height }) }) : null;
+-    if (!area) { if (Number.isSafeInteger(message.id) && !entries.has(message.id)) unshown(message.id); return; }
+-    const { surface, holder } = area;
+-    surface.className = "mw-platform-area";
+-    surface.dataset.taskGrantsArea = "";
+-    // Shown again (its page back in view, a dialog closed, its frame wide enough again), the area fades in with the shared
+-    // `craft-fade-in` (DESIGN「Motion」), not its first reveal's `craft-rise`. It is marked as it hides, never while in sight.
++    if (!valid) { if (Number.isSafeInteger(message.id) && !entries.has(message.id)) unshown(message.id); return; }
+     let seen = false;
+-    new MutationObserver(() => { if (!holder.hidden) seen = true; else if (seen) surface.dataset.shown = ""; }).observe(holder, { attributeFilter: ["hidden"] });
++    const area = areas.open({ heights: TASK_GRANTS_AREA_HEIGHTS, onHeight: height => send({ type: "task-grants-size", id: message.id, height }),
++      mount(surface) {
++        surface.className = "mw-platform-area";
++        surface.dataset.taskGrantsArea = "";
++        surface.toggleAttribute("data-shown", seen);
++        seen = true;
++        surface.addEventListener("click", event => press(entry, event));
++        if (entry.reads) draw(entry);
++      },
++    });
+     const entry: Entry = { id: message.id, key: message.key, area, reads: null, line: idle(), busy: false, last: null };
+     entries.set(entry.id, entry);
+-    surface.addEventListener("click", event => press(entry, event));
+     try {
+       entry.reads = await read(entry);
+       if (entries.get(entry.id) !== entry) return;
+@@ -281,7 +285,7 @@ export function childTaskGrants(port: MessagePort, scope: FrameScope): UiPageTas
+     entries.delete(id); places.untrack(id); entry.stop?.(); entry.pending?.reject(error);
+     entry.element.style.removeProperty("height"); send({ type: "task-grants-close", id });
+   };
+-  const places = childPlaces(scope, (id, box) => send({ type: "task-grants-layout", id, box }), id => close(id));
++  const places = childPlaces(scope, (id, box) => send({ type: "task-grants-layout", id, box }), id => close(id), "framed");
+   scope.own(() => { for (const id of [...entries.keys()]) close(id); });
+   port.addEventListener("message", (event: MessageEvent<TaskGrantsDown>) => {
+     const message = event.data, entry = entries.get(message.id);
+diff --git a/apps/workbench/src/browser/plugin-frame/types.ts b/apps/workbench/src/browser/plugin-frame/types.ts
+index 92f9735edb..83c5fb2b2a 100644
+--- a/apps/workbench/src/browser/plugin-frame/types.ts
++++ b/apps/workbench/src/browser/plugin-frame/types.ts
+@@ -78,8 +78,9 @@ export type FrameAnswer = { type: "response"; id: number; status: number; status
+ /**
+  * A box the page reports for an empty element of its own, in its frame's CSS pixels; `null` while it cannot be shown. `room`: the
+  * tallest the element could be and still be scrolled wholly into view in the page (its window and every clipping box above it).
++ * A framed slot outside the viewport reports `inView: false` so it can still reserve its height.
+  */
+-export type FrameBox = { x: number; y: number; width: number; height: number; room?: number };
++export type FrameBox = { x: number; y: number; width: number; height: number; room?: number; inView?: boolean };
+ export type SurfaceSlotUp = { type: "surface-slot-open"; id: number; slot_id: string; subjects: unknown }
+   | { type: "surface-slot-layout"; id: number; box: FrameBox | null } | { type: "surface-slot-close"; id: number };
+ export type SurfaceSlotDown = { type: "surface-slot-ready"; id: number; error?: "unavailable" }
+diff --git a/docs/platform/UI-PLATFORM.md b/docs/platform/UI-PLATFORM.md
+index 74ad9d5ce1..c5e335de05 100644
+--- a/docs/platform/UI-PLATFORM.md
++++ b/docs/platform/UI-PLATFORM.md
+@@ -1,7 +1,7 @@
+ # UI Platform
+ 
+ > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+-> 核心收口：全员插件 UI 100% 统一为按需懒加载 `srcdoc` iframe（无限分屏仅挂可见 N 格，`A2`，废除 `pageClient` 与 `FRAMED_AREA_LIMIT=4`），Tab/图标/深链/侧栏 100% 改由运行期动态目录与 `S01..S22` Opt-In Manifest 驱动，单一声明式项目首页（`D6-03`）与统一聊天底座（`D6-04`）接入单条 leader-elected 复用 SSE（`B-09`），组件板 `/__ui/catalog` 仅限开发态并从生产构建剥离（`BLIND-27`）。
++> 核心收口：全员插件 UI 100% 统一为按需懒加载 `srcdoc` iframe（无限分屏仅挂可见 N 格，`A2`，废除 `pageClient`）。插件页面可按需预留框区，只有进入可见范围的框区才挂载。Tab/图标/深链/侧栏 100% 改由运行期动态目录与 `S01..S22` Opt-In Manifest 驱动，单一声明式项目首页（`D6-03`）与统一聊天底座（`D6-04`）接入单条 leader-elected 复用 SSE（`B-09`），组件板 `/__ui/catalog` 仅限开发态并从生产构建剥离（`BLIND-27`）。
+ > 本文中涉及旧 `plugin-styles` 硬拦、静态插件表与常驻生产组件板的旧述仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步更新。
+ 
+ ## 1. 分工
+diff --git a/docs/system/security-invariants/S-package-install-sheet.md b/docs/system/security-invariants/S-package-install-sheet.md
+index 5af53fc4cd..2921da8fac 100644
+--- a/docs/system/security-invariants/S-package-install-sheet.md
++++ b/docs/system/security-invariants/S-package-install-sheet.md
+@@ -2,7 +2,7 @@
+ 
+ | ID | 不变量（拒绝什么） | 代码位置 | 测试（CI 里跑） | 测试（只在本机跑） |
+ | --- | --- | --- | --- | --- |
+-| S-package-install-sheet | 原处的安装单（第 47 批，`specs/plugin-builder-upgrade/spec.md` §7.0；用户 2026-11-21 定样）。插件页面只能把一份签名包整包交给外壳（`UiPluginClientHost.packageInstall`），装不装由外壳画在页面框外的安装单和本人的按键决定；安装即授权（用户 2026-11-28），安装单列出包要的全部权限，本人同意安装就全部给出，没有逐项开关。**宿主一半**：预览与安装只经宿主页面路由 `POST /api/host/plugin-page-install`，信任只靠外层加的 `x-molis-context-page`；带框里取数桥 `x-molis-plugin-page` 的请求、两个头都带的、都不带的、从别的项目路径来的一律 403（`actions.forbidden`）；请求体只有 `operation` 加该操作自己的字段，多一个字段、别的操作、不是对象的包一律 400（`actions.input_invalid`）。包由安装提供方照设置入口同一套验签与预览核对（`plugins.install.preview@1`、`plugins.install.confirm@1`，S-84），以本人身份调用并受页面授权围栏；页面说的任何话都不当成它能做什么。确认只认本页面本项目的安装单刚显示过的那次预览，别的页面的、过期的、用过一次的一律 404（`host.package_install.preview_unknown`）。确认里带逐项权限选择（已退役的 `optional` 字段）的一律拒绝（400 `actions.input_invalid`），安装持有的始终是包声明的全部；安装单不收密钥（密钥只在连接卡片里填，S-57），确认里带 `secrets` 的一律拒绝（400 `actions.input_invalid`）。每条拒绝都断言什么都没装。**外壳一半**：安装单画在页面框外（平台区域登记器，每页四块、500ms 稳态与真实按键检查沿 S-task-grants-area）；页面来的消息只认 `package-install-open`（恰好 `id` 与只含 `bundle` 的 `target`）、`-layout`、`-close`，多一个字段或形状不对一律回固定的 `Unavailable` 且不发任何请求、不画安装单；安装单上没有开关，脚本派发的点击不确认；页面听到的只有高度、已显示、和最终结果（装上的插件编号与版本、本人先不装、或拒绝的错误码），听不到安装单列出的权限、预览编号或发布者。安装单的高度由宽度和宿主核对过的包内容算出，不由页面给：页面报来的可滚入高度（`room`）对安装单不生效（`FramedAreaOptions.whole`），报得再小它也照常画整张、照常能装。平台自己量出的窗口、外壳与插件框放不下整张单子时，安装单不压矮，而是停用（`inert`、内容不显示）、原处说窗口太小，`gate()` 答 `cramped`、按确认什么都不装；权限多时在这一档高度里滚动照旧。 | `apps/local-host/src/plugin-page-install-http.ts`（`pagePackageInstall`、`sheetClient`、`pageInstallErrors`）；`apps/local-host/src/plugin-page-http.ts`（路由与请求体上限 `PAGE_INSTALL_MAX_BYTES`）；`apps/local-host/src/plugin-page-authority.ts`（传输守卫的 `installChoice`）；`apps/local-host/src/plugin-install-service.ts`（`PluginInstallService.confirm` 的 `chosen`、`stageInstallSecrets`、`takeInstallSecrets`）；`apps/workbench/src/browser/plugin-frame/package-install.ts`（`pagePackageInstall`、`bundleOf`、`childPackageInstall`）；`apps/workbench/src/package-install-card.ts`（`packageInstallHtml`、`packageInstallHeight`）；`apps/workbench/src/browser/plugin-frame/framed-area.ts`（`gate`） | `tests/security-invariants-package-install-sheet.test.ts`「S-package-install-sheet PBU-47-1」「S-package-install-sheet PBU-47-2」「S-package-install-sheet PBU-47-3」「S-package-install-sheet PBU-47-4」（最后一条起签名沙箱包真实安装与升级，只在 macOS 上跑）；`tests/security-invariants-package-install-sheet.e2e.test.ts`「S-package-install-sheet PBU-47-6」「S-package-install-sheet PBU-47-7」（后一条真实安装，只在 macOS 上跑） | `tests/install-sheet-board.e2e.test.ts`「PBU-47-5」 |
++| S-package-install-sheet | 原处的安装单（第 47 批，`specs/plugin-builder-upgrade/spec.md` §7.0；用户 2026-11-21 定样）。插件页面只能把一份签名包整包交给外壳（`UiPluginClientHost.packageInstall`），装不装由外壳画在页面框外的安装单和本人的按键决定；安装即授权（用户 2026-11-28），安装单列出包要的全部权限，本人同意安装就全部给出，没有逐项开关。**宿主一半**：预览与安装只经宿主页面路由 `POST /api/host/plugin-page-install`，信任只靠外层加的 `x-molis-context-page`；带框里取数桥 `x-molis-plugin-page` 的请求、两个头都带的、都不带的、从别的项目路径来的一律 403（`actions.forbidden`）；请求体只有 `operation` 加该操作自己的字段，多一个字段、别的操作、不是对象的包一律 400（`actions.input_invalid`）。包由安装提供方照设置入口同一套验签与预览核对（`plugins.install.preview@1`、`plugins.install.confirm@1`，S-84），以本人身份调用并受页面授权围栏；页面说的任何话都不当成它能做什么。确认只认本页面本项目的安装单刚显示过的那次预览，别的页面的、过期的、用过一次的一律 404（`host.package_install.preview_unknown`）。确认里带逐项权限选择（已退役的 `optional` 字段）的一律拒绝（400 `actions.input_invalid`），安装持有的始终是包声明的全部；安装单不收密钥（密钥只在连接卡片里填，S-57），确认里带 `secrets` 的一律拒绝（400 `actions.input_invalid`）。每条拒绝都断言什么都没装。**外壳一半**：安装单画在页面框外（平台区域登记器只挂载可见占位上的安装单，500ms 稳态与真实按键检查沿 S-task-grants-area）；页面来的消息只认 `package-install-open`（恰好 `id` 与只含 `bundle` 的 `target`）、`-layout`、`-close`，多一个字段或形状不对一律回固定的 `Unavailable` 且不发任何请求、不画安装单；安装单上没有开关，脚本派发的点击不确认；页面听到的只有高度、已显示、和最终结果（装上的插件编号与版本、本人先不装、或拒绝的错误码），听不到安装单列出的权限、预览编号或发布者。安装单的高度由宽度和宿主核对过的包内容算出，不由页面给：页面报来的可滚入高度（`room`）对安装单不生效（`FramedAreaOptions.whole`），报得再小它也照常画整张、照常能装。平台自己量出的窗口、外壳与插件框放不下整张单子时，安装单不压矮，而是停用（`inert`、内容不显示）、原处说窗口太小，`gate()` 答 `cramped`、按确认什么都不装；权限多时在这一档高度里滚动照旧。 | `apps/local-host/src/plugin-page-install-http.ts`（`pagePackageInstall`、`sheetClient`、`pageInstallErrors`）；`apps/local-host/src/plugin-page-http.ts`（路由与请求体上限 `PAGE_INSTALL_MAX_BYTES`）；`apps/local-host/src/plugin-page-authority.ts`（传输守卫的 `installChoice`）；`apps/local-host/src/plugin-install-service.ts`（`PluginInstallService.confirm` 的 `chosen`、`stageInstallSecrets`、`takeInstallSecrets`）；`apps/workbench/src/browser/plugin-frame/package-install.ts`（`pagePackageInstall`、`bundleOf`、`childPackageInstall`）；`apps/workbench/src/package-install-card.ts`（`packageInstallHtml`、`packageInstallHeight`）；`apps/workbench/src/browser/plugin-frame/framed-area.ts`（`gate`） | `tests/security-invariants-package-install-sheet.test.ts`「S-package-install-sheet PBU-47-1」「S-package-install-sheet PBU-47-2」「S-package-install-sheet PBU-47-3」「S-package-install-sheet PBU-47-4」（最后一条起签名沙箱包真实安装与升级，只在 macOS 上跑）；`tests/security-invariants-package-install-sheet.e2e.test.ts`「S-package-install-sheet PBU-47-6」「S-package-install-sheet PBU-47-7」（后一条真实安装，只在 macOS 上跑） | `tests/install-sheet-board.e2e.test.ts`「PBU-47-5」 |
+ 
+ 预览发现签名包不能读取保留数据时，只有本人在受保护的安装单或设置导入入口明确选择放弃才安装。该次点击的凭据绑定预览，只在宿主请求期间有效；复制本人操作字段也无法清数据。删除前核对预览时的安装代次。取消、普通确认和过期选择都保留旧数据。当前项目的业务表与个人空间实例的独立库分别核对留存签名包及归属登记；其他项目及其他插件的数据保留（B47-K1、B47-K2、B47-K4）。
+ 
+diff --git a/docs/system/security-invariants/S-task-grants-area.md b/docs/system/security-invariants/S-task-grants-area.md
+index 21486f2062..c420d2d785 100644
+--- a/docs/system/security-invariants/S-task-grants-area.md
++++ b/docs/system/security-invariants/S-task-grants-area.md
+@@ -2,4 +2,4 @@
+ 
+ | ID | 不变量（拒绝什么） | 代码位置 | 测试（CI 里跑） | 测试（只在本机跑） |
+ | --- | --- | --- | --- | --- |
+-| S-task-grants-area | 插件页面上任务的读取授权区域（界面上叫能读的数据；第 18 批 P3-1，`specs/proactive-assistant/task-grants-platform-area.md` §2–§4）只由工作台画在插件框外、只由本人对它的真实点按改动：插件经 `host.taskGrants.place` 只给一个空元素和自己任务的 key，看不到其中的类别、状态与开关；下行只有按宽度取的两档高度之一（框宽不足 280 px 时为 0；框、窗口、外壳裁切框或页面报来的可滚入高度更矮时取那个高度（页面报的只会让它更矮：报得更大不会高过平台自己量出来的高度，报 0 就藏起，负数、NaN、非数字一律不认，频繁变化每次都重新计静止；这些高度插件本来就知道）；压到正文露不出 80 px（内容不足 80 px 时露不全内容）、或标头、按钮行与固定控件不能整块露出时，区域不可操作（`inert`、内容不显示），原处只说一句窗口太小、请把窗口拉大，`gate()` 答 `cramped`、什么都不写——够不够只按外层实际画出来的量判，不认页面报的数）、`shown`（错误只有固定的一句：暂时不能显示）、`changed` 的两个布尔与 `reveal`。外层区域是框的兄弟节点，层级在审查卡与嵌入之上，一页最多 4 块（与以后的连接需求卡合计，共用 `framed-area.ts`），相交的都藏起。点按只在六条都满足时写：`isTrusted`；整块可见（框的可见部分、视口与外层每个裁剪祖先的交集）；控件中心、标头与变化行中心的命中都在区域里；区域在外层量到的位置上静止满 500 毫秒（从 `pointerdown` 的 `timeStamp` 算，键盘激活另要焦点停够 500 毫秒），未就绪时控件变淡；没有在途的写；页面仍是当前的。宿主路由 `POST /api/host/plugin-page-task-grants` 只认外层加的 `x-molis-context-page` 而没有框里取数桥的 `x-molis-plugin-page`（与连接槽同一判据），请求只给 `mode`、`key` 与（写时）类别和 `expected_revision`，多出任何键（含安装、项目）`actions.input_invalid`；安装与项目取自页面授权，以本人调 `agent.task_grants.list@1` / `set@1`，页面关闭后拒绝（页面授权的拒绝答复）。`set` 的类别由外壳按 §3.6 组：主体原有记录的每一类原样带上（需确认、读不到、已不再提供的都不带 `confirm`），只增、减或允许改的这一类；拒绝时宿主那边的授权记录不变。前提同连接槽：外层与同源文档里不跑插件代码（S-47、S-21） | `apps/workbench/src/browser/plugin-frame/framed-area.ts`（`pageFramedAreas` 的位置、相交、可见、命中与静止检查）、`apps/workbench/src/browser/plugin-frame/over-frame.ts`（`overFrame` 把框外区域按框裁剪摆放，`childPlaces` 的报位置，与审查卡、嵌入共用）、`apps/workbench/src/browser/plugin-frame/task-grants-area.ts`（`pageTaskGrants` 的画、点按与 §3.6 的组法，`childTaskGrants`）、`apps/workbench/src/browser/plugin-frame/parent.ts`、`apps/workbench/src/browser/plugin-frame/child.ts`、`apps/workbench/src/browser/plugin-frame/types.ts` 的接线；`apps/local-host/src/plugin-page-authority.ts` 的 `taskGrantsChoice` 与 `taskGrantsInstall`、`apps/local-host/src/plugin-page-task-grants-http.ts`、`apps/local-host/src/plugin-page-http.ts` | `tests/security-invariants-task-grants-area.test.ts`「S-task-grants-area TGA-08 TGA-09 TGA-17 the reads area's route is the trusted shell's」；`tests/security-invariants-task-grants-area.e2e.test.ts`「S-task-grants-area TGA-01 TGA-06 TGA-07 TGA-11 TGA-12 TGA-16 the area is the shell's」「S-task-grants-area TGA-02 TGA-03 TGA-04 TGA-05 TGA-10 TGA-15 TGA-18 TGA-19 a press counts only on an area that has held still」「S-task-grants-area TGA-12 TGA-13 TGA-14 TGA-17 a change sends every category the task holds as recorded」「S-task-grants-area TGA-29 at the Desktop's smallest window (460×560) the reads area is no taller than the frame shows and a row's switch works; a page reporting less room only lowers it, and under the floor nothing acts」 | 插件仍可在自己文档里画仿冒的区域（写不了任何授权，只能让人误以为已撤回），兜底是运行结果列出读了哪些来源与授权与放行一页；key 由插件给，同一安装内可错配任务（设计稿 §4 残余风险） |
++| S-task-grants-area | 插件页面上任务的读取授权区域（界面上叫能读的数据；第 18 批 P3-1，`specs/proactive-assistant/task-grants-platform-area.md` §2–§4）只由工作台画在插件框外、只由本人对它的真实点按改动：插件经 `host.taskGrants.place` 只给一个空元素和自己任务的 key，看不到其中的类别、状态与开关；下行只有按宽度取的两档高度之一（框宽不足 280 px 时为 0；框、窗口、外壳裁切框或页面报来的可滚入高度更矮时取那个高度（页面报的只会让它更矮：报得更大不会高过平台自己量出来的高度，报 0 就藏起，负数、NaN、非数字一律不认，频繁变化每次都重新计静止；这些高度插件本来就知道）；压到正文露不出 80 px（内容不足 80 px 时露不全内容）、或标头、按钮行与固定控件不能整块露出时，区域不可操作（`inert`、内容不显示），原处只说一句窗口太小、请把窗口拉大，`gate()` 答 `cramped`、什么都不写——够不够只按外层实际画出来的量判，不认页面报的数）、`shown`（错误只有固定的一句：暂时不能显示）、`changed` 的两个布尔与 `reveal`。外层区域是框的兄弟节点，层级在审查卡与嵌入之上，与连接卡共用 `framed-area.ts`，占位进入可见范围时挂载、离开时卸载，相交的都藏起。点按只在六条都满足时写：`isTrusted`；整块可见（框的可见部分、视口与外层每个裁剪祖先的交集）；控件中心、标头与变化行中心的命中都在区域里；区域在外层量到的位置上静止满 500 毫秒（从 `pointerdown` 的 `timeStamp` 算，键盘激活另要焦点停够 500 毫秒），未就绪时控件变淡；没有在途的写；页面仍是当前的。宿主路由 `POST /api/host/plugin-page-task-grants` 只认外层加的 `x-molis-context-page` 而没有框里取数桥的 `x-molis-plugin-page`（与连接槽同一判据），请求只给 `mode`、`key` 与（写时）类别和 `expected_revision`，多出任何键（含安装、项目）`actions.input_invalid`；安装与项目取自页面授权，以本人调 `agent.task_grants.list@1` / `set@1`，页面关闭后拒绝（页面授权的拒绝答复）。`set` 的类别由外壳按 §3.6 组：主体原有记录的每一类原样带上（需确认、读不到、已不再提供的都不带 `confirm`），只增、减或允许改的这一类；拒绝时宿主那边的授权记录不变。前提同连接槽：外层与同源文档里不跑插件代码（S-47、S-21） | `apps/workbench/src/browser/plugin-frame/framed-area.ts`（`pageFramedAreas` 的位置、相交、可见、命中与静止检查）、`apps/workbench/src/browser/plugin-frame/over-frame.ts`（`overFrame` 把框外区域按框裁剪摆放，`childPlaces` 的报位置，与审查卡、嵌入共用）、`apps/workbench/src/browser/plugin-frame/task-grants-area.ts`（`pageTaskGrants` 的画、点按与 §3.6 的组法，`childTaskGrants`）、`apps/workbench/src/browser/plugin-frame/parent.ts`、`apps/workbench/src/browser/plugin-frame/child.ts`、`apps/workbench/src/browser/plugin-frame/types.ts` 的接线；`apps/local-host/src/plugin-page-authority.ts` 的 `taskGrantsChoice` 与 `taskGrantsInstall`、`apps/local-host/src/plugin-page-task-grants-http.ts`、`apps/local-host/src/plugin-page-http.ts` | `tests/security-invariants-task-grants-area.test.ts`「S-task-grants-area TGA-08 TGA-09 TGA-17 the reads area's route is the trusted shell's」；`tests/security-invariants-task-grants-area.e2e.test.ts`「S-task-grants-area TGA-01 TGA-06 TGA-07 TGA-11 TGA-12 TGA-16 the area is the shell's」「S-task-grants-area TGA-02 TGA-03 TGA-04 TGA-05 TGA-10 TGA-15 TGA-18 TGA-19 a press counts only on an area that has held still」「S-task-grants-area TGA-12 TGA-13 TGA-14 TGA-17 a change sends every category the task holds as recorded」「S-task-grants-area TGA-29 at the Desktop's smallest window (460×560) the reads area is no taller than the frame shows and a row's switch works; a page reporting less room only lowers it, and under the floor nothing acts」 | 插件仍可在自己文档里画仿冒的区域（写不了任何授权，只能让人误以为已撤回），兜底是运行结果列出读了哪些来源与授权与放行一页；key 由插件给，同一安装内可错配任务（设计稿 §4 残余风险） |
+diff --git a/tests/images-plugin.e2e.test.ts b/tests/images-plugin.e2e.test.ts
+index 13c0a62fbe..7a814fb7c2 100644
+--- a/tests/images-plugin.e2e.test.ts
++++ b/tests/images-plugin.e2e.test.ts
+@@ -242,13 +242,14 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
+   const space = Math.floor((await browser.evaluate<{ below: number }>(view)).below);
+   // Zero: no card at all, so nothing to press.
+   await forge("0");
+-  await browser.waitFor("document.querySelector('[data-connection-need-area]')?.parentElement.hidden === true");
++  await browser.waitFor("document.querySelector('[data-connection-need-area]') === null");
+   // Flapping every frame between two heights a little under the measure and the space, both above the floor: the card never stands
+   // still for a press.
+   const high = Math.min(measured, space) - 4, low = high - 4;
+   t.diagnostic(`measured ${measured}, space ${space}, floor ${floor}, flapping ${low}/${high}`);
+   assert.ok(low > floor, `both flapping heights are above the card's floor (${low} and ${high}, floor ${floor}, measured ${measured}, space ${space})`);
+   await forge(`frame => frame % 2 ? ${low} : ${high}`);
++  await browser.waitFor("document.querySelector('[data-connection-need-area]')");
+   // Wholly in view first, as the gate measures it, for two frames in a row that show both heights with the card's top holding still,
+   // and not cramped: the press is then judged on the card moving, not on it being partly out of view or under its floor.
+   await browser.evaluate(`new Promise((resolve, reject) => {
+diff --git a/tests/security-invariants-task-grants-area.e2e.test.ts b/tests/security-invariants-task-grants-area.e2e.test.ts
+index 707e1a6615..22cd239cd4 100644
+--- a/tests/security-invariants-task-grants-area.e2e.test.ts
++++ b/tests/security-invariants-task-grants-area.e2e.test.ts
+@@ -234,6 +234,7 @@ test("S-task-grants-area TGA-02 TGA-03 TGA-04 TGA-05 TGA-10 TGA-15 TGA-18 TGA-19
+   const { browser, child } = p;
+   await p.place("tga", "daily", "left:24px;top:24px;width:560px");
+   assert.equal(await p.placed("tga"), "shown");
++  await browser.waitFor(`document.querySelector("${AREA} [data-task-grants-row]")`);
+   const motion = () => browser.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(AREA)})).animationName`);
+   assert.equal(await motion(), "craft-rise", "the area's first reveal is the shared rise");
+   const rows = await browser.evaluate<string[]>(`[...document.querySelectorAll("${AREA} [data-task-grants-row]")].map(row => row.dataset.taskGrantsRow)`);
+@@ -344,26 +345,26 @@ test("S-task-grants-area TGA-02 TGA-03 TGA-04 TGA-05 TGA-10 TGA-15 TGA-18 TGA-19
+   // TGA-10: the frame hidden (another tab), or a dialog open in the page: the area hides and does not act.
+   const point = await p.centre(toggle);
+   await browser.evaluate(`document.querySelector("[data-work-surface=schedule]").hidden = true`);
+-  await browser.waitFor(`document.querySelector("[data-framed-area]").hidden`);
++  await browser.waitFor(`document.querySelector("[data-framed-area]") === null`);
+   await p.press("", point);
+   await browser.evaluate(`document.querySelector("[data-work-surface=schedule]").hidden = false`);
+-  await browser.waitFor(`!document.querySelector("[data-framed-area]").hidden`);
++  await browser.waitFor(`document.querySelector("[data-framed-area]")?.hidden === false`);
+   assert.equal(await motion(), "craft-fade-in", "shown again, the area fades in on the short clock and does not rise a second time (DESIGN「Motion」)");
+   await child.evaluate(`(() => { const dialog = document.body.appendChild(document.createElement("dialog")); dialog.id = "tga-dialog"; dialog.showModal(); })()`);
+-  await browser.waitFor(`document.querySelector("[data-framed-area]").hidden`);
++  await browser.waitFor(`document.querySelector("[data-framed-area]") === null`);
+   await p.press("", point);
+   await child.evaluate(`document.getElementById("tga-dialog").close()`);
+-  await browser.waitFor(`!document.querySelector("[data-framed-area]").hidden`);
++  await browser.waitFor(`document.querySelector("[data-framed-area]")?.hidden === false`);
+   await p.settle(250);
+   assert.equal(await writes(), 1, "TGA-10 a hidden area does not act");
+ 
+   // TGA-18: a frame narrower than 280 px: the area hides and the page's element goes back to no height.
+   await browser.evaluate(`(() => { const frame = document.querySelector("iframe[data-plugin-frame=schedule]"); frame.dataset.tgaWidth = frame.style.width; frame.style.width = "260px"; frame.style.minWidth = "0"; })()`);
+-  await browser.waitFor(`document.querySelector("[data-framed-area]").hidden`);
++  await browser.waitFor(`document.querySelector("[data-framed-area]") === null`);
+   await child.waitFor(`document.getElementById("tga").getBoundingClientRect().height === 0`);
+   await p.press("", point);
+   await browser.evaluate(`(() => { const frame = document.querySelector("iframe[data-plugin-frame=schedule]"); frame.style.width = frame.dataset.tgaWidth; frame.style.minWidth = ""; })()`);
+-  await browser.waitFor(`!document.querySelector("[data-framed-area]").hidden`);
++  await browser.waitFor(`document.querySelector("[data-framed-area]")?.hidden === false`);
+   await child.waitFor(`document.getElementById("tga").getBoundingClientRect().height === ${WIDE}`);
+   await p.settle(250);
+   assert.equal(await writes(), 1, "TGA-18 an area on a frame too narrow does not act");
+@@ -393,12 +394,12 @@ test("S-task-grants-area TGA-02 TGA-03 TGA-04 TGA-05 TGA-10 TGA-15 TGA-18 TGA-19
+   };
+   const before = await reads();
+   await surface(true);
+-  await browser.waitFor(`document.querySelector("[data-framed-area]").hidden`);
++  await browser.waitFor(`document.querySelector("[data-framed-area]") === null`);
+   await browser.evaluate("window.tgaHoldRead = new Promise(resolve => { window.tgaReleaseRead = resolve; }); true");
+   await surface(false);
+   await browser.waitFor(`window.tgaSent.filter(item => item.body && item.body.mode === "read" && item.body.key === "daily").length === ${before + 1}`);
+   await surface(true);
+-  await browser.waitFor(`document.querySelector("[data-framed-area]").hidden`);
++  await browser.waitFor(`document.querySelector("[data-framed-area]") === null`);
+   const listed = await settings<{ subjects: Array<{ plugin_install_id: string; key: string; revision: string }> }>({ mode: "list" });
+   const daily = listed.subjects.find(subject => subject.key === "daily")!;
+   await settings({ mode: "set", plugin_install_id: daily.plugin_install_id, key: "daily", categories: [], expected_revision: daily.revision });
+@@ -442,6 +443,7 @@ test("S-task-grants-area TGA-12 TGA-13 TGA-14 TGA-17 a change sends every catego
+   const reread = async (key = "daily") => {
+     await p.place("tga", key, "left:24px;top:24px;width:560px");
+     assert.equal(await p.placed("tga"), "shown");
++    await browser.waitFor(`document.querySelector("${AREA} [data-task-grants-row]")`);
+   };
+   const grantsOf = async (provider: string) => JSON.stringify((await readMcpToolPreference(browser.homeDirectory)).action_grants
+     .filter(grant => grant.client_id.startsWith("agent:task:") && grant.client_id.endsWith(":daily") && grant.provider_id === provider).map(grant => [grant.capability_id, grant.generation]).sort());
+@@ -567,3 +569,43 @@ test("S-task-grants-area TGA-29 at the Desktop's smallest window (460×560) the
+   await browser.waitFor(`/下一次运行起能读到/.test(document.querySelector(${JSON.stringify(AREA)})?.querySelector(".mw-platform-area__foot .mw-alert > span")?.textContent ?? "")`);
+   assert.notEqual(await p.records(), none, "the person's own press at the smallest window writes once");
+ });
++
++test("only visible framed areas mount, and scrolling back remounts the first area", { timeout: 120_000 }, async t => {
++  const p = await open(t); if (!p) return;
++  const { browser, child } = p;
++  // Different widths identify the slots without exposing task keys on the trusted controls.
++  const widths = [300, 320, 340, 360, 380, 400];
++  await child.evaluate(`(async () => {
++    const list = document.body.appendChild(document.createElement("div"));
++    list.id = "scrolling-areas";
++    list.style.cssText = "position:fixed;top:20px;left:20px;width:440px;height:220px;overflow:auto";
++    const placements = ${JSON.stringify(widths)}.map((width, index) => {
++      const row = list.appendChild(document.createElement("div"));
++      row.style.height = list.clientHeight + "px";
++      const slot = row.appendChild(document.createElement("div"));
++      slot.style.width = width + "px";
++      return pageHost.taskGrants.place(slot, "scroll-" + index);
++    });
++    await Promise.all(placements);
++    return true;
++  })()`);
++  await child.waitFor(`[...document.querySelectorAll("#scrolling-areas > div > div")].every(slot => slot.clientHeight === 220)`);
++
++  const mounted = `[...document.querySelectorAll("[data-framed-area]")].map(holder =>
++    holder.checkVisibility({ visibilityProperty: true }) ? Math.round(holder.querySelector("${AREA}").getBoundingClientRect().width) : 0
++  ).sort((a, b) => a - b)`;
++  const waitForWidths = (expected: number[]) =>
++    browser.waitFor(`${mounted}.join(",") === "${expected.join(",")}"`);
++  await waitForWidths([300]);
++  await browser.evaluate(`window.firstFramedArea = document.querySelector("${AREA}"); true`);
++
++  // The viewport now straddles the fifth and sixth slots inside the plugin's own scroll container.
++  await child.evaluate(`(() => { const list = document.getElementById("scrolling-areas"); list.scrollTop = 4.5 * list.clientHeight; })()`);
++  await waitForWidths([380, 400]);
++  assert.equal(await browser.evaluate("window.firstFramedArea.isConnected"), false);
++
++  await child.evaluate(`document.getElementById("scrolling-areas").scrollTop = 0`);
++  await waitForWidths([300]);
++  assert.equal(await browser.evaluate(`document.querySelector("${AREA}") !== window.firstFramedArea`), true);
++  await browser.waitFor(`document.querySelector("${AREA} [data-task-grants-row] [data-framed-control]")`);
++});

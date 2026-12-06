@@ -1,0 +1,51 @@
+# INT-c（integration/113-1205-c，run 47534573751，head a62fe01204）红项
+包：main(91b613a15f 前后) + P3 #2628 d6894501b8（含 #2613）+ #2626 93987f5780
+常见报错：actions.plugin_permission「插件缺少能力所需授权」、「能力未注册或版本已失效」、demo_seed_not_allowed
+
+- Sync Worker integration（intc-logs/145720027274.log）：
+- Full suite (5/60)（intc-logs/145720027855.log）：tests/narrow-surfaces.e2e.test.ts 
+- Full suite (6/60)（intc-logs/145720027906.log）：tests/appearance-side-windows.e2e.test.ts tests/personal-feed-sync.test.ts tests/shipped-plugin-lifecycle-feed.test.ts 
+- Full suite (2/60)（intc-logs/145720027935.log）：tests/dialog-submit-rules.e2e.test.ts 
+- Full suite (10/60)（intc-logs/145720027969.log）：tests/artifact-walkthrough.e2e.test.ts tests/security-invariants-plugin-notifications.test.ts 
+- Full suite (9/60)（intc-logs/145720028008.log）：tests/home-events.e2e.test.ts tests/runtime-panel.e2e.test.ts tests/shelf-plugin.e2e.test.ts 
+- Full suite (27/60)（intc-logs/145720028041.log）：tests/chinese-layers.e2e.test.ts 
+- Full suite (18/60)（intc-logs/145720028048.log）：tests/coding-environment-failure.e2e.test.ts tests/git-edit-staging-reviews.e2e.test.ts tests/inbox-automatic-scenes.test.ts tests/task-grants-page.e2e.test.ts 
+- Full suite (26/60)（intc-logs/145720028065.log）：tests/visual-order-details-dark.e2e.test.ts 
+- Full suite (15/60)（intc-logs/145720028075.log）：tests/home-pages-security.e2e.test.ts tests/inbox-evaluate-reads.e2e.test.ts tests/late-list-responses.e2e.test.ts tests/security-invariants-partition-isolation.test.ts tests/side-materials-reader.e2e.test.ts 
+- Full suite (14/60)（intc-logs/145720028078.log）：tests/agent-review-availability.e2e.test.ts tests/artifact-assistant-works.e2e.test.ts tests/todo-from-inbox.e2e.test.ts tests/visual-order-details-layers.e2e.test.ts 
+- Full suite (25/60)（intc-logs/145720028096.log）：tests/action-call-log.test.ts tests/assistant-chooser-open-result.e2e.test.ts tests/git-edit-review-history.e2e.test.ts tests/knowledge-picker.e2e.test.ts tests/security-invariants-plugin-terminals.e2e.test.ts 
+- Full suite (13/60)（intc-logs/145720028103.log）：tests/schedule-resident-runtime.test.ts tests/work-line-event-tab.e2e.test.ts 
+- Full suite (28/60)（intc-logs/145720028114.log）：tests/chinese-layers-mobile.e2e.test.ts 
+- Full suite (23/60)（intc-logs/145720028115.log）：tests/git-edit-drafts.e2e.test.ts 
+- Full suite (37/60)（intc-logs/145720028123.log）：tests/schedule-operation-recovery.test.ts 
+- Full suite (38/60)（intc-logs/145720028138.log）：tests/coding-environment-failures.test.ts tests/feed-source-actions.test.ts tests/knowledge-source-retention.test.ts tests/work-records-settings.e2e.test.ts 
+- Full suite (19/60)（intc-logs/145720028147.log）：tests/coding-budget-recovery.e2e.test.ts tests/inbox-current.e2e.test.ts 
+- Full suite (41/60)（intc-logs/145720028174.log）：tests/blueprint-memory-preferences.test.ts tests/chinese-completion-layout.e2e.test.ts tests/project-settings-deletion.test.ts tests/system-agent-service.test.ts 
+- Full suite (7/60)（intc-logs/145720028181.log）：tests/chinese-walkthrough.e2e.test.ts tests/lingguang-blank-discard.test.ts 
+- Full suite (36/60)（intc-logs/145720028183.log）：tests/goal-inputs-one-entry.e2e.test.ts tests/schedule-reminder-recovery.test.ts 
+- Full suite (33/60)（intc-logs/145720028229.log）：
+- Full suite (42/60)（intc-logs/145720028238.log）：
+- Full suite (24/60)（intc-logs/145720028239.log）：
+- Full suite (31/60)（intc-logs/145720028247.log）：
+- Full suite (47/60)（intc-logs/145720028262.log）：
+- Full suite (20/60)（intc-logs/145720028271.log）：
+- Full suite (34/60)（intc-logs/145720028294.log）：
+- Full suite (45/60)（intc-logs/145720028297.log）：
+- Full suite (43/60)（intc-logs/145720028305.log）：
+- Full suite (39/60)（intc-logs/145720028309.log）：
+- Full suite (21/60)（intc-logs/145720028319.log）：
+- Full suite (35/60)（intc-logs/145720028368.log）：
+- Full suite (40/60)（intc-logs/145720028373.log）：
+- Full suite (56/60)（intc-logs/145720028378.log）：
+- Full suite (58/60)（intc-logs/145720028394.log）：
+- Full suite (50/60)（intc-logs/145720028405.log）：
+- Full suite (53/60)（intc-logs/145720028422.log）：
+- Full suite (55/60)（intc-logs/145720028425.log）：
+- Full suite (49/60)（intc-logs/145720028427.log）：
+- Full suite (59/60)（intc-logs/145720028438.log）：
+- Full suite (60/60)（intc-logs/145720028440.log）：
+- Full suite (51/60)（intc-logs/145720028484.log）：
+- Full suite (54/60)（intc-logs/145720028503.log）：
+- Full suite (52/60)（intc-logs/145720028504.log）：
+- Full suite (29/60)（intc-logs/145720028577.log）：
+- Full suite（intc-logs/145734262503.log）：

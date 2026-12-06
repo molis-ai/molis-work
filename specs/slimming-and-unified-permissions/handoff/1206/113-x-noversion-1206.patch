@@ -1,0 +1,1677 @@
+diff --git a/packages/contracts/src/platform/plugin-database.ts b/packages/contracts/src/platform/plugin-database.ts
+index 09508f0ad0..64ad135e0f 100644
+--- a/packages/contracts/src/platform/plugin-database.ts
++++ b/packages/contracts/src/platform/plugin-database.ts
+@@ -148,38 +148,16 @@ export interface PluginProjectDatabase extends PluginDatabase {
+  * action argument or an installed script. Declared in the Manifest (`databases.project` in a project's library, PG-020;
+  * `databases.home` in a library of the Home, PG-022), like any plugin's: the Host starts no plugin with a library the Home's
+  * store registry does not hold as that plugin's own, at this baseline.
++ *
++ * `schema` is the one current baseline, made idempotently (`CREATE TABLE IF NOT EXISTS`). There are no upgrade steps (decision 70): a
++ * library whose recorded version or shape differs from the declaration is refused and stops only this plugin. A plugin whose tables
++ * change in a way its existing library cannot take is a new plugin, with a new UUID and a library of its own.
+  */
+ export interface PluginDatabaseDeclaration {
+   readonly version: number;
+   readonly schema: string;
+   readonly read_permission: string;
+   readonly write_permission: string;
+-  /**
+-   * How a library at an older `version` reaches this one: one step from each `from` up to `version - 1`, each once (the oldest may
+-   * be dropped once no supported library is that old). `schema` is always the complete current statements; the steps only bring an
+-   * older library there. The platform runs them, in its upgrade process only, by one set of checks for every plugin
+-   * (specs/upgrade-continuity/upgrade-chain-design.md §2.4): a step may only add, drop, rename or create this plugin's own tables and
+-   * indexes and change their rows, by deterministic SQL; afterwards the tables must be exactly what `schema` makes, or none of it is
+-   * kept and the plugin stops.
+-   *
+-   * A signed installed plugin's explicit package upgrade runs its steps in the bounded SQL process. Ordinary activation only checks
+-   * the current version and declaration.
+-   */
+-  readonly upgrades?: readonly PluginDatabaseUpgradeStep[];
+-}
+-
+-/**
+- * One step of a plugin's tables, from version `from` to `from + 1`. Only SQL: the statements a step may hold are the `ALTER` of a
+- * table (`ADD`, `DROP`, `RENAME`), `CREATE TABLE`, `CREATE [UNIQUE] INDEX`, `DROP TABLE`, `DROP INDEX`, `INSERT`, `UPDATE` and `DELETE`,
+- * none of them with `IF [NOT] EXISTS` or a library's name, and nothing that gives another result on another device (the time, a
+- * random value). The platform drops this plugin's triggers before the first step and makes them again from `schema` after the last,
+- * so a step's row changes reach no sync journal and run no trigger.
+- */
+-export interface PluginDatabaseUpgradeStep {
+-  readonly from: number;
+-  readonly sql: string;
+-  /** Tables this step means to leave with fewer rows (a table dropped counts; a renamed one keeps its rows under its new name). Every other table keeps at least its row count. */
+-  readonly reduces_rows?: readonly string[];
+ }
+ 
+ /**
+@@ -264,8 +242,8 @@ export interface HomeStoreDeclaration {
+ 
+ /**
+  * A library's one baseline: its version, its complete current statements, and how an older library reaches them. A plugin's library has
+- * its Manifest's steps (`PluginDatabaseUpgradeStep`, SQL only, run through the plugin's checks); a store of the platform may carry more
+- * in each step (storage's `SqliteUpgradeStep`: a function that fills new columns, its own check), which only its owner's code writes.
++ * no steps (decision 70: other tables are another plugin); a store of the platform may carry steps (storage's `SqliteUpgradeStep`: a
++ * function that fills new columns, its own check), which only its owner's code writes.
+  */
+ export interface HomeStoreBaseline {
+   readonly version: number;
+diff --git a/packages/contracts/src/platform/plugin-errors.ts b/packages/contracts/src/platform/plugin-errors.ts
+index 2cab11f856..7b776697b1 100644
+--- a/packages/contracts/src/platform/plugin-errors.ts
++++ b/packages/contracts/src/platform/plugin-errors.ts
+@@ -28,7 +28,6 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
+   install_replaced: "invalid",
+   integration_declaration_conflict: "invalid",
+   integration_unavailable: "unavailable",
+-  kept_data_incompatible: "invalid",
+   manifest_invalid: "invalid",
+   package_invalid: "invalid",
+   /** The package an installation names is not in the package store: no bundle, or no entry file (BL-915). Not the same as one there and not valid. */
+@@ -45,11 +44,9 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
+   storage_input_invalid: "invalid",
+   /** An uninstall stopped the installation and wrote its tombstone but did not finish the Host's cleanup (BL-915): kept on the row, listed, retried with the first data choice; nothing installs, enables or upgrades over it. */
+   uninstall_cleanup_pending: "unavailable",
+-  upgrade_activation_failed: "unavailable",
+   upgrade_required: "invalid",
+   upgrade_rollback_failed: "invalid",
+   upgrade_validation_failed: "invalid",
+-  upgrade_validation_missing: "invalid",
+ });
+ 
+ /**
+diff --git a/packages/contracts/src/platform/plugin-manifest.ts b/packages/contracts/src/platform/plugin-manifest.ts
+index 36b85610de..1b1ed3a16a 100644
+--- a/packages/contracts/src/platform/plugin-manifest.ts
++++ b/packages/contracts/src/platform/plugin-manifest.ts
+@@ -84,14 +84,6 @@ export interface PluginRequirementDeclaration {
+   reason: string;
+ }
+ 
+-/** Exact installed versions this release can safely continue from or migrate from. */
+-export interface PluginUpgradeCompatibilityDeclaration {
+-  /** The new implementation can use the old installation and its existing grants without migration. */
+-  compatible_from_versions?: string[];
+-  /** Manual upgrade is supported only with a plugin-provided private-data validation hook. */
+-  migratable_from_versions?: string[];
+-}
+-
+ export type PluginRouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+ 
+ /**
+@@ -185,7 +177,6 @@ export interface PluginManifest {
+   sync?: import("./plugin-sync.js").PluginSyncDeclaration;
+   /** The plugin's one identity (batch 113 W1-c): a UUID minted when it was made; a built-in plugin holds a fixed one. */
+   plugin_uuid: PluginUuid;
+-  version: string;
+   name: string;
+   /** The displayed Manifest name. Each view's own title is independent. Without usable words, show `name`. */
+   name_text?: TextRef;
+@@ -261,8 +252,6 @@ export interface PluginManifest {
+    * gives them to a round only by id and version. `agent.skills` is the Plugin's own Agent's; this is for others.
+    */
+   methods?: import("./plugin-agent.js").PluginMethodDeclaration[];
+-  /** Exact old installation versions this release can upgrade from. */
+-  upgrade_compatibility?: PluginUpgradeCompatibilityDeclaration;
+   /** The plugin's own tables, by scope (PG-020, specs/archive/plugin-project-database). */
+   databases?: import("./plugin-database.js").PluginManifestDatabases;
+   /**
+diff --git a/packages/contracts/src/platform/plugin.ts b/packages/contracts/src/platform/plugin.ts
+index 570af44672..94d3a6241d 100644
+--- a/packages/contracts/src/platform/plugin.ts
++++ b/packages/contracts/src/platform/plugin.ts
+@@ -42,7 +42,7 @@ export type { PluginProjectsClient } from "./plugin-projects.js";
+ // The services, the Manifest and the route types are declared beside this file (W5-09); this subpath exports all of them.
+ export type { PluginPrivateStorage, PluginUiClient, PluginActionDirectory, PluginActionClient, PluginHostServices, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel, PluginTerminalProgram } from "./plugin-host-services.js";
+ import type { PluginPrivateStorage, PluginHostServices } from "./plugin-host-services.js";
+-export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginKind, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginUpgradeCompatibilityDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-manifest.js";
++export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginKind, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-manifest.js";
+ export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPolicies, type PluginContributionPolicy, PLUGIN_LOCALE_LIMITS, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, UI_SUBJECT_CONTEXT_LIMIT, UI_SUBJECT_CONTEXT_PLUGINS, browserSiteDeclarations } from "./plugin-manifest.js";
+ import type { PluginDeployment, PluginManifest } from "./plugin-manifest.js";
+ export type { PluginRouteRequest, PluginRouteStreamLine, PluginExecutionControl, PluginRouteResponse, PluginRouteBinding } from "./plugin-routes.js";
+@@ -66,12 +66,9 @@ export interface PluginInstanceRecord {
+   /** Changes on confirmed reinstall, unlike the stable private-data namespace. */
+   installation_generation: string;
+   plugin_id: string;
+-  version: string;
+   publisher_id: string;
+   /** Digest of the approved package bytes, when installed from a package. */
+   package_digest?: string;
+-  /** Display receipt for the last package replacement. */
+-  last_package_change?: { from: string; to: string; at: string };
+   manifest_digest: string;
+   deployment: PluginDeployment;
+   selected_entrypoint: string;
+@@ -161,8 +158,6 @@ export interface PluginStartContext {
+   /** The provider this installation's actions are registered under, as the Runtime works it out from the install record. */
+   readonly provider_id: string;
+   plugin_id: string;
+-  /** Executing implementation version; a compatible implementation may be newer than the persisted install. */
+-  version: string;
+   deployment: PluginDeployment;
+   grants: readonly string[];
+   /** Project scope this activation belongs to. Absent for project-less reference runs. */
+@@ -182,15 +177,6 @@ export interface PluginStartContext {
+   requireGrant(permission: string): void;
+ }
+ 
+-/** Restricted context for reading existing private data during upgrade preflight. */
+-export type PluginUpgradeContext = Omit<PluginStartContext, "services"> & {
+-  /** Preflight is deliberately read-only. Upgrade validation cannot mutate plugin data. */
+-  readonly assertCurrent?: () => void;
+-  readonly services?: Omit<Partial<PluginHostServices>, "storage" | "personSettings" | "due" | "database" | "project_database" | "files" | "ownerFiles" | "terminal" | "model" | "imageGeneration" | "localTools" | "materials" | "connections" | "directory" | "background" | "scheduler" | "agents" | "installations" | "projects" | "notifications" | "attention" | "contextLedger" | "interaction" | "savedHistory" | "sync"> & {
+-    readonly storage?: Pick<PluginPrivateStorage, "get">;
+-  };
+-};
+-
+ /** Data ports for a declared partition collection. Sync never receives activation, actions, model or background execution. */
+ export type PartitionSyncContext = Pick<PluginStartContext, "project_id" | "sync" | "copy"> & {
+   readonly services?: Pick<PluginHostServices, "sync" | "ownerFiles" | "due"> & {
+@@ -223,28 +209,18 @@ export interface PluginDefinition {
+   /**
+    * Bodies of the Manifest's `methods`, matched by id and version, for a plugin the catalog registers nothing for. An installed
+    * package's are its own declarations with the bodies it ships, checked again at start: registered while it runs, as the catalog's are when the Host starts, and withdrawn when it stops (disabled,
+-   * uninstalled, upgraded). A declared method without a body here is not registered; the developer diagnostics say so.
++   * uninstalled, replaced). A declared method without a body here is not registered; the developer diagnostics say so.
+    */
+   methods?: readonly PluginMethodDefinition[];
+   start(context: PluginStartContext): Promise<PluginContribution>;
+   stop?(context: PluginStartContext): Promise<void>;
+   health?(context: PluginStartContext): Promise<{ ok: boolean; message: string }>;
+-  /** Read the existing private data before a declared non-compatible manual upgrade. Must not mutate it. */
+-  validateUpgrade?(input: { from: PluginInstanceRecord; context: PluginUpgradeContext }): void | Promise<void>;
+ }
+ 
+ export interface PluginExecutorHandle {
+   contribution: PluginContribution;
+ }
+ 
+-export interface PluginDatabaseVersionSwitch {
+-  readonly previous: PluginManifest;
+-  readonly current: PluginInstanceRecord;
+-  readonly next: PluginInstanceRecord;
+-  /** Re-checks the live install and initiating authority at the commit boundary. */
+-  assertCurrent(): void;
+-}
+-
+ /** What a cleanup of an uninstallation may take besides what the Host kept for that installation alone (S-64). */
+ export interface PluginInstallationCleanup {
+   /**
+@@ -256,10 +232,6 @@ export interface PluginInstallationCleanup {
+ export interface PluginExecutor {
+   start(definition: PluginDefinition, context: PluginStartContext): Promise<PluginExecutorHandle>;
+   stop(definition: PluginDefinition, context: PluginStartContext): Promise<void>;
+-  /** Supplies only the target Manifest's declared private storage for preflight. */
+-  validateUpgrade?(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void>;
+-  /** Saves the installed edition and adopted database structure together. No plugin code runs in the SQL worker. */
+-  commitDatabaseUpgrade?(definition: PluginDefinition, change: PluginDatabaseVersionSwitch): Promise<void>;
+   /** Host snapshot hooks keep persisted private data intact if candidate startup fails. */
+   capturePrivateData?(installId: string): Promise<unknown> | unknown;
+   restorePrivateData?(installId: string, snapshot: unknown): Promise<void> | void;
+@@ -295,9 +267,9 @@ export interface PluginRuntimeApi {
+     grants?: string[];
+     retain_private_data?: boolean;
+   }): PluginLifecycleReceipt;
+-  /** Explicit, user-triggered replacement after version, grant and private-data preflight. */
++  /** Explicit, user-triggered replacement of the same plugin UUID's content (decision 70: no version order), after the grant check. */
+   upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void;
+-    assertCommitted?: () => void; previousManifest?: PluginManifest }): Promise<PluginLifecycleReceipt>;
++    previousManifest?: PluginManifest }): Promise<PluginLifecycleReceipt>;
+   /** Generated plugins only: restore earlier code while retaining current private data. */
+   rollback(input: { install_id: string; definition: PluginDefinition }): Promise<PluginLifecycleReceipt>;
+   /**
+diff --git a/packages/plugin-runtime/src/index.ts b/packages/plugin-runtime/src/index.ts
+index d8d5bfad67..00cd5f5a08 100644
+--- a/packages/plugin-runtime/src/index.ts
++++ b/packages/plugin-runtime/src/index.ts
+@@ -6,7 +6,7 @@ import { lifecycleGuarded } from "./lifecycle-machine.js";
+ import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
+ import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
+ import { pluginManifestDigest } from "./identity.js";
+-import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
++import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, replacementRecord, assertInstalledDatabasesUnchanged, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
+ import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, ownsDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
+ import { InstallLocks } from "./install-locks.js";
+ import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
+@@ -19,14 +19,12 @@ import { MemoryPluginRuntimeRepository } from "./memory-repository.js";
+ import { NativePluginExecutor } from "./native-executor.js";
+ import { assertRecoverableState, cloneRecord, declaresOnly, definitionKey, installedContent, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeErrorMessage, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
+ import { captureStartControl, createActivationContext, releaseRejectedActivation, releaseUnrecorded } from "./activation-context.js";
+-import { assertPluginUpgradeSteps } from "./plugin-upgrade-steps.js";
+-import { commitInstalledVersion, installedDatabaseChange, validateUpgradeFor, recordUpgradeActivationFailure } from "./plugin-database-version.js";
+ import type { PluginContributionSource } from "./lifecycle.js";
+ 
+ export * from "./public-api.js";
+ /** A plugin's installation id in a Home, derived from its Manifest: the per-partition assembly gives each instance this id's files. */
+ export { installIdentity } from "./runtime-rules.js";
+-export { keptDataRefusal, holdsInstalledEdition, UNINSTALL_PENDING, type DeclarationOwner, type DeclarationOwners, type UninstallOptions } from "./install-rules.js";
++export { holdsInstalledEdition, UNINSTALL_PENDING, type DeclarationOwner, type DeclarationOwners, type UninstallOptions } from "./install-rules.js";
+ 
+ import type { PluginConsentGrant } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+ import type {
+@@ -47,12 +45,12 @@ import type {
+ export interface PluginInstallInput {
+   definition: PluginDefinition;
+   deployment: PluginDeployment;
+-  /** Install means grant: left out, the install holds every permission the Manifest declares (an existing install at a compatible version replays what it holds). */
++  /** Install means grant: left out, the install holds every permission the Manifest declares (an existing install of the same content replays what it holds). */
+   grants?: string[];
+   retain_private_data?: boolean;
+   /** Consents to the declarations of the Manifest that ask for them (a default wiring, a default input group). An install of code the Host's build owns is recorded as agreeing to all of them by the Host. */
+   consents?: readonly PluginConsentGrant[];
+-  /** The person agreed to drop the private data an uninstall kept, which this version cannot read; the Host deletes it. */
++  /** The person agreed to drop the private data an uninstall kept; the Host deletes it. */
+   discard_kept_data?: boolean;
+ }
+ 
+@@ -146,7 +144,6 @@ export class PluginRuntime implements PluginRuntimeApi {
+     validateManifest(manifest);
+     const installId = installIdentity(manifest);
+     assertDeclarationsFree(manifest, installId, this.options.declarationOwners);
+-    assertPluginUpgradeSteps(manifest);
+     const entrypoint = selectedEntrypoint(manifest, input.deployment);
+     const current = this.repository.get(installId);
+     if (current?.state === "uninstalled" && (current.last_error_code === UNINSTALL_PENDING || pendingOwnerFiles(current))) {
+@@ -171,7 +168,7 @@ export class PluginRuntime implements PluginRuntimeApi {
+       return this.receipt("install", moved, false);
+     }
+     const grants = installationGrants(owner ? manifest : input.definition.manifest, owner, input.grants);
+-    prepareInstallationData(this.executor, installId, current, manifest, owner, input.discard_kept_data === true, record => this.installationCleanup(record));
++    prepareInstallationData(this.executor, installId, current, record => this.installationCleanup(record));
+     this.register(input.definition);
+     if (current && current.state !== "uninstalled") {
+       if (current.deployment === input.deployment && sameStrings(current.grants, grants)) {
+@@ -184,7 +181,6 @@ export class PluginRuntime implements PluginRuntimeApi {
+       install_id: installId,
+       installation_generation: randomUUID(),
+       plugin_id: manifest.plugin_uuid,
+-      version: manifest.version,
+       publisher_id: manifest.publisher.publisher_id,
+       ...(input.definition.package_digest ? { package_digest: input.definition.package_digest } : {}),
+       manifest_digest: digest,
+@@ -214,7 +210,6 @@ export class PluginRuntime implements PluginRuntimeApi {
+     deployment?: PluginDeployment;
+     grants?: string[];
+     assertCurrent?: () => void;
+-    assertCommitted?: () => void;
+     previousManifest?: PluginManifest;
+   }): Promise<PluginLifecycleReceipt> {
+     return this.changeVersion(input, false);
+@@ -230,7 +225,6 @@ export class PluginRuntime implements PluginRuntimeApi {
+       validateManifest(target);
+       const current = requireInstall(this.repository, input.install_id);
+       assertDeclarationsFree(target, current.install_id, this.options.declarationOwners);
+-      assertPluginUpgradeSteps(target);
+       if (current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("不能在升级时改变执行信任边界");
+       if (rollbackCode && current.execution !== "sandbox") throw pluginErrors.state_invalid("代码回滚只适用于隔离的生成插件");
+       if (current.state === "uninstalled" || current.state === "quarantined") {
+@@ -242,73 +236,48 @@ export class PluginRuntime implements PluginRuntimeApi {
+       assertStartIdentity(input.definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds, current.package_digest ? input.definition.package_digest : undefined);
+       const restoration = assertPresentationAdmitted(target, this.options.assertPresentation, { rollback: rollbackCode });
+       // Decision 70: a replacement is the same UUID with other content, in either direction; there is no version order to keep.
+-      // A target that asks to check the earlier data before it runs on it (`migratable_from_versions`) is held to that check below.
+-      const migratable = (target.upgrade_compatibility?.migratable_from_versions ?? []).includes(current.version);
+       const ceiling = input.definition.manifest, declaredPermissions = new Set(ceiling.permissions.map(permission => permission.permission));
+       // Every grant the installation holds has to be kept by the target's Manifest.
+       const before = this.definitions.get(definitionKey(current));
+       if (input.grants === undefined && !rollbackCode && current.grants.some(permission => !declaredPermissions.has(permission))) {
+         throw pluginErrors.grant_denied("升级会丢失已有授权，目标 Manifest 未保留全部 grant");
+       }
+-      // Install means grant: the version the person confirmed holds every permission it declares.
++      // Install means grant: the content the person confirmed holds every permission it declares.
+       const targetGrants = normalizeGrants(ceiling, input.grants ?? [...declaredPermissions]);
+       const deployment = input.deployment ?? current.deployment;
+       const entrypoint = selectedEntrypoint(target, deployment);
+-      if (migratable && !input.definition.validateUpgrade) {
+-        throw pluginErrors.upgrade_validation_missing("此升级需要插件提供旧私有数据校验");
+-      }
+-
+-      const originalManifest = input.previousManifest ?? before?.manifest;
+-      const databaseChange = installedDatabaseChange(current, target, originalManifest, rollbackCode, migratable);
+-      if (databaseChange && !this.executor.commitDatabaseUpgrade) throw pluginErrors.upgrade_required("此宿主未装配已安装插件库的升级过程");
++      // A plugin's tables have one baseline and no upgrade steps: content whose libraries differ from the installed ones is another plugin.
++      assertInstalledDatabasesUnchanged(current, target, input.previousManifest ?? before?.manifest);
+ 
+-      if (current.state === "running") await this.stopOnce(input.install_id, databaseChange !== undefined);
++      if (current.state === "running") await this.stopOnce(input.install_id);
+       restoration?.beforeCommit();
+       const stopped = requireInstall(this.repository, input.install_id);
+       const oldDefinition = this.definitions.get(definitionKey(stopped));
+       let privateDataSnapshot: unknown;
+       let hasPrivateDataSnapshot = false, recoverable = stopped;
+-      let committedDatabase: PluginInstanceRecord | undefined;
+       try {
+         input.assertCurrent?.();
+         if (current.execution !== "sandbox" && this.executor.capturePrivateData && this.executor.restorePrivateData) {
+           privateDataSnapshot = await this.executor.capturePrivateData(input.install_id);
+           hasPrivateDataSnapshot = privateDataSnapshot !== undefined;
+         }
+-        input.assertCurrent?.();
+-        await validateUpgradeFor(this.executor, input.definition, stopped, deployment, targetGrants, input.assertCurrent);
+-
+         restoration?.beforeCommit();
+         input.assertCurrent?.();
+-        const at = this.now();
+-        const nextRecord = versionChangeRecord(stopped, target, {
+-          deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at,
+-        });
+         const upgraded = this.claimingOwnerFiles({
+-          ...nextRecord, package_digest: input.definition.package_digest,
+-          ...(input.definition.package_digest ? { last_package_change: { from: current.version, to: target.version, at } } : {}),
++          ...replacementRecord(stopped, target, { deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at: this.now() }),
++          package_digest: input.definition.package_digest,
+         }, target);
+         this.register(input.definition);
+-        if (databaseChange) {
+-          await commitInstalledVersion(this.executor, this.repository, input.definition, {
+-            previous: databaseChange, current: stopped, next: upgraded, assertCurrent: () => { input.assertCurrent?.(); },
+-          }, stored => { committedDatabase = stored; });
+-        } else this.repository.save(upgraded);
++        this.repository.save(upgraded);
+         recoverable = upgraded;
+         const receipt = current.state === "disabled" ? this.receipt("start", upgraded, false)
+-          : await this.startOnce(input.install_id, { assertCurrent: restoration?.assertRestored ?? (databaseChange && input.assertCommitted || input.assertCurrent) });
++          : await this.startOnce(input.install_id, { assertCurrent: restoration?.assertRestored ?? input.assertCurrent });
+         return { ...receipt, operation: rollbackCode ? "rollback" : "upgrade", replayed: false };
+       } catch (error) {
+         const currentInstall = () => this.repository.get(input.install_id);
+-        if (committedDatabase) {
+-          (input.assertCommitted ?? input.assertCurrent)?.();
+-          const failure = pluginErrors.upgrade_activation_failed("插件库已升级，新版本暂时无法启动");
+-          recordUpgradeActivationFailure(this.repository, committedDatabase, this.now());
+-          throw failure;
+-        }
+         if (restoration && error instanceof ActionError && error.code === "actions.provider_replaced") throw error;
+         const failed = currentInstall();
+-        if (!holdsInstalledEdition(failed, databaseChange ? stopped : recoverable)) throw error;
++        if (!holdsInstalledEdition(failed, recoverable)) throw error;
+         let dataRollbackError: unknown;
+         if (hasPrivateDataSnapshot) {
+           try { await this.executor.restorePrivateData!(input.install_id, privateDataSnapshot); }
+@@ -316,24 +285,18 @@ export class PluginRuntime implements PluginRuntimeApi {
+         }
+         let interruption: { error: unknown } | undefined;
+         try { input.assertCurrent?.(); } catch (error) { interruption = { error }; }
+-        const revoked = databaseChange && interruption?.error instanceof ActionError &&
+-          (interruption.error.code === "actions.provider_replaced" || interruption.error.code === "actions.host_closed");
+-        if (revoked) throw interruption?.error;
+-        // A partition library switch refused before its commit point changed no library: the executor tries every library on a copy and puts
+-        // back any it moved before refusing (ruling (a), batch 109-3). The earlier release runs on, as after any refused switch.
+-        const unchanged = databaseChange?.databases?.partition !== undefined && error instanceof ActionError && error.code === "plugin.upgrade_validation_failed";
+         const reverted: PluginInstanceRecord = interruption && !dataRollbackError ? current : {
+           ...stopped,
+-          state: dataRollbackError ? "disabled" : databaseChange && !unchanged && current.state !== "disabled" ? "crashed" : stopped.state,
++          state: dataRollbackError ? "disabled" : stopped.state,
+           last_error_code: dataRollbackError ? "plugin.upgrade_rollback_failed" : safeErrorCode(error),
+           updated_at: this.now(),
+         };
+-        // A version that claimed the folder may have written to it before failing: the installation stays its owner.
++        // Content that claimed the folder may have written to it before failing: the installation stays its owner.
+         const rollback = recoverable.holds_owner_files === true && reverted.holds_owner_files !== true ? { ...reverted, holds_owner_files: true } : reverted;
+-        if (!holdsInstalledEdition(currentInstall(), databaseChange ? stopped : recoverable)) throw error;
++        if (!holdsInstalledEdition(currentInstall(), recoverable)) throw error;
+         this.repository.save(rollback);
+-        if (oldDefinition && !dataRollbackError && (!databaseChange || interruption || unchanged) && current.state !== "disabled") {
+-          // Restore the pre-upgrade implementation after a failed candidate start (a switched-off install stays off).
++        if (oldDefinition && !dataRollbackError && current.state !== "disabled") {
++          // Restore the earlier implementation after a failed candidate start (a switched-off install stays off).
+           // Its stable install id keeps access to the same private data.
+           try { await this.startOnce(input.install_id); } catch { /* the original upgrade error remains authoritative */ }
+         }
+@@ -385,17 +348,6 @@ export class PluginRuntime implements PluginRuntimeApi {
+     return this.locks.run(installId, () => this.stopOnce(installId, options.preserve_enabled === true));
+   }
+ 
+-  pauseAfterUpgrade(installId: string, manifestDigest: string, assertCurrent: () => void): Promise<void> {
+-    return this.locks.run(installId, async () => {
+-      assertCurrent();
+-      const original = this.repository.get(installId);
+-      if (original?.manifest_digest !== manifestDigest || original.state !== "running") return;
+-      try { await this.stopOnce(installId); }
+-      catch (error) { if (!(error instanceof ActionError) || error.code !== "plugin.executor_failed") throw error; }
+-      finally { assertCurrent(); recordUpgradeActivationFailure(this.repository, original, this.now()); }
+-    });
+-  }
+-
+   reportCrash(installId: string, errorCode = "plugin.process_crashed"): Promise<PluginLifecycleReceipt> {
+     return this.locks.run(installId, () => this.reportCrashOnce(installId, errorCode));
+   }
+diff --git a/packages/plugin-runtime/src/install-rules.ts b/packages/plugin-runtime/src/install-rules.ts
+index 176e8d8f60..9b6338dfaf 100644
+--- a/packages/plugin-runtime/src/install-rules.ts
++++ b/packages/plugin-runtime/src/install-rules.ts
+@@ -1,29 +1,9 @@
+ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+-import type { PluginDeployment, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
+-import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
++import type { PluginDatabaseDeclaration, PluginDeployment, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
+ 
+ import { pluginManifestDigest } from "./identity.js";
+ 
+-/**
+- * Why a confirmed install at another version may not reuse the private data an uninstall kept, or undefined when it
+- * may (and for every other install). An uninstalled row is no installation to protect, so the other version installs
+- * fresh when the same declarations that allow an upgrade allow it: the target says it reads the uninstalled version's
+- * data, the Host ships it as a newer version, or it is generated code (which rolls back without rolling its data back).
+- * A migration needs an async check an install cannot run. Otherwise the person has to say the kept data is dropped
+- * (`discard`); without that the install is refused with both ways forward.
+- */
+-export function keptDataRefusal(previous: PluginInstanceRecord | null, manifest: PluginManifest, owner: boolean, discard: boolean): string | undefined {
+-  if (!previous || previous.state !== "uninstalled" || previous.version === manifest.version || !previous.retain_private_data || discard) return undefined;
+-  if (owner && comparePluginVersions(manifest.version, previous.version) > 0) return undefined;
+-  if ((manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(previous.version)) return undefined;
+-  if (previous.execution === "sandbox" && !manifest.databases && comparePluginVersions(manifest.version, previous.version) < 0) return undefined;
+-  if (comparePluginVersions(manifest.version, previous.version) < 0) {
+-    return `卸载时保留了 ${previous.version} 的数据，更旧的 ${manifest.version} 没有声明能读取它：可以放弃这些数据后全新安装，或者重新安装 ${previous.version}`;
+-  }
+-  return `卸载时保留了 ${previous.version} 的数据，${manifest.version} 没有声明能读取它：可以放弃这些数据后全新安装，或者先重新安装 ${previous.version}，再升级到 ${manifest.version}`;
+-}
+-
+ /**
+  * What an install holds (install means grant, user decision 2026-11-28): the one consent a person gives when adding a plugin is
+  * permission for every permission its Manifest declares; an install over the same content asks for the same. There is no switch after
+@@ -34,11 +14,12 @@ export function installationGrants(manifest: PluginManifest, owner: boolean, req
+   return normalizeGrants(manifest, requested ?? declaredPermissions(manifest));
+ }
+ 
+-/** Every reinstall first revokes its earlier installation's authorization; private cleanup follows the existing retention choice. */
+-export function prepareInstallationData(executor: PluginExecutor, installId: string, previous: PluginInstanceRecord | null, manifest: PluginManifest, owner: boolean, discard: boolean,
++/**
++ * Every reinstall first revokes its earlier installation's authorization; private cleanup follows the existing retention choice. The data an
++ * uninstall kept belongs to the plugin's UUID (decision 70): whatever content of the same UUID is installed again takes it over.
++ */
++export function prepareInstallationData(executor: PluginExecutor, installId: string, previous: PluginInstanceRecord | null,
+   cleanupOf: (record: PluginInstanceRecord) => PluginInstallationCleanup): void {
+-  const refusal = keptDataRefusal(previous, manifest, owner, discard);
+-  if (refusal) throw pluginErrors.kept_data_incompatible(refusal);
+   if (!previous) { prepareNewInstall(executor, installId); return; }
+   if (previous.state !== "uninstalled") return;
+   try {
+@@ -141,8 +122,8 @@ export function pendingOwnerFiles(record: PluginInstanceRecord): boolean {
+   return record.state === "uninstalled" && !record.retain_private_data && record.holds_owner_files === true;
+ }
+ 
+-/** The installation an uninstall names (BL-915): it must still be the row's, generation, version and digest alike. */
+-export interface UninstallExpectation { readonly installation_generation: string; readonly version: string; readonly manifest_digest: string }
++/** The installation an uninstall names (BL-915): it must still be the row's, generation and digest alike. */
++export interface UninstallExpectation { readonly installation_generation: string; readonly manifest_digest: string }
+ 
+ /**
+  * `expected`: the installation the person's request named, checked under the lock (BL-915). `cleanup`: the Host's own clean-up, run under the same
+@@ -161,7 +142,7 @@ export interface UninstallOptions {
+  */
+ export function uninstallRefusal(current: PluginInstanceRecord, options: { retain_private_data?: boolean; expected?: UninstallExpectation }): ActionError | undefined {
+   const { expected } = options;
+-  if (expected && (expected.installation_generation !== current.installation_generation || expected.version !== current.version || expected.manifest_digest !== current.manifest_digest)) {
++  if (expected && (expected.installation_generation !== current.installation_generation || expected.manifest_digest !== current.manifest_digest)) {
+     return pluginErrors.install_replaced("要卸载的已不是这次安装：它已经被重装或升级，请刷新后再试");
+   }
+   if (current.state === "uninstalled" && current.last_error_code === UNINSTALL_PENDING && options.retain_private_data !== undefined && options.retain_private_data !== current.retain_private_data) {
+@@ -233,11 +214,12 @@ export function holdsInstalledEdition(current: PluginInstanceRecord | null, expe
+     && current.manifest_digest === expected.manifest_digest;
+ }
+ 
+-export function versionChangeRecord(stopped: PluginInstanceRecord, target: PluginManifest, options: {
++/** The record a confirmed replacement saves: the same installation, now running `target`. */
++export function replacementRecord(stopped: PluginInstanceRecord, target: PluginManifest, options: {
+   deployment: PluginDeployment; entrypoint: string; grants: string[]; disabled: boolean; at: string;
+ }): PluginInstanceRecord {
+   return {
+-    ...stopped, version: target.version, publisher_id: target.publisher.publisher_id, manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
++    ...stopped, publisher_id: target.publisher.publisher_id, manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
+     state: options.disabled ? "disabled" : "installed", recovery_count: 0, last_error_code: null, updated_at: options.at, uninstalled_at: null,
+   };
+ }
+@@ -259,8 +241,8 @@ export function normalizeGrants(manifest: PluginManifest, requested: string[]):
+ 
+ /**
+  * The record a plugin of the Host's build is to be moved onto, or null. A plugin of the Host's build runs the Host's build
+- * whatever its install record holds (2026-10-04 for a higher version, 2026-10-08 for a lower one and for the same version with
+- * another Manifest digest; docs/releases/POLICY.md section 7), and always holds every permission that build declares, so a record
++ * whatever its install record holds (decision 70: content, never a version; docs/releases/POLICY.md section 7), and always holds every
++ * permission that build declares, so a record
+  * of this very build that holds anything else is moved too.
+  * Null when the plugin is not of the Host's build, has no installation (an uninstalled row is installed afresh, under the kept-data rule),
+  * or its record already is the build with exactly its declared permissions.
+@@ -275,11 +257,11 @@ export function recordToFollow(current: PluginInstanceRecord | null, manifest: P
+ /**
+  * The record moved onto the build's Manifest. It stays the same installation: install_id, installation generation, state,
+  * install time and the retained-data choice are untouched, so private data stays attached; the deployment cannot change.
+- * It holds every permission the new Manifest declares (`hostBuildGrants`), whether the build is newer, older or the same version.
++ * It holds every permission the new Manifest declares (`hostBuildGrants`), whatever the build's content.
+  */
+ export function followHostBuild(current: PluginInstanceRecord, deployment: PluginDeployment, manifest: PluginManifest, digest: string, entrypoint: string, at: string): PluginInstanceRecord {
+   if (current.deployment !== deployment) throw pluginErrors.state_invalid("已有安装不能通过启动改变部署环境");
+-  return { ...current, version: manifest.version, publisher_id: manifest.publisher.publisher_id, manifest_digest: digest, selected_entrypoint: entrypoint,
++  return { ...current, publisher_id: manifest.publisher.publisher_id, manifest_digest: digest, selected_entrypoint: entrypoint,
+     grants: hostBuildGrants(manifest), updated_at: at };
+ }
+ 
+@@ -291,3 +273,23 @@ export function followHostBuild(current: PluginInstanceRecord, deployment: Plugi
+ export function directlyUsable(manifest: PluginManifest, owner: boolean, installed: PluginInstanceRecord): boolean {
+   return owner || installed.manifest_digest === pluginManifestDigest(manifest);
+ }
++
++const sameDatabase = (old: PluginDatabaseDeclaration, next: PluginDatabaseDeclaration) => old.version === next.version && old.schema === next.schema;
++
++/**
++ * A confirmed replacement of an installed (sandboxed) package keeps the libraries the installation has: there are no upgrade steps (decision 70),
++ * so content whose tables differ is another plugin, with its own UUID. Shipped libraries are checked when the Host opens them.
++ */
++export function assertInstalledDatabasesUnchanged(current: PluginInstanceRecord, target: PluginManifest, previous: PluginManifest | undefined): void {
++  if (current.execution !== "sandbox") return;
++  if (!target.databases && !previous?.databases) return;
++  if (!previous || pluginManifestDigest(previous) !== current.manifest_digest) {
++    throw pluginErrors.upgrade_validation_failed("缺少当前安装的已验证清单，不能核对插件库");
++  }
++  for (const scope of ["project", "home", "partition"] as const) {
++    const old = previous.databases?.[scope], next = target.databases?.[scope];
++    if (old && !(next && sameDatabase(old, next))) {
++      throw pluginErrors.upgrade_validation_failed("新内容改变了已安装插件库的结构：插件库没有升级步骤，请把它作为新插件（新的 UUID）安装");
++    }
++  }
++}
+diff --git a/packages/plugin-runtime/src/plugin-database-version.ts b/packages/plugin-runtime/src/plugin-database-version.ts
+deleted file mode 100644
+index 693338777e..0000000000
+--- a/packages/plugin-runtime/src/plugin-database-version.ts
++++ /dev/null
+@@ -1,93 +0,0 @@
+-import { pluginErrors, type PluginDatabaseDeclaration, type PluginDatabaseVersionSwitch, type PluginDefinition, type PluginDeployment, type PluginExecutor, type PluginInstanceRecord, type PluginManifest, type PluginRuntimeRepository, type PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+-import { resolveActionProviderId } from "./install-identity.js";
+-import { pluginManifestDigest } from "./identity.js";
+-import { cloneRecord, safeErrorMessage } from "./runtime-rules.js";
+-import { outsidePluginAction } from "./action-scope.js";
+-import { holdsInstalledEdition } from "./install-rules.js";
+-
+-const sameDatabase = (old: PluginDatabaseDeclaration, next: PluginDatabaseDeclaration) =>
+-  old.version === next.version && old.schema === next.schema;
+-
+-/** Check only installed editions here. Shipped libraries already go through Home maintenance before activation. */
+-export function installedDatabaseChange(current: PluginInstanceRecord, target: PluginManifest, previous: PluginManifest | undefined,
+-  rollback: boolean, migratable: boolean): PluginManifest | undefined {
+-  if (current.execution !== "sandbox") return undefined;
+-  if (!target.databases && !previous?.databases) return undefined;
+-  if (!previous || pluginManifestDigest(previous) !== current.manifest_digest) {
+-    throw pluginErrors.upgrade_validation_failed("缺少当前安装的已验证清单，不能核对插件库");
+-  }
+-  let changes = false;
+-  for (const scope of ["project", "home", "partition"] as const) {
+-    const old = previous.databases?.[scope], next = target.databases?.[scope];
+-    if (!old || next && sameDatabase(old, next)) continue;
+-    if (rollback || !migratable || !next || old.version >= next.version) {
+-      throw pluginErrors.upgrade_validation_failed("改变已安装库的结构须提高库版本，并申报可迁移来源和连续升级段");
+-    }
+-    const sources = new Set(next.upgrades?.map(step => step.from));
+-    if (next.version - old.version > sources.size) throw pluginErrors.upgrade_validation_failed("已安装库的升级段不连续");
+-    for (let version = old.version; version < next.version; version++) {
+-      if (!sources.has(version)) throw pluginErrors.upgrade_validation_failed("已安装库的升级段不连续");
+-    }
+-    if (changes) throw pluginErrors.upgrade_validation_failed("该安装只持有一个作用域的插件库");
+-    changes = true;
+-  }
+-  return changes ? previous : undefined;
+-}
+-
+-
+-/** The worker's row shares SQLite's commit with the migrated schema, so the row is definitive even if IPC failed. */
+-export async function commitInstalledVersion(executor: PluginExecutor, repository: PluginRuntimeRepository, definition: PluginDefinition,
+-  change: Omit<PluginDatabaseVersionSwitch, "assertCurrent"> & { assertCurrent?: () => void }, committed: (row: PluginInstanceRecord) => void): Promise<void> {
+-  let stored: PluginInstanceRecord | undefined;
+-  let failed: { error: unknown } | undefined;
+-  try {
+-    // The SQL transaction compares the entire old row. The Host only checks live authorization here,
+-    // because the Worker may hold an exclusive SQLite lock while it waits for permission to publish.
+-    await executor.commitDatabaseUpgrade!(definition, { ...change, assertCurrent: () => change.assertCurrent?.() });
+-  } catch (error) { failed = { error }; }
+-  const record = repository.get(change.next.install_id);
+-  if (record?.installation_generation === change.next.installation_generation && record.manifest_digest === change.next.manifest_digest
+-    && record.state !== "uninstalled") {
+-    stored = record;
+-    committed(stored);
+-  }
+-  if (stored) return;
+-  if (failed) throw failed.error;
+-  throw pluginErrors.upgrade_validation_failed("数据库升级没有保存目标版本");
+-}
+-
+-export function holdsFailedDatabaseUpgrade(record: PluginInstanceRecord): boolean {
+-  if (record.execution !== "sandbox" || record.state !== "crashed") return false;
+-  const code = record.last_error_code;
+-  return code !== null && (code.startsWith("plugin.project_database.") || code.startsWith("plugin.home_database.") ||
+-    code.startsWith("storage.") || code.startsWith("plugin.upgrade_"));
+-}
+-
+-
+-export async function validateUpgradeFor(executor: PluginExecutor, definition: PluginDefinition, from: PluginInstanceRecord, deployment: PluginDeployment,
+-  targetGrants: readonly string[], assertCurrent?: () => void): Promise<void> {
+-  if (!definition.validateUpgrade) return;
+-  const grants = Object.freeze([...targetGrants]);
+-  const context: PluginUpgradeContext = Object.freeze({
+-    install_id: from.install_id, installation_generation: from.installation_generation,
+-    provider_id: resolveActionProviderId(from), plugin_id: from.plugin_id, version: definition.manifest.version, deployment, grants, assertCurrent,
+-    requireGrant(permission: string) {
+-      if (!grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
+-    },
+-  });
+-  try {
+-    if (executor.validateUpgrade) await outsidePluginAction(() => executor.validateUpgrade!(definition, context, from));
+-    else await definition.validateUpgrade({ from: cloneRecord(from), context });
+-  } catch (error) {
+-    assertCurrent?.();
+-    throw pluginErrors.upgrade_validation_failed(`旧私有数据校验失败：${safeErrorMessage(error)}`);
+-  }
+-}
+-
+-export function recordUpgradeActivationFailure(repository: PluginRuntimeRepository, edition: PluginInstanceRecord, at: string): void {
+-  const current = repository.get(edition.install_id);
+-  if (current && current.state !== "running" && holdsInstalledEdition(current, edition)) {
+-    repository.save({ ...current, state: edition.state === "disabled" ? "disabled" : "crashed",
+-      last_error_code: pluginErrors.upgrade_activation_failed("").code, updated_at: at });
+-  }
+-}
+diff --git a/packages/plugin-runtime/src/plugin-upgrade-steps.ts b/packages/plugin-runtime/src/plugin-upgrade-steps.ts
+deleted file mode 100644
+index 6ed971b066..0000000000
+--- a/packages/plugin-runtime/src/plugin-upgrade-steps.ts
++++ /dev/null
+@@ -1,482 +0,0 @@
+-import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
+-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+-import type { PluginDatabaseDeclaration, PluginManifest, PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
+-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+-import { inspectPluginProjectSchema, platformDeclaration, pluginProjectDatabaseErrors, statements, type DeclaredSchema, type PluginProjectSchemaInspector } from "./project-database.js";
+-import type { PluginRuntimeDatabase } from "./repository.js";
+-
+-// A plugin's upgrade steps (specs/upgrade-continuity/upgrade-chain-design.md §2.4, S-147): SQL from its Manifest that takes its tables from
+-// one version to the next, in a project's library or in its own library of the Home. Every plugin's steps go through the same three layers
+-// and the same run. Nothing here knows the Host:
+-// SQLite is lent, with its authorizer, through `PluginUpgradeInspector`, and the run takes one connection the caller opened and will close.
+-//
+-// 1. When the steps are declared, by their shape only: each statement is one a step may be, read word by word.
+-// 2. When a statement runs, SQLite's own authorizer over the tables this plugin has at that moment: a schema change may touch only those,
+-//    a statement of rows only their rows, by deterministic SQL.
+-// 3. Before the commit, the library as a whole: nothing of anyone else changed, and this plugin's tables are exactly what its declaration makes.
+-
+-/** SQLite folds only ASCII letters when it compares names. */
+-const fold = (name: string) => name.replace(/[A-Z]/gu, letter => letter.toLowerCase());
+-const canonical = (value: unknown) => canonicalJsonText(value, "null");
+-const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
+-
+-// ---- Layer 1: the shape of each statement. ----
+-
+-type Token = { readonly kind: "word"; readonly folded: string } | { readonly kind: "name" } | { readonly kind: "literal" } | { readonly kind: "symbol"; readonly text: string };
+-
+-/** What SQLite takes as white space. JavaScript's `\s` takes more (U+00A0 among them), which SQLite reads as part of a name. */
+-const SPACE = new Set([" ", "\t", "\n", "\f", "\r"]);
+-const NAME_QUOTES: Readonly<Record<string, string>> = { '"': '"', "`": "`", "[": "]" };
+-
+-/** Where the quoted text at `at` ends, after its closing quote; a doubled quote stays inside it, and `[…]` has no such escape. -1: never closed. */
+-function afterQuote(text: string, at: number, close: string): number {
+-  for (let index = text.indexOf(close, at + 1); index >= 0; index = text.indexOf(close, index + 2)) {
+-    if (close === "]" || text[index + 1] !== close) return index + 1;
+-  }
+-  return -1;
+-}
+-
+-/**
+- * The words of one statement, straight from its text: comments skipped, the four kinds of quoted name kept as names, a word only of ASCII
+- * letters, digits, `_` and `$`. Anything else outside quotes (a letter that is not ASCII, a control character) cannot be read, because SQLite
+- * would read it as part of a name: such a name has to be quoted. Stricter than SQLite on purpose.
+- */
+-function words(text: string): Token[] | undefined {
+-  const found: Token[] = [];
+-  for (let at = 0; at < text.length;) {
+-    const character = text[at]!;
+-    if (SPACE.has(character)) { at += 1; continue; }
+-    if (character === "-" && text[at + 1] === "-") { const end = text.indexOf("\n", at); at = end < 0 ? text.length : end + 1; continue; }
+-    if (character === "/" && text[at + 1] === "*") { const end = text.indexOf("*/", at + 2); if (end < 0) return undefined; at = end + 2; continue; }
+-    if (character === "'" || character in NAME_QUOTES) {
+-      const end = afterQuote(text, at, character === "'" ? "'" : NAME_QUOTES[character]!);
+-      if (end < 0) return undefined;
+-      found.push(character === "'" ? { kind: "literal" } : { kind: "name" });
+-      at = end;
+-      continue;
+-    }
+-    if (/[A-Za-z_0-9]/u.test(character)) {
+-      let end = at + 1;
+-      while (end < text.length && /[A-Za-z0-9_$]/u.test(text[end]!)) end += 1;
+-      found.push(/[0-9]/u.test(character) ? { kind: "literal" } : { kind: "word", folded: fold(text.slice(at, end)) });
+-      at = end;
+-      continue;
+-    }
+-    if (character < " " || character > "~") return undefined;
+-    found.push({ kind: "symbol", text: character });
+-    at += 1;
+-  }
+-  return found;
+-}
+-
+-/** A statement of a step, by what the second layer has to ask about it. */
+-export interface PluginUpgradeStatement { readonly kind: "schema" | "rows"; readonly text: string }
+-
+-/**
+- * Which statement a step may hold, by its shape (§2.4, first layer). `INSERT`, `UPDATE` and `DELETE` are not read further: the second layer
+- * asks SQLite what they would touch. A schema change must be one of a few exact shapes, so a library's name before a table's (`main . t`),
+- * `IF [NOT] EXISTS` (an unquoted `IF` where a name goes), `AS SELECT`, and every other kind of statement are not.
+- */
+-function shapeOf(text: string): PluginUpgradeStatement["kind"] | undefined {
+-  const tokens = words(text);
+-  if (!tokens?.length) return undefined;
+-  const word = (at: number, ...candidates: string[]) => { const token = tokens[at]; return token?.kind === "word" && candidates.includes(token.folded); };
+-  const symbol = (at: number, text: string) => { const token = tokens[at]; return token?.kind === "symbol" && token.text === text; };
+-  const name = (at: number) => {
+-    const token = tokens[at];
+-    return (token?.kind === "name" || (token?.kind === "word" && token.folded !== "if")) && !symbol(at + 1, ".");
+-  };
+-  const last = (at: number) => at === tokens.length;
+-  if (word(0, "insert", "update", "delete")) return "rows";
+-  if (word(0, "alter") && word(1, "table") && name(2)) {
+-    const column = (at: number) => (word(at, "column") ? at + 1 : at);
+-    if (word(3, "add")) return name(column(4)) ? "schema" : undefined;
+-    if (word(3, "drop")) return name(column(4)) && last(column(4) + 1) ? "schema" : undefined;
+-    if (word(3, "rename") && word(4, "to")) return name(5) && last(6) ? "schema" : undefined;
+-    if (word(3, "rename")) { const at = column(4); return name(at) && word(at + 1, "to") && name(at + 2) && last(at + 3) ? "schema" : undefined; }
+-    return undefined;
+-  }
+-  if (word(0, "drop") && word(1, "table", "index")) return name(2) && last(3) ? "schema" : undefined;
+-  if (word(0, "create") && word(1, "table")) return name(2) && symbol(3, "(") ? "schema" : undefined;
+-  const index = word(1, "unique") ? 2 : 1;
+-  if (word(0, "create") && word(index, "index")) return name(index + 1) && word(index + 2, "on") && name(index + 3) && symbol(index + 4, "(") ? "schema" : undefined;
+-  return undefined;
+-}
+-
+-export interface PluginUpgradeStepStatements {
+-  readonly from: number;
+-  readonly reduces_rows: readonly string[];
+-  readonly statements: readonly PluginUpgradeStatement[];
+-}
+-
+-const outOfScope = (message: string) => pluginProjectDatabaseErrors.upgrade_out_of_scope(message);
+-
+-/** The first layer over a declaration's steps: each statement read and sorted, or `plugin.project_database.upgrade_out_of_scope`. Runs no SQL. */
+-export function pluginUpgradeSteps(declaration: PluginDatabaseDeclaration): readonly PluginUpgradeStepStatements[] {
+-  return (declaration.upgrades ?? []).map(step => {
+-    if (!Number.isSafeInteger(step.from) || step.from < 1 || step.from >= declaration.version || typeof step.sql !== "string") {
+-      throw pluginProjectDatabaseErrors.declaration_invalid(`这个插件的库有一段升级的 from 或 sql 不对`);
+-    }
+-    // The whole step is read first, word by word: `statements()` trims each statement as JavaScript does, and JavaScript takes U+00A0 for
+-    // white space where SQLite takes it for part of a name, so a statement must not end on one. Outside quotes and comments a step is ASCII.
+-    let parts: ReturnType<typeof statements> | undefined;
+-    try { parts = words(step.sql) ? statements(step.sql) : undefined; }
+-    catch { parts = undefined; }
+-    if (!parts) throw outOfScope(`这个插件的库从第 ${step.from} 版起的升级段读不出来：有没闭合的引号或注释，或引号外有不是 ASCII 的字符（名字里有这种字符要加引号）`);
+-    if (parts.length === 0) throw outOfScope(`这个插件的库从第 ${step.from} 版起的升级段没有语句`);
+-    return {
+-      from: step.from, reduces_rows: step.reduces_rows ?? [],
+-      statements: parts.map(({ text }, index) => {
+-        const kind = shapeOf(text);
+-        if (!kind) {
+-          throw outOfScope(`这个插件的库从第 ${step.from} 版起的升级段第 ${index + 1} 句不是升级段能写的语句：只能改、建、删这个插件自己的表和索引（不带库名、不写 IF [NOT] EXISTS），或增删改它们的行`);
+-        }
+-        return { kind, text };
+-      }),
+-    };
+-  });
+-}
+-
+-/** At install and at a version change. Reads declarations and refuses illegal statement shapes before any SQL runs. */
+-export function assertPluginUpgradeSteps(manifest: PluginManifest): void {
+-  const declarations = [manifest.databases?.project, manifest.databases?.home, manifest.databases?.partition];
+-  for (const declaration of declarations) if (declaration) pluginUpgradeSteps(declaration);
+-}
+-
+-// ---- Layers 2 and 3: the run. ----
+-
+-/** One statement under SQLite's authorizer: `execute` runs while it is on, so what it prepares is asked about. */
+-export type PluginUpgradeExecution = <T>(sql: string, parameters: readonly PluginSqlValue[], mode: "read" | "write", execute: () => T) => T;
+-
+-/**
+- * What the Host lends a run, beside what it lends an open: SQLite's own authorizer over `tables`, the tables in scope at that statement,
+- * for a statement of rows (storage's `nativeSqliteOwnerBoundary`) and for a schema change (`nativeSqliteSchemaBoundary`).
+- */
+-export interface PluginUpgradeInspector extends PluginProjectSchemaInspector {
+-  rows(db: PluginRuntimeDatabase, tables: ReadonlySet<string>): PluginUpgradeExecution;
+-  schema(db: PluginRuntimeDatabase, tables: ReadonlySet<string>): PluginUpgradeExecution;
+-}
+-
+-/**
+- * The scalar functions whose answer differs from device to device (§2.4 point 5): what `pragma_function_list` marks as not deterministic on
+- * SQLite 3.51.3, and the date and time functions it marks as deterministic though `'now'` or `'localtime'` reads the clock. A step's rows
+- * change on every device by itself, never through a sync journal, so it must give every device the same rows.
+- */
+-export const PLUGIN_UPGRADE_NONDETERMINISTIC_FUNCTIONS: ReadonlySet<string> = new Set([
+-  "bm25", "changes", "current_date", "current_time", "current_timestamp", "fts3_tokenizer", "fts5", "fts5_get_locale", "fts5_insttoken",
+-  "fts5_locale", "geopoly_debug", "highlight", "last_insert_rowid", "load_extension", "match", "matchinfo", "offsets", "optimize", "random",
+-  "randomblob", "rtreecheck", "rtreedepth", "rtreenode", "snippet", "sqlite_compileoption_get", "sqlite_compileoption_used",
+-  "sqlite_source_id", "sqlite_version", "total_changes",
+-  "date", "time", "datetime", "julianday", "unixepoch", "strftime", "timediff",
+-]);
+-
+-type Reason = "missing_step" | "version_changed" | "begin_failed" | "foreign_keys_state" | "out_of_scope" | "nondeterministic" | "step_failed"
+-  | "transaction_ended" | "foreign_keys" | "structure" | "rows_reduced" | "integrity";
+-
+-/** Fixed text only: what a step or SQLite said can quote the library's rows, so it travels as `cause`, never in the message. */
+-const REASONS: Readonly<Record<Reason, string>> = {
+-  missing_step: "缺少从这个版本起的升级段",
+-  version_changed: "升级途中版本变了",
+-  begin_failed: "拿不到写事务",
+-  foreign_keys_state: "外键开关没有切到要的状态",
+-  out_of_scope: "升级段碰了不归这个插件的表，或写了升级段不能写的语句",
+-  nondeterministic: "升级段用了每台设备结果不同的函数（时间、随机数）",
+-  step_failed: "升级段执行失败",
+-  transaction_ended: "升级段自己结束了事务",
+-  foreign_keys: "外键检查没有通过",
+-  structure: "升完的表、索引或触发器与声明不同",
+-  rows_reduced: "有表的行数变少了，而升级段没有声明",
+-  integrity: "库的完整性检查没有通过",
+-};
+-
+-interface Run {
+-  /** Which plugin and library, for messages: a label, never an absolute path. */
+-  readonly where: string;
+-  readonly from: number;
+-  readonly to: number;
+-  readonly steps: readonly PluginUpgradeStepStatements[];
+-  /** What the current declaration makes, the platform's objects and triggers with it. */
+-  readonly target: DeclaredSchema;
+-  /** The platform's technical tables of this plugin (folded), never in scope. */
+-  readonly technical: ReadonlySet<string>;
+-  /** Inside the transaction, before anything: the version is still `from`, and these are this plugin's tables now (folded). */
+-  readonly start: (db: PluginRuntimeDatabase) => ReadonlySet<string>;
+-  /** Inside the transaction, after every check: the new version is written. */
+-  readonly finish: (db: PluginRuntimeDatabase) => void;
+-  /** Installed releases re-check their full physical dataset before publication. */
+-  readonly checkIntegrity?: boolean;
+-  readonly beforeSteps?: () => void;
+-  readonly preparePlatform?: () => (() => void) | undefined;
+-}
+-
+-const OWN = Symbol("plugin upgrade failure");
+-
+-function failure(run: Pick<Run, "where" | "from" | "to">, reason: Reason, options: { readonly step?: number; readonly cause?: unknown } = {}): ActionError {
+-  const raise = reason === "out_of_scope" ? pluginProjectDatabaseErrors.upgrade_out_of_scope
+-    : reason === "nondeterministic" ? pluginProjectDatabaseErrors.upgrade_nondeterministic : pluginProjectDatabaseErrors.upgrade_failed;
+-  const error = raise(`${run.where} 从第 ${run.from} 版升到第 ${run.to} 版没有成功：${REASONS[reason]}。这个插件的表回到升级之前，只有它停用。`,
+-    { reason, from: run.from, to: run.to, ...(options.step === undefined ? {} : { step: options.step }) });
+-  // Not enumerable, as in `ActionError`'s own constructor, so serializing the error leaves out what the cause may quote.
+-  if (options.cause !== undefined) Object.defineProperty(error, "cause", { value: options.cause, writable: true, configurable: true });
+-  return Object.assign(error, { [OWN]: true });
+-}
+-const ownFailure = (error: unknown) => error instanceof ActionError && (Reflect.get(error, OWN) === true || error.code.startsWith("plugin.project_database."));
+-/** SQLite's own refusal (`SQLITE_AUTH`), or the boundary's before SQLite was asked. */
+-const refused = (error: unknown) => ((Number((error as { errcode?: unknown } | null)?.errcode) & 0xff) === 23)
+-  || (error instanceof ActionError && error.code === "actions.forbidden");
+-
+-const readForeignKeys = (db: PluginRuntimeDatabase) => Number((db.prepare("PRAGMA foreign_keys").get() as { foreign_keys: number }).foreign_keys);
+-
+-/** Only outside a transaction does the pragma take; inside one SQLite ignores it and says nothing, so it is read back. */
+-function switchForeignKeys(db: PluginRuntimeDatabase, value: 0 | 1, run: Run): void {
+-  db.exec(`PRAGMA foreign_keys = ${value}`);
+-  if (readForeignKeys(db) !== value) throw failure(run, "foreign_keys_state");
+-}
+-
+-/** Driver-neutral: SQLite refuses a nested BEGIN and changes nothing. */
+-function transactionOpen(db: PluginRuntimeDatabase): boolean {
+-  try { db.exec("BEGIN"); }
+-  catch { return true; }
+-  db.exec("ROLLBACK");
+-  return false;
+-}
+-
+-/** The tables of the library now, by folded name, beside SQLite's own. */
+-function tablesNow(db: PluginRuntimeDatabase): ReadonlyMap<string, string> {
+-  const rows = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all() as Array<{ name: string }>;
+-  return new Map(rows.filter(({ name }) => !fold(name).startsWith("sqlite_")).map(({ name }) => [fold(name), name]));
+-}
+-
+-/** §2.4 second layer, after each statement: every table there is now, but those that were someone else's when the run began. */
+-function scopeNow(db: PluginRuntimeDatabase, others: ReadonlySet<string>): ReadonlyMap<string, string> {
+-  return new Map([...tablesNow(db)].filter(([name]) => !others.has(name)));
+-}
+-
+-/** What is not this plugin's in the schema table, as SQLite keeps it: belonging goes by the table an object is on, as the scope does. */
+-function othersOf(db: PluginRuntimeDatabase, scope: ReadonlySet<string>): string {
+-  const rows = db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name").all() as Array<{ tbl_name: string }>;
+-  return canonical(rows.filter(row => !scope.has(fold(row.tbl_name))));
+-}
+-
+-function countRows(db: PluginRuntimeDatabase, table: string): number {
+-  return Number((db.prepare(`SELECT count(*) AS n FROM ${quoted(table)}`).get() as { n: number | bigint }).n);
+-}
+-
+-/** The steps from `found` to the declaration's version, in order, each through the first layer. */
+-function chain(declaration: PluginDatabaseDeclaration, found: number, run: Pick<Run, "where" | "from" | "to">): readonly PluginUpgradeStepStatements[] {
+-  const declared = new Map(pluginUpgradeSteps(declaration).map(step => [step.from, step]));
+-  const steps: PluginUpgradeStepStatements[] = [];
+-  for (let from = found; from < declaration.version; from += 1) {
+-    const step = declared.get(from);
+-    if (!step) throw failure(run, "missing_step", { step: from });
+-    steps.push(step);
+-  }
+-  return steps;
+-}
+-
+-/**
+- * One statement of a step, under the authorizer over the scope of that moment. It is first compiled without the authorizer, which runs
+- * nothing: a statement that does not compile is the step's own failure, and one that compiles then but not under the authorizer was
+- * refused by it, whatever code SQLite gives (a function it refuses comes back as `SQLITE_ERROR`). A statement of rows is also read for what
+- * differs by device, before anything of it runs.
+- */
+-function execute(db: PluginRuntimeDatabase, statement: PluginUpgradeStatement, scope: ReadonlyMap<string, string>, inspector: PluginUpgradeInspector, run: Run, step: number): void {
+-  let program: Array<{ opcode: string; p4: unknown }>;
+-  try { program = db.prepare(`EXPLAIN ${statement.text}`).all() as typeof program; }
+-  catch (cause) { throw failure(run, "step_failed", { step, cause }); }
+-  const clock = statement.kind === "rows" && program.some(({ opcode, p4 }) => opcode === "Function" && PLUGIN_UPGRADE_NONDETERMINISTIC_FUNCTIONS.has(fold(String(p4).replace(/\(.*$/su, ""))));
+-  if (clock) throw failure(run, "nondeterministic", { step });
+-  const tables = new Set(scope.values());
+-  const boundary = statement.kind === "schema" ? inspector.schema(db, tables) : inspector.rows(db, tables);
+-  try {
+-    boundary(statement.text, [], "write", () => {
+-      let prepared: ReturnType<PluginRuntimeDatabase["prepare"]>;
+-      try { prepared = db.prepare(statement.text); }
+-      catch (cause) { throw failure(run, "out_of_scope", { step, cause }); }
+-      prepared.run();
+-    });
+-  } catch (error) {
+-    if (ownFailure(error)) throw error;
+-    throw failure(run, refused(error) ? "out_of_scope" : "step_failed", { step, cause: error });
+-  }
+-}
+-
+-/** §2.4 third layer: nothing of anyone else changed, and this plugin's objects are exactly what the declaration makes. */
+-function compare(db: PluginRuntimeDatabase, run: Run, scope: ReadonlyMap<string, string>, before: string, inspector: PluginUpgradeInspector): void {
+-  const final = new Set(scope.keys());
+-  if (othersOf(db, final) !== before) throw failure(run, "out_of_scope");
+-  const rows = db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema").all() as Array<{ type: string; name: string; tbl_name: string; sql: string | null }>;
+-  // The platform's triggers of this plugin may sit on a shared table of the platform (`events`, `context_edges`): they are its objects too,
+-  // kept as they were by the comparison above.
+-  const declared = new Set(run.target.objects);
+-  const mine = rows.filter(row => final.has(fold(row.tbl_name)) || run.technical.has(fold(row.tbl_name)) || declared.has(row.name));
+-  const objects = mine.filter(row => row.sql !== null && !fold(row.name).startsWith("sqlite_")).map(row => row.name).sort();
+-  const shape = inspector.shape(db).tables;
+-  // `AUTOINCREMENT` writes `sqlite_sequence`, which every table of the library shares; a declaration may not have it (PLIB-03), nor may a
+-  // step leave it on a table. The platform's own technical tables do have it.
+-  const autoincrement = mine.some(row => row.type === "table" && final.has(fold(row.tbl_name))
+-    && (words(row.sql ?? "") ?? []).some(token => token.kind === "word" && token.folded === "autoincrement"));
+-  if (canonical(objects) !== canonical([...run.target.objects].sort()) || autoincrement
+-    || run.target.tables.some(table => canonical(shape[table] ?? null) !== canonical(run.target.shape[table] ?? null))
+-    || [...run.target.triggers ?? []].some(([name, sql]) => rows.find(row => row.type === "trigger" && row.name === name)?.sql !== sql)) {
+-    throw failure(run, "structure");
+-  }
+-}
+-
+-function inTransaction(db: PluginRuntimeDatabase, run: Run, inspector: PluginUpgradeInspector): void {
+-  try { db.exec("BEGIN IMMEDIATE"); }
+-  catch (cause) { throw failure(run, "begin_failed", { cause }); }
+-  try {
+-    run.beforeSteps?.();
+-    const seedPlatform = run.preparePlatform?.();
+-    const start = run.start(db);
+-    const others = new Set([...tablesNow(db).keys()].filter(name => !start.has(name)));
+-    const before = othersOf(db, start);
+-    const counts = new Map([...scopeNow(db, others)].map(([name, table]) => [name, countRows(db, table)]));
+-    // The platform's own statements, not the plugin's: triggers on these tables would stop a column from going, or be rewritten by a rename.
+-    const triggers = db.prepare("SELECT name, tbl_name FROM sqlite_schema WHERE type = 'trigger'").all() as Array<{ name: string; tbl_name: string }>;
+-    for (const { name } of triggers.filter(row => start.has(fold(row.tbl_name)))) db.exec(`DROP TRIGGER ${quoted(name)}`);
+-    for (const step of run.steps) for (const statement of step.statements) {
+-      const scope = scopeNow(db, others);
+-      execute(db, statement, scope, inspector, run, step.from);
+-      if (!transactionOpen(db)) throw failure(run, "transaction_ended", { step: step.from });
+-      // A renamed table keeps its rows: only `RENAME TO` takes one table away and gives one in a single statement.
+-      const after = scopeNow(db, others), gone = [...scope.keys()].filter(name => !after.has(name)), made = [...after.keys()].filter(name => !scope.has(name));
+-      if (gone.length === 1 && made.length === 1 && counts.has(gone[0]!) && !counts.has(made[0]!)) { counts.set(made[0]!, counts.get(gone[0]!)!); counts.delete(gone[0]!); }
+-    }
+-    // Only after the last step: a trigger of the current declaration may name a column an earlier version does not have yet.
+-    for (const [name, sql] of run.target.triggers ?? []) {
+-      if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = ?").get(name)) db.exec(sql);
+-    }
+-    const final = scopeNow(db, others);
+-    for (const table of final.values()) if (db.prepare(`PRAGMA foreign_key_check(${quoted(table)})`).all().length) throw failure(run, "foreign_keys");
+-    compare(db, run, final, before, inspector);
+-    const reduces = new Set(run.steps.flatMap(step => step.reduces_rows).map(fold));
+-    for (const [name, count] of counts) {
+-      const after = final.has(name) ? countRows(db, final.get(name)!) : 0;
+-      if (after < count && !reduces.has(name)) throw failure(run, "rows_reduced");
+-    }
+-    if (run.checkIntegrity && (db.prepare("PRAGMA main.integrity_check(1)").get() as { integrity_check?: string } | undefined)?.integrity_check !== "ok") {
+-      throw failure(run, "integrity");
+-    }
+-    seedPlatform?.();
+-    run.finish(db);
+-    db.exec("COMMIT");
+-  } catch (error) {
+-    rollbackPreservingError(error, () => { if (transactionOpen(db)) db.exec("ROLLBACK"); });
+-    throw ownFailure(error) ? error : failure(run, "step_failed", { cause: error });
+-  }
+-}
+-
+-/**
+- * The run both kinds of library share (§2.4). Foreign keys go off outside the transaction, so a rebuilt parent does not empty its children's
+- * columns, and come back on after it, read back, on success and on failure alike: the caller closes the connection after a throw.
+- */
+-function runSteps(db: PluginRuntimeDatabase, run: Run, inspector: PluginUpgradeInspector): void {
+-  switchForeignKeys(db, 0, run);
+-  let failed: unknown;
+-  try { inTransaction(db, run, inspector); }
+-  catch (error) { failed = error; }
+-  try { switchForeignKeys(db, 1, run); }
+-  catch (error) { failed ??= error; }
+-  if (failed !== undefined) throw failed;
+-}
+-
+-export interface PluginUpgradeResult { readonly from: number; readonly to: number }
+-
+-/** The plugin's version in a project's library, by its row in the ledger; undefined when it has no tables there, or there is no ledger yet. Only reads. */
+-export function pluginProjectTablesVersion(connection: PluginRuntimeDatabase, pluginId: string): number | undefined {
+-  if (!connection.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'plugin_project_databases'").get()) return undefined;
+-  const row = connection.prepare("SELECT version FROM plugin_project_databases WHERE plugin_id = ?").get(pluginId) as { version: number } | undefined;
+-  return row === undefined ? undefined : Number(row.version);
+-}
+-
+-/**
+- * A plugin's tables in a project's library, from the version its ledger row records to its declaration's (§2.4), in one transaction of
+- * their own on `connection`, which the caller holds alone and closes. The scope starts from the ledger: the objects it recorded that are
+- * tables, less the platform's technical ones. Nothing to do when the plugin has no row or is current; a row newer than the declaration is
+- * refused untouched. A failure rolls back only this plugin's transaction and throws `plugin.project_database.*`.
+- */
+-interface PluginLibraryUpgradeOptions {
+-  readonly path: string;
+-  readonly beforeCommit?: () => void;
+-  readonly beforeSteps?: () => void;
+-  readonly preparePlatform?: () => (() => void) | undefined;
+-}
+-
+-export function upgradePluginProjectTables(connection: PluginRuntimeDatabase,
+-  owner: { readonly plugin_id: string; readonly declaration: PluginDatabaseDeclaration },
+-  inspector: PluginUpgradeInspector, options: PluginLibraryUpgradeOptions & { readonly platformSchema?: string; readonly platformPrelude?: string }): PluginUpgradeResult | undefined {
+-  const { declaration } = owner, found = pluginProjectTablesVersion(connection, owner.plugin_id), to = declaration.version;
+-  if (found === undefined || found === to) return found === undefined ? undefined : { from: to, to };
+-  const where = `项目库 ${options.path} 里插件 ${owner.plugin_id} 的表`;
+-  if (found > to) {
+-    const refusal = options.beforeSteps ? pluginProjectDatabaseErrors.store_too_new : pluginProjectDatabaseErrors.version_mismatch;
+-    throw refusal(`${where} 是第 ${found} 版，比这次声明的第 ${to} 版新，数据未改动`);
+-  }
+-  // The first layer before anything else: a step no plugin may write is refused as that, without opening a scratch database for it.
+-  const label = { where, from: found, to }, steps = chain(declaration, found, label);
+-  const target = platformDeclaration(declaration, inspector, options.platformSchema, options.platformPrelude);
+-  const business = new Set(inspectPluginProjectSchema(declaration, inspector).tables.map(fold));
+-  const technical = new Set(target.tables.map(fold).filter(table => !business.has(table)));
+-  runSteps(connection, {
+-    ...label, steps, target, technical, checkIntegrity: options.beforeCommit !== undefined, beforeSteps: options.beforeSteps, preparePlatform: options.preparePlatform,
+-    start: db => {
+-      const row = db.prepare("SELECT version, tables_json FROM plugin_project_databases WHERE plugin_id = ?").get(owner.plugin_id) as
+-        { version: number; tables_json: string } | undefined;
+-      if (!row) throw pluginProjectDatabaseErrors.shape_mismatch(`${where} 缺少库登记`);
+-      if (Number(row.version) !== found) throw failure(label, "version_changed");
+-      let recorded: unknown;
+-      try { recorded = JSON.parse(row.tables_json); } catch { recorded = undefined; }
+-      if (!Array.isArray(recorded)) throw pluginProjectDatabaseErrors.shape_mismatch(`${where} 的账本记录读不出来`);
+-      const objects = new Set(recorded.map(name => fold(String(name))));
+-      return new Set([...tablesNow(db).keys()].filter(table => objects.has(table) && !technical.has(table)));
+-    },
+-    finish: db => {
+-      db.prepare("UPDATE plugin_project_databases SET version = ?, tables_json = ? WHERE plugin_id = ?").run(to, JSON.stringify(target.objects), owner.plugin_id);
+-      options.beforeCommit?.();
+-    },
+-  }, inspector);
+-  return { from: found, to };
+-}
+-
+-/** What a library's complete statements make, tried on the scratch database: the same terms as `platformDeclaration`, for a library that is the plugin's alone. */
+-function libraryTarget(schema: string, inspector: PluginProjectSchemaInspector): DeclaredSchema {
+-  const scratch = inspector.scratch();
+-  try {
+-    scratch.exec(schema);
+-    const objects = inspector.objects(scratch).filter(object => !fold(object.name).startsWith("sqlite_"));
+-    return { tables: objects.filter(object => object.type === "table").map(object => object.name), objects: objects.filter(object => !object.automatic).map(object => object.name).sort(),
+-      shape: inspector.shape(scratch).tables,
+-      triggers: new Map((scratch.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'trigger'").all() as Array<{ name: string; sql: string }>).map(row => [row.name, row.sql])) };
+-  } finally { scratch.close(); }
+-}
+-
+-/**
+- * A plugin's own library in the Home, from its `user_version` to its declaration's (§2.4), by the same run: the file is this plugin's alone,
+- * so the scope starts from every table but the platform's technical ones and the Home's binding, and the third layer has only those to keep
+- * as they were. `schema` is the library's complete current statements, the platform's tables and triggers with the plugin's; `declaration`
+- * is the plugin's own, with its steps. The caller holds the file snapshot and decides whether to restore it by the committed edition.
+- */
+-export function upgradePluginHomeLibrary(connection: PluginRuntimeDatabase,
+-  owner: { readonly plugin_id: string; readonly declaration: PluginDatabaseDeclaration; readonly schema: string },
+-  inspector: PluginUpgradeInspector, options: PluginLibraryUpgradeOptions): PluginUpgradeResult {
+-  const { declaration } = owner, to = declaration.version;
+-  const found = Number((connection.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
+-  if (found === to) return { from: to, to };
+-  const where = `Home 库 ${options.path} 里插件 ${owner.plugin_id} 的表`;
+-  if (found < 1 || found > to) throw pluginProjectDatabaseErrors.version_mismatch(`${where} 是第 ${found} 版，这个程序不能从它升到第 ${to} 版，没有动它`);
+-  const label = { where, from: found, to }, steps = chain(declaration, found, label);
+-  const target = libraryTarget(owner.schema, inspector), business = new Set(libraryTarget(declaration.schema, inspector).tables.map(fold));
+-  const technical = new Set(target.tables.map(fold).filter(table => !business.has(table)));
+-  runSteps(connection, {
+-    ...label, steps, target, technical, checkIntegrity: options.beforeCommit !== undefined, beforeSteps: options.beforeSteps, preparePlatform: options.preparePlatform,
+-    start: db => {
+-      if (Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version) !== found) throw failure(label, "version_changed");
+-      // The Home's binding is not the plugin's, nor in its declaration: out of scope, and kept as it was by the third layer.
+-      return new Set([...tablesNow(db).keys()].filter(table => !technical.has(table) && table !== "molis_storage_space"));
+-    },
+-    finish: db => { db.exec(`PRAGMA user_version = ${to}`); options.beforeCommit?.(); },
+-  }, inspector);
+-  return { from: found, to };
+-}
+diff --git a/packages/plugin-runtime/src/project-database.ts b/packages/plugin-runtime/src/project-database.ts
+index 54f7c95f7a..5cdb87b95e 100644
+--- a/packages/plugin-runtime/src/project-database.ts
++++ b/packages/plugin-runtime/src/project-database.ts
+@@ -29,12 +29,6 @@ export const pluginProjectDatabaseErrors = defineErrorCodes("plugin.project_data
+   shape_mismatch: "conflict",
+   /** A statement that reaches past the plugin's own tables, or does more than read or change rows (`project-database-statements.ts`). */
+   statement_refused: "forbidden",
+-  /** An upgrade step reaches past the plugin's own tables, or is a statement a step may not be (`plugin-upgrade-steps.ts`, S-upgrade-plugin-steps-scope). */
+-  upgrade_out_of_scope: "forbidden",
+-  /** An upgrade step changes rows by something that differs from device to device: the time, a random value (`plugin-upgrade-steps.ts`). */
+-  upgrade_nondeterministic: "invalid",
+-  /** The steps ran and would leave the tables otherwise than the declaration says, or SQLite stopped one: nothing of the run is kept. */
+-  upgrade_failed: "internal",
+ });
+ 
+ /** One entry of a database's schema table, as storage's `listSqliteObjects` gives it. */
+@@ -59,7 +53,7 @@ export interface PluginProjectDatabaseRecord {
+ }
+ 
+ /** What a declaration makes, tried on an empty database: its tables, its objects by name, their shape, and (composed by the platform) its triggers. */
+-export interface DeclaredSchema { readonly tables: readonly string[]; readonly objects: readonly string[]; readonly shape: PluginSchemaShape["tables"]; readonly triggers?: ReadonlyMap<string, string> }
++interface DeclaredSchema { readonly tables: readonly string[]; readonly objects: readonly string[]; readonly shape: PluginSchemaShape["tables"]; readonly triggers?: ReadonlyMap<string, string> }
+ 
+ const NAME = String.raw`(?:Q|[A-Za-z_\u0080-\u{10FFFF}][\w$\u0080-\u{10FFFF}]*)`;
+ const CREATE_TABLE = new RegExp(String.raw`^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${NAME}\s*\(`, "iu");
+@@ -72,7 +66,7 @@ const fold = (name: string) => name.replace(/[A-Z]/gu, letter => letter.toLowerC
+  * Split a declaration at every semicolon outside quotes and comments, as SQLite reads it, and give each statement with its quoted
+  * parts masked: a string becomes `''`, a quoted name `Q`, a comment a space.
+  */
+-export function statements(schema: string): Array<{ text: string; masked: string }> {
++function statements(schema: string): Array<{ text: string; masked: string }> {
+   const found: Array<{ text: string; masked: string }> = [];
+   let masked = "", start = 0, index = 0;
+   const end = (at: number) => {
+@@ -190,7 +184,7 @@ function standing(connection: PluginRuntimeDatabase, declared: DeclaredSchema, i
+ }
+ 
+ /** Host-only current baseline extension. The original package schema still passes the ordinary declaration gate first. */
+-export function platformDeclaration(declaration: PluginDatabaseDeclaration, inspector: PluginProjectSchemaInspector, schema?: string, prelude?: string): DeclaredSchema {
++function platformDeclaration(declaration: PluginDatabaseDeclaration, inspector: PluginProjectSchemaInspector, schema?: string, prelude?: string): DeclaredSchema {
+   const business = inspectPluginProjectSchema(declaration, inspector);
+   if (!schema) return business;
+   const scratch = inspector.scratch();
+diff --git a/packages/plugin-runtime/src/public-api.ts b/packages/plugin-runtime/src/public-api.ts
+index f9bfd13cb7..0803cba3ab 100644
+--- a/packages/plugin-runtime/src/public-api.ts
++++ b/packages/plugin-runtime/src/public-api.ts
+@@ -2,7 +2,6 @@
+ export { SqlitePluginPrivateStorage, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL } from "./private-storage.js";
+ export type { PluginPrivateStorageDatabase } from "./private-storage.js";
+ export { SqlitePluginRuntimeRepository, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "./repository.js";
+-export { holdsFailedDatabaseUpgrade } from "./plugin-database-version.js";
+ export { MemoryPluginConsentLedger, PLUGIN_CONSENT_SCHEMA_SQL, SqlitePluginConsentLedger, readPluginConsents } from "./consent-ledger.js";
+ export type { PluginConsentEntry, PluginConsentLedger } from "./consent-ledger.js";
+ export { assertConsentsDeclared, consentGranter, consentStands, consentSubject, declarationsNeedingConsent, ownerBuildConsents } from "./consent-rules.js";
+@@ -10,10 +9,6 @@ export type { PluginRuntimeDatabase } from "./repository.js";
+ export { PLUGIN_PROJECT_DATABASES_SCHEMA_SQL, PROJECT_ROOT_REFERENCE, inspectPluginProjectSchema, inspectPluginProjectDatabase, openPluginProjectDatabase, listPluginProjectDatabases, pluginProjectDatabaseErrors, type PluginProjectDatabaseRecord, type PluginProjectSchemaInspector, type PluginSchemaObject, type PluginSchemaShape } from "./project-database.js";
+ export { stageProjectDatabaseDiscard } from "./project-database-discard.js";
+ export { PLUGIN_HOME_SCHEMA_LIMITS, assertPluginHomeSchema, inspectPluginHomeSchema } from "./project-database.js";
+-export {
+-  PLUGIN_UPGRADE_NONDETERMINISTIC_FUNCTIONS, assertPluginUpgradeSteps, pluginProjectTablesVersion, pluginUpgradeSteps, upgradePluginHomeLibrary, upgradePluginProjectTables,
+-  type PluginUpgradeExecution, type PluginUpgradeInspector, type PluginUpgradeResult, type PluginUpgradeStatement, type PluginUpgradeStepStatements,
+-} from "./plugin-upgrade-steps.js";
+ export { PLUGIN_STATEMENT_SQLITE_VERSION, pluginStatementGuard, type PluginStatementMode } from "./project-database-statements.js";
+ export {
+   createPluginRuntimeReleaseArtifact,
+diff --git a/packages/plugin-runtime/src/release-artifacts.ts b/packages/plugin-runtime/src/release-artifacts.ts
+index fcfd1cbb56..e3352c6875 100644
+--- a/packages/plugin-runtime/src/release-artifacts.ts
++++ b/packages/plugin-runtime/src/release-artifacts.ts
+@@ -3,7 +3,6 @@ import { pluginManifestDigest } from "./identity.js";
+ 
+ export interface PluginRuntimeReleaseArtifact {
+   plugin_id: string;
+-  version: string;
+   manifest_digest: string;
+   manifest: PluginManifest;
+   /** The archived code a build the Host does not own restores from; owned code keeps only its Manifest (`persistReleaseArtifact`). */
+@@ -96,7 +95,7 @@ export class MemoryPluginRuntimeReleaseArtifactRepository implements PluginRunti
+   list(pluginId: string): PluginRuntimeReleaseArtifact[] {
+     return [...this.artifacts.values()]
+       .filter(item => item.plugin_id === pluginId)
+-      .sort((left, right) => left.version.localeCompare(right.version))
++      .sort((left, right) => left.manifest_digest.localeCompare(right.manifest_digest))
+       .map(item => structuredClone(item));
+   }
+ 
+@@ -110,7 +109,6 @@ export class MemoryPluginRuntimeReleaseArtifactRepository implements PluginRunti
+ export function createPluginRuntimeReleaseArtifact(manifest: PluginManifest, moduleSource?: string): PluginRuntimeReleaseArtifact {
+   return {
+     plugin_id: manifest.plugin_uuid,
+-    version: manifest.version,
+     manifest_digest: pluginManifestDigest(manifest),
+     manifest,
+     ...(moduleSource === undefined ? {} : { module_source: moduleSource }),
+@@ -119,7 +117,6 @@ export function createPluginRuntimeReleaseArtifact(manifest: PluginManifest, mod
+ 
+ function validateArtifact(artifact: PluginRuntimeReleaseArtifact): void {
+   if (artifact.plugin_id !== artifact.manifest.plugin_uuid
+-    || artifact.version !== artifact.manifest.version
+     || artifact.manifest_digest !== pluginManifestDigest(artifact.manifest)
+     || (artifact.module_source !== undefined && !artifact.module_source.trim())) {
+     throw new Error("Plugin Runtime 发行物身份不一致");
+diff --git a/packages/plugin-runtime/src/runtime-rules.ts b/packages/plugin-runtime/src/runtime-rules.ts
+index 284db74f30..ef5046e176 100644
+--- a/packages/plugin-runtime/src/runtime-rules.ts
++++ b/packages/plugin-runtime/src/runtime-rules.ts
+@@ -19,8 +19,6 @@ export const runtimeFailureCodes = {
+   "plugin.contribution_unredeemed": true,
+   "plugin.quarantined": true,
+   "plugin.upgrade_required": true,
+-  "plugin.kept_data_incompatible": true,
+-  "plugin.upgrade_validation_missing": true,
+   "plugin.upgrade_validation_failed": true,
+   "plugin.upgrade_rollback_failed": true,
+ } as const;
+diff --git a/packages/plugin-runtime/src/supervisor.ts b/packages/plugin-runtime/src/supervisor.ts
+index 0a9949a81a..21c2632ad4 100644
+--- a/packages/plugin-runtime/src/supervisor.ts
++++ b/packages/plugin-runtime/src/supervisor.ts
+@@ -12,7 +12,6 @@ import { platformDefinition } from "./platform-definitions.js";
+ import { buildEventContract, type PluginEventContract } from "./event-contract.js";
+ import { pluginManifestDigest } from "./identity.js";
+ import { persistReleaseArtifact, resolveInstalledEntry, startInstallInput } from "./supervisor-releases.js";
+-import { holdsFailedDatabaseUpgrade } from "./plugin-database-version.js";
+ import type { PluginActiveInstance, PluginContributionSource, PluginHostLifecycle } from "./lifecycle.js";
+ import {
+   type PluginRuntimeReleaseArtifactRepository,
+@@ -61,13 +60,10 @@ const sameRelease = (record: PluginInstanceRecord, original: PluginInstanceRecor
+     && record.plugin_id === original.plugin_id
+     && record.package_digest === original.package_digest && record.manifest_digest === original.manifest_digest;
+ 
++/** An installation whose registered content differs from what it runs (decision 70: same UUID, other content; no version order). */
+ export interface PluginUpgradeCandidate {
+   plugin_id: string;
+   install_id: string;
+-  installed_version: string;
+-  target_version: string;
+-  mode: "compatible" | "migratable";
+-  can_upgrade: boolean;
+ }
+ 
+ export type PluginSupervisorStatus = "starting" | "running" | "failed" | "blocked";
+@@ -107,8 +103,8 @@ type SupervisorRuntime = PluginRuntimeApi & {
+   contribution(installId: string, source?: (source: PluginContributionSource) => void): PluginContribution | null;
+   /**
+    * Whether the Host's build owns a definition (`PluginOwners.owns`). Owned code's install record is moved onto this build on start
+-   * whatever it holds, no stored release is restored for it and the Host agrees to its consents; every other entry keeps the rules that
+-   * need a person's confirmation or a declared upgrade source (the version engine, retired in X-5a).
++   * whatever it holds, no stored release is restored for it and the Host agrees to its consents; every other entry needs the person's
++   * confirmation of other content (decision 70: no version numbers).
+    */
+   owns(definition: PluginDefinition): boolean;
+ };
+@@ -122,7 +118,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
+   readonly #entries = new Map<string, PluginSupervisorEntry>();
+   /** Implementation selected for the currently installed Runtime record. */
+   readonly #activeEntries = new Map<string, PluginSupervisorEntry>();
+-  /** What each installation was granted when it last started or changed version, so `grantsOf` answers from memory. */
++  /** What each installation was granted when it last started or changed content, so `grantsOf` answers from memory. */
+   readonly #grants = new Map<string, readonly string[]>();
+   readonly #states = new Map<string, PluginSupervisorState>();
+   readonly #inFlight = new Map<string, Promise<PluginSupervisorState>>();
+@@ -363,7 +359,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
+   installation(pluginId: string) {
+     if (!this.#isEnabled(pluginId)) return undefined;
+     const record = this.#runtime.list().find(item => item.plugin_id === pluginId && item.state !== "uninstalled");
+-    return record ? { install_id: record.install_id, installation_generation: record.installation_generation, version: record.version,
++    return record ? { install_id: record.install_id, installation_generation: record.installation_generation,
+       running: record.state === "running" && this.#runtime.contribution(record.install_id) !== null, grants: [...record.grants] } : undefined;
+   }
+ 
+@@ -389,17 +385,9 @@ export class PluginSupervisor implements PluginHostLifecycle {
+       const target = entry.definition.manifest;
+       const current = records.find(record => record.plugin_id === pluginId
+         && record.state !== "uninstalled");
+-      // Decision 70: other content is a replacement to confirm, in either direction; the versions are display text.
++      // Decision 70: other content is a replacement to confirm, in either direction.
+       if (!current || current.manifest_digest === pluginManifestDigest(target)) continue;
+-      const migratable = (target.upgrade_compatibility?.migratable_from_versions ?? []).includes(current.version);
+-      candidates.push({
+-        plugin_id: pluginId,
+-        install_id: current.install_id,
+-        installed_version: current.version,
+-        target_version: target.version,
+-        mode: migratable ? "migratable" : "compatible",
+-        can_upgrade: !migratable || typeof entry.definition.validateUpgrade === "function",
+-      });
++      candidates.push({ plugin_id: pluginId, install_id: current.install_id });
+     }
+     return candidates.sort((left, right) => left.plugin_id.localeCompare(right.plugin_id));
+   }
+@@ -413,7 +401,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
+   }
+ 
+   async #changeVersion(pluginId: string, definition: PluginDefinition | undefined, rollbackCode: boolean, options?: Parameters<PluginSupervisor["upgrade"]>[2]): Promise<PluginSupervisorState> {
+-    const { grants, assertCurrent, assertCommitted, previousManifest } = options ?? {};
++    const { grants, assertCurrent, previousManifest } = options ?? {};
+     assertCurrent?.();
+     const prior = this.#entries.get(pluginId), entry = definition ? { ...prior, definition: platformDefinition(definition) } : prior;
+     // A switched-off install is not registered after a Host restart: the target stands in for its entry, and an
+@@ -433,7 +421,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
+     const current = this.#runtime.list().find(record => record.plugin_id === pluginId
+       && record.state !== "uninstalled");
+     if (!current) return refuse(null, "plugin.definition_missing", "找不到当前安装版本");
+-    // Switching a plugin off and on is the person's call: a new version moves the installation and never starts it.
++    // Switching a plugin off and on is the person's call: new content moves the installation and never starts it.
+     const off = current.state === "disabled";
+     if (!prior && !off) return refuse(null, "plugin_unknown", "没有登记过这个插件");
+     if (this.#revoked.has(pluginId) && !off) return { plugin_id: pluginId, status: "failed", install_id: current.install_id, code: "plugin.revoked", message: "插件的停用还没有完成，请稍后再试" };
+@@ -450,9 +438,9 @@ export class PluginSupervisor implements PluginHostLifecycle {
+         install_id: current.install_id,
+         definition: entry.definition,
+         deployment: entry.deployment ?? "local",
+-        ...(grants ? { grants } : {}), assertCurrent, assertCommitted, previousManifest,
++        ...(grants ? { grants } : {}), assertCurrent, previousManifest,
+       });
+-      (assertCommitted ?? assertCurrent)?.();
++      assertCurrent?.();
+       this.#activeEntries.set(pluginId, { ...entry, grants: receipt.install.grants });
+       if (off) { this.revoke(pluginId); return this.#revokedState(pluginId, receipt.install.install_id); }
+       return this.#running(pluginId, receipt.install);
+@@ -464,7 +452,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
+       const restored = sameRelease(recovered, current);
+       if (restored) { if (activeContract) this.#contracts.set(pluginId, activeContract); else this.#contracts.delete(pluginId); }
+       else { this.#activeEntries.set(pluginId, { ...entry, grants: recovered.grants }); this.#grants.set(pluginId, Object.freeze([...recovered.grants])); }
+-      (restored ? assertCurrent : assertCommitted ?? assertCurrent)?.();
++      assertCurrent?.();
+       if (off) { if (!prior) this.#entries.delete(pluginId); return failure; } // still switched off, as the person left it
+       if (!this.#revoked.has(pluginId) && recovered.state === "running" && active?.status === "running" && active.install_id === current.install_id) {
+         // Return the failed upgrade operation to its caller without marking the restored old implementation unhealthy.
+@@ -513,7 +501,6 @@ export class PluginSupervisor implements PluginHostLifecycle {
+         if (this.#revoked.has(pluginId) || (this.#epochs.get(pluginId) ?? 0) !== epoch) {
+           return this.#revokedState(pluginId, installId);
+         }
+-        if (holdsFailedDatabaseUpgrade(record)) return this.#fail(pluginId, installId, record.last_error_code!, "插件库升级需要从安装入口重新确认");
+         if (record.state === "crashed" || releaseQuarantine && record.state === "quarantined") {
+           const receipt = await this.#runtime.recover(installId, { release_quarantine: releaseQuarantine });
+           if (this.#revoked.has(pluginId) || (this.#epochs.get(pluginId) ?? 0) !== epoch) {
+diff --git a/packages/plugin-sdk/src/content-plugin.ts b/packages/plugin-sdk/src/content-plugin.ts
+index 604dc84f9e..4f5a50f4d0 100644
+--- a/packages/plugin-sdk/src/content-plugin.ts
++++ b/packages/plugin-sdk/src/content-plugin.ts
+@@ -9,9 +9,9 @@ import { isRecord } from "./json-value.js";
+ 
+ /** The top-level keys a plugin with only declarations may write; any other is refused by name. */
+ const CONTENT_KEYS = new Set([
+-  "plugin_uuid", "version", "name", "name_text", "summary", "summary_text", "publisher", "developer", "kind",
++  "plugin_uuid", "name", "name_text", "summary", "summary_text", "publisher", "developer", "kind",
+   "entrypoints", "permissions", "capabilities", "artifacts", "ui",
+-  "methods", "blueprint", "requires", "upgrade_compatibility", "runtime", "market",
++  "methods", "blueprint", "requires", "runtime", "market",
+ ]);
+ /** The `ui` keys it may write: the empty contribution list and the language file declaration. */
+ const CONTENT_UI_KEYS = new Set(["contributions", "locales"]);
+diff --git a/packages/plugin-sdk/src/database-declarations.ts b/packages/plugin-sdk/src/database-declarations.ts
+index 4a0f323229..b86e4d7e0e 100644
+--- a/packages/plugin-sdk/src/database-declarations.ts
++++ b/packages/plugin-sdk/src/database-declarations.ts
+@@ -6,8 +6,7 @@ import { isRecord } from "./json-value.js";
+ import { partitionDeletionProblems, pinnedRowsProblems } from "./partition-library-declarations.js";
+ 
+ const SCOPES = ["project", "home", "partition"] as const;
+-const DECLARATION_FIELDS = new Set(["version", "schema", "read_permission", "write_permission", "upgrades"]);
+-const STEP_FIELDS = new Set(["from", "sql", "reduces_rows"]);
++const DECLARATION_FIELDS = new Set(["version", "schema", "read_permission", "write_permission"]);
+ /** A partition's own library may name the table its pinned 成果 versions are recorded on, and what a project's deletion says of it. */
+ const PARTITION_FIELDS = new Set([...DECLARATION_FIELDS, "pinned_rows", "deletion"]);
+ const PARTITION_SCHEMA_LIMITS = { bytes: 256 * 1024, statements: 128 } as const;
+@@ -42,39 +41,11 @@ function declarationProblems(scope: (typeof SCOPES)[number], declaration: unknow
+     const permission = declaration[field];
+     if (typeof permission !== "string" || !permissions.has(permission)) problems.push(`${path}.${field} 必须是这份 Manifest 在 permissions 里声明的权限`);
+   }
+-  problems.push(...upgradeStepsProblems(path, declaration.upgrades, declaration.version));
+   if (scope === "partition" && declaration.pinned_rows !== undefined) problems.push(...pinnedRowsProblems(`${path}.pinned_rows`, declaration.pinned_rows, declaration.schema));
+   if (scope === "partition") problems.push(...partitionDeletionProblems(`${path}.deletion`, declaration.deletion));
+   return problems;
+ }
+ 
+-/**
+- * The shape of `upgrades` (upgrade-chain-design §2.4): steps of SQL, each `from` once, below the declaration's version. Which statements a
+- * step may hold, and that the chain reaches the version from where a library is, are the platform's checks (`packages/plugin-runtime`).
+- */
+-function upgradeStepsProblems(path: string, steps: unknown, version: unknown): string[] {
+-  if (steps === undefined) return [];
+-  if (!Array.isArray(steps)) return [`${path}.upgrades 必须是升级段的数组`];
+-  const problems: string[] = [], seen = new Set<number>();
+-  steps.forEach((step: unknown, index) => {
+-    const at = `${path}.upgrades[${index}]`;
+-    if (!isRecord(step)) { problems.push(`${at} 必须为对象`); return; }
+-    const unknown = Object.keys(step).filter(field => !STEP_FIELDS.has(field));
+-    if (unknown.length > 0) problems.push(`${at} 不认这些字段：${unknown.join("、")}（升级段只有 SQL）`);
+-    const from = step.from;
+-    if (typeof from !== "number" || !Number.isSafeInteger(from) || from < 1 || (typeof version === "number" && from >= version)) {
+-      problems.push(`${at}.from 必须是 1 到 version - 1 之间的整数`);
+-    } else if (seen.has(from)) problems.push(`${at}.from 重复：每个版本只能有一段`);
+-    else seen.add(from);
+-    if (typeof step.sql !== "string" || step.sql.trim().length === 0) problems.push(`${at}.sql 必须写出这一段的语句`);
+-    const reduces = step.reduces_rows;
+-    if (reduces !== undefined && (!Array.isArray(reduces) || !reduces.every(table => typeof table === "string" && table.length > 0))) {
+-      problems.push(`${at}.reduces_rows 必须是表名的数组`);
+-    }
+-  });
+-  return problems;
+-}
+-
+ /** Pure lexical SQL safety check for `databases.partition.schema` (mirrors plugin-runtime's `assertPluginHomeSchema`). */
+ function partitionSchemaProblems(path: string, schema: string): string[] {
+   if (new TextEncoder().encode(schema).byteLength > PARTITION_SCHEMA_LIMITS.bytes) {
+diff --git a/packages/plugin-sdk/src/index.ts b/packages/plugin-sdk/src/index.ts
+index 8808104948..7d508399c9 100644
+--- a/packages/plugin-sdk/src/index.ts
++++ b/packages/plugin-sdk/src/index.ts
+@@ -14,7 +14,7 @@ import { parsePluginManifest } from "./manifest.js";
+ 
+ export { parseConnectionSlots } from "./connection-declarations.js";
+ export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure } from "./json-schema.js";
+-export { parsePluginManifest, comparePluginVersions } from "./manifest.js";
++export { parsePluginManifest } from "./manifest.js";
+ export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories.js";
+ export type { InvalidateTarget, InvalidateTopic, Page, PageRequest, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy, RefreshEvent, RefreshTrigger } from "@molis-ai/molis-work-contracts/platform/refresh";
+ export { inspectContentPlugin } from "./content-plugin.js";
+diff --git a/packages/plugin-sdk/src/manifest.ts b/packages/plugin-sdk/src/manifest.ts
+index 9ff47852e2..3579cae3ff 100644
+--- a/packages/plugin-sdk/src/manifest.ts
++++ b/packages/plugin-sdk/src/manifest.ts
+@@ -41,9 +41,6 @@ import { uiHelpDeclarationProblems } from "./ui/on-demand-help.js";
+ 
+ 
+ const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+-const NUMERIC = "(?:0|[1-9]\\d*)";
+-const PRERELEASE_IDENTIFIER = "(?:0|[1-9]\\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)";
+-const SEMVER = new RegExp(`^${NUMERIC}\\.${NUMERIC}\\.${NUMERIC}(?:-${PRERELEASE_IDENTIFIER}(?:\\.${PRERELEASE_IDENTIFIER})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`, "u");
+ 
+ /**
+  * Validate the public wire shape before authors or tools use any Manifest fields. Reading a Manifest records nothing: each of its declarations
+@@ -55,10 +52,9 @@ export function parsePluginManifest(input: unknown): PluginManifest {
+   const publisher = record(manifest.publisher, "publisher");
+   // A plugin's UUID, or a platform part's `system.<name>` (lower-case letters, digits and hyphens): the id stands in routes and file names.
+   if (!text(manifest.plugin_uuid) || !isPluginOrPlatformId(manifest.plugin_uuid)
+-    || (manifest.version !== undefined && typeof manifest.version !== "string")
+     || !text(manifest.name) || !text(publisher.publisher_id)
+     || (manifest.kind !== "native" && manifest.kind !== "integration" && manifest.kind !== "app" && manifest.kind !== "content")) {
+-    throw pluginErrors.manifest_invalid("Plugin Manifest 身份、名称、类型或版本不合法");
++    throw pluginErrors.manifest_invalid("Plugin Manifest 身份、名称或类型不合法");
+   }
+   // A text reference names its owner by this id and refuses a longer one, so a longer id would fail every page that draws the plugin's words.
+   if (manifest.plugin_uuid.length > TEXT_REF_LIMITS.owner) invalid(`plugin_uuid 最长 ${TEXT_REF_LIMITS.owner} 个字符`);
+@@ -66,7 +62,6 @@ export function parsePluginManifest(input: unknown): PluginManifest {
+   if (manifest.kind === "content") { const problems = inspectContentPlugin(manifest); if (problems.length) refuseDeclarations(problems); }
+   inspectOptionalDeclarations(manifest);
+   inspectStateMachineDeclarations(manifest.state_machines, manifest.plugin_uuid);
+-  inspectUpgradeCompatibility(manifest);
+   inspectPresentation(manifest);
+   if (manifest.memory_scene !== undefined && !isMemoryPluginScene(manifest.memory_scene)) {
+     invalid('memory_scene 只能是 "common"，或这个插件自己的场景名：小写字母开头、只用小写字母、数字和连字符、至多 40 字，且不是 assistant、agent、both');
+@@ -157,8 +152,8 @@ export function parsePluginManifest(input: unknown): PluginManifest {
+   const directory = directoryWordProblems(parsed);
+   if (directory.length) throw pluginErrors.declaration_invalid(directory.join("；"));
+   const effective = readManifestRefreshFields(manifest) as PluginManifest;
+-  if (effective.version !== undefined && Object.keys(effective.publisher).length === 1) return effective;
+-  return { ...effective, publisher: { publisher_id: effective.publisher.publisher_id }, version: effective.version ?? "" };
++  if (Object.keys(effective.publisher).length === 1) return effective;
++  return { ...effective, publisher: { publisher_id: effective.publisher.publisher_id } };
+ }
+ 
+ function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {
+@@ -176,60 +171,6 @@ function inspectPresentation(manifest: Record<string, unknown>): void {
+   if (Object.hasOwn(manifest, "name_en")) invalid("Manifest 不接收 name_en：请声明 name_text 并在语言文件中写词");
+ }
+ 
+-function inspectUpgradeCompatibility(manifest: Record<string, unknown>): void {
+-  const value = manifest.upgrade_compatibility;
+-  if (value === undefined) return;
+-  const compatibility = record(value, "upgrade_compatibility");
+-  const fields = ["compatible_from_versions", "migratable_from_versions"] as const;
+-  const seen = new Set<string>();
+-  let count = 0;
+-  for (const field of fields) {
+-    const versions = compatibility[field];
+-    if (versions === undefined) continue;
+-    if (!Array.isArray(versions)) invalid(`upgrade_compatibility.${field} 必须为数组`);
+-    count += versions.length;
+-    for (const version of versions) {
+-      if (typeof version !== "string" || !SEMVER.test(version) || seen.has(version)) {
+-        invalid("升级来源必须是不重复的精确 SemVer；每个来源只能声明为兼容或可迁移之一");
+-      }
+-      const isSameVersion = version === manifest.version;
+-      if (isSameVersion && field !== "compatible_from_versions") {
+-        invalid("同版本 Manifest 只能声明为直接兼容，不能声明为可迁移");
+-      }
+-      if (!isSameVersion && comparePluginVersions(version, String(manifest.version)) >= 0) {
+-        invalid("升级来源版本必须早于当前 Manifest 版本");
+-      }
+-      seen.add(version);
+-    }
+-  }
+-  if (count === 0) invalid("upgrade_compatibility 至少要声明一个兼容或可迁移来源版本");
+-}
+-
+-export function comparePluginVersions(left: string, right: string): number {
+-  const parse = (value: string) => {
+-    const withoutBuild = value.split("+", 1)[0]!;
+-    const separator = withoutBuild.indexOf("-");
+-    const core = separator < 0 ? withoutBuild : withoutBuild.slice(0, separator);
+-    return { core: core.split(".").map(BigInt), prerelease: separator < 0 ? null : withoutBuild.slice(separator + 1).split(".") };
+-  };
+-  const a = parse(left), b = parse(right);
+-  for (let index = 0; index < 3; index += 1) {
+-    if (a.core[index] !== b.core[index]) return a.core[index]! < b.core[index]! ? -1 : 1;
+-  }
+-  if (a.prerelease === null || b.prerelease === null) {
+-    return a.prerelease === b.prerelease ? 0 : a.prerelease === null ? 1 : -1;
+-  }
+-  for (let index = 0; index < Math.min(a.prerelease.length, b.prerelease.length); index += 1) {
+-    const leftPart = a.prerelease[index]!, rightPart = b.prerelease[index]!;
+-    if (leftPart === rightPart) continue;
+-    const leftNumeric = /^\d+$/u.test(leftPart), rightNumeric = /^\d+$/u.test(rightPart);
+-    if (leftNumeric && rightNumeric) return BigInt(leftPart) < BigInt(rightPart) ? -1 : 1;
+-    if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1;
+-    return leftPart < rightPart ? -1 : 1;
+-  }
+-  return a.prerelease.length === b.prerelease.length ? 0 : a.prerelease.length < b.prerelease.length ? -1 : 1;
+-}
+-
+ function blueprintDeclarationProblems(manifest: PluginManifest, ui: Record<string, unknown>): PluginDeclarationProblem[] {
+   const blueprint: unknown = manifest.blueprint;
+   if (blueprint === undefined) return [];
+diff --git a/packages/plugin-sdk/src/skill-folder.ts b/packages/plugin-sdk/src/skill-folder.ts
+index 49c2c62de9..6eb2f85a07 100644
+--- a/packages/plugin-sdk/src/skill-folder.ts
++++ b/packages/plugin-sdk/src/skill-folder.ts
+@@ -72,7 +72,6 @@ export function skillFromFolder(files: ReadonlyMap<string, Uint8Array>, options:
+ /** Who and what the package is; its Skills come from `skillFromFolder`. */
+ export interface ContentPackageInput {
+   plugin_uuid: string;
+-  version?: string;
+   name: string;
+   name_text?: PluginManifest["name_text"];
+   summary?: string;
+@@ -82,8 +81,6 @@ export interface ContentPackageInput {
+   publisher: PluginManifest["publisher"];
+   /** `home`: installed for the person, not in a project (`runtime: { scope: "home" }`). */
+   scope?: "home" | "project";
+-  /** The installed versions this one upgrades (`upgrade_compatibility`). */
+-  compatible_from?: readonly string[];
+   skills: readonly FolderSkill[];
+ }
+ 
+@@ -101,14 +98,12 @@ export function contentPackageDraft(input: Omit<ContentPackageInput, "publisher"
+   if (input.skills.length > SKILL_LIMITS.skillsPerPackage) {
+     refuseDeclarations([{ reason: `一个包至多 ${SKILL_LIMITS.skillsPerPackage} 个技能，这里有 ${input.skills.length} 个：请分成几个包，或少选几个` }]);
+   }
+-  const manifest = { plugin_uuid: input.plugin_uuid,
+-    ...(input.version === undefined ? {} : { version: input.version }), name: input.name, ...(input.name_text !== undefined ? { name_text: input.name_text } : {}), ...(input.summary ? { summary: input.summary } : {}),
++  const manifest = { plugin_uuid: input.plugin_uuid, name: input.name, ...(input.name_text !== undefined ? { name_text: input.name_text } : {}), ...(input.summary ? { summary: input.summary } : {}),
+     ...(input.summary_text !== undefined ? { summary_text: input.summary_text } : {}),
+     kind: "content", entrypoints: [], permissions: [],
+     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+     ui: { contributions: [], ...(input.locales !== undefined ? { locales: input.locales } : {}) },
+     methods: input.skills.map(skill => skill.declaration),
+-    ...(input.scope === "home" ? { runtime: { scope: "home" } } : {}),
+-    ...(input.compatible_from?.length ? { upgrade_compatibility: { compatible_from_versions: [...input.compatible_from] } } : {}) } satisfies Omit<PluginPackagePayload["manifest"], "publisher">;
++    ...(input.scope === "home" ? { runtime: { scope: "home" } } : {}) } satisfies Omit<PluginPackagePayload["manifest"], "publisher">;
+   return { manifest, files: input.skills.flatMap(skill => [...skill.files].map(([path, bytes]) => ({ path, content_base64: Buffer.from(bytes).toString("base64") }))) };
+ }
+diff --git a/plugins/native/feed/src/database.ts b/plugins/native/feed/src/database.ts
+index a19c2a1453..1d1ec692c3 100644
+--- a/plugins/native/feed/src/database.ts
++++ b/plugins/native/feed/src/database.ts
+@@ -12,7 +12,6 @@ import { FEED_MISSED_PULLS_SCHEMA_SQL, SOURCES_SCHEMA_SQL } from "./store/source
+  */
+ export const FEED_PROJECT_DATABASE: PluginDatabaseDeclaration = {
+   version: 1,
+-  upgrades: [],
+   schema: [FEED_OUT_RULES_SCHEMA_SQL, FEED_ITEMS_SCHEMA_SQL, SOURCES_SCHEMA_SQL, SIGNALS_SCHEMA_SQL, LISTENER_SCHEMA_SQL, FEED_MISSED_PULLS_SCHEMA_SQL].join("\n"),
+   read_permission: "storage:private",
+   write_permission: "storage:private",
+diff --git a/plugins/native/goals/src/project-database.ts b/plugins/native/goals/src/project-database.ts
+index 3faf517ac5..a1e5a3a735 100644
+--- a/plugins/native/goals/src/project-database.ts
++++ b/plugins/native/goals/src/project-database.ts
+@@ -9,7 +9,6 @@ import { GOALS_GOVERNANCE_SQL, GOALS_TREE_EFFECTS_SQL } from "./project-database
+  */
+ export const GOALS_PROJECT_DATABASE: PluginDatabaseDeclaration = {
+   version: 1,
+-  upgrades: [],
+   schema: [
+     GOALS_BOARDS_SQL,
+     GOALS_TABLES_SQL,
+diff --git a/plugins/native/images/src/database.ts b/plugins/native/images/src/database.ts
+index 7498229c22..bc143c146b 100644
+--- a/plugins/native/images/src/database.ts
++++ b/plugins/native/images/src/database.ts
+@@ -9,7 +9,7 @@ import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration } from "@mo
+  */
+ export const IMAGES_DATABASE: PartitionPluginDatabaseDeclaration = {
+   deletion: { label: { key: "images.project-deletion.data" }, order: 90 },
+-  version: 1, upgrades: [], read_permission: "storage:private", write_permission: "storage:private", schema: `
++  version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: `
+   CREATE TABLE jobs (
+     id TEXT PRIMARY KEY, request_id TEXT NOT NULL UNIQUE,
+     input_hash TEXT NOT NULL, connection_id TEXT NOT NULL, connection_name TEXT NOT NULL,
+diff --git a/plugins/native/schedule/src/database.ts b/plugins/native/schedule/src/database.ts
+index 2a915d4996..cb20227815 100644
+--- a/plugins/native/schedule/src/database.ts
++++ b/plugins/native/schedule/src/database.ts
+@@ -76,7 +76,6 @@ const SCHEDULE_MISSED_RUNS_SCHEMA_SQL = `CREATE TABLE IF NOT EXISTS ${SCHEDULE_M
+  */
+ export const SCHEDULE_PROJECT_DATABASE: PluginDatabaseDeclaration = {
+   version: 1,
+-  upgrades: [],
+   schema: [SCHEDULE_TASKS_SCHEMA_SQL, SCHEDULE_REMINDERS_SCHEMA_SQL, SCHEDULED_OPERATIONS_SCHEMA_SQL, SCHEDULE_MISSED_RUNS_SCHEMA_SQL].join("\n"),
+   read_permission: "storage:private",
+   write_permission: "storage:private",

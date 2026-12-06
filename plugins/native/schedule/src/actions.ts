@@ -15,7 +15,7 @@ const id = { type: "string", minLength: 1 };
 const nullableText = { type: ["string", "null"] };
 const turn = object({ turn_id: id, task_id: id, kind: { enum: ["user", "assistant", "system"] }, text, important: { type: "boolean" }, created_at: text });
 const task = object({ task_id: id, title: text, instructions: text, hour: { type: "integer", minimum: 0, maximum: 23 }, minute: { type: "integer", minimum: 0, maximum: 59 },
-  notify_important: { type: "boolean" }, enabled: { type: "boolean" }, archived: { type: "boolean" }, unread: { type: "boolean" }, job_id: nullableText,
+  notify_important: { type: "boolean" }, enabled: { type: "boolean" }, unread: { type: "boolean" }, job_id: nullableText,
   last_run_at: nullableText, last_error: nullableText, created_at: text, updated_at: text, turns: { type: "array", items: turn }, clock_label: text, next_due_at: nullableText,
   repeat: { enum: ["daily", "none"] }, run_at: nullableText, subject: { anyOf: [{ type: "null" }, object({ kind: id, id })] } });
 const subject = object({ kind: { type: "string", minLength: 1, maxLength: 100 }, id: { type: "string", minLength: 1, maxLength: 400 } });
@@ -78,7 +78,7 @@ export interface ScheduleListPage {
 const nextCursor = { type: ["string", "null"] };
 export const scheduleActions = {
   list: define<{ subject?: ScheduleTaskSubject } & SchedulePageRequest, ScheduleListPage>("tasks.list", 1, "定时任务列表",
-    "按页读取当前项目的对话任务、其他插件登记的提醒和定时操作（先任务、再提醒、再定时操作）；已归档任务不在列表中。next_cursor 不为 null 时，把它作为 cursor 再读下一页。给了 subject 时一次列出关心这个对象的全部任务（不分页）",
+    "按页读取当前项目的对话任务、其他插件登记的提醒和定时操作（先任务、再提醒、再定时操作）。next_cursor 不为 null 时，把它作为 cursor 再读下一页。给了 subject 时一次列出关心这个对象的全部任务（不分页）",
     "query", object({ subject, ...pageFields }, []),
     object({ jobs: { type: "array", items: job }, tasks: { type: "array", items: task }, operations: { type: "array", items: operationView },
       next_cursor: nextCursor, alarm_total: { type: "integer", minimum: 0 } }, ["jobs", "tasks", "operations", "next_cursor", "alarm_total"]), read),
@@ -94,11 +94,9 @@ export const scheduleActions = {
   updateTask: define<ScheduleTaskInput & { task_id: string }, { task: ScheduleConversationTaskView }>("tasks.update", 1, "修改定时任务",
     "修改任务标题、说明与时间；启用中的任务按新时间重新排期，保留原对话记录", "local_write",
     object({ task_id: id, ...fields }, ["task_id", "title", "instructions"]), object({ task }), write, taskChanged),
-  archiveTask: define<{ task_id: string }, { archived: true }>("tasks.archive", 1, "归档定时任务",
-    "停止任务并移出列表，取消尚未到点的唤醒；对话记录和开关状态都留着，可用 tasks.restore 恢复", "local_write", object({ task_id: id }), object({ archived: { const: true } }), write, { invalidates: taskChanged.invalidates }),
-  restoreTask: define<{ task_id: string }, { task: ScheduleConversationTaskView }>("tasks.restore", 1, "恢复已归档的定时任务",
-    "把归档的任务放回列表，回到归档前的样子：开着的按下一次时间重新排期（一次性任务的时间已在归档期间过去的，恢复为暂停），对话记录照旧；没有归档的任务原样返回", "local_write",
-    object({ task_id: id }), object({ task }), write, taskChanged),
+  deleteTask: inferred<{ deleted: true }>()("tasks.delete", 1, "删除定时任务",
+    "永久删除这条定时任务和它的全部对话记录，并取消尚未到点的唤醒；删除后无法恢复", "destructive",
+    object({ task_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write, { invalidates: taskChanged.invalidates }),
   setTaskEnabled: define<{ task_id: string; enabled: boolean }, { task: ScheduleConversationTaskView }>("tasks.enabled", 1, "暂停或恢复定时任务",
     "暂停时不再唤醒；恢复时从现在起计算下一次运行时间", "local_write", object({ task_id: id, enabled: { type: "boolean" } }), object({ task }), write, taskChanged),
   openTask: define<{ task_id: string }, { task: ScheduleConversationTaskView }>("tasks.open", 1, "标记定时任务已读",
@@ -129,7 +127,7 @@ export const SCHEDULE_ACTION_PERMISSIONS = [...new Set(SCHEDULE_ACTIONS.flatMap(
 /** The plugin's business service, bound by the Host to the project database that owns the tasks. */
 export interface ScheduleActionPorts {
   listJobs(): readonly ScheduleJobView[];
-  /** Up to `limit` tasks that are not archived, in `taskPageKey` order after `after` (from the first when null). */
+  /** Up to `limit` tasks, in `taskPageKey` order after `after` (from the first when null). */
   pageTasks(after: readonly string[] | null, limit: number): readonly ScheduleConversationTaskView[];
   setEnabled(jobId: string, enabled: boolean): ScheduleJobRecord;
   recoverReminder(input: RecoverScheduleReminderInput): ScheduleJobView;
@@ -138,15 +136,13 @@ export interface ScheduleActionPorts {
   listOperations?(): ScheduledOperationView[];
   recoverOperation?(input: RecoverScheduledOperationInput): ScheduledOperationView;
   listTasks(subject?: ScheduleTaskSubject): readonly ScheduleConversationTaskView[];
-  /** One task of this project by its id, or null when it is not here or is archived: a read of that one task, not of the list. */
+  /** One task of this project by its id, or null when it is not here: a read of that one task, not of the list. */
   getTask(taskId: string): ScheduleConversationTaskView | null;
   /** Whether the Host can run a due task right now; a Host that cannot say leaves it out. */
   readiness?(): ScheduleTaskReadiness | Promise<ScheduleTaskReadiness>;
   createTask(input: ScheduleTaskFields): ScheduleConversationTaskView;
   updateTask(taskId: string, input: ScheduleTaskFields): ScheduleConversationTaskView;
-  archiveTask(taskId: string): void;
-  /** Puts an archived task back as it was when archived. */
-  restoreTask(taskId: string): ScheduleConversationTaskView;
+  deleteTask(taskId: string): void;
   setTaskEnabled(taskId: string, enabled: boolean): ScheduleConversationTaskView;
   openTask(taskId: string): ScheduleConversationTaskView;
 }
@@ -247,8 +243,7 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
       if (!current) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
       return { task: ports.updateTask(input.task_id, editable(input, current)) };
     }),
-    bind(scheduleActions.archiveTask, input => { ports.archiveTask(input.task_id); return { archived: true as const }; }),
-    bind(scheduleActions.restoreTask, input => ({ task: ports.restoreTask(input.task_id) })),
+    bind(scheduleActions.deleteTask, input => { ports.deleteTask(input.task_id); return { deleted: true as const }; }),
     bind(scheduleActions.setTaskEnabled, input => ({ task: ports.setTaskEnabled(input.task_id, input.enabled) })),
     bind(scheduleActions.openTask, input => ({ task: ports.openTask(input.task_id) })),
     bind(scheduleActions.setJobEnabled, input => ({ job: ports.setEnabled(input.job_id, input.enabled) })),

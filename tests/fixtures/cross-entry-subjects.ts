@@ -4,7 +4,7 @@ import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 /** Real ordinary-plugin contracts, shared by the page/MCP/typed and assistant legs. */
 export const crossEntrySchedule = {
   create: scheduleActions.createTask,
-  archive: scheduleActions.archiveTask,
+  delete: scheduleActions.deleteTask,
   list: scheduleActions.list,
   missing: { code: "schedule.task_not_found", message: "定时任务不存在" },
   path(projectId: string) { return `/projects/${encodeURIComponent(projectId)}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/list`; },

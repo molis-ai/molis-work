@@ -23,9 +23,9 @@ function fixture() {
 
 function task(db: SqliteDatabase, enabled = 1, jobId: string | null = "local-job") {
   db.prepare(`INSERT INTO schedule_conversation_tasks
-    (task_id,title,instructions,hour,minute,notify_important,enabled,archived,unread,job_id,last_run_at,last_error,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-    "task-1", "每日回顾", "检查今天的进展", 9, 30, 1, enabled, 0, 1, jobId,
+    (task_id,title,instructions,hour,minute,notify_important,enabled,unread,job_id,last_run_at,last_error,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    "task-1", "每日回顾", "检查今天的进展", 9, 30, 1, enabled, 1, jobId,
     null, null, "2026-10-14T00:00:00.000Z", "2026-10-14T00:00:00.000Z",
   );
   db.prepare("INSERT INTO schedule_conversation_turns VALUES (?,?,?,?,?,?)").run(
@@ -81,9 +81,9 @@ test("F-plugins-rest-01: Schedule sync counts Unicode code points and transfers 
   try {
     const title = "😀".repeat(80), instructions = "😀".repeat(4_500);
     a.db.prepare(`INSERT INTO schedule_conversation_tasks
-      (task_id,title,instructions,hour,minute,notify_important,enabled,archived,unread,job_id,last_run_at,last_error,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      "task-1", title, instructions, 9, 30, 1, 0, 0, 0, null,
+      (task_id,title,instructions,hour,minute,notify_important,enabled,unread,job_id,last_run_at,last_error,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      "task-1", title, instructions, 9, 30, 1, 0, 0, null,
       null, null, "2026-10-14T00:00:00.000Z", "2026-10-14T00:00:00.000Z",
     );
     const insertTurn = a.db.prepare("INSERT INTO schedule_conversation_turns VALUES (?,?,?,?,?,?)");

@@ -13,7 +13,6 @@ export const SCHEDULE_TASKS_SCHEMA_SQL = `
       minute INTEGER NOT NULL,
       notify_important INTEGER NOT NULL CHECK (notify_important IN (0, 1)),
       enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
-      archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
       unread INTEGER NOT NULL CHECK (unread IN (0, 1)),
       job_id TEXT,
       last_run_at TEXT,

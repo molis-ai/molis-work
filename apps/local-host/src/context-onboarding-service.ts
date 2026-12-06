@@ -27,6 +27,7 @@ import {
   stageHeldSecretDecision,
 } from "./context-onboarding-delta.js";
 import { draftPartition, handToTaker, importAdoptedMaterialsAndSummary, keepDrafts } from "./context-onboarding-adopt.js";
+import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 import {
   diskFull,
   isStagedDigest,
@@ -612,6 +613,13 @@ async function draftFromMaterials(
           sessionGuard ? { beforeEffect: sessionGuard.check } : undefined,
         ));
         await sessionGuard?.check();
+        const live = existingPartitionPluginHost(home)?.platform(taker.plugin_id, draftPartition(journey))?.installRecords.list()
+          .find(item => item.plugin_id === taker.plugin_id && item.state !== "uninstalled");
+        if (live) {
+          drafts.install_id = live.install_id;
+          drafts.installation_generation = live.installation_generation;
+          drafts.manifest_digest = live.manifest_digest;
+        }
         drafts.batches.push({ batch_id: batch.batch_id, snapshot: batch }); save();
       }
     }

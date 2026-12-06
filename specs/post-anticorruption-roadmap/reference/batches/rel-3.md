@@ -15,14 +15,14 @@
 
 - **阶段／类型**：发行；底层与架构（本机可靠性与可诊断性）
 - **需求来源**：[C 端就绪 C-5A][CEND]、[`BL-812`][BL812]
-- **前置／待决**：开工由用户定；`05`、`25`（已合入）、[`70-1`](70.md#batch-70-item-1)（本机脱敏底座）、[`111`](111.md)、[`112-1`](112.md#batch-112-item-1)；发布符号归档位置从 [26-9](26.md#batch-26-item-9) 发行配置读取。**2026-11-25 用户已拍板结清 `BL-812` 日志端口位置与形状**（放 `packages/contracts/src/platform/` 可选默认 no-op 窄口，独立拆入 `REL-3-B`）。按[决定 66](../decisions.md#decision-66)与 `REL-2`，仅覆盖 `arm64` 原生组件（`molis-material`、`Computer Helper.app`、Node、`node-pty`）、纯平台 `system.shelf`／`horizontal/plugin-studio` 及 `listPartitions()` 分区健康摘要，不含已删 `jelly-whisper`、旧 Alchemist、`better-sqlite3` 与 `x64`。
+- **前置／待决**：开工由用户定；`05`、`25`（已合入）、[`70-1`](70.md#batch-70-item-1)（本机脱敏底座）、[`111`](111.md)、[`112-1`](112.md#batch-112-item-1)、**[`113-6`](113.md#batch-113-item-6)（[决定 84](../decisions.md#decision-84) M-10：`BLIND-01` 桌面落盘轮转 `desktop-host.log`）**；发布符号归档位置从 [26-9](26.md#batch-26-item-9) 发行配置读取。**2026-11-25 用户已拍板结清 `BL-812` 日志端口位置与形状**（放 `packages/contracts/src/platform/` 可选默认 no-op 窄口，独立拆入 `REL-3-B`）。按[决定 66](../decisions.md#decision-66)、[决定 84](../decisions.md#decision-84)与 `REL-2`，仅覆盖 `arm64` 原生组件（`molis-material`、`120-2` Swift 语音 helper、`Computer Helper.app`、Node、`node-pty`）、纯平台 `system.shelf`／`horizontal/plugin-studio` 及 `listPartitions()` 分区健康摘要，不含已删 `jelly-whisper`、旧 Alchemist、`better-sqlite3` 与 `x64`。
 - **可并行项**：[REL-2](rel-2.md)、[REL-4](rel-4.md)
 - **UI 要求**：复用 [runtime-and-recovery](../../../../docs/design/runtime-and-recovery/README.md) 已定样，在本地保存诊断包前展示包含文件与脱敏字段透明预览清单（覆盖 `zh`/`en`/`ja` 中英日三语，零二元语言分支）
 - **粒度**（用户 2026-11-25 拍板）：拆为 **2 个独立 PR（`REL-3-A` → `REL-3-B`）**，防止在同一个 PR 里把宿主／Rust 崩溃恢复和跨包 `catch` 治理混在一起。
 
 | 交付项 | 做什么、产出什么 | 该项前置 |
 | --- | --- | --- |
-| <a id="rel-3-item-1"></a>`REL-3-A` · 本机脱敏结构化日志轮转、Node／Rust 崩溃恢复与透明预览诊断包导出（PR 1） | 按 `C-5A` 核对现有 logger，复用 `70-1` 平台本机脱敏底座与 Prologue 脱敏审计出口补齐结构化日志落盘、按大小与天数自动轮转清理（附密钥／令牌／裸路径／用户正文零残留拒绝测试）；实现 Node 宿主与 Tauri Rust（过 `native-checks.mjs rust`）崩溃捕获、重启恢复衔接、`arm64` 发布符号归档（含 `molis-material` 与 `Computer Helper.app`）；按[决定 70](../decisions.md#decision-70)（`D-58` ⑤）在意外闪退重启后呈现**温和的一键脱敏本地反馈条**（「查看脱敏摘要／导出本地诊断／忽略」，无强制遥测、全程纯本机零联网外送，为 [`SRV-8-C`](srv-8.md#srv-8-item-3) 预留可选上报接缝），以及保存前带透明文件／字段预览的纯本机诊断包导出（原 `26-4`） | `05`、`25`（已合入）、[`70-1`](70.md#batch-70-item-1)、[`111`](111.md)、[`112-1`](112.md#batch-112-item-1) |
+| <a id="rel-3-item-1"></a>`REL-3-A` · 本机脱敏结构化日志轮转、Node／Rust 崩溃恢复与透明预览诊断包导出（PR 1） | 按 `C-5A` 核对现有 logger，复用 `70-1` 平台本机脱敏底座与 Prologue 脱敏审计出口、直接承接 `113-6`（`BLIND-01`）已落盘的 `desktop-host.log` 补齐结构化日志落盘、按大小与天数自动轮转清理（附密钥／令牌／裸路径／用户正文零残留拒绝测试）；实现 Node 宿主与 Tauri Rust（过 `native-checks.mjs rust`）崩溃捕获、重启恢复衔接、`arm64` 发布符号归档（含 `molis-material`、[`120-2`](120.md#batch-120-item-2) Swift 语音 helper 与 `Computer Helper.app`，[决定 84](../decisions.md#decision-84) R-19）；按[决定 70](../decisions.md#decision-70)（`D-58` ⑤）在意外闪退重启后呈现**温和的一键脱敏本地反馈条**（「查看脱敏摘要／导出本地诊断／忽略」，无强制遥测、全程纯本机零联网外送，为 [`SRV-8-C`](srv-8.md#srv-8-item-3) 预留可选上报接缝），以及保存前带透明文件／字段预览的纯本机诊断包导出（原 `26-4`） | `05`、`25`（已合入）、[`70-1`](70.md#batch-70-item-1)、[`111`](111.md)、[`112-1`](112.md#batch-112-item-1)、[`113-6`](113.md#batch-113-item-6)（[决定 84](../decisions.md#decision-84) M-10） |
 | <a id="rel-3-item-2"></a>`REL-3-B` · 平台包可选注入 `DiagnosticLogger` 合同与关键静默 `catch` 补记（PR 2，结清 `BL-812`） | 在 `packages/contracts/src/platform/` 定义可选注入、默认空操作（不破坏存量调用与单测）的极简 `DiagnosticLogger` 窄口（仅收错误码、模块名与脱敏结构化详情，严禁收用户原文或密钥，更新 `pnpm api:update`），由宿主统一注入 `REL-3-A` 脱敏日志器；按影响排障价值精选平台包关键静默 `catch`／`Promise.catch` 补记诊断（不做无差别 223 处全仓硬改，不改变任何业务返回值与取消语义） | `REL-3-A` |
 
 <a id="review-2026-11-25"></a>
@@ -48,7 +48,7 @@
 原需求：specs/archive/repository-anti-corruption/c-end-readiness.md（C-5A）
 
 本 PR 交付：
-1. `REL-3-A` 本机脱敏日志轮转、崩溃恢复、温和闪退本地反馈条与诊断包导出（#rel-3-item-1）：复用 70-1 本机脱敏底座、Prologue 脱敏出口并统一承接 113-6 BLIND-01 已落盘轮转的 ~/.molis-work/logs/desktop-host.log（已替代旧 Stdio::null()），实现结构化日志落盘与大小／天数轮转（必须带密钥、令牌、隐私裸路径与用户内容原文零出现拒绝测试）；补齐 Node 与 Rust（过 native-checks.mjs rust）崩溃捕获与重启衔接、按决定 70（D-58 ⑤）落地意外闪退重启后的温和一键脱敏本地反馈条（查看脱敏摘要／导出本地反馈／忽略，零强制遥测、纯本机零外发，为 SRV-8-C 留可选上报接缝）、arm64 发布符号（含 molis-material、Computer Helper.app，不含已删 jelly-whisper 与 x64）及覆盖 system.shelf／plugin-studio／listPartitions() 的纯本机诊断包导出（保存前展示包含文件与脱敏字段预览，zh/en/ja 三语，全程零联网外送）。
+1. `REL-3-A` 本机脱敏日志轮转、崩溃恢复、温和闪退本地反馈条与诊断包导出（#rel-3-item-1）：复用 70-1 本机脱敏底座、Prologue 脱敏出口并统一承接 113-6 BLIND-01 已落盘轮转的 ~/.molis-work/logs/desktop-host.log（已替代旧 Stdio::null()，决定 84 已显式标为前置），实现结构化日志落盘与大小／天数轮转（必须带密钥、令牌、隐私裸路径与用户内容原文零出现拒绝测试）；补齐 Node 与 Rust（过 native-checks.mjs rust）崩溃捕获与重启衔接、按决定 70（D-58 ⑤）落地意外闪退重启后的温和一键脱敏本地反馈条（查看脱敏摘要／导出本地反馈／忽略，零强制遥测、纯本机零外发，为 SRV-8-C 留可选上报接缝）、arm64 发布符号（含 molis-material、120-2 Swift 语音 helper、Computer Helper.app，不含已删 jelly-whisper 与 x64）及覆盖 system.shelf／plugin-studio／listPartitions() 的纯本机诊断包导出（保存前展示包含文件与脱敏字段预览，zh/en/ja 三语，全程零联网外送）。
 ```
 
 ### `REL-3-B`（PR 2：可选注入 `DiagnosticLogger` 窄口与关键静默 `catch` 补记）

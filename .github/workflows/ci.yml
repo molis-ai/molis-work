@@ -469,8 +469,9 @@ jobs:
           if [ "$SECURITY_INVARIANTS_RESULT" != "success" ]; then
             selected_skip "$SECURITY_MODE" none "$SECURITY_INVARIANTS_RESULT"
           fi
-          # The macOS shards do not run in the merge queue (user 2026-12-06): there a skip is the one result besides success that passes.
-          if [ "$SECURITY_INVARIANTS_MACOS_RESULT" != "success" ] && ! { test "$GITHUB_EVENT_NAME" = "merge_group" && test "$SECURITY_INVARIANTS_MACOS_RESULT" = "skipped"; }; then
+          # The macOS shards do not run on pull requests or in the merge queue (user 2026-12-06): there a skip is the one result besides
+          # success that passes. The nightly run on main runs both shards.
+          if [ "$SECURITY_INVARIANTS_MACOS_RESULT" != "success" ] && ! { { test "$GITHUB_EVENT_NAME" = "merge_group" || test "$GITHUB_EVENT_NAME" = "pull_request"; } && test "$SECURITY_INVARIANTS_MACOS_RESULT" = "skipped"; }; then
             test "$GITHUB_EVENT_NAME" = "pull_request" || test "$DOCUMENTATION_MODE" = "only"
             selected_skip "$MACOS_MODE" none "$SECURITY_INVARIANTS_MACOS_RESULT"
           fi
@@ -609,10 +610,10 @@ jobs:
   security-invariants-macos:
     name: Security invariants (macOS ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [test-selection, queue-check]
-    # Not in the merge queue (user 2026-12-06): the pull request already ran them on its own head, and the nightly run on main runs
-    # both shards. Verify takes their skip there as the only permitted result besides success. Only a successful PR selection narrows
-    # the file list; pushes that need verification, the nightly run and a manual run run both full shards.
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.macos_mode == 'none') }}
+    # Not on pull requests and not in the merge queue (user 2026-12-06: 「所有的先skip macos的这个」): macOS runners are scarce and held
+    # every PR for half an hour or more. The nightly run on main runs both shards; Verify takes their skip on a PR or in the queue as the
+    # only permitted result besides success. Pushes that need verification, the nightly run and a manual run run both full shards.
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && github.event_name != 'pull_request' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') }}
     runs-on: macos-latest
     timeout-minutes: 45
     # Two parts of one list (scripts/run-tests.mjs --shard, weighted by tests/ci-shard-weights-macos.json): the files with macOS-only cases

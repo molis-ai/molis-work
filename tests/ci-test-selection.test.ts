@@ -361,7 +361,7 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
   const none: Expected = { runs: false };
   const all = (expected: Expected) => ({ security: expected, product: expected, macos: expected });
   type Case = [string, string, Record<string, string>, ReturnType<typeof all>];
-  const cases: Case[] = [
+  const listed: Case[] = [
     ["pull_request", "success", NONE, all(none)],
     ["pull_request", "success", SOME, all(some)],
     ["pull_request", "success", { ...SOME, macos_shards: "[1,2]" }, { ...all(some), macos: { ...some, shards: [1, 2] } }],
@@ -375,7 +375,7 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
       [NONE, SOME, WHOLE, EMPTY, UNKNOWN, SECURITY_NONE, PRODUCT_NONE, MACOS_NONE].map((left): Case =>
         ["pull_request", result, left, everything])),
     // Decision 85: merge_group honors test-selection identically to pull_request for Linux security-invariants and product-subset
-    // (fail-closed to full shards on whole, empty, unknown, or selector failure/cancellation/skip), while macOS shards never run in merge_group (user 2026-12-06).
+    // (fail-closed to full shards on whole, empty, unknown, or selector failure/cancellation/skip), while macOS shards never run in merge_group or pull_request (user 2026-12-06).
     ["merge_group", "success", NONE, { security: none, product: none, macos: none }],
     ["merge_group", "success", SOME, { security: some, product: some, macos: none }],
     ["merge_group", "success", WHOLE, { ...everything, macos: none }],
@@ -392,6 +392,9 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
       [event, "success", NONE, everything] as Case,
     ]),
   ];
+  // Neither pull requests nor the merge queue run the macOS shards (user 2026-12-06); only pushes, the nightly and manual runs do.
+  const cases: Case[] = listed.map(([event, result, outputs, expected]): Case =>
+    [event, result, outputs, event === "pull_request" || event === "merge_group" ? { ...expected, macos: none } : expected]);
   for (const [name, key, env, files] of [
     ["security-invariants", "security", "SELECTED", "security_files"],
     ["product-subset", "product", "ONLY", "product_only"],

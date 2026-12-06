@@ -129,8 +129,8 @@ test("CIP-01 CIP-02 CIP-04 workflow skips only successful scoped work, retains t
     const jobCondition = condition(jobBlock(name));
     for (const event of ["pull_request", "merge_group", "push", "schedule", "workflow_dispatch"]) {
       assert.equal(Boolean(evaluateExpression(jobCondition, scope(event))), !["pull_request", "merge_group"].includes(event) || !skipped.includes(name), `${event}: ${name}`);
-      // The merge queue never runs the macOS shards (user 2026-12-06); every other selection outcome runs the full job.
-      const queueMacos = event === "merge_group" && name === "security-invariants-macos";
+      // Pull requests and the merge queue never run the macOS shards (user 2026-12-06); every other selection outcome runs the full job.
+      const queueMacos = (event === "merge_group" || event === "pull_request") && name === "security-invariants-macos";
       for (const result of ["failure", "cancelled", "skipped"]) assert.equal(Boolean(evaluateExpression(jobCondition, scope(event, result))), !queueMacos, `${name}: ${result} on ${event}`);
     }
   }
@@ -218,8 +218,9 @@ test("CIP-03 CIP-14 Verify executes the real shell verdict and rejects unauthori
   for (const result of ["failure", "cancelled", "skipped"]) assert.notEqual(verdict({ TEST_SELECTION_RESULT: result }), 0, result);
   for (const name of names) for (const result of ["failure", "cancelled"]) assert.notEqual(verdict({ [`${name}_RESULT`]: result }), 0, name);
   for (const mode of Object.keys(verifyModes)) for (const value of ["", "unknown"]) {
-    // In the merge queue the macOS shards never run (user 2026-12-06), so their mode decides nothing there; on a pull request it still does.
-    if (mode !== "macos_mode") assert.notEqual(verdict({ [mode.toUpperCase()]: value }), 0, mode);
+    // The macOS shards never run on pull requests or in the merge queue (user 2026-12-06), so their mode decides nothing there.
+    if (mode === "macos_mode") continue;
+    assert.notEqual(verdict({ [mode.toUpperCase()]: value }), 0, mode);
     assert.notEqual(verdict({ GITHUB_EVENT_NAME: "pull_request", [mode.toUpperCase()]: value }), 0, `pull_request: ${mode}`);
   }
   // Decision 85: merge_group accepts scoped none skips (with successful test-selection), rejects skips when mode is some/whole,
@@ -233,7 +234,11 @@ test("CIP-03 CIP-14 Verify executes the real shell verdict and rejects unauthori
   assert.notEqual(verdict({ ...queue, PRODUCT_MODE: "some", PRODUCT_SUBSET_RESULT: "skipped" }), 0, "merge_group: product subset cannot skip when product_mode is some");
   assert.equal(verdict({ ...queue, ACCOUNT_LOGIN_MODE: "none", ACCOUNT_LOGIN_RESULT: "skipped" }), 0, "merge_group: account-login skips when account_login_mode is none");
   assert.notEqual(verdict({ ...queue, ACCOUNT_LOGIN_MODE: "whole", ACCOUNT_LOGIN_RESULT: "skipped" }), 0, "merge_group: account-login cannot skip when account_login_mode is whole");
-  assert.notEqual(verdict({ ...green, GITHUB_EVENT_NAME: "pull_request", DOCUMENTATION_MODE: "code", MACOS_MODE: "some", SECURITY_INVARIANTS_MACOS_RESULT: "skipped" }), 0, "pull_request: a macOS skip needs its own successful none");
+  // Pull requests skip the macOS shards too (user 2026-12-06): a skip passes, their failure or cancellation never does.
+  const pr = { ...green, GITHUB_EVENT_NAME: "pull_request", DOCUMENTATION_MODE: "code", MACOS_MODE: "some", SECURITY_MODE: "some" };
+  assert.equal(verdict({ ...pr, SECURITY_INVARIANTS_MACOS_RESULT: "skipped" }), 0, "pull_request: the macOS shards are skipped by design");
+  for (const result of ["failure", "cancelled"]) assert.notEqual(verdict({ ...pr, SECURITY_INVARIANTS_MACOS_RESULT: result }), 0, `pull_request: macOS ${result}`);
+  assert.notEqual(verdict({ ...pr, SECURITY_INVARIANTS_RESULT: "skipped" }), 0, "pull_request: a Linux security skip without a successful none selection still fails");
   for (const event of ["push", "schedule", "workflow_dispatch"]) assert.notEqual(verdict({ GITHUB_EVENT_NAME: event }), 0, event);
 });
 

@@ -63,7 +63,8 @@ function projectRig(t: TestContext, probe: ReturnType<typeof stopProbe>) {
   const directory = mkdtempSync(join(tmpdir(), "molis-stopped-services-")), file = join(directory, "board.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), invalidated: string[] = [];
-  t.after(pluginPagesFor(directory).events.listen(frame => { if (frame.kind === "invalidate" && frame.topics.includes("self")) invalidated.push(frame.plugin_uuid); }));
+  const events = pluginPagesFor(directory).events;
+  t.after(events.subscribe(events.cursor, frame => { if (frame.kind === "invalidate" && frame.topics.includes("self")) invalidated.push(frame.plugin_uuid); }));
   const executor = new PluginHostExecutor({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: "user",
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(), home: { directory, completeText: () => null, consents: new HomeConsentLedger(directory), assertStorageOwner: () => { throw new Error("probe does not open a Home database"); } },

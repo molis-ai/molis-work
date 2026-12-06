@@ -48,8 +48,8 @@ test("a Goal records, lists and removes deliverables from the 成果库, and its
   assert.equal(added.status, 200, await added.clone().text());
   assert.equal((await added.json() as { replayed: boolean }).replayed, false);
   assert.equal((await (await post({ reference: { artifact_id: "pages-plan", version: 2 }, delivered: true })).json() as { replayed: boolean }).replayed, true, "recording it again returns the same deliverable");
-  const listed = await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/deliverables`)).json() as { deliverables: Array<{ reference: { version: number }; title: string }> };
-  assert.deepEqual(listed.deliverables.map(item => [item.reference.version, item.title]), [[2, "计划终稿"]]);
+  const listed = await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/deliverables`)).json() as { items: Array<{ reference: { version: number }; title: string }> };
+  assert.deepEqual(listed.items.map(item => [item.reference.version, item.title]), [[2, "计划终稿"]]);
   const page = await (await fetchProject(`${origin}/api/goals/${encodeURIComponent(goalId)}/document`)).text();
   assert.match(page, /<h3>交付物<\/h3>/);
   assert.match(page, /v2 · 交付物/);
@@ -59,7 +59,7 @@ test("a Goal records, lists and removes deliverables from the 成果库, and its
   assert.equal((await post({ reference: { artifact_id: "pages-plan", version: 1 }, delivered: true })).status, 400);
   assert.equal((await post({ reference: { artifact_id: "missing", version: 1 }, delivered: true })).status, 400);
   assert.equal((await (await post({ reference: { artifact_id: "pages-plan", version: 2 }, delivered: false })).json() as { removed: boolean }).removed, true);
-  assert.deepEqual((await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/deliverables`)).json() as { deliverables: unknown[] }).deliverables, []);
+  assert.deepEqual((await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/deliverables`)).json() as { items: unknown[] }).items, []);
   assert.ok(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "pages-plan", version: 2 }), "the 成果 itself is untouched");
 });
 
@@ -93,9 +93,9 @@ test("a Goal pins a bound document on the spot through Pages and hands in the ne
   const deliverables = `${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/deliverables`;
 
   // The closure lists the Goal's bound document as something Pages can pin.
-  const before = await (await fetchProject(deliverables)).json() as { candidates: Array<{ subject: typeof subject; title: string }>; deliverables: unknown[] };
-  assert.deepEqual(before.candidates, [{ subject, title: "交付方案" }]);
-  assert.deepEqual(before.deliverables, []);
+  const candidates = await (await fetchProject(deliverables + "?kind=candidates")).json() as { items: Array<{ subject: typeof subject; title: string }> };
+  assert.deepEqual(candidates.items, [{ subject, title: "交付方案" }]);
+  assert.deepEqual(await (await fetchProject(deliverables)).json(), { items: [], next_cursor: null });
 
   const pinned = await fetchProject(deliverables, { method: "POST", headers: headers(), body: JSON.stringify({ subject, delivered: true }) });
   assert.equal(pinned.status, 200, await pinned.clone().text());
@@ -104,8 +104,8 @@ test("a Goal pins a bound document on the spot through Pages and hands in the ne
   assert.equal(deliverable.title, "交付方案");
   const version = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, deliverable.reference)!;
   assert.deepEqual(version.origin, { kind: "pinned", subject, revision: String(document.version) }, "the version records the document and the revision it pins");
-  const after = await (await fetchProject(deliverables)).json() as { deliverables: Array<{ reference: { version: number } }> };
-  assert.deepEqual(after.deliverables.map(item => item.reference.version), [1]);
+  const after = await (await fetchProject(deliverables)).json() as { items: Array<{ reference: { version: number } }> };
+  assert.deepEqual(after.items.map(item => item.reference.version), [1]);
   const page = await (await fetchProject(`${origin}/api/goals/V1/document`)).text();
   assert.match(page, /v1 · 交付物</);
 

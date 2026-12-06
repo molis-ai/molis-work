@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_ROW_LIMIT, OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -174,23 +174,23 @@ test("B113-R5 the session directory pages by cursor with the size the caller ask
   database.close();
 });
 
-test("AP-14 CodingSessionStore.summed bounds its overview rows to OVERVIEW_ROW_LIMIT without throwing on the 501st session", async () => {
+test("AP-14 CodingSessionStore.summed bounds its overview rows to its newest 500 active sessions when the 501st arrives", async () => {
   const directory = await mkdtemp(join(tmpdir(), "coding-store-cap-"));
   try {
     const local = codingLibrary(directory, DEMO_PROJECT_ID);
     try {
       const store = local.sessions;
       const baseMs = Date.parse("2026-11-26T00:00:00.000Z");
-      for (let i = 0; i <= OVERVIEW_ROW_LIMIT; i += 1) {
+      for (let i = 0; i <= 500; i += 1) {
         const id = `s-${String(i).padStart(4, "0")}`;
         const at = new Date(baseMs + i * 1_000).toISOString();
         await store.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: `会话 ${i}`, runtime_id: "prologue", at });
         await store.setState(noEffect, DEMO_PROJECT_ID, id, "running", at);
       }
       const rows = local.database.all(`SELECT row_id FROM ${OVERVIEW_TABLE} WHERE kind = 'background_task' ORDER BY row_id`) as Array<{ row_id: string }>;
-      assert.equal(rows.length, OVERVIEW_ROW_LIMIT, "overview rows stay bounded at OVERVIEW_ROW_LIMIT");
+      assert.equal(rows.length, 500, "Coding retains 500 summaries");
       assert.equal(rows.some(row => row.row_id === "s-0000"), false, "oldest overflow session is evicted");
-      assert.equal(rows.some(row => row.row_id === `s-${String(OVERVIEW_ROW_LIMIT).padStart(4, "0")}`), true, "newest session is retained");
+      assert.equal(rows.some(row => row.row_id === "s-0500"), true, "newest session is retained");
     } finally {
       local.close();
     }

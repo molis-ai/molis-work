@@ -10,6 +10,7 @@ declare const WORK_BRIEF_CSS: string;
 /** The actions the page calls, by their versions, as Work Brief's Manifest declares them. */
 const VERSIONS: Readonly<Record<string, number>> = {
   "work-brief.briefs.get": 1,
+  "work-brief.versions.list": 1,
   "work-brief.briefs.refresh": 1,
   "work-brief.briefs.edit": 1,
   "work-brief.proposals.resolve": 1,
@@ -22,7 +23,8 @@ export const failureOf = (error: unknown) => error as Partial<UiRequestFailure> 
 export const isAbort = (error: unknown) => error instanceof Error && error.name === "AbortError";
 
 function initialState(): BriefPageState {
-  return { loading: true, error: "", head: null, old: null, thenNow: "then", pop: "", editing: "", picks: {}, delta: null, busy: "" };
+  return { loading: true, error: "", head: null, headRead: 0, history: null, historyRead: 0, historyLoading: false,
+    old: null, thenNow: "then", pop: "", editing: "", picks: {}, delta: null, busy: "" };
 }
 
 /** The page the parts share, on the root the server drew; null when this view is not on the page. */
@@ -41,9 +43,22 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
   root.appendChild(toasts);
   scope.own(() => { style.remove(); toasts.remove(); });
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let resumeRefresh: (() => void) | undefined;
   const page: BriefPage = {
     host, scope, root, body, state: initialState(),
-    render: () => render(page),
+    render() {
+      render(page);
+      if (!page.state.editing && !page.state.busy) resumeRefresh?.();
+    },
+    whenIdle(signal) {
+      if (signal.aborted || (!page.state.editing && !page.state.busy)) return Promise.resolve();
+      // The host delivers one refresh at a time, including while this handler waits for the editor.
+      return new Promise(resolve => {
+        const resume = () => { signal.removeEventListener("abort", resume); resumeRefresh = undefined; resolve(); };
+        resumeRefresh = resume;
+        signal.addEventListener("abort", resume, { once: true });
+      });
+    },
     async call<O>(capability: string, input: unknown): Promise<O> {
       const version = VERSIONS[capability];
       if (version === undefined) throw new Error(`unknown action ${capability}`);
@@ -66,7 +81,7 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
     },
     run(work: () => Promise<unknown>) {
       void Promise.resolve().then(work).catch((error: unknown) => {
-        if (isAbort(error)) return;
+        if (scope.signal.aborted || isAbort(error)) return;
         page.state.busy = "";
         page.toast(error instanceof Error && error.message ? error.message : uiText.text("work-brief.error.failed"), true);
         page.render();

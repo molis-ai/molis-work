@@ -9,7 +9,7 @@ import { titlesOf, walk, type Shipped } from "./fixtures/shipped-lifecycle.js";
 const CONTENT: Record<string, Shipped> = {
   dataset: { key: "dataset", plugin_id: "2c190cf4-acdf-4090-b805-ddfbc6327da3", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/datasets`, { title }),
-    titles: async (web, routes) => titlesOf((await web.get<{ datasets: Array<{ title: string }> }>(`${routes}/datasets`)).datasets) },
+    titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/datasets`)).items) },
   ppt: { key: "ppt", plugin_id: "a1be8c16-c50b-45ea-9235-3bc9a4df9e89", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/ppt`, { title }),
     titles: async (web, routes) => titlesOf((await web.get<{ presentations: Array<{ title: string }> }>(`${routes}/ppt`)).presentations) },

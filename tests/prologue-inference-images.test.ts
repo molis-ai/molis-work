@@ -90,7 +90,7 @@ test("invalid structured output retains the execution receipt and destroys image
   assert.equal(f.requests.length, 1); assert.deepEqual(await f.staged(), []);
 }));
 
-test("intake rejects false image types, path escapes, symlinks, count and byte limits without dispatch or retained bytes", { timeout: 30_000 }, async () => fixture(async f => {
+test("intake rejects false image types, path escapes, symlinks and the runtime's byte limit without dispatch or retained bytes; D-30 the count is the caller's", { timeout: 30_000 }, async () => fixture(async f => {
   await writeFile(join(f.root, "fake.png"), "not an image"); await writeFile(join(f.home, "outside.png"), png);
   await symlink(join(f.home, "outside.png"), join(f.root, "escape.png"));
   const tooLarge = Buffer.alloc(32 * 1024 * 1024 + 1); png.copy(tooLarge); await writeFile(join(f.root, "large.png"), tooLarge);
@@ -98,12 +98,14 @@ test("intake rejects false image types, path escapes, symlinks, count and byte l
     await assert.rejects(f.adapter.inference.completeTextResult(f.input({ images: [{ root_path: f.root, relative_path: "one.png" }, { root_path: f.root, relative_path }] })));
     assert.deepEqual(await f.staged(), []); assert.equal(f.requests.length, 0);
   }
-  await assert.rejects(f.adapter.inference.completeTextResult(f.input({ images: Array.from({ length: 51 }, () => ({ root_path: f.root, relative_path: "one.png" })) })), { code: "agent.inference.image_limit" });
-  assert.equal(f.requests.length, 0);
+  // No count of the Host's own: fifty-one pictures go out in one request.
+  await f.adapter.inference.completeTextResult(f.input({ images: Array.from({ length: 51 }, () => ({ root_path: f.root, relative_path: "one.png" })) }));
+  assert.equal(f.requests.length, 1); assert.equal(sentImages(f.requests[0]).length, 51);
+  assert.deepEqual(await f.staged(), []);
   // The size boundary is checked on bytes, independently of external image quality/decoding.
   await writeFile(join(f.root, "large.png"), tooLarge.subarray(0, 32 * 1024 * 1024));
   await f.adapter.inference.completeTextResult(f.input({ images: [{ root_path: f.root, relative_path: "large.png" }] }));
-  assert.deepEqual(sentImages(f.requests[0]).map(value => Buffer.from(value, "base64").length), [32 * 1024 * 1024]);
+  assert.deepEqual(sentImages(f.requests[1]).map(value => Buffer.from(value, "base64").length), [32 * 1024 * 1024]);
   assert.deepEqual(await f.staged(), []);
 }));
 

@@ -7,6 +7,7 @@ import { goalsActions } from "../actions.js";
 import { eventDecisionVersion } from "../decision-offers.js";
 
 const HTTP_ALLOWED: Record<string, readonly string[]> = {
+  // A caller may send its observed version. Only the edit itself is forwarded to the action.
   "event-configure": [
     "idempotency_key", "expected_version", "types", "requirement_bindings",
   ],
@@ -77,7 +78,6 @@ async function writeEvent(action: EventWriteAction, context: GoalsRouteContext):
 const EVENT_WRITERS = {
   "event-configure": (actions, common, body) => actions.invoke(goalsActions.configure, {
     ...common,
-    expected_version: Number(body.expected_version),
     types: Array.isArray(body.types) ? body.types as never : undefined,
     requirement_bindings: Array.isArray(body.requirement_bindings) ? body.requirement_bindings as never : undefined,
   }),

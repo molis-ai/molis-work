@@ -227,7 +227,7 @@ test("official MCP launcher: granted reads and the trash lifecycle use the share
     assert.equal((await sdk.callTool({ name: molisWorkActionToolName(goalsActions.trash), arguments: { ...trashInput, user_confirmed: false } })).isError, true);
     const trashed = await invokePlanning(goalsActions.trash, trashInput);
     assert.equal(trashed.status, "trashed"); assert.equal(trashed.active_goal_cleared, true);
-    assert.equal((await invokePlanning(goalsActions.trashed, {})).goals[0]?.goal_id, input.goal_id);
+    assert.equal((await invokePlanning(goalsActions.trashed, {})).items[0]?.goal_id, input.goal_id);
     const trashList = await sdk.callTool({ name: molisWorkActionToolName(goalsActions.trashed), arguments: {} });
     assert.equal(trashList.isError, false, JSON.stringify(trashList));
     const snapshotName = molisWorkActionToolName(goalsActions.snapshot);
@@ -258,7 +258,7 @@ test("official MCP launcher: granted reads and the trash lifecycle use the share
     await served.revoke(caller.actor_id, project.project_id, [views.find(v => v.capability_id === goalsActions.snapshot.capability_id)!]);
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === snapshotName), false);
     assert.equal((await sdk.callTool({ name: snapshotName, arguments: {} })).isError, true);
-    assert.equal(parseText(trashList).goals[0].goal_id, input.goal_id);
+    assert.equal(parseText(trashList).items[0].goal_id, input.goal_id);
     const restoreInput = { ...lifecycleInput, user_confirmed: true, trashed: false, idempotency_key: "mcp-restore" };
     const restored = await invokePlanning(goalsActions.trash, restoreInput);
     assert.equal(restored.status, "restored"); assert.equal(restored.goal.trashed_at, null);
@@ -270,7 +270,7 @@ test("official MCP launcher: granted reads and the trash lifecycle use the share
     await served.revoke(caller.actor_id, project.project_id, [trashGrant]);
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === molisWorkActionToolName(goalsActions.trash)), false);
     assert.equal((await sdk.callTool({ name: molisWorkActionToolName(goalsActions.trash), arguments: { ...trashInput, idempotency_key: "denied" } })).isError, true);
-    assert.deepEqual((await invokePlanning(goalsActions.trashed, {})).goals, []);
+    assert.deepEqual((await invokePlanning(goalsActions.trashed, {})).items, []);
   } finally { await context.close(); }
 });
 
@@ -309,7 +309,7 @@ test("official MCP launcher: guidance, live planning and user-owned configuratio
     const rules = projectRulesPage(served, project.project_id);
     const revision = (await rules.read()).revision;
     await rules.setDefault(true, "Confirm project results");
-    assert.equal((await invokePlanning(goalsActions.relations, { goal_id: input.goal_id })).relations.find(r => r.relation_id === relation.relation_id)?.to_goal_id, "RELATION-TARGET");
+    assert.equal((await invokePlanning(goalsActions.relations, { goal_id: input.goal_id })).items.find(r => r.relation_id === relation.relation_id)?.to_goal_id, "RELATION-TARGET");
     assert.equal((await invokePlanning(goalsActions.policyResolve, { goal_id: input.goal_id })).policy.human_approval, true);
     const beforeForged = await host.withProject(ref, r => boardSnapshot(r.store, project.project_id));
     const tools = (await sdk.listTools()).tools;
@@ -332,7 +332,7 @@ test("official MCP launcher: work records and tree proposals retain provenance a
   const context = await openGoalsMcp(t);
   const { sdk, host, ref, project, caller, served, input, views, sessionActor, invokeWork, invokePlanning, parseText, noteName, noteInput } = context;
   try {
-    const configured = await invokeWork(goalsActions.configure, { expected_version: 0, idempotency_key: "public-config",
+    const configured = await invokeWork(goalsActions.configure, { idempotency_key: "public-config",
       types: [{ type_id: "work", version: 1, name: "实际交付", purpose: "完整原文", fields: [{ field_id: "body", name: "内容", purpose: "工作事实", format: "text", required: true }] }],
       requirement_bindings: [{ type_id: "work", requirement_id: "delivered" }] });
     assert.equal(configured.config.version, 1);

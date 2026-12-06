@@ -43,8 +43,7 @@ const SECTIONS = [
   { id: "models", title: "workbench.settings-renderer.models", query: "setup template provider new", row: { label: "workbench.settings-sections.models", icon: "key", group: "workbench.settings-sections.ai", order: 20 } },
   { id: "assistant", title: "workbench.settings-renderer.assistant", hash: "#contributions", row: { label: "workbench.settings-sections.assistant", icon: "message", group: "workbench.settings-sections.ai", order: 30 } },
   { id: "characters", row: { label: "workbench.settings-sections.characters", icon: "user", group: "workbench.settings-sections.ai", order: 35 } },
-  // The Home Kit reads a Skill draft from a receipt, just as the project Kit does.
-  { id: "kit", query: "draft", row: { label: "workbench.kit.title", icon: "sparkles", group: "workbench.settings-sections.ai", order: 45 } },
+  { id: "kit", row: { label: "workbench.kit.title", icon: "sparkles", group: "workbench.settings-sections.ai", order: 45 } },
   // Prompts, every capability and the judgment rules have no row of their own: they open under 能力包.
   // prompts: settings-prompts.ts reads role (and project/desktop from the defaults).
   { id: "prompts", title: "workbench.settings-renderer.prompts", query: "role", under: "kit" },

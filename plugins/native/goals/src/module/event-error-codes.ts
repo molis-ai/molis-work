@@ -28,7 +28,6 @@ const goals_event_config = defineErrorCodes("goals.event_config", {
   unsupported_field_format: "invalid",
   unsupported_property: "invalid",
   unsupported_semantic_family: "invalid",
-  version_conflict: "conflict",
 });
 
 const goals_event_list = defineErrorCodes("goals.event_list", {
@@ -88,7 +87,6 @@ export const eventErrors = {
   "goals.event_config.unsupported_field_format": goals_event_config.unsupported_field_format,
   "goals.event_config.unsupported_property": goals_event_config.unsupported_property,
   "goals.event_config.unsupported_semantic_family": goals_event_config.unsupported_semantic_family,
-  "goals.event_config.version_conflict": goals_event_config.version_conflict,
   "goals.event_list.invalid_cursor": goals_event_list.invalid_cursor,
   "goals.event_list.invalid_limit": goals_event_list.invalid_limit,
   "goals.event_report.cross_goal_reference": goals_event_report.cross_goal_reference,

@@ -55,13 +55,11 @@ pnpm visual:compare
 # 挑受影响测试
 node scripts/affected-tests.mjs
 
-# 秩序、触控、防闪、失败回滚与动效退场
+# 触控、防闪与失败回滚
 node scripts/run-tests.mjs \
-  tests/visual-order.e2e.test.ts \
   tests/touch-targets.e2e.test.ts \
   tests/busy-feedback.e2e.test.ts \
   tests/save-failure.e2e.test.ts \
-  tests/menu-exit-motion.e2e.test.ts \
   --jobs 1
 
 # 旧 380 条回放门禁（studio:replay）已随 113-5 波 2 删旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替（决定 70 / 决定 74）

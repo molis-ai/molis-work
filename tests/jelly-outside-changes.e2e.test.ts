@@ -1,9 +1,11 @@
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { openJellyStore } from "./fixtures/plugin-home-stores.js";
-import type { JellyStore } from "@molis-ai/molis-work-plugin-jelly";
+import { JELLY_ACTION_PERMISSIONS, jellyActions, type JellyStore } from "@molis-ai/molis-work-plugin-jelly";
+import { TODO_ACTION_PERMISSIONS, todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
 import { CURRENT_WORK, OPEN_DETAILS } from "./fixtures/assistant-current-work.js";
@@ -30,11 +32,15 @@ test("Jelly shows what the Assistant changed and opens an entry or a note by id"
     start_time: 900, end_time: 960, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, reminder_minutes: null, completed_at: null, revision: 1, created_at: stamp, updated_at: stamp }));
   const shown = "[...document.querySelectorAll('[data-jelly-open]')].some(node => node.textContent.includes('和小李对预算'))";
   assert.equal(await evaluate(shown), false, "the page still shows what it loaded");
-  // Another plugin's change is not Jelly's to reread.
-  await browser.evaluate("window.dispatchEvent(new CustomEvent('molis:assistant-effect', { detail: { work_id: 'w-1', capability_id: 'todo.items.create' } }))");
-  await new Promise(resolve => setTimeout(resolve, 300));
-  assert.equal(await evaluate(shown), false);
-  await browser.evaluate("window.dispatchEvent(new CustomEvent('molis:assistant-effect', { detail: { work_id: 'w-1', capability_id: 'jelly.item.create' } }))");
+  assert.ok(browser.localHost);
+  const client = browser.localHost.actionClient(molisWorkHostProjectReference({ projectId: projectId!, databasePath: browser.databasePath }));
+  const assistant = { actor_id: "assistant", project_id: projectId, audience: "agent", principal: { kind: "assistant" } } as const;
+  await client.invoke({ ...assistant, permissions: TODO_ACTION_PERMISSIONS }, todoActions.create, { title: "Other plugin" });
+  // The note arriving proves delivery. Its subject refreshes the rail and month marks, leaving the calendar entries alone.
+  await client.invoke({ ...assistant, permissions: JELLY_ACTION_PERMISSIONS }, jellyActions.saveNote, { body: "先读当天的随手记", day: today });
+  await waitFor("document.querySelector('[data-jelly-day-note] textarea')?.value === '先读当天的随手记'");
+  assert.equal(await evaluate(shown), false, "neither another plugin nor a note refreshes the event list");
+  await client.invoke({ ...assistant, permissions: JELLY_ACTION_PERMISSIONS }, jellyActions.updateItem, { id: "budget-sync", patch: { notes: "已核对" } });
   await waitFor(shown);
 
   // Opened by id while the calendar shows: the note, written after the page loaded, opens on the notes tab.
@@ -63,6 +69,64 @@ test("Jelly shows what the Assistant changed and opens an entry or a note by id"
   await browser.evaluate(`document.querySelector('[data-work-surface="jelly"]').dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: 'gone-already', quiet: true } }))`);
   await new Promise(resolve => setTimeout(resolve, 500));
   assert.equal(await evaluate("document.querySelector('[data-jelly-notice]')"), null);
+});
+
+test("SLIM-20 older notes stay reachable and a cancelled refresh cannot replace the notes on screen", async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return;
+  const frame = await pluginFrameBrowser(t, browser, "jelly");
+  await pluginFrameInitScript(t, browser, `
+    window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, name, factory) {
+      target[name] = name === "jelly" ? host => {
+        const subscribe = host.onRefresh.bind(host);
+        host.onRefresh = handler => {
+          window.cancelReturnedNotePage = async () => {
+            const stop = new AbortController(), invoke = host.invokeAction;
+            host.invokeAction = async (...args) => {
+              const result = await invoke(...args);
+              if (args[0].capability_id === "jelly.note.list") stop.abort();
+              return result;
+            };
+            try { await handler({ trigger: "manual", signal: stop.signal }); return stop.signal.aborted; }
+            finally { host.invokeAction = invoke; }
+          };
+          return subscribe(handler);
+        };
+        return factory(host);
+      } : factory;
+      return true;
+    } });`);
+  const store = openJellyStore(browser.homeDirectory, browser.projectId!);
+  t.after(() => store.close());
+  store.write(rows => {
+    const stamp = "2026-09-07T09:00:00.000Z";
+    for (let i = 0; i <= 100; i++) {
+      const id = String(i).padStart(3, "0");
+      rows.insert("note", { id, title: "Journal " + id, day: null, body: "", other_title: null, body_marks: [], created_at: stamp, updated_at: stamp, revision: 1 });
+    }
+  });
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/projects/" + browser.projectId + "/?openPlugin=jelly" }, browser.sessionId));
+  await browser.waitFor("document.querySelector('[data-plugin-id=jelly]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "jelly") await browser.click("[data-plugin-strip] [data-plugin-id=jelly]");
+  await frame.waitFor("document.querySelector('[data-jelly-day][data-selected]')");
+  await frame.click('[data-jelly-tab="notes"]');
+  await frame.waitFor("document.querySelector('[data-jelly-act=more-notes]')");
+  const oldest = "document.querySelector('[data-jelly-note=\"100\"] b')?.textContent";
+  assert.equal(await frame.evaluate(`Boolean(${oldest})`), false);
+  await frame.click("[data-jelly-act=more-notes]");
+  await frame.waitFor(oldest + " === 'Journal 100'");
+  store.write(rows => {
+    const note = rows.require("note", "100", "Note");
+    rows.replace("note", { ...note, title: "Changed on disk", revision: note.revision + 1 }, note.revision);
+  });
+  assert.equal(await frame.evaluate("window.cancelReturnedNotePage()"), true);
+  assert.equal(await frame.evaluate(oldest), "Journal 100");
+  assert.ok(browser.localHost);
+  const client = browser.localHost.actionClient(molisWorkHostProjectReference({ projectId: browser.projectId!, databasePath: browser.databasePath }));
+  // A fresh committed write refreshes this same open list, including the portion opened with Show more.
+  await client.invoke({ actor_id: "owner", project_id: browser.projectId, principal: { kind: "human", entry: "workbench" }, audience: "user",
+    permissions: JELLY_ACTION_PERMISSIONS }, jellyActions.saveNote, { id: "000", title: "New first note" });
+  await frame.waitFor(oldest + " === 'Changed on disk'");
+  assert.equal(await frame.evaluate("document.querySelector('[data-jelly-act=more-notes]')"), null);
 });
 
 test("B27-AC02 BL-092: an Assistant result without a preview keeps its Jelly event name and opens the same event", { timeout: 120_000 }, async t => {

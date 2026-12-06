@@ -288,7 +288,7 @@ export function renderCalendar(state: JellyState, noteDays: ReadonlySet<string>)
 
 export function renderNotes(state: JellyState): string {
   const isOpen = Boolean(state.note.note || state.note.dirty || state.note.open);
-  if (!state.notes.length && !state.noteQuery && !isOpen)
+  if (!state.notes.length && state.notesCursor === null && !state.noteQuery && !isOpen)
     return `<div class="jelly-center">${renderEmpty({
       icon: "note",
       title: tx("jelly.notes.empty-title"),
@@ -320,7 +320,8 @@ export function renderNotes(state: JellyState): string {
       : `<section class="jelly-editor jelly-center"><p class="jelly-muted">${uiText("jelly.notes.pick")}</p></section>`;
   return `<div class="jelly-notes" ${isOpen ? "data-open" : ""}><nav class="jelly-nlist" aria-label="${uiText("jelly.tab.notes")}">
     <label class="mw-input-group">${icon("search")}<input class="mw-input" type="search" data-jelly-note-search value="${esc(state.noteQuery)}" placeholder="${uiText("jelly.notes.search")}" aria-label="${uiText("jelly.notes.search")}"></label>
-    ${rows || `<p class="jelly-muted jelly-pad">${uiText("jelly.notes.no-match")}</p>`}</nav>${editor}</div>`;
+    ${rows || (state.notesCursor === null ? `<p class="jelly-muted jelly-pad">${uiText("jelly.notes.no-match")}</p>` : "")}
+    ${state.notesCursor !== null ? button("jelly.notes.more", { "data-jelly-act": "more-notes" }) : ""}</nav>${editor}</div>`;
 }
 
 export function renderPanel(state: JellyState, draft: Draft): string {

@@ -2,17 +2,17 @@ import type { OtherEditMark } from "@molis-ai/molis-work-plugin-sdk";
 import type { TodoActorKind, TodoChange, TodoEditableField, TodoItem, TodoLink, TodoSource, TodoStatus, TodoWaiting } from "./contract.js";
 import { todoErrors } from "./error.js";
 
-export interface ItemRow {
+export type ItemRow = {
   id: string; title: string; notes: string; status: string;
   due_date: string | null; due_time: string | null; planned_date: string | null; remind_at: string | null;
   important: number; reminder_acknowledged_at: string | null; waiting_json: string | null; sources_json: string; links_json: string; edited_fields_json: string;
   archived_at: string | null; completed_at: string | null; created_at: string; updated_at: string; revision: number;
   other_title: string | null; notes_marks_json: string;
-}
-export interface ChangeRow {
+};
+export type ChangeRow = {
   change_id: string; item_id: string; batch_id: string | null; kind: string; actor: string; at: string;
   before_json: string | null; after_json: string; revision_after: number; reverted_by: string | null;
-}
+};
 
 /** Put back the fields a change touched, as they were before it. */
 export function restore(current: TodoItem, change: TodoChange, at: string): TodoItem {

@@ -38,7 +38,7 @@ export interface SkillCatalogPorts {
   withSkills<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result,
     view?: "display"): Promise<Result>;
   resource(skill: CatalogSkill, path: string): Uint8Array;
-  /** The person's view adds each own Skill's source and each Skill's open draft (batch 42, `SkillWorkshop.decorate`). */
+  /** The person's view adds each own Skill's source and its newer version (`SkillWorkshop.decorate`). */
   decorate?(caller: ActionCallContext, skills: readonly CatalogSkill[], entries: SkillCatalogEntry[]): SkillCatalogEntry[];
 }
 

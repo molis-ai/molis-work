@@ -1,10 +1,11 @@
+import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { goalsStatesAction, createGoalsStatesHandler } from "./state-batch-action.js";
 import { goalEntryActions, goalPluginActions, type GoalCreateActionInput, type GoalReadActionInput } from "./contract/goal-actions.js";
 export type { GoalCreateActionInput } from "./contract/goal-actions.js";
 export type { GoalReadActionInput } from "./contract/goal-actions.js";
-import { ActionError, bindActionHandler, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchEntriesPage, searchText, subjectContext, type ArtifactLinkSubjectsInput, type SearchEntriesInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchEntriesPage, searchText, subjectContext, type ArtifactLinkSubjectsInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type GoalEventAcknowledgementsApi, type GoalEventDirectoryQuery, type GoalEventMutationResult, type RecordGoalNoteInput, type GoalEventHistoryPage, type GoalEventHistoryQuery, type GoalEventListPage, type GoalEventListQuery, type GoalEventTimelinePage, type GoalWorkEventRecord } from "./contract/goals.js";
+import { type GoalsQueryApi, type GoalEventAcknowledgementsApi, type GoalEventDirectoryQuery, type GoalEventMutationResult, type RecordGoalNoteInput, type GoalEventHistoryPage, type GoalEventHistoryQuery, type GoalEventListPage, type GoalEventListQuery, type GoalEventTimelinePage, type GoalWorkEventRecord } from "./contract/goals.js";
 import { goalAction as action, goalActor, personAsked } from "./action-contract.js";
 import { goalsFragmentOffersAction, prepareGoalsFragmentOffers } from "./fragment-offers.js";
 import type { FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -16,7 +17,7 @@ import { goalsLifecycleActions, createGoalsLifecycleActionHandlers, type GoalsLi
 import { goalsTreeActions, createGoalsTreeActionHandlers } from "./tree-actions.js";
 import type { GoalTreeApplicationApi } from "./goal-tree-contract.js";
 import { goalsConfigurationActions, createGoalsConfigurationActionHandlers, type GoalsConfigurationActionPorts } from "./configuration-actions.js";
-import type { GoalEventApplication } from "./goal-event-application.js";
+import { nextHint, type GoalEventApplication } from "./goal-event-application.js";
 import { text, identifier, count, boolean, object, nullable, goalEventSchema, goalEventPageSchema, goalTimelineSchema, goalHistoryItemSchema, goalHistoryPageSchema } from "./contract/goal-actions.js";
 import { listGoalDocumentHistory } from "./event-document-model.js";
 import { readGoalHistory, type GoalHistoryQueryPorts, type GoalHistoryReadResult } from "./history-query.js";
@@ -42,10 +43,17 @@ export type GoalListActionInput = Omit<GoalEventDirectoryQuery, "project_id">;
 export type GoalNoteActionInput = Omit<RecordGoalNoteInput, "project_id" | "actor_id" | "actor_kind">;
 const limit = { type: "integer", minimum: 1, maximum: 100 };
 
+export const goalSearchKinds = [{ kind: "goal", title: "目标", surface: "goals", glyph: "target" }];
+/** Goals' search source rereads when the page becomes visible again; the policy is declared on the listing action (`search_source`). */
+const withSearchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =>
+  ({ ...definition, action: { ...definition.action, search_source: { kinds: goalSearchKinds, refresh: { revalidate_on_visible: true } } } });
+
+const goalSubjectReader = defineSubjectContextAction("goals.subject.read", 1, "goal", "目标上下文", ["goals:read"]);
+
 export const goalsActions = {
-  subject: defineSubjectContextAction("goals.subject.read", 1, "goal", "目标上下文", ["goals:read"]),
+  subject: { ...goalSubjectReader, action: { ...goalSubjectReader.action, execution: { cost: "none" as const } } },
   /** System search: every current Goal with the same revision its context reader reports. */
-  searchEntries: defineSearchEntriesAction("goals.search.entries", 1, [{ kind: "goal", title: "目标", surface: "goals", glyph: "target" }], "目标", ["goals:read"]),
+  searchEntries: withSearchRefresh(defineSearchEntriesAction("goals.search.entries", 1, goalSearchKinds, "目标", ["goals:read"])),
   /** What part of anything the person has in hand can do for Goals (specs/archive/contextual-interaction). */
   fragmentOffers: goalsFragmentOffersAction,
   /** 「被谁引用」 in the 成果库 (BL-646): the current Goals behind the link kinds Goals declares, by title; others are left out. */
@@ -106,9 +114,9 @@ export const goalsActions = {
   historyItem: action<GoalReadActionInput & { item_id: string }, GoalHistoryReadResult | null>("goals.history.read", 1, "读取目标历史正文", "读取完整历史列表中的条目及可展示正文；标明来自事件还是 Goals 日志，不存在时返回 null", "query",
     object({ goal_id: identifier, item_id: identifier }), nullable(object({ item: goalHistoryItemSchema, html: text }))),
   create: goalEntryActions.create,
-  note: action<GoalNoteActionInput, GoalEventMutationResult>("goals.note", 1, "记录目标便笺", "将正文记到指定目标的历史；便笺不会推进状态或代替用户决定。重试须保留相同 idempotency_key", "local_write",
+  note: affectsGoalSlices(action<GoalNoteActionInput, GoalEventMutationResult>("goals.note", 1, "记录目标便笺", "将正文记到指定目标的历史；便笺不会推进状态或代替用户决定。重试须保留相同 idempotency_key", "local_write",
     object({ goal_id: identifier, body: identifier, idempotency_key: identifier }),
-    object({ event_id: text, observed_event_cursor: count, replayed: boolean, recorded: { const: true } })),
+    object({ event_id: text, observed_event_cursor: count, replayed: boolean, recorded: { const: true } })), "search"),
 } as const;
 
 export const GOALS_ACTIONS: readonly ActionDefinition[] = Object.values(goalsActions);
@@ -116,10 +124,11 @@ export const GOALS_ACTIONS: readonly ActionDefinition[] = Object.values(goalsAct
 export const GOALS_ACTION_PERMISSIONS = ["goals:read", "goals:write", "goals:decide", "attention:write", "context-ledger:write", "artifacts:read"] as const;
 
 /** The plugin keeps its original transaction, event history and idempotency owner. */
-export function createGoalsActionHandlers({ events, acknowledgements, projectId, history, planning, lifecycle, tree, configuration, readGoal, readContract, collection, board, deliverables, materials }: {
+export function createGoalsActionHandlers({ events, acknowledgements, projectId, history, planning, lifecycle, tree, configuration, readGoal, readSearchHeaders, readContract, collection, board, deliverables, materials }: {
   events: GoalEventApplication; acknowledgements: GoalEventAcknowledgementsApi; projectId: string; history: GoalHistoryQueryPorts; planning: GoalsPlanningActionPorts;
   lifecycle: GoalsLifecycleActionPorts; tree: GoalTreeApplicationApi; configuration: GoalsConfigurationActionPorts;
   readGoal: Parameters<typeof createGoalDocumentActionHandler>[1]["goal"];
+  readSearchHeaders: GoalsQueryApi["searchHeaders"];
   readContract(goalId: string): GoalContractView;
   collection: GoalsDocumentReadPorts;
   board: GoalsBoardPorts;
@@ -136,7 +145,8 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     }
   };
   const handlers: ActionHandlerBinding[] = [
-    ...createGoalsDeliverableActionHandlers({ ...deliverables, projectId, goalExists, boundObjects: goalId => boundGoalObjects(collection.inputs.list(), goalId) }),
+    ...createGoalsDeliverableActionHandlers({ ...deliverables, projectId, goalExists, boundObjects: (request, kinds, signal) =>
+      boundGoalObjects(request, kinds, (after, limit) => deliverables.read(() => collection.inputs.list({ goal_id: request.goal_id, after, limit })), signal) }),
     ...createGoalsInputActionHandlers(projectId, collection.inputs, goalId => Boolean(readGoal(goalId) && events.readDirectoryItem(projectId, goalId)),
       { read: deliverables.read, write: deliverables.write, ...materials }),
     { ...goalsActions.subject, handle: (_caller, input) => {
@@ -155,32 +165,34 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     { ...goalsActions.fragmentOffers, handle: (_caller, input) => ({ offers: prepareGoalsFragmentOffers(input as FragmentOffersInput, { cursor: goalId => {
       try { return readGoal(goalId) && events.readDirectoryItem(projectId, goalId) ? events.readState(projectId, goalId).goal_event_cursor : null; } catch { return null; }
     } }) }) },
-    bindActionHandler(goalsActions.resumeSummary, () => goalsResumeSummary(
-      events.listGoals({ project_id: projectId, limit: 100 }).goals,
-      goalId => {
+    bindActionHandler(goalsActions.resumeSummary, () => {
+      const directory = [];
+      let cursor: string | undefined;
+      do {
+        const page = events.listGoals({ project_id: projectId, limit: 100, after_cursor: cursor });
+        directory.push(...page.goals);
+        cursor = page.next_cursor ?? undefined;
+      } while (cursor);
+      return goalsResumeSummary(directory, goalId => {
         try {
           const state = events.readState(projectId, goalId);
           return state.progress_summary && !state.progress_summary.stale ? state.progress_summary.summary : state.intent.why;
         } catch { return null; }
-      },
-    )),
+      });
+    }),
     // Synchronous on purpose: the handler runs inside the plugin's database window, which refuses a body that returns a promise.
-    { ...goalsActions.searchEntries, handle: (_caller, input) => {
-      const entries: SearchEntry[] = [];
-      let after: string | undefined;
-      do {
-        const page = events.listGoals({ project_id: projectId, limit: 100, ...(after ? { after_cursor: after } : {}) });
-        for (const item of page.goals) {
-          const goal = readGoal(item.goal_id);
-          if (!goal) continue;
-          const state = events.readState(projectId, item.goal_id);
-          entries.push({ subject: { kind: "goal", id: item.goal_id }, revision: `${goal.updated_at}:${state.goal_event_cursor}`, title: goal.title,
-            summary: searchText(state.progress_summary?.summary ?? item.next_hint, 400), updated_at: item.updated_at, content: "context", open: { surface: "goals", id: item.goal_id } });
-        }
-        after = page.next_cursor ?? undefined;
-      } while (after);
-      return searchEntriesPage(entries, input as SearchEntriesInput);
-    } },
+    bindActionHandler(goalsActions.searchEntries, input => {
+      // The collection revision covers every identity and revision. Only the requested page needs its work summaries.
+      const headers = readSearchHeaders(projectId).map((goal): SearchEntry => ({
+        subject: { kind: "goal", id: goal.goal_id }, revision: goal.updated_at + ":" + goal.goal_event_cursor, title: goal.title,
+        updated_at: goal.updated_at, summary: "", content: "context", open: { surface: "goals", id: goal.goal_id },
+      }));
+      const page = searchEntriesPage(headers, input);
+      return { ...page, entries: page.entries.map(entry => {
+        const state = events.readState(projectId, entry.subject.id);
+        return { ...entry, summary: searchText(state.progress_summary?.summary ?? nextHint(state), 400) };
+      }) };
+    }),
     ...createGoalsBoardActionHandlers(projectId, board),
     createGoalsCollectionActionHandler(projectId, collection),
     createGoalsStageActionHandler({ membership: () => readGoalsMembership(collection, projectId),

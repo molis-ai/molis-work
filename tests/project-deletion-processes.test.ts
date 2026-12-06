@@ -503,8 +503,8 @@ test("the process that runs the Agent runtime does not count a deleted project's
   const ports = { homeDirectory: home, alive: () => true, executes: () => true, ready: async () => undefined };
   const without = registerAgentSessionsProjectDeletion({ ...ports, agentHost: { adapter: () => ({}) } as never });
   try {
-    await assert.rejects(projectDeletedHooksFor(home).ready(), /没有提供删对话的入口/);
-    await assert.rejects(projectDeletedHooksFor(home).clear("agent-sessions", "gone"), /没有提供删对话的入口/, "the step stays pending instead of passing as cleared");
+    await assert.rejects(projectDeletedHooksFor(home).ready(), { code: "host.project_conversations_unremovable", text_key: "common.error.project-conversations-unremovable" });
+    await assert.rejects(projectDeletedHooksFor(home).clear("agent-sessions", "gone"), { code: "host.project_conversations_unremovable" }, "the step stays pending instead of passing as cleared");
   } finally { without(); }
   const removed: string[] = [];
   const withLifecycle = registerAgentSessionsProjectDeletion({ ...ports, agentHost: { adapter: () => ({ sessionLifecycle: { removeProject: async (id: string) => { removed.push(id); } } }) } as never });

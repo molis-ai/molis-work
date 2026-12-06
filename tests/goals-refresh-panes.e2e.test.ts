@@ -9,13 +9,13 @@ test("QEA-113 split Goal documents follow actual pane visibility through focus, 
   await b.setViewport(1440, 1000);
   const prefix = `/projects/${b.projectId}`, panes = "[...document.querySelectorAll('[data-tab-pane]')]";
   const doc = "pane.querySelector('[data-goal-event-document]')";
-  const mark = () => b.evaluate(`${panes}.forEach(pane => { pane.__beforeProjection = ${doc}; pane.__beforeCursor = pane.querySelector('[data-document-pane]')?.dataset.boardCursor || ''; })`);
+  const mark = () => b.evaluate(`${panes}.forEach(pane => { pane.__beforeProjection = ${doc}; pane.__beforeGoal = ${doc}?.dataset.goalView; })`);
   const add = (id: string) => b.web.post(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", { goal_id: id, title: id, outcome: "Follow current pane visibility", priority: 10 });
   const collection = async (id: string, visibleOnly = false) => {
     try {
-      await b.waitFor(`document.querySelectorAll('iframe.tab-content-frame').length === 0 && Boolean(document.querySelector('.tree-node[data-select-goal="${id}"]')) && ${panes}.length === 2 && ${panes}.filter(pane => ${visibleOnly ? "pane.checkVisibility({visibilityProperty:true})" : "true"}).every(pane => ${doc} && ${doc} !== pane.__beforeProjection && pane.querySelector('[data-document-pane]')?.dataset.boardCursor === String(document.querySelector('#molis-work-data').boardCursor))`, 15_000);
+      await b.waitFor(`document.querySelectorAll('iframe.tab-content-frame').length === 0 && Boolean(document.querySelector('.tree-node[data-select-goal="${id}"]')) && ${panes}.length === 2 && ${panes}.filter(pane => ${visibleOnly ? "pane.checkVisibility({visibilityProperty:true})" : "true"}).every(pane => ${doc} && ${doc} !== pane.__beforeProjection && ${doc}.dataset.goalView === pane.__beforeGoal)`, 15_000);
     } catch (error) {
-      t.diagnostic(JSON.stringify(await b.evaluate(`({ boardCursor: document.querySelector('#molis-work-data').boardCursor, treeFound: !!document.querySelector('.tree-node[data-select-goal="${id}"]'), panes: ${panes}.map(pane => ({ id: pane.dataset.tabPane, shown: pane.checkVisibility({visibilityProperty:true}), cursor: pane.querySelector('[data-document-pane]')?.dataset.boardCursor, beforeCursor: pane.__beforeCursor, replaced: ${doc} !== pane.__beforeProjection })) })`)));
+      t.diagnostic(JSON.stringify(await b.evaluate(`({ treeFound: !!document.querySelector('.tree-node[data-select-goal="${id}"]'), panes: ${panes}.map(pane => ({ id: pane.dataset.tabPane, shown: pane.checkVisibility({visibilityProperty:true}), goal: ${doc}?.dataset.goalView, before: pane.__beforeGoal, replaced: ${doc} !== pane.__beforeProjection })) })`)));
       throw error;
     }
   };

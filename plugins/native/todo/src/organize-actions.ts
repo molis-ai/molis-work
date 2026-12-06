@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageFields, pageOutput } from "./pagination.js";
 import { actionErrorKind, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler as bind, ActionError, defineSubjectContextAction, subjectContext, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -62,18 +64,18 @@ export const todoOrganizeActions = {
       method: choices([["basic", "基本整理"], ["organizer", "待办整理师的方法"]], "整理方法") }, ["materials"]),
     object({ batch, replayed: { type: "boolean" } }), [...WRITE, "model:invoke"],
     // Organizing only saves a result to confirm; taking it back puts that result away (nothing was added to Todo).
-    { execution: { cost: "metered" }, scheduling: "concurrent", result_subject: { id: "batch.batch_id", revision: "batch.revision" }, result_view: { summary: "整理结果已保存，等你确认", title_pointer: "/batch/title" },
+    { invalidates: [], execution: { cost: "metered" }, scheduling: "concurrent", result_subject: { id: "batch.batch_id", revision: "batch.revision" }, result_view: { summary: "整理结果已保存，等你确认", title_pointer: "/batch/title" },
       undo: { capability_id: "todo.organize.close", version: 1, input: { id: "batch.batch_id" } } }),
-  list: define<{ status?: "open" | "all" }, { batches: TodoBatch[] }>("organize.list", 1, "列出整理结果", "列出等你确认的整理结果（或全部最近的）", "query",
-    object({ status: choices([["open", "等你确认的"], ["all", "全部最近的"]], "列哪些") }, []), object({ batches: array(batch) }), READ),
+  list: define<PageRequest & { status?: "open" | "all" }, Page<TodoBatch>>("organize.list", 1, "列出整理结果", "按页读取等你确认的整理结果，也可以查看所有批次", "query",
+    object({ ...pageFields, status: choices([["open", "等你确认的"], ["all", "全部"]], "列哪些") }, []), pageOutput(batch), READ),
   get: define<{ id: string }, { batch: TodoBatch }>("organize.get", 1, "读取整理结果", "读取一份整理结果：候选、依据、与已有待办的关系、未列入的参考信息", "query",
     object({ id }), object({ batch }), READ),
   apply: define<{ id: string; decisions: TodoCandidateDecision[] }, TodoApplyResult>("organize.apply", 1, "采用整理结果", "按用户的选择处理候选：加入待办、合并到已有、更新已有、标为完成、重新打开或忽略；全部成功或全部不改，可凭 change_batch_id 整批撤销", "local_write",
     object({ id, decisions: { ...array(decision), minItems: 1, maxItems: 80 } }, ["id", "decisions"]),
     object({ batch, change_batch_id: id, results: array(object({ candidate_id: id, action: text, item_id: nullable(id) })) }), WRITE,
-    { result_subject: { id: "batch.batch_id", revision: "batch.revision" }, undo: { capability_id: "todo.changes.revert", version: 1, input: { batch_id: "change_batch_id" } } }),
+    { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" }, undo: { capability_id: "todo.changes.revert", version: 1, input: { batch_id: "change_batch_id" } } }),
   close: define<{ id: string }, { batch: TodoBatch }>("organize.close", 1, "收起整理结果", "把这份整理结果收起来；没处理的候选原样留下，之后仍可打开查看", "local_write",
-    object({ id }), object({ batch }), WRITE, { result_subject: { id: "batch.batch_id", revision: "batch.revision" } }),
+    object({ id }), object({ batch }), WRITE, { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" } }),
   subject: { ...batchReader, action: { ...batchReader.action, execution: { cost: "none" as const } } },
 };
 
@@ -173,7 +175,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       const decisions = keepDecisions(batch, input.keep);
       return { batch: onboardingDraftBatch(decisions.length ? value.apply(input.id, decisions, access).batch : batch) };
     })),
-    bind(todoOrganizeActions.list, (input, caller) => reading(value => ({ batches: value.list(ports.access(caller), input.status ?? "open") }))),
+    bind(todoOrganizeActions.list, (input, caller) => reading(value => value.list(ports.access(caller), input.status ?? "open", input))),
     bind(todoOrganizeActions.get, (input, caller) => reading(value => ({ batch: value.get(input.id, ports.access(caller)) }))),
     bind(todoOrganizeActions.apply, (input, caller) => writing(caller, value => {
       if (!input.decisions.every(entry => validEdits(entry.edits))) throw todoErrors.invalid("日期或时间写法不对");

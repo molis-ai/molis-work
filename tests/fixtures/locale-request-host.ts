@@ -31,7 +31,7 @@ try {
   if (phase === "create") {
     await initializeBoard(host, reference);
     await actions.invoke(goalsActions.create, { goal_id: "locale-goal", title: "跨语言重试", idempotency_key: "create-goal" });
-    await actions.invoke(goalsActions.configure, { goal_id: "locale-goal", expected_version: 0, idempotency_key: "configure-fields",
+    await actions.invoke(goalsActions.configure, { goal_id: "locale-goal", idempotency_key: "configure-fields",
       types: [{ type_id: "locale-result", version: 1, name: "结果原文", purpose: "保留每个字段的原文", fields: keys.map(field_id => ({ field_id, name: field_id, purpose: "原文", format: "text" as const, required: true })) }] });
   }
   const receipt = await actions.invoke(goalsActions.report, input);

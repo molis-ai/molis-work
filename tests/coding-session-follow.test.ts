@@ -14,6 +14,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SqlitePluginPrivateStorage, outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ensureProjectPlugins, projectPluginPlatform } from "../apps/local-host/dist/project-plugins.js";
+import { codingSubtaskFollow, SUBTASK_FOLLOWERS } from "../plugins/native/coding/dist/subtask-follow.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { continuationEvents } from "./fixtures/continuation-ready.js";
@@ -252,4 +253,58 @@ test("revoked as a continuation is handed over: the wake job starts no Run, open
     assert.deepEqual(privateStorage.snapshotInstallationData(jobs.install), before, "no note was kept for the person, nothing queued was dropped");
     assert.equal(jobs.sessions.get(DEMO_PROJECT_ID, "s").state, "queued");
   } finally { await jobs.close(); }
+});
+
+/** The subagent followers over a fake Agent Host: each wait stays open until the test answers it with a version and a phase. */
+function subtaskFollowers() {
+  const waits: Array<{ child: string; since: unknown; open: boolean; answer(version: string, phase: string): void }> = [], told: string[] = [];
+  const context = { services: {
+    ui: { register() {}, unregister() {}, invalidate: (target?: { subjects?: Array<{ id: string }> }) => { told.push(target!.subjects![0]!.id); } },
+    actions: { invoke: (_definition: unknown, args: unknown[]) => new Promise(resolve => {
+      const wait = { child: String(args[2]), since: args[3], open: true, answer: (version: string, phase: string) => { wait.open = false; resolve({ version, view: { phase } }); } };
+      waits.push(wait);
+    }) },
+    background: { keep: (_job: string, work: (control: unknown) => Promise<void>) => {
+      const stop = new AbortController();
+      return { done: work({ job: "follow", signal: stop.signal, beforeEffect: async () => {}, assert_authority_current() {} }), cancel: () => stop.abort() };
+    } },
+  } };
+  const followers = codingSubtaskFollow(context as never);
+  const session = { runtime_id: "prologue", session_id: "sdk" }, run = { session_id: "sdk", run_id: "r1" };
+  const settle = async () => { for (let turn = 0; turn < 5; turn++) await new Promise(resolve => setImmediate(resolve)); };
+  const open = (child?: string) => waits.filter(wait => wait.open && (child === undefined || wait.child === child));
+  return { follow: (child: string) => followers.follow("s", session, run, child), keep: followers.keep, waits, told, settle, open };
+}
+
+test("B113-R5 C-12 parked subagents hold none of the installation's Agent Host waits, and at most a few are followed at once", async () => {
+  const f = subtaskFollowers();
+  f.keep();
+  for (const child of ["c1", "c2", "c3", "c4"]) f.follow(child);
+  await f.settle();
+  assert.equal(f.open().length, SUBTASK_FOLLOWERS, "the rest wait their turn instead of holding a wait each");
+  for (let round = 0; round < 6 && f.open().length; round++) {
+    // Every followed child moves on, then parks on a question for the person.
+    for (const wait of f.open()) wait.answer(wait.since === null ? "v0" : "v1", wait.since === null ? "running" : "awaiting-input");
+    await f.settle();
+    assert.ok(f.open().length <= SUBTASK_FOLLOWERS);
+  }
+  assert.deepEqual(f.open(), [], "parked children hold no wait, so a new round's follower still gets one");
+  assert.deepEqual(new Set(f.waits.map(wait => wait.child)), new Set(["c1", "c2", "c3", "c4"]), "each child was followed in its turn");
+  assert.equal(f.told.length, 4, "each told its parent session once, when it parked");
+});
+
+test("B113-R5 a subagent set going again just as its follower ends is followed anew, not dropped", async () => {
+  const f = subtaskFollowers();
+  f.keep();
+  f.follow("c1");
+  await f.settle();
+  f.open("c1")[0]!.answer("v0", "running");
+  await f.settle();
+  // The person retries it while it is still followed; then the follower sees it settle and ends.
+  f.follow("c1");
+  f.open("c1")[0]!.answer("v1", "completed");
+  await f.settle();
+  const again = f.open("c1");
+  assert.equal(again.length, 1, "the retried child has a follower");
+  assert.equal(again[0]!.since, null, "a new one, from the child as it is now");
 });

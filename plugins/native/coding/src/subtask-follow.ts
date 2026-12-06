@@ -1,8 +1,16 @@
-import { agentHostCapabilities as agent, isTerminalOrReconcilingAgentPhase, type AgentRunRef, type AgentSessionRef, type AgentSubagentConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, type AgentRunPhase, type AgentRunRef, type AgentSessionRef, type AgentSubagentConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginJobControl, PluginKeptJob, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { tellSessionChanged } from "./session-notice.js";
 
 interface Wanted { readonly sessionId: string; readonly session: AgentSessionRef; readonly run: AgentRunRef; readonly childId: string }
+
+/** The phases in which a child works on by itself; in any other it has ended or parks until the person acts (C-12). */
+const WORKING: ReadonlySet<AgentRunPhase> = new Set(["starting", "running", "compacting"]);
+/**
+ * How many children are followed at once. Each follower holds one of the installation's Agent Host waits, which a round's own
+ * follower and the pages' live reads also need; the rest wait their turn here.
+ */
+export const SUBTASK_FOLLOWERS = 2;
 
 /**
  * A person set a subagent going again (a retry, more attempts, an answer or a follow-up): until that child settles, each change to it is
@@ -22,19 +30,22 @@ export function codingSubtaskFollow(context: PluginStartContext) {
       const moved = since !== null && waited.version !== since;
       if (moved) tellSessionChanged(context, sessionId);
       first ??= waited.version;
-      // Settled since the command (it moved, or a whole wait passed with nothing moving): no more to tell.
-      if (isTerminalOrReconcilingAgentPhase(waited.view.phase) && (waited.version !== first || since !== null && !moved)) return;
+      // Stopped working since the command (it moved, or a whole wait passed with nothing moving): ended, or parked on a question,
+      // a review or a pause that only the person's next command sets going again (which follows it anew).
+      if (!WORKING.has(waited.view.phase) && (waited.version !== first || since !== null && !moved)) return;
       since = waited.version;
     }
   };
   const supervise = async (control: PluginJobControl) => {
     const following = new Set<string>();
     while (!control.signal.aborted) {
+      // A child already followed keeps its request until that follower ends, so one that ends just as the child is set going
+      // again is followed anew; past the limit, requests wait for a follower to end.
       for (const [key, child] of wanted) {
+        if (following.has(key) || following.size >= SUBTASK_FOLLOWERS) continue;
         wanted.delete(key);
-        if (following.has(key)) continue;
         following.add(key);
-        void followOne(control, child).catch(() => undefined).finally(() => following.delete(key));
+        void followOne(control, child).catch(() => undefined).finally(() => { following.delete(key); nudge?.(); });
       }
       // Idle until a route names a child, or the job stops: the listener goes with the wait it ends.
       await new Promise<void>(resolve => {

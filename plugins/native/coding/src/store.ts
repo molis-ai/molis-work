@@ -281,8 +281,10 @@ export class CodingSessionStore {
 
   /** The owner's directory one page at a time (50 unless asked); its cursor binds scope, archive choice and the ordering position. */
   page(projectId: string, archived: boolean, request: PageRequest): Page<CodingSessionRecord> {
-    const size = request.page_size ?? 50;
-    if (!Number.isSafeInteger(size) || size < 1) throw codingStoreErrors.session_unknown("会话分页数量无效");
+    const asked = request.page_size ?? 50;
+    if (!Number.isSafeInteger(asked) || asked < 1) throw codingStoreErrors.session_unknown("会话分页数量无效");
+    // One row past the page says whether another follows; the largest size still leaves room for it.
+    const size = Math.min(asked, Number.MAX_SAFE_INTEGER - 1);
     let position: [string, string] | undefined;
     if (request.cursor != null) {
       try {

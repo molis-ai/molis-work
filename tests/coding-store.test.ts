@@ -168,6 +168,7 @@ test("B113-R5 the session directory pages by cursor with the size the caller ask
   assert.equal(rest.next_cursor, null);
   assert.equal(new Set([...first.items, ...rest.items].map(item => item.session_id)).size, 120, "every session once");
   assert.equal(store.page(BOARD, false, { cursor: null }).items.length, 50, "Coding's own default page");
+  assert.deepEqual(store.page(BOARD, false, { page_size: Number.MAX_SAFE_INTEGER }), { items: [...first.items, ...rest.items], next_cursor: null }, "the largest size reads them all");
   assert.throws(() => store.page(BOARD, false, { page_size: 0 }), { code: "coding.session_unknown" });
   assert.throws(() => store.page(BOARD, true, { cursor: first.next_cursor }), { code: "coding.session_unknown" }, "a cursor of the active directory is not the archived one's");
   database.close();

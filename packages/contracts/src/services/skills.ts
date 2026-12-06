@@ -432,7 +432,7 @@ export interface SkillReviseRequest {
 export interface SkillSourceReadRequest {
   scope: SkillScope;
   skill_id?: string;
-  ref?: SkillRef;
+  ref?: SkillSelection;
 }
 /** A source's fields to start the form from, with the placeholders the copy replaced already replaced again. */
 export interface SkillSourceFields {
@@ -629,7 +629,7 @@ export const skillWorkshopActions = {
     output_schema: object({ ...authoredFields }, [...authoredRequired]) } } as ActionDefinition<SkillReviseRequest, SkillAuthoredFields>,
   readSource: { capability_id: "skills.sources.read", version: 1, operation: "query", action: { ...personRead,
     title: "读取技能的来源", description: "本人复制别的技能时按 ref 读它的字段和来源；或者按 skill_id 读自己那份的来源现在的版本，并套上当初换掉的占位符，用来带入来源的新版。什么都不保存。",
-    input_schema: inputSchemaFor<SkillSourceReadRequest>()(object({ scope, skill_id: skillIdText, ref: skillRef }, ["scope"])),
+    input_schema: inputSchemaFor<SkillSourceReadRequest>()(object({ scope, skill_id: skillIdText, ref: skillSelection }, ["scope"])),
     output_schema: object({ fields: editingFields, source: sourceRef, replacements }) } } as ActionDefinition<SkillSourceReadRequest, SkillSourceFields>,
   dismissSource: { capability_id: "skills.lineage.dismiss", version: 1, operation: "command", action: { ...person,
     title: "先不管来源的新版", description: "本人看过自己那份技能的来源出的新版、决定先不管：记下看过的版本，出更新的版本前不再提示。自己的那份照旧在用。",

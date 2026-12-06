@@ -28,7 +28,7 @@ export function modelCheckRevision(provider: ModelProviderRecord): string {
  */
 export const modelProviderCheckErrors = defineErrorCodes("model_provider", {
   key_rejected: "forbidden", rate_limited: "rate_limited", request_refused: "invalid", provider_failed: "upstream",
-  unreachable: "unavailable", timed_out: "timeout", response_invalid: "upstream", check_failed: "internal",
+  unreachable: "unavailable", keyless_remote: "invalid", timed_out: "timeout", response_invalid: "upstream", check_failed: "internal",
 });
 export type ModelProviderCheckReason = keyof typeof modelProviderCheckErrors;
 
@@ -51,8 +51,9 @@ export function modelCheckReason(raw: string): ModelProviderCheckReason {
     if (status >= 500) return "provider_failed";
   }
   if (code === "MODEL_NETWORK_FAILED") return "unreachable";
-  if (/超时/.test(raw)) return "timed_out";
-  if (code === "MODEL_RESPONSE_INVALID" || raw === "模型返回了空内容") return "response_invalid";
+  if (code === "MODEL_KEYLESS_REMOTE") return "keyless_remote";
+  if (code === "MODEL_TIMEOUT") return "timed_out";
+  if (code === "MODEL_RESPONSE_INVALID") return "response_invalid";
   return "check_failed";
 }
 

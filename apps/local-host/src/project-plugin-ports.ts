@@ -4,7 +4,7 @@ import { PluginPackageStore } from "./plugin-package-store.js";
 import { registeredInstallationManifest } from "./ui-text-provider.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { observeReviewSettlements, type AgentWritePlaces } from "./review-settlement-events.js";
@@ -21,7 +21,10 @@ import { partitionMembersMoved } from "./project-workspace-actions.js";
 import { hostLog } from "./host-log.js";
 import { acceptDemoProjectRequirements } from "./plugin-demo-seed.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
-import type { HomePluginHost } from "./home-plugins.js";
+import type { ShelfPart } from "./shelf-part.js";
+import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
+import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
+import { perPartitionPlugins } from "./partition-plugin-host.js";
 import type { ProjectPackageControl } from "./plugin-install-service.js";
 import type { PartitionMembers } from "./installed-plugin-host.js";
 import type { SurfaceInstallCatalog } from "./surface-installation.js";
@@ -45,8 +48,8 @@ export interface ProjectPluginHost {
   ownerClosing?(): boolean;
   /** The Host's permission service for the platform services a partition's plugins use (batch 113 P3); required, so a partition never answers from the installation's grants. */
   servicePermits(projectId: string): NonNullable<import("./project-plugins.js").ProjectPluginPorts["servicePermits"]>;
-  /** The Home's plugin host, which runs a package that asks for the Home (BL-628); none when the Host has no Home. */
-  homePlugins(): HomePluginHost | undefined;
+  /** Shelf, the platform part the Host mounts in its Home (`ShelfPart`); none when the Host has no Home. */
+  shelf(): ShelfPart | undefined;
   /** The project catalog, which holds what each partition enables (`partition_plugins`); none before the Host bound its Home. */
   catalog?(): LocalWebCatalogRunner | undefined;
 }
@@ -321,8 +324,6 @@ export async function repairInstalledPackage(source: ProjectPluginHost, input: I
 
 /** A catalog only sees an open scope; this never starts its Runtime or asks what a caller may invoke. */
 export async function installationPresentationCatalog(source: ProjectPluginHost, projectId: string | null): Promise<SurfaceInstallCatalog> {
-  const home = source.homePlugins();
-  if (projectId === null && home) return home.installationScope.catalog();
   const reference = source.host.projects().find(row => row.project_id === projectId);
   const catalog = reference && await source.host.withExistingRuntime(reference, runtime => ({
     projectId: runtime.project_id, home: source.options.homeDirectory, db: runtime.store.db, registry: source.host.actionRegistry(reference),
@@ -359,45 +360,47 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
   return entries;
 }
 
+/** Every row of the Home's one install table, read on the process's held read-only connection; none while the table is not there. */
+export function readHomeInstallRecords(home: string): PluginInstanceRecord[] {
+  return withReadOnlyHomePluginStore(home, db => readPluginRuntimeRecords(db)) ?? [];
+}
+
 /**
- * The plugins that run as the Home's own instance, each with the Manifest the Home runs it by (BL-700) and why it is not running when the Home
- * knows (BL-715).
+ * The Home install table's rows of plugins that do not run in the partitions (a personal Skill pack among them), as the Home reads them: no
+ * project is asked and nothing starts.
  */
-export async function installedHomePlugins(homePlugins: HomePluginHost | undefined, keptFor?: string): Promise<InstalledPluginEntry[]> {
-  if (!homePlugins) return [];
-  await homePlugins.ready();
-  return observedHomePlugins(homePlugins, keptFor);
+export function installedHomePlugins(home: string | undefined, keptFor?: string): InstalledPluginEntry[] {
+  if (!home) return [];
+  const partitioned = perPartitionPlugins(home);
+  return observedHomeRows(readHomeInstallRecords(home).filter(record => !partitioned.has(record.plugin_id)), keptFor);
 }
 
 /**
  * 「个人空间里的插件」 on the Host settings door (`plugins.home.installed.list@1`): the Home's one install table lists every partition's
- * installations. Its registered surfaces, personal partition members and personal Skill packs are selected by the same membership
- * check the Home kit and Skill catalog use.
+ * installations. Personal partition members and personal Skill packs are selected by the same membership check the Home kit and Skill
+ * catalog use. Shelf is a platform part, never one of them.
  */
 export async function personalSpacePlugins(source: ProjectPluginHost, keptFor?: string): Promise<InstalledPluginEntry[]> {
-  const homePlugins = source.homePlugins(), home = source.options.homeDirectory;
-  const rows = await personalSpacePluginRows(homePlugins, home, keptFor);
-  if (!homePlugins || !rows.length) return rows;
-  const homeOwn = new Set(homePlugins.registered().map(entry => entry.manifest.plugin_uuid));
+  const home = source.options.homeDirectory;
+  const rows = personalSpacePluginRows(home, keptFor);
+  if (!rows.length) return rows;
   const membership = await readPartitionPluginMembershipSet(home, PERSONAL_SPACE_PROJECT_ID);
-  return rows.filter(({ record, manifest }) => personalSpaceMembershipOf(record, {
-    homeOwn, membership, isPersonalSkill: isPersonalSkillPack(manifest),
-  }));
+  return rows.filter(({ record, manifest }) => personalSpaceMembershipOf(record, { membership, isPersonalSkill: isPersonalSkillPack(manifest) }));
 }
 
 /** A personal-space read includes installations with a library per partition. Their install record lives in the same Home table. */
-export async function personalSpacePluginRows(homePlugins: HomePluginHost | undefined, home?: string, keptFor?: string): Promise<InstalledPluginEntry[]> {
-  if (!homePlugins) return [];
-  const platform = await homePlugins.ready();
-  const packages = home ? new PluginPackageStore(home) : undefined;
-  return observedHomePlugins(homePlugins, keptFor, platform.runtime.list()).map(({ record, manifest }) => ({
-    record, manifest: manifest ?? registeredInstallationManifest(record) ?? packages?.installedManifest(record),
+export function personalSpacePluginRows(home?: string, keptFor?: string): InstalledPluginEntry[] {
+  if (!home) return [];
+  const packages = new PluginPackageStore(home);
+  return observedHomeRows(readHomeInstallRecords(home), keptFor).map(({ record }) => ({
+    record, manifest: registeredInstallationManifest(record) ?? packages.installedManifest(record),
   }));
 }
 
-export function observedHomePlugins(homePlugins: HomePluginHost, keptFor?: string, records = homePlugins.installations()): InstalledPluginEntry[] {
+/** The rows a Home read lists: what is installed, an uninstall still pending, and the one kept for `keptFor`. */
+function observedHomeRows(records: readonly PluginInstanceRecord[], keptFor?: string): InstalledPluginEntry[] {
   return records.filter(record => record.state !== "uninstalled" || isPendingUninstall(record) || (record.plugin_id === keptFor && record.retain_private_data))
-    .map(record => ({ record, manifest: homePlugins.manifest(record.plugin_id) }));
+    .map(record => ({ record, manifest: undefined }));
 }
 
 /** The project's built-in Runtime plugins (Coding, Files, Git, ...): started once per project, their actions registered. */

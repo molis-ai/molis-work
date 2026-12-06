@@ -3,8 +3,7 @@ import type { ProjectPluginId, ProjectPluginRegistry } from "@molis-ai/molis-wor
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostSurfaceRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.generated.js";
-import { HOSTED_SURFACES, type HostSurface } from "./host-surface-list.js";
-import type { HomePluginEntry } from "./home-plugins.js";
+import { SHELF_SURFACE, type HostSurface } from "./host-surface-list.js";
 import { ARTIFACTS_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
 
@@ -15,25 +14,25 @@ import { platformSurface } from "@molis-ai/molis-work-ui-host";
 
 export { PLATFORM_PLUGIN_REGISTRATIONS };
 
-/** A declaration the build ships: a catalog plugin's registration, or a platform part the runtime hosts (Shelf, 44B). */
+/** A declaration the build ships: a catalog plugin's registration, or the platform part the Host mounts (Shelf, 44B, 113-4). */
 export type ShippedPart = PluginRegistration | HostSurface;
 
 /**
- * Everything this build ships that the runtime runs and whose declaration the platform reads (stores, upgrades, routes, words, owners,
- * observation, data export, project deletion): the plugin catalog and the platform parts the runtime hosts. The catalog alone is for what a
- * person chooses: membership, the market, the directory, enablement.
+ * Everything this build ships that runs and whose declaration the platform reads (stores, upgrades, routes, words, owners,
+ * observation, data export, project deletion): the plugin catalog and Shelf, the platform part the Host mounts (`ShelfPart`). The catalog
+ * alone is for what a person chooses: membership, the market, the directory, enablement.
  */
 export function shippedParts(): readonly ShippedPart[] {
   // Read at each use, not copied once: callers that extend the catalog list (tests add a probe plugin to it) are seen.
-  return [...PLATFORM_PLUGIN_REGISTRATIONS, ...HOSTED_SURFACES];
+  return [...PLATFORM_PLUGIN_REGISTRATIONS, SHELF_SURFACE];
 }
 
-/** The shipped part a project key names: a catalog plugin or a hosted platform part. */
+/** The shipped part a project key names: a catalog plugin or Shelf. */
 export function shippedPartByProjectKey(key: string): ShippedPart | undefined {
   return shippedParts().find(entry => entry.project_plugin_id === key);
 }
 
-/** The shipped part a Manifest id names: a catalog plugin or a hosted platform part. */
+/** The shipped part a Manifest id names: a catalog plugin or Shelf. */
 export function shippedPartByManifestId(pluginId: string): ShippedPart | undefined {
   return shippedParts().find(entry => entry.manifest.plugin_uuid === pluginId);
 }
@@ -61,9 +60,9 @@ export function catalogProblems(catalog: readonly (PluginRegistration | HostSurf
     // The Artifact key is named for its gate (scripts/gates/artifacts-platform-ui.mjs), whichever surfaces the registration lists.
     if (entry.project_plugin_id === ARTIFACTS_PROJECT_PLUGIN_ID || platformSurface(entry.project_plugin_id)) problems.push(`${entry.project_plugin_id}: the project key belongs to the platform, not a Plugin`);
     if (!("catalog_order" in entry)) continue;
-    // A catalog plugin runs once in each partition that enables it; only a hosted platform surface runs in the Home (batch 109-3).
-    if (entry.manifest.runtime?.scope === "home" || "runtime" in entry && entry.runtime !== undefined) {
-      problems.push(`${entry.project_plugin_id}: a catalog plugin runs in each partition, never in the Home (no runtime.scope, no registration runtime)`);
+    // A catalog plugin runs once in each partition that enables it; nothing of the catalog runs in the Home (batch 109-3, 113-4).
+    if (entry.manifest.runtime?.scope === "home") {
+      problems.push(`${entry.project_plugin_id}: a catalog plugin runs in each partition, never in the Home (no runtime.scope)`);
     }
     for (const id of entry.workbench.clientUses ?? []) if (!listed.has(id)) problems.push(`${entry.project_plugin_id} names ${id} in workbench.clientUses, which is not in the catalog`);
     // A built-in turns on only what this build ships with it: an `enable_with` dependency names a plugin of the catalog.
@@ -138,20 +137,6 @@ export function availableProjectPluginIds(
     }
   }
   return available;
-}
-
-/** Whether a catalog entry runs in the Home: its Manifest says so (PG-011), and `catalogProblems` holds that to the registration's code. */
-export const runsInHome = (entry: Pick<PluginRegistration, "manifest">): boolean => entry.manifest.runtime?.scope === "home";
-
-/** Each hosted surface's Home definition as the owner-files checks read it (Shelf, 44B). */
-export function homeDefinitionEntries(): { definition: PluginDefinition }[] {
-  return HOSTED_SURFACES.flatMap(entry => entry.runtime ? [{ definition: entry.runtime.create() }] : []);
-}
-
-/** The Home Runtime's start list: each registration that runs there, under its project key, with what deleting a project clears of it. */
-export function homePluginEntries(): HomePluginEntry[] {
-  return HOSTED_SURFACES.flatMap(entry => entry.runtime ? [{ ...entry.runtime, scope: "home" as const, key: entry.project_plugin_id, manifest: entry.manifest,
-    project_data: { owner_id: entry.project_plugin_id } }] : []);
 }
 
 /** A project instance a registration declares (PG-067): the factory the project supervisor starts. */

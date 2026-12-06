@@ -43,6 +43,9 @@ export { assertIdUnowned, assertOwnedNames, ownsDefinition, resolveActionProvide
 export { loadDevelopmentLocalePacks, loadDevelopmentPlugin, readDevelopmentManifest } from "./development-loader.js";
 export { assertPluginLocales, inspectPluginLocales, refuseLocaleProblems, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleManifest, type PluginLocaleRead, type PluginLocaleReader } from "./locale-packs.js";
 export { assertContributionMatchesManifest, offeredManifest, viewContributionId, type PluginStartNotice } from "./contribution.js";
+/** What a platform part with a fixed identity (Shelf, `ShelfPart` in local-host) starts from without a Runtime: its activation and its action provider. */
+export { createActivationContext } from "./activation-context.js";
+export { pluginActionProvider } from "./action-provider.js";
 export { bindRuntimeSyncCollection } from './sync-binding.js';
 export type { RuntimeSyncCollection, RuntimeSyncAuthority } from './sync-binding.js';
 export { resolvePluginActivation } from "./resolution.js";

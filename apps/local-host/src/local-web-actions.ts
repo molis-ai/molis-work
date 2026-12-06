@@ -63,7 +63,7 @@ async function localWebActionContextWithCatalog(host: MolisWorkLocalHost, refere
   const catalog = await host.inspectPreparedActionMetadata(caller, reference);
   signal?.throwIfAborted();
   const repository = reference ? await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db)) : undefined;
-  return { caller: localWebAuthority(host, reference, caller, sessionCurrent, catalog, repository, host.homePlugins?.installations() ?? [], entry, stageAction), catalog };
+  return { caller: localWebAuthority(host, reference, caller, sessionCurrent, catalog, repository, host.shelf?.records() ?? [], entry, stageAction), catalog };
 }
 
 /** Only the authenticated local-user transport uses this adapter; it is not an Agent/MCP grant resolver. */
@@ -72,13 +72,16 @@ export async function localWebActionContext(host: MolisWorkLocalHost, reference:
   return (await localWebActionContextWithCatalog(host, reference, builtinPermissions, signal, entry, stageAction)).caller;
 }
 
+/** The local owner's context in a project (or in none): Shelf's routes and the Home's overview build it the same way. */
+export const localOwnerContext = (host: MolisWorkLocalHost, project: LocalHostProjectReference | undefined) => localWebActionContext(host, project, LOCAL_OWNER_PERMISSIONS);
+
 /** Restrict an existing person's project call to the Home directory. Both scopes must still authorize each child. */
 export async function restrictLocalCallerToHome(host: MolisWorkLocalHost, origin: ActionCallContext): Promise<ActionCallContext> {
   const base = { ...origin, project_id: null, user_action: undefined };
   const current = () => requireSynchronous(origin.assert_authority_current?.(), "个人设置授权检查必须同步完成");
   current();
   const metadata = await host.inspectPreparedActionMetadata(base);
-  const home = localWebAuthority(host, undefined, base, current, metadata, undefined, host.homePlugins?.installations() ?? []);
+  const home = localWebAuthority(host, undefined, base, current, metadata, undefined, host.shelf?.records() ?? []);
   const allowed = home.allowed_actions?.filter(ref => !origin.allowed_actions || origin.allowed_actions.some(original =>
     original.capability_id === ref.capability_id && original.version === ref.version && (!original.provider_id || original.provider_id === ref.provider_id)));
   return { ...base, allowed_actions: allowed, validate_authority: async ref => {
@@ -94,7 +97,7 @@ export function openProjectPersonContext(host: MolisWorkLocalHost, reference: Lo
   const { caller, sessionCurrent } = localWebCaller(reference, LOCAL_OWNER_PERMISSIONS, signal);
   const metadata = host.inspectActionMetadata(caller, reference);
   return { metadata, inspect: () => host.inspectActionMetadata(caller, reference), caller: localWebAuthority(host, reference, caller, sessionCurrent, metadata,
-    pluginInstallRecords(store.db), host.homePlugins?.installations(false, true) ?? []) };
+    pluginInstallRecords(store.db), host.shelf?.records() ?? []) };
 }
 
 /**
@@ -209,7 +212,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
     if (original && original.provider.plugin_install_id === undefined && accept(original, ownerCap)) return;
     const installId = original?.provider.plugin_install_id;
     const install = !installId || !original ? undefined : inProject(original.provider) ? projectRepository?.get(installId)
-      : host.homePlugins?.installationById(installId) ?? undefined;
+      : host.shelf?.installation(installId) ?? undefined;
     const held = original && installOf(original.provider);
     if (!original || !install || !held || install.state !== "running" || install.plugin_id !== original.provider.plugin_id
       || !sameInstalledRelease(held, install)

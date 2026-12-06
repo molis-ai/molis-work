@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { skillErrors } from "@molis-ai/molis-work-contracts/services/skills";
-import { installedHomePlugins, installedPluginsInProject, observedHomePlugins, personalSpacePluginRows, type ProjectPluginHost } from "./project-plugin-ports.js";
+import { installedHomePlugins, installedPluginsInProject, personalSpacePluginRows, type ProjectPluginHost } from "./project-plugin-ports.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import type { InstalledPluginEntry } from "./plugin-installed-view.js";
@@ -17,6 +17,7 @@ import { PluginPackageStore } from "./plugin-package-store.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { personalSpaceMembershipOf, readPartitionPluginMembershipSet } from "./project-plugin-enablement.js";
 import { existingPartitionPluginHost } from "./partition-plugin-host.js";
+import { readHomeInstallRecords } from "./project-plugin-ports.js";
 
 /** One installation a call's scope reaches: the Home's, or the calling project's, with a check that it is still the one read. */
 export interface ScopeInstallation extends InstalledPluginEntry {
@@ -67,17 +68,17 @@ export async function scopeInstallations(source: ProjectPluginHost, caller: Acti
 export async function scopeInstallationsFor(source: ProjectPluginHost, projectId?: string | null): Promise<ScopeSnapshot> {
   const reference = projectId ? source.host.projects().find(project => project.project_id === projectId) : undefined;
   if (projectId && !reference) throw new ActionError("actions.scope_mismatch", "需要当前项目");
-  const home = source.homePlugins();
-  const homeRows = reference ? await installedHomePlugins(home) : await personalSpacePluginRows(home, source.options.homeDirectory);
+  const home = source.options.homeDirectory;
+  const homeRows = reference ? installedHomePlugins(home) : personalSpacePluginRows(home);
   const projectRows = reference ? await installedPluginsInProject(source, reference.project_id) : [];
   return collectInstallations(source, homeRows, reference, projectRows);
 }
 
 /** Recommendations reuse the catalog's installation readers without preparing a project or loading the action directory. */
 export async function observedScopeInstallations(source: ProjectPluginHost, reference: LocalHostProjectReference): Promise<ScopeSnapshot> {
-  const home = source.homePlugins();
-  const ready = await home?.ready({ start: false }).then(() => true, () => false);
-  return collectInstallations(source, home && ready ? observedHomePlugins(home) : [], reference);
+  let rows: InstalledPluginEntry[] = [];
+  try { rows = installedHomePlugins(source.options.homeDirectory); } catch { /* A Home install table that cannot be read offers nothing here. */ }
+  return collectInstallations(source, rows, reference);
 }
 
 function livePartitionRecord(source: ProjectPluginHost, reference: LocalHostProjectReference | undefined, installId: string): PluginInstanceRecord | null {
@@ -92,10 +93,6 @@ function livePartitionRecord(source: ProjectPluginHost, reference: LocalHostProj
 
 async function collectInstallations(source: ProjectPluginHost, homeRows: InstalledPluginEntry[], reference?: LocalHostProjectReference,
   preparedProjectRows?: InstalledPluginEntry[]): Promise<ScopeSnapshot> {
-  const home = source.homePlugins();
-  const homePlatform = home ? await home.ready({ start: false }).catch(() => undefined) : undefined;
-  const homeSupervisor = homePlatform?.supervisor;
-  const homeOwn = new Set(home?.registered().map(entry => entry.manifest.plugin_uuid) ?? []);
   const project = reference ? await source.host.withExistingRuntime(reference, async runtime => {
     // Built-in and installed plugins run on the project's one platform (47-1 B).
     const platforms = await runningProjectPluginPlatforms(runtime.store, runtime.project_id);
@@ -134,13 +131,12 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
     const manifest = existingManifest ?? registeredInstallationManifest(record) ?? packages?.installedManifest(record);
     const personalSkill = isPersonalSkillPack(manifest);
     if (reference) {
-      if (!homeOwn.has(record.plugin_id) && !personalSkill) return undefined;
+      if (!personalSkill) return undefined;
       const offered = personalSkill && record.state === "installed" ? { ...record, state: "running" as const } : record;
       return { record: offered, manifest, kitEnabled: offered.state === "running" };
     }
-    const status = personalSpaceMembershipOf(record, { homeOwn, membership: personalMembership, isPersonalSkill: personalSkill });
+    const status = personalSpaceMembershipOf(record, { membership: personalMembership, isPersonalSkill: personalSkill });
     if (!status) return undefined;
-    if (status.scope === "home") return { record, manifest, kitEnabled: record.state === "running" };
     if (status.disabled) return { record: { ...record, state: "disabled" }, manifest, kitEnabled: false };
     const state = record.state === "installed" && live ? live.state : record.state;
     const kitEnabled = !partitionHost?.failure(record.plugin_id, PERSONAL_SPACE_PROJECT_ID)
@@ -151,13 +147,8 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
   };
   const readHomeRecord = (installId: string, manifest?: PluginManifest): PluginInstanceRecord | null => {
     const live = !reference ? livePartitionRecord(source, personalRef, installId) : null;
-    const platform = home?.surfacePlatform();
     let now: PluginInstanceRecord | null = null;
-    if (platform) {
-      try { now = platform.runtime.get(installId); } catch { now = null; }
-    } else {
-      now = home?.installation(installId) ?? null;
-    }
+    try { now = homeDir ? readHomeInstallRecords(homeDir).find(record => record.install_id === installId) ?? null : null; } catch { now = null; }
     if (!now || now.state === "uninstalled") return null;
     return projectHomeRecord(now, live, manifest)?.record ?? null;
   };
@@ -172,7 +163,7 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
       manifest: projected.manifest,
       kitEnabled: projected.kitEnabled,
       scope: "home" as const,
-      readLocalePacks: () => currentWords(row.record, [homeSupervisor, ...(personalLive?.supervisors ?? [])]),
+      readLocalePacks: () => currentWords(row.record, personalLive?.supervisors ?? []),
       assertCurrent: currentInstallation(projected.record, () => readHomeRecord(row.record.install_id, projected.manifest)),
     }]);
   }
@@ -197,7 +188,7 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
  */
 export async function keptUninstalled(source: ProjectPluginHost, reference: LocalHostProjectReference | undefined): Promise<PluginInstanceRecord[]> {
   const kept = (records: readonly PluginInstanceRecord[]) => records.filter(record => record.state === "uninstalled" && record.retain_private_data);
-  const home = kept(source.homePlugins()?.installations() ?? []);
+  const home = kept(installedHomePlugins(source.options.homeDirectory).map(row => row.record));
   const project = reference ? await source.host.withRuntime(reference, runtime => kept(pluginInstallRecords(runtime.store.db).list())) : [];
   return [...home, ...project];
 }

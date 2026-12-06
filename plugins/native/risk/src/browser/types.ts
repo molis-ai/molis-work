@@ -13,7 +13,7 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the risk page's client. */
 export type RiskHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "mount" | "drafts" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal" | "projectTitle"> & {
+  "onRefresh" | "root" | "mount" | "drafts" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal" | "projectTitle"> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
 
@@ -35,6 +35,7 @@ export interface RiskPageState {
   /** Under the default view with nothing open: whether closed risks exist, so the page does not say there are none. */
   anyClosed: boolean;
   owners: string[];
+  linkedKinds: string[];
   next: string | null;
   /** The overview could not be read: says so, never shows zero risks. */
   overviewError: string;
@@ -45,7 +46,8 @@ export interface RiskPageState {
   reviewError: string;
   /** The record last asked for, so a failed read can be tried again. */
   recordId: string;
-  editing: boolean;
+  /** The copy the person started editing. A passive refresh can replace the displayed record while the draft stays open. */
+  editing: RiskRecord | null;
   pop: "" | "status" | "review" | "link" | "linked";
   busy: boolean;
   /** Monotonic counters so late responses from superseded overview or record reads never overwrite the active view. */

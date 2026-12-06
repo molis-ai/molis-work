@@ -5,9 +5,13 @@ import { lingguangErrors } from "./error.js";
 
 const subjectReader = defineSubjectContextAction("lingguang.subject.read", 1, "lingguang_spark", "灵光", ["lingguang:read"]);
 
+const kinds = [{ kind: "lingguang_spark", title: "灵光", surface: LINGGUANG_PROJECT_PLUGIN_ID, glyph: "idea" }];
+const entries = defineSearchEntriesAction("lingguang.search.entries", 1, kinds, "灵光", ["lingguang:read"]);
+export const lingguangSearchSource = { kinds, list_action: entries.capability_id, refresh: {} };
+
 /** 灵光's part in the system search: sparks that are still kept. A discarded spark is no longer searchable or readable here. */
 export const lingguangSearchActions = {
-  entries: defineSearchEntriesAction("lingguang.search.entries", 1, [{ kind: "lingguang_spark", title: "灵光", surface: LINGGUANG_PROJECT_PLUGIN_ID, glyph: "idea" }], "灵光", ["lingguang:read"]),
+  entries,
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 /** A spark's version as every reader, result and page names it: a change of text or of status is a new version. */

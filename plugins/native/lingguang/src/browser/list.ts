@@ -1,3 +1,4 @@
+import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
 import { textCell } from "./dom.js";
@@ -50,9 +51,14 @@ export function installList(page: LingguangPage): void {
     }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a") {
       event.preventDefault();
-      s.records.forEach((record) => s.picks.add(record.id));
-      el.rowsEl.querySelectorAll<HTMLElement>(OPTION).forEach((item) => paintRow(item, true));
-      page.syncSelectionBar();
+      const selectAll = () => {
+        if (!page.life.alive || s.nextCursor !== null) return;
+        s.records.forEach(record => s.picks.add(record.id));
+        el.rowsEl.querySelectorAll<HTMLElement>(OPTION).forEach(item => paintRow(item, true));
+        page.syncSelectionBar();
+      };
+      if (s.nextCursor === null) selectAll();
+      else void page.loadList("all").then(selectAll).catch((error: unknown) => page.showNote(messageOf(error), true));
     }
   });
   const fateLabel = (description: PlacementDescription) => {
@@ -63,12 +69,21 @@ export function installList(page: LingguangPage): void {
     const keeper = target.kind === "object" ? target.plugin : null;
     return keeper ? uiText.text("lingguang.fate.into", { plugin: keeper.title }) : uiText.text("lingguang.fate.other");
   };
-  const annotateFates = async (items: readonly SparkSummary[]) => {
-    const pending = items.filter((record) => !s.fates.has(record.id)).slice(0, 30);
-    await Promise.all(pending.map(async (record) => {
-      try { s.fates.set(record.id, fateLabel(await request<PlacementDescription>("POST", "/api/placement/describe", { object: { kind: "lingguang_spark", id: record.id, project_id: record.project_id } }))); }
-      catch { s.fates.set(record.id, ""); }
-    }));
+  let fateRead = 0;
+  const annotateFates = async (items: readonly SparkSummary[], signal?: AbortSignal) => {
+    const pending = items.filter(record => !s.fates.has(record.id));
+    const sequence = ++fateRead;
+    const current = () => sequence === fateRead && page.life.alive && !signal?.aborted;
+    for (let start = 0; start < pending.length && current(); start += 30) {
+      await Promise.all(pending.slice(start, start + 30).map(async record => {
+        try {
+          const description = await request<PlacementDescription>("POST", "/api/placement/describe",
+            { object: { kind: "lingguang_spark", id: record.id, project_id: record.project_id } }, signal);
+          if (current()) s.fates.set(record.id, fateLabel(description));
+        } catch { /* A later read can retry this label. */ }
+      }));
+    }
+    if (!current()) return;
     el.rowsEl.querySelectorAll<HTMLElement>("[data-lingguang-fate]").forEach((cell) => {
       const label = s.fates.get(cell.dataset.lingguangFate || "") || "";
       cell.textContent = label;
@@ -105,12 +120,13 @@ export function installList(page: LingguangPage): void {
     item.append(row);
     return item;
   };
-  const paintList = () => {
+  const paintList = (signal?: AbortSignal) => {
     const focusedId = el.rowsEl.querySelector<HTMLElement>(`${OPTION}:focus`)?.dataset.lingguangId;
     el.empty.hidden = s.records.length > 0;
     el.rowsEl.replaceChildren();
     s.records.forEach((record) => el.rowsEl.append(renderRow(record)));
-    void annotateFates(s.records);
+    el.more.hidden = s.nextCursor === null;
+    void annotateFates(s.records, signal);
     page.syncSelectionBar();
     if (!focusedId) return;
     const rows = [...el.rowsEl.querySelectorAll<HTMLElement>(OPTION)];
@@ -125,16 +141,15 @@ export function installList(page: LingguangPage): void {
     if (preview) preview.textContent = previewOf(record);
   };
 
-  page.renderList = () => {
+  page.renderList = (signal) => {
     const top = el.list.scrollTop || 0;
-    const focus = paintList();
+    const focus = paintList(signal);
     el.list.scrollTop = top;
     focus?.focus();
   };
   page.markSelected = (id) => {
     el.rowsEl.querySelectorAll<HTMLElement>("[data-lingguang-id]").forEach((row) => paintRow(row, s.picks.has(row.dataset.lingguangId || "") || row.dataset.lingguangId === id));
   };
-  page.selectedRecords = () => s.records.filter((item) => s.picks.has(item.id));
   page.syncSelectionBar = () => {
     const count = s.picks.size;
     el.selectionBar.hidden = count < 2;
@@ -144,7 +159,7 @@ export function installList(page: LingguangPage): void {
     const { body, ...rest } = record, row = { ...rest, summary: sparkSummaryText(body) };
     const index = s.records.findIndex((item) => item.id === record.id);
     if (index >= 0) s.records[index] = row;
-    else s.records.unshift(row);
+    else if (s.nextCursor === null) s.records.unshift(row);
     if (s.selected?.id === record.id && s.editorBase === base) {
       s.selected = record;
       el.titleEl.textContent = record.title;

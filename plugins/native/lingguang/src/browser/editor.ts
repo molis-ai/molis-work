@@ -118,6 +118,24 @@ export function installEditor(page: LingguangPage): void {
     return true;
   };
 
+  page.refreshEditor = async signal => {
+    const base = s.editorBase;
+    const clean = () => !signal.aborted && base === s.editorBase && !s.conversation && el.saveStatus.dataset.mwState === "saved";
+    if (!base || !clean()) return;
+    const record = base.record;
+    let spark: Spark;
+    try { ({ spark } = await request<{ spark: Spark }>("GET", `${api}/${encodeURIComponent(record.id)}`, undefined, signal)); }
+    catch (error) {
+      if (!clean()) return;
+      if (![403, 404].includes((error as { status?: number }).status ?? 0)) throw error;
+      page.closeWorkspace();
+      return;
+    }
+    if (!clean() || base.record !== record) return;
+    if (spark.status === "discarded") page.closeWorkspace();
+    else if (spark.updated_at !== record.updated_at) page.fillEditor(spark);
+  };
+
   page.fillEditor = (record) => {
     const left = s.selected && s.selected.id !== record.id ? s.selected.id : undefined;
     s.selected = record;

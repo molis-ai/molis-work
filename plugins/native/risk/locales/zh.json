@@ -174,7 +174,7 @@
     "risk.actions.notes-add.title": "记一笔风险进展",
     "risk.actions.notes-add.description": "在风险的进展时间线上追加一条记录，原样保存你写的话。",
     "risk.actions.links-find.title": "查找可关联的内容",
-    "risk.actions.links-find.description": "给本人页面的选择框用：按关键词查本项目里你读得到的内容，供关联或按关联筛选时挑选；给出内容种类时只查这几种，条数按页面要的（选择框最多显示 8 项）。",
+    "risk.actions.links-find.description": "搜索项目中你可读取的内容，用于关联风险或筛选列表。可按类型缩小范围，用游标继续查看匹配项。",
     "risk.actions.review-get.title": "查看风险复查",
     "risk.actions.review-get.description": "查看这条风险在 Schedule 里的复查安排、开关状态、上次结果，以及它能否读取风险内容。",
     "risk.actions.review-schedule.title": "安排或改期风险复查",

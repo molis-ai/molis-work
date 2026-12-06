@@ -1,8 +1,17 @@
 import { bindWorkflowContentHandlers, defineWorkflowContentActions, ActionError, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { lingguangActions } from "./actions.js";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { LingguangSparkSummary } from "./contract.js";
+import { lingguangActions, withActionMetadata } from "./actions.js";
 
-export const lingguangContentActions = defineWorkflowContentActions({ id: "lingguang", title: "灵光", icon: "idea", create: true, subject_kind: "lingguang_spark",
+const content = defineWorkflowContentActions({ id: "lingguang", title: "灵光", icon: "idea", create: true, subject_kind: "lingguang_spark",
   read_permissions: ["lingguang:read"], write_permissions: ["lingguang:write"] });
+
+// Both writes delegate to lingguang.create, which publishes only when it inserts a spark.
+export const lingguangContentActions = {
+  ...content,
+  create: withActionMetadata(content.create!, { invalidates: [] }),
+  receive: withActionMetadata(content.receive, { invalidates: [] }),
+};
 
 /** The content protocol translates to the same business actions as HTTP and MCP. */
 export function createLingguangContentHandlers(actions: BoundActionClient) {
@@ -17,8 +26,16 @@ export function createLingguangContentHandlers(actions: BoundActionClient) {
   };
   const ref = (spark: { id: string; title: string }) => ({ subject: { kind: "lingguang_spark", id: spark.id }, title: spark.title });
   return bindWorkflowContentHandlers(lingguangContentActions, {
-    list: async caller => (await invoke(lingguangActions.list, {}, caller)).sparks
-      .map(spark => ({ item_id: spark.id, title: spark.title, caption: "灵光", at: spark.updated_at })),
+    list: async caller => {
+      const items = [];
+      let cursor: string | null = null;
+      do {
+        const page: Page<LingguangSparkSummary> = await invoke(lingguangActions.list, { cursor }, caller);
+        for (const spark of page.items) items.push({ item_id: spark.id, title: spark.title, caption: "灵光", at: spark.updated_at });
+        cursor = page.next_cursor;
+      } while (cursor !== null);
+      return items;
+    },
     read: async ({ item_id }, caller) => {
       const { spark } = await invoke(lingguangActions.get, { id: item_id }, caller);
       return { title: spark.title, body: spark.body, source: "灵光" };

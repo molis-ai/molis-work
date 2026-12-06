@@ -1,3 +1,5 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { requireCognia } from "./types.js";
 import type { CogniaSql } from "./store.js";
 import { contentHash, metadata } from "./content.js";
 import type { Draft, Material, Source } from "./types.js";
@@ -9,12 +11,25 @@ export const KNOWLEDGE_SOURCE: Source = { id: "knowledge", name: "知识库", ki
 export interface StoredDraft extends Draft { earlier_ids?: string[] }
 
 /** The drafts people see: a draft counts as saved only while the material it was adopted as still exists. */
-export function viewDrafts(db: CogniaSql): Draft[] {
-  const kept = new Set((db.all("SELECT id FROM cognia_materials") as Array<{ id: string }>).map(m => m.id));
-  return db.all("SELECT body FROM cognia_drafts WHERE archived=0 ORDER BY rowid DESC").map(row => {
-    const { earlier_ids: _earlier, ...draft } = JSON.parse((row as { body: string }).body) as StoredDraft;
-    return draft.saved_id && !kept.has(draft.saved_id) ? { ...draft, saved_id: null } : draft;
-  });
+const activeDrafts = `FROM cognia_drafts d LEFT JOIN cognia_materials m ON m.id = json_extract(d.body, '$.saved_id')
+  WHERE d.archived = 0`;
+const visibleBody = `CASE WHEN m.id IS NULL THEN json_set(d.body, '$.saved_id', NULL) ELSE d.body END`;
+
+export function viewDrafts(db: CogniaSql, id?: string): Draft[] {
+  return db.all(`SELECT json_remove(${visibleBody}, '$.earlier_ids') AS body ${activeDrafts}
+    ${id === undefined ? "" : "AND d.id = ?"} ORDER BY d.rowid DESC`, id === undefined ? [] : [id])
+    .map(row => JSON.parse(String(row.body)) as Draft);
+}
+
+export function draftPage(db: CogniaSql, page: PageRequest): Page<Omit<Draft, "body" | "references">> {
+  const size = page.page_size ?? 30;
+  const after = page.cursor == null ? null : Number(page.cursor);
+  requireCognia(after === null || Number.isSafeInteger(after) && after > 0, "翻页标记无效");
+  const rows = db.all(`SELECT d.rowid AS position, json_remove(${visibleBody}, '$.earlier_ids', '$.body', '$.references') AS summary
+    ${activeDrafts} ${after === null ? "" : "AND d.rowid < ?"} ORDER BY d.rowid DESC LIMIT ?`,
+    [...(after === null ? [] : [after]), Math.min(size + 1, Number.MAX_SAFE_INTEGER)]);
+  return { items: rows.slice(0, size).map(row => JSON.parse(String(row.summary)) as Omit<Draft, "body" | "references">),
+    next_cursor: rows.length > size ? String(rows[size - 1]!.position) : null };
 }
 
 /** Whether the material (any version of it, deleted or not) was adopted from this draft, so the draft's sources are its sources. */

@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -154,23 +155,23 @@ test("RISK-02 the overview lists open risks by default, filters, and pages by cu
     made.push((await call<{ risk: RiskRecord }>(riskActions.create, { title, statement: "s", impact, likelihood: "low", owner_name: title === "二" ? "小王" : null })).risk);
   }
   await call(riskActions.setStatus, { risk_id: made[1]!.risk_id, status: "closed" });
-  type Page = { risks: Array<RiskRecord & { links: unknown[] }>; owners: string[]; next_cursor: string | null };
-  const open = await call<Page>(riskActions.list, {});
-  assert.deepEqual(open.risks.map(risk => risk.title).sort(), ["一", "三"]);
+  type RiskPage = Page<RiskRecord & { links: unknown[] }> & { owners: string[] };
+  const open = await call<RiskPage>(riskActions.list, {});
+  assert.deepEqual(open.items.map(risk => risk.title).sort(), ["一", "三"]);
   assert.deepEqual(open.owners, ["小王"]);
-  assert.deepEqual((await call<Page>(riskActions.list, { status: "closed" })).risks.map(risk => risk.title), ["二"]);
-  assert.equal((await call<Page>(riskActions.list, { status: "all", impact: "high" })).risks.length, 2);
-  const first = await call<Page>(riskActions.list, { status: "all", limit: 2 });
-  assert.equal(first.risks.length, 2);
+  assert.deepEqual((await call<RiskPage>(riskActions.list, { status: "closed" })).items.map(risk => risk.title), ["二"]);
+  assert.equal((await call<RiskPage>(riskActions.list, { status: "all", impact: "high" })).items.length, 2);
+  const first = await call<RiskPage>(riskActions.list, { status: "all", page_size: 2 });
+  assert.equal(first.items.length, 2);
   assert.ok(first.next_cursor);
-  const second = await call<Page>(riskActions.list, { status: "all", limit: 2, cursor: first.next_cursor });
-  assert.equal(second.risks.length, 1);
+  const second = await call<RiskPage>(riskActions.list, { status: "all", page_size: 2, cursor: first.next_cursor });
+  assert.equal(second.items.length, 1);
   assert.equal(second.next_cursor, null);
-  assert.deepEqual(new Set([...first.risks, ...second.risks].map(risk => risk.title)), new Set(["一", "二", "三"]));
-  assert.deepEqual((await call<Page>(riskActions.list, { keyword: "一" })).risks.map(risk => risk.title), ["一"]);
-  assert.deepEqual((await call<Page>(riskActions.list, { keyword: "找不到" })).risks, []);
+  assert.deepEqual(new Set([...first.items, ...second.items].map(risk => risk.title)), new Set(["一", "二", "三"]));
+  assert.deepEqual((await call<RiskPage>(riskActions.list, { keyword: "一" })).items.map(risk => risk.title), ["一"]);
+  assert.deepEqual((await call<RiskPage>(riskActions.list, { keyword: "找不到" })).items, []);
   assert.equal(await code(call(riskActions.list, { cursor: "not-a-cursor" })), "risk.invalid");
-  assert.equal(await code(call(riskActions.list, { limit: 201 })), "actions.input_invalid");
+  assert.equal(await code(call(riskActions.list, { page_size: 201 })), "actions.input_invalid");
 });
 
 test("RISK-03 a risk links an object only through its owner's reader, and never itself", { timeout: 60_000 }, async t => {
@@ -182,10 +183,12 @@ test("RISK-03 a risk links an object only through its owner's reader, and never 
   await call(riskActions.addLink, { risk_id: a.risk_id, subject: { kind: "risk", id: b.risk_id } });
   assert.equal((await call<{ links: unknown[] }>(riskActions.get, { risk_id: a.risk_id })).links.length, 1, "linking twice keeps one");
   // RISK-04 RISK-09 the overview filters by any linked object, linked or not, whatever plugin owns it (no Goal needed).
-  type Titles = { risks: RiskRecord[] };
-  const titles = async (input: unknown) => (await call<Titles>(riskActions.list, input)).risks.map(risk => risk.title).sort();
+  type Titles = Page<RiskRecord>;
+  const titles = async (input: unknown) => (await call<Titles>(riskActions.list, input)).items.map(risk => risk.title).sort();
   assert.deepEqual(await titles({ linked: { kind: "risk", id: b.risk_id } }), ["甲"]);
   assert.deepEqual(await titles({ unlinked: true }), ["乙"]);
+  const unlinkedPage = await call<Titles & { linked_kinds: string[] }>(riskActions.list, { unlinked: true, page_size: 1 });
+  assert.deepEqual(unlinkedPage.linked_kinds, ["risk"], "the kind filter includes links outside the displayed rows");
   assert.deepEqual(await titles({ unlinked: false }), ["甲"]);
   assert.equal(await code(call(riskActions.addLink, { risk_id: a.risk_id, subject: { kind: "risk", id: a.risk_id } })), "risk.invalid");
   assert.equal(await code(call(riskActions.addLink, { risk_id: a.risk_id, subject: { kind: "risk", id: "risk-gone" } })), "risk.invalid", "an object its reader does not find is not linked");
@@ -223,16 +226,29 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   assert.deepEqual(home.subjects, [{ kind: "risk", id: risk.risk_id }]);
   assert.equal(await code(call(riskActions.create, { title: "x", statement: "s", impact: "low", likelihood: "low" }, reader)), "actions.forbidden", "reading does not let one write");
   // RISK-09 the link pickers search as the person (actions:delegate): every source they can read, not only the ones Risk consumes.
-  type Found = { candidates: Array<{ kind: string; id: string; label: string }> };
+  type Found = Page<{ kind: string; id: string; label: string }>;
   const finder = person([...RISK_READ, SEARCH_READ_PERMISSION], here.project_id);
-  const found = await call<Found>(riskActions.findLinks, { query: "上线延期", limit: 8 }, finder);
-  assert.deepEqual(found.candidates.filter(item => item.kind === "risk").map(item => [item.id, item.label]), [[risk.risk_id, "上线延期"]]);
-  const byKind = await call<Found>(riskActions.findLinks, { query: "上线", kinds: ["risk"], limit: 8 }, finder);
-  assert.deepEqual(byKind.candidates.map(item => [item.kind, item.id]), [["risk", risk.risk_id]]);
+  const found = await call<Found>(riskActions.findLinks, { query: "上线延期", page_size: 8 }, finder);
+  assert.deepEqual(found.items.filter(item => item.kind === "risk").map(item => [item.id, item.label]), [[risk.risk_id, "上线延期"]]);
+  const byKind = await call<Found>(riskActions.findLinks, { query: "上线", kinds: ["risk"], page_size: 8 }, finder);
+  assert.deepEqual(byKind.items.map(item => [item.kind, item.id]), [["risk", risk.risk_id]]);
   // Only the person's own page uses it: an agent, MCP client or workflow searches with search.query itself (a plugin too: an action
   // without the agent audience reaches no plugin, actionReachesAudience).
   for (const audience of ["agent", "workflow", "mcp"] as const)
-    assert.equal(await code(call(riskActions.findLinks, { query: "上线延期", limit: 8 }, { ...finder, audience, principal: simulatedPrincipal(audience) })), "actions.forbidden", `${audience} is not offered risk.links.find`);
+    assert.equal(await code(call(riskActions.findLinks, { query: "上线延期", page_size: 8 }, { ...finder, audience, principal: simulatedPrincipal(audience) })), "actions.forbidden", `${audience} is not offered risk.links.find`);
+});
+
+test("Risk link pickers follow project search cursors without losing matches of the selected kind", { timeout: 60_000 }, async t => {
+  const { call, here } = await fixture(t);
+  const titles = ["Launch budget", "Launch staffing", "Launch schedule"];
+  for (const title of titles) await call(riskActions.create, { title, statement: "Launch readiness", impact: "low", likelihood: "low" });
+  const reader = person([...RISK_READ, SEARCH_READ_PERMISSION], here.project_id);
+  const query = { query: "Launch", kinds: ["risk"], page_size: 2 };
+  const first = await call<Page<{ label: string }>>(riskActions.findLinks, query, reader);
+  assert.ok(first.next_cursor);
+  const last = await call<Page<{ label: string }>>(riskActions.findLinks, { ...query, cursor: first.next_cursor }, reader);
+  assert.deepEqual([...first.items, ...last.items].map(item => item.label).sort(), titles.sort());
+  assert.equal(last.next_cursor, null);
 });
 
 test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, moved, paused, read with its grant state, cancelled, and archived on close", { timeout: 60_000 }, async t => {

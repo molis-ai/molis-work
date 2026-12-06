@@ -37,8 +37,8 @@ export const isPermission = (error: unknown) => {
 };
 
 function initialState(): RiskPageState {
-  return { view: "overview", filter: { status: "open", impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" }, rows: [], anyClosed: false, owners: [], next: null, overviewError: "",
-    loading: true, record: null, recordError: "", review: null, reviewError: "", recordId: "", editing: false, pop: "", busy: false,
+  return { view: "overview", filter: { status: "open", impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" }, rows: [], anyClosed: false, owners: [], linkedKinds: [], next: null, overviewError: "",
+    loading: true, record: null, recordError: "", review: null, reviewError: "", recordId: "", editing: null, pop: "", busy: false,
     overviewEpoch: 0, recordEpoch: 0, noteDraft: "" };
 }
 

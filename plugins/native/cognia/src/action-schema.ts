@@ -2,6 +2,7 @@ import { nullableSchema as nullable, arraySchema as array, objectSchema as objec
 export const text = { type: "string" };
 export const id = { type: "string", minLength: 1, maxLength: 500 };
 export const integer = { type: "integer", minimum: 0 };
+export const pageRequest = { cursor: nullable(text), page_size: { type: "integer", minimum: 1 } } as const;
 export const revision = { type: "integer", minimum: 1 };
 export const domain = object({ id, name: text });
 export const kind = { enum: ["obsidian", "llm-wiki", "markdown"] };

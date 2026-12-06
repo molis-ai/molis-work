@@ -13,7 +13,7 @@ export type Message = LingguangMessage;
 export type Scope = UiClientScope;
 
 /** What the workbench hands 灵光's client: the shared host fields it uses, the mount scope and the closing registration. */
-export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor"> {
+export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "invalidate" | "invokeAction" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor"> {
   mountPluginClient(root: HTMLElement): Scope | null;
   readonly view: Pick<UiPageView<HTMLElement>, "onClosing">;
 }
@@ -22,7 +22,7 @@ export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTML
 export type Failure = Error & { status?: number; code?: string };
 
 /** One request to 灵光's routes (`path` is under the plugin: `/sparks`) or to a platform route (a path that starts with `/api/`). */
-export type LingguangRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>) => Promise<T>;
+export type LingguangRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
 /** What reading a file or a page returned: the text, and anything it could not read. */
 export interface Reading { text: string; title?: string; partial?: boolean; issues?: readonly string[] }
@@ -35,6 +35,7 @@ export interface Elements {
   readonly workbench: HTMLElement;
   readonly list: HTMLElement;
   readonly rowsEl: HTMLElement;
+  readonly more: HTMLButtonElement;
   readonly empty: HTMLElement;
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
@@ -69,6 +70,7 @@ export interface LingguangState {
   conversation: Conversation | null;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   listSeq: number;
+  nextCursor: string | null;
   saveQueue: Promise<unknown>;
   sending: boolean;
   /** Sparks 「记下」 made blank, with the title the Host gave them (W2-18 decision 6). */
@@ -117,15 +119,16 @@ export interface LingguangPage {
   leaveBlank(): Promise<void>;
   leaveOnFold(): void;
   // Installed by the list part.
-  loadList(): Promise<void>;
-  renderList(): void;
+  loadList(mode?: "more" | "all", signal?: AbortSignal): Promise<void>;
+  renderList(signal?: AbortSignal): void;
   /** Puts a spark the Host returned into the list (first when new) and refreshes its row; `base` is the editor it was saved from. */
   remember(record: Spark, base: { record: Spark } | null): void;
   markSelected(id: string): void;
   syncSelectionBar(): void;
   openWanted(): Promise<void>;
+  refreshEditor(signal: AbortSignal): Promise<void>;
+  refreshChat(signal: AbortSignal): Promise<void>;
   listFailed(error: unknown): void;
-  selectedRecords(): SparkSummary[];
   // Installed by the material part.
   readMaterial(path: string, payload: Record<string, unknown>): Promise<Reading | null>;
   askLink(): Promise<string | null>;

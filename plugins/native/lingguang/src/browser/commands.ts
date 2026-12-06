@@ -4,7 +4,7 @@ import type { LingguangPage, Spark } from "./types.js";
 
 const uiText = globalThis.t;
 
-type Detail = { from?: { kind?: string; id?: string }; to?: { kind?: string }; mode?: string };
+type Detail = { from?: { kind?: string; id?: string; project_id?: string }; mode?: string };
 
 /** What a click on the workbench means, in the order the buttons are tried; the first match answers. */
 export function installCommands(page: LingguangPage): void {
@@ -13,6 +13,8 @@ export function installCommands(page: LingguangPage): void {
     if (!ids.length) return;
     if (!await page.ask(ids.length > 1 ? uiText.text("lingguang.discard.many") : uiText.text("lingguang.discard.one"), uiText.text("lingguang.action.discard"))) return;
     await request("POST", `${api}/discard`, { ids });
+    if (s.selected && ids.includes(s.selected.id)) page.closeWorkspace();
+    for (const id of ids) s.picks.delete(id);
     await page.loadList();
   };
   const current = () => (s.picks.size ? [...s.picks] : (s.selected ? [s.selected.id] : []));
@@ -76,6 +78,7 @@ export function installCommands(page: LingguangPage): void {
     const target = event.target as Element;
     try {
       if (target.closest("[data-lingguang-save-retry]")) { await page.save(); return; }
+      if (target.closest("[data-lingguang-more]")) { await page.loadList("more"); return; }
       if (target.closest("[data-lingguang-capture]")) { await capture(); return; }
       if (target.closest("[data-lingguang-to-doc], [data-lingguang-to-goal], [data-lingguang-to-jelly]") && s.selected) { await convert(target); return; }
       if (target.closest("[data-lingguang-import-file]")) { await page.save(); el.fileInput.click(); return; }
@@ -117,16 +120,20 @@ export function installCommands(page: LingguangPage): void {
     }
   });
 
-  // Moved or copied from the placement bar: this list changed; a spark moved away is no longer here to edit.
-  window.addEventListener("molis:placement-changed", (event) => {
-    const detail = ((event as CustomEvent<Detail | null>).detail || {}) as Detail;
-    if (![detail.from && detail.from.kind, detail.to && detail.to.kind].includes("lingguang_spark")) return;
-    if (detail.mode === "move" && detail.from && s.selected && s.selected.id === detail.from.id) page.closeWorkspace();
-    s.fates.clear();
-    void page.loadList().catch((error: unknown) => page.showNote(messageOf(error), true));
-  });
+  // Converting a spark records a placement association outside the spark's store. Refresh that origin's label across its own views.
+  const converted = (event: Event) => {
+    const detail = (event as CustomEvent<Detail | null>).detail, source = detail?.from;
+    if (detail?.mode !== "convert" || source?.kind !== "lingguang_spark" || !source.id) return;
+    const spark = s.selected?.id === source.id ? s.selected : s.records.find(row => row.id === source.id);
+    if (!spark || spark.project_id !== source.project_id) return;
+    s.fates.delete(spark.id);
+    page.renderList();
+    page.host.invalidate?.({ topics: ["self"], subjects: [{ kind: "lingguang_spark", id: spark.id }] });
+  };
+  window.addEventListener("molis:placement-changed", converted);
+  page.life.own(() => window.removeEventListener("molis:placement-changed", converted));
 
-  // A tab or a workflow step can ask for one spark; it opens as soon as the list knows it.
+  // A tab or a workflow step can ask for one spark; it opens by id, even beyond the loaded pages.
   const params = new URLSearchParams(location.search);
   s.wantedId = params.get("panePlugin") === "lingguang" ? params.get("paneItem") : null;
   el.workbench.addEventListener("molis-work:select-item", (event) => {
@@ -138,13 +145,6 @@ export function installCommands(page: LingguangPage): void {
     event.preventDefault();
     s.wantedId = itemId;
     s.wantedByLink = detail?.quiet ? "quiet" : true;
-    if (s.records.some((item) => item.id === itemId)) void page.openWanted().catch((error: unknown) => page.showNote(messageOf(error), true));
-    // The workbench may name the same spark several times while the page settles: one load for it is enough.
-    else if (s.loadingFor !== itemId) {
-      void page.loadList().catch((error: unknown) => { page.listFailed(error); throw error; }).then(page.openWanted).catch((error: unknown) => {
-        if ((error as { status?: number }).status === 403) el.workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId } }));
-        page.showNote(messageOf(error), true);
-      });
-    }
+    void page.openWanted().catch((error: unknown) => page.showNote(messageOf(error), true));
   });
 }

@@ -67,9 +67,9 @@ async function changeSource(page: CogniaPage, rename: boolean): Promise<void> {
 /** Asks the model about the chosen materials' fixed versions, or (query) about the current domain. */
 function askModel(page: CogniaPage, action: "synthesize" | "synthesize-current" | "query"): void {
   const current = action === "synthesize-current" ? page.cur : null;
-  const ids = current ? [current.id] : [...page.selected];
+  const ids = current ? [current.id] : [...page.selected.keys()];
   if (action !== "query" && (!ids.length || ids.length > MAX_SELECTED)) throw new Error(uiText.text("cognia.ai.select-between"));
-  const refs = ids.map((id) => ({ id, revision: (current?.id === id ? current : page.state.materials.find((m) => m.id === id))?.revision }));
+  const refs = ids.map((id) => ({ id, revision: current?.id === id ? current.revision : page.selected.get(id) }));
   showAi(page, action, refs);
 }
 
@@ -91,6 +91,8 @@ const HANDLERS: Record<string, Handler> = {
   close: (page) => closeDialog(page),
   back: async (page) => fold(page),
   reload: (page) => reload(page),
+  more: (page) => load(page, true),
+  "more-drafts": (page) => showDrafts(page, true),
   link: async (page, element) => { if (page.dialog.open) page.dialog.close(); await openMaterial(page, idOf(element), element.dataset.revision); },
   reference: async (page, element) => { if (page.dialog.open) page.dialog.close(); await openMaterial(page, idOf(element), element.dataset.revision); },
   draft: async (page, element) => showDraft(page, (await page.api<{ draft: Draft }>(`/drafts/${idOf(element)}`)).draft),
@@ -122,7 +124,8 @@ async function click(page: CogniaPage, event: MouseEvent): Promise<void> {
 function select(page: CogniaPage, box: HTMLInputElement): void {
   const id = box.dataset.cogniaSelect ?? "";
   if (box.checked && page.selected.size >= MAX_SELECTED) { box.checked = false; notice(page, uiText.text("cognia.ai.max")); return; }
-  if (box.checked) page.selected.add(id); else page.selected.delete(id);
+  const row = page.state.items.find(material => material.id === id);
+  if (box.checked && row) page.selected.set(id, row.revision); else page.selected.delete(id);
   countSelected(page);
 }
 

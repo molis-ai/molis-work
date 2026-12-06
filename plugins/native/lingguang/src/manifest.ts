@@ -1,3 +1,4 @@
+import { lingguangSearchSource } from "./search.js";
 import { LINGGUANG_ACTIONS, LINGGUANG_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
@@ -18,6 +19,7 @@ const SPARK_BYTES = MATERIAL_BYTES;
 export const lingguangManifest: PluginManifest = {
   plugin_uuid: LINGGUANG_PLUGIN_ID,
   sync: lingguangSync,
+  search: { sources: [lingguangSearchSource] },
   version: "0.1.0",
   name: "灵光",
   name_text: { key: "lingguang.directory.name" },

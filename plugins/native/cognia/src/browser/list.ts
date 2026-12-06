@@ -18,7 +18,7 @@ export const domainSelect = (page: CogniaPage): string => `<select class="mw-sel
 
 const filtering = (page: CogniaPage): boolean => Boolean(filterValue(page, "search") || filterValue(page, "domain") || filterValue(page, "source"));
 
-function materialRow(page: CogniaPage, m: Workspace["materials"][number]): string {
+function materialRow(page: CogniaPage, m: Workspace["items"][number]): string {
   const domain = page.state.domains.find((d) => d.id === m.domain_id)?.name || uiText.text("cognia.domain.unfiled");
   return `<article class="cognia-row"><input type="checkbox" class="mw-check" data-cognia-select="${esc(m.id)}" aria-label="${tx(page, "cognia.list.select-material")} ${esc(m.title)}" ${page.selected.has(m.id) ? "checked" : ""} ${m.role === "attachment" ? "disabled" : ""}>`
     + `<button type="button" class="cognia-entry" data-cognia-id="${esc(m.id)}"><div><strong>${esc(m.title)}</strong><small>${esc(m.path)}</small>${m.excerpt ? `<small>${esc(m.excerpt)}</small>` : ""}</div>`
@@ -38,9 +38,11 @@ export function countSelected(page: CogniaPage): void {
 }
 
 export function renderRows(page: CogniaPage): void {
-  q(page, "[data-cognia-rows]").innerHTML = page.state.materials.length ? page.state.materials.map((m) => materialRow(page, m)).join("") : emptyList(page);
+  const rows = page.state.items;
+  q(page, "[data-cognia-rows]").innerHTML = rows.length ? rows.map(m => materialRow(page, m)).join("")
+    + (page.state.next_cursor ? button(uiText.text("cognia.list.more"), "more") : "") : emptyList(page);
   countSelected(page);
-  const bare = !page.state.materials.length && !filtering(page);
+  const bare = !page.state.items.length && !filtering(page);
   // Search stays (an empty library still answers a search honestly); the domain / source filters and the selection tools wait.
   for (const selector of ["[data-cognia-domain]", "[data-cognia-source]", ".cognia-selection"]) {
     const node = maybe(page, selector);
@@ -86,14 +88,23 @@ function paintManage(page: CogniaPage): void {
 }
 
 /** Reads the library with the filters as they are now; a read that is not the latest is dropped. */
-export async function load(page: CogniaPage): Promise<void> {
+export async function load(page: CogniaPage, more = false, signal?: AbortSignal): Promise<void> {
   const id = ++page.seq;
   const query = new URLSearchParams({ q: filterValue(page, "search"), domain_id: filterValue(page, "domain"), source_id: filterValue(page, "source") });
-  const next = await page.api<Workspace>("?" + query);
-  if (id !== page.seq) return;
-  page.state = next;
+  const filterKey = query.toString();
+  const append = more && page.filterKey === filterKey && page.state.next_cursor !== null;
+  if (append) query.set("cursor", page.state.next_cursor!);
+  else if (page.filterKey === filterKey && page.state.items.length > 30) query.set("page_size", String(page.state.items.length));
+  const next = await page.api<Workspace>("?" + query, undefined, signal);
+  if (signal?.aborted || id !== page.seq) return;
+  page.filterKey = filterKey;
+  page.state = append ? { ...next, items: [...page.state.items, ...next.items] } : next;
   page.loaded = true;
   paintFilters(page);
+  if (query.get("domain_id") !== filterValue(page, "domain") || query.get("source_id") !== filterValue(page, "source")) {
+    await load(page, false, signal);
+    return;
+  }
   paintModel(page);
   renderRows(page);
   notice(page, "");
@@ -101,11 +112,15 @@ export async function load(page: CogniaPage): Promise<void> {
 }
 
 /** A load that tells the person when it fails, in the notice and in place when the initial list never loaded. */
-export const reload = (page: CogniaPage): Promise<void> => load(page).catch((error: unknown) => {
-  const message = messageOf(error);
-  notice(page, message);
-  const rows = q(page, "[data-cognia-rows]");
-  if (!page.loaded || rows.querySelector(".mw-loading")) {
-    rows.innerHTML = `<div class="mw-empty mw-empty--error" role="alert"><p>${esc(message)}</p>${button(uiText.text("common.control.retry"), "reload")}</div>`;
-  }
-});
+export const reload = (page: CogniaPage, signal?: AbortSignal): Promise<void> => {
+  const seq = page.seq + 1;
+  return load(page, false, signal).catch((error: unknown) => {
+    if (signal?.aborted || page.seq !== seq) return;
+    const message = messageOf(error);
+    notice(page, message);
+    const rows = q(page, "[data-cognia-rows]");
+    if (!page.loaded || rows.querySelector(".mw-loading")) {
+      rows.innerHTML = `<div class="mw-empty mw-empty--error" role="alert"><p>${esc(message)}</p>${button(uiText.text("common.control.retry"), "reload")}</div>`;
+    }
+  });
+};

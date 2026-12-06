@@ -83,7 +83,7 @@ for (const change of ["disable", "disconnect"] as const) test(`Cognia packed Pro
   else withConnectorConnections(f.home, store => store.disconnect(f.connection.connection_id));
   assert.equal((await f.bound.discover()).find(d => d.capability_id === actions.synthesize.capability_id)!.availability.available, false);
   release.resolve(); await rejected;
-  assert.equal((await f.bound.invoke(actions.workspace, {})).drafts.length, 0);
+  assert.equal((await f.bound.invoke(actions.drafts, {})).items.length, 0);
   await assert.rejects(f.bound.invoke(actions.synthesize, { material_ids: [material.id] }), { code: "actions.connection_required" });
   assert.equal(requests, 1);
 });
@@ -122,7 +122,7 @@ for (const protocol of ["http", "https"]) test(`configured Cognia model runs thr
     const pending = f.host.actionClient(f.reference).invoke({ actor_id: "network-user", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS, signal: abort.signal }, actions.synthesize, { material_ids: [material.id] });
     const rejected = assert.rejects(pending);
     await entered.promise; abort.abort(); await rejected;
-    assert.equal(requests, 2); assert.equal((await f.bound.invoke(actions.workspace, {})).drafts.length, 1);
+    assert.equal(requests, 2); assert.equal((await f.bound.invoke(actions.drafts, {})).items.length, 1);
   } finally { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); setDefaultCACertificates(priorCAs); rmSync(certificates, { recursive: true, force: true }); }
 });
 

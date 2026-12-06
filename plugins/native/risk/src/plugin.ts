@@ -23,7 +23,7 @@ export function createRiskPlugin(): PluginDefinition {
     const subjects: ActionClient = { discover: () => directory.discover(), discoverOne: (_caller, reference) => directory.discoverOne(reference), invoke: (_caller, reference, input) => directory.invoke(reference, input) };
     const read: RiskActionPorts["read"] = run => run(reader);
     const ports: RiskActionPorts = {
-      read,
+      read, ui: context.services?.ui,
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), tx => run(new RiskStore(tx), tx)),
       readSubject: async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context,
       schedule: (reference, input) => directory.invoke(reference, input),

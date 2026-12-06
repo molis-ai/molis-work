@@ -1,5 +1,5 @@
 import { cogniaApi } from "./request.js";
-import type { CogniaApi, CogniaClientHost, Draft, Flow, Material, Preview, Receipt, Workspace } from "./types.js";
+import type { CogniaApi, CogniaClientHost, Draft, DraftSummary, Flow, Material, Preview, Receipt, Workspace } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -13,7 +13,12 @@ export interface CogniaPage {
   readonly content: HTMLElement;
   readonly submit: HTMLButtonElement;
   state: Workspace;
-  selected: Set<string>;
+  selected: Map<string, number>;
+  filterKey: string;
+  draftRows: readonly DraftSummary[];
+  draftCursor: string | null;
+  draftSeq: number;
+  reading: { id: string; revision?: string | number } | null;
   /** The material open in the reader. */
   cur: Material | null;
   etag: string;
@@ -46,8 +51,8 @@ export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPag
     host, root, api: cogniaApi(host),
     dialog: part<HTMLDialogElement>("[data-cognia-dialog]"), form: part<HTMLFormElement>("[data-cognia-form]"),
     content: part("[data-cognia-dialog-content]"), submit: part<HTMLButtonElement>("[data-cognia-submit]"),
-    state: { materials: [], domains: [], sources: [], drafts: [], ai_available: false, ai_runtime: null, ai_unavailable_reason: null },
-    selected: new Set(), cur: null, etag: "", preview: null, receipt: null, draft: null, flow: "", busy: false, loaded: false, seq: 0, opened: 0,
+    state: { items: [], next_cursor: null, domains: [], sources: [], ai_available: false, ai_runtime: null, ai_unavailable_reason: null },
+    selected: new Map(), filterKey: "", draftRows: [], draftCursor: null, draftSeq: 0, reading: null, cur: null, etag: "", preview: null, receipt: null, draft: null, flow: "", busy: false, loaded: false, seq: 0, opened: 0,
     timer: undefined, returnFocus: null, listScroll: 0, listFocus: null,
   };
 }

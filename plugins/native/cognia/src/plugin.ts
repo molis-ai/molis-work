@@ -29,7 +29,7 @@ export function createCogniaPlugin(): PluginDefinition {
       } : { unavailableReason: state && !state.available ? state.reason : "请先在「模型设置」里连接文字模型" };
     };
     return { kind: "app", sync: syncBindings(context), views: [cogniaUiContribution], routes: cogniaRoutes(context),
-      actions: createCogniaActionHandlers({ ...stores, model, ai: caller => ({ ...model(), signal: caller.signal }), actions,
+      actions: createCogniaActionHandlers({ ...stores, ui: context.services?.ui, model, ai: caller => ({ ...model(), signal: caller.signal }), actions,
         scan: (grantId, path, signal) => scanCogniaDirectory(context.services?.directory, grantId, path, signal) }) };
   } };
 }

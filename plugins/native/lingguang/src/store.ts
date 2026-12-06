@@ -1,3 +1,4 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createHash } from "node:crypto";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -71,15 +72,36 @@ export class LingguangStore {
     this.release();
   }
 
-  /** The kept sparks, newest first, each with its first line instead of its body: a list never reads whole bodies. */
+  /** The index source needs the complete collection to calculate its collection revision. */
   list(): LingguangSparkSummary[] {
-    // A first line sits at the start, after at most a few blank lines; the head read is enough to find it.
-    const rows = this.db.all(`SELECT id, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, status, created_at, updated_at
-      FROM sparks WHERE status = 'inbox' ORDER BY created_at DESC, rowid DESC`) as unknown as SparkRow[];
-    return rows.map(row => {
+    const items: LingguangSparkSummary[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = this.listPage({ cursor });
+      items.push(...page.items);
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    return items;
+  }
+
+  /** Newest captures first. The cursor keeps both sort keys even if its row has since moved or been discarded. */
+  listPage({ cursor, page_size = 30 }: PageRequest): Page<LingguangSparkSummary> {
+    let after: [string, number] | undefined;
+    if (cursor != null) {
+      let key: unknown;
+      try { key = JSON.parse(cursor); } catch { /* invalid cursor below */ }
+      if (!Array.isArray(key) || key.length !== 2 || typeof key[0] !== "string" || !Number.isSafeInteger(key[1])) throw lingguangErrors.invalid("翻页标记无效");
+      after = [key[0], key[1]];
+    }
+    const rows = this.db.all(`SELECT rowid AS position, id, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, status, created_at, updated_at
+      FROM sparks WHERE status = 'inbox' ${after ? "AND (created_at, rowid) < (?, ?)" : ""} ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+      [...(after ?? []), Math.min(page_size + 1, Number.MAX_SAFE_INTEGER)]) as unknown as (SparkRow & { position: number })[];
+    const shown = rows.slice(0, page_size);
+    const last = shown.at(-1);
+    return { items: shown.map(row => {
       const { body, ...spark } = fromSparkRow(row, this.partition);
       return { ...spark, summary: sparkSummaryText(body) };
-    });
+    }), next_cursor: rows.length > shown.length && last ? JSON.stringify([last.created_at, last.position]) : null };
   }
 
   get(id: string): LingguangSpark {
@@ -93,14 +115,14 @@ export class LingguangStore {
    * created the first time, wherever that spark lives now; another input under the same id is refused, so a save is
    * never silently dropped in favour of someone else's spark.
    */
-  create(input: { title?: string; body?: string; request_id?: string }): LingguangSpark {
+  create(input: { title?: string; body?: string; request_id?: string }, inserted?: (id: string) => void): LingguangSpark {
     const body = input.body ?? "";
     const title = normalizeTitle(input.title ?? "", body) || "未命名灵光";
-    if (!input.request_id) return this.insertSpark(title, body);
-    return this.once(input.request_id, fingerprint("create", title, body), () => this.insertSpark(title, body));
+    if (!input.request_id) return this.insertSpark(title, body, inserted);
+    return this.once(input.request_id, fingerprint("create", title, body), () => this.insertSpark(title, body, inserted));
   }
 
-  private insertSpark(title: string, body: string): LingguangSpark {
+  private insertSpark(title: string, body: string, inserted?: (id: string) => void): LingguangSpark {
     const now = new Date().toISOString();
     const record: LingguangSpark = {
       id: crypto.randomUUID(),
@@ -113,6 +135,7 @@ export class LingguangStore {
       updated_at: now,
     };
     this.db.run("INSERT INTO sparks (id, title, body, source_kind, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [record.id, record.title, record.body, record.source_kind, record.status, record.created_at, record.updated_at]);
+    inserted?.(record.id);
     return record;
   }
 
@@ -177,10 +200,10 @@ export class LingguangStore {
    * earlier attempt of the same move put; without (a copy) it is an independent spark of the same words (without its brainstorms), and the
    * same request makes the same one.
    */
-  putRecord(record: PlacementRecord, requestId: string, targetId?: string): LingguangSpark {
+  putRecord(record: PlacementRecord, requestId: string, targetId?: string, inserted?: (id: string) => void): LingguangSpark {
     const carried = carriedSpark(record);
     if (targetId === undefined) {
-      return this.once("copy:" + requestId, fingerprint("copy", carried.title, carried.body), () => this.insertSpark(carried.title, carried.body));
+      return this.once("copy:" + requestId, fingerprint("copy", carried.title, carried.body), () => this.insertSpark(carried.title, carried.body, inserted));
     }
     if (carried.shared) throw lingguangErrors.invalid("这条灵光和其他灵光在同一场头脑风暴里，移走会让那场对话缺了它；可以复制到别处");
     return this.transaction(() => {
@@ -204,6 +227,7 @@ export class LingguangStore {
         for (const message of talk.messages) this.db.run("INSERT INTO messages (id, conversation_id, role, body, created_at) VALUES (?, ?, ?, ?, ?)",
           [message.id, talk.id, message.role, message.body, message.created_at]);
       }
+      inserted?.(targetId);
       return this.get(targetId);
     });
   }
@@ -229,7 +253,7 @@ export class LingguangStore {
    * Move sparks out of the list, keeping their data. `expected_updated_at` is the same guard `update` has, per spark: the copy
    * the caller decided on. A spark that has changed since (words written elsewhere) is not discarded, and nothing in the batch is.
    */
-  discard(ids: readonly string[], expected?: Readonly<Record<string, string>>): void {
+  discard(ids: readonly string[], expected?: Readonly<Record<string, string>>, changed?: (id: string) => void): void {
     const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
     if (!unique.length) throw lingguangErrors.invalid("先选至少一条");
     if (Object.keys(expected ?? {}).some(id => !unique.includes(id))) throw lingguangErrors.invalid("expected_updated_at 只能写所选灵光的 id");
@@ -241,6 +265,7 @@ export class LingguangStore {
         if (current.status === "discarded") continue;
         const now = new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString();
         this.db.run("UPDATE sparks SET status = ?, updated_at = ? WHERE id = ?", ["discarded", now, current.id]);
+        changed?.(current.id);
       }
     });
   }

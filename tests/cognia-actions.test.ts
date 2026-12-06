@@ -52,7 +52,7 @@ test("Cognia capabilities are discovered in its partition without UI; grants and
   await assert.rejects(agent.invoke(actions.scan, { grant_id: "denied", path: "." }), { code: "actions.forbidden" }, "the audience, not just the permission, keeps a non-person out");
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Stored", body: "Original Home data" });
   assert.equal((await readonly.invoke(actions.read, { id: material.id })).material.body, "Original Home data");
-  assert.equal((await other.read()).materials.length, 0);
+  assert.equal((await other.read()).items.length, 0);
   // An identity named in the input is dropped before the handler: the material is the caller's own.
   const spoof = (await f.bound.invoke(actions.createMaterial, { title: "spoof", body: "x", actor_id: "spoofed-actor" } as never)).material;
   assert.equal((await f.bound.invoke(actions.read, { id: spoof.id })).material.body, "x");
@@ -69,11 +69,11 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
   const { domain } = await f.bound.invoke(actions.createDomain, { name: "资料" });
   const input = { kind: "markdown" as const, name: "Upload", domain_id: domain.id, files: [file("source.md", "# Source\nEvidence"), file("active.svg", '<svg onload="alert(1)"></svg>')] };
   const { preview } = await uploaded.invoke(actions.preview, input);
-  assert.equal((await f.read()).materials.length, 0);
+  assert.equal((await f.read()).items.length, 0);
   const [a, b] = await Promise.all([uploaded.invoke(actions.commit, { preview_id: preview.id }), uploaded.invoke(actions.commit, { preview_id: preview.id })]);
   assert.deepEqual(a, b); assert.equal(a.receipt.added, 2);
-  const material = (await f.read()).materials.find(m => m.path === "source.md")!;
-  const svg = (await f.read()).materials.find(m => m.path === "active.svg")!;
+  const material = (await f.read()).items.find(m => m.path === "source.md")!;
+  const svg = (await f.read()).items.find(m => m.path === "active.svg")!;
   assert.equal(Buffer.from((await uploaded.invoke(actions.download, { id: svg.id })).data, "base64").toString(), '<svg onload="alert(1)"></svg>');
   const next = await uploaded.invoke(actions.preview, { ...input, source_id: a.receipt.source_id, files: [file("source.md", "Changed")] });
   await uploaded.invoke(actions.commit, { preview_id: next.preview.id });
@@ -101,7 +101,7 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
   assert.equal(again.preview.entries.find(entry => entry.path === "local.md")!.status, "unchanged", "and the same file is unchanged, not imported again");
   await assert.rejects(f.bound.invoke(actions.scan, { grant_id: "missing", path: "." }), /授权|目录/);
   await f.bound.invoke(actions.deleteSource, { id: a.receipt.source_id });
-  assert.ok(!(await f.read()).materials.some(m => m.id === material.id));
+  assert.ok(!(await f.read()).items.some(m => m.id === material.id));
   assert.equal((await f.bound.invoke(actions.read, { id: material.id, revision: 2 })).material.body, "Changed");
 });
 
@@ -115,7 +115,7 @@ test("conflicting previews roll back all files, cancellation removes preview, an
   const next = await f.bound.invoke(actions.preview, { ...importInput, files: [file("a.md", "latest")] });
   await f.bound.invoke(actions.commit, { preview_id: next.preview.id });
   await assert.rejects(f.bound.invoke(actions.commit, { preview_id: stale.preview.id }), { code: "cognia.conflict" });
-  assert.equal((await f.read()).materials.length, 1);
+  assert.equal((await f.read()).items.length, 1);
   await f.bound.invoke(actions.cancel, { preview_id: stale.preview.id });
   await assert.rejects(f.bound.invoke(actions.commit, { preview_id: stale.preview.id }), { code: "cognia.not_found" });
   await f.bound.invoke(actions.deleteDomain, { id: domain.id });
@@ -132,7 +132,7 @@ test("model wait permits real edits; generated draft uses selected fixed snapsho
   const pending = f.bound.invoke(actions.synthesize, { material_ids: [material.id] });
   await started.promise;
   await f.bound.invoke(actions.updateMaterial, { id: material.id,etag:(await f.bound.invoke(actions.read,{id:material.id})).etag, title: "Changed title", body: "Latest evidence" });
-  assert.equal((await f.read()).drafts.length, 0);
+  assert.equal((await f.bound.invoke(actions.drafts, {})).items.length, 0);
   release.resolve("# Finding\nSelected evidence [S1]");
   const { draft } = await pending;
   assert.equal(draft.references[0]!.revision, 1); assert.equal(draft.references[0]!.body, "Original evidence");
@@ -140,7 +140,7 @@ test("model wait permits real edits; generated draft uses selected fixed snapsho
   const saved = await f.bound.invoke(actions.saveDraft, { id: draft.id });
   assert.equal((await f.bound.invoke(actions.saveDraft, { id: draft.id })).material.id, saved.material.id);
   await f.bound.invoke(actions.archiveDraft, { id: draft.id });
-  assert.equal((await f.read()).drafts.length, 0);
+  assert.equal((await f.bound.invoke(actions.drafts, {})).items.length, 0);
   assert.equal((await f.bound.invoke(actions.read, { id: saved.material.id })).references[0]!.revision, 1);
   await f.bound.invoke(actions.deleteMaterial, { id: material.id });
   assert.equal((await f.bound.invoke(actions.read, { id: material.id, revision: 1 })).material.body, "Original evidence");
@@ -154,7 +154,7 @@ test("domain deleted during generation cannot reappear as a dangling draft class
   const pending = f.bound.invoke(actions.synthesize, { material_ids: [material.id] }); const rejected = assert.rejects(pending, { code: "cognia.not_found" });
   await started.promise; await f.bound.invoke(actions.deleteDomain, { id: domain.id });
   release.resolve("# Finding\nEvidence [S1]"); await rejected;
-  assert.equal((await f.read()).drafts.length, 0); assert.equal((await f.read()).domains.length, 0);
+  assert.equal((await f.bound.invoke(actions.drafts, {})).items.length, 0); assert.equal((await f.read()).domains.length, 0);
 });
 
 test("query filters evidence by domain; failure, cancellation and invalid citations never persist a draft", async t => {
@@ -169,7 +169,7 @@ test("query filters evidence by domain; failure, cancellation and invalid citati
   output = "# Wrong\n[S9]"; await assert.rejects(f.bound.invoke(actions.query, { question: "知识导入", domain_id: domain.id }), /引用/);
   const controller = new AbortController(); controller.abort();
   await assert.rejects(f.service.invoke({ ...f.caller, signal: controller.signal }, actions.query, { question: "知识导入", domain_id: domain.id }));
-  assert.equal((await f.read()).drafts.length, 1);
+  assert.equal((await f.bound.invoke(actions.drafts, {})).items.length, 1);
   const store = openCogniaStore(f.home, "a"); try { assert.equal(store.drafts().length, 1); } finally { store.close(); }
 });
 
@@ -185,4 +185,24 @@ test("explicit material versions select what the user saw, including deleted cur
   for (const input of [{}, { material_refs, material_ids: [material.id] }, { material_refs: [...material_refs, ...material_refs] }, { material_refs: [{ id: material.id, revision: 0 }] }]) {
     await assert.rejects(f.bound.invoke(actions.synthesize, input), { code: "actions.input_invalid" });
   }
+});
+
+test("Cognia search and library cursors reach matches beyond the initial page after its last row is deleted", async t => {
+  const f = fixture(t);
+  const files = Array.from({ length: 35 }, (_, i) => file("match-" + i + ".md", "# Étoile " + i));
+  const { preview } = await f.bound.invoke(actions.preview, { kind: "markdown", name: "Stars", files: [...files, file("other.md", "Cloud")] });
+  await f.bound.invoke(actions.commit, { preview_id: preview.id });
+  const query = "éTOILE";
+  const first = await f.bound.invoke(actions.search, { query });
+  assert.ok(first.next_cursor);
+  const library = await f.bound.invoke(actions.workspace, { query, page_size: 2 });
+  assert.deepEqual(library.items.map(row => row.id), first.items.slice(0, 2).map(row => row.id));
+  assert.ok(library.next_cursor);
+  const following = await f.bound.invoke(actions.workspace, { query, cursor: library.next_cursor, page_size: 2 });
+  assert.deepEqual(following.items.map(row => row.id), first.items.slice(2, 4).map(row => row.id));
+
+  await f.bound.invoke(actions.deleteMaterial, { id: first.items.at(-1)!.id });
+  const tail = await f.bound.invoke(actions.search, { query, cursor: first.next_cursor });
+  assert.equal(tail.next_cursor, null);
+  assert.deepEqual([...first.items, ...tail.items].map(row => row.path).sort(), files.map(row => row.path).sort());
 });

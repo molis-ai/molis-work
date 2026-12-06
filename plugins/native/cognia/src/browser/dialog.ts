@@ -4,7 +4,8 @@ import { ROLE_KEY, SKIP_REASON_KEY, STATUS_KEY } from "./labels.js";
 import { domainSelect, field, options } from "./list.js";
 import { renderMarkdown, renderReferences } from "./markdown.js";
 import { fail, q, tx, type CogniaPage } from "./page.js";
-import type { Draft, Flow, ImportEntry } from "./types.js";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { Draft, DraftSummary, Flow, ImportEntry } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -88,12 +89,23 @@ export function showDraft(page: CogniaPage, draft: Draft): void {
   draft.saved_id ? "cognia.draft.open-saved" : "cognia.draft.save");
 }
 
-export function showDrafts(page: CogniaPage): void {
-  const drafts = page.state.drafts;
-  show(page, "cognia.action.drafts", "drafts", drafts.length
-    ? drafts.map((d) => button(`${d.title} · ${uiText.text(d.saved_id ? "cognia.draft.saved" : "cognia.draft.pending")}`, "draft", `data-id="${esc(d.id)}"`)).join("")
-    : `<p>${tx(page, "cognia.draft.none")}</p>`, "cognia.dialog.close");
-  page.submit.hidden = true;
+export async function showDrafts(page: CogniaPage, more = false, signal?: AbortSignal): Promise<void> {
+  const seq = ++page.draftSeq;
+  if (!signal && !more) {
+    show(page, "cognia.action.drafts", "drafts", "", "cognia.dialog.close");
+    page.submit.hidden = true;
+  }
+  const query = new URLSearchParams();
+  if (more && page.draftCursor) query.set("cursor", page.draftCursor);
+  if (signal && page.draftRows.length > 30) query.set("page_size", String(page.draftRows.length));
+  const result = await page.api<Page<DraftSummary>>("/drafts?" + query, undefined, signal);
+  if (signal?.aborted || seq !== page.draftSeq || !page.dialog.open || page.flow !== "drafts") return;
+  page.draftRows = more ? [...page.draftRows, ...result.items] : result.items;
+  page.draftCursor = result.next_cursor;
+  page.content.innerHTML = page.draftRows.length
+    ? page.draftRows.map(d => button(`${d.title} · ${uiText.text(d.saved_id ? "cognia.draft.saved" : "cognia.draft.pending")}`, "draft", `data-id="${esc(d.id)}"`)).join("")
+      + (result.next_cursor ? button(uiText.text("cognia.list.more"), "more-drafts") : "")
+    : `<p>${tx(page, "cognia.draft.none")}</p>`;
 }
 
 /** Asking the model: `query` searches the domain for the answer; otherwise the chosen materials (fixed versions) are synthesized. */

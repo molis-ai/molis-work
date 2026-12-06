@@ -4,6 +4,8 @@
 
 包名：`@molis-ai/molis-work-plugin-risk`。工作区内部包，是每个项目 Plugin Runtime 的一个插件（`createRiskPlugin()`，登记上的 `project_runtime`），不在宿主里手写装配。需求见 [specs/risk-plugin/spec.md](../../../specs/risk-plugin/spec.md)，设计见 [implementation.md](../../../specs/risk-plugin/implementation.md)。
 
+`risk.list` 与 `risk.links.find` 接受 `cursor`、`page_size`，返回 `items` 和 `next_cursor`。总览和两个关联选择框都能翻到最后一页。负责人和已关联类型取自整个项目，翻页时都可用于筛选。风险发生变化后，页面、首页卡片和搜索源按当前分区刷新。重新显示总览或详情时会重读本地状态，编辑草稿继续保留。详情里的复查状态由 Schedule 提供。
+
 ## 从哪里读代码
 
 公开入口是 [src/index.ts](src/index.ts)。

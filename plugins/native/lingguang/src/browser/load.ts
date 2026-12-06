@@ -1,5 +1,6 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { LingguangPage, SparkSummary } from "./types.js";
+import type { LingguangPage, Spark, SparkSummary } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -26,41 +27,56 @@ export function installLoad(page: LingguangPage): void {
   };
 
   page.openWanted = async () => {
-    const record = s.wantedId ? s.records.find((item) => item.id === s.wantedId) : undefined;
-    if (!record) return;
-    s.wantedId = null;
-    s.wantedByLink = false;
-    if (s.selected?.id === record.id) { page.resumeEditor(record.id); return; }
-    if (s.selected) await page.save();
-    s.picks = new Set([record.id]);
-    await page.openRecord(record.id);
-    page.renderList();
+    const id = s.wantedId, byLink = s.wantedByLink;
+    if (!id || s.loadingFor === id) return;
+    if (s.selected?.id === id) { s.wantedId = null; page.resumeEditor(id); return; }
+    s.loadingFor = id;
+    try {
+      if (s.selected) await page.save();
+      if (s.wantedId !== id) return;
+      let spark: Spark | undefined;
+      try { spark = (await request<{ spark: Spark }>("GET", `${api}/${encodeURIComponent(id)}`)).spark; }
+      catch (error) { if (![403, 404].includes((error as { status?: number }).status ?? 0)) throw error; }
+      if (s.wantedId !== id || !page.life.alive) return;
+      if (spark?.status === "inbox") {
+        s.picks = new Set([id]);
+        page.fillEditor(spark);
+        page.markSelected(id);
+      } else if (byLink) {
+        el.workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+        if (byLink !== "quiet") page.showNote(uiText.text("lingguang.error.gone"), true);
+      }
+    } finally {
+      if (s.wantedId === id) { s.wantedId = null; s.wantedByLink = false; }
+      if (s.loadingFor === id) s.loadingFor = null;
+    }
   };
 
-  page.loadList = async () => {
+  page.loadList = async (mode, signal) => {
     const seq = ++s.listSeq;
-    s.loadingFor = s.wantedId;
-    const payload = await request<{ sparks?: SparkSummary[] }>("GET", api).finally(() => { if (seq === s.listSeq) s.loadingFor = null; });
-    if (seq !== s.listSeq) return;
-    s.records = payload.sparks || [];
-    s.picks = new Set([...s.picks].filter((id) => s.records.some((item) => item.id === id)));
-    if (s.selected && !s.records.some((item) => item.id === s.selected?.id)) page.closeWorkspace();
-    page.renderList();
-    if (s.selected) {
-      const open = s.selected, next = s.records.find((item) => item.id === open.id);
-      if (next) page.markSelected(next.id);
+    const current = () => !signal?.aborted && page.life.alive && seq === s.listSeq;
+    if (!current()) return;
+    const append = mode === "more" || mode === "all";
+    let cursor = append ? s.nextCursor : null;
+    if (append && cursor === null) return;
+    const items: SparkSummary[] = append ? [...s.records] : [];
+    do {
+      const query = new URLSearchParams();
+      if (cursor !== null) query.set("cursor", cursor);
+      else if (s.records.length > 30) query.set("page_size", String(s.records.length));
+      const result = await request<Page<SparkSummary>>("GET", query.size ? api + "?" + query : api, undefined, signal);
+      if (!current()) return;
+      for (const spark of result.items) items.push(spark);
+      cursor = result.next_cursor;
+    } while (mode === "all" && cursor !== null);
+    s.records = items;
+    s.nextCursor = cursor;
+    if (cursor === null) {
+      const present = new Set(items.map(row => row.id));
+      s.picks = new Set([...s.picks].filter(id => present.has(id)));
+      if (s.selected && !present.has(s.selected.id) && el.saveStatus.dataset.mwState === "saved") page.closeWorkspace();
     }
-    // Whichever load fills the list settles a spark asked for by link (an overtaken load leaves it to the newer one).
-    const wanted = s.wantedId;
-    if (wanted && s.records.some((item) => item.id === wanted)) void page.openWanted().catch((error: unknown) => page.showNote(messageOf(error), true));
-    else if (wanted && s.wantedByLink) {
-      // A link from elsewhere (a todo's source, an old tab) can name one that was discarded: say so instead of opening nothing,
-      // and tell the workbench so it does not carry it as what the person is looking at. A quiet reopen says nothing.
-      const quiet = s.wantedByLink === "quiet";
-      s.wantedId = null;
-      s.wantedByLink = false;
-      el.workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: wanted } }));
-      if (!quiet) page.showNote(uiText.text("lingguang.error.gone"), true);
-    }
+    page.renderList(signal);
+    if (s.selected) page.markSelected(s.selected.id);
   };
 }

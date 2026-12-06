@@ -8,9 +8,13 @@ import type { RiskStore } from "./store.js";
 
 const subjectReader = defineSubjectContextAction("risk.subject.read", 1, RISK_KIND, "风险", [...RISK_READ]);
 
+const kinds = [{ kind: RISK_KIND, title: "风险", surface: RISK_PROJECT_PLUGIN_ID }];
+const entries = defineSearchEntriesAction("risk.search.entries", 1, kinds, "风险", [...RISK_READ]);
+export const riskSearchSource = { kinds, list_action: entries.capability_id, refresh: {} };
+
 /** Risk's part in the system search and in reading an object by its kind: open and closed risks alike, opened in Risk. */
 export const riskSearchActions = {
-  entries: defineSearchEntriesAction("risk.search.entries", 1, [{ kind: RISK_KIND, title: "风险", surface: RISK_PROJECT_PLUGIN_ID }], "风险", [...RISK_READ]),
+  entries,
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 

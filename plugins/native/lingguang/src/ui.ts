@@ -77,6 +77,7 @@ export function renderLingguangWorkbench(_model: LingguangUiModel): string {
       </div>
       <p class="lingguang-placement-line" data-placement-target></p>
       <div data-lingguang-rows role="listbox" aria-multiselectable="true" aria-label="${uiText("lingguang.page.title")}"></div>
+      <button type="button" class="mw-btn mw-btn--ghost" data-lingguang-more hidden>${uiText("lingguang.list.more")}</button>
     </div>
     <div class="plugin-stage-workspace" data-lingguang-stage-workspace hidden>
       <div class="plugin-stage-detail-bar">

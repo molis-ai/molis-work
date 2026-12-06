@@ -4,9 +4,13 @@ import { cogniaErrors, type Material } from "./types.js";
 
 const subjectReader = defineSubjectContextAction("cognia.subject.read", 1, "cognia_material", "Cognia 资料", ["cognia:read"], "project");
 
+const kinds = [{ kind: "cognia_material", title: "资料", surface: "cognia" }];
+const entries = defineSearchEntriesAction("cognia.search.entries", 1, kinds, "Cognia 资料", ["cognia:read"], "project");
+export const cogniaSearchSource = { kinds, list_action: entries.capability_id, refresh: {} };
+
 /** Cognia's part in the system search: the person's imported knowledge (not attachments), in the partition it is enabled in. */
 export const cogniaSearchActions = {
-  entries: defineSearchEntriesAction("cognia.search.entries", 1, [{ kind: "cognia_material", title: "资料", surface: "cognia" }], "Cognia 资料", ["cognia:read"], "project"),
+  entries,
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
   /** The side panel's file tab (specs/archive/side-panel): the person's knowledge by folder; previews read `subject`. */
   files: defineFileEntriesAction("cognia.files.entries", 1, [{ kind: "cognia_material", title: "资料", surface: "cognia" }], "Cognia 资料", ["cognia:read"], "project"),

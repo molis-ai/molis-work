@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,7 +41,9 @@ test("a request id names one save: the same input repeats, another input under i
 
 test("lingguang.create refuses a reused request id for different content, whoever asks", async t => {
   const store = fixture(t);
-  const handlers = createLingguangActionHandlers({ ...ownLingguangStores(run => run(store)), modelAvailability: () => ({ available: false }) });
+  const notices: (InvalidateTarget | undefined)[] = [];
+  const handlers = createLingguangActionHandlers({ ...ownLingguangStores(run => run(store)), modelAvailability: () => ({ available: false }),
+    ui: { invalidate: target => { notices.push(target); } } });
   const handler = handlers.find(handler => handler.capability_id === "lingguang.create")!;
   const caller = (actor: string) => ({ actor_id: actor, project_id: "P", audience: "mcp", principal: { kind: "mcp_client", client_id: actor }, permissions: ["lingguang:write"], beforeEffect: async () => {} }) as never;
   const create = async (actor: string, input: Record<string, string>) => (await handler.handle(caller(actor), input)) as { spark: { id: string } };
@@ -48,6 +51,8 @@ test("lingguang.create refuses a reused request id for different content, whoeve
   await assert.rejects(create("mcp:B", { title: "B idea", body: "B body", request_id: "req-1" }), { code: "lingguang.request_conflict" });
   assert.equal((await create("mcp:A", { title: "A idea", body: "A body", request_id: "req-1" })).spark.id, a.spark.id);
   assert.deepEqual(store.list().map(spark => spark.title), ["A idea"]);
+  assert.deepEqual(notices, [{ topics: ["self", "search"], subjects: [{ kind: "lingguang_spark", id: a.spark.id }] }],
+    "the successful insert invalidates its subject once; a rejected change and a replay keep the original result");
 });
 
 test("a delivery retried after the person moved its spark makes no second one; a copy retry returns the same copy", t => {
@@ -97,4 +102,17 @@ test("a discard without a named copy goes as before, one already discarded is no
   assert.throws(() => store.discard([b.id], { [a.id]: a.updated_at }), { code: "lingguang.invalid" });
   assert.equal(store.get(b.id).status, "inbox");
   assert.throws(() => store.in("Q").discard([a.id, b.id], { [b.id]: b.updated_at }), { code: "lingguang.not_found" }, "another partition's library has neither");
+});
+
+test("Lingguang's next page survives discarding the cursor row and a newer capture", t => {
+  const store = fixture(t);
+  const records = ["first", "second", "third", "fourth"].map(body => store.create({ body }));
+  const page = store.listPage({ page_size: 2 });
+  assert.deepEqual(page.items.map(row => row.summary), ["fourth", "third"]);
+  assert.ok(page.next_cursor);
+  store.discard([records[2]!.id]);
+  store.create({ body: "captured later" });
+  const next = store.listPage({ cursor: page.next_cursor, page_size: 2 });
+  assert.deepEqual(next.items.map(row => row.summary), ["second", "first"]);
+  assert.equal(next.next_cursor, null);
 });

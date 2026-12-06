@@ -25,7 +25,7 @@ export function createLingguangPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new LingguangStore(transaction, partition))),
     };
     const model = context.services?.model, materials = context.services?.materials;
-    const ports: LingguangActionPorts = { ...stores,
+    const ports: LingguangActionPorts = { ...stores, ui: context.services?.ui,
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置文字模型，再继续对话" },
       ...(model ? { completeText: async (prompt, options) => (await model.complete(prompt, { signal: options.signal, onText: options.onText })).text } : {}),
       ...(materials?.extract ? { readFile: async (input, caller) => {
@@ -47,7 +47,9 @@ function lingguangRoutes(context: PluginStartContext) {
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   return [
-    route(lingguangActions.list, "lingguang.list", () => ({})),
+    route(lingguangActions.list, "lingguang.list", ({ query }) => ({
+      ...(query.cursor !== undefined && { cursor: query.cursor }), ...(query.page_size !== undefined && { page_size: Number(query.page_size) }),
+    })),
     route(lingguangActions.create, "lingguang.create", fields),
     route(lingguangActions.get, "lingguang.get", request => ({ id: request.params.id })),
     route(lingguangActions.update, "lingguang.update", identified),

@@ -18,6 +18,7 @@ export const ACTION_TEXT = {
   "cognia.import.cancel": ["cognia.cap.import-cancel.title", "cognia.cap.import-cancel.description"],
   "cognia.knowledge.synthesize": ["cognia.cap.knowledge-synthesize.title", "cognia.cap.knowledge-synthesize.description"],
   "cognia.knowledge.query": ["cognia.cap.knowledge-query.title", "cognia.cap.knowledge-query.description"],
+  "cognia.draft.list": ["cognia.cap.draft-list.title", "cognia.cap.draft-list.description"],
   "cognia.draft.get": ["cognia.cap.draft-get.title", "cognia.cap.draft-get.description"],
   "cognia.draft.save": ["cognia.cap.draft-save.title", "cognia.cap.draft-save.description"],
   "cognia.draft.archive": ["cognia.cap.draft-archive.title", "cognia.cap.draft-archive.description"],

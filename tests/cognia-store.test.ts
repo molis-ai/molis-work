@@ -243,3 +243,19 @@ test("F-plugins-rest-07: batch_bytes check does not poison subsequent small file
   assert.equal(scanned.files[4]?.reason, "超过文件或批次大小限制");
   assert.equal(scanned.files[4]?.data, undefined);
 }));
+
+test("Cognia draft pages keep their order across archiving and expose the current adoption in the summary", fixture(store => {
+  const make = (id: string) => store.addDraft({ id, title: id, body: "notes", domain_id: null, references: [], mode: "query", saved_id: null, created_at: new Date().toISOString() });
+  const older = make("older"), newer = make("newer");
+  const first = store.draftPage({ page_size: 1 });
+  assert.deepEqual(first.items.map(row => row.id), [newer.id]);
+  assert.ok(first.next_cursor);
+  store.archiveDraft(newer.id);
+  make("after-first-page");
+  const saved = store.saveDraft(older.id);
+  const last = store.draftPage({ cursor: first.next_cursor, page_size: 1 });
+  assert.deepEqual(last.items.map(row => [row.id, row.saved_id]), [[older.id, saved.id]]);
+  assert.equal(last.next_cursor, null);
+  assert.equal("references" in last.items[0]!, false);
+  assert.deepEqual(store.draft(older.id).references, []);
+}));

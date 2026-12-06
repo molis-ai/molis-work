@@ -1,31 +1,37 @@
 import { escapeHtml as esc, icon, renderAlert, renderButton, renderCollapsible, renderEmpty, renderFrame, renderPopover } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { act, choices, severityGrid, statusMark, text } from "./parts.js";
 import type { RiskPage, RiskRow, RiskStatus } from "./types.js";
 
 /** The project's risks, grouped by status (design A): a row of filters, then open, mitigating, accepted; closed ones folded at the end. */
 
-const PAGE_SIZE = 100;
-
-export async function loadOverview(page: RiskPage, more = false): Promise<void> {
+export async function loadOverview(page: RiskPage, more = false, signal?: AbortSignal): Promise<void> {
   const { state } = page;
+  if (signal?.aborted) return;
   const epoch = ++state.overviewEpoch;
-  const current = () => page.scope.alive && state.overviewEpoch === epoch && state.view === "overview";
+  const current = () => !signal?.aborted && page.scope.alive && state.overviewEpoch === epoch && state.view === "overview";
   const { status, impact, owner_name, linked, linkedSubject } = state.filter;
-  state.loading = !more;
-  if (!more) page.render();
+  if (!signal && !more) { state.loading = true; page.render(); }
   try {
-    const answer = await page.call<{ risks: RiskRow[]; owners: string[]; next_cursor: string | null }>("risk.list", {
-      status, limit: PAGE_SIZE, ...(impact ? { impact } : {}), ...(owner_name ? { owner_name } : {}),
-      ...(linkedSubject ? { linked: linkedSubject } : linked ? { unlinked: linked === "none" } : {}),
-      ...(more && state.next ? { cursor: state.next } : {}) });
+    const filter = { status, ...(impact ? { impact } : {}), ...(owner_name ? { owner_name } : {}),
+      ...(linkedSubject ? { linked: linkedSubject } : linked ? { unlinked: linked === "none" } : {}) };
+    const rows: RiskRow[] = [];
+    let cursor = more ? state.next : null;
+    let facets: { owners: string[]; linked_kinds: string[] };
+    do {
+      const answer = await page.call<Page<RiskRow> & typeof facets>("risk.list", { ...filter, cursor });
+      if (!current()) return;
+      rows.push(...answer.items);
+      facets = answer;
+      cursor = answer.next_cursor;
+    } while (signal && cursor && rows.length < state.rows.length);
+    const anyClosed = !more && !rows.length && status === "open" && !impact && !owner_name && !linked && !linkedSubject
+      ? (await page.call<Page<RiskRow>>("risk.list", { status: "closed", page_size: 1 })).items.length > 0 : false;
     if (!current()) return;
-    // No open risk under the default view is not no risk: a project whose risks are all closed still reaches them (RISK-04).
-    const anyClosed = !more && !answer.risks.length && status === "open" && !impact && !owner_name && !linked && !linkedSubject
-      ? (await page.call<{ risks: RiskRow[] }>("risk.list", { status: "closed", limit: 1 })).risks.length > 0 : false;
-    if (!current()) return;
-    state.rows = more ? [...state.rows, ...answer.risks] : answer.risks;
-    state.owners = answer.owners;
-    state.next = answer.next_cursor;
+    state.rows = more ? [...state.rows, ...rows] : rows;
+    state.owners = facets.owners;
+    state.linkedKinds = facets.linked_kinds.filter(kind => page.host.surfaceFor(kind));
+    state.next = cursor;
     state.anyClosed = anyClosed;
     state.overviewError = "";
   } catch (error) {
@@ -34,19 +40,15 @@ export async function loadOverview(page: RiskPage, more = false): Promise<void> 
     // Not read is not none: the page says it could not read, never that there are no risks.
     state.overviewError = error instanceof Error ? error.message : "";
   } finally {
-    if (state.overviewEpoch === epoch) state.loading = false;
+    if (current()) state.loading = false;
   }
-  if (current()) page.render();
+  if (current() && !(signal && state.pop === "linked")) page.render();
 }
 
 const filtered = (page: RiskPage) => {
   const { impact, owner_name, linked, linkedSubject } = page.state.filter;
   return Boolean(impact || owner_name || linked || linkedSubject);
 };
-
-/** The kinds already linked on screen that an installed plugin still opens: no dead kind, no raw kind. */
-const linkedKinds = (page: RiskPage): string[] =>
-  [...new Set(page.state.rows.flatMap(risk => risk.links.filter(link => page.host.surfaceFor(link.kind)).map(link => link.kind)))].slice(0, 8);
 
 function linkFilterPicker(): string {
   return renderPopover({ preview: true, className: "rk-pop rk-pop--form", body: `<form data-rk-form="linked-search"><label class="rk-label" for="rk-linked-query">${
@@ -56,7 +58,7 @@ function linkFilterPicker(): string {
 
 function filterBar(page: RiskPage, count: number): string {
   const { filter, owners } = page.state;
-  const kinds = linkedKinds(page);
+  const kinds = page.state.linkedKinds;
   const select = (label: string, key: string, value: string, options: readonly [string, string][]) =>
     `<label class="rk-filter"><span>${esc(label)}</span><select class="mw-select mw-select--sm" data-slot="select" data-rk-filter="${key}">${options
       .map(([option, name]) => `<option value="${esc(option)}"${option === value ? " selected" : ""}>${esc(name)}</option>`).join("")}</select></label>`;

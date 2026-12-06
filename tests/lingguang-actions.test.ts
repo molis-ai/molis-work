@@ -52,7 +52,7 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     assert.equal((await bound.invoke(actions.get, { id: received.subject.id })).spark.body, "Written via business action");
     await assert.rejects(client.invoke({ ...caller, allowed_capability_ids: [content.receive.capability_id] }, content.receive,
       { title: "Bypass", body: "Must not write", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
-    assert.equal((await bound.invoke(actions.list, {})).sparks.length, 2);
+    assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
     const edited = (await bound.invoke(actions.update, { id: spark.id, body: "Edited", expected_updated_at: spark.updated_at })).spark;
     await assert.rejects(bound.invoke(actions.update, { id: spark.id, body: "Lost update", expected_updated_at: spark.updated_at }), { code: "lingguang.conflict" });
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.body, "Edited");
@@ -62,7 +62,7 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     await assert.rejects(bound.invoke(actions.discard, { ids: [spark.id, foreign] }), { code: "lingguang.not_found" });
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.status, "inbox", "batch failure is atomic");
     await bound.invoke(actions.discard, { ids: [received.subject.id] });
-    assert.deepEqual((await bound.invoke(actions.list, {})).sparks.map(row => row.id), [spark.id]);
+    assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id), [spark.id]);
     await host.closeProject(ref);
     assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark, edited, "reopening Runtime retains original data");
   });
@@ -76,7 +76,7 @@ test("lingguang.discard with the updated_at of the copy that was read keeps a sp
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.status, "inbox", "refused: the spark and its words stay");
     const current = (await bound.invoke(actions.get, { id: spark.id })).spark;
     await bound.invoke(actions.discard, { ids: [spark.id], expected_updated_at: { [spark.id]: current.updated_at } });
-    assert.deepEqual((await bound.invoke(actions.list, {})).sparks, [], "the copy that is current goes");
+    assert.deepEqual((await bound.invoke(actions.list, {})).items, [], "the copy that is current goes");
     // The input says what it is: a map of id to updated_at, strings only, and only for the sparks named in ids.
     await assert.rejects(client.invoke(caller, actions.discard, { ids: [spark.id], expected_updated_at: { [spark.id]: 5 } } as never), { code: "actions.input_invalid" });
     await assert.rejects(client.invoke(caller, actions.discard, { ids: [spark.id], expected_updated_at: "now" } as never), { code: "actions.input_invalid" });
@@ -188,7 +188,7 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
     assert.deepEqual([refusedReply.type, refusedReply.status, refusedReply.code], ["error", 503, "actions.connection_required"]);
     for (const old of ["/api/lingguang", "/api/plugins/lingguang"]) assert.equal((await fetch(origin + `/projects/${project.project_id}` + old)).status, 404);
     assert.equal((await bound.invoke(actions.getConversation, { id: state.conversation.id })).messages.length, 0);
-    assert.equal((await bound.invoke(actions.list, {})).sparks.length, 1);
+    assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
     // The page's own discard: the copy it read is named, and a spark written to since is refused (409) and stays.
     const blank = (await http(path, {})).spark;
     await bound.invoke(actions.update, { id: blank.id, body: "Written elsewhere", expected_updated_at: blank.updated_at });
@@ -211,7 +211,7 @@ test("a reply waiting on the model does not hold the project's other operations 
     try {
       // While the model has not answered, reads and writes of the same project still complete.
       const listed = await Promise.race([bound.invoke(actions.list, {}), new Promise<never>((_, reject) => setTimeout(() => reject(new Error("held in line")), 2000))]);
-      assert.equal(listed.sparks.length, 1);
+      assert.equal(listed.items.length, 1);
       await bound.invoke(actions.create, { title: "Meanwhile" });
     } finally { release.resolve(); }
     const state = await reply;
@@ -323,7 +323,7 @@ test("LG-REVERT-01 lingguang.revert refuses a spark changed since it was noted a
       { code: "actions.forbidden" }, "the same permission as discard");
     assert.deepEqual(actions.revert.action.permissions, actions.discard.action.permissions);
     await bound.invoke(actions.revert, { id: spark.id, expected_updated_at: edited.updated_at });
-    assert.deepEqual((await bound.invoke(actions.list, {})).sparks.map(row => row.id), [], "out of the list");
+    assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id), [], "out of the list");
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.status, "discarded", "the record is kept");
   });
 });

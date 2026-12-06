@@ -8,7 +8,7 @@ import { riskMethods } from "./methods.js";
 import { riskPresentation, riskPresentationActions } from "./presentation.js";
 import { riskSync } from "./replication.js";
 import { riskReviewActions, SCHEDULE_TASKS } from "./review.js";
-import { riskSearchActions } from "./search.js";
+import { riskSearchActions, riskSearchSource } from "./search.js";
 import { RISK_UI_CONTRIBUTION_ID } from "./ui.js";
 
 const RISK_ACTIONS = [...Object.values(riskActions), ...Object.values(riskReviewActions), ...riskPresentationActions, riskSearchActions.entries, riskSearchActions.subject];
@@ -33,6 +33,8 @@ export const riskManifest: PluginManifest = {
     { permission: "actions:delegate", reason: "按你的权限核对要关联的内容，并在 Schedule 里安排或归档风险复查", reason_text: { key: "risk.permission.actions-delegate.reason" } },
   ],
   presentation: riskPresentation,
+  home: { refresh: {} },
+  search: { sources: [riskSearchSource] },
   actions: localizeManifestActions(RISK_ACTIONS, ACTION_TEXT),
   methods: riskMethods.map(({ body: _body, body_by_locale: _localized, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
@@ -61,9 +63,9 @@ export const riskManifest: PluginManifest = {
     contributions: [RISK_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "overview", slot: "navigator", title: "风险", title_text: { key: "risk.view.overview" }, contribution_id: RISK_UI_CONTRIBUTION_ID, icon: "shield", hue: "orange",
-        order: 44, accepts_objects: true },
+        order: 44, refresh: { revalidate_on_visible: true }, accepts_objects: true },
       // An open that names one risk (from a Goal's concern, the Assistant, search) lands here first (§4.3); 展开 opens it on the stage.
-      { view_id: "record", slot: "side", title: "风险", title_text: { key: "risk.view.record" }, contribution_id: RISK_UI_CONTRIBUTION_ID, icon: "shield", opens_items: true },
+      { view_id: "record", slot: "side", title: "风险", title_text: { key: "risk.view.record" }, contribution_id: RISK_UI_CONTRIBUTION_ID, icon: "shield", refresh: { revalidate_on_visible: true }, opens_items: true },
     ],
   },
 };

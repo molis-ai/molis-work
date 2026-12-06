@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-lingguang";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
@@ -69,7 +70,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   part("[data-lingguang=directory]").contains = () => true;
   Object.assign(globalThis, {
     document: { querySelector: (selector: string) => selector === "[data-lingguang=workbench]" ? workbench : null, createElement: () => element(), addEventListener() {}, hidden: false },
-    window: { dispatchEvent() {}, addEventListener() {} },
+    window: { dispatchEvent() {}, addEventListener() {}, removeEventListener() {} },
     location: { search: "" },
   });
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -78,7 +79,12 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     calls.push({ method, path: parsed.pathname, body, keepalive: init?.keepalive });
     if (parsed.pathname === "/api/placement/describe") return json({ associations: [] });
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks") {
-      if (method === "GET") return json({ sparks: [...store.values()].filter(item => item.status === "inbox") });
+      if (method === "GET") {
+        const records = [...store.values()].filter(item => item.status === "inbox");
+        const start = Number(parsed.searchParams.get("cursor") ?? 0), size = Number(parsed.searchParams.get("page_size") ?? 30);
+        return json({ items: records.slice(start, start + size).map(({ body, ...item }) => ({ ...item, summary: body.split("\n")[0] })),
+          next_cursor: start + size < records.length ? String(start + size) : null });
+      }
       created += 1;
       const made = spark(`S${created}`, String(body.title ?? "未命名灵光"), String(body.body ?? ""));
       store.set(made.id, made);
@@ -116,11 +122,16 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   }) as typeof fetch;
   const restoreText = installPageClientText("zh", chinesePagePacks("lingguang"));
   const factory = Function(`return (${LINGGUANG_CLIENT_FACTORY_SCRIPT})`)() as (host: ReturnType<typeof lingguangHost>) => void;
-  factory(lingguangHost(lifetime));
+  let refresh: ((event: RefreshEvent) => void | Promise<void>) | undefined;
+  factory(lingguangHost(lifetime, { onRefresh(handler: NonNullable<typeof refresh>) {
+    refresh = handler;
+    return () => { refresh = undefined; };
+  } }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
     store, calls, fire, parts, part, lifetime,
+    async refresh(event: RefreshEvent) { assert.ok(refresh); await refresh(event); },
     editorOpen: () => part("[data-lingguang-stage-workspace]").hidden === false,
     expanded: () => attributes.get("data-expanded"),
     /** What the surface tells the Assistant and the placement bar it has in hand (null before the page has said anything). */
@@ -616,5 +627,35 @@ test("RAC-1844 a file's reading with no title of its own is kept under the file'
   const page = await mounted([], { reading: { text: "正文" } });
   try {
     assert.equal(await titleKeptFrom(page, "a".repeat(79) + "🟢尾尾尾.md"), "a".repeat(79) + "🟢", "79 'a' and the 🟢: 80 characters");
+  } finally { page.restore(); }
+});
+
+test("Lingguang can open an off-page spark and refresh only the affected editor while respecting cancellation", async () => {
+  const records = Array.from({ length: 32 }, (_, i) => spark("note-" + i, "Idea " + i, "Original"));
+  const controller = new AbortController();
+  let abortRead = false;
+  const page = await mounted(records, { afterGet: () => { if (abortRead) controller.abort(); } });
+  try {
+    const more = page.part("[data-lingguang-more]");
+    assert.equal(more.hidden, false);
+    await page.workbenchSelects("note-31");
+    assert.equal(page.context()?.object?.id, "note-31");
+    const reads = () => page.calls.filter(call => call.method === "GET" && call.path.endsWith("/note-31")).length;
+    const before = reads();
+    const target = (id: string) => ({ subjects: [{ kind: "lingguang_spark", id }] });
+    await page.refresh({ trigger: "invalidated", target: target("note-0"), signal: controller.signal });
+    assert.equal(reads(), before, "another spark does not reread this editor");
+
+    page.store.set("note-31", { ...records[31]!, body: "Edited elsewhere", updated_at: "2026-10-10T00:00:00.000Z" });
+    abortRead = true;
+    await page.refresh({ trigger: "invalidated", target: target("note-31"), signal: controller.signal });
+    assert.ok(controller.signal.aborted, "the read was in flight");
+    assert.equal(page.part("[data-lingguang-body]").value, "Original");
+    abortRead = false;
+    await page.refresh({ trigger: "manual", signal: new AbortController().signal });
+    assert.equal(page.part("[data-lingguang-body]").value, "Edited elsewhere");
+    await page.fire(click("[data-lingguang-more]"));
+    assert.equal(more.hidden, true);
+    assert.equal(page.context()?.object?.id, "note-31");
   } finally { page.restore(); }
 });

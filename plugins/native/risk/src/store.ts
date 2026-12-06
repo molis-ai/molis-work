@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { riskErrors } from "./error.js";
 import { RISK_EDIT_FIELDS, type RiskEditField, type RiskEvent, type RiskEventKind, type RiskLevel, type RiskLink, type RiskListFilter,
   type RiskRecord, type RiskRow, type RiskStatus } from "./model.js";
@@ -55,7 +56,7 @@ export class RiskStore {
    * One page of the overview: one statement for the risks and one for their links, never one request per risk (N42–N56). Newest
    * change first; `cursor` is the last row of the page before (`next_cursor`), so a page stays put while risks are added.
    */
-  list(filter: RiskListFilter = {}, page: { limit?: number; cursor?: string } = {}): { risks: RiskRow[]; next_cursor: string | null } {
+  list(filter: RiskListFilter = {}, page: PageRequest = {}): Page<RiskRow> {
     const where: string[] = [], parameters: (string | number)[] = [];
     const status = filter.status ?? "open";
     if (status === "open") where.push("status <> 'closed'");
@@ -72,10 +73,10 @@ export class RiskStore {
       const [updatedAt, riskId] = cursorOf(page.cursor);
       where.push("(updated_at < ? OR (updated_at = ? AND risk_id > ?))"); parameters.push(updatedAt, updatedAt, riskId);
     }
-    const limit = Math.min(RISK_PAGE.max, Math.max(1, Math.trunc(page.limit ?? RISK_PAGE.default)));
+    const limit = Math.min(RISK_PAGE.max, Math.max(1, Math.trunc(page.page_size ?? RISK_PAGE.default)));
     const rows = this.db.all(`SELECT ${ITEM_COLUMNS} FROM risk_items ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY updated_at DESC, risk_id LIMIT ?`, [...parameters, limit + 1]).map(recordOf);
     const more = rows.length > limit, shown = rows.slice(0, limit);
-    if (shown.length === 0) return { risks: [], next_cursor: null };
+    if (shown.length === 0) return { items: [], next_cursor: null };
     const links = new Map<string, ActionSubject[]>();
     for (const row of this.db.all(`SELECT risk_id, subject_kind, subject_id FROM risk_links WHERE risk_id IN (${shown.map(() => "?").join(", ")})
         ORDER BY added_at, subject_kind, subject_id`, shown.map(risk => risk.risk_id))) {
@@ -83,13 +84,18 @@ export class RiskStore {
       links.set(id, [...links.get(id) ?? [], subjectOf(row)]);
     }
     const last = shown[shown.length - 1]!;
-    return { risks: shown.map(risk => ({ ...risk, links: links.get(risk.risk_id) ?? [] })),
+    return { items: shown.map(risk => ({ ...risk, links: links.get(risk.risk_id) ?? [] })),
       next_cursor: more ? Buffer.from(JSON.stringify([last.updated_at, last.risk_id])).toString("base64url") : null };
   }
 
   /** Every risk of the project, closed ones too, for the search source (which pages them itself). */
   all(): RiskRecord[] {
     return this.db.all(`SELECT ${ITEM_COLUMNS} FROM risk_items ORDER BY updated_at DESC, risk_id`).map(recordOf);
+  }
+
+  /** All linked kinds in the project, including those outside the currently displayed page. */
+  linkedKinds(): string[] {
+    return this.db.all("SELECT DISTINCT subject_kind FROM risk_links ORDER BY subject_kind").map(row => text(row, "subject_kind"));
   }
 
   /** The names people have given as owners in this project, for the overview's filter. */
@@ -162,23 +168,25 @@ export class RiskStore {
   }
 
   /** Links an object; linking one already there changes nothing. A closed risk keeps its links as they were. */
-  link(tx: PluginDatabaseTransaction, riskId: string, subject: ActionSubject, actorId: string, now: string, touch = true): void {
+  link(tx: PluginDatabaseTransaction, riskId: string, subject: ActionSubject, actorId: string, now: string, touch = true): boolean {
     const risk = this.get(riskId, tx);
     if (touch && risk.status === "closed") throw riskErrors.closed("这条风险已关闭，重新打开后才能改关联");
-    if (this.links(riskId, tx).some(link => sameSubject(link.subject, subject))) return;
+    if (this.links(riskId, tx).some(link => sameSubject(link.subject, subject))) return false;
     tx.run("INSERT INTO risk_links (risk_id, subject_kind, subject_id, added_by, added_at) VALUES (?, ?, ?, ?, ?)", [riskId, subject.kind, subject.id, actorId, now]);
-    if (!touch) return;
+    if (!touch) return true;
     this.event(tx, riskId, "linked", { subject }, actorId, now);
     tx.run("UPDATE risk_items SET revision = revision + 1, updated_at = ? WHERE risk_id = ?", [now, riskId]);
+    return true;
   }
 
-  unlink(tx: PluginDatabaseTransaction, riskId: string, subject: ActionSubject, actorId: string, now: string): void {
+  unlink(tx: PluginDatabaseTransaction, riskId: string, subject: ActionSubject, actorId: string, now: string): boolean {
     const risk = this.get(riskId, tx);
     if (risk.status === "closed") throw riskErrors.closed("这条风险已关闭，重新打开后才能改关联");
     const removed = tx.run("DELETE FROM risk_links WHERE risk_id = ? AND subject_kind = ? AND subject_id = ?", [riskId, subject.kind, subject.id]).changes;
-    if (Number(removed) === 0) return;
+    if (Number(removed) === 0) return false;
     this.event(tx, riskId, "unlinked", { subject }, actorId, now);
     tx.run("UPDATE risk_items SET revision = revision + 1, updated_at = ? WHERE risk_id = ?", [now, riskId]);
+    return true;
   }
 
   private event(tx: PluginDatabaseTransaction, riskId: string, kind: RiskEventKind, detail: RiskEvent["detail"], actorId: string, now: string): string {

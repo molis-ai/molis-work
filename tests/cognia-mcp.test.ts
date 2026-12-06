@@ -50,9 +50,9 @@ test("standard Cognia MCP clients share real imports and fixed bytes, isolate Ho
     const receipt = (await call(restarted, "import.commit", { preview_id: preview.id })).receipt;
     assert.deepEqual((await call(restarted, "import.commit", { preview_id: preview.id })).receipt, receipt);
     const id = receipt.material_ids[0];
-    assert.equal((await call(reader, "material.search", { query: "Evidence" })).materials[0].id, id);
+    assert.equal((await call(reader, "material.search", { query: "Evidence" })).items[0].id, id);
     assert.equal(Buffer.from((await call(reader, "material.download", { id, revision: 1 })).data, "base64").toString(), "# Evidence\nOriginal bytes");
-    assert.equal((await call(b, "workspace.get")).materials.length, 0);
+    assert.equal((await call(b, "workspace.get")).items.length, 0);
     assert.equal((await reader.callTool({ name: tool("material.create"), arguments: { title: "denied", body: "x" } })).isError, true);
     assert.equal((await reader.callTool({ name: tool("directory.scan"), arguments: { path: homes[0]!.home } })).isError, true);
     // A project named in the arguments is dropped before the handler (W1-b): the read is this connection's own project, the same as without it.
@@ -66,7 +66,7 @@ test("standard Cognia MCP clients share real imports and fixed bytes, isolate Ho
     assert.equal((await call(reader, "material.get", { id: manual.id })).material.body, "Newest");
     await call(restarted, "material.delete", { id: manual.id });
     await call(restarted, "source.delete", { id: receipt.source_id });
-    assert.equal((await call(reader, "workspace.get")).materials.length, 0);
+    assert.equal((await call(reader, "workspace.get")).items.length, 0);
     assert.equal((await call(reader, "material.get", { id, revision: 1 })).material.body, "# Evidence\nOriginal bytes");
     const store = openCogniaStore(homes[0]!.home, projects.get(homes[0]!)!.project_id); try { assert.equal(store.read(id, 1).body, "# Evidence\nOriginal bytes"); assert.equal(store.materials().length, 0); } finally { store.close(); }
     // Cognia writes in its partition while the project is not open; the project's knowledge then waits for its next search there,

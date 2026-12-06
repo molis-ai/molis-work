@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { riskActions } from "@molis-ai/molis-work-plugin-risk";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -212,26 +213,14 @@ test("F-plugins-rest-w2-14 F-plugins-rest-w2-15: Risk preserves unsaved drafts a
   })()`);
   await evaluate(`(() => { const s = document.querySelector('select[data-rk-filter=impact]'); s.value = 'high'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await browser.waitFor("window.riskRace.listHigh.ready");
-  // While the first high-impact list read is held in flight, create a newer high-impact risk and trigger the real assistant-effect reload.
-  const pageId = await browser.evaluate<string>("document.querySelector('[data-work-surface=\"risk\"]')?.dataset.pluginPage ?? ''");
-  assert.ok(pageId, "risk plugin page handle must be present");
-  const createResponse = await fetch(`${origin}/projects/${projectId}/api/host/plugin-page-actions`, {
-    method: "POST",
-    headers: {
-      accept: "application/json",
-      origin,
-      "content-type": "application/json",
-      "x-molis-work-control-token": browser.controlToken,
-      "x-molis-work-idempotency-key": randomUUID(),
-      "x-molis-plugin-page": pageId,
-    },
-    body: JSON.stringify({
-      reference: { capability_id: "risk.create", version: 1 },
-      input: { title: "最新高影响风险", statement: "并发刷新期间新增的高影响风险", impact: "high", likelihood: "high" },
-    }),
+  // A write from another caller must refresh this frame while its older list read is still held.
+  const host = browser.localHost;
+  assert.ok(host);
+  const reference = molisWorkHostProjectReference({ projectId, databasePath: browser.databasePath });
+  const caller = await host.localPersonContext(reference);
+  await host.actionClient(reference).invoke(caller, riskActions.create, {
+    title: "最新高影响风险", statement: "并发刷新期间新增的高影响风险", impact: "high", likelihood: "high",
   });
-  assert.equal(createResponse.status, 200, `expected risk.create to succeed: ${await createResponse.text()}`);
-  await evaluate(`window.dispatchEvent(new CustomEvent('molis:assistant-effect', { detail: { capability_id: 'risk.create' } }))`);
   await waitFor("document.querySelectorAll('[data-risk-row]').length === 2 && document.querySelector('[data-risk-body]').textContent.includes('最新高影响风险')");
   await browser.evaluate("window.riskRace.listHigh.release()");
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");

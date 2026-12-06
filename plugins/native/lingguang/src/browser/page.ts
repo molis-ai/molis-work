@@ -7,7 +7,7 @@ const uiText = globalThis.t;
 function elementsOf(workbench: HTMLElement): Elements {
   const $ = <T extends Element = HTMLElement>(selector: string): T => required<T>(workbench, selector);
   return {
-    workbench, list: $("[data-lingguang=directory]"), rowsEl: $("[data-lingguang-rows]"), empty: $("[data-lingguang-empty]"),
+    workbench, list: $("[data-lingguang=directory]"), rowsEl: $("[data-lingguang-rows]"), more: $("[data-lingguang-more]"), empty: $("[data-lingguang-empty]"),
     workspace: $("[data-lingguang-stage-workspace]"), titleEl: $("[data-lingguang-editor-title]"), titleInput: $("[data-lingguang-title]"),
     bodyInput: $("[data-lingguang-body]"), editorPane: $("[data-lingguang-pane=editor]"), chatPane: $("[data-lingguang-pane=chat]"),
     selectionBar: $("[data-lingguang-selection]"), selectedCountEl: $("[data-lingguang-selected-count]"), note: $("[data-lingguang-note]"),
@@ -20,7 +20,7 @@ function elementsOf(workbench: HTMLElement): Elements {
 }
 
 const freshState = (): LingguangState => ({
-  records: [], picks: new Set(), selected: null, editorBase: null, conversation: null, saveTimer: undefined, listSeq: 0,
+  records: [], picks: new Set(), selected: null, editorBase: null, conversation: null, saveTimer: undefined, listSeq: 0, nextCursor: null,
   saveQueue: Promise.resolve(), sending: false, fresh: new Map(), fates: new Map(), shownMessages: [], loadingFor: null,
   wantedId: null, wantedByLink: false,
 });

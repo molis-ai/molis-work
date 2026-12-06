@@ -43,6 +43,7 @@ export interface UiViewDeclaration {
   /**
    * Record kinds this view opens in place: when the shell opens one of them (a search hit, a restored tab, a link) it opens this view
    * and sends it `open-record`, which the page answers through `onOpenRecord`. Omitted, the shell opens such a record as an item tab.
+   * Only the plugin that provides the record (its `plugin_uuid`) is matched: another plugin declaring the same kind never receives it.
    */
   readonly record_kinds?: readonly string[];
   /** Another plugin's page may embed this view, naming this plugin by its UUID in `ui.embedded_plugins`. Omitted means it cannot. */

@@ -22,7 +22,7 @@ import { residentManagement } from "./fixtures/resident-management.js";
 // person-only actions the interface does. The route is behind the resident service's gate; a package that does not verify or is not in the
 // format is refused before anything is written; without --confirm nothing is installed; no resident Host means no install in the command's own process.
 
-const ROUTE = "/api/internal/plugin-install";
+const ROUTE = "/api/internal/action-service";
 const mac = { skip: process.platform !== "darwin", timeout: 240_000 };
 const launcher = fileURLToPath(new URL("../apps/desktop/launchers/cli/main.ts", import.meta.url));
 const run = promisify(execFile);
@@ -39,7 +39,7 @@ async function setup(t: Parameters<typeof residentManagement>[0]) {
   const env = await residentManagement(t, { completeText: null });
   const homeId = createHash("sha256").update(resolve(env.home)).digest("hex");
   const send = async (body: Record<string, unknown>, overrides: Record<string, string | undefined> = {}) => {
-    const response = await fetch(env.origin + ROUTE, { method: "POST", headers: env.headers(overrides), body: JSON.stringify({ home_id: homeId, project_id: env.project.project_id, ...body }) });
+    const response = await fetch(env.origin + ROUTE, { method: "POST", headers: env.headers({ "x-molis-work-operation": "plugin.install", ...overrides }), body: JSON.stringify({ operation: "plugin.install", home_id: homeId, project_id: env.project.project_id, ...body }) });
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
   const records = () => env.host.withProject(env.reference, runtime => pluginInstallRecords(runtime.store.db).list().filter((item: PluginInstanceRecord) => item.plugin_id === PACKAGE_PLUGIN_ID));

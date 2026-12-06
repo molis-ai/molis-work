@@ -128,7 +128,7 @@ test("official MCP process uses the shared Host registry and durable writes with
     const token = (await readFile(join(home, "config/web-control-token"), "utf8")).trim();
     const wrongHome = new LocalActionGatewayClient({ url: origin, homeDirectory: home + "-other", credentialHomeDirectory: home, controlToken: token, clientId: caller.actor_id, projectId: project.project_id });
     await assert.rejects(wrongHome.discover(caller), { code: "actions.home_mismatch" });
-    const send = (body: unknown, authorized = true) => fetch(origin + ACTION_GATEWAY_PATH, { method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), ...(authorized ? { "x-molis-work-control-token": token, "x-molis-work-client-proof": proofFor(home, caller.actor_id, body) } : {}) }, body: JSON.stringify(body) });
+    const send = (body: unknown, authorized = true) => fetch(origin + ACTION_GATEWAY_PATH, { method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": String((body as { operation?: unknown }).operation), ...(authorized ? { "x-molis-work-control-token": token, "x-molis-work-client-proof": proofFor(home, caller.actor_id, body) } : {}) }, body: JSON.stringify(body) });
     const envelope = { home_id: actionGatewayHomeId(home), project_id: project.project_id };
     assert.equal((await send({ ...envelope, operation: "discover" }, false)).status, 403);
     assert.equal((await send({ ...envelope, operation: "discover", permissions: ["notes:write"] })).status, 400);
@@ -137,7 +137,7 @@ test("official MCP process uses the shared Host registry and durable writes with
     await assert.rejects(gateway.discover({ ...caller, audit_actor_id: "web-user" }), { code: "actions.scope_mismatch" });
     assert.equal((await send([])).status, 400);
     const invalidJson = await fetch(origin + ACTION_GATEWAY_PATH, { method: "POST", headers: {
-      origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token,
+      origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token, "x-molis-work-operation": "discover",
     }, body: "{" });
     assert.equal(invalidJson.status, 400);
     assert.equal((await invalidJson.json() as { code: string }).code, "actions.input_invalid");
@@ -378,7 +378,8 @@ async function residentCallIdFixture() {
   const gateway = new LocalActionGatewayClient({ url: origin, homeDirectory: home, clientId: caller.actor_id, projectId: project.project_id });
   const token = served.controlToken;
   const send = (body: unknown) => fetch(origin + ACTION_GATEWAY_PATH, { method: "POST", body: JSON.stringify(body), headers: {
-    origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token, "x-molis-work-client-proof": proofFor(home, caller.actor_id, body) } });
+    origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token, "x-molis-work-client-proof": proofFor(home, caller.actor_id, body),
+    "x-molis-work-operation": String((body as { operation?: unknown }).operation) } });
   const envelope = { home_id: actionGatewayHomeId(home), project_id: project.project_id };
   const stop = async () => { await served.close(); await host.close(); await rm(home, { recursive: true, force: true }); };
   return { home, project, served, host, caller, gateway, saveView, lookView, send, envelope, stop, ran: () => ran };
@@ -505,7 +506,7 @@ test("gateway discoverOne queries a single action natively over HTTP without ful
     assert.equal(stale.status, 409);
     assert.equal((await stale.json() as { code: string }).code, "actions.host_replaced");
     const unauthenticated = await fetch(served.origin + ACTION_GATEWAY_PATH, { method: "POST",
-      headers: { origin: served.origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": served.controlToken },
+      headers: { origin: served.origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": served.controlToken, "x-molis-work-operation": "discoverOne" },
       body: JSON.stringify({ ...envelope, operation: "discoverOne", capability: { capability_id: save.capability_id, version: save.version } }) });
     assert.equal(unauthenticated.status, 403);
     assert.equal(discoverCalls, 0);

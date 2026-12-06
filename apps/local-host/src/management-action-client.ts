@@ -10,11 +10,9 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import { invokeProjectReviewManagement } from "./project-review-entry.js";
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { assertOwnedCatalog, assertCurrentCatalog } from "./catalog-schema.js";
-import { actionGatewayHomeId } from "./action-gateway.js";
+import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
 import type { ManagementActionReference } from "./management-reference.js";
-
-export const MANAGEMENT_ACTION_PATH = "/api/internal/management-action";
 
 /** Catalog ownership is read without creating, upgrading or writing a Home. Project facts stay in Projects. */
 export function catalogManagementProjects(home:string) {
@@ -114,9 +112,9 @@ export function residentManagementActions(options: {
       await options.ensureResident(); options.signal?.throwIfAborted();
     }
     const callId = currentCallId() ?? newCallId();
-    const answer = await postToResidentHost({ origin, homeDirectory: options.home, controlToken:options.controlToken, homeId:actionGatewayHomeId(options.home), path: MANAGEMENT_ACTION_PATH, signal: options.signal,
+    const answer = await postToResidentHost({ origin, homeDirectory: options.home, controlToken:options.controlToken, homeId:actionGatewayHomeId(options.home), path: ACTION_GATEWAY_PATH, signal: options.signal,
       retryHint: "请先按调用编号核对结果，不要另起一次管理操作",
-      body: { home_id: actionGatewayHomeId(options.home), database_path: options.databasePath, project_id: options.projectId, call_id: callId,
+      body: { operation: "management.invoke", home_id: actionGatewayHomeId(options.home), database_path: options.databasePath, project_id: options.projectId, call_id: callId,
         capability: { capability_id: reference.capability_id, version: reference.version }, input, ...(evidence !== undefined ? { evidence } : {}) } });
     if (!answer) {
       options.signal?.throwIfAborted();

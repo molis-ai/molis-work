@@ -56,7 +56,7 @@ test("S-07 RAC-105-A-10: unknown context delivery is sent once and a redirect ne
     if (redirect) { response.writeHead(302, { location: `http://127.0.0.1:${targetAddress.port}/secret` }); response.end(); return; }
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { operation: string };
-    if (body.operation === "describe") { response.setHeader("content-type", "application/json"); response.end(JSON.stringify({ instance_id: "one" })); }
+    if (body.operation === "context.describe") { response.setHeader("content-type", "application/json"); response.end(JSON.stringify({ instance_id: "one" })); }
     else { tools++; response.destroy(); }
   });
   await new Promise<void>(resolve => service.listen(0, "127.0.0.1", resolve));
@@ -89,7 +89,7 @@ for (const stop of ["subject", "host"] as const) {
     };
     t.after(() => { files.rename = rename; });
     resident.server.on("request", (request, response) => {
-      if (request.url === "/api/internal/runtime-context") response.once("close", () => { if (!response.writableFinished) disconnected.resolve(); });
+      if (request.url === "/api/internal/action-service") response.once("close", () => { if (!response.writableFinished) disconnected.resolve(); });
     });
     const pending = remote.mcp.callTool("molis_work_v1_context_create_and_bind", { display_name: "Must be rolled back", idempotency_key: `late-${stop}` });
     const refusal = assert.rejects(pending, stop === "subject" ? /主体已变化/ : { code: "actions.host_closed" });

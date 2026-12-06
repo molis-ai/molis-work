@@ -33,7 +33,6 @@ export interface ChooserArrival {
   opened: Readonly<Record<string, string>>;
   /** The project list could not be read: the chooser says so where the list would be, and the personal space still opens. */
   load_error?: boolean;
-  /** An upgrade a start was interrupted in, finished by a later one (upgrade-continuity U3 §3): said once, until it is closed. */
   /** The plugins the Home's pages run, as each project page has them: where a personal search hit opens (BL-041). */
   plugin_directory?: PluginDirectory;
 }

@@ -67,7 +67,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 **开发前阶段规则（用户 2026-11-26 定）：**
 - 1.0.0 对外发布之前，零存量外部用户、零旧 Home 保留、零数据迁移、零历史读时兼容、零开发金样。
 - 所有持久化 SQLite 库、插件库与带版本文件一律固定版本 `1`（`upgrades` 保持空；第 113 批起不再由门禁强制，按开发规范守）；结构变动直接原地修改 v1 基线，版本或结构不符时直接拒绝打开（只有 `search/search.db` 这类可重建的派生索引清空重建）；旧本机开发 Home 直接删除并干净重建。
-- 通用升级引擎代码（Plan A）仅休眠保留在仓库中；存储升级链与合同读取兼容均统一自 1.0.0 首次装到开发机之外的版本起启用（见 [CONTRACT-CHANGES.md](../system/CONTRACT-CHANGES.md) 与 [升级连续性](../../specs/upgrade-continuity/spec.md)）。
+- 通用升级引擎代码（Plan A）仅休眠保留在仓库中；存储升级链与合同读取兼容均统一自 1.0.0 首次装到开发机之外的版本起启用（见 [CONTRACT-CHANGES.md](../system/CONTRACT-CHANGES.md) 与 [升级连续性](../../specs/archive/upgrade-continuity/spec.md)）。
 
 ## 6. 交付状态与尚缺项
 

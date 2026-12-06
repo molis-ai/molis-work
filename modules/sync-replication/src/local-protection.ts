@@ -33,9 +33,8 @@ function syncStoreShapePresent(db:SqliteBaselineDatabase):boolean {
 export function hasProtectedSyncPayloads(home:string,namespace:string):boolean {
   const file=homeSqlitePath(home,'sync');
   if(!existsSync(file))return false;
-  // Read-only, no lock, no write and no upgrade (upgrade-chain-design §2.5): the store's version is classified the one way every open path
-  // classifies it. Older than this build signals the holder of the Home's lock and is refused as storage.upgrade_pending; newer is
-  // storage.store_too_new; tables without a version mark are storage.schema_version_mismatch. Nothing here reads or repairs such a store.
+  // Read-only, no lock, no write: the store's version is checked the one way every open path checks it. Any other version, and tables
+  // without a version mark, are refused as storage.schema_version_mismatch (zero migration). Nothing here reads or repairs such a store.
   return readSqliteStore(file,db=>{
     if(!checkSqliteBaselineVersion(db,file,SYNC_STORE_BASELINE,home))return false;
     if(!syncStoreShapePresent(db))throw storageErrors.schema_structure_mismatch(

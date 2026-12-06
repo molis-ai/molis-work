@@ -8,7 +8,7 @@ import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 
 /**
  * Reads echo what is stored. One historical record that an output contract no longer admits makes the whole read fail (a project page that does
- * not open), so every parameterless read in the directory runs over real data: these fixtures, and the golden Homes (specs/upgrade-continuity/
+ * not open), so every parameterless read in the directory runs over real data: these fixtures, and the golden Homes (specs/archive/upgrade-continuity/
  * golden-replay-design.md §4 step 4). An unexpected error is a broken read, not an acceptable business result.
  *
  * Node runs this file directly from scripts/, so it keeps to syntax that type stripping can erase.

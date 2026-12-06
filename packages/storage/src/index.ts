@@ -14,7 +14,7 @@ export { assertPortableConfig, personalConfigJournal, personalConfigReplica } fr
 export { ensureStorageSpace, readStorageSpace, personalStorageSpace, bindDatabaseSpace, readDatabaseSpace, spaceAssetRef, STORAGE_SPACE_SCHEMA_SQL, type StorageSpace, type SpaceAssetRef } from './space.js';
 export { snapshotFileStat, isSnapshotSqlite, readSnapshotFile, snapshotFileDigest } from "./snapshot-files.js";
 export { backupSnapshotSqlite, type SqliteSnapshotOptions, type SqliteSnapshotInfo } from "./snapshot-sqlite.js";
-export { acquireStorageOwner, acquireStorageOwnerForRecovery, assertStorageOwner, onStorageOwnerRelease, storageOwnerHeldHere, retainStorageOwner, borrowStorageOwner, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles, type StorageOwner, type StorageOwnerBorrow } from "./adapters/storage-owner.js";
+export { acquireStorageOwner, acquireStorageOwnerForRecovery, assertStorageOwner, retainStorageOwner, borrowStorageOwner, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles, type StorageOwner, type StorageOwnerBorrow } from "./adapters/storage-owner.js";
 export { HOME_RESTORE_JOURNAL, assertNoPendingHomeRestore } from "./adapters/home-restore-guard.js";
 
 export {

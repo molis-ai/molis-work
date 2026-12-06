@@ -19,7 +19,6 @@ test("RAC-2372 memory ledger creates and reopens unchanged current complete sche
     const db = new DatabaseSync(join(home, "memory", "memory.db"), { readOnly: true });
     try {
       assert.equal(current, 1);
-      assert.deepEqual(MEMORY_LEDGER_BASELINE.upgrades ?? [], []);
       assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, current);
       assert.deepEqual(describeSqliteSchema(db), shape(true));
       assert.deepEqual(readDatabaseSpace(db), ensureStorageSpace(home));
@@ -35,7 +34,7 @@ test("RAC-2373 a nonempty current memory schema at another version refuses befor
     const db = new DatabaseSync(file); db.exec(sql); db.exec(`INSERT INTO memory_markers VALUES ('owner','retained','time','{}'); PRAGMA user_version = ${newer}`); db.close(); chmodSync(file, 0o600);
     const before = readFileSync(file);
     assert.throws(() => openMemoryLedger({ homeDirectory: home }), (error: { code?: string; details?: { found?: number; expected?: number } }) =>
-      error.code === "storage.store_too_new" && error.details?.found === newer && error.details?.expected === current);
+      error.code === "storage.schema_version_mismatch" && error.details?.found === newer && error.details?.expected === current);
     assert.deepEqual(readFileSync(file), before);
     const kept = new DatabaseSync(file, { readOnly: true });
     try { assert.equal(kept.prepare("SELECT count(*) AS n FROM memory_markers").get()!.n, 1); assert.deepEqual(describeSqliteSchema(kept), shape()); }

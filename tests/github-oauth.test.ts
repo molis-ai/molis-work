@@ -10,7 +10,7 @@ import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-cata
 import { DatabaseSync } from "node:sqlite";
 import { connectorAuthorizationStatus, connectorProtocolSecrets, createPeriodicTasks, withConnectorProtocols, handleLocalConnectorsSettingsHttp, listConnectorConnectionViews, pollDeviceOAuth, registerConnectorDevicePolling, resolveApiConnection, startApiOAuth, startDeviceOAuth,
   withConnectorConnections, type OAuthOwners } from "@molis-ai/molis-work-app-local-host";
-import { createFileSecretStore, runWithMolisWorkHome, SECRET_STORE_FILE } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 // W5-11 slice 8 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md §2.5 "GitHub"): GitHub signs in through the
 // generic OAuth flow by what its declaration says: the web flow for a client of the person's own, the device grant (RFC 8628) for the
@@ -144,11 +144,14 @@ test("RAC-2541: a verification address that is not https, carries an account, po
   assert.equal((await startDeviceOAuth(home, START)).verification_uri, "https://github.com/login/device?user_code=ABCD-EFGH");
 });
 
+/** The vault format this build reads (`security/secrets.json`). */
+const VAULT_VERSION = 1;
+
 test("S-upgrade-too-new-untouched: a vault one version ahead, damaged or holding an entry that is not sealed: the service is not asked for a device code, and the vault is as it was", async t => {
   const vaults = [
-    ["storage.store_too_new", JSON.stringify({ version: SECRET_STORE_FILE.version + 1, backend: "aes-gcm-file", entries: {} }), { code: "storage.store_too_new" }],
-    ["storage.schema_version_mismatch", "{", { code: "storage.schema_version_mismatch" }],
-    ["an entry that is not sealed", JSON.stringify({ version: SECRET_STORE_FILE.version, backend: "aes-gcm-file", entries: { "another-owner:entry": "not-sealed" } }), { code: "storage.secret_entry_invalid" }],
+    ["one version ahead", JSON.stringify({ version: VAULT_VERSION + 1, backend: "aes-gcm-file", entries: {} }), { code: "storage.schema_version_mismatch" }],
+    ["damaged", "{", { code: "storage.schema_version_mismatch" }],
+    ["an entry that is not sealed", JSON.stringify({ version: VAULT_VERSION, backend: "aes-gcm-file", entries: { "another-owner:entry": "not-sealed" } }), { code: "storage.secret_entry_invalid" }],
   ] as const;
   for (const [label, contents, refused] of vaults) await t.test(label, async t => {
     const home = homeOf(t), remote = github(t), vault = join(home, "security", "secrets.json");

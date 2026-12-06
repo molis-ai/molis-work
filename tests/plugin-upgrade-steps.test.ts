@@ -1,22 +1,21 @@
-// UPG1-14: a plugin's upgrade steps, by the one run every plugin gets (specs/upgrade-continuity/upgrade-chain-design.md §2.4). The refusals of a
-// step that reaches past the plugin's own tables are in tests/security-invariants-plugin-upgrade-steps.test.ts (S-147); the upgrade process
-// around them in tests/plugin-table-upgrade.test.ts (UPG1-10). Every plugin here exists only for its test, beside the built-in plugins'
-// tables of a project's library this build makes; a Home library with a business trigger is a probe of its own.
+// UPG1-14: a plugin's upgrade steps, by the one run every plugin gets (specs/archive/upgrade-continuity/upgrade-chain-design.md §2.4). The refusals of a
+// step that reaches past the plugin's own tables are in tests/security-invariants-plugin-upgrade-steps.test.ts (S-147). Every plugin here
+// exists only for its test, beside the built-in plugins' tables of a project's library this build makes; a Home library with a business trigger is a probe of its own.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { PluginDatabaseDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginSyncDatabaseDeclaration, pluginSyncNamespace, runHomeUpgrade, upgradePluginLibrary, upgradePluginLibraryFile } from "@molis-ai/molis-work-app-local-host";
+import { pluginSyncDatabaseDeclaration, pluginSyncNamespace, upgradePluginLibrary } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_UPGRADE_NONDETERMINISTIC_FUNCTIONS } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import {
   declaration, foreignKeys, ledgerObjects, ledgerRow, libraryState, libraryTemplate, openCode, othersOf, probeManifest, projectLibrary, tracking, upgradeCode,
 } from "./fixtures/plugin-upgrade-library.js";
-import { upgradeTestHome, useDescriptors } from "./fixtures/home-upgrade-home.js";
 
 const REPOSITORY = fileURLToPath(new URL("..", import.meta.url));
 
@@ -198,7 +197,8 @@ test("UPG1-14 raising the collection's schema_version together with a step rolls
 
 /** A Home library of the plugin's own, at v1 of `manifest`'s declaration as the platform composes it. */
 function homeLibrary(t: TestContext, manifest: PluginManifest, seed = ""): { file: string; db: ReturnType<typeof openSqliteConnection> } {
-  const { home } = upgradeTestHome(t), file = join(home, "library.db");
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-plugin-home-library-"))), file = join(home, "library.db");
+  t.after(() => rmSync(home, { recursive: true, force: true }));
   const setup = new DatabaseSync(file);
   try { setup.exec(`${pluginSyncDatabaseDeclaration(manifest, manifest.databases!.home!).schema}\n${seed}\nPRAGMA user_version = 1;`); }
   finally { setup.close(); }
@@ -265,35 +265,6 @@ CREATE TRIGGER notes_log AFTER DELETE ON notes BEGIN INSERT INTO notes_gone (id,
   db.exec("DELETE FROM notes");
   assert.deepEqual(rows(db, "SELECT * FROM notes_gone"), [{ id: 1, kind: "note" }]);
   assert.equal(foreignKeys(db), 1);
-});
-
-test("UPG1-14 a Home library's steps run through the same function, on their own connection, with every other connection on the file closed first", t => {
-  const unused = declaration(1, "CREATE TABLE probe_unused (id INTEGER PRIMARY KEY);");
-  const v1home = declaration(1, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);", undefined, "probe_home");
-  const v2home = declaration(2, "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL, tag TEXT);", [{ from: 1, sql: "ALTER TABLE notes ADD COLUMN tag TEXT; UPDATE notes SET tag = body;" }], "probe_home");
-  const v1 = probeManifest(unused, { home: v1home }), v2 = probeManifest(unused, { home: v2home });
-  const { home } = upgradeTestHome(t), relative = join("probe_home", "probe_home.db"), file = join(home, relative);
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const setup = new DatabaseSync(file);
-  try { setup.exec(`PRAGMA journal_mode = DELETE; ${pluginSyncDatabaseDeclaration(v1, v1home).schema} INSERT INTO notes VALUES (1, 'a'); PRAGMA user_version = 1;`); }
-  finally { setup.close(); }
-  let open = 0, opened = 0, seen: number | undefined;
-  const counted = (path: string) => {
-    const connection = new DatabaseSync(path), close = connection.close.bind(connection);
-    open += 1; opened += 1;
-    return Object.assign(connection, { close: () => { open -= 1; close(); } });
-  };
-  useDescriptors(t, { owner: v2.plugin_uuid, pattern: relative, baseline: { version: 2, schema: pluginSyncDatabaseDeclaration(v2, v2home).schema, upgrades: v2home.upgrades }, open: counted,
-    upgrade: target => { seen = open; upgradePluginLibraryFile(target, v2); } });
-  const report = runHomeUpgrade(home);
-  assert.deepEqual(report.units.map(unit => [unit.relative_path, unit.kind, unit.state]), [[relative, "sqlite", "committed"]]);
-  assert.ok(opened > 0, "the upgrade process opened the file for its snapshot");
-  assert.equal(seen, 0, "and had closed it again before the plugin's steps opened their own");
-  const after = new DatabaseSync(file);
-  try {
-    assert.deepEqual(rows(after, "SELECT * FROM notes"), [{ id: 1, body: "a", tag: "a" }]);
-    assert.equal(Number((after.prepare("PRAGMA user_version").get() as { user_version: number }).user_version), 2);
-  } finally { after.close(); }
 });
 
 test("UPG1-14 one declaration check covers install, package validation and version change", () => {

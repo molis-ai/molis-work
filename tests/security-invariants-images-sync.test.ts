@@ -65,7 +65,7 @@ test('S-128 PCSYNC-01/23 image restoration refuses foreign identities, execution
 });
 test('S-128 PCSYNC-12 Images refuses the old structure and a wrong version with original bytes unchanged',async t=>{
  const currentSql=imagesManifest.databases!.partition!.schema;
- for(const [version,schema,code] of [[1,currentSql+'; DROP INDEX jobs_created;','storage.schema_structure_mismatch'],[2,currentSql,'storage.store_too_new']] as const){
+ for(const [version,schema,code] of [[1,currentSql+'; DROP INDEX jobs_created;','storage.schema_structure_mismatch'],[2,currentSql,'storage.schema_version_mismatch']] as const){
   const root=mkdtempSync(join(tmpdir(),'sync-old-schema-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
   const home=join(root,'images'),space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
   // The personal space's library (batch 108: each partition keeps its own), written by hand at the old structure or a newer version.

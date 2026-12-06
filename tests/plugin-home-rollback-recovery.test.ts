@@ -124,16 +124,15 @@ test("BSH-03 · an unreferenced marker can be removed after its recognized owner
   assert.deepEqual(dirtyFacts(f.file), { user_version: 2, owner: "trusted", value: "original" });
 });
 
-test("BSH-03 · an older preimage needs its continuous upgrade chain and compact recovery fits a long Home path", { timeout: 10_000 }, async t => {
+test("BSH-03 · a preimage at another version than its library declares is refused with both files kept, and compact recovery fits a long Home path", { timeout: 10_000 }, async t => {
   const f = fixture(t, 1, "trusted", true);
   await stopDuringWrite(t, f.file, 2, "trusted");
   assert.equal(readFileSync(f.journal)[0], 0xd9);
   const before = [f.file, f.journal].map(path => readFileSync(path));
-  const baseline = { version: 2, schema: "CREATE TABLE facts (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, value TEXT NOT NULL, note TEXT);" };
-  const noSteps = { ...f.libraries[0]!, baseline: { ...baseline, upgrades: [] } };
-  assert.throws(() => recoverSqliteRollbackJournals(f.lock, [noSteps, f.libraries[1]!], [f.journal]), { code: "actions.conflict" });
+  // Zero migration: a library declared at version 2 does not adopt a version 1 preimage; nothing is replayed or removed.
+  assert.throws(() => recoverSqliteRollbackJournals(f.lock, f.libraries, [f.journal]), { code: "actions.conflict" });
   assert.deepEqual([f.file, f.journal].map(path => readFileSync(path)), before);
-  const project = { ...f.libraries[0]!, baseline: { ...baseline, upgrades: [{ from: 1, sql: "ALTER TABLE facts ADD COLUMN note TEXT;" }] } };
+  const project = { ...f.libraries[0]!, version: 1 };
   recoverSqliteRollbackJournals(f.lock, [project, f.libraries[1]!], [f.journal]);
   assert.equal(existsSync(f.journal), false);
   assert.deepEqual(dirtyFacts(f.file), { user_version: 1, owner: "trusted", value: "original" });

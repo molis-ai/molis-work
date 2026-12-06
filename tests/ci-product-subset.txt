@@ -433,9 +433,6 @@ tests/todo-organize.test.ts
 tests/typesafe-inference-port.test.ts
 tests/uninstall-catalog.test.ts
 tests/uninstall-receipt.test.ts
-tests/upgrade-chain.test.ts
-tests/upgrade-chain-registry.test.ts
-tests/home-upgrade.test.ts
 tests/observation-coverage-plan.test.ts
 tests/observation-layer.test.ts
 tests/attention-atomic-effects.test.ts

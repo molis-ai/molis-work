@@ -5,7 +5,7 @@ import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { inspectPluginProjectSchema, platformDeclaration, pluginProjectDatabaseErrors, statements, type DeclaredSchema, type PluginProjectSchemaInspector } from "./project-database.js";
 import type { PluginRuntimeDatabase } from "./repository.js";
 
-// A plugin's upgrade steps (specs/upgrade-continuity/upgrade-chain-design.md §2.4, S-147): SQL from its Manifest that takes its tables from
+// A plugin's upgrade steps (specs/archive/upgrade-continuity/upgrade-chain-design.md §2.4, S-147): SQL from its Manifest that takes its tables from
 // one version to the next, in a project's library or in its own library of the Home. Every plugin's steps go through the same three layers
 // and the same run. Nothing here knows the Host:
 // SQLite is lent, with its authorizer, through `PluginUpgradeInspector`, and the run takes one connection the caller opened and will close.

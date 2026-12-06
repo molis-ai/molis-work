@@ -26,7 +26,7 @@ test("D0308 the unavailable page has one translated alert, keeps the original fi
   // The page says why in its own words and gives the number to quote (upgrade-continuity U3 §2.3), never the store's message or code.
   for (const [reason, kept] of [["store_too_new", "neither reads nor changes it"], ["unreadable", "The original file is kept unchanged."]] as const) {
     const html = runWithLocale("en", () => renderOwnerUnavailablePage({ project: { project_id: "fixture", display_name: "Fixture" }, membership: { plugins: ["goals", "feed"] },
-      card: { title: "The Home plugin store", reason, diagnostic_id: "D-3F9A2C81", rollback_href: null, reload_href: "/projects/fixture/" },
+      card: { title: "The Home plugin store", reason, diagnostic_id: "D-3F9A2C81", reload_href: "/projects/fixture/" },
       desktopShell: false }, { readText, htmlLang: () => "en", desktop: desktopWorkbenchRendererPorts }));
     assert.equal((html.match(/role="alert"/g) ?? []).length, 1, reason);
     assert.doesNotMatch(html, /PRIVATE_FAILURE_BODY|storage\./u);

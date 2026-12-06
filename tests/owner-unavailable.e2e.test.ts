@@ -11,11 +11,11 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
 /**
- * UPG3-04 (specs/upgrade-continuity/owner-isolation-and-rollback-design.md §8): the plugin whose tables an upgrade left behind is the
+ * UPG3-04 (specs/archive/upgrade-continuity/owner-isolation-and-rollback-design.md §8): the plugin whose tables an upgrade left behind is the
  * only one stopped, and the start page says so — its entry carries the dot and reads 「暂不可用」, not 「没有启动」 (the top strip keeps
  * no plugins of its own since specs/screen-polish §3 方案 C). Its card carries a diagnostic
  * number that stays the same for this round, so the person can quote it and the log can be searched for it. The number's rules and
- * the log line are tested without a browser (`tests/upgrade-owner-isolation.test.ts`); this is what the person sees.
+ * the log line are tested without a browser (`tests/owner-unavailable-isolation.test.ts`); this is what the person sees.
  *
  * The Home is made by this build; then Feed's ledger row in the demo project's library says a newer version than Feed declares, the
  * way a newer build would have left it.
@@ -50,7 +50,6 @@ test("UPG3-04 the start page's entry of a plugin an upgrade stopped has the dot 
   assert.equal(await evaluate(`${card}.getAttribute('role')`), "alert");
   const first = await evaluate<string>(number);
   assert.match(first, /^D-[0-9A-F]{8}$/u);
-  assert.equal(await evaluate(`!!${card}.querySelector('[data-owner-unavailable-rollback]')`), false, "a newer version is not undone by going back");
 
   await navigate(() => command("Page.navigate", { url: project }, sessionId));
   await waitFor(`${card}`);

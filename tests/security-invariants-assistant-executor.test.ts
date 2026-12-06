@@ -123,7 +123,7 @@ test("B10-R3 RAC-444 RAC-2365 the Assistant store is at version 1 and refuses un
     try {
       db.exec(ASSISTANT_STORE_BASELINE.schema); db.exec(`PRAGMA user_version = ${version}`);
       assert.throws(() => new AssistantStore(db), error => error instanceof ActionError
-        && error.code === (version === 0 ? "storage.schema_version_mismatch" : "storage.store_too_new")
+        && error.code === "storage.schema_version_mismatch"
         && error.details?.found === version && error.details?.expected === 1);
       assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, version);
     } finally { db.close(); }

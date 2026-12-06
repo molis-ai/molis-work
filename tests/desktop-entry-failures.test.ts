@@ -121,7 +121,7 @@ function log(stderr: string, directory: string, event: string, area: string, err
 // `dist/extension-host-process/extension-host.js` with node, whose code packages then load `dist/extension-host-process/worker.js`.
 const processEntries = [
   cliEntry, webEntry, join(root, "dist/mcp/server.js"),
-  ...["index", "im-server", "upgrade-maintenance-worker",
+  ...["index", "im-server",
     "material-pdf-worker", "material-documents-worker", "material-html-worker", "material-office-worker"].map(name => join(root, `apps/local-host/dist/${name}.js`)),
   join(root, "apps/local-host/dist/extension-host-process/extension-host.js"),
 ];

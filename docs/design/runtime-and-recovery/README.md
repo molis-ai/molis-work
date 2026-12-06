@@ -1,6 +1,6 @@
 # 运行与恢复定样（第 25、26 批）
 
-状态：用户已定（2026-11-04），五个话题都选方案 A，回退默认先另存一份；同日按组件板实件重做、只留方案 A，用户已确认。决定记在原需求的决策记录：[升级后持续可用](../../../specs/upgrade-continuity/spec.md) §10、[主动助理](../../../specs/proactive-assistant/spec.md) §18、[C 端就绪](../../../specs/archive/repository-anti-corruption/c-end-readiness.md) §11。产品代码等第 02、24、05 批合入后按派单写。
+状态：用户已定（2026-11-04），五个话题都选方案 A，回退默认先另存一份；同日按组件板实件重做、只留方案 A，用户已确认。决定记在原需求的决策记录：[升级后持续可用](../../../specs/archive/upgrade-continuity/spec.md) §10、[主动助理](../../../specs/proactive-assistant/spec.md) §18、[C 端就绪](../../../specs/archive/repository-anti-corruption/c-end-readiness.md) §11。产品代码等第 02、24、05 批合入后按派单写。
 
 第 25 批（本机常驻与升级 U1～U3）和第 26 批（M1 发行准备与升级 U4～U6；2026-11-14 起这部分移到发行批 REL-2～REL-4）都写了「先定样」，两批的界面是同一件事的两半：Molis Work 在后台怎样一直干活、某一块出问题时怎样说、新版怎样装上和退回、第一次打开时怎样自检、上次出事后怎样恢复。所以合成一份可点的预览。
 
@@ -41,7 +41,7 @@ python3 -m http.server 4431 --bind 127.0.0.1 --directory docs/design
 
 ## 依据
 
-- [升级连续性](../../../specs/upgrade-continuity/spec.md)：U1～U6、UPG-04/05/06、UPG-12～14、UPG-17、UPG-19（超过 2 秒的升级在开场显示一行进度，不挡启动）、UPG-20/21。
+- [升级连续性](../../../specs/archive/upgrade-continuity/spec.md)：U1～U6、UPG-04/05/06、UPG-12～14、UPG-17、UPG-19（超过 2 秒的升级在开场显示一行进度，不挡启动）、UPG-20/21。
 - [主动助理](../../../specs/proactive-assistant/spec.md)：PWA-27、PWA-137（停了就不显示「仍在运行」）；错过的运行只报告，不迟到补跑。
 - [C 端就绪](../../../specs/archive/repository-anti-corruption/c-end-readiness.md)：M1 双击即开、C-5A 本机日志与诊断包、诊断入口在设置 › 诊断、M1 不联网上报。
 - [服务接入](../../../specs/assistant-service-connections/spec.md) §8.1：用户不填 Client ID。

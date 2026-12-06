@@ -125,7 +125,7 @@ test('S-110 PCSYNC-23 the protected-data predicate classifies the store the way 
   assert.throws(()=>hasProtectedSyncPayloads(home,'private'),{code:'storage.schema_version_mismatch'},'tables without a version are refused by version, not repaired');
   version(SYNC_STORE_BASELINE.version+1);
   const newer=readFileSync(path);
-  assert.throws(()=>hasProtectedSyncPayloads(home,'private'),{code:'storage.store_too_new'},'a newer store is neither read nor written');
+  assert.throws(()=>hasProtectedSyncPayloads(home,'private'),{code:'storage.schema_version_mismatch'},'a newer store is neither read nor written');
   assert.deepEqual(readFileSync(path),newer,'the newer store is left as it is');
   version(SYNC_STORE_BASELINE.version);
   const broken=new DatabaseSync(path);try{broken.exec('DROP TABLE sync_failures');}finally{broken.close();}

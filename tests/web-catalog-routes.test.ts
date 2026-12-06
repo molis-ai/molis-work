@@ -12,13 +12,12 @@ const catalogRouteIds = [...routeSource.matchAll(/^ {2}(?:\{ id: "([a-z-]+)", ha
 // pinned by web-route-table.test.ts; this pins the order the addresses are tried in, which that list of requests cannot see for
 // the entries that only differ by method or a shared prefix: the settings redirect before everything, the generic settings pages
 // before the plugin-named ones, the project index last. The unified input's two (K2: the composer's sources and drafts) come right
-// after the search, the other address its menus call. Batch 25's three (the runtime overview, the closed upgrade notice and putting a
-// held version on again) each answer one address of their own, just before the project index.
+// after the search, the other address its menus call. The runtime overview answers one address of its own, just before the project index.
 test("the catalog's addresses are tried in the order they always were, each entry under its own name", () => {
   assert.deepEqual(catalogRouteIds, [
     "settings-address", "project-arrival", "search", "sessions", "composer-sources", "composer-drafts", "placement", "observation-ui", "observation-api", "functions", "blueprints", "onboarding",
     "component-board", "settings-home", "model-settings", "settings-page", "plugin-settings-page", "connector-connections",
-    "web-search-settings", "connector-methods", "connectors-settings", "mcp-action-settings", "runtime-settings", "project-settings", "pty-client", "health", "runtime-overview", "upgrade-notice", "update-hold", "project-index",
+    "web-search-settings", "connector-methods", "connectors-settings", "mcp-action-settings", "runtime-settings", "project-settings", "pty-client", "health", "runtime-overview", "project-index",
   ]);
   assert.equal(new Set(catalogRouteIds).size, catalogRouteIds.length);
 });

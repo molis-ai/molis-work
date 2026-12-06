@@ -137,7 +137,7 @@ test("Web catalog owner reuses one connection, observes commits, and closes afte
   const metadata = openTestSqlite(join(home, "projects", "catalog.db"));
   const version = metadata.prepare<unknown[], { value: unknown }>("SELECT value FROM catalog_meta WHERE key='schema_version'").get()?.value;
   metadata.prepare("UPDATE catalog_meta SET value=? WHERE key='schema_version'").run(String(Number(version) + 1));
-  await assert.rejects(access.warm(), error => (error as { code?: string }).code === "storage.store_too_new");
+  await assert.rejects(access.warm(), error => (error as { code?: string }).code === "storage.schema_version_mismatch");
   metadata.prepare("UPDATE catalog_meta SET value=? WHERE key='schema_version'").run(version);
   metadata.close();
   await assert.rejects(access.withCatalog({ homeDirectory: join(home, "other") }, () => undefined), /another Home/);

@@ -8,7 +8,7 @@ export type Translate = UiClientTranslate;
  */
 export interface ScheduleHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "pluginRoute" | "pluginId" | "confirm" | "taskGrants"> {
   readonly view: Pick<UiPageView<HTMLElement>, "readDocument">;
-  readonly scope: Pick<UiClientScope, "signal" | "visible" | "whenVisible">;
+  readonly scope: Pick<UiClientScope, "signal">;
   showToast(message: string, isError?: boolean): void;
 }
 

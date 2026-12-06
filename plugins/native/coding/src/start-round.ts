@@ -1,4 +1,5 @@
 import { recordDigestUsage } from "./session-window.js";
+import { tellSessionChanged } from "./session-notice.js";
 import { sessionState } from "./projection.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingMemorySources } from "./memory-learning.js";
@@ -55,7 +56,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
     const round = await accepted;
     if (!round) return;
     const api = context.services!.actions!, { run } = round;
-    let since: string | null = null;
+    let since: string | null = null, shape = "";
     for (;;) {
       // As the installation (R8): the job's signal ends the wait, and its check drops an answer that arrives after the job lost its authority.
       const waited: { version: string; view: AgentRunView } = await context.services!.actions!.invoke(agent.waitRun, [session, run, since, 25_000],
@@ -63,6 +64,10 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       control.signal.throwIfAborted();
       const view = waited.view;
       since = waited.version;
+      // What open pages draw from the session read besides the round's live text: its phase, each step of work (a subagent's among
+      // them), a question asked, the task board. A change there is told; growing text the page draws from its own live read.
+      const drawn = [view.phase, view.activity.map(item => item.state).join(","), view.awaiting_input.length, view.step_board?.version ?? 0].join(":");
+      if (drawn !== shape) { shape = drawn; tellSessionChanged(context, sessionId); }
       const record = execution.sessions.get(projectId, sessionId), next = sessionState(view);
       if (next !== record.state) await execution.sessions.setState(control.beforeEffect, projectId, sessionId, next, record.updated_at);
       if (!isTerminalOrReconcilingAgentPhase(view.phase)) continue;

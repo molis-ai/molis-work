@@ -96,6 +96,19 @@ export function listScheduleConversationTasks(db: ScheduleTaskDatabase, subject?
   return rows.map((row) => toRecord(db, row));
 }
 
+/** The key a page of tasks is read after: tasks that are on come first, then the latest change, then the id. */
+export const taskPageKey = (task: Pick<ScheduleConversationTaskRecord, "enabled" | "updated_at" | "task_id">): string[] =>
+  [task.enabled ? "1" : "0", task.updated_at, task.task_id];
+
+/** Up to `limit` tasks that are not archived, in `taskPageKey` order after `after` (from the first task when null). */
+export function pageScheduleConversationTasks(db: ScheduleTaskDatabase, after: readonly string[] | null, limit: number): ScheduleConversationTaskRecord[] {
+  const rows = (after
+    ? db.prepare("SELECT * FROM schedule_conversation_tasks WHERE archived = 0 AND (enabled, updated_at, task_id) < (?, ?, ?) ORDER BY enabled DESC, updated_at DESC, task_id DESC LIMIT ?")
+      .all(Number(after[0]), after[1] ?? "", after[2] ?? "", limit)
+    : db.prepare("SELECT * FROM schedule_conversation_tasks WHERE archived = 0 ORDER BY enabled DESC, updated_at DESC, task_id DESC LIMIT ?").all(limit)) as TaskRow[];
+  return rows.map((row) => toRecord(db, row));
+}
+
 export function getScheduleConversationTask(
   db: ScheduleTaskDatabase,
   taskId: string,

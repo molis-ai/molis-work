@@ -152,7 +152,9 @@ test("Inbox fragment and Schedule isolated view refresh retain their presentatio
   const form = scheduleSource("form.ts");
   const client = scheduleSource("client.ts");
   const request = scheduleSource("request.ts");
-  assert.match(stage, /await host\.view\.readDocument\(signal \? \{ signal \} : undefined\)/);
+  // A refresh reads the page again under its signal, with as many rows as the person paged in.
+  assert.match(stage, /const query = \{ \.\.\.shown \? \{ input: \{ page_size: String\(shown\) \} \} : \{\}, \.\.\.signal \? \{ signal \} : \{\} \};/);
+  assert.match(stage, /await host\.view\.readDocument\(Object\.keys\(query\)\.length \? query : undefined\)/);
   assert.match(stage, /export function refreshStage/);
   assert.match(request, /signal \? \{ signal \} : undefined/);
   assert.match(client, /host\.onRefresh/);

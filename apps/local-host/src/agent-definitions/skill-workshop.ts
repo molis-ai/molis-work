@@ -46,7 +46,7 @@ const scenesForScope = (scenes: ReadonlyMap<string, ActiveSkillScene> | undefine
   return new Map([...active.entries()].filter(([, info]) => info.scope !== "project"));
 };
 const sourceOf = (skill: CatalogSkill): SkillSourceRef => ({ install_id: skill.ref.install_id, plugin_id: skill.pack.plugin_id, skill_id: skill.ref.skill_id,
-  version: skill.ref.version, name: (skill.display ?? skill.declaration).name });
+  version: skill.declaration.version, name: (skill.display ?? skill.declaration).name });
 const sameSkill = (skill: CatalogSkill, source: Pick<SkillSourceRef, "install_id" | "skill_id">) => skill.ref.install_id === source.install_id && skill.ref.skill_id === source.skill_id;
 /** Each placeholder the person replaced, replaced again in a text that has it. */
 const replaced = (text: string, replacements: Record<string, string>) =>
@@ -143,7 +143,7 @@ export class SkillWorkshop {
     const untried = untriedCases(cases, this.store.trialsOf(draft.draft_id, draft.revision));
     return { draft_id: draft.draft_id, scope: scopeOfRef(draft.scope_ref), target: draft.target, fields: draft.fields, revision: draft.revision, origin: draft.origin,
       created_at: draft.created_at, updated_at: draft.updated_at, cases, ...(trial ? { trial } : {}),
-      ...(base ? { base: { version: base.ref.version, fields: skillFields(base) } } : {}), replacements: draft.replacements,
+      ...(base ? { base: { version: base.declaration.version, fields: skillFields(base) } } : {}), replacements: draft.replacements,
       untried, trial_needed: untried.length > 0 };
   }
 
@@ -179,7 +179,7 @@ export class SkillWorkshop {
       if (!skill) throw skillErrors.authored_unknown("这个范围里没有你写的这个技能");
       if (!skill.authoredAt) return { versions: [] };
       skill.assertCurrent();
-      return { versions: [{ version: skill.ref.version, fields: skillFields(skill), adopted_at: skill.authoredAt }] };
+      return { versions: [{ version: skill.declaration.version, fields: skillFields(skill), adopted_at: skill.authoredAt }] };
     });
   }
 
@@ -198,7 +198,7 @@ export class SkillWorkshop {
     const own = this.own(skills, scope, target.skill_id);
     if (!own) throw skillErrors.authored_unknown("这个范围里没有你写的这个技能");
     const carried = this.store.cases(skillCases(scopeRef, target.skill_id));
-    const kept: SkillDraftTarget = { kind: "own", skill_id: target.skill_id, base_version: own.ref.version };
+    const kept: SkillDraftTarget = { kind: "own", skill_id: target.skill_id, base_version: own.declaration.version };
     if (target.from_source) {
       const lineage = this.store.lineageOf(scopeRef, target.skill_id), source = lineage && skills.find(skill => sameSkill(skill, lineage.source));
       if (!lineage || !source) throw skillErrors.not_found("这个技能的来源已经不在了");
@@ -349,7 +349,7 @@ export class SkillWorkshop {
       const draft = drafts.find(item => item.scope_ref === scopeRef && (mine ? item.target.kind === "own" && item.target.skill_id === skill.ref.skill_id
         : item.target.kind === "custom" && sameSkill(skill, item.target.source)));
       const row = mine ? lineage.get(`${scopeRef}\0${skill.ref.skill_id}`) : undefined, source = row && skills.find(item => sameSkill(item, row.source));
-      const newer = source && source.ref.version > Math.max(row!.source.version, row!.seen_version) ? source.ref.version : undefined;
+      const newer = source && source.declaration.version > Math.max(row!.source.version, row!.seen_version) ? source.declaration.version : undefined;
       return { ...entry, ...(row ? { based_on: { source: row.source, ...(newer ? { newer_version: newer } : {}) } } : {}), ...(draft ? { draft: { draft_id: draft.draft_id } } : {}) };
     });
   }

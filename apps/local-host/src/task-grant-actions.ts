@@ -75,7 +75,7 @@ export async function taskGrantDeclarations(
   const homeEntries = homeEntriesNow();
   const originalInstall = (id: string) => entries.find(({ record }) => record.install_id === id) ?? homeEntries.find(({ record }) => record.install_id === id);
   type Entry = typeof entries[number];
-  const identity = (entry?: Entry) => entry && [entry.record.install_id, entry.record.installation_generation, entry.record.manifest_digest, entry.record.package_digest, entry.record.state, entry.record.grants];
+  const identity = (entry?: Entry) => entry && [entry.record.install_id, entry.record.installation_generation, entry.record.manifest_digest, entry.record.state, entry.record.grants];
   const declarations = new Map<PluginInstanceRecord, ProviderDeclaration>();
   const declaration = (manifest: PluginManifest, record: PluginInstanceRecord, project: boolean): ProviderDeclaration => {
     const existing = declarations.get(record);
@@ -90,7 +90,7 @@ export async function taskGrantDeclarations(
     };
     const words = pluginTextOwner(manifest), owner = words.owner;
     const result: ProviderDeclaration = {
-      ...(record.execution === "sandbox" ? { installation: JSON.stringify([project ? reference.project_id : null, record.install_id, record.installation_generation, record.manifest_digest, record.package_digest]) } : {}),
+      ...(record.execution === "sandbox" ? { installation: JSON.stringify([project ? reference.project_id : null, record.install_id, record.installation_generation, record.manifest_digest]) } : {}),
       description: manifest.summary?.trim() ? manifest.summary : undefined,
       read_groups: manifest.read_groups,
       display: group => {

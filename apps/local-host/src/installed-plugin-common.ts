@@ -47,7 +47,7 @@ export function packagedReleases(packages: PluginPackageStore) {
     const key = JSON.stringify([record.plugin_id, record.package_digest]);
     let release = loaded.get(key);
     if (!release) {
-      release = { ...packages.load(record.plugin_id, record.package_digest), localSkillSource: record.local_skill_source };
+      release = packages.load(record.plugin_id, record.package_digest);
       loaded.set(key, release);
     }
     return release;

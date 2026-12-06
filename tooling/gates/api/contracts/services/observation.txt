@@ -141,7 +141,6 @@ export interface ObservationConditionsInput {
     }[];
     readonly skills?: readonly {
         readonly id: string;
-        readonly version: string | number;
     }[];
     readonly model?: {
         readonly provider: string;

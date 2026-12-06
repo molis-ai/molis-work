@@ -11,9 +11,9 @@ const FRAME_QUERY = FRAME_PARAM + "=" + FRAME_VALUE;
 
 type Release = Omit<SurfaceInstallationRef, "scope">;
 
-/** A built-in runs from no kept package: its reference carries no package digest at all, so it reads the same after a JSON round trip. */
-export function installedPageRelease({ install_id, installation_generation, version, manifest_digest, package_digest }: Release): Readonly<Release> {
-  return Object.freeze({ install_id, installation_generation, version, manifest_digest, ...(package_digest === undefined ? {} : { package_digest }) });
+/** The installation the page was drawn for: its UUID-based install id and generation (decision 70: a package's digest is content, not identity). */
+export function installedPageRelease({ install_id, installation_generation, version, manifest_digest }: Release): Readonly<Release> {
+  return Object.freeze({ install_id, installation_generation, version, manifest_digest });
 }
 
 export { sameInstalledRelease };
@@ -33,11 +33,11 @@ export function requestedStageInstallation(url: URL): SurfaceInstallationRef | u
   if (values.length !== 1 || values[0]!.length > 1200 || url.searchParams.get(FRAME_PARAM) !== FRAME_VALUE) throw invalid();
   let value: unknown;
   try { value = JSON.parse(values[0]!); } catch { throw invalid(); }
-  if (!isRecord(value) || Object.keys(value).some(key => !["scope", "install_id", "installation_generation", "version", "manifest_digest", "package_digest"].includes(key))) throw invalid();
-  const { scope, install_id, installation_generation, version, manifest_digest, package_digest } = value;
+  if (!isRecord(value) || Object.keys(value).some(key => !["scope", "install_id", "installation_generation", "version", "manifest_digest"].includes(key))) throw invalid();
+  const { scope, install_id, installation_generation, version, manifest_digest } = value;
   if ((scope !== "project" && scope !== "home") || !identityPart(install_id) || !identityPart(installation_generation)
-    || typeof version !== "string" || !identityPart(manifest_digest) || (package_digest !== undefined && !identityPart(package_digest))) throw invalid();
-  return { scope, install_id, installation_generation, version, manifest_digest, ...(package_digest === undefined ? {} : { package_digest }) };
+    || typeof version !== "string" || !identityPart(manifest_digest)) throw invalid();
+  return { scope, install_id, installation_generation, version, manifest_digest };
 }
 const identityPart = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
 

@@ -45,7 +45,7 @@ export interface RoundObserver {
 }
 
 // Observation subjects use the same owner/skill key as the definitions catalog.
-const skillSubject = ({ ref }: Pick<AgentRoundSkill, "ref">) => ({ id: skillRefKey(ref), version: ref.version });
+const skillSubject = ({ ref }: Pick<AgentRoundSkill, "ref">) => ({ id: skillRefKey(ref) });
 
 const REQUEST_OUTCOME: Readonly<Record<ModelRequestObserved["status"], ObservationOutcome>> = { "response-observed": "succeeded", "dispatched-or-unknown": "unknown", "not-dispatched": "no_action" };
 const SUBAGENT_END: Readonly<Record<string, ObservationOutcome>> = { completed: "succeeded", failed: "failed", cancelled: "cancelled" };

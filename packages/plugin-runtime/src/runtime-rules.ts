@@ -61,6 +61,9 @@ export function installIdentity(manifest: Pick<PluginManifest, "plugin_uuid">): 
   return manifest.plugin_uuid;
 }
 
+/** What an installation runs: its package's digest, or its Manifest's when there is no package (decision 70: content, not a version). */
+export const installedContent = (record: Pick<PluginInstanceRecord, "package_digest" | "manifest_digest">): string => record.package_digest ?? record.manifest_digest;
+
 /** Runtime implementations are selected by their approved contents while a replacement is in progress. */
 export function definitionKey(value: PluginDefinition | PluginInstanceRecord): string {
   return "manifest" in value

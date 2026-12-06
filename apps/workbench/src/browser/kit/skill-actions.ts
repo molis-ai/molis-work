@@ -40,7 +40,7 @@ export function skillActions(c: WritingContext, edit: DraftEditing) {
     if (name === "au-auto") { await setState(project, entry.skill, "auto"); await c.reload(); return say(written("now-auto", { n: entry.name })); }
     if (name === "skill-delete") {
       const source = await readSource(project, entry.skill);
-      await removeSkill(project, entry.skill);
+      await removeSkill(project, entry.skill, source.version);
       removed = { source, state: entry.skill.state };
       view.item = undefined;
       await c.reload();
@@ -92,7 +92,7 @@ export function skillActions(c: WritingContext, edit: DraftEditing) {
   /** What goes in a Skill's detail under 08's heading: a draft's band, a source's newer version, whose it is, its versions. */
   function decorate(box: HTMLElement, entry: SkillEntry): void {
     const mine = c.isMine(entry.skill), based = entry.skill.based_on;
-    const top = [entry.skill.draft ? draftBand(entry.skill.ref.version) : "", based?.newer_version ? upstreamMarkup(based.source.name, based.newer_version, c.upstream.get(entry.key)) : "", ownership(entry.key, mine, Boolean(entry.skill.draft))].join("");
+    const top = [entry.skill.draft ? draftBand() : "", based?.newer_version ? upstreamMarkup(based.source.name, based.newer_version, c.upstream.get(entry.key)) : "", ownership(entry.key, mine, Boolean(entry.skill.draft))].join("");
     box.querySelector(":scope > header")?.insertAdjacentHTML("afterend", top);
     if (!mine) return;
     const shown = () => versionsMarkup(c.versions.get(entry.key));

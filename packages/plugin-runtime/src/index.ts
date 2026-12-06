@@ -1,13 +1,12 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { randomUUID } from "node:crypto";
-import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definitionOrigin, isFrozenRegisteredManifest, platformDefinition } from "./platform-definitions.js";
 import { lifecycleGuarded } from "./lifecycle-machine.js";
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
-import { UNINSTALL_PENDING, pendingOwnerFiles, assertConsentCovers, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
+import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
 import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, ownsDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
@@ -18,7 +17,7 @@ import { advanceReadCheckGeneration, outsidePluginAction } from "./action-scope.
 import { OfferedContributions } from "./offered-contributions.js";
 import { MemoryPluginRuntimeRepository } from "./memory-repository.js";
 import { NativePluginExecutor } from "./native-executor.js";
-import { assertRecoverableState, cloneRecord, declaresOnly, definitionKey, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeErrorMessage, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
+import { assertRecoverableState, cloneRecord, declaresOnly, definitionKey, installedContent, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeErrorMessage, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
 import { captureStartControl, createActivationContext, releaseRejectedActivation, releaseUnrecorded } from "./activation-context.js";
 import { assertPluginUpgradeSteps } from "./plugin-upgrade-steps.js";
 import { commitInstalledVersion, installedDatabaseChange, validateUpgradeFor, recordUpgradeActivationFailure } from "./plugin-database-version.js";
@@ -155,31 +154,15 @@ export class PluginRuntime implements PluginRuntimeApi {
     }
     if (current?.state === "uninstalled" && this.locks.busy(installId)) throw pluginErrors.state_invalid("Plugin 卸载尚未完成，请等待卸载完成后再安装");
 
+    // C-12/S-75 ⑥: the execution boundary of an installation never changes, whatever its content.
     if (current && current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("不能改变已安装插件的执行信任边界");
     const digest = pluginManifestDigest(manifest);
-    if (current && current.state !== "uninstalled" && current.package_digest !== input.definition.package_digest) throw pluginErrors.upgrade_required("插件包内容已改变，请先确认替换");
     const follow = recordToFollow(current, manifest, digest, owner);
     assertPresentationAdmitted(manifest, this.options.assertPresentation, { retained: follow ? undefined : current });
-    if (!follow && current && current.state !== "uninstalled" && manifest.settings_entries?.entries.length && current.manifest_digest !== digest) {
-      throw pluginErrors.upgrade_required("设置声明必须属于已安装的发行版本，请先确认升级");
-    }
-    if (!follow && !input.definition.package_digest && current && current.version === manifest.version && current.manifest_digest !== digest) {
-      const compatibleSameVersion = current.state !== "uninstalled"
-        && (manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(current.version);
-      if (compatibleSameVersion) {
-        if (current.deployment !== input.deployment) throw pluginErrors.state_invalid("已有安装不能通过启动改变部署环境");
-        const ceiling = input.definition.manifest, grants = normalizeGrants(ceiling, input.grants ?? current.grants);
-        if (!sameStrings(current.grants, grants)) {
-          throw pluginErrors.state_invalid("兼容启动会保留现有 grant；权限变更必须通过单独授权操作");
-        }
-        assertConsentCovers(ceiling, current.grants);
-        // The changed Manifest may supply the running code only when its exact
-        // same-version compatibility declaration allows the existing install.
-        // Keep the stored digest untouched; this is not a version upgrade.
-        this.definitions.set(definitionKey(current), input.definition);
-        return this.receipt("install", this.claimedInPlace(current, manifest), true);
-      }
-      throw pluginErrors.definition_conflict("同一插件的同一份内容不能对应不同 Manifest，请先确认要替换的内容");
+    // Decision 70: one installation per UUID and no version numbers. The same content (the package's digest, or the Manifest's when there
+    // is no package) is the same installation; other content is a replacement the person confirms (`upgrade`), never a silent install.
+    if (!follow && current && current.state !== "uninstalled" && installedContent(current) !== (input.definition.package_digest ?? digest)) {
+      throw pluginErrors.upgrade_required("插件内容已改变，请先确认替换");
     }
     if (follow) {
       this.register(input.definition);
@@ -187,33 +170,11 @@ export class PluginRuntime implements PluginRuntimeApi {
       this.repository.save(moved);
       return this.receipt("install", moved, false);
     }
-    const grants = installationGrants(current, owner ? manifest : input.definition.manifest, owner, input.grants);
+    const grants = installationGrants(owner ? manifest : input.definition.manifest, owner, input.grants);
     prepareInstallationData(this.executor, installId, current, manifest, owner, input.discard_kept_data === true, record => this.installationCleanup(record));
     this.register(input.definition);
-    if (current && current.version !== manifest.version && current.state !== "uninstalled") {
-      if (!(manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(current.version)) {
-        throw pluginErrors.upgrade_required("有新版本可用；请在插件市场确认升级后再启用");
-      }
-      if (!sameStrings(current.grants, grants)) {
-        throw pluginErrors.state_invalid("兼容启动会保留现有 grant；权限变更必须通过单独授权操作");
-      }
-      assertConsentCovers(input.definition.manifest, current.grants);
-      // A process that still has the exact old definition can keep using it. A
-      // fresh process can bind the newer implementation only because the target
-      // Manifest explicitly promises compatibility with this installed version.
-      const oldKey = definitionKey(current);
-      if (!this.definitions.has(oldKey)) this.definitions.set(oldKey, input.definition);
-      if (current.deployment !== input.deployment) {
-        throw pluginErrors.state_invalid("已有安装不能通过启动改变部署环境");
-      }
-      return this.receipt("install", this.claimedInPlace(current, manifest), true);
-    }
     if (current && current.state !== "uninstalled") {
-      if (
-        current.version === manifest.version
-        && current.deployment === input.deployment
-        && sameStrings(current.grants, grants)
-      ) {
+      if (current.deployment === input.deployment && sameStrings(current.grants, grants)) {
         return this.receipt("install", this.claimedInPlace(current, manifest), true);
       }
       throw pluginErrors.state_invalid("已有安装不能通过重复 install 静默改变部署环境或 grant");
@@ -225,7 +186,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       plugin_id: manifest.plugin_uuid,
       version: manifest.version,
       publisher_id: manifest.publisher.publisher_id,
-      ...(input.definition.package_digest ? { package_digest: input.definition.package_digest, local_skill_source: input.definition.local_skill_source } : {}),
+      ...(input.definition.package_digest ? { package_digest: input.definition.package_digest } : {}),
       manifest_digest: digest,
       deployment: input.deployment,
       selected_entrypoint: entrypoint,
@@ -280,18 +241,9 @@ export class PluginRuntime implements PluginRuntimeApi {
       }
       assertStartIdentity(input.definition, this.options.owners, this.options.scope, this.options.inProcess, this.options.releaseIds, current.package_digest ? input.definition.package_digest : undefined);
       const restoration = assertPresentationAdmitted(target, this.options.assertPresentation, { rollback: rollbackCode });
-      if (!input.definition.package_digest && current.version === target.version && current.manifest_digest !== pluginManifestDigest(target)) {
-        throw pluginErrors.definition_conflict("同一版本的 Manifest 指纹不同，不能升级");
-      }
-      if (!input.definition.package_digest && (rollbackCode ? comparePluginVersions(target.version, current.version) >= 0 : comparePluginVersions(target.version, current.version) <= 0)) {
-        throw pluginErrors.upgrade_required("升级目标必须高于当前安装版本");
-      }
-      const compatibility = target.upgrade_compatibility;
-      const compatible = (compatibility?.compatible_from_versions ?? []).includes(current.version);
-      const migratable = (compatibility?.migratable_from_versions ?? []).includes(current.version);
-      if (!input.definition.package_digest && !rollbackCode && !compatible && !migratable) {
-        throw pluginErrors.upgrade_required("目标 Manifest 未声明支持从当前安装版本升级");
-      }
+      // Decision 70: a replacement is the same UUID with other content, in either direction; there is no version order to keep.
+      // A target that asks to check the earlier data before it runs on it (`migratable_from_versions`) is held to that check below.
+      const migratable = (target.upgrade_compatibility?.migratable_from_versions ?? []).includes(current.version);
       const ceiling = input.definition.manifest, declaredPermissions = new Set(ceiling.permissions.map(permission => permission.permission));
       // Every grant the installation holds has to be kept by the target's Manifest.
       const before = this.definitions.get(definitionKey(current));
@@ -333,7 +285,7 @@ export class PluginRuntime implements PluginRuntimeApi {
           deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at,
         });
         const upgraded = this.claimingOwnerFiles({
-          ...nextRecord, package_digest: input.definition.package_digest, local_skill_source: input.definition.local_skill_source,
+          ...nextRecord, package_digest: input.definition.package_digest,
           ...(input.definition.package_digest ? { last_package_change: { from: current.version, to: target.version, at } } : {}),
         }, target);
         this.register(input.definition);

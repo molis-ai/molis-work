@@ -12,7 +12,7 @@ import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@mo
 // Skill selection (specs/prologue-strategies/skill.md): the AI picks by the task, the catalog keeps the limit and the person's choices.
 
 const skillOf = (id: string): CatalogSkill => ({
-  ref: { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, install_id: "install", installation_generation: "generation-1", skill_id: id, version: 1 },
+  ref: { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, install_id: "install", skill_id: id },
   declaration: { skill_id: id, version: 1, name: `Skill ${id}`, summary: id, description: `Does ${id}`, applies_to: "both", tools: [] }, body: `Body of ${id}`,
   pack: { plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", title: "Examples", version: "1.0.0", publisher_label: "Example", scope: "project" }, availability: { available: true },
   assertCurrent: () => undefined });

@@ -27,9 +27,9 @@ export interface CodingSkillChoice {
  * Coding's own Skills (its Agent Manifest's `skills`) as a `SkillSelection` names them: from this installation, which the Host checks against
  * its record when a round starts (specs/capability-pack/contract-design.md §3.1). They are not in the catalog's three states.
  */
-export function ownSkillRefs(context: Pick<PluginStartContext, "plugin_id" | "install_id" | "installation_generation">): Array<{ ref: SkillSelection; skill: (typeof codingSkills)[number] }> {
+export function ownSkillRefs(context: Pick<PluginStartContext, "plugin_id" | "install_id">): Array<{ ref: SkillSelection; skill: (typeof codingSkills)[number] }> {
   const source = { kind: "plugin" as const, plugin_id: context.plugin_id };
-  return codingSkills.map(skill => ({ skill, ref: { source, skill_id: skill.skill_id, version: skill.version, install_id: context.install_id, installation_generation: context.installation_generation } }));
+  return codingSkills.map(skill => ({ skill, ref: { source, skill_id: skill.skill_id, install_id: context.install_id } }));
 }
 
 /**

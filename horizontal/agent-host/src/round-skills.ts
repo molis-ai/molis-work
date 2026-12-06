@@ -25,10 +25,10 @@ export interface AgentRoundSkillCatalog {
 }
 
 /** The parts of a `SkillSelection` that name an installation: the starting plugin's own one, as the Host read it from the installation record. */
-export type AgentSkillSource = Pick<SkillSelection, "source" | "install_id" | "installation_generation">;
+export type AgentSkillSource = Pick<SkillSelection, "source" | "install_id">;
 
 const sameSource = (ref: SkillSelection, own: AgentSkillSource | undefined) => own !== undefined && ref.install_id === own.install_id
-  && ref.installation_generation === own.installation_generation && ref.source.kind === own.source.kind && ref.source.plugin_id === own.source.plugin_id;
+  && ref.source.kind === own.source.kind && ref.source.plugin_id === own.source.plugin_id;
 
 export interface RoundSkillsInput {
   selected: readonly SkillSelection[];
@@ -46,7 +46,7 @@ export interface RoundSkillsInput {
 
 /**
  * Freezes a round's Skills (§3.1, §3.2): the plugin's own `agent.skills` from its registered bodies, the rest from the shared catalog in
- * one read. Every reference resolves or the round does not start; nothing is skipped and no other version is read (SKP-07). An own
+ * one read, as each Skill is now. Every reference resolves or the round does not start; nothing is skipped (SKP-07). An own
  * Skill's `tools` must stay within the role's `host_tools`; a catalog Skill's `tools` only describe it, so they are never compared here
  * and never widen the role (the adapter registers only what the role has).
  */
@@ -57,7 +57,7 @@ export async function freezeRoundSkills(input: RoundSkillsInput): Promise<AgentR
   if (!selected.length) return [];
   if (input.unsupported) throw agentErrors.capability_unavailable("当前运行时不能使用技能");
   const named = new Set((input.catalog?.named ?? []).map(skillSelectionKey));
-  const own = selected.filter(ref => sameSource(ref, input.source) && input.manifest.skills?.some(skill => skill.skill_id === ref.skill_id && skill.version === ref.version));
+  const own = selected.filter(ref => sameSource(ref, input.source) && input.manifest.skills?.some(skill => skill.skill_id === ref.skill_id));
   const shared = selected.filter(ref => !own.includes(ref));
   const frozenOwn = own.map(ref => ownSkill(ref, input, named.has(skillSelectionKey(ref))));
   const frozenShared = shared.length ? await catalogSkills(shared, input, named) : [];
@@ -67,10 +67,10 @@ export async function freezeRoundSkills(input: RoundSkillsInput): Promise<AgentR
 }
 
 function ownSkill(ref: SkillSelection, input: RoundSkillsInput, named: boolean): AgentRoundSkill {
-  const declared = input.manifest.skills!.find(skill => skill.skill_id === ref.skill_id && skill.version === ref.version)!;
-  const definition = input.own.find(skill => skill.skill_id === ref.skill_id && skill.version === ref.version);
+  const declared = input.manifest.skills!.find(skill => skill.skill_id === ref.skill_id)!;
+  const definition = input.own.find(skill => skill.skill_id === ref.skill_id);
   const body = definition && agentBodyIn(definition, input.locale);
-  if (!body?.trim() || !definition) throw agentErrors.capability_unavailable("这个技能版本不可用，请重新选择");
+  if (!body?.trim() || !definition) throw agentErrors.capability_unavailable("这个技能现在不可用，请重新选择");
   if (body.length > MAX_SKILL_BODY_CHARS || JSON.stringify(definition.tools) !== JSON.stringify(declared.tools)) {
     throw agentErrors.capability_unavailable("技能正文或工具声明与发布版本不一致");
   }

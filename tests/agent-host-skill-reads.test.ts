@@ -24,7 +24,7 @@ const DIRECTORY = "/Users/tester/code/project";
 const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", version: 1, name: "Reader", host_tools: ["read-file"] }], prompts: [] };
 
 const ref = (n: number): SkillSelection => ({ source: { kind: "plugin", plugin_id: "fa7e1fbf-0390-47e5-858a-02820dd16f03" },
-  skill_id: `skill-${n}`, version: 1, install_id: "writing-install", installation_generation: "g1" });
+  skill_id: `skill-${n}`, install_id: "writing-install" });
 const entry = (skill: SkillSelection, tools: string[] = ["read-file"]): SkillCatalogEntry => ({ ref: skill, name: skill.skill_id, description: "", applies_to: "both",
   user_invocable: true, tools, resources: [], connector_categories: [], runs_scripts: false, excerpt: "", state: "manual", settings_revision: 1,
   pack: { plugin_id: skill.source.plugin_id, title: "Writing", version: "2.0.0", publisher_label: "Example", scope: "project" }, availability: { available: true } });

@@ -126,7 +126,7 @@ for (const { stage, upgrade } of [{ stage: "before", upgrade: false }, { stage: 
     const catalog = await post<{ skills: SkillCatalogEntry[] }>(b.project_id, "skills/list", {});
     const own = catalog.body.skills.filter(item => item.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.home);
     assert.equal(own.length, 1);
-    assert.equal(own[0]!.ref.version, upgrade ? 2 : 1);
+    assert.equal((await post<{ version: number }>(b.project_id, "skills/source", { ref: own[0]!.ref })).body.version, upgrade ? 2 : 1);
     assert.equal(own[0]!.excerpt, fields.body);
   } finally {
     modelRelease.resolve(); installRelease.resolve(); refresh?.release();
@@ -249,6 +249,9 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
     assert.equal(result.status, 200, JSON.stringify(result.body));
     return result.body.skills.filter(item => item.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.home);
   };
+  // The installed Skill's version, as the authoring read gives it (a catalog selection names no version, decision 70).
+  const versioned = (items: SkillCatalogEntry[]) => Promise.all(items.map(async item =>
+    [(await post<{ version: number }>(project.project_id, "skills/source", { ref: item.ref })).body.version, item.excerpt]));
   const old = stage === "upgrade" ? await adopt(await create({ kind: "new" }, fields.body)) : undefined;
   if (old) assert.equal(old.status, 200);
   const draft = await create(old ? { kind: "own", skill_id: old.body.skill_id } : { kind: "new" }, "# 此次要采用的正文");
@@ -294,12 +297,12 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
       assert.equal(remaining.status, 200);
       assert.equal(remaining.body.revision, draft.revision);
       assert.deepEqual(remaining.body.fields, draft.fields);
-      assert.deepEqual(installed.map(item => [item.ref.version, item.excerpt]), old ? [[1, fields.body]] : []);
+      assert.deepEqual(await versioned(installed), old ? [[1, fields.body]] : []);
       const retry = await adopt(draft);
       assert.equal(retry.status, 200, JSON.stringify(retry.body));
       assert.equal(retry.body.skill_version, old ? 2 : 1);
     }
-    assert.deepEqual((await mine()).map(item => [item.ref.version, item.excerpt]), [[old ? 2 : 1, draft.fields.body]]);
+    assert.deepEqual(await versioned(await mine()), [[old ? 2 : 1, draft.fields.body]]);
   } finally {
     controller.abort(); refresh?.release(); release.resolve();
     await Promise.allSettled([pending, cancelled]);

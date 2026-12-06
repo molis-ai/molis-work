@@ -381,7 +381,10 @@ test("QEA-120 the Skill workshop retries a failed real settlement in place", { t
   await page.click(retry);
   await page.wait("!document.querySelector('[data-sk-work]') && !document.querySelector('[data-kit-notice]').hidden");
   assert.deepEqual((await api<{ drafts: unknown[] }>("list", {})).drafts, []);
-  assert.deepEqual((await mine()).map(item => [item.ref.version, item.name]), [[1, draft.fields.name]]);
+  // The installed Skill's version, as the authoring read gives it (a catalog selection names no version, decision 70).
+  const versioned = await Promise.all((await mine()).map(async item =>
+    [(await (await request(`/projects/${projectId}/api/skills/source`, { method: "POST", body: { ref: item.ref } })).json() as { version: number }).version, item.name]));
+  assert.deepEqual(versioned, [[1, draft.fields.name]]);
 });
 
 test("QEA-121 nonoverlapping saved Skill edits merge once, including typing during the latest read", { timeout: 120_000 }, async t => {

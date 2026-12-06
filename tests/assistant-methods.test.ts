@@ -147,7 +147,7 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     const listedSkill = secondMethods.rows.find(row => row.kind === "skill" && row.name === skill.name);
     assert.ok(listedSkill && typeof listedSkill.handle === "string" && /^s[1-9]\d*$/u.test(listedSkill.handle), `expected compact handle for ${skill.name}, got ${JSON.stringify(listedSkill)}`);
     assert.equal("ref" in listedSkill, false, "verbose SkillSelection is omitted from methods catalog rows");
-    assert.ok(!second.includes(skill.ref.installation_generation), "verbose SkillSelection internals do not bloat the methods catalog");
+    assert.ok(!second.includes(skill.ref.install_id), "verbose SkillSelection internals do not bloat the methods catalog");
     assert.ok(secondMethods.text.includes(`${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}@${skillCatalogActions.readBodies.version}`),
       "and points to the shared catalog read capability");
     assert.equal(homeAgentDefinitions(h.home).skills.uses(skill.ref.install_id, skill.ref.skill_id).length, 1, "a listed Skill is not a use");
@@ -158,8 +158,8 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 3 && view.work.state === "completed"; }, "third round");
     assert.equal(methodsMaterial(requests.at(-1)!).rows.filter(row => row.kind === "skill").length, 0, "a round told not to pick Skills is not shown any skill handles");
 
-    // A choice that is no longer current is refused, never swapped for another version.
-    const stale: SkillSelection = { ...skill.ref, installation_generation: "old" };
+    // A choice that is no longer in the catalog (an installation that is gone) is refused, never swapped for another Skill.
+    const stale: SkillSelection = { ...skill.ref, install_id: "gone-install" };
     await assert.rejects(service.send({ text: "用旧的", request_id: "method-send-3", work_id: sent.work.work_id,
       materials: [{ material_id: "method-2", kind: "method", title: "方法", explicit: true, method: { kind: "skill", ref: stale } }] }, {}), /not_current/);
   } finally {
@@ -168,8 +168,8 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
 });
 
 /** A catalog entry for the counting fixture: only what the Assistant reads. */
-const entry = (index: number): SkillCatalogEntry => ({ ref: { source: { kind: "plugin", plugin_id: `p${index}` }, skill_id: `s${index}`, version: 1,
-  install_id: `i${index}`, installation_generation: "g" }, name: `技能 ${index}`, description: "d", applies_to: "assistant", user_invocable: true, tools: [], resources: [],
+const entry = (index: number): SkillCatalogEntry => ({ ref: { source: { kind: "plugin", plugin_id: `p${index}` }, skill_id: `s${index}`,
+  install_id: `i${index}` }, name: `技能 ${index}`, description: "d", applies_to: "assistant", user_invocable: true, tools: [], resources: [],
   connector_categories: [], runs_scripts: false, excerpt: "", pack: { plugin_id: `p${index}`, title: `包 ${index}`, version: "1.0.0", publisher_label: "x", scope: "project" },
   state: "auto", settings_revision: 1, availability: { available: true } });
 

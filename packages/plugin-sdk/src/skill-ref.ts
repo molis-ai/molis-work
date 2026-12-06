@@ -9,7 +9,7 @@ export const skillRefKey = (ref: SkillRef): string => `${ref.source.plugin_id}/$
  * The Agent Host freezing a round and a plugin listing or de-duplicating its choices compare references with this one key. A leaf with
  * only a type import, so a page bundle can take it: `@molis-ai/molis-work-plugin-sdk/skill-ref`.
  */
-export const skillSelectionKey = (ref: SkillSelection): string => JSON.stringify([ref.source.plugin_id, ref.skill_id, ref.install_id, ref.installation_generation, ref.version]);
+export const skillSelectionKey = (ref: SkillSelection): string => JSON.stringify([ref.source.plugin_id, ref.skill_id, ref.install_id]);
 
 /**
  * What a round's list of Skills it may pick by itself says of one Skill (specs/prologue-strategies/skill.md SKL-02): the exact reference

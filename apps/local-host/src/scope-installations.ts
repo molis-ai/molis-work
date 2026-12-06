@@ -31,7 +31,7 @@ export interface ScopeInstallation extends InstalledPluginEntry {
 /** Installation identity, including its current state, is rechecked after any asynchronous permission check. */
 function currentInstallation(record: PluginInstanceRecord, current: () => PluginInstanceRecord | null): () => void {
   const identity = (value: PluginInstanceRecord) => [value.install_id, value.installation_generation, value.plugin_id, value.version,
-    value.package_digest, value.manifest_digest, value.state, value.grants];
+    value.manifest_digest, value.state, value.grants];
   const expected = identity(record);
   return () => {
     const now = current();

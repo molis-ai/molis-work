@@ -37,7 +37,7 @@ function serving(definitions: ActionDefinition[], answer: () => unknown) {
 
 const ref: SkillSelection = {
   source: { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945" },
-  skill_id: "meeting-notes", version: 2, install_id: "inst-1", installation_generation: "gen-1",
+  skill_id: "meeting-notes", install_id: "inst-1",
 };
 const catalogEntry: SkillCatalogEntry = {
   ref, name: "会议纪要", description: "用户要整理会议时使用。", applies_to: "both", user_invocable: true, tools: ["find-capabilities"], resources: [],

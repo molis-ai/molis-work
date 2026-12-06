@@ -222,5 +222,5 @@ export function upstreamMarkup(source: string, version: number, seeing?: string)
 }
 
 /** At the top of a Skill's detail when a draft of it is open: not in use until adopted. */
-export const draftBand = (version: number) => `<p class="sk-band">${icon("sparkles")}<span><strong>${esc(improve("draft-badge"))}</strong> · ${esc(improve("draft-band", { v: version }))}</span></p>`;
+export const draftBand = () => `<p class="sk-band">${icon("sparkles")}<span><strong>${esc(improve("draft-badge"))}</strong> · ${esc(improve("draft-band"))}</span></p>`;
 

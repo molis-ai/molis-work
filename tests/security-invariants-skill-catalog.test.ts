@@ -44,7 +44,7 @@ test("SKC-12: rejected, cancelled and stale acceptance receipts record no uses; 
   try {
     const definitions = homeAgentDefinitions(home), controller = new AbortController();
     let current = true;
-    const skill: CatalogSkill = { ref: { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, install_id: "install", installation_generation: "generation-1", skill_id: "review", version: 1 },
+    const skill: CatalogSkill = { ref: { source: { kind: "plugin", plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, install_id: "install", skill_id: "review" },
       declaration: { skill_id: "review", version: 1, name: "Review v1", summary: "Review", description: "Review a document", applies_to: "both", tools: [] }, body: "Read it", pack: { plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4", title: "Reviews", version: "1.0.0", publisher_label: "Example", scope: "project" }, availability: { available: true },
       assertCurrent: () => { if (!current) throw new Error("Installation changed"); } };
     const codingSkill: CatalogSkill = { ...skill, ref: { ...skill.ref, skill_id: "coding-review" },
@@ -77,6 +77,5 @@ test("SKC-12: rejected, cancelled and stale acceptance receipts record no uses; 
     controller.abort(); await assert.rejects(accept()); assert.equal(definitions.skills.uses("install", "review").length, 2);
     definitions.skills.forget("project-a", "install");
     assert.equal(definitions.skills.uses("install", "review")[0]?.name, "Review v1");
-    assert.equal(definitions.skills.uses("install", "review")[0]?.ref.version, 1);
   } finally { await rm(home, { recursive: true, force: true }); }
 });

@@ -29,7 +29,6 @@ export interface InstalledRelease {
   /** The plugin's UUID (`manifest.plugin_uuid`). */
   readonly pluginId: string;
   readonly digest: string;
-  readonly localSkillSource?: true;
   /** Where the package is kept. */
   readonly directory: string;
   /** When the package was kept. */
@@ -44,7 +43,7 @@ export interface InstalledRelease {
   };
 }
 
-type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_generation' | 'version' | 'manifest_digest' | 'package_digest'>;
+type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_generation' | 'version' | 'manifest_digest'>;
 
 /** A package with unfinished Host cleanup or an executor that still owns folders marked for deletion. */
 export const isPendingUninstall = (record: PluginInstanceRecord): boolean =>
@@ -53,5 +52,5 @@ export const isPendingUninstall = (record: PluginInstanceRecord): boolean =>
 
 export function sameInstalledRelease(expected: InstalledEdition, actual: InstalledEdition | null | undefined): boolean {
   return actual?.install_id === expected.install_id && actual.installation_generation === expected.installation_generation
-    && actual.version === expected.version && actual.manifest_digest === expected.manifest_digest && actual.package_digest === expected.package_digest;
+    && actual.version === expected.version && actual.manifest_digest === expected.manifest_digest;
 }

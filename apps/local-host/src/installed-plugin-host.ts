@@ -413,7 +413,7 @@ function integrationAttachments(home: string, partitionId: string, contribution:
       const active = () => {
         const now = recordFor(pluginId);
         return !closed() && now?.state === 'running' && now.install_id === record?.install_id
-          && now.installation_generation === record?.installation_generation && now.package_digest === record?.package_digest;
+          && now.installation_generation === record?.installation_generation;
       };
       if (!record || !active()) throw new Error('原插件安装或启用状态已变化，不能登记它的集成');
       const prior = attached.get(pluginId), token = Symbol();

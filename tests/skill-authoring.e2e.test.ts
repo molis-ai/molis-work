@@ -49,6 +49,8 @@ test("SKP-11 PWA-14 PWA-103 PWA-105 SKL-41-2-AU-10 B42-F02 B42-F05 B42-F06 B42-F
   const api = async <T>(path: string, body: object = {}) => (await (await f.request(`/projects/${project.project_id}/api/skills/${path}`, { method: "POST", body })).json()) as T;
   const all = async () => (await api<{ skills: SkillCatalogEntry[] }>("list")).skills;
   const mine = async () => (await all()).filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
+  // The installed Skill's version, as the authoring read gives it (a catalog selection names no version, decision 70).
+  const versionOf = async (skill: SkillCatalogEntry | undefined) => skill && (await api<{ version: number }>("source", { ref: skill.ref })).version;
   const text = (selector: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
   const state = "JSON.stringify({ href: location.href, wraps: [...document.querySelectorAll('[data-settings-panel]')].map(n => [n.dataset.settingsPanel, n.dataset.settingsSource, n.dataset.settingsSearch, n.isConnected]), drafts: document.querySelectorAll('[data-kit-act=sk-open]').length, notice: document.querySelector('[data-kit-notice]')?.innerText, work: document.querySelector('[data-sk-work]')?.innerText.slice(0, 600), detail: document.querySelector('.kit-detail')?.innerText.slice(0, 400) })";
   const act = (name: string, value?: string) => `[data-kit-settings] [data-kit-act="${name}"]${value ? `[data-kit-v="${value}"]` : ""}`;
@@ -106,7 +108,7 @@ test("SKP-11 PWA-14 PWA-103 PWA-105 SKL-41-2-AU-10 B42-F02 B42-F05 B42-F06 B42-F
   await page.click(act("sk-adopt"));
   await page.wait(noticeHas("已采用，现在是关着的"), { describe: state });
   let [skill] = await mine();
-  assert.deepEqual([skill?.name, skill?.state, skill?.ref.version], ["每周周报", "off", 1]);
+  assert.deepEqual([skill?.name, skill?.state, await versionOf(skill)], ["每周周报", "off", 1]);
   await page.click(`[data-kit-notice] [data-kit-act="au-auto"]`);
   await page.wait(noticeHas("改成自动"), { describe: state });
   assert.equal((await mine())[0]?.state, "auto");
@@ -117,7 +119,7 @@ test("SKP-11 PWA-14 PWA-103 PWA-105 SKL-41-2-AU-10 B42-F02 B42-F05 B42-F06 B42-F
   assert.match(await text(".sk-work__live"), /AI 现在用的是第 1 版/);
   await page.fill("#au-body", "# 每周周报\n\n改过的做法。");
   await page.wait(saved, { describe: state });
-  assert.equal((await mine())[0]?.ref.version, 1, "a change is not in use until adopted");
+  assert.equal(await versionOf((await mine())[0]), 1, "a change is not in use until adopted");
   assert.ok((await all()).find(item => item.name === "每周周报")?.draft, "the Skill says it has a draft");
   await page.click(act("sk-case-add"));
   await page.wait("document.activeElement?.id === 'sk-case-title'");
@@ -178,7 +180,7 @@ test("SKP-11 PWA-14 PWA-103 PWA-105 SKL-41-2-AU-10 B42-F02 B42-F05 B42-F06 B42-F
   await page.click(act("sk-adopt-anyway"));
   await page.wait(noticeHas("已采用为第 2 版"), { describe: state });
   [skill] = await mine();
-  assert.deepEqual([skill?.ref.version, skill?.state], [2, "auto"], "adopting keeps the person's choice of state");
+  assert.deepEqual([await versionOf(skill), skill?.state], [2, "auto"], "adopting keeps the person's choice of state");
 
   // 版本：决定 70 起技能只留现行一版、保存即生效，没有历史版可对照或恢复：版本区只列现行的第 2 版，也没有对照、恢复的按钮。
   await page.wait("document.querySelectorAll('.sk-version').length === 1 && !!document.querySelector('.sk-version[data-live]')", { describe: state });
@@ -217,7 +219,7 @@ test("SKP-11 PWA-14 PWA-103 PWA-105 SKL-41-2-AU-10 B42-F02 B42-F05 B42-F06 B42-F
   await page.click(`[data-kit-notice] [data-kit-act="au-undelete"]`);
   await page.wait(noticeHas("已恢复「每周周报」的内容"), { describe: state });
   [skill] = await mine();
-  assert.deepEqual([skill?.name, skill?.state, skill?.ref.version, skill?.based_on], ["每周周报", "auto", 1, undefined]);
+  assert.deepEqual([skill?.name, skill?.state, await versionOf(skill), skill?.based_on], ["每周周报", "auto", 1, undefined]);
   assert.match(await text(orphan), /技能已删除/);
   await page.click(orphan);
   await page.wait("!!document.querySelector('[data-sk-work]')", { describe: state });

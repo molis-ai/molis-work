@@ -98,7 +98,6 @@ export interface SurfaceInstallationRef {
   installation_generation: string;
   version: string;
   manifest_digest: string;
-  package_digest?: string;
 }
 
 /** A concrete directory action. A card never carries a generic operation or prepared inputs. */
@@ -223,7 +222,7 @@ const EXCLUSION_SCHEMA = { type: "object", required: ["reason"],
   properties: { reason: { const: "disabled" }, count: { type: "integer", minimum: 1 }, owner_plugin_id: text(200) } };
 const REVISION = text(PRESENTATION_LIMITS.revision);
 const INSTALLATION = { type: "object", required: ["scope", "install_id", "installation_generation", "version", "manifest_digest"],
-  properties: { scope: { enum: ["project", "home"] }, install_id: text(200), installation_generation: text(200), version: { type: "string" }, manifest_digest: text(200), package_digest: text(64) } } as const;
+  properties: { scope: { enum: ["project", "home"] }, install_id: text(200), installation_generation: text(200), version: { type: "string" }, manifest_digest: text(200) } } as const;
 export const PROJECT_INSTALLATION = { ...INSTALLATION, properties: { ...INSTALLATION.properties, scope: { const: "project" } } } as const;
 const HOME_INSTALLATION = { ...INSTALLATION, properties: { ...INSTALLATION.properties, scope: { const: "home" } } };
 const CARD_ACTION = { type: "object", required: ["ref", "provider_id", "primary"], properties: {

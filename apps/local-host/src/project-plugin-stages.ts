@@ -245,7 +245,7 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
   const assertCurrent = () => {
     const now = platform.supervisor.state(pluginId), installed = platform.runtime.get(record.install_id);
     if (now?.status !== "running" || now.install_id !== identity.install_id || installed.state !== "running"
-      || installed.installation_generation !== identity.installation_generation || installed.package_digest !== identity.package_digest || installed.manifest_digest !== identity.manifest_digest
+      || installed.installation_generation !== identity.installation_generation || installed.manifest_digest !== identity.manifest_digest
       || [...installed.grants].sort().join("\0") !== grants || platform.supervisor.manifest(pluginId) !== manifest
       || !(frozen && isFrozenRegisteredManifest(manifest)) && JSON.stringify(manifest) !== declaration
       || platform.supervisor.contribution(pluginId) !== contribution || !contribution.views?.includes(view) || view.render !== render
@@ -253,7 +253,7 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
   };
   assertCurrent();
   return { scope, entry: { project_plugin_id: entry.project_plugin_id, manifest }, install_id: record.install_id, installation_generation: record.installation_generation,
-    installation: identity, producer: JSON.stringify([scope, identity.install_id, identity.installation_generation, identity.version, identity.manifest_digest, identity.package_digest ?? null, grants]), view, assertCurrent,
+    installation: identity, producer: JSON.stringify([scope, identity.install_id, identity.installation_generation, identity.version, identity.manifest_digest, grants]), view, assertCurrent,
     capturePermission: permission => platform.runtime.capturePermission(record.install_id, permission) };
 }
 

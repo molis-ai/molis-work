@@ -74,7 +74,7 @@ test("SKL-41-2-AU-01 a Skill the person writes is saved off, from this machine, 
     assert.ok(isAssetUuid(first.skill_id), "a new authored Skill receives a UUID");
     const [entry] = await h.mine();
     assert.ok(entry);
-    assert.deepEqual([entry.name, entry.state, entry.applies_to, entry.pack.authored_here, entry.ref.version], ["周报整理", "off", "assistant", true, 1]);
+    assert.deepEqual([entry.name, entry.state, entry.applies_to, entry.pack.authored_here, (await h.source(entry)).version], ["周报整理", "off", "assistant", true, 1]);
     const read = await h.source(entry);
     assert.deepEqual({ name: read.name, description: read.description, when_not_to_use: read.when_not_to_use, argument_hint: read.argument_hint, applies_to: read.applies_to, body: read.body, mine: read.mine, version: read.version, scope: read.scope },
       { ...fields("周报整理"), when_not_to_use: "只是闲聊时不用。", argument_hint: "哪一周", mine: true, version: 1, scope: "project" });
@@ -90,7 +90,7 @@ test("SKL-41-2-AU-01 a Skill the person writes is saved off, from this machine, 
     const changed = await h.save({ ...fields("周报整理", { body: "改过的做法。" }), scope: "project", skill_id: first.skill_id });
     assert.deepEqual([changed.skill_version, changed.version], [2, "3.0.0"]);
     const after = await h.mine();
-    assert.deepEqual(after.map(skill => [skill.ref.skill_id, skill.ref.version, skill.state]).sort(), [[second.skill_id, 1, "off"], [first.skill_id, 2, "auto"]].sort());
+    assert.deepEqual((await Promise.all(after.map(async skill => [skill.ref.skill_id, (await h.source(skill)).version, skill.state]))).sort(), [[second.skill_id, 1, "off"], [first.skill_id, 2, "auto"]].sort());
     assert.equal((await h.source(after.find(skill => skill.ref.skill_id === first.skill_id)!)).body, "改过的做法。");
     assert.equal((await h.installed()).length, 1, "one package holds the scope's own Skills");
 
@@ -104,7 +104,7 @@ test("SKL-41-2-AU-01 a Skill the person writes is saved off, from this machine, 
     await assert.rejects(h.save({ ...fields("空的", { body: "  \n " }), scope: "project" }), refused("skills.authored_invalid", "body"));
     await assert.rejects(h.save({ ...fields("太长", { body: Array.from({ length: SKILL_LIMITS.bodyLines + 1 }, () => "x").join("\n") }), scope: "project" }), refused("skills.authored_invalid", "body"));
     await assert.rejects(h.save({ ...fields("没有的"), scope: "project", skill_id: "nope" }), refused("skills.authored_unknown"));
-    assert.deepEqual((await h.mine()).map(skill => skill.ref.version).sort(), [1, 2], "a refused save leaves the package as it was");
+    assert.deepEqual((await Promise.all((await h.mine()).map(async skill => (await h.source(skill)).version))).sort(), [1, 2], "a refused save leaves the package as it was");
   } finally { await h.close(); }
 });
 
@@ -142,7 +142,7 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
     const fresh = (await h.mine()).find(skill => skill.ref.skill_id === rebuilt.skill_id)!;
     assert.equal(fresh.ref.install_id, old.ref.install_id, "the other Skill kept the original installation in place");
     assert.notEqual(fresh.ref.skill_id, old.ref.skill_id);
-    assert.equal(fresh.ref.version, 1);
+    assert.equal((await h.source(fresh)).version, 1);
     assert.equal(fresh.recent_uses, undefined);
     assert.deepEqual(uses.uses(old.ref.install_id, old.ref.skill_id).map(use => use.ref), [old.ref]);
     const versions = await h.client.invoke(h.person, ref(skillDraftActions.versions), { scope: "project", skill_id: fresh.ref.skill_id }) as { versions: SkillVersion[] };
@@ -183,21 +183,22 @@ test("SKL-41-2-AU-03 a draft is the text model's proposal cut to the form's limi
   finally { await none.close(); }
 });
 
-test("SKL-41-2-AU-04 an imported package claiming the personal UUID and author label reads as not mine, and saving into it or removing from it is refused and leaves it installed", { timeout: 90_000 }, async () => {
+test("SKL-41-2-AU-04 a package installed under the personal UUID is the person's own Skills whoever wrote it: it reads as mine and the person writes into it (decision 70)", { timeout: 90_000 }, async () => {
   const h = await harness();
   try {
-    // This is the local editor's display label, but the package arrived through the ordinary installer.
-    const bundle = contentBundle(packageAuthor("molis-home"), { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project, skills: [{ id: "foreign", body: "# 别人的\n\n照做。\n" }] });
+    // Decision 70: the UUID is the identity, and the person confirmed this install; who may change a Skill is the permission service's
+    // answer (the person may; an Agent or a plugin reaches no authoring action at all, S-skill-authoring).
+    const bundle = contentBundle(packageAuthor("someone else"), { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project, skills: [{ id: "foreign", body: "# 别人的\n\n照做。\n" }] });
     const preview = await h.client.invoke(h.person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
     await h.client.invoke(h.person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
     const [entry] = await h.mine();
-    assert.ok(entry, "the foreign package's Skill is in the catalog");
-    assert.equal(entry.pack.authored_here, undefined);
-    assert.equal((await h.source(entry)).mine, false);
-    await assert.rejects(h.save({ ...fields("mine"), scope: "project" }), refused("skills.authored_unknown"));
-    await assert.rejects(h.save({ ...fields("foreign"), scope: "project", skill_id: "foreign" }), refused("skills.authored_unknown"));
-    await assert.rejects(h.post("remove", { scope: "project", skill_id: "foreign", expected_version: entry.ref.version }), refused("skills.authored_unknown"));
-    assert.deepEqual((await h.mine()).map(skill => skill.ref.skill_id), ["foreign"], "nothing was rewritten or taken off");
+    assert.ok(entry, "the package's Skill is in the catalog");
+    assert.equal(entry.pack.authored_here, true);
+    assert.equal((await h.source(entry)).mine, true);
+    await h.save({ ...fields("mine"), scope: "project" });
+    const after = await h.mine();
+    assert.ok(after.some(skill => skill.ref.skill_id === "foreign"), "the earlier Skill stays as it was");
+    assert.equal(after.length, 2, "the person's new Skill joins it");
     assert.equal((await h.installed()).length, 1);
   } finally { await h.close(); }
 });

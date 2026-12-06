@@ -102,7 +102,7 @@ test("startup never upgrades an installed version; an explicit upgrade validates
     await runtime.start(first.install.install_id);
     storage.set("draft:one", "未发送的需求");
     const restarted = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
-    assert.throws(() => restarted.install({ definition: next, deployment: "local" }), /市场确认升级/);
+    assert.throws(() => restarted.install({ definition: next, deployment: "local" }), /请先确认替换/);
     assert.equal(restarted.get(first.install.install_id).version, "1.0.0");
     assert.equal(restarted.get(first.install.install_id).grants.join(","), grants.join(","));
     const changed = await restarted.upgrade({ install_id: first.install.install_id, definition: next });
@@ -112,7 +112,7 @@ test("startup never upgrades an installed version; an explicit upgrade validates
     assert.equal(storage.get("draft:one"), "未发送的需求");
     const freshRuntime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
     const sameVersionChanged = { ...next, manifest: { ...next.manifest, name: "Different same-version manifest" } };
-    assert.throws(() => freshRuntime.install({ definition: sameVersionChanged, deployment: "local", grants }), /请先确认要替换的内容/);
+    assert.throws(() => freshRuntime.install({ definition: sameVersionChanged, deployment: "local", grants }), /请先确认替换/);
 
     const invalid = make("1.2.0", { migratableFrom: ["1.1.0"], validate: true });
     invalid.validateUpgrade = async () => { throw new Error("记录格式无法读取"); };

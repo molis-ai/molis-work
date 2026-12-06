@@ -61,9 +61,10 @@ test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen 
     await h.install(contentBundle(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: "Updated method" }] }));
     skill = (await list())[0]!;
     assert.equal(skill.state, "manual");
-    assert.equal(skill.ref.version, 2);
-    assert.deepEqual(await read({ ...skill, ref: oldRef }), { ref: oldRef, ok: false, reason: "not_current" });
-    assert.equal((await roundRead(named, skill)).ok, false, "old frozen names cannot select an upgraded Skill");
+    assert.equal(skill.excerpt, "Updated method");
+    // Decision 70: a selection names this Skill of this installation as it is now, so a name given before the upgrade reads the new body.
+    assert.deepEqual(skill.ref, oldRef);
+    assert.deepEqual(await roundRead(named, skill), { ref: oldRef, ok: true, name: MEETING_NOTES.id, body: "Updated method" });
     await h.control("uninstall", { plugin_id: CONTENT_PLUGIN_ID, keep_data: false });
     assert.deepEqual(await list(), []);
     assert.equal(homeAgentDefinitions(h.home).skills.setting(person.project_id!, skill.ref.install_id, skill.ref.skill_id), undefined);

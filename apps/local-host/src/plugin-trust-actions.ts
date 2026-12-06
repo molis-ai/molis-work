@@ -15,6 +15,8 @@ import { PLUGIN_INSTALL_PROVIDER_ID, pluginInstallDefinitions, pluginInstallHand
 import { PluginInstallService } from "./plugin-install-service.js";
 import { SkillImportService, localSkillScan, type SkillImportPorts } from "./skill-import.js";
 import { SkillAuthoringService, draftSkill } from "./skill-authoring.js";
+import { hostAssetEditPermission } from "./board-permission.js";
+import { homePermissionServiceNow } from "./home-side.js";
 import { resolveModelPrompt } from "./agent-definitions/instructions.js";
 import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
 import { hostTextForCommit, textModelAvailability, type HostCompleteText } from "./host-complete-text.js";
@@ -39,11 +41,11 @@ function skillPackagePorts(home: string, source: ProjectPluginHost, install: Plu
   const packages = new PluginPackageStore(home);
   return { install,
     retainedOf: pluginId => packages.releasesOf(pluginId),
-    preview: (input, who, caller) => install.preview({ bundle: { payload: completeContentPackagePayload(input, { publisher_id: LOCAL_PUBLISHER_ID }) } }, who, caller, true),
+    preview: (input, who, caller) => install.preview({ bundle: { payload: completeContentPackagePayload(input, { publisher_id: LOCAL_PUBLISHER_ID }) } }, who, caller),
     installed: async (pluginId, scope, projectId) => {
       const rows = scope === "home" ? await installedHomePlugins(source.homePlugins()) : await installedPluginsInProject(source, projectId);
       const row = rows.find(({ record }) => record.plugin_id === pluginId && record.state !== "uninstalled" && record.execution === "sandbox");
-      return row && { ...packages.load(pluginId, row.record.package_digest).packaged, localSkillSource: row.record.local_skill_source };
+      return row && packages.load(pluginId, row.record.package_digest).packaged;
     },
     activeScenes: (scope, projectId, locale) => activeScopeSkillScenes(source, scope === "home" ? null : projectId, locale) };
 }
@@ -63,6 +65,7 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
       uninstall: async (scope, who, caller) => {
         await install.control({ action: "uninstall", plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS[scope], keep_data: false }, who, caller);
       },
+      mayEdit: (skillId, caller) => hostAssetEditPermission(homePermissionServiceNow(home), "skill")(skillId, caller),
       }),
     drafts: homeAgentDefinitions(home).skillDrafts,
     draft: async (intent, caller) => {

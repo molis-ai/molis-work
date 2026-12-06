@@ -25,11 +25,6 @@ export declare const PROJECT_INSTALLATION: {
             readonly minLength: 1;
             readonly maxLength: number;
         };
-        readonly package_digest: {
-            readonly type: "string";
-            readonly minLength: 1;
-            readonly maxLength: number;
-        };
     };
     readonly type: "object";
     readonly required: readonly ["scope", "install_id", "installation_generation", "version", "manifest_digest"];
@@ -135,7 +130,6 @@ export interface SurfaceInstallationRef {
     installation_generation: string;
     version: string;
     manifest_digest: string;
-    package_digest?: string;
 }
 
 export interface SurfaceItem {

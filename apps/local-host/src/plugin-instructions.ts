@@ -2,8 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentDefinitionRegistration, AgentDefinitionSource } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
-import { definitionOrigin } from "@molis-ai/molis-work-plugin-runtime";
+import { definitionOrigin, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { agentDeclarationsFor, agentDefinitionsFor, agentRegistration, assertInstructionRoles, declaredMethods, instructionRegistration } from "./agent-definitions/agent-definitions.js";
 import { notRunning } from "./agent-definitions/agent-declarations.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
@@ -12,9 +11,9 @@ import { registeredBuiltinText } from "./ui-text-provider.js";
 import { installedLocalePacks } from "./installed-plugin-definition.js";
 import { bindAgentDisplayWords } from "./agent-definitions/display-words.js";
 
-/** An installId identifies one plugin UUID. Even a version declaring nothing can become the newest one still running. */
+/** An installId identifies one plugin UUID. Even content declaring nothing can become the newest one still running. */
 type Hold = { pendingGeneration?: string };
-type HeldVersion = { version: string; packageOrder?: number; holds: Set<Hold>; registration: AgentDefinitionRegistration | null };
+type HeldVersion = { order: number; holds: Set<Hold>; registration: AgentDefinitionRegistration | null };
 type Installation = { owner: string; nextOrder: number; versions: Map<string, HeldVersion>; remembered?: HeldVersion };
 const holders = new Map<string, Installation>();
 const installationKey = (home: PluginPlatformHome, installId: string) => `${resolveHomeDirectory(home.directory)}\0${installId}`;
@@ -27,11 +26,13 @@ export function withPendingPluginEnable<T>(generation: string | undefined, start
   return pendingEnable.run(generation, start);
 }
 
+/** Decision 70: there is no version order; the content that started holding last is the newest (a replacement starts after what it replaces). */
 function newerThan(row: HeldVersion, previous: HeldVersion | undefined): boolean {
-  if (!previous) return true;
-  if (row.packageOrder !== undefined && previous.packageOrder !== undefined) return row.packageOrder > previous.packageOrder;
-  return comparePluginVersions(row.version, previous.version) > 0;
+  return !previous || row.order > previous.order;
 }
+
+/** The content a definition runs: its package's digest, or its Manifest's when it has no package. */
+const contentOf = (definition: PluginDefinition) => definition.package_digest ?? pluginManifestDigest(definition.manifest);
 
 function newestHeld(installation: Installation): HeldVersion | undefined {
   let newest: HeldVersion | undefined;
@@ -81,8 +82,8 @@ function activateHeld(home: PluginPlatformHome, installId: string, installation:
  * (PG-017 P1, V-20). Packaged text-only roles and methods are data for another Agent, never execution authority.
  * Returns what withdraws them, once.
  *
- * The register shows an installation's newest running version, whole: one that starts while another project still runs an earlier
- * version replaces the registration, an earlier one starting later does not. A version that declares none of these replaces it with
+ * The register shows an installation's newest running content, whole: a replacement that starts while another project still runs the
+ * content it replaced takes over the registration. Content that declares none of these replaces it with
  * nothing: what the Home remembered for the installation is forgotten. The last instance out leaves the newest declaration as not
  * running: the Home remembers it whole, the person still sees and edits it, it offers other Agents no method; uninstalling forgets it
  * (`forgetPluginAgentDefinitions`, PG-051 Q1 b).
@@ -97,7 +98,7 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
   // A disabled project package stays invisible until its own installation generation finishes enabling.
   const pendingGeneration = pendingEnable.getStore();
   const hold: Hold = pendingGeneration && projectRecord?.installation_generation === pendingGeneration ? { pendingGeneration } : {};
-  const { plugin_uuid: owner, version } = definition.manifest;
+  const { plugin_uuid: owner } = definition.manifest;
   const registration = pluginAgentRegistration(definition);
   hostOwners ??= new Set(builtinRegistrations().map(row => row.owner_id));
   if (hostOwners.has(owner)) {
@@ -108,8 +109,8 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
   const key = installationKey(home, installId);
   const installation = holders.get(key) ?? { owner, nextOrder: 0, versions: new Map<string, HeldVersion>() };
   const previous = newestHeld(installation);
-  const revision = definition.package_digest ?? version;
-  const row = installation.versions.get(revision) ?? { version, ...(definition.package_digest ? { packageOrder: ++installation.nextOrder } : {}), holds: new Set<Hold>(), registration };
+  const revision = contentOf(definition);
+  const row = installation.versions.get(revision) ?? { order: ++installation.nextOrder, holds: new Set<Hold>(), registration };
   if (hold.pendingGeneration === undefined && newerThan(row, previous)) activateHeld(home, installId, installation, row);
   row.holds.add(hold);
   installation.versions.set(revision, row);
@@ -155,10 +156,10 @@ function pluginDefinitionSource(definition: PluginDefinition): AgentDefinitionSo
 
 /** A lifecycle refresh confirms this version without acquiring a hold. Other projects keep their running versions, even during rollback. */
 export function updatePluginAgentDefinitions(home: PluginPlatformHome, definition: PluginDefinition, installId: string, state: "enabled" | "disabled", generation?: string): void {
-  const { plugin_uuid: owner, version } = definition.manifest;
+  const { plugin_uuid: owner } = definition.manifest;
   const installation = holders.get(installationKey(home, installId));
   if (installation) {
-    const row = installation.versions.get(definition.package_digest ?? version);
+    const row = installation.versions.get(contentOf(definition));
     if (row && state === "enabled" && generation) {
       const pending = [...row.holds].filter(hold => hold.pendingGeneration === generation);
       if (pending.length && newerThan(row, newestHeld(installation))) activateHeld(home, installId, installation, row);
@@ -189,8 +190,8 @@ export function declaredOnlyHolds(home: PluginPlatformHome | null | undefined) {
   const release = (pluginId: string) => { const hold = held.get(pluginId); held.delete(pluginId); hold?.release(); };
   return {
     set(definition: PluginDefinition, installId: string, state: "enabled" | "disabled"): void {
-      const { plugin_uuid: pluginId, version, kind } = definition.manifest, holds = state === "enabled" && kind === "content";
-      const revision = definition.package_digest ?? version;
+      const { plugin_uuid: pluginId, kind } = definition.manifest, holds = state === "enabled" && kind === "content";
+      const revision = contentOf(definition);
       const current = held.get(pluginId);
       if (holds && current?.revision === revision && current.installId === installId) return;
       // A new version is held before the earlier one is let go, so the Skills are not left not running in between.

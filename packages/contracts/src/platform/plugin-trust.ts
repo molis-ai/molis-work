@@ -93,7 +93,6 @@ export interface PluginUninstallTarget {
   readonly installation_generation: string;
   readonly version: string;
   readonly manifest_digest: string;
-  readonly package_digest?: string;
 }
 
 /**
@@ -124,7 +123,6 @@ export interface PluginUninstallResult {
 export interface ProjectPluginInstalledView extends PluginInstalledView {
   readonly installation_generation: string;
   readonly manifest_digest: string;
-  readonly package_digest?: string;
 }
 
 /** A background job a Manifest declares (`background.jobs`). */

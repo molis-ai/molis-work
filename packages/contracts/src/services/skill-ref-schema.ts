@@ -12,5 +12,5 @@ export const skillRefSchema = object({
 });
 
 export const skillSelectionSchema = object({
-  ...skillRefSchema.properties, version: { type: "integer", minimum: 1 }, install_id: id, installation_generation: id,
+  ...skillRefSchema.properties, install_id: id,
 });

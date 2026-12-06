@@ -19,13 +19,11 @@ export function savedActions(context: PluginStartContext, id: string) {
 const token = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 256;
 /** One exact Skill reference as the shared catalog gives it (`skills.catalog.list@1`); the Host checks that it is current when the round starts. */
 function skillRef(item: unknown): SkillSelection {
-  const { source, skill_id, version, install_id, installation_generation } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+  const { source, skill_id, install_id } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
   const { kind, plugin_id } = (source && typeof source === "object" ? source : {}) as Record<string, unknown>;
-  if (kind !== "plugin" || !token(plugin_id) || !token(skill_id)
-    || typeof version !== "number" || !Number.isInteger(version) || version < 1 || !token(install_id) || !token(installation_generation)) throw codingFailure("coding.server.skill-ref");
-  return { source: { kind, plugin_id }, skill_id, version, install_id, installation_generation };
+  if (kind !== "plugin" || !token(plugin_id) || !token(skill_id) || !token(install_id)) throw codingFailure("coding.server.skill-ref");
+  return { source: { kind, plugin_id }, skill_id, install_id };
 }
-/** The whole reference, so two versions or two installations of one Skill are two choices. */
 /** The Skills a round or a session names: at most `SKILL_BODY_READ_MAX_REFS`, none twice. */
 export function skillSelection(value: unknown): SkillSelection[] {
   if (!Array.isArray(value)) throw codingFailure("coding.server.skill-shape");

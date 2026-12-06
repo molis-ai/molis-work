@@ -10,6 +10,7 @@ import {
   PluginEventBus,
   PluginRuntime,
   PluginSupervisor,
+  pluginManifestDigest,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 
@@ -602,13 +603,16 @@ test("a reinstall of sandboxed code may use an older release unless it keeps a d
   assert.equal(storeRuntime.install({ definition: signedDef("1.0.0", true), deployment: "local", grants: [], discard_kept_data: true }).install.version, "1.0.0");
 });
 
-test("a reinstall at the same version with a different manifest is still refused", async () => {
+test("after an uninstall, other content under the same UUID installs as that UUID's installation again (decision 70)", async () => {
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const original = probe("1.0.0");
   const id = runtime.install({ definition: original, deployment: "local" }).install.install_id;
   await runtime.uninstall(id);
   const changed = probe("1.0.0", { publishes: ["extra"] });
-  assert.equal(await code(() => runtime.install({ definition: changed, deployment: "local" })), "plugin.definition_conflict");
+  // The version string says nothing: the person confirmed this content at the install service, which tells them what the uninstall kept.
+  assert.equal(await code(() => runtime.install({ definition: changed, deployment: "local" })), undefined);
+  assert.equal(runtime.get(id).state, "installed");
+  assert.equal(runtime.get(id).manifest_digest, pluginManifestDigest(changed.manifest));
 });
 
 test("a Host start follows a bundled upgrade and holds every permission its Manifest declares", async () => {

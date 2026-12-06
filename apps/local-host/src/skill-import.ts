@@ -37,7 +37,7 @@ export interface SkillImportPorts {
   /** The Skills one local Runtime's folders hold, read by Character import's scan, and the folder it was read from; `null` when there is none here. */
   scan(runtime: CharacterImportRuntimeId): { root: string; skills: CharacterImportSkill[] } | null;
   /** The package of `pluginId` installed in the scope, as kept and checked again; the one an import of the same source upgrades. */
-  installed(pluginId: string, scope: SkillScope, projectId: string): Promise<(InstalledRelease['packaged'] & { localSkillSource?: true }) | undefined>;
+  installed(pluginId: string, scope: SkillScope, projectId: string): Promise<InstalledRelease['packaged'] | undefined>;
   retainedOf(pluginId: string): NonNullable<InstalledRelease['packaged']>[];
   preview(input: ContentPackageDraft, who: { actor_id: string; project_id: string }, caller: ActionExecutionContext): Promise<{ preview_id: string }>;
   install: Pick<PluginInstallService, 'confirm'>;

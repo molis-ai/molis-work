@@ -4466,7 +4466,6 @@ export interface PluginDefinition {
     manifest: PluginManifest;
     execution?: "host" | "sandbox";
     readonly package_digest?: string;
-    readonly local_skill_source?: true;
     event_types?: readonly PluginEventType[];
     agent_prompts?: readonly AgentPromptText[];
     agent_prompt_names?: Readonly<Record<string, {
@@ -4964,7 +4963,6 @@ export interface PluginInstanceRecord {
         to: string;
         at: string;
     };
-    local_skill_source?: true;
     manifest_digest: string;
     deployment: PluginDeployment;
     selected_entrypoint: string;

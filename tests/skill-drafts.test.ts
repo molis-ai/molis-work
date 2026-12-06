@@ -283,7 +283,7 @@ test("PWA-16 PWA-83 B42-F08 a replay calls only the text model, in the trial obs
     const [listed] = await h.mine();
     const skill = await h.call<SkillCatalogEntry>(h.person, skillCatalogActions.setState, { scope: "project", install_id: listed!.ref.install_id, skill_id: listed!.ref.skill_id, state: "auto", expected_revision: 0 });
     const read = await h.call<{ results: SkillBodyReadResult[] }>({ ...h.person, skill_round: { consumer: "assistant", named: [skill.ref] } }, skillCatalogActions.readBodies, { refs: [skill.ref] });
-    assert.deepEqual([skill.ref.version, (read.results[0] as { body?: string }).body?.includes("旧做法")], [1, true]);
+    assert.equal((read.results[0] as { body?: string }).body?.includes("旧做法"), true);
     const uses = homeAgentDefinitions(h.home).skills;
     const record = (entry: SkillCatalogEntry, consumer: string, scope = DEMO_PROJECT_ID) =>
       uses.recordUse({ ref: entry.ref, name: entry.name, scope_ref: scope, caller: consumer, at: new Date().toISOString() });
@@ -315,14 +315,15 @@ test("PWA-16 PWA-83 B42-F08 a replay calls only the text model, in the trial obs
     assert.equal(adopted.skill_version, 2, "adopting a change is the Skill's next version");
     const [current] = await h.mine();
     assert.equal(current!.ref.install_id, skill.ref.install_id, "the older uses have the same installation and skill");
-    assert.equal(current!.recent_uses, undefined, "old runs and replays cannot vouch for a new version");
+    // A Skill keeps only its latest version (decision 70): its uses are the Skill's, before and after adopting a change.
+    assert.deepEqual(current!.recent_uses, { assistant: 1, coding: 1 });
     assert.equal(current!.last_used?.at !== undefined, true, "history can still report the previous use");
     record(current!, "coding");
     record(current!, "assistant", "other-project");
-    assert.deepEqual((await h.mine())[0]!.recent_uses, { coding: 1 });
+    assert.deepEqual((await h.mine())[0]!.recent_uses, { assistant: 1, coding: 2 });
     record(current!, "assistant");
-    assert.deepEqual((await h.mine())[0]!.recent_uses, { assistant: 1, coding: 1 });
-    assert.equal(uses.uses(skill.ref.install_id, skill.ref.skill_id).filter(use => use.ref.version === 1).length, 2);
+    assert.deepEqual((await h.mine())[0]!.recent_uses, { assistant: 2, coding: 2 });
+    assert.equal(uses.uses(skill.ref.install_id, skill.ref.skill_id).length, 5);
   } finally { await h.close(); }
 });
 
@@ -409,7 +410,7 @@ test("BL-166 SKP-11 a copy of a general Skill remembers its source and the place
     await h.install(contentBundle(publisher, { pluginId, version: "2.0.0", compatibleFrom: ["1.0.0"],
       skills: [{ id: "weekly", version: 2, name: "周报", applies_to: "assistant", body: "# 周报\n\n把进展记进 ~~project tracker，再按负责人分组。\n" }] }));
     assert.equal((await own()).based_on?.newer_version, 2);
-    assert.equal((await own()).ref.version, 1, "the copy in use is not changed");
+    assert.doesNotMatch((await own()).excerpt, /再按负责人分组/u, "the copy in use is not changed");
     // The capability pack's version line says it as it does of an edited prompt whose default moved on (design §2.5).
     const kit = await h.call<{ entries: Array<{ entry_id: string; version: { change?: unknown } }> }>(h.person, { capability_id: "skills.kit.report", version: 1 }, {});
     assert.deepEqual(kit.entries.find(item => item.entry_id.endsWith(`/${adopted.skill_id}`))?.version.change, { kind: "default_updated", base_version: 1, default_version: 2 });

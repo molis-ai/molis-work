@@ -371,7 +371,7 @@ test("SKC-12: Skill use history retains the accepted reference after uninstall",
   try {
     const store = new AgentDefinitions(db).skills;
     const ref = { source: { kind: "plugin" as const, plugin_id: "884fd18d-8ea6-41e0-a481-49b57b410149" },
-      skill_id: "review", version: 1, install_id: "install", installation_generation: "generation" };
+      skill_id: "review", install_id: "install" };
     store.set("project-a", "install", "review", "manual", 0, "person");
     store.recordUse({ ref, name: "Review", scope_ref: "project-a", caller: "assistant", run_ref: "round-1", at: "2026-11-08T10:00:00.000Z" });
     store.forget("project-a", "install");

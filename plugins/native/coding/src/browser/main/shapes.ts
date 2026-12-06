@@ -131,7 +131,7 @@ export interface FrozenSetup {
   readonly subagent_workspaces?: readonly { readonly directory: { readonly canonical_path: string } }[];
   /** Where the round ran, as the Host froze it: the project's output, or one of the Host's worktrees of it (by id). */
   readonly directories?: { readonly execution: { readonly kind: "output" } | { readonly kind: "worktree"; readonly worktree_id: string } };
-  readonly skills: readonly { readonly name: string; readonly ref: { readonly version: number } }[];
+  readonly skills: readonly { readonly name: string }[];
   readonly action_tools?: readonly { readonly capability_id: string; readonly version: number; readonly provider_id: string }[];
   readonly mcp_tools?: readonly { readonly server: string; readonly server_label?: string; readonly tool: string; readonly version: string; readonly configuration_version: number }[];
   readonly mcp_sources?: readonly { readonly server: string; readonly server_label?: string; readonly configuration_version: number }[];

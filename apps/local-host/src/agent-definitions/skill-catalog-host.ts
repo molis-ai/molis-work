@@ -83,7 +83,9 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       const registered = definitions.installation(record.plugin_id, record.install_id);
       let bodies = registered?.methods ?? [];
       const sandboxed = record.execution === "sandbox";
-      const authoredHere = record.local_skill_source && record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[scope];
+      // The scope's own Skills are the package under its reserved UUID, whoever made it (decision 70: the UUID is the identity); who may
+      // change one is the permission service's answer at the editor (`asset:edit:skill:<id>`).
+      const authoredHere = record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[scope];
       let authoredAt: string | undefined;
       let reader = sandboxed ? null : readLocalePacks();
       if (sandboxed) {
@@ -109,7 +111,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         const display = skillDisplayWords(declaration, reader, locale);
         result.push({ declaration, display, exportable: sandboxed && manifest.kind === "content", body: method ? agentBodyIn(method, caller.locale) : "", availability: available, ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: record.plugin_id },
-            skill_id: declaration.skill_id, version: declaration.version, install_id: record.install_id, installation_generation: record.installation_generation },
+            skill_id: declaration.skill_id, install_id: record.install_id },
           pack: { plugin_id: record.plugin_id, title, version: record.version, publisher_label: manifest.publisher.publisher_id,
             ...(authoredHere ? { authored_here: true } : {}), scope }, ...(authoredAt && method ? { authoredAt } : {}),
           assertCurrent: assertInstallation });
@@ -127,7 +129,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
           availability: ready.available && declaration.connector_categories?.length ? categoryAvailability(declaration.connector_categories, accounts) ?? ready : ready,
           default_state: pack.default_state, ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: manifest.plugin_uuid },
-            skill_id: declaration.skill_id, version: declaration.version, install_id: systemPackInstallId(manifest.plugin_uuid), installation_generation: pack.digest },
+            skill_id: declaration.skill_id, install_id: systemPackInstallId(manifest.plugin_uuid) },
           pack: { plugin_id: manifest.plugin_uuid, title, version: manifest.version, publisher_label: "Molis Work", scope: "home" },
           assertCurrent: () => {} });
       }

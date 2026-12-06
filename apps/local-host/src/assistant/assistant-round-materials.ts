@@ -124,7 +124,7 @@ async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole"
     if (chosen.kind === "skill") {
       const skill = read!.skills.find(item => methodKey({ kind: "skill", ref: item.ref }) === methodKey(chosen))!;
       out.push({ ...material, title: `方法：${skill.name}`, method: { kind: "skill", ref: skill.ref, name: skill.name },
-        text: `用户为这一轮选定的方法「${skill.name}」（v${skill.ref.version}）。这一轮按它的步骤做：\n${skill.body}` });
+        text: `用户为这一轮选定的方法「${skill.name}」。这一轮按它的步骤做：\n${skill.body}` });
       continue;
     }
     const role = await reads.readRole(work, chosen);

@@ -31,7 +31,6 @@ export interface EvaluationConditionBaseline {
     };
     readonly skills?: readonly {
         readonly id: string;
-        readonly version: string | number;
     }[];
     readonly plugins?: Readonly<Record<string, string>>;
 }
@@ -206,7 +205,6 @@ export interface EvaluationObservedConditions {
     }[];
     readonly skills: readonly {
         readonly id: string;
-        readonly version: string;
     }[];
     readonly plugins: Readonly<Record<string, string>>;
     readonly record_count: number;

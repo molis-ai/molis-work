@@ -28,11 +28,9 @@ export interface SkillRef {
   skill_id: string;
 }
 
-/** A catalog selection also records what was current when the person or Agent selected it. */
+/** A catalog selection: this Skill of this installation, as it is now (decision 70: a Skill keeps only its latest version). */
 export interface SkillSelection extends SkillRef {
-  version: number;
   install_id: string;
-  installation_generation: string;
 }
 
 /** Who a definition comes from. */

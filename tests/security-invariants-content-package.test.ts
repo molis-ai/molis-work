@@ -348,7 +348,7 @@ test("SKC-04 SKC-05 an upgrade preview reads a pack's Skill state from the proje
     await h.install(sameVersion);
     const rereplaced = await list(h.client, person);
     assert.deepEqual(rereplaced.map(row => [row.ref.skill_id, row.excerpt.trimEnd(), row.pack.scope]), [[MEETING_NOTES.id, `# ${MEETING_NOTES.id} edited again`, "home"]], "still one installation");
-    assert.equal(rereplaced[0]!.ref.installation_generation, replaced[0]!.ref.installation_generation, "a confirmed replacement keeps the installation generation");
+    assert.equal(rereplaced[0]!.ref.install_id, replaced[0]!.ref.install_id, "a confirmed replacement keeps the installation");
     assert.equal(homeAgentDefinitions(h.home).installation(CONTENT_PLUGIN_ID, rereplaced[0]!.ref.install_id)?.methods?.find(item => item.skill_id === MEETING_NOTES.id)?.body,
       `# ${MEETING_NOTES.id} edited again\n`, "its Skills are the new content's");
     assert.deepEqual(await kept(), [["2.0.0", `# ${MEETING_NOTES.id} edited again\n`]], "the kept package is the new one");

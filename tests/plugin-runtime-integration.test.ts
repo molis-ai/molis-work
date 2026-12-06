@@ -215,12 +215,12 @@ test("A native definition keeps a single installation under its UUID", () => {
 
   const silentlyChanged = {
     ...original,
-    manifest: { ...githubIntegrationManifest, name: "Changed without a version bump" },
+    manifest: { ...githubIntegrationManifest, name: "Changed content under the same UUID" },
   };
+  // Decision 70: other content under the same UUID is a replacement the person confirms, never a silent install.
   assert.throws(
     () => new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS }).install({ definition: silentlyChanged, deployment: "local" }),
-    (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
-      && error.code === "plugin.definition_conflict",
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.upgrade_required",
   );
 });
 

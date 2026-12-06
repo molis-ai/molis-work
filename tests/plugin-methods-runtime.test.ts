@@ -315,10 +315,10 @@ test("RAC-196 PG-051 Q1 b the last instance out leaves its version visible after
       assert.deepEqual(promptsOf(home), ["probe-role:enabled"], "A still runs 1.0.0, so its declaration replaces B's");
       await a.platform.runtime.stop(a.installId(AGENT_PROBE));
       assert.deepEqual(promptsOf(home), ["probe-role:disabled"], "A stops last, so its 1.0.0 is remembered as not running");
-      // An earlier version starting while a newer one runs does not take its place either.
+      // Decision 70: there is no version order; the content that starts holding last is the one shown.
       await b.platform.runtime.start(b.installId(AGENT_PROBE));
       await a.platform.runtime.start(a.installId(AGENT_PROBE));
-      assert.deepEqual(promptsOf(home), ["probe-role-2:enabled"]);
+      assert.deepEqual(promptsOf(home), ["probe-role:enabled"]);
       await a.platform.runtime.stop(a.installId(AGENT_PROBE));
       await b.platform.runtime.stop(b.installId(AGENT_PROBE));
     } finally { a.store.close(); b.store.close(); }

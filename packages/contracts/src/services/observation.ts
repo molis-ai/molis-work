@@ -112,7 +112,8 @@ export interface ObservationEvidence { readonly role: string; readonly ref: Obse
 export interface ObservationConditionsInput {
   readonly plugin?: { readonly id: string; readonly version: string };
   readonly prompts?: readonly { readonly key: string; readonly version: string | number }[];
-  readonly skills?: readonly { readonly id: string; readonly version: string | number }[];
+  /** A Skill keeps only its latest version (decision 70): it is named by its id alone. */
+  readonly skills?: readonly { readonly id: string }[];
   readonly model?: { readonly provider: string; readonly model_id: string };
 }
 export interface ObservationConditions extends ObservationConditionsInput { readonly platform_version: string }
@@ -213,7 +214,7 @@ const FACT_SCHEMA = objectSchema({
   conditions: objectSchema({
     plugin: objectSchema({ id: token, version: token }),
     prompts: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ key: token, version }) },
-    skills: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ id: token, version }) },
+    skills: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ id: token }) },
     model: objectSchema({ provider: token, model_id: token }),
   }, []),
   detail: { type: "object", maxProperties: OBSERVATION_LIMITS.detail_keys,

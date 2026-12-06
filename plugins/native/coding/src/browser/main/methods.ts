@@ -72,25 +72,25 @@ export function renderMcp(page: Page) {
 }
 
 
-const BUILTIN_METHOD_WORDS: Readonly<Record<string, { version: number; name: string; description: string }>> = {
-  "coding-review-change": { version: 2, name: "coding.skill.coding-review-change.name", description: "coding.skill.coding-review-change.description" },
-  "coding-diagnose-fix": { version: 2, name: "coding.skill.coding-diagnose-fix.name", description: "coding.skill.coding-diagnose-fix.description" },
-  "coding-implement-change": { version: 2, name: "coding.skill.coding-implement-change.name", description: "coding.skill.coding-implement-change.description" },
-  "coding-git-delivery": { version: 2, name: "coding.skill.coding-git-delivery.name", description: "coding.skill.coding-git-delivery.description" },
+const BUILTIN_METHOD_WORDS: Readonly<Record<string, { name: string; description: string }>> = {
+  "coding-review-change": { name: "coding.skill.coding-review-change.name", description: "coding.skill.coding-review-change.description" },
+  "coding-diagnose-fix": { name: "coding.skill.coding-diagnose-fix.name", description: "coding.skill.coding-diagnose-fix.description" },
+  "coding-implement-change": { name: "coding.skill.coding-implement-change.name", description: "coding.skill.coding-implement-change.description" },
+  "coding-git-delivery": { name: "coding.skill.coding-git-delivery.name", description: "coding.skill.coding-git-delivery.description" },
 };
 
 function methodWords(page: Page, skill: SkillChoice) {
-  const { source, skill_id, version } = skill.ref;
+  const { source, skill_id } = skill.ref;
   const copy = source.plugin_id === page.host.pluginId
     ? BUILTIN_METHOD_WORDS[skill_id] : undefined;
-  return copy?.version === version ? { name: page.readText(copy.name), description: page.readText(copy.description), fixed: true }
+  return copy ? { name: page.readText(copy.name), description: page.readText(copy.description), fixed: true }
     : { name: skill.name, description: skill.description, fixed: false };
 }
 
-function methodTitle(words: { name: string; fixed: boolean }, version: number, tag: "span" | "h3"): HTMLElement {
+function methodTitle(words: { name: string; fixed: boolean }, tag: "span" | "h3"): HTMLElement {
   const title = el(tag), name = el("span", words.name);
   name.translate = words.fixed;
-  title.append(name, " · v" + version);
+  title.append(name);
   return title;
 }
 
@@ -99,7 +99,7 @@ function showExcerpt(page: Page, skill: SkillChoice) {
   const doc = page.q("[data-coding-method-document]");
   doc.hidden = false;
   const excerpt = el("p", skill.excerpt); excerpt.translate = false;
-  doc.replaceChildren(methodTitle(methodWords(page, skill), skill.ref.version, "h3"), excerpt);
+  doc.replaceChildren(methodTitle(methodWords(page, skill), "h3"), excerpt);
   doc.scrollIntoView({ block: "nearest" });
 }
 
@@ -113,7 +113,7 @@ function methodRow(page: Page, skill: SkillChoice): HTMLElement {
   // Another plugin's `manual` Skill is named only in the Assistant; one already kept can still be cleared.
   check.disabled = !chosen && (!skill.available || skill.assistant_only);
   const words = methodWords(page, skill);
-  label.append(check, methodTitle(words, skill.ref.version, "span"));
+  label.append(check, methodTitle(words, "span"));
   lifetime.listen(check, "change", () => {
     s.methodChoices = s.methodChoices.filter(ref => skillSelectionKey(ref) !== key);
     if (check.checked) s.methodChoices.push(structuredClone(skill.ref));
@@ -144,7 +144,7 @@ export function renderMethods(page: Page) {
   for (const skill of rows) list.append(methodRow(page, skill));
   if (!rows.length) list.append(el("p", needle ? readText("coding.method.no-match") : readText("coding.method.none")));
   for (const ref of s.methodChoices.filter(item => !catalog.some(skill => skillSelectionKey(skill.ref) === skillSelectionKey(item)))) {
-    const remove = el("button", readText("coding.method.remove-gone", { method: ref.skill_id + " · v" + ref.version }), "mw-btn");
+    const remove = el("button", readText("coding.method.remove-gone", { method: ref.skill_id }), "mw-btn");
     remove.type = "button";
     lifetime.listen(remove, "click", () => {
       s.methodChoices = s.methodChoices.filter(item => item !== ref);

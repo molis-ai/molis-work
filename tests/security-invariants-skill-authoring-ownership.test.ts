@@ -10,7 +10,7 @@ import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, sk
 import { MolisWorkLocalHost, SkillAuthoringService, SkillCatalog, SkillImportService, homeAgentDefinitions, molisWorkHostProjectReference, type CatalogSkill, type SkillAuthoringPorts, type SkillImportPorts } from "@molis-ai/molis-work-app-local-host";
 
 // S-skill-authoring: adopting a draft and the other authoring actions are the person's alone and are not MCP/Agent/plugin/workflow
-// tools. The Assistant may start, replay and discard its own draft. The editor also checks the installed pack's local source.
+// tools. The Assistant may start, replay and discard its own draft. Who may change an own Skill is the permission service's answer.
 
 const ASSISTANT_DRAFTING = new Set([skillDraftActions.create, skillDraftActions.discard, skillDraftActions.runTrial]);
 
@@ -44,6 +44,24 @@ test("S-skill-authoring an imported package with the authored UUID cannot be cha
   await assert.rejects(service.remove({ scope: "project", skill_id: "weekly", expected_version: 1 },
     { project_id: "project-a", actor_id: "person" }, {} as never), { code: "skills.authored_unknown" });
   assert.deepEqual([previews, removals], [0, 0]);
+});
+
+test("S-skill-authoring who may change an own Skill is the permission service's answer: a refusal, or no answer at all, changes nothing", async () => {
+  for (const mayEdit of [() => false, undefined]) {
+    let previews = 0, removals = 0;
+    const ports: SkillAuthoringPorts = {
+      installed: async () => null,
+      retainedOf: () => [],
+      preview: async () => { previews++; throw new Error("unexpected preview"); },
+      uninstall: async () => { removals++; },
+      install: { confirm: async () => { throw new Error("unexpected confirmation"); } },
+      ...(mayEdit ? { mayEdit } : {}),
+    };
+    const service = new SkillAuthoringService(ports);
+    await assert.rejects(service.save({ name: "mine", description: "用户要mine时使用。", applies_to: "assistant", body: "# mine", scope: "project" },
+      { project_id: "project-a", actor_id: "person" }, {} as never), { code: "actions.forbidden" });
+    assert.deepEqual([previews, removals], [0, 0], mayEdit ? "a refused check writes nothing" : "a Host without a permission service writes nothing");
+  }
 });
 
 test("UPP-31 R22 the personal space has no project layer of own Skills: saving or removing one there is refused before anything is read", async () => {
@@ -138,7 +156,7 @@ test("UPP-31 R22 personal space refuses scope: project drafts/settings and unifi
     const sampleSkill: CatalogSkill = {
       ref: {
         source: { kind: "plugin", plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home },
-        skill_id: "weekly", version: 1, install_id: "install-own-home", installation_generation: "gen-1",
+        skill_id: "weekly", install_id: "install-own-home",
       },
       declaration: { skill_id: "weekly", version: 1, name: "周报", summary: "写周报", description: "写周报时用。", tools: [], applies_to: "assistant" },
       body: "# 周报\n先梳理重点。",

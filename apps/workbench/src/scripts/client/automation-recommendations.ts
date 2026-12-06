@@ -29,7 +29,7 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
     if (next.kind === "skill") {
       const ref = next.ref;
       return link("open-skill", path, {
-        skill: ref.skill_id, install: ref.install_id, generation: ref.installation_generation, version: ref.version,
+        skill: ref.skill_id, install: ref.install_id,
       });
     }
     return link("open-role", path, {

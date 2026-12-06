@@ -5,7 +5,7 @@ description: How to add or change an AI capability in Molis Work — anything th
 
 # Molis Work 里的 AI 能力怎么做
 
-Local Skill imports assemble ordinary packages and pass them to the installer. Identify an installed plugin by its UUID. Read the reviewed package selected by its install record. Identify a Skill by its plugin UUID and skill ID. Use the catalog’s `SkillSelection` to check the selected installation and Skill revision when freezing a round. Resolve an offered role by its owner and role ID.
+Local Skill imports assemble ordinary packages and pass them to the installer. Identify an installed plugin by its UUID. Read the reviewed package selected by its install record. Identify a Skill by its plugin UUID and skill ID. Use the catalog’s `SkillSelection` to check the selected installation and Skill when freezing a round; it carries no revision, so a round reads the Skill as it is now. Resolve an offered role by its owner and role ID.
 
 Agent-initiated document reads use public addresses. A paste authorizes the exact URL in the direct human import. A nested action or model tool reading that URL makes a fresh public-address request. If AnySearch reports a proxy configuration error, surface its localized remedy. Model calls use the SDK’s system proxy configuration and the machine’s resolver.
 

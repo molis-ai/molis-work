@@ -1,7 +1,6 @@
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSupervisorEntry } from "./supervisor.js";
-import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
 import { platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
 import { defaultGrants, directlyUsable } from "./install-rules.js";
@@ -56,7 +55,7 @@ function codedError(code: string, message: string): Error & { code: string } {
   return Object.assign(new Error(message), { code });
 }
 
-/** Select the exact stored Native definition or a release that already declares compatibility with the recorded version. */
+/** Select the exact stored Native definition of the recorded content. */
 export async function resolveInstalledEntry(candidate: PluginSupervisorEntry, installs: readonly PluginInstanceRecord[], owns: OwnsDefinition,
   repository: PluginRuntimeReleaseArtifactRepository | undefined, assertCurrent?: () => void): Promise<PluginSupervisorEntry> {
   const manifest = candidate.definition.manifest;
@@ -72,31 +71,22 @@ export async function resolveInstalledEntry(candidate: PluginSupervisorEntry, in
   if (!repository) {
     throw codedError("plugin.release_store_unavailable", "Native 插件需要恢复已安装版本，但 Runtime 发行物存储未装配");
   }
-  const artifacts = repository.list(manifest.plugin_uuid);
-  const exact = artifacts.filter(artifact => artifact.version === installed.version
-    && artifact.manifest_digest === installed.manifest_digest);
-  const compatible = artifacts.filter(artifact => artifact.version !== installed.version
-    && comparePluginVersions(artifact.version, installed.version) >= 0
-    && (artifact.manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(installed.version))
-    .sort((left, right) => comparePluginVersions(right.version, left.version));
+  const exact = repository.list(manifest.plugin_uuid).filter(artifact => artifact.manifest_digest === installed.manifest_digest);
 
-  for (const artifact of [...exact, ...compatible]) {
+  for (const artifact of exact) {
     try {
       if (artifact.plugin_id !== manifest.plugin_uuid
-        || artifact.manifest.version !== artifact.version
         || artifact.manifest_digest !== pluginManifestDigest(artifact.manifest)
         || !artifact.module_source?.trim()) continue;
       const definition = await candidate.releaseArtifact.restore(artifact.module_source);
       if (definition.manifest.plugin_uuid !== artifact.plugin_id
-        || definition.manifest.version !== artifact.version
         || pluginManifestDigest(definition.manifest) !== artifact.manifest_digest) continue;
       const host = { ...candidate, definition: platformDefinition(definition) };
       delete host.releaseArtifact;
       return host;
     } catch {
-      // An unreadable older artifact must not prevent trying another exact
-      // compatible release. If none can be loaded, the installed version stays blocked.
+      // An unreadable artifact must not prevent trying another copy of the same content. If none can be loaded, the installation stays blocked.
     }
   }
-  throw codedError("plugin.release_artifact_missing", `找不到 ${installed.version} 的可运行 Native 发行物；未启动不兼容的新版本`);
+  throw codedError("plugin.release_artifact_missing", "找不到已安装内容的可运行 Native 发行物；未启动内容不同的实现");
 }

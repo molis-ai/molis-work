@@ -8,7 +8,6 @@ import type {
   PluginInstanceRecord,
   PluginRuntimeApi,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
 import { platformDefinition } from "./platform-definitions.js";
 import { buildEventContract, type PluginEventContract } from "./event-contract.js";
 import { pluginManifestDigest } from "./identity.js";
@@ -67,7 +66,7 @@ export interface PluginUpgradeCandidate {
   install_id: string;
   installed_version: string;
   target_version: string;
-  mode: "compatible" | "migratable" | "unsupported";
+  mode: "compatible" | "migratable";
   can_upgrade: boolean;
 }
 
@@ -390,17 +389,16 @@ export class PluginSupervisor implements PluginHostLifecycle {
       const target = entry.definition.manifest;
       const current = records.find(record => record.plugin_id === pluginId
         && record.state !== "uninstalled");
-      if (!current || current.version === target.version || comparePluginVersions(target.version, current.version) <= 0) continue;
-      const compatibility = target.upgrade_compatibility;
-      const compatible = (compatibility?.compatible_from_versions ?? []).includes(current.version);
-      const migratable = (compatibility?.migratable_from_versions ?? []).includes(current.version);
+      // Decision 70: other content is a replacement to confirm, in either direction; the versions are display text.
+      if (!current || current.manifest_digest === pluginManifestDigest(target)) continue;
+      const migratable = (target.upgrade_compatibility?.migratable_from_versions ?? []).includes(current.version);
       candidates.push({
         plugin_id: pluginId,
         install_id: current.install_id,
         installed_version: current.version,
         target_version: target.version,
-        mode: compatible ? "compatible" : migratable ? "migratable" : "unsupported",
-        can_upgrade: compatible || (migratable && typeof entry.definition.validateUpgrade === "function"),
+        mode: migratable ? "migratable" : "compatible",
+        can_upgrade: !migratable || typeof entry.definition.validateUpgrade === "function",
       });
     }
     return candidates.sort((left, right) => left.plugin_id.localeCompare(right.plugin_id));

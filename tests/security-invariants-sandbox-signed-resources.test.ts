@@ -15,7 +15,7 @@ import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { pluginPackageDigest, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
-import { createConnectorSourcePort, homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { PluginPackageStore, createConnectorSourcePort, homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { packageAuthor, packageFiles, payloadOf, codeBundle } from "./fixtures/code-package.js";
 import { fixture, mac, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
@@ -212,12 +212,14 @@ test("RAC2866 RAC2870 real installed partition libraries persist and remain isol
   assert.deepEqual(notesIn(r.library(second)), ["two"]);
   assert.equal(existsSync(r.library(ID, 1)), false, "another partition has no library of it");
   assert.equal(existsSync(libraryUnder(r.h.home)), false, "and the Home has none");
-  const original = await r.installation();
+  // The content digest is the install record's, not part of the installation's reference (decision 70).
+  const content = () => new PluginPackageStore(r.h.home).record(ID)?.package_digest;
+  const original = await r.installation(), originalContent = content();
   const relabeled = partitionBundle(packageAuthor("Another author"));
   await r.install(relabeled);
   const replaced = await r.installation();
-  assert.notEqual(replaced.package_digest, original.package_digest);
-  assert.equal(replaced.package_digest, pluginPackageDigest(relabeled.payload));
+  assert.notEqual(content(), originalContent);
+  assert.equal(content(), pluginPackageDigest(relabeled.payload));
   assert.deepEqual([replaced.install_id, replaced.installation_generation], [original.install_id, original.installation_generation], "a confirmed author-label change keeps the installation and its generation");
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }], "the same UUID still reads its own library");
   const homeScoped = partitionBundle(publisher, { id: idFor("home") }, manifest => { manifest.runtime = { scope: "home" }; });

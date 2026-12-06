@@ -21,13 +21,13 @@ export function installedRepairStage({ record, manifest }: { record: PluginInsta
   if (manifest && (manifest.kind !== "app" || !manifest.ui.views?.some(view => view.slot === "stage"))) return;
   const pluginId = record.plugin_id;
   const surface = pluginId;
-  const { install_id, installation_generation, version, manifest_digest, package_digest } = record;
+  const { install_id, installation_generation, version, manifest_digest } = record;
   const words = manifest ? projectDirectoryWords(manifest) : { name: pluginId, ui: { views: [{ view_id: "recovery", slot: "stage" as const, title: pluginId }] } };
   return {
     directory: { id: surface, plugin_id: pluginId, chosen: false, ...(scope === "home" ? { home: true } : {}), ...words },
     unavailable: {
       scope, surface, label: words.name, reason: uiText.text("workbench.unavailable-plugin-stage.package-damaged"),
-      packageRepair: { plugin_id: pluginId, target: { install_id, installation_generation, version, manifest_digest, package_digest },
+      packageRepair: { plugin_id: pluginId, target: { install_id, installation_generation, version, manifest_digest },
         needsFile: !manifest, uninstallHref: prefix + "/settings/plugins?installation=" + encodeURIComponent(install_id) },
     },
   };

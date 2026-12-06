@@ -1,6 +1,6 @@
 // @requires-platform darwin
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,10 +26,8 @@ import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
 /** Takes the kept packages of one plugin off the disk, as when a Home was copied without them; the Host must be closed. */
 function dropKeptPackage(home: string, pluginId: string): void {
-  for (const name of readdirSync(join(home, "plugin-packages"))) {
-    const bundle = JSON.parse(readFileSync(join(home, "plugin-packages", name, "bundle.json"), "utf8")) as PluginPackageBundle;
-    if (bundle.payload.manifest.plugin_uuid === pluginId) rmSync(join(home, "plugin-packages", name), { recursive: true, force: true });
-  }
+  // Kept packages are filed by plugin UUID, then by content digest (`plugin-packages/<uuid>/<digest>/`).
+  rmSync(join(home, "plugin-packages", pluginId), { recursive: true, force: true });
 }
 
 /** The fixture package for a partition: its `notes.add` keeps notes that `notes.list` reads back. */

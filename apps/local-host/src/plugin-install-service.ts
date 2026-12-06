@@ -148,7 +148,6 @@ function incompatibleGeneration(rows: readonly InstalledPluginEntry[], manifest:
 }
 
 interface Held extends PreviewOwner {
-  localSkillSource?: true;
   priorDigest?: string;
   digest: string;
   kept: { project?: string; home?: string };
@@ -220,7 +219,7 @@ export class PluginInstallService {
   }
 
   /** Checks a package and says what installing it means. Writes nothing durable: the preview is held in memory for the confirmation. */
-  async preview(input: PluginInstallPreviewInput, who: PreviewOwner, caller?: InstallAuthority, localSkillSource?: true): Promise<PluginInstallPreviewResult> {
+  async preview(input: PluginInstallPreviewInput, who: PreviewOwner, caller?: InstallAuthority): Promise<PluginInstallPreviewResult> {
     const bundle = parsePluginPackage('bundled' in input ? await this.bundledBundle(input.bundled) : structuredClone(input.bundle));
     assertSafeManifestPatterns(bundle.payload.manifest);
     const pkg = readKeptPackage(bundle.payload);
@@ -277,7 +276,9 @@ export class PluginInstallService {
     const preview_id = randomUUID();
     const word = connectorWords(pluginTextOwner(manifest), pkg.localePacks);
     const offTable = (services: PluginManifest['connection_services']) => (services ?? []).filter(service => service.origins?.length && !Object.hasOwn(CONNECTOR_REQUEST_SERVICES, service.service_id));
-    const before = installed && new Map(offTable(installed.manifest.connection_services).map(service => [service.service_id, new Set(service.origins)]));
+    // What the installation in place declares: its kept package's Manifest, or the one its row runs with.
+    const installedManifest = installed?.manifest ?? here?.manifest;
+    const before = installedManifest && new Map(offTable(installedManifest.connection_services).map(service => [service.service_id, new Set(service.origins)]));
     const origins = offTable(manifest.connection_services).map(service => {
       const added = before && service.origins!.filter(origin => !before.get(service.service_id)?.has(origin));
       return { service_id: service.service_id, title: word(service.title), origins: [...service.origins!], ...(added?.length ? { added } : {}) };
@@ -300,7 +301,7 @@ export class PluginInstallService {
     const now = Date.now();
     for (const [id, entry] of this.held) if (entry.expires <= now) this.held.delete(id);
     if (this.held.size >= MAX_PREVIEWS) this.held.delete(this.held.keys().next().value!);
-    this.held.set(preview_id, { bundle, pkg, view, kept, digest, localSkillSource, priorDigest: prior?.package_digest, project_id: who.project_id, actor_id: who.actor_id, expires: now + PREVIEW_TTL_MS });
+    this.held.set(preview_id, { bundle, pkg, view, kept, digest, priorDigest: prior?.package_digest, project_id: who.project_id, actor_id: who.actor_id, expires: now + PREVIEW_TTL_MS });
     return structuredClone(view);
   }
 
@@ -405,7 +406,7 @@ export class PluginInstallService {
     const keep = async () => {
       assertCurrent();
       assertCleanupFinished(this.ports.packages.record(id));
-      const release = { ...this.ports.packages.save(held.bundle, held.pkg), localSkillSource: held.localSkillSource };
+      const release = this.ports.packages.save(held.bundle, held.pkg);
       // The installation owner checks authority and commits the dependent owner's state inside its compensation window.
       const cleanup: Array<() => Promise<void>> = [];
       const afterInstall = (clear: () => Promise<void>) => { cleanup.push(clear); };
@@ -494,8 +495,8 @@ export class PluginInstallService {
   async installed(projectId: string, locale?: string): Promise<ProjectPluginInstalledView[]> {
     const entries = await this.ports.installed(projectId);
     return this.views(entries, locale).map((view, index) => {
-      const { installation_generation, manifest_digest, package_digest } = entries[index]!.record;
-      return { ...view, installation_generation, manifest_digest, package_digest };
+      const { installation_generation, manifest_digest } = entries[index]!.record;
+      return { ...view, installation_generation, manifest_digest };
     });
   }
 }

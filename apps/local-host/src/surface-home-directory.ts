@@ -189,10 +189,9 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, enable, unavailable }) => ({
     record, installation, route, display: { name: entry.name, hue: presentationOwnerHue(record.plugin_id), icon: PLUGIN_ICON_NAMES.find(icon => icon === (entry.ui.views?.find(view => view.slot === "navigator")?.icon ?? entry.ui.views?.find(view => view.slot === "stage")?.icon)) },
     plugin: { plugin_id: record.plugin_id, text_owner: words, install_id: record.install_id, scope: installation.scope,
-      revision: JSON.stringify([installation, record.package_digest, record.execution]), state: record.state, presentation, slots,
+      revision: JSON.stringify([installation, record.execution]), state: record.state, presentation, slots,
       home: { order: ordered.get(entry.id) ?? ordered.size, installation_generation: installation.installation_generation,
-        version: installation.version, manifest_digest: installation.manifest_digest,
-        ...(installation.package_digest === undefined ? {} : { package_digest: installation.package_digest }), ...(route ? { stage_view_id: route.view_id } : {}),
+        version: installation.version, manifest_digest: installation.manifest_digest, ...(route ? { stage_view_id: route.view_id } : {}),
         ...(forms.length ? { forms } : {}), ...(enable ? { enable } : {}), ...(unavailable ? { unavailable: true } : {}) } },
   }));
 }

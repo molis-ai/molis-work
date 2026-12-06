@@ -179,9 +179,7 @@ export interface SkillRef {
 }
 
 export interface SkillSelection extends SkillRef {
-    version: number;
     install_id: string;
-    installation_generation: string;
 }
 
 export declare const agentDefinitionErrors: import("platform/action-errors").ErrorCodeRaisers<{

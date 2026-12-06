@@ -34,6 +34,11 @@ type SkillSave = SkillAuthoredFields & { scope: SkillScope; skill_id?: string };
 export interface SkillAuthoringPorts extends Pick<SkillImportPorts, 'installed' | 'retainedOf' | 'preview' | 'install' | 'activeScenes'> {
   /** Takes the scope's package of own Skills off, as the settings door's uninstall does; the caller has asked that door's entry. */
   uninstall(scope: SkillScope, who: Who, caller: ActionExecutionContext): Promise<void>;
+  /**
+   * Who may change this Skill (`asset:edit:skill:<id>`), as the Home's permission service answers it (decision 70: guarding against
+   * unwanted changes is the permission service's, not the package's origin). Absent, nobody may.
+   */
+  mayEdit?(skillId: string, caller: ActionExecutionContext): boolean;
 }
 
 /**
@@ -83,7 +88,6 @@ export class SkillAuthoringService {
 
   /** The scope's own Skills as kept, read back from the installed package; none when the scope has no such package. */
   private held(installed: Awaited<ReturnType<SkillImportPorts['installed']>>): FolderSkill[] {
-    if (installed && !installed.localSkillSource) throw skillErrors.authored_unknown('这个包是导入的，请到插件设置里管理');
     return (installed?.manifest.methods ?? []).map(method => {
       const body = (installed!.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.entry_id === method.skill_id)?.body;
       if (body === undefined || method.resources?.length) throw skillErrors.authored_unknown('这个范围里的「我的技能」包不是在设置里写的，不能在这里改；请到插件设置里处理它');
@@ -96,6 +100,10 @@ export class SkillAuthoringService {
     const retained = this.ports.retainedOf(SKILL_AUTHORED_PLUGIN_UUIDS[scope]);
     return contentPackageDraft({ plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS[scope], name: PACKAGE_NAME, scope, ...(installed ? { compatible_from: [installed.manifest.version] } : {}),
       version: nextVersion(installed ? [...retained, installed] : retained), skills });
+  }
+
+  private assertMayEdit(skillId: string, caller: ActionExecutionContext): void {
+    if (!this.ports.mayEdit?.(skillId, caller)) throw new ActionError('actions.forbidden', '没有修改这个技能的权限');
   }
 
   /** Commit the chosen Skills through the ordinary install preview. */
@@ -124,6 +132,7 @@ export class SkillAuthoringService {
     if (!current && held.length >= SKILL_LIMITS.skillsPerPackage) throw skillErrors.authored_full(`这个范围里自己写的技能已有 ${SKILL_LIMITS.skillsPerPackage} 个，先删掉不用的`);
     // Removed Skills can still have drafts and usage records after their package bytes are gone.
     const declaration = declarationOf(current?.skill_id ?? mintAssetUuid(), (current?.version ?? 0) + 1, fields);
+    this.assertMayEdit(declaration.skill_id, caller);
     const draft = this.draftOf([...others, folderSkill(declaration, fields.body)], input.scope, installed);
     const result = await this.publish(draft, who, caller,
       complete && (() => complete(declaration.skill_id)));
@@ -137,6 +146,7 @@ export class SkillAuthoringService {
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
     if (!current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
     if (current.version !== input.expected_version) throw skillErrors.authored_conflict('这个技能已经有更新的版本，请重新打开再删', { version: current.version });
+    this.assertMayEdit(current.skill_id, caller);
     const rest = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
     if (rest.length) await this.publish(this.draftOf(rest, input.scope, installed), who, caller);
     else await this.ports.uninstall(input.scope, who, caller);

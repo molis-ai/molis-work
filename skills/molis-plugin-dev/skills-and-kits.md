@@ -67,7 +67,7 @@ Distribute a Skill-only pack as a content plugin (`kind: "content"`). The packer
 
 ## 装上以后谁在用
 
-- **Catalog.** A Skill is identified by plugin UUID and skill ID. The catalog’s `SkillSelection` adds the installation ID, generation and current Skill revision to its `SkillRef`. The local editor, workshop and writing context recognize personal work from the scoped authored-pack UUID and its locally authored installation. Importing a package with that UUID does not grant editing access. Resolve reads and changes through the existing skills actions.
+- **Catalog.** A Skill is identified by plugin UUID and skill ID. The catalog’s `SkillSelection` adds only the installation ID to its `SkillRef`: it names this Skill of this installation as it is now (a Skill keeps only its latest version, decision 70). The local editor, workshop and writing context recognize personal work from the scoped authored-pack UUID and its locally authored installation. Importing a package with that UUID does not grant editing access. Resolve reads and changes through the existing skills actions.
 - **默认开启与整包开关**：技能包安装或本机导入后默认**开启**（省去逐条手工点开），本人在「设置 › 能力包」支持整包一键开关，也可对单条技能微调三档：自动（助理或 Coding 按适用条件自己选用，只把名称和说明放进每轮，合适时才读正文）、仅手动（只有本人点名的那一轮才用：助理里打 `/`、Coding 里「选择方法」）、关。停用、卸载再重装同一插件均保留本人的档位选择与长期授权。
 - **一轮怎样用**：每轮自动技能按篇幅/token 预算或至多 8 个放行（取代旧 3 个硬顶）；Coding 同时支持本人点名外部手动技能与共享通用规划技能。开轮时宿主核对 `SkillSelection` 并冻结正文；停用或卸载之后旧引用提示重选。助理交活给 Coding 时，这一轮点名的技能随交接带过去。
 - **用量**：一轮真正接受了正文之后才记一次使用，记下当时的引用和名字；卸载后历史照样能读。

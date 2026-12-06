@@ -11,7 +11,7 @@ Author a package with `plugin_uuid` and `publisher.publisher_id`. The latter is 
 
 For an authoring tool, `manifestAdvisories(authoredManifest, files?)` returns localized author hints with file and field locations: refresh declarations, and fields in the `agent` block that the SDK does not know and therefore ignores. Pass the JSON as authored so the tool can point out topics that the effective manifest drops. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
 
-The `/skill-ref` entry point provides `skillRefKey` for a plugin UUID and skill ID, and `skillSelectionKey` for the exact installation and revision chosen for a round.
+The `/skill-ref` entry point provides `skillRefKey` for a plugin UUID and skill ID, and `skillSelectionKey` for the exact installation chosen for a round.
 
 ## Home 插件服务
 

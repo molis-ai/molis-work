@@ -33,7 +33,7 @@ const consentRow = {
 };
 /** The installation an uninstall names (BL-915): the `uninstall_target` of the row the person acted on, checked against the trusted row under its lock. */
 const uninstallTarget = { type: "object", required: ["install_id", "installation_generation", "version", "manifest_digest"],
-  properties: { install_id: { type: "string", minLength: 1, maxLength: 200 }, installation_generation: { type: "string", minLength: 1, maxLength: 200 }, version: text, package_digest: { type: "string", minLength: 64, maxLength: 64 }, manifest_digest: { type: "string", minLength: 1, maxLength: 200 } } } as const;
+  properties: { install_id: { type: "string", minLength: 1, maxLength: 200 }, installation_generation: { type: "string", minLength: 1, maxLength: 200 }, version: text, manifest_digest: { type: "string", minLength: 1, maxLength: 200 } } } as const;
 const installedView = {
   type: "object",
   required: ["install_id", "plugin_id", "name", "version", "state", "manifest_available", "permissions", "jobs", "consents", "pending_defaults", "recovery_error"],
@@ -97,7 +97,7 @@ export const pluginInstallActions = {
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", required: ["plugins"], properties: { plugins: { type: "array", items: {
       ...installedView, required: [...installedView.required, "installation_generation", "manifest_digest"],
-      properties: { ...installedView.properties, installation_generation: text, manifest_digest: text, package_digest: text },
+      properties: { ...installedView.properties, installation_generation: text, manifest_digest: text },
     } } } } } } as ActionDefinition<Record<string, never>, { plugins: ProjectPluginInstalledView[] }>,
 };
 

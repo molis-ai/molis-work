@@ -26,14 +26,12 @@ export function keptDataRefusal(previous: PluginInstanceRecord | null, manifest:
 
 /**
  * What an install holds (install means grant, user decision 2026-11-28): the one consent a person gives when adding a plugin is
- * permission for every permission its Manifest declares. A fresh install holds them all; a start of an existing installation at
- * another, compatible version replays what it holds. There is no switch after installing: the person turns a plugin off by
- * disabling or uninstalling it.
+ * permission for every permission its Manifest declares; an install over the same content asks for the same. There is no switch after
+ * installing: the person turns a plugin off by disabling or uninstalling it.
  */
-export function installationGrants(current: PluginInstanceRecord | null, manifest: PluginManifest, owner: boolean, requested?: string[]): string[] {
+export function installationGrants(manifest: PluginManifest, owner: boolean, requested?: string[]): string[] {
   if (owner) return hostBuildGrants(manifest);
-  const held = current && current.state !== "uninstalled" && current.version !== manifest.version ? current.grants : undefined;
-  return normalizeGrants(manifest, requested ?? held ?? declaredPermissions(manifest));
+  return normalizeGrants(manifest, requested ?? declaredPermissions(manifest));
 }
 
 /** Every reinstall first revokes its earlier installation's authorization; private cleanup follows the existing retention choice. */
@@ -89,17 +87,6 @@ export function saveInstalled(repository: PluginRuntimeRepository, executor: Plu
 /** Every permission a Manifest declares: what one install consent covers. */
 export function declaredPermissions(manifest: PluginManifest): string[] {
   return manifest.permissions.map(permission => permission.permission);
-}
-
-/**
- * A start that keeps an installation's grants with changed code (a same-version or declared-compatible build, not an upgrade the
- * person confirmed) may not run a Manifest that declares a permission the installation does not hold: the person's one consent at
- * install covered what was declared then, and there is no switch to grant the rest. The way to it is an upgrade confirmed in the market.
- */
-export function assertConsentCovers(manifest: PluginManifest, held: readonly string[]): void {
-  if (declaredPermissions(manifest).some(permission => !held.includes(permission))) {
-    throw pluginErrors.state_invalid("这个构建申报了安装时没有同意过的权限；请在插件市场确认升级");
-  }
 }
 
 /**
@@ -203,7 +190,7 @@ export function assertPresentationAdmitted(manifest: PluginManifest, admit: Pres
   if (manifest.presentation === undefined) return;
   if (!admit) throw pluginErrors.declaration_invalid("这个宿主核对不了完整的呈现动作目录");
   if (retained && retained.state !== "uninstalled" && retained.plugin_id === manifest.plugin_uuid
-    && retained.version === manifest.version && retained.manifest_digest === pluginManifestDigest(manifest)) return;
+    && retained.manifest_digest === pluginManifestDigest(manifest)) return;
   return admit(manifest, rollback);
 }
 
@@ -281,7 +268,7 @@ export function normalizeGrants(manifest: PluginManifest, requested: string[]): 
 export function recordToFollow(current: PluginInstanceRecord | null, manifest: PluginManifest, digest: string, owner: boolean): PluginInstanceRecord | null {
   if (!owner || !current || current.state === "uninstalled") return null;
   const declared = declaredPermissions(manifest);
-  return current.version !== manifest.version || current.manifest_digest !== digest || current.grants.length !== new Set(declared).size
+  return current.manifest_digest !== digest || current.grants.length !== new Set(declared).size
     || declared.some(permission => !current.grants.includes(permission)) ? current : null;
 }
 
@@ -298,13 +285,9 @@ export function followHostBuild(current: PluginInstanceRecord, deployment: Plugi
 
 /**
  * Whether the Host's own definition can run over an install record without restoring a stored release. A plugin of the Host's build always
- * can: its record is moved onto the build (`followHostBuild`). Any other plugin only at the recorded digest, or when its
- * Manifest names the recorded version as an upgrade source and is the same version or higher.
+ * can: its record is moved onto the build (`followHostBuild`). Any other plugin only with the recorded content (decision 70: no version
+ * order, no declared compatibility; other content is a replacement the person confirms).
  */
 export function directlyUsable(manifest: PluginManifest, owner: boolean, installed: PluginInstanceRecord): boolean {
-  if (owner) return true;
-  const named = (manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(installed.version);
-  return installed.version === manifest.version
-    ? installed.manifest_digest === pluginManifestDigest(manifest) || named
-    : comparePluginVersions(manifest.version, installed.version) > 0 && named;
+  return owner || installed.manifest_digest === pluginManifestDigest(manifest);
 }

@@ -98,7 +98,7 @@ export function mountSkillPicks(ports: Ports): void {
     const draw = (all: SkillCatalogEntry[]) => {
       if (!pick) { others(all, request.picks.filter(used => used.picked === "named").map(({ ref, name }) => ({ ref, name }))); return; }
       const entry = all.find(row => same(row.ref, pick.ref));
-      const facts = entry ? ([["what", entry.description], ["when", entry.when_to_use], ["from", say("from-pack", { pack: entry.pack.title, version: entry.ref.version })], ["setting", say(STATE[entry.state])]] as const)
+      const facts = entry ? ([["what", entry.description], ["when", entry.when_to_use], ["from", entry.pack.title], ["setting", say(STATE[entry.state])]] as const)
         .flatMap(([label, text]) => text ? [[say(label), text] as const] : []) : [];
       // The round again without this one: the Skills the person named stay, this one leaves, and the AI adds none of its own.
       const kept = request.picks.filter(used => used.picked === "named" && used !== pick).map(({ ref, name }) => ({ ref, name }));

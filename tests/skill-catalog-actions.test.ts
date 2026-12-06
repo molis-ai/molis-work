@@ -40,7 +40,7 @@ const badOutput = code("actions.output_invalid");
 
 const ref: SkillSelection = {
   source: { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945" },
-  skill_id: "meeting-notes", version: 2, install_id: "inst-1", installation_generation: "gen-1",
+  skill_id: "meeting-notes", install_id: "inst-1",
 };
 const refNo = (n: number): SkillSelection => ({ ...ref, skill_id: `skill-${n}` });
 const entry: SkillCatalogEntry = {
@@ -192,16 +192,12 @@ test("SKC-08: body.read takes 1 to SKILL_BODY_READ_MAX_REFS exact references at 
   assert.equal(SKILL_BODY_READ_MAX_REFS * MAX_SKILL_BODY_CHARS, KNOWLEDGE_TEXT_MAX_CHARS);
   const { service, calls } = serving((_, input) => ({ results: (input as { refs: SkillSelection[] }).refs.map(item => ({ ref: item, ok: true, name: "会议纪要", body: "# 正文" })) }));
   const { install_id: _install, ...noInstall } = ref;
-  const { installation_generation: _generation, ...noGeneration } = ref;
   const refused: ReadonlyArray<readonly [string, unknown]> = [
     ["no references", { refs: [] }],
     ["one reference too many", { refs: Array.from({ length: SKILL_BODY_READ_MAX_REFS + 1 }, (_, n) => refNo(n)) }],
     ["the same reference twice", { refs: [ref, ref] }],
     ["a bare id", { refs: ["meeting-notes"] }],
     ["a reference with no installation", { refs: [noInstall] }],
-    ["a reference with no generation", { refs: [noGeneration] }],
-    ["a reference with version 0", { refs: [{ ...ref, version: 0 }] }],
-    ["a reference asking for the latest version", { refs: [{ ...ref, version: "latest" }] }],
     ["a source that is not a plugin", { refs: [{ ...ref, source: { ...ref.source, kind: "system" } }] }],
     ["a single reference instead of a list", { ref }],
   ];

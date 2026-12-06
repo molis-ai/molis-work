@@ -22,8 +22,7 @@ export function currentNamedSkills(caller: HostPluginCaller | undefined): { name
 
 /** The starting plugin's own installation as a `SkillSelection` names it, from its installation record. */
 export function ownSkillSource(record: PluginInstanceRecord): AgentSkillSource {
-  return { source: { kind: "plugin", plugin_id: record.plugin_id },
-    install_id: record.install_id, installation_generation: record.installation_generation };
+  return { source: { kind: "plugin", plugin_id: record.plugin_id }, install_id: record.install_id };
 }
 
 export interface RoundSkillReaders {

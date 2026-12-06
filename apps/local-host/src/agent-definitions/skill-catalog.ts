@@ -10,7 +10,7 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import { SKILL_EXCERPT_CHARS, SKILL_ROUND_AUTO_LIMIT, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadResult,
   type SkillCatalogEntry, type SkillCatalogListRequest, type SkillReadRefusal, type SkillResourceContent, type SkillSceneChoice, type SkillSettingsSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AgentDefinitions } from "./agent-definitions.js";
-import { skillUseVersionKey, USES_KEPT, type SkillSetting } from "./skill-settings.js";
+import { skillUseKey, USES_KEPT, type SkillSetting } from "./skill-settings.js";
 import { skillSettingReceipt } from "./skill-setting-receipt.js";
 import { KIT_LIMITS, type KitReport } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -179,7 +179,7 @@ export class SkillCatalog {
     const latest = this.ports.definitions.skills.latestUses(scopeOf(caller)), counted = this.ports.definitions.skills.usesByCaller(scopeOf(caller));
     const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => entry(skill, settings.get(settingKey(skill.ref.install_id, skill.ref.skill_id))))
       .map(row => {
-        const used = latest.get(settingKey(row.ref.install_id, row.ref.skill_id)), uses = counted.get(skillUseVersionKey(row.ref));
+        const used = latest.get(settingKey(row.ref.install_id, row.ref.skill_id)), uses = counted.get(skillUseKey(row.ref));
         return { ...row, ...used ? { last_used: { at: used.at, caller: used.caller, ...(used.run_ref ? { run_ref: used.run_ref } : {}) } } : {}, ...uses ? { recent_uses: uses } : {} };
       })
       .filter(row => (caller.audience === "user" || row.state !== "off") && (!input.states || input.states.includes(row.state)));
@@ -225,7 +225,7 @@ export class SkillCatalog {
       const skill = skills.find(item => isDeepStrictEqual(item.ref, ref));
       if (!skill) throw skillErrors.authored_unknown("这个技能已经不是目录里的当前版本，请刷新后再试");
       try { skill.assertCurrent(); } catch { throw skillErrors.authored_unknown("这个技能已经不是目录里的当前版本，请刷新后再试"); }
-      return { skill_id: ref.skill_id, version: ref.version, scope: skill.pack.scope, mine: isOwnSkill(skill), ...skillFields(skill) };
+      return { skill_id: ref.skill_id, version: skill.declaration.version, scope: skill.pack.scope, mine: isOwnSkill(skill), ...skillFields(skill) };
     });
   }
 
@@ -257,9 +257,10 @@ export class SkillCatalog {
    * `skills.catalog.list@1` gives it, in its installation's pack, with the uses on record. Who it comes from is the install record's.
    */
   async kitReport(caller: ActionCallContext): Promise<KitReport> {
-    const { skills, scenes, exportable } = await this.withSnapshot(caller, (items, settings, scenes) => ({
+    const { skills, scenes, exportable, versions } = await this.withSnapshot(caller, (items, settings, scenes) => ({
       ...this.listFrom(caller, {}, items, settings, scenes),
       exportable: new Set(items.filter(item => item.exportable).map(item => item.ref.install_id)),
+      versions: new Map(items.map(item => [settingKey(item.ref.install_id, item.ref.skill_id), item.declaration.version])),
     }), catalogView(caller));
     const counts = this.ports.definitions.skills.useCounts();
     const locale = caller.locale ?? DEFAULT_WEB_LOCALE;
@@ -272,7 +273,7 @@ export class SkillCatalog {
       const used = counts.get(settingKey(skill.ref.install_id, skill.ref.skill_id));
       return { kind: "skill" as const, entry_id: settingKey(skill.ref.install_id, skill.ref.skill_id).replace("\0", "/"), name: skill.name, description: skill.description,
         // A copy whose source has a newer version the person has not left says so as a prompt does (design §2.5): the copy stays in use.
-        version: { label: versionLabel(skill.ref.version), ...skill.based_on?.newer_version
+        version: { label: versionLabel(versions.get(settingKey(skill.ref.install_id, skill.ref.skill_id))!), ...skill.based_on?.newer_version
           ? { change: { kind: "default_updated" as const, base_version: skill.based_on.source.version, default_version: skill.based_on.newer_version } } : {} },
         declares: { tools: skill.tools.slice(0, 64), permissions: [], connector_categories: skill.connector_categories.slice(0, 64) }, scope: skill.pack.scope,
         where: skillEntriesOf(skill.applies_to, active.map(row => row.scene)).slice(0, KIT_LIMITS.where).map(forWhom), availability: skill.availability.available

@@ -195,7 +195,7 @@ export class AssistantWorkReads {
 
   /**
    * The bodies of the Skills the person chose for one round, in one catalog read with them named (§2.3); a refused one refuses the
-   * round, never swapped for another version. Each is recorded as used once the round accepts it.
+   * round, never swapped for another Skill. Each is recorded as used once the round accepts it.
    */
   async readSkills(work: StoredWork, refs: readonly SkillSelection[], names: ReadonlyMap<string, string>, categories: Set<string>): Promise<{ skills: Array<{ ref: SkillSelection; name: string; body: string }>; handoff: MethodHandoff }> {
     const port = this.ports.methods;

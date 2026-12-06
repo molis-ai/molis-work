@@ -63,7 +63,6 @@ function contentPackageDefinition(release: InstalledRelease, hold: InstalledDefi
     manifest: release.packaged.manifest,
     execution: 'sandbox',
     package_digest: release.digest,
-    local_skill_source: release.localSkillSource,
     ...packageAgentBodies(release),
     async start(context) {
       held.get(keyOf(context))?.();

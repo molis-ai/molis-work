@@ -50,7 +50,6 @@ export const EVALUATION_PROVIDER_ID = "system.evaluation";
 const token = { type: "string", minLength: 1, maxLength: OBSERVATION_LIMITS.ref_text } as const;
 const nullableToken = { type: ["string", "null"], maxLength: OBSERVATION_LIMITS.ref_text } as const;
 const shortText = { type: "string", minLength: 1, maxLength: 2048 } as const;
-const versionValue = { type: ["string", "integer"], maxLength: OBSERVATION_LIMITS.ref_text } as const;
 
 const QUERY_FILTER_SCHEMA = objectSchema(OBSERVATION_QUERY_FIELDS, []);
 
@@ -192,7 +191,7 @@ export const evaluationActions = {
             model_id: token,
             api_format: { enum: ["anthropic-messages", "openai-chat-completions"] },
           }, ["provider", "model_id"]),
-          skills: { type: "array", maxItems: 16, items: objectSchema({ id: token, version: versionValue }) },
+          skills: { type: "array", maxItems: 16, items: objectSchema({ id: token }) },
           plugins: { type: "object", maxProperties: 32, additionalProperties: token },
         }, []),
         allowed_variations: { type: "array", maxItems: 16, items: shortText },

@@ -72,8 +72,6 @@ export interface PluginInstanceRecord {
   package_digest?: string;
   /** Display receipt for the last package replacement. */
   last_package_change?: { from: string; to: string; at: string };
-  /** The local skill importer or editor supplied this package. */
-  local_skill_source?: true;
   manifest_digest: string;
   deployment: PluginDeployment;
   selected_entrypoint: string;
@@ -207,7 +205,6 @@ export interface PluginDefinition {
   execution?: "host" | "sandbox";
   /** Set by the package loader from the parsed payload. */
   readonly package_digest?: string;
-  readonly local_skill_source?: true;
   /** Validators for the event types this Plugin publishes. */
   event_types?: readonly PluginEventType[];
   /** Prompt bodies for the Agent block. */

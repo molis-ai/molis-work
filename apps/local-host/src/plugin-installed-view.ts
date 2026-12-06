@@ -14,7 +14,7 @@ export interface InstalledPluginEntry { record: PluginInstanceRecord; manifest: 
 /** A sandbox row's uninstall target, and the first data choice of an uninstall whose clean-up has not finished (BL-915). */
 function uninstallFields(record: PluginInstanceRecord): Pick<PluginInstalledView, 'uninstall_target' | 'pending_keep_data'> {
   if (record.execution !== 'sandbox') return {};
-  const uninstall_target = { install_id: record.install_id, installation_generation: record.installation_generation, version: record.version, manifest_digest: record.manifest_digest, package_digest: record.package_digest };
+  const uninstall_target = { install_id: record.install_id, installation_generation: record.installation_generation, version: record.version, manifest_digest: record.manifest_digest };
   return { uninstall_target, ...isPendingUninstall(record) ? { pending_keep_data: record.retain_private_data } : {} };
 }
 

@@ -26,13 +26,13 @@ export function installedPluginPage(input: { home: string; actorId: string; proj
   const unavailable = () => new ActionError("actions.provider_changed", "插件的已安装版本已更改，请重新打开");
   if (!record || record.state !== "running" || record.plugin_id !== release.pluginId || record.package_digest !== release.digest) throw unavailable();
   if (input.expected) assertStageInstallation(input.scope, record, input.expected);
-  const { install_id, installation_generation, manifest_digest, package_digest } = record;
+  const { install_id, installation_generation, manifest_digest } = record;
   const authorization = pluginPagesFor(input.home).open(release.pluginId, projectId, input.actorId, input.assertProject, input.selection ?? {
     install_id, installation_generation, project_id: input.scope === "home" ? null : projectId,
     assertCurrent() {
       const current = input.running();
       if (!current || current.state !== "running" || current.install_id !== install_id
-        || current.installation_generation !== installation_generation || current.manifest_digest !== manifest_digest || current.package_digest !== package_digest) throw unavailable();
+        || current.installation_generation !== installation_generation || current.manifest_digest !== manifest_digest) throw unavailable();
     },
   });
   return { authorization, page: codePage(release, prefix) };

@@ -37,6 +37,8 @@ for (const scope of ["home", "project"] as const) for (const upgrade of [false, 
       assert.equal(result.status, 200, JSON.stringify(result.body));
       return result.body.skills.filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[scope]);
     };
+    // The installed Skill's version, as the authoring read gives it (a catalog selection names no version, decision 70).
+    const versionOf = async (skill: SkillCatalogEntry) => (await post<{ version: number }>("skills/source", { ref: skill.ref })).body.version;
     let target: { kind: "new" } | { kind: "own"; skill_id: string } = { kind: "new" };
     if (upgrade) {
       const first = await adopt(await create(target, fields.body));
@@ -69,10 +71,10 @@ for (const scope of ["home", "project"] as const) for (const upgrade of [false, 
       assert.deepEqual(retained.body.cases, draft.cases);
       assert.deepEqual(retained.body.trial, draft.trial);
       const installed = await mine();
-      t.diagnostic(JSON.stringify({ scope, upgrade, response: failed.status, versions: installed.map(skill => skill.ref.version) }));
+      t.diagnostic(JSON.stringify({ scope, upgrade, response: failed.status, versions: await Promise.all(installed.map(versionOf)) }));
       assert.equal(installed.length, upgrade ? 1 : 0, "a failed adoption cannot leave a newly created Skill in the actual catalog");
       if (upgrade) {
-        assert.equal(installed[0]!.ref.version, 1, "a failed adoption keeps the original Skill version");
+        assert.equal(await versionOf(installed[0]!), 1, "a failed adoption keeps the original Skill version");
         assert.equal(installed[0]!.excerpt, fields.body);
       }
     } finally { alter("DROP TRIGGER qea_adoption_settlement"); }
@@ -81,7 +83,7 @@ for (const scope of ["home", "project"] as const) for (const upgrade of [false, 
     assert.equal(retry.body.skill_version, upgrade ? 2 : 1);
     const installed = await mine();
     assert.equal(installed.length, 1);
-    assert.equal(installed[0]!.ref.version, retry.body.skill_version);
+    assert.equal(await versionOf(installed[0]!), retry.body.skill_version);
     assert.equal(installed[0]!.excerpt, draft.fields.body);
     assert.equal((await read()).status, 404);
     if (replay) {

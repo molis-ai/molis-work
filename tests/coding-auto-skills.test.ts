@@ -27,8 +27,7 @@ const READ_LABEL = "技能 · 读取 · 读取技能正文";
 
 /** One Skill of the catalog as the projection builds it; only what a list/read test needs. */
 const catalogSkill = (id: string, appliesTo: "assistant" | "coding" | "both", body: string): CatalogSkill => ({
-  ref: { source: { kind: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" }, install_id: "notes-install",
-    installation_generation: "g1", skill_id: id, version: 1 },
+  ref: { source: { kind: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" }, install_id: "notes-install", skill_id: id },
   declaration: { skill_id: id, version: 1, name: id, summary: `${id} summary`, description: `${id} description`, applies_to: appliesTo, tools: [] },
   body, pack: { plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", version: "1.0.0", publisher_label: "Example", scope: "project" },
   availability: { available: true }, assertCurrent: () => undefined });
@@ -68,7 +67,7 @@ test("SKP-03 SKP-10: a plugin that is no round lists the class it asks for; bodi
 const DIRECTORY = "/Users/tester/code/project";
 const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", version: 1, name: "Reader", host_tools: ["read-file"] }], prompts: [] };
 const skillRef = (id: string): SkillSelection => ({ source: { kind: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" },
-  install_id: "notes-install", installation_generation: "g1", skill_id: id, version: 1 });
+  install_id: "notes-install", skill_id: id });
 const view = (_ref: SkillSelection): ActionView => ({ capability_id: "skills.body.read", version: 1, operation: "query",
   provider: { provider_id: "system.skills", title: "技能", kind: "system" }, availability: { available: true },
   action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [SKILLS_READ_PERMISSION], subject_kinds: [], input_schema: { type: "object" } } });
@@ -163,7 +162,7 @@ test("SKP-10: Coding's round lists the automatic Skills for Coding and offers th
   assert.ok(firstTools.some(tool => tool.description.startsWith(READ_LABEL)), "the model is offered the round's Skill read tool");
   assert.ok(firstPack.includes("可自动使用的技能") && firstPack.includes("自动纪要") && firstPack.includes("通用纪要"), "the material names the automatic coding Skills");
   assert.ok(!firstPack.includes("手动纪要") && !firstPack.includes("助理纪要") && !firstPack.includes("关着的纪要"), "manual, assistant-only and off Skills are not offered");
-  assert.ok(firstPack.includes(codingAuto.installation_generation), "each entry carries the complete exact reference");
+  assert.ok(firstPack.includes(codingAuto.install_id), "each entry carries the complete exact reference");
   assert.match(firstPack, /技能 · 读取 · 读取技能正文/, "and says which round tool reads a body");
 
   from = mark();

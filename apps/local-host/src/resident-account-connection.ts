@@ -6,8 +6,8 @@ import { readPersonalNativeSession } from './personal-native-session.js';
 import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from './web-control-token.js';
 import { postToResidentHost, residentHostOrigin } from './resident-host-request.js';
 import { probeMcpResident } from './mcp-resident-health.js';
+import { ACTION_GATEWAY_PATH } from './action-gateway.js';
 
-export const ACCOUNT_CONNECT_PATH='/api/internal/account-connect';
 export interface ResidentAccountConnection { homeDirectory:string; controlToken:string; installation:boolean }
 
 /** A new OS process explicitly attaches to the installation owner's current account once; never follows later switches. */
@@ -23,7 +23,7 @@ export async function connectResidentAccount(homeDirectory:string,address:string
  if(!nativeSession)return {homeDirectory,controlToken,installation:false};
  const health=await probeMcpResident(homeDirectory,origin,signal);
  if(health!=='ready')throw new ActionError('actions.service_unavailable','请先启动并登录当前安装的工作台。');
- const answer=await postToResidentHost({origin,homeDirectory,controlToken,nativeSession,path:ACCOUNT_CONNECT_PATH,body:{},signal,retryHint:'请显式重新连接当前账号'});
+ const answer=await postToResidentHost({origin,homeDirectory,controlToken,nativeSession,path:ACTION_GATEWAY_PATH,body:{operation:'account.connect'},signal,retryHint:'请显式重新连接当前账号'});
  if(!answer)throw new ActionError('actions.service_unavailable','当前安装尚未连接。');
  if(!answer.ok)throw actionErrorFromResponse(answer.status,answer.body);
  const {homeDirectory:target,controlToken:credential}=answer.body;

@@ -57,7 +57,7 @@ export { homeUpgradeDescriptors, registerHomeUpgradeDescriptors, upgradeFingerpr
 export { pluginTablesDescriptor, projectDatabases, upgradePluginLibraryFile, type PluginTablesLibrary } from "./platform-upgrade-stores.js";
 export { acquireUpgradedHomeOwner } from "./home-storage-lifetime.js";
 export { bindStandaloneReviewActions, catalogManagementProject, reviewOnly, upgradeOlderCatalog } from "./management-action-client.js";
-export { HOME_MAINTENANCE_PATH, requestResidentHomeSnapshot } from "./home-maintenance-gateway.js";
+export { requestResidentHomeSnapshot } from "./home-maintenance-gateway.js";
 export { createHomeSnapshot, createOnlineHomeSnapshot, restoreHomeSnapshot, recoverHomeRestore, listRestoredOriginals, removeRestoredOriginals, type HomeRestoreOriginals, type HomeSnapshotOptions, type HomeSnapshotResult,
   type HomeRestoreOptions, type HomeRestoreResult, type HomeSnapshotEntry, type HomeSnapshotManifest } from "./home-backup.js";
 export { readMaterialLocalPage } from "./material-local-page.js";
@@ -316,7 +316,7 @@ export { folderBusyNotice, holdFolders, FOLDER_BUSY_TEXT } from "./folder-busy.j
 export { draftText } from "./model-draft.js";
 
 export { ensureSystemAgentService } from "./system-agent-service.js";
-export { LocalActionGatewayClient } from "./action-gateway.js";
+export { ACTION_GATEWAY_PATH, LocalActionGatewayClient } from "./action-gateway.js";
 export { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialPath } from "./mcp-client-credentials.js";
 
 export { createSearchEvidenceRuntime, type SearchEvidenceRuntime } from "./search-evidence-runtime.js";
@@ -473,7 +473,7 @@ export { createWebCatalogAccess } from "./web-catalog-access.js";
 export { createSpaceWebServer, type SpaceWebSurface } from "./space-web-server.js";
 
 
-export {connectResidentAccount,ACCOUNT_CONNECT_PATH,type ResidentAccountConnection} from "./resident-account-connection.js";
+export {connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
 
 export { WebSessions, webPageToken, withWebSessionRequest } from "./web-sessions.js";
 export { handlePageLocales } from "./web-ui-locales.js";

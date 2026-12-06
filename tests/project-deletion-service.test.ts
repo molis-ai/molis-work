@@ -474,9 +474,9 @@ test("W3-02-G1-01 RAC-105-A-GW-01 real context deletion HTTP and its forwarding 
   t.after(() => mcp.close());
   try {
     localHost.closeProject = async () => { throw new ActionError("example.runtime_busy", "运行环境尚未释放", { kind: "conflict", details }); };
-    const reply = await fetch(origin + "/api/internal/runtime-context", { method: "POST", headers: {
+    const reply = await fetch(origin + "/api/internal/action-service", { method: "POST", headers: {
       origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID(),
-    }, body: JSON.stringify({ operation: "tool", home_id: createHash("sha256").update(resolvePath(home)).digest("hex"), instance_id: localHost.instanceId,
+    }, body: JSON.stringify({ operation: "context.tool", home_id: createHash("sha256").update(resolvePath(home)).digest("hex"), instance_id: localHost.instanceId,
       metadata: { runtimeContext: { runtime_id: "codex", stable_work_context_id: null, host_declares_stable: false } },
       protocol: { runtimeSessionId: null, runtimeSessionIdSource: null }, call_id: randomUUID(),
       tool: { name: "molis_work_v1_project_delete", arguments: { project_id: project.project_id, delete_confirmed: true, idempotency_key: "owner-refusal-http" } } }) });

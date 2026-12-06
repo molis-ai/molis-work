@@ -13,7 +13,7 @@ import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { startProjectPlugins } from "./plugin-callers.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./local-web-core.js";
 
-export const MANAGEMENT_ROUTE = "/api/internal/management-action";
+export const MANAGEMENT_ROUTE = "/api/internal/action-service";
 export const FORGED_CALL = "11111111-2222-4333-8444-555555555555";
 export async function residentManagement(t: TestContext, options: MolisWorkLocalHostOptions = {}) {
   const home = await mkdtemp(join(tmpdir(), "resident-management-"));
@@ -55,7 +55,7 @@ export async function residentManagement(t: TestContext, options: MolisWorkLocal
   // the platform and is refused there (`actions.missing`), writing nothing.
   const body = (input: unknown = { reference: { owner: { kind: "trusted-decision", project_id: project.project_id, scope: "project", provider_id: "management-probe" },
     id: randomUUID(), version: "1" } }) => ({
-    home_id: createHash("sha256").update(resolve(home)).digest("hex"), database_path: project.database_path,
+    operation: "management.invoke", home_id: createHash("sha256").update(resolve(home)).digest("hex"), database_path: project.database_path,
     project_id: project.project_id, call_id: randomUUID(), capability: { capability_id: trustedReviewActions.read.capability_id, version: trustedReviewActions.read.version }, input });
   const post = async (input: unknown, overrides: Record<string, string | undefined> = {}) => {
     const response = await fetch(origin + MANAGEMENT_ROUTE, { method: "POST", headers: headers(overrides), body: JSON.stringify(input) });

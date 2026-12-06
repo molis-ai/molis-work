@@ -76,9 +76,9 @@ test("RAC-400 the management entry refuses an unregistered Goals tool as missing
   assert.equal(before.boards?.length ?? 0, 0);
   assert.equal(before.goals?.length ?? 0, 0);
   const post = async (capability: { capability_id: string; version: number }, input: unknown) => {
-    const response = await fetch(env.origin + "/api/internal/management-action", { method: "POST", headers: { origin: env.origin, "content-type": "application/json",
+    const response = await fetch(env.origin + "/api/internal/action-service", { method: "POST", headers: { origin: env.origin, "content-type": "application/json",
       "x-molis-work-control-token": env.controlToken, "x-molis-work-idempotency-key": randomUUID() },
-    body: JSON.stringify({ home_id: createHash("sha256").update(resolve(env.home)).digest("hex"), database_path: env.project.database_path,
+    body: JSON.stringify({ operation: "management.invoke", home_id: createHash("sha256").update(resolve(env.home)).digest("hex"), database_path: env.project.database_path,
       project_id: env.project.project_id, call_id: randomUUID(), capability, input }) });
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };

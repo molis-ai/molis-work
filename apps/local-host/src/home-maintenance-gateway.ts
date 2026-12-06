@@ -2,33 +2,28 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { actionGatewayHomeId } from "./action-gateway.js";
+import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { createHomeSnapshot, createOnlineHomeSnapshot, type HomeSnapshotResult } from "./home-backup.js";
 import { readHostEndpoint } from "./host-endpoint.js";
 import { probeMcpResident, probeMcpResidentReport } from "./mcp-resident-health.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { RESIDENT_HOST_URL_ENV, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
-import { readLocalWebBody, requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
+import { requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
 
-/** S-07 control gateway for online Home maintenance (online SQLite backup while resident Host holds `storage-owner`). */
-export const HOME_MAINTENANCE_PATH = "/api/internal/home-maintenance";
+const ALLOWED_FIELDS = ["operation", "home_id", "destination"];
 
-const ALLOWED_FIELDS = ["action", "home_id", "destination"];
-
-/** Mounted only after the resident service's loopback/Origin/control-token/idempotency gate (S-02, S-03, S-21). */
-export async function handleHomeMaintenanceHttp(
+/**
+ * S-07 online Home maintenance (an online SQLite backup while the resident Host holds `storage-owner`): the gateway's `home.snapshot`.
+ * Reached only after the resident service's loopback/Origin/control-token/idempotency gate (S-02, S-03, S-21).
+ */
+export async function serveHomeSnapshot(
   request: IncomingMessage,
   response: ServerResponse,
-  url: URL,
+  body: Record<string, unknown>,
   home: string,
   host: MolisWorkLocalHost | null,
-): Promise<boolean> {
-  if (url.pathname !== HOME_MAINTENANCE_PATH) return false;
-  if (request.method !== "POST") {
-    sendJson(response, 405, { error: "只支持本机 POST 调用" });
-    return true;
-  }
+): Promise<void> {
   // S-07 defense-in-depth: maintenance gateway accepts only local CLI/Host control-token callers, never browser page sessions.
   if (
     request.headers["x-molis-work-page-session"] !== undefined
@@ -37,15 +32,12 @@ export async function handleHomeMaintenanceHttp(
     || !request.headers["x-molis-work-control-token"]
   ) {
     sendJson(response, 403, { error: "维护接口仅接受本机控制凭据调用" });
-    return true;
+    return;
   }
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "维护调用连接已断开"));
   try {
-    const body = await readLocalWebBody(request, 64 * 1024);
     if (
-      !body || typeof body !== "object" || Array.isArray(body)
-      || Object.keys(body).some(key => !ALLOWED_FIELDS.includes(key))
-      || body.action !== "snapshot"
+      Object.keys(body).some(key => !ALLOWED_FIELDS.includes(key))
       || typeof body.home_id !== "string"
       || typeof body.destination !== "string"
       || !body.destination.trim()
@@ -78,7 +70,6 @@ export async function handleHomeMaintenanceHttp(
   } finally {
     disconnected.dispose();
   }
-  return true;
 }
 
 /**
@@ -139,8 +130,8 @@ export async function requestResidentHomeSnapshot(options: {
     origin,
     homeDirectory: home,
     homeId,
-    path: HOME_MAINTENANCE_PATH,
-    body: { action: "snapshot", home_id: homeId, destination: path.resolve(options.destination) },
+    path: ACTION_GATEWAY_PATH,
+    body: { operation: "home.snapshot", home_id: homeId, destination: path.resolve(options.destination) },
     retryHint: "请先确认目标快照目录是否已经生成，再决定是否换新目录重试",
     signal: options.signal,
   });

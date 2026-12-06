@@ -555,7 +555,7 @@ export interface UiPageInteraction {
  * The shell never reads the page's document: the page finds the record and, given `text`, marks it itself.
  */
 export interface OpenRecordRequest {
-  /** The record's kind, one of the view's `record_kinds`; omitted when the link names only an id. */
+  /** The record's kind, one of the view's `record_kinds`; omitted when the link names only an id. Sent only to a view of the plugin that provides the record. */
   readonly kind?: string;
   readonly id?: string;
   /** Plain text to find and mark inside the record (a search hit). Never markup. */

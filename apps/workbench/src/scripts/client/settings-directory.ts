@@ -463,6 +463,21 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   // After the boot address opened the settings (the two timers above): the return trips are judged against the cover as it is then.
   // A host without return trips (the standalone settings page) schedules nothing.
   if (returns) setTimeout(returns.start, 0);
+  // The settings entry and ⌘, / Ctrl+, open the same place: the section last read, else 外观.
+  const openGlobalSettings = () => {
+    const active = globalSettings?.getActive() || "";
+    openShell("settings", active && !KIT_SECTIONS.includes(active) ? active : lastSettingsSection);
+  };
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+  // ⌘, / Ctrl+, (user 12-06, BLIND-23), where this page draws the settings entry; a terminal and an open dialog keep the key.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "," || event.defaultPrevented || event.repeat || event.isComposing || event.shiftKey || event.altKey) return;
+    if (!(MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
+    if (document.body.hasAttribute("data-pane-embedded") || !document.querySelector('[data-directory-open="settings"]')) return;
+    if (document.querySelector("dialog[open]") || event.target?.closest?.(".xterm")) return;
+    event.preventDefault();
+    openGlobalSettings();
+  });
   document.addEventListener("click", (event) => {
     const projectOpener = event.target.closest("[data-directory-open=project-settings]");
     if (projectOpener) {
@@ -473,8 +488,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     }
     const globalOpener = event.target.closest("[data-directory-open=settings]");
     if (globalOpener) {
-      const active = globalSettings?.getActive() || "";
-      openShell("settings", active && !KIT_SECTIONS.includes(active) ? active : lastSettingsSection);
+      openGlobalSettings();
       return;
     }
     const link = event.target.closest("a[href]");

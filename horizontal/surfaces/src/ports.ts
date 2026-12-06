@@ -9,6 +9,7 @@ import type { SurfaceGroup, SurfaceInstallationRef } from "@molis-ai/molis-work-
 import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SurfaceCorrections } from "./corrections.js";
 import type { SurfaceFallbackProof, SurfaceSubjectReader } from "./fallback.js";
+import type { ExtendedHomeLayout } from "./layout.js";
 import type { startDeadline } from "./values.js";
 
 export interface SurfacePlugin {
@@ -86,6 +87,8 @@ export interface SurfaceComposePorts extends SurfaceCallPorts {
     keep(groups: readonly SurfaceGroup[], reasons: readonly (OwnedTextRef | undefined)[]): void;
   };
   readonly home?: SurfaceHomePorts;
+  /** Optional home layout reader for Cut 1b: when supplied, Home reads per-row overrides from `home_layouts` instead of `surface_corrections`. */
+  homeLayout?(): ExtendedHomeLayout | null;
   discover(): SurfaceActionDirectory | Promise<SurfaceActionDirectory>;
   values(action: ActionView, input: PresentationValuesInput, signal: AbortSignal, assertCurrent: () => void): Promise<PresentationValues>;
   subject: SurfaceSubjectReader;

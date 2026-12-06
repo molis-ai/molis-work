@@ -3569,6 +3569,15 @@
     "workbench.home.layout.block.outline": "Outlines",
     "workbench.home.layout.block.next": "Next",
     "workbench.home.layout.text-untitled": "Text",
+    "workbench.home.layout.custom-block-untitled": "Custom block",
+    "workbench.home.layout.ask-assistant": "Arrange with Assistant",
+    "workbench.home.layout.restore-hidden-rows": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Restore {count} hidden item",
+        "other": "Restore {count} hidden items"
+      }
+    },
     "workbench.home.layout.hidden": "Hidden",
     "workbench.home.layout.up": "Move up",
     "workbench.home.layout.down": "Move down",

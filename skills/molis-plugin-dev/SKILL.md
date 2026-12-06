@@ -170,6 +170,7 @@ When a plugin offers a Character for a task, send the personal or project member
 - 给构建期 Native 插件抄 `events:` 块指望投递。总线只在 Plugin Runtime（`apps/local-host/src/plugin-platform.ts` 的 `createPluginPlatform`）启动的插件里跑。
 - 为未发生的失败预埋兼容层；为「以后可能有」声明空 ports / 空 events，或私自引入插件签名/版本号/多余分类双轨。
 - 在平台代码里硬编码具体插件名、1-of-20 编译期私有注册钩子、固定业务轮询周期或业务大小/条数/长度/速率硬顶与静默截断；在插件里手写固定 `setInterval` 盲轮询平台接口或调用 `location.reload()`。
+- 在单插件单元测试里启动整机 `local-host` + 全部无关内置插件，或写跨插件存在性、内置插件总数、硬编码译文字面量或私有 CSS/DOM 结构的脆性断言（单插件单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness` 物理隔离，并遵循 T0/T1 分层测试纪律，见 [authoring.md](authoring.md#测试)）。
 - 用低等级证据宣称可发布。改了可见 UI：浏览器把主路径点一遍。
 
 ## 改平台时更新本 Skill

@@ -26,13 +26,14 @@ function skeleton(pluginUuid: string, title: string): Record<string, string> {
   };
 }
 
-/** The Studio's tables in `home.db`. Statements run on every open, so each one is `IF NOT EXISTS`. */
+/** The Studio's tables in `home.db`: the person's drafts and their Advanced Settings (`settings.ts`). Statements run on every open, so each one is `IF NOT EXISTS`. */
 export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "horizontal/plugin-studio",
   schema: `CREATE TABLE IF NOT EXISTS plugin_studio_drafts (
     build_uuid TEXT PRIMARY KEY, plugin_uuid TEXT NOT NULL UNIQUE, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-  )`,
+  );
+  CREATE TABLE IF NOT EXISTS plugin_studio_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 };
 
 export interface StudioDraft {

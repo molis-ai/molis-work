@@ -4,6 +4,7 @@ import { createActionDefinition, defineAction, type ActionShape } from "@molis-a
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StudioBuildResult } from "./build.js";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
+import { effectiveStudioSettings, renderStudioStandardsPrompt, StudioSettingsStore, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
 
 // The Studio's capabilities, registered once in the action catalog (113 K2-a, the action chain): the Studio page, the Assistant, MCP and
 // the CLI all call these, and nothing else reaches the drafts. Each is Home-wide: drafts are the person's, not a project's.
@@ -25,6 +26,11 @@ const warning = {
   anyOf: [message, {
     type: "object", properties: { ...message.properties, path: { type: "string" }, message: OWNED_TEXT_REF_SCHEMA }, required: ["code", "file", "path", "message"],
   }],
+} as const;
+const settingsView = {
+  type: "object",
+  properties: { settings: { type: "object" }, updated_at: { type: ["string", "null"] }, effective: { type: "object" }, prompt: { type: "string" } },
+  required: ["settings", "updated_at", "effective", "prompt"],
 } as const;
 const buildUuid = { type: "object", properties: { build_uuid: { type: "string", minLength: 1 } }, required: ["build_uuid"] } as const;
 
@@ -69,11 +75,32 @@ export const pluginStudioActions = {
       ok: { type: "boolean" }, outputs: { type: "array", items: { type: "string" } },
       errors: { type: "array", items: message }, warnings: { type: "array", items: warning },
     }, required: ["ok", "outputs", "errors", "warnings"] }),
+  // Advanced Settings (pillar two): read with what they come to for a role and the prompt section they give, so nothing about the
+  // guidance the Agent works by is hidden; saving takes any shape and takes effect on the next round, nothing is refused.
+  settingsGet: define<StudioSettingsView>()("plugin_builder.settings.get", "query", "读取创作台高级设置",
+    "读取本人的创作台高级设置、对某个角色生效的开发标准，以及注入给创作助理的提示词段。",
+    { type: "object", properties: { role_id: { type: "string" } } }, settingsView),
+  settingsSave: define<StudioSettingsView>()("plugin_builder.settings.save", "local_write", "保存创作台高级设置",
+    "整份保存本人的创作台高级设置（开关、档位、改写的标准与自己追加的规则），下一轮起生效；都是软指引，不拦任何构建或安装。",
+    { type: "object", properties: { settings: { type: "object" } }, required: ["settings"] }, settingsView),
+  settingsReset: define<StudioSettingsView>()("plugin_builder.settings.reset", "local_write", "恢复默认创作标准",
+    "把本人的创作台高级设置恢复为内置的开发标准。", { type: "object", properties: {} }, settingsView),
 } as const;
+
+/** What the settings actions return. */
+export interface StudioSettingsView {
+  readonly settings: PluginStudioAdvancedSettings;
+  readonly updated_at: string | null;
+  readonly effective: EffectiveStudioSettings;
+  readonly prompt: string;
+}
 
 /** The Studio's provider for one Home. */
 export function pluginStudioActionProvider(home: string, personalPartitionRoot: () => string): ActionProviderRegistration {
   const drafts = new StudioDrafts(home, personalPartitionRoot);
+  const settings = new StudioSettingsStore(home);
+  const view = (saved: { settings: PluginStudioAdvancedSettings; updated_at: string | null }, roleId?: string): StudioSettingsView =>
+    ({ ...saved, effective: effectiveStudioSettings(saved.settings, roleId), prompt: renderStudioStandardsPrompt(saved.settings, roleId) });
   const bound = [
     defineAction(pluginStudioActions.create, async (caller, input) => {
       caller.signal?.throwIfAborted();
@@ -94,6 +121,16 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         try { return { ...item, text: say.text(item.message, { locale: caller.locale ?? null }) }; }
         catch { return item; } // Headless authors can resolve the same reference with their own language pack.
       }) };
+    }),
+    defineAction(pluginStudioActions.settingsGet, (_caller, input) => view(settings.read(), input.role_id)),
+    defineAction(pluginStudioActions.settingsSave, (caller, input) => {
+      caller.signal?.throwIfAborted();
+      return view(settings.save(input.settings as PluginStudioAdvancedSettings));
+    }),
+    defineAction(pluginStudioActions.settingsReset, caller => {
+      caller.signal?.throwIfAborted();
+      settings.reset();
+      return view(settings.read());
     }),
   ];
   return {

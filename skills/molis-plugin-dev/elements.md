@@ -199,11 +199,19 @@ export interface UnifiedPluginManifestSkeleton {
 
 ### 4. Plugin Studio Advanced Settings
 
-The planned `platformIntegration` settings let authors choose and edit guidance for the Builder prompt. Studio builds already return the refresh advisories described above.
+Plugin Studio's Coding Agent works by a set of development standards the person controls (`PluginStudioAdvancedSettings`, `horizontal/plugin-studio/src/settings.ts`). Every standard can be turned off, set to another level or rewritten in the person's own words, and the person can add rules of their own. `renderStudioStandardsPrompt(settings, role)` turns them into one Markdown section of the builder's system prompt for every round. They are guidance only: the Host never refuses a save, a build, a trial install or an install because one is not met, and never removes code the Agent wrote.
 
-- **`manifestCapabilities`**：引导 Coding Agent 按插件真实需求主动选用 `S01..S22` 标准 Opt-In Manifest 块（如首页卡片与 `refresh`、搜索、总览、快捷新建、徽标、设置、成果、定时、终端的对象上下文（`ui.subject_context`）、推送同步、可选 `supersedes` 迁移），绝不绕过平台标准协议自造平行入口。
-- **`refreshDiscipline`** should guide the Builder to use recognized command `invalidates` topics, subscribed or host events, and a refresh action declared by the plugin itself. Suggest an interval of a second or more when appropriate, and a receiving view or aggregate for explicit invalidation calls. Leave each choice with the author.
-- **`paginationAndStreaming`**：引导 Agent 为列表/查询实现 `{ cursor, page_size }` 游标分页、为大文件/媒体/导出使用流式与 `BlobHandle` 旁路、在 UI 交由 CSS 处理溢出而不截断业务数据，并配合 **Isolated Test Sandbox** 一键模拟平台触发 `refresh`、校验分页游标与实时验证 `srcdoc` 预览更新。
+What an author working in Studio sees in the builder's prompt, by group (ids in brackets; all on by default):
+
+- **Code and data**: indexes and cursor pagination (`indexes-and-pagination`); `scheduling: "concurrent"`, `caller.signal` and `beforeEffect()` for long work (`abort-signal`); degrade gracefully when an optional service is missing (`optional-capabilities`); `state_machines` at level `off`, `when-needed` (default) or `strict` (`state-machines`).
+- **Interface and experience**: semantic CSS variables (`semantic-tokens`), light and dark (`dark-mode`), narrow split panes (`narrow-panes`), accessibility basics (`accessibility`), and explicit permission to keep a visual style of its own (`own-visual-style`).
+- **Language and wording**: `current-only` (default) or `all` three locale files (`locales`); warm, brief, jargon-free text (`gentle-wording`).
+- **Testing in the sandbox**: build and start in the sandbox's ExtensionHost after each change (`sandbox-smoke`); tests for core actions run against the sandbox's own database (`core-path-tests`); look at the views once in the preview, without needing a local browser (`preview-self-check`).
+- **Working with the platform** (`platformIntegration`): opt into only the `S01..S22` Manifest blocks the plugin needs (`manifest-capabilities`); declare a refresh policy, implement `refresh` and `host.onRefresh`, invalidate precisely, keep `invalidates` to commands and intervals to a second or more (`refresh-discipline`, the same rules the build advisories above report); cursor pages, streams or `BlobHandle` for large content, and CSS for visual overflow (`pagination-and-streaming`).
+- **The person's own rules** (`custom_instructions`) come last and take precedence over every standard.
+- **Agent preferences**: model and reasoning effort inherit the workbench's unless set; 40 turns by default.
+
+Settings have a Studio-wide layer and an optional layer per role (`roles[<role_id>]`), so a later Studio team can give each member its own standards, rules and model. A role's layer changes only what it names. The settings are read and saved through `plugin_builder.settings.get`, `.save` and `.reset`; `get` also returns the effective standards and the exact prompt section, so nothing the Agent is told is hidden. Saving accepts any shape: an unknown standard or level is kept and the default is used.
 
 ## UI
 

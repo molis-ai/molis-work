@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginFileChangesReviewDocument, PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import { conflictBlocks, hasConflictBlock } from "./conflict-blocks.js";
 import { parsePorcelainStatus } from "./porcelain.js";
 import { headCommit, statusWithoutHelpers } from "./repository.js";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -150,7 +151,6 @@ const worded = (label: string, value_text: OwnedTextRef): PluginReviewField => (
 
 const ACTION_TOOL: Record<GitOperation["action"], string> = { commit: "git-commit", "branch-create": "git-branch-create", "branch-switch": "git-branch-switch", push: "git-push", "pr-create": "git-pr-create",
   merge: "git-merge", pull: "git-pull", resolve: "git-resolve", "merge-abort": "git-merge-abort" };
-const CONFLICT_MARKER = /^(<{7}|={7}|>{7}|\|{7})(\s|$)/m;
 
 /** A conflicted file as it stands, markers included, with the two sides' names. Reads only. */
 export async function readConflictFile(context: GitReadContext, workspaceId: string, file: string): Promise<{ outcome: "conflict-file"; path: string; text: string; conflicts: number; ours: string; theirs: string; revision: string }> {
@@ -161,7 +161,7 @@ export async function readConflictFile(context: GitReadContext, workspaceId: str
   const merging = await optional(context.vcs, workspaceId, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"]);
   // A side Git cannot name is ":ours" or ":theirs", which the page says in the viewer's language.
   const theirs = merging ? (await optional(context.vcs, workspaceId, ["name-rev", "--name-only", "--no-undefined", "--end-of-options", merging])) ?? merging.slice(0, 8) : ":theirs";
-  return { outcome: "conflict-file", path: file, text: read.text, conflicts: (read.text.match(/^<{7}(\s|$)/gm) ?? []).length, ours: summary.branch ?? ":ours", theirs, revision: summary.revision };
+  return { outcome: "conflict-file", path: file, text: read.text, conflicts: conflictBlocks(read.text).length, ours: summary.branch ?? ":ours", theirs, revision: summary.revision };
 }
 
 /** A merge or pull that stopped on conflicts did its part: it says which files wait for the person, not that it failed. */
@@ -322,7 +322,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
     case "resolve": {
       const file = operation.path.trim(), content = operation.content.replace(/\r\n/g, "\n");
       if (!summary.conflicted.includes(file)) throw gitRefusal("git.error.no-conflict");
-      if (CONFLICT_MARKER.test(content)) throw gitRefusal("git.error.resolution-has-markers");
+      if (hasConflictBlock(content)) throw gitRefusal("git.error.resolution-has-markers");
       if (Buffer.byteLength(content) > CONFLICT_FILE_LIMIT) throw gitRefusal("git.error.resolution-too-long");
       const reviewed = await readConflictSnapshot(context, workspaceId, file);
       const index = (await vcs.indexState({ directory: where })).checksum;

@@ -48,15 +48,12 @@ export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" 
         throw Object.assign(new Error(`第 ${index + 1} 步的父步骤只能是它之前的步骤编号`), { codingKey: "coding.server.plan-parent", codingValues: { step: index + 1 } });
       parsed.parent = one.parent as number;
     }
-    if (one.story_points !== undefined && one.story_points !== null) {
-      if (!isValidFibonacciStoryPoints(one.story_points))
-        throw Object.assign(new Error(`第 ${index + 1} 步的故事点数必须为正整数斐波那契数（1、2、3、5、8、13、21、34……）`), { codingKey: "coding.server.plan-story-points", codingValues: { step: index + 1 } });
+    // A value off the Fibonacci scale stays as the planner gave it: the plan keeps it and the page notes it, rather than
+    // refusing the whole answer (BP coding plan story points). Only a positive number reads as points at all.
+    if (typeof one.story_points === "number" && Number.isFinite(one.story_points) && one.story_points > 0) {
       parsed.story_points = one.story_points;
       const source = one.estimate_source ?? defaultEstimateSource;
-      if (source !== undefined) {
-        if (source !== "agent" && source !== "human") throw Object.assign(new Error("点数来源无效"), { codingKey: "coding.server.plan-story-points", codingValues: { step: index + 1 } });
-        parsed.estimate_source = source;
-      }
+      if (source === "agent" || source === "human") parsed.estimate_source = source;
     }
     if (one.estimate_reason !== undefined && one.estimate_reason !== null) {
       const reason = text(one.estimate_reason, "coding.field.plan-estimate-reason", 500, true);
@@ -81,27 +78,30 @@ export function executionSteps(content: CodingPlanContent): Array<{
   estimate_source?: "agent" | "human";
   estimate_reason?: string;
 }> {
+  // The task board weighs only Fibonacci points; a step whose kept value is off the scale runs as not yet estimated.
   return content.steps.map(({ after, parent, story_points, estimate_source, estimate_reason, ...step }, index) => ({
     id: `step-${index + 1}`,
     ...step,
     ...(after ? { depends_on: after.map(n => `step-${n}`) } : {}),
     ...(parent ? { parent_id: `step-${parent}` } : {}),
-    ...(story_points !== undefined ? { story_points } : {}),
-    ...(estimate_source ? { estimate_source } : {}),
+    ...(isValidFibonacciStoryPoints(story_points) ? { story_points } : {}),
+    ...(isValidFibonacciStoryPoints(story_points) && estimate_source ? { estimate_source } : {}),
     ...(estimate_reason ? { estimate_reason } : {}),
   }));
 }
 export function parseCodingPlanAnswer(answer: string): CodingPlanContent {
-  // Providers may prepend commentary. A single explicit JSON block is still
-  // unambiguous; two competing blocks must never silently choose one.
-  const blocks = [...answer.matchAll(/^```(?:json)?[^\S\n]*\n([\s\S]*?)\n```[^\S\n]*$/gim)];
-  if (blocks.length > 1) throw Object.assign(new Error("回答包含多个计划版本，请明确保留一个提案"), { codingKey: "coding.server.plan-multiple" });
-  // A single complete JSON object on its own final lines may follow prose.
-  // No braces are permitted in the prefix, and JSON.parse still rejects a
-  // second object or trailing commentary rather than selecting one silently.
+  // Providers may prepend commentary or revise themselves in one answer: of several JSON blocks the last one that
+  // reads as a plan is the proposal (BP coding plan answer multiple blocks).
+  const blocks = [...answer.matchAll(/^```(?:json)?[^\S\n]*\n([\s\S]*?)\n```[^\S\n]*$/gim)].map(block => block[1]!);
+  // Without a block, a single complete JSON object on its own final lines may follow prose. No braces are permitted
+  // in the prefix, and JSON.parse still rejects a second object or trailing commentary.
   const trimmed = answer.trim();
-  const raw = blocks.length === 1 ? blocks[0]![1]! : trimmed.match(/^[^{}]*\n(\{[\s\S]*\})$/)?.[1] ?? trimmed;
-  let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch { throw Object.assign(new Error("模型没有返回有效计划，原回答仍保留。请补充要求让它重新规划。"), { codingKey: "coding.server.plan-answer-invalid" }); }
-  return parseCodingPlan(parsed, "agent");
+  const candidates = blocks.length ? blocks.reverse() : [trimmed.match(/^[^{}]*\n(\{[\s\S]*\})$/)?.[1] ?? trimmed];
+  let failure: unknown;
+  for (const raw of candidates) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(raw); } catch { continue; }
+    try { return parseCodingPlan(parsed, "agent"); } catch (error) { failure ??= error; }
+  }
+  throw failure ?? Object.assign(new Error("模型没有返回有效计划，原回答仍保留。请补充要求让它重新规划。"), { codingKey: "coding.server.plan-answer-invalid" });
 }

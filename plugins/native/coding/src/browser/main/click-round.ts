@@ -80,12 +80,21 @@ export async function openMcp(page: Page) {
   q<HTMLDialogElement>("[data-coding-mcp-dialog]").showModal();
 }
 
-/** Archives the session after the person agrees; the page goes back to the list. */
+/** Brings an archived session back into the active list. */
+async function restore(page: Page, id: string) {
+  directoryStatus(page, "");
+  try {
+    await api(page, sessionPath(id), "PATCH", { archive: false });
+    if (page.s.archivedDirectory) page.s.archivedDirectory.rows = page.s.archivedDirectory.rows.filter(row => row.session_id !== id);
+    await refreshState(page); directoryStatus(page, uiText.text("coding.session.restored")); status(page, uiText.text("coding.session.restored"));
+  } catch (error) { directoryStatus(page, errorMessage(error)); throw error; }
+}
+
+/** Archives the session right away; the page goes back to the list and the toast offers it back (BP coding archive without confirm). */
 async function archive(page: Page, target: HTMLButtonElement) {
   const { host, lifetime, root, s } = page, { changeReview, draft, taskboard } = page.refs;
   const id = s.current;
-  if (!id || !await host.confirm(uiText.text("coding.session.archive-confirm"))) return;
-  if (!lifetime.alive || s.current !== id) return;
+  if (!id) return;
   target.disabled = true;
   try {
     await api(page, sessionPath(id), "PATCH", { archive: true });
@@ -102,7 +111,7 @@ async function archive(page: Page, target: HTMLButtonElement) {
       renderGoalFace(page);
     }
     await refreshState(page);
-    if (lifetime.alive) status(page, uiText.text("coding.session.archived"));
+    if (lifetime.alive) host.showToast(uiText.text("coding.session.archived"), { undo: () => { if (lifetime.alive) void restore(page, id).catch(() => undefined); } });
   } finally {
     target.disabled = false;
   }
@@ -232,12 +241,8 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
   }],
   ["[data-coding-archived-more]", page => loadArchivedDirectory(page, "more")],
   ["[data-coding-restore]", async (page, target, event) => {
-    event.preventDefault(); target.disabled = true; directoryStatus(page, "");
-    try {
-      await api(page, sessionPath(target.dataset.codingRestore!), "PATCH", { archive: false });
-      if (page.s.archivedDirectory) page.s.archivedDirectory.rows = page.s.archivedDirectory.rows.filter(row => row.session_id !== target.dataset.codingRestore);
-      await refreshState(page); directoryStatus(page, uiText.text("coding.session.restored")); status(page, uiText.text("coding.session.restored"));
-    } catch (error) { directoryStatus(page, errorMessage(error)); throw error; }
+    event.preventDefault(); target.disabled = true;
+    try { await restore(page, target.dataset.codingRestore!); }
     finally { target.disabled = false; }
   }],
   ["[data-coding-archive]", archive],

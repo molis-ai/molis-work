@@ -92,7 +92,7 @@ function describe(_L: PlanPorts["translate"], parent: HTMLElement, content: Codi
     item.append(el("p", step.title), el("p", uiText.text("coding.board.acceptance", { acceptance: step.acceptance })));
     if (step.story_points !== undefined) {
       const src = step.estimate_source === "human" ? uiText.text("coding.board.points-by-user") : uiText.text("coding.board.points-by-agent");
-      const line = [uiText.text("coding.board.points", { points: step.story_points }), src, step.estimate_reason || "", step.story_points >= 13 ? uiText.text("coding.board.split-hint") : ""].filter(Boolean).join(" · ");
+      const line = [uiText.text("coding.board.points", { points: step.story_points }), src, step.estimate_reason || "", isValidFibonacciStoryPoints(step.story_points) ? "" : uiText.text("coding.board.points-off-scale"), step.story_points >= 13 ? uiText.text("coding.board.split-hint") : ""].filter(Boolean).join(" · ");
       item.append(el("p", line, "coding-plan-points-line"));
     }
     if (index && step.after) item.append(el("p", step.after.length ? uiText.text("coding.plan.after", { steps: step.after.join(uiText.text("coding.list.joiner")) }) : uiText.text("coding.plan.after-none-long"), "coding-plan-after"));
@@ -122,7 +122,8 @@ function validateEditor(editor: Editor): string | null {
       return uiText.text("coding.server.plan-after", { step: index + 1 });
     }
     const rawPoints = step.points.value.trim();
-    if (rawPoints && !isValidFibonacciStoryPoints(Number(rawPoints))) {
+    // A value the planner gave off the scale is kept as it is; only a number the person types is asked to be Fibonacci.
+    if (rawPoints && Number(rawPoints) !== step.basePoints && !isValidFibonacciStoryPoints(Number(rawPoints))) {
       return uiText.text("coding.server.plan-story-points");
     }
   }

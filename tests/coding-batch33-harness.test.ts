@@ -3,6 +3,9 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import { buildSync } from "esbuild";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -31,6 +34,7 @@ import {
   createCodingTimeline,
   formatBoardProgressSummary,
   historySummaryMaterial,
+  executionSteps,
   isValidFibonacciStoryPoints,
   parseCodingPlan,
   parseStepProgressPercent,
@@ -576,10 +580,28 @@ test("CHO-13: Coding /state inspects git, missing deps, scripts/ports, and .env.
   assert.deepEqual(env.env_keys, ["DATABASE_URL", "STRIPE_SECRET_KEY"]);
 });
 
+// BP coding plan answer multiple blocks: of several JSON blocks the last one that reads as a plan is the proposal; an answer
+// without any JSON is no plan (the answer itself stays in the conversation, drawn by the page).
+test("BP coding plan answer: the last valid JSON block is the proposal, and an answer without JSON is no plan", () => {
+  const source = buildSync({ entryPoints: [fileURLToPath(new URL("../plugins/native/coding/src/plan-content.ts", import.meta.url))],
+    bundle: true, write: false, format: "iife", globalName: "CodingPlanContent", platform: "node", target: "es2022" }).outputFiles[0]!.text;
+  const { parseCodingPlanAnswer } = vm.runInNewContext(source + ";CodingPlanContent") as { parseCodingPlanAnswer(answer: string): { title: string; steps: { story_points?: number }[] } };
+  const plan = (title: string, points?: number) => JSON.stringify({ title, steps: [{ title: "步骤", acceptance: "通过", ...(points === undefined ? {} : { story_points: points }) }] });
+  const block = (text: string) => "```json\n" + text + "\n```";
+  assert.equal(parseCodingPlanAnswer(["先写一版：", block(plan("初稿")), "改一下：", block(plan("定稿"))].join("\n")).title, "定稿");
+  assert.equal(parseCodingPlanAnswer([block(plan("可用")), block("{ 没写完")].join("\n")).title, "可用", "a broken last block falls back to the last valid one");
+  assert.equal(parseCodingPlanAnswer(block(plan("点数", 4))).steps[0]!.story_points, 4, "a value off the Fibonacci scale keeps the plan");
+  assert.throws(() => parseCodingPlanAnswer("我会先读代码再改。"), /有效计划/);
+});
+
 test("CHO-29, CHO-30, CHO-31, CHO-32, CHO-33: Fibonacci story points validation and leaf-only weighted progress", () => {
   for (const valid of [1, 2, 3, 5, 8, 13, 21, 34, 55]) assert.equal(isValidFibonacciStoryPoints(valid), true, `valid=${valid}`);
   for (const invalid of [0, -1, 4, 6, 7, 9, 10, 12, 1.5, Number.NaN]) assert.equal(isValidFibonacciStoryPoints(invalid), false, `invalid=${invalid}`);
-  assert.throws(() => parseCodingPlan({ title: "非法点数", steps: [{ title: "步骤", acceptance: "通过", story_points: 4 }], blockers: "", change_reason: "" }), /斐波那契/);
+  // BP coding plan story points: a value off the Fibonacci scale keeps the plan and the value (the page notes it); the task
+  // board, which weighs only Fibonacci points, runs that step as not yet estimated.
+  const offScale = parseCodingPlan({ title: "非斐波那契点数", steps: [{ title: "步骤", acceptance: "通过", story_points: 4 }, { title: "下一步", acceptance: "通过", story_points: 5 }], blockers: "", change_reason: "" }, "agent");
+  assert.equal(offScale.steps[0]!.story_points, 4);
+  assert.deepEqual(executionSteps(offScale).map(step => step.story_points), [undefined, 5]);
 
   // CHO-30: 2 + 3 + 5 = 10; first two done => 50% (not 66.7%); third at 50% with basis => 75%.
   const base = computeWeightedStepBoardProgress([

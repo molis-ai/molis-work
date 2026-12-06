@@ -105,6 +105,14 @@ function action<Input, Output>(id: string, version: number, title: string, descr
     ...(["inbox.pages.generate", "inbox.judgment.evaluate", "inbox.entry.status"].includes(id) ? { scheduling: "concurrent" as const } : {}) }, version);
 }
 
+/**
+ * A status change refreshes its entry through the platform once the command has succeeded, so the call asks nothing of its caller after
+ * the write (an owner stopped at any earlier check is refused, RAC-808). A repeat that changes nothing refreshes the same entry again.
+ */
+function entryRefresh<Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> {
+  return { ...definition, action: { ...definition.action, invalidates: ["self", "search", "home", "mainline"], result_subject: { id: "entry.entry_key" } } };
+}
+
 /** These commands publish their affected subjects after the owner commits a change. */
 export function invalidateAfterCommit<Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> {
   return { ...definition, action: { ...definition.action, invalidates: [] } };
@@ -127,7 +135,7 @@ export const inboxActions = {
   ]),
   list: action<PageRequest, Page<InboxActionEntry>>("inbox.list", 1, "待处理事项", "按游标分页读取当前项目的 Inbox 事项与当前版本", "query",
     { type: "object", properties: pageFields }, pageSchema(entrySchema), ["inbox:read"]),
-  setStatus: invalidateAfterCommit(action<InboxStatusInput, { entry: InboxActionEntry }>("inbox.entry.status", 1, "更新事项状态", "更新事项的状态，以最后一次操作为准", "local_write", {
+  setStatus: entryRefresh(action<InboxStatusInput, { entry: InboxActionEntry }>("inbox.entry.status", 1, "更新事项状态", "更新事项的状态，以最后一次操作为准", "local_write", {
     type: "object", properties: { entry_key: { type: "string", minLength: 1 }, status: { enum: ["open", "in_progress", "done", "dismissed"] }, seen_revision: { type: "integer", minimum: 1 } },
     required: ["entry_key", "status"],
   }, { type: "object", properties: { entry: entrySchema }, required: ["entry"] }, ["inbox:write", "attention:write"])),

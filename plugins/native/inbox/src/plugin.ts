@@ -267,7 +267,6 @@ export function createInboxPlugin(): PluginDefinition {
         // An owner switched off since that read has its entries gone from the write too: the same not-found as a read.
         const saved = await attention.setStatus({ owner_plugin_uuid: current.owner_plugin_uuid, entry_id: current.entry_id }, status, seenRevision ?? current.revision)
           .catch((error: unknown) => { throw asInbox(error); });
-        if (saved.status !== current.status || saved.revision !== current.revision) invalidate(entryTopics, [entryKey]);
         return recordOf(saved);
       },
     }), ...createInboxContentHandlers(content), ...createInboxPresentationHandlers(content, sceneRuntime.ports.recommendations)];

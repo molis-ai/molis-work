@@ -208,7 +208,9 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.equal(completedAgain.status, 200);
   const completedAgainBody = await completedAgain.json() as { entry: { revision: number } };
   assert.equal(completedAgainBody.entry.revision, completedBody.entry.revision);
-  assert.deepEqual(inboxChanges(), [changedEntry, changedEntry], "completing the entry a second time emits no additional change");
+  // The status command's refresh is declared and sent by the platform after it succeeds, so the call asks its caller nothing after the
+  // write (RAC-808); a repeat that changes nothing therefore refreshes the same entry once more, and only that entry.
+  assert.deepEqual(inboxChanges(), [changedEntry, changedEntry, changedEntry], "completing the entry a second time refreshes only that entry again");
 
   const afterHtml = await (await webFetch(`${origin}${prefix}/`)).text();
   const after = ownerDocument(afterHtml, "data-inbox-workbench");

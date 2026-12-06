@@ -125,10 +125,12 @@ test("VUX-23/24 QEA-179: the split divider has a dead zone, follows, snaps with 
   await key("ArrowRight");
 
   // Four columns on a stage too narrow for four panes (4 × 240 px and the gaps) take the narrow layout; widening gives the split back.
-  for (const count of [3, 4]) {
+  for (const [count, plugin] of [[3, "todo"], [4, "pages"]] as const) {
     await click("[data-layout-open]");
     await click("[data-layout-split=right]");
     await waitFor(`document.querySelectorAll('[data-tab-pane]').length === ${count}`);
+    await click(`[data-plugin-strip] [data-plugin-id=${plugin}]`);
+    await waitFor(`document.querySelector('[data-tab-pane].is-focused iframe[data-plugin-frame=${plugin}]')`, 15_000);
   }
   assert.equal(await evaluate(`${root}.hasAttribute('data-split-narrow')`), false);
   await command("Emulation.setDeviceMetricsOverride", { width: 960, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -140,6 +142,17 @@ test("VUX-23/24 QEA-179: the split divider has a dead zone, follows, snaps with 
   await writeFile(new URL("narrow.png", evidence), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
   assert.equal(narrow.shown, 1, "only the focused pane shows");
   assert.equal(narrow.pane, narrow.stage, "and it takes the whole stage");
+  // SLIM-06: a pane that does not show is [hidden], which the deferred client reads, so a page opened in the narrow layout builds
+  // nothing in the panes it hides; they load once the stage shows them again.
+  const panes = () => evaluate<Array<{ focused: boolean; hidden: boolean; frames: number; content: string }>>(`[...document.querySelectorAll('[data-tab-pane]')].map(pane => ({ focused: pane.classList.contains('is-focused'), hidden: pane.hidden, frames: pane.querySelectorAll('iframe').length, content: [...pane.querySelectorAll('[data-tab-pane-body] > *')].map(node => node.tagName + (node.dataset.workSurface ? ':' + node.dataset.workSurface : '') + (node.dataset.uiClientState ? '=' + node.dataset.uiClientState : '')).join(',') }))`);
+  assert.ok((await panes()).every(pane => pane.hidden === !pane.focused), JSON.stringify(await panes()));
+  // Reloaded in place, the window comes back as it was (sessionStorage), in the narrow layout from the start.
+  await navigate(() => command("Page.reload", {}, sessionId));
+  await waitFor(`${root}?.hasAttribute('data-split-narrow') && document.querySelectorAll('[data-tab-pane]').length === 4 && document.querySelector('[data-tab-pane].is-focused iframe[data-plugin-frame=pages]')`, 15_000);
+  const reopened = await panes();
+  assert.ok(reopened.every(pane => pane.hidden === !pane.focused), JSON.stringify(reopened));
+  const unseen = reopened.find(pane => pane.content.includes("todo"));
+  assert.ok(unseen && unseen.hidden && unseen.frames === 0, `the hidden pane's page is not built: ${JSON.stringify(reopened)}`);
   await click("[data-layout-open]");
   assert.equal(await evaluate("document.querySelector('[data-layout-split=right]').disabled"), true, "no further split is offered");
   assert.ok(await evaluate<number>("document.querySelectorAll('[data-focus-pane]').length") >= 4, "every pane can still be switched to");
@@ -147,4 +160,5 @@ test("VUX-23/24 QEA-179: the split divider has a dead zone, follows, snaps with 
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await waitFor(`!${root}.hasAttribute('data-split-narrow')`, 5_000);
   assert.equal(await evaluate<number>("[...document.querySelectorAll('[data-tab-pane]')].filter(pane => pane.getBoundingClientRect().width > 0).length"), 4, "a wide stage gives the four columns back");
+  await waitFor("[...document.querySelectorAll('[data-tab-pane]')].every(pane => !pane.hidden) && document.querySelector('[data-tab-pane] iframe[data-plugin-frame=todo]')", 15_000);
 });

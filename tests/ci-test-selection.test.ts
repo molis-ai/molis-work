@@ -330,8 +330,8 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
   for (const [name, key] of [["security-invariants", "security"], ["product-subset", "product"]] as const) {
     const job = jobBlock(name);
     assert.match(job, /^    needs: \[test-selection, queue-check, build\]$/m, name);
-    assert.ok(job.includes(`    if: \${{ !cancelled() && needs.build.result == 'success' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.test-selection.outputs.documentation_mode == 'only')) && needs.test-selection.result == 'success' && needs.test-selection.outputs.${key}_mode == 'none') }}`), `${name}: only successful none skips on a PR; all other selections run after build succeeds, except a trusted verified push`);
-    assert.ok(job.includes(`shard: \${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.${key}_mode == 'some' && needs.test-selection.outputs.${key}_shards || '${key === "security" ? "[1, 2, 3, 4, 5]" : "[1, 2, 3]"}') }}`), `${name}: every leg unless a selection that succeeded said fewer`);
+    assert.ok(job.includes(`    if: \${{ !cancelled() && needs.build.result == 'success' && !(github.event_name == 'push' && needs.queue-check.result == 'success' && needs.queue-check.outputs.verified == 'true') && !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.${key}_mode == 'none') }}`), `${name}: only successful none skips on pull_request or merge_group; all other selections run after build succeeds, except a trusted verified push (Decision 85)`);
+    assert.ok(job.includes(`shard: \${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.${key}_mode == 'some' && needs.test-selection.outputs.${key}_shards || '${key === "security" ? "[1, 2, 3, 4, 5]" : "[1, 2, 3]"}') }}`), `${name}: every leg unless a pull_request or merge_group selection that succeeded said fewer (Decision 85)`);
     assert.doesNotMatch(job, /^    continue-on-error:/m, `${name} blocks: a red run turns Verify red (decision #14, 2026-10-31)`);
     assert.ok(job.includes("${{ matrix.shard }}/${{ strategy.job-total }}"), `${name}: the shard is counted out of the legs that run`);
   }
@@ -374,16 +374,23 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
     ...["failure", "cancelled", "skipped"].flatMap(result =>
       [NONE, SOME, WHOLE, EMPTY, UNKNOWN, SECURITY_NONE, PRODUCT_NONE, MACOS_NONE].map((left): Case =>
         ["pull_request", result, left, everything])),
-    ...["merge_group", "push", "schedule", "workflow_dispatch"].flatMap(event => {
-      // The merge queue never runs the macOS shards (user 2026-12-06); the pull request ran them on its own head.
-      const expected = event === "merge_group" ? { ...everything, macos: none } : everything;
-      return [
-        [event, "skipped", EMPTY, expected] as Case,
-        // Even a successful partial selection from a code merge group must use the complete lists.
-        [event, "success", SOME, expected] as Case,
-        [event, "success", NONE, expected] as Case,
-      ];
-    }),
+    // Decision 85: merge_group honors test-selection identically to pull_request for Linux security-invariants and product-subset
+    // (fail-closed to full shards on whole, empty, unknown, or selector failure/cancellation/skip), while macOS shards never run in merge_group (user 2026-12-06).
+    ["merge_group", "success", NONE, { security: none, product: none, macos: none }],
+    ["merge_group", "success", SOME, { security: some, product: some, macos: none }],
+    ["merge_group", "success", WHOLE, { ...everything, macos: none }],
+    ["merge_group", "success", EMPTY, { ...everything, macos: none }],
+    ["merge_group", "success", UNKNOWN, { ...everything, macos: none }],
+    ["merge_group", "success", SECURITY_NONE, { security: none, product: some, macos: none }],
+    ["merge_group", "success", PRODUCT_NONE, { security: some, product: none, macos: none }],
+    ...["failure", "cancelled", "skipped"].flatMap(result =>
+      [NONE, SOME, WHOLE, EMPTY, UNKNOWN, SECURITY_NONE, PRODUCT_NONE].map((left): Case =>
+        ["merge_group", result, left, { ...everything, macos: none }])),
+    ...["push", "schedule", "workflow_dispatch"].flatMap(event => [
+      [event, "skipped", EMPTY, everything] as Case,
+      [event, "success", SOME, everything] as Case,
+      [event, "success", NONE, everything] as Case,
+    ]),
   ];
   for (const [name, key, env, files] of [
     ["security-invariants", "security", "SELECTED", "security_files"],

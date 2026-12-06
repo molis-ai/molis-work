@@ -12,7 +12,7 @@
 // MOLIS_WORK_SLOT=on takes it anyway (the tests of this file). The slots live in MOLIS_WORK_SLOT_DIR, else <tmpdir>/molis-work-slots.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { constants, tmpdir } from "node:os";
+import { availableParallelism, constants, tmpdir } from "node:os";
 import path from "node:path";
 import { isMainScript } from "./script-paths.mjs";
 
@@ -24,11 +24,14 @@ export const slotDirectory = () => process.env.MOLIS_WORK_SLOT_DIR || path.join(
 
 const wholeNumber = (text) => /^\s*[1-9]\d*\s*$/.test(text ?? "") ? Number(text) : undefined;
 
-/** How many heavy jobs this machine runs at once: MOLIS_WORK_SLOTS, else the capacity file, else one. */
+/** Default heavy slot capacity (Decision 85): scale with CPU cores (2..3) instead of serializing all worktrees on 1 slot. */
+export const defaultSlotCapacity = () => Math.min(3, Math.max(2, Math.floor(availableParallelism() / 4)));
+
+/** How many heavy jobs this machine runs at once: MOLIS_WORK_SLOTS, else the capacity file, else defaultSlotCapacity(). */
 export function slotCapacity(directory = slotDirectory()) {
   let saved;
   try { saved = readFileSync(path.join(directory, "capacity"), "utf8"); } catch { saved = undefined; }
-  return wholeNumber(process.env.MOLIS_WORK_SLOTS) ?? wholeNumber(saved) ?? 1;
+  return wholeNumber(process.env.MOLIS_WORK_SLOTS) ?? wholeNumber(saved) ?? defaultSlotCapacity();
 }
 
 // Slot 0 keeps the original name, so a checkout still on the one-slot script shares slot 0 with everyone.

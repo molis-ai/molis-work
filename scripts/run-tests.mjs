@@ -97,7 +97,11 @@ if (options.withMacosCases) {
   }
 }
 const label = targets.length ? targets.join(", ").slice(0, 90) : (options.gateRules === undefined ? "all tests" : "gate self-tests");
-await acquireSlot("test", { label });
+// Decision 85 (T0 fast loop): 1..3 explicit non-browser unit test files without sharding bypass the global heavy machine slot
+// so inner-loop test runs finish in seconds without queueing behind builds or suites in other worktrees.
+const isLightweightT0 = targets.length > 0 && targets.length <= 3 && !options.shard && options.gateRules === undefined
+  && targets.every((file) => !/\.e2e\.test\./.test(file));
+if (!isLightweightT0) await acquireSlot("test", { label });
 if (!targets.length) {
   const files = (await readdir("tests")).filter(name => /\.test\.(ts|mjs)$/.test(name)).sort().map(name => `tests/${name}`);
   if (!files.length) die("no test files found in tests/");

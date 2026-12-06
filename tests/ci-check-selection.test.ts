@@ -145,10 +145,17 @@ test("CIP-01 CIP-02 CIP-04 workflow skips only successful scoped work, retains t
       assert.equal(evaluateExpression(checksCond, { ...scope(event), "needs.build.result": result }), false, `${event}: checks cannot run when build is ${result}`);
     }
   }
-  // Non-doc merge_group always runs account-login even if account_login_mode is none.
+  // Decision 85: merge_group honors test-selection identically to pull_request for account-login, security-invariants, and product-subset.
   const accountCond = condition(jobBlock("account-login"));
-  assert.equal(Boolean(evaluateExpression(accountCond, scope("merge_group", "success", { documentation_mode: "code", account_login_mode: "none" }))), true);
+  assert.equal(Boolean(evaluateExpression(accountCond, scope("merge_group", "success", { documentation_mode: "code", account_login_mode: "none" }))), false);
+  assert.equal(Boolean(evaluateExpression(accountCond, scope("merge_group", "success", { documentation_mode: "code", account_login_mode: "whole" }))), true);
   assert.equal(Boolean(evaluateExpression(accountCond, scope("pull_request", "success", { documentation_mode: "code", account_login_mode: "none" }))), false);
+  const securityCond = condition(jobBlock("security-invariants"));
+  assert.equal(Boolean(evaluateExpression(securityCond, scope("merge_group", "success", { documentation_mode: "code", security_mode: "none" }))), false);
+  assert.equal(Boolean(evaluateExpression(securityCond, scope("merge_group", "success", { documentation_mode: "code", security_mode: "some" }))), true);
+  const productCond = condition(jobBlock("product-subset"));
+  assert.equal(Boolean(evaluateExpression(productCond, scope("merge_group", "success", { documentation_mode: "code", product_mode: "none" }))), false);
+  assert.equal(Boolean(evaluateExpression(productCond, scope("merge_group", "success", { documentation_mode: "code", product_mode: "some" }))), true);
   // The secret scan and the guardrails run on every event; the guardrails compare nothing with a merge-base.
   for (const name of ["No credentials in the commits this change adds", "Guardrails"]) assert.doesNotMatch(stepOf(checks, name), /^\s+if:/m, name);
   assert.match(stepOf(checks, "Guardrails"), /run: node scripts\/check-health-gates\.mjs$/m);
@@ -215,12 +222,17 @@ test("CIP-03 CIP-14 Verify executes the real shell verdict and rejects unauthori
     if (mode !== "macos_mode") assert.notEqual(verdict({ [mode.toUpperCase()]: value }), 0, mode);
     assert.notEqual(verdict({ GITHUB_EVENT_NAME: "pull_request", [mode.toUpperCase()]: value }), 0, `pull_request: ${mode}`);
   }
-  // The merge queue skips the macOS shards (user 2026-12-06): a skip passes there, their failure or cancellation never does, and on a
-  // pull request the skip still needs its own successful none selection (CIP-03 unchanged).
+  // Decision 85: merge_group accepts scoped none skips (with successful test-selection), rejects skips when mode is some/whole,
+  // and continues to skip macOS shards by design (user 2026-12-06).
   const queue = { ...green, GITHUB_EVENT_NAME: "merge_group", DOCUMENTATION_MODE: "code" };
   assert.equal(verdict({ ...queue, SECURITY_INVARIANTS_MACOS_RESULT: "skipped" }), 0, "merge_group: the macOS shards are skipped by design");
   for (const result of ["failure", "cancelled"]) assert.notEqual(verdict({ ...queue, SECURITY_INVARIANTS_MACOS_RESULT: result }), 0, `merge_group: macOS ${result}`);
-  assert.notEqual(verdict({ ...queue, SECURITY_INVARIANTS_RESULT: "skipped" }), 0, "merge_group: the Linux security shards still run");
+  assert.equal(verdict({ ...queue, SECURITY_MODE: "none", SECURITY_INVARIANTS_RESULT: "skipped" }), 0, "merge_group: Linux security shards skip when security_mode is none");
+  assert.notEqual(verdict({ ...queue, SECURITY_MODE: "some", SECURITY_INVARIANTS_RESULT: "skipped" }), 0, "merge_group: Linux security shards cannot skip when security_mode is some");
+  assert.equal(verdict({ ...queue, PRODUCT_MODE: "none", PRODUCT_SUBSET_RESULT: "skipped" }), 0, "merge_group: product subset skips when product_mode is none");
+  assert.notEqual(verdict({ ...queue, PRODUCT_MODE: "some", PRODUCT_SUBSET_RESULT: "skipped" }), 0, "merge_group: product subset cannot skip when product_mode is some");
+  assert.equal(verdict({ ...queue, ACCOUNT_LOGIN_MODE: "none", ACCOUNT_LOGIN_RESULT: "skipped" }), 0, "merge_group: account-login skips when account_login_mode is none");
+  assert.notEqual(verdict({ ...queue, ACCOUNT_LOGIN_MODE: "whole", ACCOUNT_LOGIN_RESULT: "skipped" }), 0, "merge_group: account-login cannot skip when account_login_mode is whole");
   assert.notEqual(verdict({ ...green, GITHUB_EVENT_NAME: "pull_request", DOCUMENTATION_MODE: "code", MACOS_MODE: "some", SECURITY_INVARIANTS_MACOS_RESULT: "skipped" }), 0, "pull_request: a macOS skip needs its own successful none");
   for (const event of ["push", "schedule", "workflow_dispatch"]) assert.notEqual(verdict({ GITHUB_EVENT_NAME: event }), 0, event);
 });

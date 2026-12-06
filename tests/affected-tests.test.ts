@@ -793,10 +793,34 @@ test("schemaOf reads literals past quotes in comments, regular expressions, esca
   assert.equal(schemaChanged("const x = 1;", "const x = 2;"), false);
 });
 
-test("three or more packages recommend the full suite", () => {
+test("eight or more packages recommend the full suite (Decision 85 raised threshold from 3 to 8)", () => {
+  for (const name of ["epsilon", "zeta", "eta", "theta"]) {
+    workspacePackage(`plugins/native/${name}`, `@molis-ai/molis-work-plugin-${name}`);
+  }
   const three = select(["plugins/native/alpha/src/alpha.ts", "plugins/native/beta/src/main.ts", "plugins/native/gamma/src/main.ts"]);
-  assert.deepEqual(rulesOf(three), ["spans-packages"]);
-  assert.match(three.full[0].detail, /3 packages/);
+  assert.deepEqual(rulesOf(three), []);
+  const seven = select([
+    "plugins/native/alpha/src/alpha.ts",
+    "plugins/native/beta/src/main.ts",
+    "plugins/native/gamma/src/main.ts",
+    "plugins/native/delta/src/main.ts",
+    "plugins/native/epsilon/src/main.ts",
+    "plugins/native/zeta/src/main.ts",
+    "plugins/native/eta/src/main.ts",
+  ]);
+  assert.deepEqual(rulesOf(seven), []);
+  const eight = select([
+    "plugins/native/alpha/src/alpha.ts",
+    "plugins/native/beta/src/main.ts",
+    "plugins/native/gamma/src/main.ts",
+    "plugins/native/delta/src/main.ts",
+    "plugins/native/epsilon/src/main.ts",
+    "plugins/native/zeta/src/main.ts",
+    "plugins/native/eta/src/main.ts",
+    "plugins/native/theta/src/main.ts",
+  ]);
+  assert.deepEqual(rulesOf(eight), ["spans-packages"]);
+  assert.match(eight.full[0].detail, /8 packages/);
 });
 
 test("deleting a block of source recommends the full suite; deleting fewer files, or a document, does not", () => {
@@ -1358,9 +1382,13 @@ test("in this repository: shared core recommends the full suite, a document alon
 
 test("in this repository, each file on the assembly list recommends the full suite, and the barrels and ordinary files of the two packages do not", () => {
   for (const file of ASSEMBLY) assert.deepEqual(realAt(file).full.map((entry: { rule: string }) => entry.rule), ["assembly"], file);
-  // W5-02: a plugin's own catalog entry is the catalog's; the rest of its package is not the assembly.
-  for (const file of ["plugins/native/feed/src/registration.ts", "plugins/native/goals/src/registration.ts", "horizontal/plugin-studio/src/surface.ts"]) {
+  // Decision 85: a single plugin's src/registration.ts does not trigger the full suite (covered by its own tests + plugin-registry guardrail);
+  // only the host's own framed studio surface remains in assemblyPatterns.
+  for (const file of ["horizontal/plugin-studio/src/surface.ts"]) {
     assert.deepEqual(realAt(file).full.map((entry: { rule: string }) => entry.rule), ["assembly"], file);
+  }
+  for (const file of ["plugins/native/feed/src/registration.ts", "plugins/native/goals/src/registration.ts"]) {
+    assert.equal(realAt(file).full.some((entry: { rule: string }) => entry.rule === "assembly"), false, file);
   }
   for (const file of ["plugins/native/feed/src/index.ts", "plugins/native/feed/package.json"]) {
     assert.equal(realAt(file).full.some((entry: { rule: string }) => entry.rule === "assembly"), false, file);

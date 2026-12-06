@@ -84,8 +84,9 @@ export const FULL_REGRESSION = {
    * apps/workbench/src/builtin-plugins.ts only lists them (scripts/generate-plugin-registry.mjs), so changing one is changing
    * that catalog, as editing its entry in builtin-plugins.ts was.
    */
-  // The platform's own framed surface declares itself the same way (the studio's surface.ts, 47-1 C), and both lists read it.
-  assemblyPatterns: [/^plugins\/native\/[^/]+\/src\/registration\.ts$/, /^horizontal\/plugin-studio\/src\/surface\.ts$/],
+  // Decision 85: editing a single plugin's own src/registration.ts is validated by that plugin's tests and the plugin-registry
+  // guardrail, not by triggering the entire 2,170-file full suite; only the host's own framed surface stays here.
+  assemblyPatterns: [/^horizontal\/plugin-studio\/src\/surface\.ts$/],
   /**
    * Storage: the storage package; a file named for a migration; a changed line that calls or versions a baseline; and a source file
    * whose schema changed. The schema of a file is read from the file as it was at the base and as it is now (scripts/affected-tests/
@@ -98,8 +99,8 @@ export const FULL_REGRESSION = {
   storageLines: /\b(?:PRAGMA\s+user_version|user_version|applySqliteBaseline)\b/i,
   /** A string or template literal that holds DDL (or sets the schema version) is part of a stored schema. */
   schemaLiteral: /\b(?:CREATE\s+(?:UNIQUE\s+|VIRTUAL\s+|TEMP(?:ORARY)?\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)|ALTER\s+TABLE|DROP\s+(?:TABLE|INDEX|VIEW|TRIGGER)|PRAGMA\s+user_version)\b/i,
-  /** "三个以上包": three or more distinct packages with a non-document change. */
-  packageSpan: 3,
+  /** Decision 85: raised from 3 to 8 so normal multi-plugin parallel waves do not auto-trigger the full suite. */
+  packageSpan: 8,
   /** "整块旧代码": this many source files deleted (not renamed) in one change. */
   deletedSourceFiles: 3,
   /**

@@ -47,6 +47,48 @@ interface OnceGrant { readonly grantId: string; readonly scopeKey: PermissionSco
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
 /** Capabilities whose allow, once the person turns it off, stays an explicit deny: local file and network access, and a plugin's platform services. */
 const keptOff = (capability: string) => capability.startsWith("local:") || capability.startsWith(capabilities.service(""));
+/**
+ * Capabilities whose stored record carries durable revocation/tombstone state (`S-work-delegations`, `S-77`):
+ * direct `revoke()` transitions `allow` in-place to explicit `deny` with revoked metadata and NEVER hard-deletes an existing `deny` tombstone.
+ */
+const preserveDeny = (capability: string) => capability.startsWith("delegation:") || capability.startsWith("plugin:consent:");
+
+function revokedDelegationCoverage(raw: string | null, at: string): Record<string, unknown> | undefined {
+  if (!raw) return undefined;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return undefined; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+  const record = parsed as Record<string, unknown>;
+  const state = record.state;
+  if (!state || typeof state !== "object" || Array.isArray(state)) return undefined;
+  const s = state as Record<string, unknown>;
+  if (typeof s.storage_version !== "number" || !Array.isArray(s.selections)) return record;
+  return {
+    ...record,
+    state: {
+      ...s,
+      submission_id: randomUUID(),
+      storage_version: s.storage_version + 1,
+      selections: s.selections.map(item =>
+        item && typeof item === "object" && !Array.isArray(item) && (item as Record<string, unknown>).revoked_at === null
+          ? { ...(item as Record<string, unknown>), revoked_at: at }
+          : item,
+      ),
+    },
+  };
+}
+
+function revokedConsentCoverage(raw: string | null, at: string): Record<string, unknown> | undefined {
+  if (!raw) return undefined;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return undefined; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+  const record = parsed as Record<string, unknown>;
+  return {
+    ...record,
+    revoked_at: typeof record.revoked_at === "string" ? record.revoked_at : at,
+  };
+}
 const view = (row: Row): GrantView => ({ grantId: row.grant_id, origin: row.origin });
 const forbidden = (floor: string, message: string) => new ActionError("actions.forbidden", message, { details: { floor } });
 /** Only the person's own act on this very item lifts an explicit deny; an install's consent, a new task or a copied grant never does. */
@@ -192,6 +234,14 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     // `onRevoked` still fires only after COMMIT.
     if (opposite && (effect === "deny" || liftsDeny)) remove(db, opposite);
     let row = index.get(keyOf(scopeKey, input.subjectKey, input.capability))?.[effect];
+    if (row && effect === "allow" && row.capability.startsWith("delegation:") && input.coverage !== undefined) {
+      const nextCoverage = JSON.stringify(input.coverage);
+      if (row.coverage_json !== nextCoverage) {
+        // Supersede an active delegation allow atomically inside this transaction so `onRevoked` fires after COMMIT (`C-09`, `C-12`).
+        remove(db, row);
+        row = undefined;
+      }
+    }
     if (!row) {
       row = {
         grant_id: explicitGrantId ?? randomUUID(), scope_key: scopeKey, subject_key: input.subjectKey, capability: input.capability, effect, origin: input.origin,
@@ -294,6 +344,23 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
   function applyRevokeInTx(db: DatabaseSync, grantId: string): void {
     const row = byId.get(grantId);
     if (!row) return;
+    if (preserveDeny(row.capability)) {
+      // Never delete delegation tombstones (`ended`/`confirm`/`read-only`) or revoked consent records (`S-work-delegations`, `S-77`).
+      if (row.effect === "deny") return;
+      const at = now().toISOString();
+      const coverage = row.capability.startsWith("delegation:")
+        ? revokedDelegationCoverage(row.coverage_json, at)
+        : revokedConsentCoverage(row.coverage_json, at);
+      store(db, {
+        scope: scopeOf(row.scope_key),
+        subjectKey: row.subject_key,
+        capability: row.capability,
+        origin: "explicit_grant",
+        source: "ui_toggle",
+        ...(coverage === undefined ? {} : { coverage }),
+      }, "deny", true, row.capability.startsWith("plugin:consent:") ? row.grant_id : undefined);
+      return;
+    }
     if (row.effect === "allow" && keptOff(row.capability)) {
       store(db, { scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
     } else remove(db, row);

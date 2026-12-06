@@ -86,21 +86,10 @@ function notedFields(dropped: readonly string[]): string[] {
 }
 
 /**
- * Whether a `workflow`-audience call was initiated directly by the local person (e.g. a person pressing a button in a plugin that delegates to
- * an irreversible target action, or continuing a workflow themselves; batch 113 P3b, User 12-06 §5.1): their own act is `action_as_grant`, while
- * non-human callers (`workflow`, `mcp_client`, `assistant`, `scheduled_task`, `plugin`, `system`, scene bindings, or non-user delegated calls)
- * remain blocked from irreversible actions without explicit per-step approval (`C-08`).
- */
-function humanInitiatedWorkflowCall(context: ActionCallContext): boolean {
-  return context.principal?.kind === "human"
-    && context.scene_binding === undefined
-    && (context.delegated_audience === undefined || context.delegated_audience === "user");
-}
-
-/**
- * Why a non-human workflow-audience call cannot run this irreversible action yet, or undefined when it can. Until 「执行前先问」 reaches
- * non-human workflow callers (automated workflows, MCP/Agent-driven workflow runs, notification delivery, demo seeding), what cannot be taken
- * back does not run without the person's direct act (`C-08`): the call stops with this reason and nothing was deleted or sent.
+ * Why a workflow cannot run this action yet, or undefined when it can. Until 「执行前先问」 reaches workflow-audience calls (a station, a
+ * plugin's `actions:delegate` call, notification delivery, demo seeding; P3b puts them on the permission service's check(), whose step 5
+ * asks the person), what cannot be taken back does not run: the call stops with this reason and nothing was deleted or sent. Kept inside
+ * the kernel on purpose — it is removed in the P3b PR together with the workflows step-list filter, so no caller may depend on it.
  */
 function workflowIrreversibleRefusal(effect: EffectClass): string | undefined {
   return effect === "destructive" ? "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。"
@@ -226,9 +215,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
             if (!this.effects.pluginPermits && !pluginPrincipalCall(context)) return unavailable("actions.forbidden", "没有权限服务，经插件转交的调用不能放行");
             return unavailable("actions.plugin_permission", "插件没有获得调用这项动作的授权");
           }
-          const waits = context.audience === "workflow" && !humanInitiatedWorkflowCall(context)
-            ? workflowIrreversibleRefusal(definition.action.effect)
-            : undefined;
+          const waits = context.audience === "workflow" ? workflowIrreversibleRefusal(definition.action.effect) : undefined;
           if (waits) return unavailable("actions.unavailable", waits);
           if (definition.action.scope === "project" && !context.project_id) return unavailable("actions.project_required", "请选择项目");
           const own = handler.availability?.(context) ?? { available: true };

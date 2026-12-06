@@ -420,17 +420,22 @@ test("APR-11/ASC-51/P3b: work delegations converge onto UnifiedPermissionService
   pluginEnabled = true;
   restored.assertCurrent();
 
-  // Direct revocation on UnifiedPermissionService immediately triggers onRevoked / invalidates the active permission (C-09).
+  // Direct revocation on UnifiedPermissionService immediately triggers onRevoked / invalidates the active permission (C-09)
+  // AND preserves the revoked state in-place as explicit deny (never hard-deleting the record or resetting storage_version to 0).
   let invalidatedByRevoke = false;
   const unsub = adapter.delegations.subscribe(() => { invalidatedByRevoke = true; });
   await permissions.revoke(humanCaller, unifiedGrants.items[0]!.grantId);
   unsub();
   assert.equal(invalidatedByRevoke, true, "direct UnifiedPermissionService revocation notifies delegation subscribers immediately");
   assert.throws(() => restored.assertCurrent(), { code: "agent.delegation_changed" });
+  const afterDirectRevoke = await adapter.delegations.read(nodeSubject);
+  assert.ok(afterDirectRevoke, "direct permissions.revoke preserves the revoked delegation tombstone");
+  assert.equal(afterDirectRevoke.storage_version, original.storage_version + 1);
+  assert.equal((await adapter.delegations.permission(nodeSubject)).mode, "confirm");
 
-  // Re-grant and verify interrupted ending restores cleanly across restart via UnifiedPermissionService.
+  // Re-grant (advancing from monotonic storage_version) and verify interrupted ending restores cleanly across restart via UnifiedPermissionService.
   const regranted = await adapter.delegations.grant(nodeSubject, {
-    expected_version: 0,
+    expected_version: afterDirectRevoke.storage_version,
     mode: "automatic",
     expires_at: null,
     scopes: [{ kind: "command-exact", workspace_id: "workspace", workspace_path: "/private/test-workspace", input_json: '{"args":["--check"],"command":"work-secret-command"}' }],
@@ -447,4 +452,119 @@ test("APR-11/ASC-51/P3b: work delegations converge onto UnifiedPermissionService
   await adapter.close();
   adapter = await createPrologueNodeAdapter(options);
   await assert.rejects(adapter.delegations.ensureWork(nodeSubject, control), /结束/);
+});
+
+test("APR-11/C-12: narrowing a UnifiedPermissionService delegation is atomic in one SQLite transaction; insert failure rolls back intact", async t => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "delegation-atomic-"));
+  const memory = memoryPermissionDatabase();
+  const permissions = createPermissionService({
+    database: memory.database,
+    host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined },
+  });
+  const options = { permissions, boardPermission: sameProjectBoards, app: { appId: "molis.delegation.atomic", appVersion: "1.0.0" }, storageRoot, modelConfiguration: async () => null };
+  let adapter = await createPrologueNodeAdapter(options);
+  t.after(async () => {
+    await adapter.close();
+    memory.close();
+    await rm(storageRoot, { recursive: true, force: true });
+  });
+  const workSubject: AgentDelegationSubject = {
+    kind: "work", actor_id: "test-person", project_id: "project",
+    executor: { plugin_id: "coding", install_id: "install-1", installation_generation: "gen-1", role_id: "coding" },
+    work: { owner_id: "coding", id: "atomic-work" },
+  };
+  const cmdA = { kind: "command-exact" as const, workspace_id: "ws", workspace_path: "/private/ws", input_json: '{"args":["--a"],"command":"cmd"}' };
+  const cmdB = { kind: "command-exact" as const, workspace_id: "ws", workspace_path: "/private/ws", input_json: '{"args":["--b"],"command":"cmd"}' };
+  const initial = await adapter.delegations.grant(workSubject, { expected_version: 0, mode: "automatic", expires_at: null, scopes: [cmdA, cmdB] }, control);
+  assert.equal(initial.storage_version, 1);
+
+  const revoked: string[] = [];
+  const off = permissions.onRevoked(event => { revoked.push(event.grantId); });
+  t.after(off);
+
+  // Inject a real SQLite BEFORE INSERT failure inside the single supersede+insert transaction.
+  memory.database(db => {
+    db.exec("CREATE TEMP TRIGGER fail_delegation_insert BEFORE INSERT ON permission_grants BEGIN SELECT RAISE(ABORT, 'simulated insert failure'); END;");
+    return undefined;
+  });
+  await assert.rejects(
+    adapter.delegations.narrow(workSubject, change(initial), { mode: "automatic", expires_at: null, scopes: [cmdA] }, control),
+    /simulated insert failure/,
+  );
+  assert.deepEqual(revoked, [], "rolled-back supersede must emit zero onRevoked events");
+  memory.database(db => {
+    db.exec("DROP TRIGGER fail_delegation_insert;");
+    return undefined;
+  });
+
+  // Both live adapter and a fresh restart still read the intact prior state (never torn/undefined).
+  const intactLive = await adapter.delegations.read(workSubject);
+  assert.equal(intactLive?.storage_version, 1);
+  assert.equal(intactLive?.selections.find(row => row.id === intactLive.selection_id)?.scopes.length, 2);
+  await adapter.close();
+  adapter = await createPrologueNodeAdapter(options);
+  const intactRestart = await adapter.delegations.read(workSubject);
+  assert.equal(intactRestart?.storage_version, 1);
+  assert.equal(intactRestart?.selections.find(row => row.id === intactRestart.selection_id)?.scopes.length, 2);
+
+  // Clean retry succeeds atomically in one transaction and emits onRevoked strictly after COMMIT.
+  const narrowed = await adapter.delegations.narrow(workSubject, change(intactRestart!), { mode: "automatic", expires_at: null, scopes: [cmdA] }, control);
+  assert.equal(narrowed.storage_version, 2);
+  assert.equal(narrowed.selections.find(row => row.id === narrowed.selection_id)?.scopes.length, 1);
+  assert.equal(revoked.length, 1, "committed supersede emits onRevoked for the replaced allow");
+});
+
+test("APR-11/S-work-delegations/C-09: direct permissions.revoke keeps work confirm over active ongoing and never deletes ended tombstones", async t => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "delegation-tombstone-"));
+  const memory = memoryPermissionDatabase();
+  const permissions = createPermissionService({
+    database: memory.database,
+    host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined },
+  });
+  const options = { permissions, boardPermission: sameProjectBoards, app: { appId: "molis.delegation.tombstone", appVersion: "1.0.0" }, storageRoot, modelConfiguration: async () => null };
+  let adapter = await createPrologueNodeAdapter(options);
+  t.after(async () => {
+    await adapter.close();
+    memory.close();
+    await rm(storageRoot, { recursive: true, force: true });
+  });
+  const executor = { plugin_id: "coding", install_id: "install-1", installation_generation: "gen-1", role_id: "coding" };
+  const ongoingSub: AgentDelegationSubject = { kind: "ongoing", actor_id: "test-person", project_id: "project", executor };
+  const workSub: AgentDelegationSubject = { kind: "work", actor_id: "test-person", project_id: "project", executor, work: { owner_id: "coding", id: "work-revoked" } };
+  const cmdScope = { kind: "command-exact" as const, workspace_id: "ws", workspace_path: "/private/ws", input_json: '{"args":["--check"],"command":"cmd"}' };
+  const humanCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "project", permissions: [] };
+
+  await adapter.delegations.grant(ongoingSub, { expected_version: 0, mode: "automatic", expires_at: null, scopes: [cmdScope] }, control);
+  const workState = await adapter.delegations.grant(workSub, { expected_version: 0, mode: "automatic", expires_at: null, scopes: [cmdScope] }, control);
+
+  const workCap = `delegation:${workDelegationKey(workSub)}`;
+  const workGrant = (await permissions.listGrants(humanCaller, { capabilityPrefix: workCap })).items.find(g => g.capability === workCap)!;
+  assert.equal(workGrant.effect, "allow");
+
+  // (i) Direct permissions.revoke on work delegation must transition in-place to explicit deny and keep confirm (never fall back to active ongoing!).
+  await permissions.revoke(humanCaller, workGrant.grantId);
+  const permAfterRevoke = await adapter.delegations.permission(workSub);
+  assert.equal(permAfterRevoke.mode, "confirm", "revoked work delegation stays confirm and never falls back to active ongoing automatic");
+  assert.equal(permAfterRevoke.automatic, null);
+
+  // Calling permissions.revoke again on the explicit deny row must be a no-op and never delete the confirm tombstone.
+  const workDenyGrant = (await permissions.listGrants(humanCaller, { capabilityPrefix: workCap })).items.find(g => g.capability === workCap)!;
+  assert.equal(workDenyGrant.effect, "deny");
+  await permissions.revoke(humanCaller, workDenyGrant.grantId);
+  await adapter.close();
+  adapter = await createPrologueNodeAdapter(options);
+  assert.equal((await adapter.delegations.permission(workSub)).mode, "confirm", "re-revoking deny tombstone never resurrects ongoing fallback");
+
+  // (ii) Direct permissions.revoke on an ended delegation tombstone must NEVER delete it or allow resurrecting the ended work.
+  await adapter.delegations.beginEnd(workSub, workState.epoch, "deleted", control);
+  const ended = await adapter.delegations.finishEnd(workSub, workState.epoch, control);
+  assert.equal(ended.lifecycle, "ended");
+  const endedGrant = (await permissions.listGrants(humanCaller, { capabilityPrefix: workCap })).items.find(g => g.capability === workCap)!;
+  assert.equal(endedGrant.effect, "deny");
+  await permissions.revoke(humanCaller, endedGrant.grantId);
+  await adapter.close();
+  adapter = await createPrologueNodeAdapter(options);
+  assert.equal((await adapter.delegations.read(workSub))?.lifecycle, "ended", "ended tombstone survives direct permissions.revoke");
+  await assert.rejects(adapter.delegations.ensureWork(workSub, control), /结束/);
+  await assert.rejects(adapter.delegations.permission(workSub), /结束/);
 });

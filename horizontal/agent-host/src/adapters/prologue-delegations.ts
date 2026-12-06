@@ -89,9 +89,8 @@ export function createPrologueDelegations(effects: PrologueEffects, permissions?
         const currentVersion = existing ? readStoredFromGrant(existing, id).storage_version : 0;
         if (currentVersion !== expectedVersion) throw agentErrors.delegation_changed("授权已变化，请按当前范围重新决定");
         if (isAutomaticGrant(next)) {
-          // Replacing an existing automatic allow revokes the superseded grant first so `onRevoked` fires immediately (C-09).
-          const priorAllow = exact.find(row => row.effect === "allow");
-          if (priorAllow) await permissions.revoke(caller, priorAllow.grantId);
+          // Single-transaction atomic supersede + insert in `permission-service.ts` (`store()` replaces a changed `delegation:*` allow
+          // inside one SQLite tx and emits `onRevoked` strictly after COMMIT, guarding `C-09` & `C-12`).
           await permissions.recordActionGrant(caller, { scope, subjectKey, capability: cap, source: "approval_card", coverage: { state: next } });
         } else {
           // Non-automatic state (`confirm`, `read-only`, `revoked`, `ending`, `ended`, or unset work epoch) stores an explicit deny row;

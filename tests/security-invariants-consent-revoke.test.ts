@@ -115,3 +115,49 @@ test("RAC-393 S-77 the Host registers the consent actions with its other platfor
     for (const view of consents) assert.deepEqual([view.provider.kind, view.provider.plugin_id], ["system", undefined]);
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
+
+test("S-77/C-09: direct UnifiedPermissionService.revoke on a plugin:consent grant preserves explicit deny + revoked_at and blocks host_build re-agreement", async t => {
+  const db = memoryPermissionDatabase();
+  const makeService = () => createPermissionService({
+    database: db.database,
+    host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined },
+  });
+  let service = makeService();
+  let ledger: PluginConsentLedger = new PermissionConsentLedger(() => service);
+  t.after(() => db.close());
+
+  const humanCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null, permissions: [] };
+  const row = record(ledger, "host_build");
+  assert.equal(consentStands(ledger.consents(GOALS), "default_group", "group"), true);
+
+  const revokedEvents: string[] = [];
+  const off = service.onRevoked(event => { revokedEvents.push(event.grantId); });
+  t.after(off);
+
+  // Direct revocation via UnifiedPermissionService transitions allow -> explicit deny preserving consent_id and revoked_at (S-77, C-09).
+  await service.revoke(humanCaller, row.consent_id);
+  assert.deepEqual(revokedEvents, [row.consent_id], "direct permissions.revoke emits onRevoked immediately");
+  const after = ledger.consent(row.consent_id);
+  assert.ok(after?.revoked_at, "revoked_at is preserved on the consent row");
+  assert.equal(consentStands(ledger.consents(GOALS), "default_group", "group"), false);
+
+  // Calling permissions.revoke a second time on the explicit deny row must NEVER delete the revoked tombstone.
+  await service.revoke(humanCaller, row.consent_id);
+  assert.deepEqual(ledger.consent(row.consent_id), after, "re-revoking deny row preserves the revoked consent record intact");
+
+  // Across restart, host_build cannot silently re-agree to a revoked declaration (S-77).
+  service = makeService();
+  ledger = new PermissionConsentLedger(() => service);
+  assert.deepEqual(
+    ledger.record({ plugin_id: GOALS, manifest_digest: "digest-2", granted_by: "host_build", grants: [{ kind: "default_group", subject: "group" }], at: LATER }),
+    [],
+    "host_build must not silently re-agree after direct permissions.revoke",
+  );
+  assert.equal(consentStands(ledger.consents(GOALS), "default_group", "group"), false);
+
+  // Only the person explicitly agreeing again activates a new consent while keeping the prior revoked row in history.
+  const renewed = ledger.record({ plugin_id: GOALS, manifest_digest: "digest-2", granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: LATER });
+  assert.equal(renewed.length, 1);
+  assert.equal(consentStands(ledger.consents(GOALS), "default_group", "group"), true);
+  assert.equal(ledger.consents(GOALS).length, 2);
+});

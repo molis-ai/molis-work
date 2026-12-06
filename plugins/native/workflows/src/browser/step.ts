@@ -1,3 +1,5 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPages } from "./request.js";
 import type { WorkflowActionStep } from "../model.js";
 import { ruleKey } from "./chain.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -20,7 +22,7 @@ const payloadField = (key: PayloadFieldName) =>
 export async function loadActions(page: WorkflowsPage): Promise<ActionChoice[]> {
   const { ui } = page;
   if (ui.actionSteps) return ui.actionSteps;
-  try { ui.actionSteps = (await page.api<{ actions: ActionChoice[] }>("/steps/actions")).actions; } catch (error) { ui.actionSteps = []; toast(page, messageOf(error), "error"); }
+  try { ui.actionSteps = (await readPages("/steps/actions", path => page.api<Page<ActionChoice>>(path))).items; } catch (error) { ui.actionSteps = []; toast(page, messageOf(error), "error"); }
   return ui.actionSteps;
 }
 

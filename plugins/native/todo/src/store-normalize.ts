@@ -16,7 +16,7 @@ export function normalizeFields(patch: TodoFields, current: TodoItem | null, acc
   const out: { -readonly [K in keyof NormalizedFields]: NormalizedFields[K] } = {};
   if (patch.title !== undefined) {
     const title = String(patch.title).replace(/\s+/gu, " ").trim();
-    if (!title || exceedsCharacters(title, 200)) throw invalid("标题须为 1 到 200 个字");
+    if (!title) throw invalid("请写下要做什么");
     out.title = title;
   }
   if (patch.notes !== undefined) {
@@ -49,7 +49,7 @@ export function normalizeFields(patch: TodoFields, current: TodoItem | null, acc
     else {
       const who = String(patch.waiting.who ?? "").trim(), what = String(patch.waiting.what ?? "").trim();
       const follow = patch.waiting.follow_up_on ?? null;
-      if (exceedsCharacters(who, 80) || exceedsCharacters(what, 200)) throw invalid("等待对象最多 80 字，等待内容最多 200 字");
+      if (exceedsCharacters(who, 80)) throw invalid("等待对象最多 80 字");
       if (follow !== null && !isTodoDate(follow)) throw invalid("跟进日期无效");
       out.waiting = { who, what, follow_up_on: follow };
     }

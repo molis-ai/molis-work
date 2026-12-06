@@ -424,6 +424,13 @@
     "todo.actions.placement-put.title": "Place a carried to-do",
     "todo.actions.placement-put.description": "Places a to-do brought from another place here: a move keeps it the same one, a copy makes a new one.",
     "todo.actions.placement-remove.title": "Remove a moved to-do",
-    "todo.actions.placement-remove.description": "Removes a to-do from here after it moved elsewhere, only while it is still the version that was carried."
+    "todo.actions.placement-remove.description": "Removes a to-do from here after it moved elsewhere, only while it is still the version that was carried.",
+    "todo.preview.truncated-chars": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{text}… ({count} more character)",
+        "other": "{text}… ({count} more characters)"
+      }
+    }
   }
 }

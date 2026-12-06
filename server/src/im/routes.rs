@@ -1,5 +1,8 @@
 use super::*;
 
+/// Discussion writes share the sync batch envelope's 2 MiB request bound.
+const BODY_BYTES: usize = 2 * 1024 * 1024;
+
 pub(crate) async fn handle(
     mut req: Request,
     env: Env,
@@ -20,7 +23,8 @@ pub(crate) async fn handle(
     let write = method == Method::Post;
     let input: Value = if write {
         write_mode::require_write(&env)?;
-        req.json().await.map_err(|_| Failure(400, "INVALID_JSON"))?
+        serde_json::from_slice(&crate::http::bounded_body(&mut req, BODY_BYTES).await?)
+            .map_err(|_| Failure(400, "INVALID_JSON"))?
     } else {
         Value::Null
     };

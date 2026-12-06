@@ -1,6 +1,51 @@
-use crate::error::{ApiResult, Failure};
+use crate::error::{ApiResult, Failure, require};
 use serde_json::{Value, json};
-use worker::{Date, Response, Result, Url, console_log};
+use worker::{Date, Error, Request, Response, Result, Url, console_log};
+
+/// Read a request body, refusing a declared or streamed length above `limit` with
+/// 413 `ITEM_TOO_LARGE` before buffering more than `limit` bytes.
+pub(crate) async fn bounded_body(req: &mut Request, limit: usize) -> ApiResult<Vec<u8>> {
+    use wasm_bindgen::JsCast;
+    use worker::{
+        js_sys::{Reflect, Uint8Array},
+        wasm_bindgen_futures::JsFuture,
+        web_sys::ReadableStreamDefaultReader,
+    };
+    let declared = req
+        .headers()
+        .get("Content-Length")?
+        .and_then(|len| len.parse::<u64>().ok());
+    require(
+        declared.is_none_or(|len| len <= limit as u64),
+        413,
+        "ITEM_TOO_LARGE",
+    )?;
+    let stream = req.inner().body().ok_or(Failure(400, "INVALID_JSON"))?;
+    let reader: ReadableStreamDefaultReader = stream.get_reader().unchecked_into();
+    let mut bytes = Vec::new();
+    loop {
+        let item = JsFuture::from(reader.read()).await.map_err(Error::from)?;
+        if Reflect::get(&item, &"done".into())
+            .map_err(Error::from)?
+            .as_bool()
+            == Some(true)
+        {
+            break;
+        }
+        let chunk: Uint8Array = Reflect::get(&item, &"value".into())
+            .map_err(Error::from)?
+            .unchecked_into();
+        let count = chunk.length() as usize;
+        if count > limit - bytes.len() {
+            let _ = reader.cancel();
+            return Err(Failure(413, "ITEM_TOO_LARGE"));
+        }
+        let start = bytes.len();
+        bytes.resize(start + count, 0);
+        chunk.copy_to(&mut bytes[start..]);
+    }
+    Ok(bytes)
+}
 
 pub(crate) fn query(url: &Url, name: &str) -> String {
     url.query_pairs()

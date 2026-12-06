@@ -142,6 +142,17 @@ test('PCSYNC-09/10 reservations and record writes share one atomic 100 MB accoun
   if(row){assert.equal((await reserve(f,r)).status,200);assert.equal((await reserve(f,{...r,size:5})).status,409);}
 });
 
+test('BLIND-11 one object holds at most 24 parts of 4 MiB however high the account quota is set',async t=>{
+  const f=await cloudFixture(t,{quota:'1000000000'});await f.enable();
+  const max=24*4*1024*1024,digest=n=>String(n).repeat(64);
+  const over=await reserve(f,{digest:digest(1),size:max+1});
+  assert.deepEqual([over.status,(await over.json()).error],[400,'INVALID_BLOB_SIZE']);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM sync_blobs').first()).n,0);
+  assert.equal((await reserve(f,{digest:digest(2),size:max})).status,200);
+  const reference=await f.write('big','big',{},{attachments:[{digest:digest(1),size:max+1}]});
+  assert.deepEqual([reference.status,(await reference.json()).error],[400,'INVALID_BLOBS']);
+});
+
 test('PCSYNC-11/12 wrong digest or damaged R2 chunks never become a usable attachment',async t=>{
   const f=await cloudFixture(t);await f.enable();const r=ref(Buffer.from('good'));
   await reserve(f,r);assert.equal((await put(f,r,Buffer.from('evil'))).status,200);

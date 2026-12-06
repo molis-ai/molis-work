@@ -59,7 +59,9 @@ test("S11/S12 Images opens an older job directly, pages the history and removes 
   // A different client submits the command, so the frame receives the real invalidation.
   const path = `/projects/${projectId}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs/history-1`;
   assert.deepEqual(await browser.web.delete(path), { deleted: true });
-  await waitFor("window.imageReads.some(path => path.endsWith('/jobs/history-1'))");
+  // The deleted job can no longer be read, so the Host cannot vouch for it as a subject: the frame hears a change to its whole
+  // directory and reads its open history again, keeping the rows that did not change.
+  await waitFor("window.imageReads.some(path => /\\/jobs\\?/u.test(path))");
   await waitFor("!document.querySelector('[data-images-job=history-1]')");
   assert.deepEqual(await evaluate(rows), ids.filter(id => id !== "history-1").reverse());
   assert.equal(await evaluate("window.retainedImageRow === document.querySelector('[data-images-job=history-0]')"), true);

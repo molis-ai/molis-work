@@ -235,7 +235,7 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     assert.deepEqual(boardSnapshot(b.store, b.projectId!), after);
   });
 
-  await t.test("QEA-114 the last hidden collection failure recovers on the declared refresh interval without replacing the document or falling back to a full page", { timeout: 60_000 }, async t => {
+  await t.test("QEA-114 the last hidden collection failure recovers once the window is shown again, without replacing the document or falling back to a full page", { timeout: 60_000 }, async t => {
     const prefix = `/projects/${b.projectId}`;
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/goals/V1?desktop=1" }, b.sessionId));
     await openDocument(b);
@@ -264,7 +264,16 @@ test("QEA-113 QEA-114 QEA-161 QEA-172 QEA-199 PG094-TITLE-01 BL-140 ASC-41 T01-G
     assert.equal(await b.evaluate("Boolean(document.querySelector('.tree-node[data-select-goal=COLLECTION-RECOVERY]'))"), false);
     assert.equal(await b.evaluate(applied), before, "a failed read keeps the last applied Goal projection");
     await b.evaluate("globalThis.__failCollection = false");
-    // No second write or synthetic notification: the declared interval must recover the last change.
+    // No second write and no timer: Goals keeps the change it could not read and reads it once the person comes back to the window.
+    await b.evaluate(`(() => {
+      const show = shown => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => !shown });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => shown ? 'visible' : 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      show(false); show(true);
+      delete document.hidden; delete document.visibilityState;
+    })()`);
     await b.waitFor("document.querySelector('.tree-node[data-select-goal=COLLECTION-RECOVERY]')", 12_000);
     assert.deepEqual(await b.evaluate("globalThis.__pageFallbacks"), []);
     assert.equal(await b.evaluate("document.querySelector('[data-goal-event-document]') === globalThis.__oldGoalDocument"), true);

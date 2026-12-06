@@ -67,6 +67,8 @@ export function pageRefresh(context: RefreshContext) {
     return Boolean(active?.matches(EDITING) && active.closest('[data-directory-panel]:not([data-directory-panel="root"]):not([data-directory-panel="goals"]), [data-work-surface]:not([data-work-surface="goals"])'));
   };
 
+  // What a refresh could not apply yet; `catchUp` applies it once when the person can see it.
+  const missed = { all: false, documents: false };
   const liveForm = (event: Event) => (event.target instanceof Element ? event.target.closest("[data-live-form], [data-event-form]") : null);
   for (const type of ["input", "change"]) document.addEventListener(type, (event) => { liveForm(event)?.setAttribute("data-live-dirty", "true"); });
   document.addEventListener("reset", (event) => {
@@ -104,7 +106,8 @@ export function pageRefresh(context: RefreshContext) {
     for (const pane of panes) {
       lifetime().assertCurrent(signal);
       const id = paneGoal(pane), generation = page.documentReplaceGeneration;
-      if (!id || !goalRegionVisible([goalSurfaceOf(pane)]) || (!force && paneInteractionActive(pane))) continue;
+      if (!id || !goalRegionVisible([goalSurfaceOf(pane)])) continue;
+      if (!force && paneInteractionActive(pane)) { missed.documents = true; continue; }
       let next = documents.get(id);
       if (!next) {
         const path = "/api/goals/" + encodeURIComponent(id) + "/document?view=" + documentCollection;
@@ -115,7 +118,10 @@ export function pageRefresh(context: RefreshContext) {
         documents.set(id, next);
       }
       const surface = goalSurfaceOf(pane);
-      if (!surface || (pane === documentPane && generation !== page.documentReplaceGeneration) || !goalRegionVisible([surface]) || paneGoal(pane) !== id || (!force && paneInteractionActive(pane))) continue;
+      if (!surface || (pane === documentPane && generation !== page.documentReplaceGeneration) || !goalRegionVisible([surface]) || paneGoal(pane) !== id || (!force && paneInteractionActive(pane))) {
+        missed.documents = true;
+        continue;
+      }
       surface.replaceChildren(next.cloneNode(true));
       if (pane === documentPane) parts().bindGoalEventDocument();
       else {
@@ -181,7 +187,8 @@ export function pageRefresh(context: RefreshContext) {
   };
   const readBoard = async (force: boolean, event?: RefreshEvent): Promise<"reloading" | undefined> => {
     const signal = event?.signal;
-    if (document.hidden || !lifetime().visible || signal?.aborted || (!force && searchBusy())) return;
+    if (signal?.aborted) return;
+    if (document.hidden || !lifetime().visible || (!force && searchBusy())) { missed.all = true; return; }
     // Dismissing a local dialog only releases the directory choices. A host event without a target rereads the whole page.
     const topics: readonly InvalidateTopic[] = event?.target?.topics ?? (!event && !force ? ["view:tree"] : ["self"]);
     const tree = topics.includes("self") || topics.includes("view:tree");
@@ -194,10 +201,13 @@ export function pageRefresh(context: RefreshContext) {
       ? new Set(subjects.filter(subject => subject.kind === "goal").map(subject => subject.id)) : undefined;
     const affected = (id: string) => !ids || ids.has(id);
     const panes = stage ? visibleGoalDocumentPanes().filter(pane => affected(paneGoal(pane))) : [];
+    // A Goal shown nowhere right now is read when its pane comes back (catchUp).
+    if (stage && allGoalDocumentPanes().some(pane => paneGoal(pane) && affected(paneGoal(pane)) && !goalRegionVisible([goalSurfaceOf(pane)]))) missed.documents = true;
     if (!tree) {
       await refreshDocuments(panes, signal);
       lifetime().assertCurrent(signal);
-      if (ids || !goalStageVisible() || liveUiInteractionActive()) return;
+      if (ids) return;
+      if (!goalStageVisible() || liveUiInteractionActive()) { missed.all = true; return; }
       const lists = [...document.querySelectorAll<HTMLElement>("[data-goal-stage-list]")].filter(list => goalRegionVisible([list]));
       if (lists.length) {
         const { parsed } = await readPage("", true, signal);
@@ -217,12 +227,12 @@ export function pageRefresh(context: RefreshContext) {
     const selected = page.selected;
     const generation = page.documentReplaceGeneration;
     const collectionOnly = !stage || !affected(selected) || !(force || primaryDocumentVisible());
-    if (!force && liveUiInteractionActive(collectionOnly)) return;
+    if (!force && liveUiInteractionActive(collectionOnly)) { missed.all = true; return; }
     const { parsed, collectionPath } = await readPage(selected, collectionOnly, signal);
     lifetime().assertCurrent(signal);
     const selectedStillCurrent = selected === page.selected && generation === page.documentReplaceGeneration;
     const onlyCollection = collectionOnly || !selectedStillCurrent || (!force && !primaryDocumentVisible());
-    if (!force && (searchBusy() || liveUiInteractionActive(onlyCollection))) return;
+    if (!force && (searchBusy() || liveUiInteractionActive(onlyCollection))) { missed.all = true; return; }
     const data = parsed.querySelector("#molis-work-data");
     if (!data) throw new Error(globalThis.t.text("goals.page-refresh.state-incomplete"));
     const nextState = JSON.parse(data.textContent || "null") as GoalsPageData;
@@ -260,7 +270,21 @@ export function pageRefresh(context: RefreshContext) {
     previous = job.catch(() => undefined);
     return job;
   };
-  const onRefresh = async (event: RefreshEvent) => { await refreshBoard(false, event); };
+  const onRefresh = async (event: RefreshEvent) => {
+    try { await refreshBoard(false, event); }
+    catch (error) { if (!event.signal.aborted) missed.all = true; throw error; }
+  };
+  /**
+   * Goals applies a change it had to hold back (an open menu or form, a hidden pane, a failed read) once, when the person can see it again:
+   * on closing the menu or leaving the form, on showing the pane or the window. Nothing is read on a timer.
+   */
+  const catchUp = () => {
+    if (!missed.all && !missed.documents) return;
+    if (document.hidden || !lifetime().visible || searchBusy() || liveUiInteractionActive()) return;
+    if (!missed.all && !visibleGoalDocumentPanes().length) return;
+    missed.all = false; missed.documents = false;
+    void onRefresh({ trigger: "visible", signal: lifetime().signal }).catch(() => { /* kept as missed for the next chance */ });
+  };
 
   const decisionReceiptContext = (decisionForm: Element): ReceiptContext => {
     const goalDocument = decisionForm.closest<HTMLElement>("[data-goal-event-document]");
@@ -336,5 +360,5 @@ export function pageRefresh(context: RefreshContext) {
     receipt.focus({ preventScroll: true });
   };
 
-  return { onRefresh, refreshBoard, decisionReceiptContext, showDecisionReceipt, refreshBoardWithDecisionReceipt, showFactorReceipt };
+  return { onRefresh, catchUp, refreshBoard, decisionReceiptContext, showDecisionReceipt, refreshBoardWithDecisionReceipt, showFactorReceipt };
 }

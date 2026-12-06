@@ -309,7 +309,18 @@ export function pageHooks(parts: HookParts) {
   const run = () => {
     relation.updateRelationPreviews();
     relation.updateAllRelationFormPreviews();
-    lifetime().own(host.onRefresh(refresh.onRefresh));
+    const scope = lifetime();
+    scope.own(host.onRefresh(refresh.onRefresh));
+    // A held-back change is applied once the person can see it: a menu closed, a form left, a pane or the window shown again.
+    const catchUp = () => requestAnimationFrame(refresh.catchUp);
+    const listen = (target: EventTarget, type: string, capture = false) => {
+      target.addEventListener(type, catchUp, { capture, signal: scope.signal });
+    };
+    listen(document, "toggle", true);
+    listen(document, "focusout");
+    listen(document, "reset");
+    listen(document, "visibilitychange");
+    listen(document, "molis-work:place-changed");
   };
 
   return {
@@ -326,7 +337,7 @@ export function pageHooks(parts: HookParts) {
     }),
     applyUiState,
     scrollPane: () => documentPane,
-    surfaceSet: () => frameContainer?.sync(),
+    surfaceSet: () => { frameContainer?.sync(); requestAnimationFrame(refresh.catchUp); },
     open: () => restoreLastGoal(true),
     hidden: () => { goalWorkspaceMode = workspace.dataset.workspaceMode || "graph"; },
     workspaceMode: () => goalWorkspaceMode,

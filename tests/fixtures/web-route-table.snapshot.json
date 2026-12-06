@@ -609,14 +609,16 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "jobs"
+      "items",
+      "next_cursor"
     ]
   },
   "GET <project>/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/connections": {
     "status": 200,
     "type": "application/json",
     "keys": [
-      "connections"
+      "connections",
+      "next_cursor"
     ]
   },
   "GET <project>/api/ppt": {
@@ -655,7 +657,9 @@
     "keys": [
       "counts",
       "items",
-      "today"
+      "next_cursor",
+      "today",
+      "total"
     ]
   },
   "GET <project>/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items/no-such": {
@@ -985,7 +989,9 @@
     "keys": [
       "counts",
       "items",
-      "today"
+      "next_cursor",
+      "today",
+      "total"
     ]
   }
 }

@@ -29,7 +29,7 @@ export interface TabWorkspace {
 }
 
 /** The page's lifetime (packages/ui-host): reads tied to it stop when the page goes. */
-export type PageLifetime = Pick<UiClientScope, "visible" | "assertCurrent" | "own" | "fetch">;
+export type PageLifetime = Pick<UiClientScope, "visible" | "signal" | "assertCurrent" | "own" | "fetch">;
 
 /** A saved UI state the shell keeps for the page. */
 export type SavedUi = Record<string, unknown> & { readonly disclosures?: unknown };

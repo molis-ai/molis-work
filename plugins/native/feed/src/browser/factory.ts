@@ -59,12 +59,12 @@ export function feedClient(host: FeedHost): void {
     error: (error, element) => { if (!scope.alive || !scope.visible || error instanceof DOMException && error.name === "AbortError") return; if (element?.isConnected) molisWorkRequest.show(element, error); else host.showToast(molisWorkRequest.text(error), true); },
   };
   const stage = feedStage(page), sources = feedSources(page), rules = feedRules(page);
-  let refreshSequence = 0, activeRefresh = Promise.resolve(), drawn = "", redraw = false, reading = 0;
+  let refreshSequence = 0, activeRefresh = Promise.resolve(), drawn = "", redraw = false, noticePending = false, reading = 0;
   page.refresh = reason => {
     // This page's own operations always redraw: what they change can live outside the page document (the open item's detail,
     // a source's account), and only a redraw reads those again. A notice coalesced with one of them redraws too. The read after a
     // save (`saved`) keeps the list's page and, like a notice, redraws only what reads back changed.
-    if (reason === "notice") stage.resetPage();
+    if (reason === "notice") { stage.resetPage(); noticePending = true; }
     else if (reason !== "saved") redraw = true;
     const check = page.guard(), sequence = ++refreshSequence;
     const refresh = async () => {
@@ -79,10 +79,12 @@ export function feedClient(host: FeedHost): void {
       }).finally(() => reading--);
       check();
       if (sequence !== refreshSequence) { await activeRefresh; check(); return; }
-      // A notice that reads back what is already drawn (the poll after this page's own save) leaves the page alone:
-      // redrawing it would only swap out the controls in use and the result a person was just shown.
+      // An overlapping local save can finish the newest list read on behalf of a notice. The selected detail and
+      // rule choices are separate owner reads, so equal list HTML does not establish that either is current.
+      const refreshDetails = noticePending;
+      noticePending = false;
       if (html === drawn && !redraw) {
-        if (reason === "notice") { stage.refreshPendingDetail(); rules.hydrate(true); }
+        if (refreshDetails) { stage.refreshSelectedDetail(); rules.hydrate(true); }
         return;
       }
       redraw = false;

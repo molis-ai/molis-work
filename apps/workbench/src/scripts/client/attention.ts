@@ -218,7 +218,9 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
           && (frame.reader_partition_id === undefined || readerPartition(frame.reader_partition_id))) {
           pendingLine.set(JSON.stringify([frame.plugin_uuid, frame.partition_id]), frame); void patchLine();
         }
-        if ((frame.kind === "attention" || frame.kind === "directory") && (home || frame.partition_id === null || frame.partition_id === projectId)) { lost = false; void read(); }
+        // The chooser reads notices and background tasks. Opening its selected project also starts plugins and announces
+        // their directory, which only the project work line needs to rediscover.
+        if ((frame.kind === "attention" || (!home && frame.kind === "directory")) && (home || frame.partition_id === null || frame.partition_id === projectId)) { lost = false; void read(); }
       },
       status(state) {
         if (state === "gone") { gone.add(route("/api/attention")); discardRead(); close(); }

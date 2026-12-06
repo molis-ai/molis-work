@@ -73,7 +73,8 @@ export function feedStage(page: FeedPage) {
     publish(); let detail = q(detailOf(id));
     if ((!detail || carried || kept) && persisted && slot) {
       const controller = detailRequest = new AbortController();
-      if (!carried) placeholder(uiText.text("feed.stage.loading-item"));
+      const hadDetail = Boolean(detail);
+      if (!hadDetail) placeholder(uiText.text("feed.stage.loading-item"));
       try {
         const html = await host.view.readDocument({ object: { id: itemId, surface: "persisted-detail" }, input: { material_offset: String(materialOffset) }, signal: AbortSignal.any([controller.signal, page.signal()]) }); check();
         if (selected !== id || detailRequest !== controller) return;
@@ -81,7 +82,7 @@ export function feedStage(page: FeedPage) {
         if (!detail) throw new Error(uiText.text("feed.stage.item-detail-response-incomplete"));
         replaceDetail(slot, detail, kept?.id === id ? kept : undefined, settle);
         publish();
-      } catch (error) { if (error instanceof DOMException && error.name === "AbortError") return; if (selected === id && detailRequest === controller) { try { check(); if (carried) page.error(error); else placeholder(molisWorkRequest.text(error, uiText.text("feed.stage.could-not-load-item")), true); } catch { /* A departed reader keeps no late result. */ } } return; }
+      } catch (error) { if (error instanceof DOMException && error.name === "AbortError") return; if (selected === id && detailRequest === controller) { try { check(); if (hadDetail) page.error(error); else placeholder(molisWorkRequest.text(error, uiText.text("feed.stage.could-not-load-item")), true); } catch { /* A departed reader keeps no late result. */ } } return; }
       finally { if (detailRequest === controller) detailRequest = null; }
     }
     check(); if (detail) detail.hidden = false; const empty = q("[data-feed-detail-empty]"); if (empty) empty.hidden = Boolean(detail);
@@ -183,8 +184,8 @@ export function feedStage(page: FeedPage) {
     }
     await select(id, true);
   };
-  const refreshPendingDetail = () => {
-    if (selected && detailRequest && !detailRequest.signal.aborted) void select(selected, true, scroll()).catch(page.error);
+  const refreshSelectedDetail = (kept?: ReturnType<typeof scroll>) => {
+    if (selected) void select(selected, true, kept ?? scroll()).catch(page.error);
   };
-  return { open, refreshPendingDetail, clearFocus: () => { focusedItem = ""; }, queryInput, resetPage: () => { offset = 0; }, select, collapse, filter, click, scroll, restoreScroll: (kept: ReturnType<typeof scroll>) => { const list = q(".mw-stage-tree"); if (list) list.scrollTop = kept.list; if (selected) void select(selected, true, kept).catch(page.error); } };
+  return { open, refreshSelectedDetail, clearFocus: () => { focusedItem = ""; }, queryInput, resetPage: () => { offset = 0; }, select, collapse, filter, click, scroll, restoreScroll: (kept: ReturnType<typeof scroll>) => { const list = q(".mw-stage-tree"); if (list) list.scrollTop = kept.list; refreshSelectedDetail(kept); } };
 }

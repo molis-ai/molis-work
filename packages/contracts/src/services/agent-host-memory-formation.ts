@@ -25,8 +25,12 @@ export interface AgentMemoryFormationInput {
   sources?: readonly AgentMemorySourceRef[];
   slots?: readonly AgentMemoryFormationSlot[];
   context?: AgentMemoryFormationContext;
-  /** Revalidate this call's fixed authorized context immediately before dispatch. In-process only: never persist or send to the model. `none` never calls it. */
-  validate_context?(): Promise<void>;
+  /**
+   * Revalidate this call's fixed authorized context immediately before dispatch, and again once the model has answered. In-process only:
+   * never persist or send to the model. `none` never calls it. `answered` is true once the answer has arrived: a change found before that
+   * refuses the dispatch at no cost, a change after it must not throw the paid answer away (decision 70); a withdrawal refuses either way (C-09).
+   */
+  validate_context?(answered?: boolean): Promise<void>;
   signal?: AbortSignal;
 }
 /** Missing directions are unknown, not zero. Calls count SDK extractor invocations, not Provider attempts. */
@@ -55,8 +59,8 @@ export interface AgentMemoryExtractionRequest {
   context?: AgentMemoryFormationContext;
   limits: { max_sources: number; max_slots: number; max_drafts: number; max_source_chars: number; max_draft_chars: number; timeout_ms: number };
   signal: AbortSignal;
-  /** Recheck the original invocation immediately before the actual model dispatch. */
-  before_dispatch(): Promise<void>;
+  /** Recheck the original invocation immediately before the actual model dispatch; `answered` when called again after the answer arrived. */
+  before_dispatch(answered?: boolean): Promise<void>;
 }
 export interface AgentMemoryExtractor {
   extract(caller: AgentMemoryCaller, input: AgentMemoryExtractionRequest): Promise<{

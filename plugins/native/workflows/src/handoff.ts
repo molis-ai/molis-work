@@ -10,6 +10,7 @@ import type { WorkflowContentPorts, WorkflowsActionPorts, workflowsActions } fro
 import { withPending } from "./continuation.js";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { workflowsErrors } from "./error.js";
+import type { WorkflowsStore } from "./store.js";
 import { labelOf, readStep, resolveStation, type Pending, type Reach, type RunScope } from "./step-runner.js";
 
 type ContinueInput = (typeof workflowsActions.continue) extends ActionDefinition<infer I, unknown> ? I : never;
@@ -55,12 +56,15 @@ async function judge(reach: Reach, link: WorkflowLink, handed: WorkflowPayload):
     function_key: result.function_key, confidence: result.confidence ?? null };
 }
 
+/** What preparing a handoff left: one to deliver, a run a judgment stopped, or a run whose step another call handed on first (`kept`). */
+export type PreparedHandoff = { stopped: WorkflowInstance } | { kept: WorkflowInstance } | { instance: WorkflowInstance; pending: Pending };
+
 /**
  * What this link hands on — by rule, template, model or the person — fixed and saved before anything reaches the next
  * station. A judgment that holds the content back stops the run instead.
  */
 export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutionContext, content: WorkflowContentPorts, reach: Reach, current: WorkflowInstance, from: number,
-  input: ContinueInput): Promise<{ stopped: WorkflowInstance } | { instance: WorkflowInstance; pending: Pending }> {
+  input: ContinueInput): Promise<PreparedHandoff> {
   const resolved = { ...current.chain, stations: await Promise.all(current.chain.stations.map((station, index) => index < from ? station : resolveStation(reach, content, station))) };
   const link = current.chain.links[from]!;
   const readiness = linkReadiness(link, scope.ports.textModel());
@@ -103,19 +107,30 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
   if (!output.body.trim()) throw workflowsErrors.invalid("交接后的正文是空的，没有交过去");
   const pending: Pending = { key: handoffKey(current, from), kind: link.kind, actor, at: new Date().toISOString(), input: handed, output,
     ...(rule ? { rule } : {}), ...(judged ? { verdict: judged } : {}) };
-  return { pending, instance: await scope.commit(caller, store => {
-    // The model's answer is only kept while its original call and model binding are still current.
+  const written = await scope.commit(caller, store => {
+    // A cancelled, revoked or rebound call writes nothing (C-09): `commit` and the model's own check refuse it here.
     validateModelAnswer?.();
-    try {
-      return store.saveInstance(current, { ...withPending(current, from, pending), chain: resolved });
-    } catch (error) {
-      // A model's answer is paid for (113-6 ③ C2): a run changed meanwhile in some other way (its title, a step's undo marks)
-      // still takes it, on the run as it is now. Only a run that moved on, ended, or already holds another handoff for this step
-      // loses the race; the other call's fixed handoff wins.
-      if (actor !== "ai" || (error as { code?: string }).code !== "workflows.conflict") throw error;
-      const latest = store.instance(current.instance_id);
-      if (latest.status !== "active" || latest.current !== from || latest.steps[from]?.pending) throw error;
-      return store.saveInstance(latest, withPending(latest, from, pending));
-    }
-  }) };
+    if (pending.actor !== "ai") return { instance: store.saveInstance(current, { ...withPending(current, from, pending), chain: resolved }) };
+    return keepModelHandoff(store, current, from, pending, resolved);
+  });
+  // Losing a race delivers nothing: the other call's fixed handoff wins, and this answer stays on the step.
+  return "kept" in written ? written : { pending, instance: written.instance };
+}
+
+/**
+ * Saves the model's handoff over the run as it is now (decision 70: an answer that came back is not dropped). While the step still
+ * waits for a handoff it becomes the fixed one, whatever else moved; when another call fixed one meanwhile, or the run moved on, it is
+ * kept on the step (`kept_handoffs`) and not handed on. A run that is gone leaves nothing to write to.
+ */
+function keepModelHandoff(store: WorkflowsStore, current: WorkflowInstance, from: number, pending: Pending, chain: WorkflowInstance["chain"]):
+  { instance: WorkflowInstance } | { kept: WorkflowInstance } {
+  const latest = store.instance(current.instance_id);
+  const step = latest.steps[from];
+  if (latest.status === "active" && latest.current === from && step && !step.pending && !step.handoff) {
+    return { instance: store.saveInstance(latest, { ...withPending(latest, from, pending), chain }) };
+  }
+  if (!step) throw workflowsErrors.not_found("找不到这一步");
+  const { key: _key, ...answer } = pending;
+  return { kept: store.saveInstance(latest, { ...latest, updated_at: new Date().toISOString(),
+    steps: latest.steps.map((item, index) => index === from ? { ...item, kept_handoffs: [...(item.kept_handoffs ?? []), answer] } : item) }) };
 }

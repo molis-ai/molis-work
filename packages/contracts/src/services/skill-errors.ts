@@ -32,8 +32,6 @@ export const skillErrors = defineErrorCodes("skills", {
   authored_invalid: "invalid",
   /** This scope's package is full (`SKILL_LIMITS.skillsPerPackage`). */
   authored_full: "conflict",
-  /** The model answered with something that is not a Skill's fields (a first proposal from one sentence, or 「告诉助理怎么改」). */
-  draft_unreadable: "upstream",
   /** A known answer is empty or over its limit, the Skill has `SKILL_CASES_MAX` already, or `case_id` is not the Skill's (`details.field`). */
   case_invalid: "invalid",
 });

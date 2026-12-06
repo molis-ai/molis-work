@@ -14,18 +14,49 @@ interface Draft {
   suggested_basis: "explicit" | "inferred";
   evidence: Array<{ source_id: string; quote: string }>;
 }
-function schema(input: AgentMemoryExtractionRequest, slotIds: string[]) {
-  return { type: "object", properties: { drafts: { type: "array", maxItems: input.limits.max_drafts,
-    items: { type: "object", properties: {
-      slot_id: { type: "string", enum: slotIds },
-      text: { type: "string", minLength: 1, maxLength: Math.min(200, input.limits.max_draft_chars) },
-      // Models often answer "no condition" with a blank task; it is read as no condition below rather than failing the batch (BL-1073).
-      applies_when: { type: "object", properties: { task: { type: "string", maxLength: 100 } }, required: ["task"] },
-      suggested_basis: { type: "string", enum: ["explicit", "inferred"] },
-      evidence: { type: "array", minItems: 1, maxItems: input.sources.length, items: { type: "object",
-        properties: { source_id: { type: "string", enum: input.sources.map((_, index) => `s${index}`) }, quote: { type: "string", minLength: 1, maxLength: 200 } },
-        required: ["source_id", "quote"] } },
-    }, required: ["slot_id", "text", "suggested_basis", "evidence"] } } }, required: ["drafts"] } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
+/**
+ * The shape of one draft: what it names and that it cites this round's sources. No length or count of the platform's own: the SDK, which
+ * owns the suggestions, holds each draft to its limits and reports one it cannot take as its own visible item (decision 70, D-30).
+ */
+function draftSchema(input: AgentMemoryExtractionRequest, slotIds: string[]) {
+  return { type: "object", properties: {
+    slot_id: { type: "string", enum: slotIds },
+    text: { type: "string", minLength: 1 },
+    // Models often answer "no condition" with a blank task; it is read as no condition below rather than failing the batch (BL-1073).
+    applies_when: { type: "object", properties: { task: { type: "string" } }, required: ["task"] },
+    suggested_basis: { type: "string", enum: ["explicit", "inferred"] },
+    evidence: { type: "array", minItems: 1, items: { type: "object",
+      properties: { source_id: { type: "string", enum: input.sources.map((_, index) => `s${index}`) }, quote: { type: "string", minLength: 1 } },
+      required: ["source_id", "quote"] } },
+  }, required: ["slot_id", "text", "suggested_basis", "evidence"] } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
+}
+
+/**
+ * The items of one named list in a model answer that did not decode as a whole: fenced, with words around it, or cut off (decision 70:
+ * an answer that came back is not thrown away). Each complete item is kept for the caller's own per-item check; an item that does not
+ * parse is left out alone. Undefined when the answer has no such list at all.
+ */
+export function salvagedList(text: string, key: string): unknown[] | undefined {
+  const list = new RegExp(`"${key}"\\s*:\\s*\\[`).exec(text);
+  if (!list) return undefined;
+  const items: unknown[] = [];
+  let depth = 0, from = -1, quoted = false, escaped = false;
+  for (let index = list.index + list[0].length; index < text.length; index += 1) {
+    const char = text[index];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === "\"") quoted = false;
+    } else if (char === "\"") quoted = true;
+    else if (char === "{" || char === "[") { if (depth++ === 0) from = index; }
+    else if (char === "}" || char === "]") {
+      if (depth === 0) break;
+      if (--depth === 0) {
+        try { items.push(JSON.parse(text.slice(from, index + 1))); } catch { /* this item alone is left out */ }
+      }
+    }
+  }
+  return items;
 }
 
 /** One registered Host generation for all fixed destinations. The SDK owns admission and candidate writes. */
@@ -57,20 +88,24 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
       destinations: [...destinations.values()],
     }, randomBytes(8).toString("hex"));
     // The SDK checks the whole answer against what it is given and refuses all of it for one bad field, so it is given only the
-    // outer shape; each draft is checked here against the full draft schema, and a draft that fails is left out alone (113-6 §5.4).
-    const draftSchema = schema(input, [...slots.keys()]).properties.drafts.items;
+    // outer shape; each draft is checked here against the draft's shape, and a draft that fails is left out alone (113-6 §5.4).
     const outer = { type: "object", properties: { drafts: { type: "array", items: { type: "object" } } }, required: ["drafts"] } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
+    // The Host checks again once the answer has arrived (its receipt comes first): from then on the recheck is told so, and a change
+    // the person made meanwhile marks the suggestions for review instead of refusing an answer already paid for (decision 70).
+    let arrived = false;
     const result = await generate(resolveModelPrompt(homeDirectory, instructed(MEMORY_EXTRACT, data), "memory.extract"), {
       structured: { mode: "local", name: "memory_formation", schema: outer }, signal: input.signal,
-      timeoutMs: input.limits.timeout_ms, maxOutputTokens: 1500, beforeDispatch: input.before_dispatch,
+      timeoutMs: input.limits.timeout_ms, maxOutputTokens: "model-window", beforeDispatch: () => input.before_dispatch(arrived),
+      onReceipt: () => { arrived = true; },
     });
     result.validateResult(); input.signal.throwIfAborted();
-    const wellFormed = compileActionSchema(draftSchema);
-    // Each draft that fits is kept, up to what this round takes; a draft past its destination's free slots is left out alone. The
-    // draft schema allows only this round's source IDs, so every kept draft's evidence names a source that was handed to the model.
-    const answered = (result.structured as { drafts?: unknown } | null)?.drafts;
+    const wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));
+    // Each draft that fits is kept; a draft past its destination's free slots is left out alone. The draft schema allows only this
+    // round's source IDs, so every kept draft's evidence names a source that was handed to the model. An answer that came back but
+    // did not decode as a whole (cut off, fenced) keeps every complete draft in it rather than losing them all (decision 70).
+    const answered = result.structured === undefined ? salvagedList(result.value, "drafts") : (result.structured as { drafts?: unknown } | null)?.drafts;
     if (!Array.isArray(answered)) throw memoryErrors.invalid("模型没有返回合格式的记忆草稿");
-    const drafts = answered.filter((draft): draft is Draft => wellFormed(draft)).slice(0, input.limits.max_drafts);
+    const drafts = answered.filter((draft): draft is Draft => wellFormed(draft));
     const sources = new Map(input.sources.map((source, index) => [`s${index}`, source]));
     const taken = new Map<string, number>();
     const slotFor = (id: string): string | undefined => {
@@ -96,6 +131,10 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
         && entry.sources?.length && draft.evidence.every(evidence => entry.sources!.some(source =>
           source.event_id === evidence.source.event_id && source.version === evidence.source.version)));
     });
+    // The SDK stops at the first proposal it cannot commit. A correction is refused there when the person changed its memory
+    // meanwhile (they approve every replacement, D-18), so corrections go last and never take the new suggestions down with them.
+    const replaces = (draft: AgentMemoryExtractionDraft) => input.slots.find(slot => slot.id === draft.slot_id)!.replacement ? 1 : 0;
+    projected.sort((a, b) => replaces(a) - replaces(b));
     const outputTokens = reportedTokenTotal(result.usage, "output");
     // The SDK counts cached input inside input (it rejects cached > input). How a Provider reports input depends on its protocol,
     // so the whole prompt follows the Host's one rule for it; without that rule the input is left unknown rather than guessed.

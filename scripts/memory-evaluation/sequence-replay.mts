@@ -24,7 +24,8 @@ export async function observeMemoryFormation(env: SequenceEnvironment, sequence:
   const actualGenerate = hostTextGeneration({ homeDirectory: env.home, env: modelEnv, resolveInference: async () => env.adapter.inference });
   const generate: HostTextGeneration | undefined = actualGenerate && (async (prompt, options) => {
     try {
-      const result = await actualGenerate(prompt, options);
+      // The product sizes a drawing-out's output from the model's window; a paid evaluation holds each call to its own approved budget.
+      const result = await actualGenerate(prompt, { ...options, maxOutputTokens: MEMORY_SEQUENCE_PROTOCOL.budget.formation.maxOutputTokens });
       const { run_ref, state: phase, configuredModel, reportedModels, usage } = result;
       executions.push({ run_ref, state: phase, configuredModel, reportedModels, usage });
       outputs.push({ value: result.value, structured: result.structured ?? null });

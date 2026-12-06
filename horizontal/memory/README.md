@@ -262,7 +262,7 @@ pnpm --filter @molis-ai/molis-work-service-memory build
 
 分类控制的原 Run 配方与当前设置取交集，读取和形成独立。本人管理不受分类禁读误挡；任务列表与候选计数/正文按读取限制，不能借来源用途标记换为形成权限。模型输入中的正式记忆按 task-read，待审候选按 read 与 form 共同检查，跨范围的最后一次等待之后再同步复核。新 Home 明确保存九字段，已有不完整 profile 拒绝，不转换旧配置。
 
-SDK formation.items 明确确认 created/replayed 后，写主人只按原 slot 的 scope/owner、candidate_id/version 精确 get，完成同一次操作的登记；仍检查当前形成、来源、取消与版本。unknown 或没有候选引用不触发 get，外来 slot/后继版本拒绝。该 canonical 回执不加入新提炼上下文、不返回任务结果；read:off/form:on 仍能基于新授权原件形成，下一次提炼和任务不能读回旧候选。
+SDK formation.items 明确确认 created/replayed 后，写主人只按原 slot 的 scope/owner、candidate_id/version 精确 get，完成同一次操作的登记；仍检查当前形成、来源、取消与版本。unknown 或没有候选引用不触发 get，外来 slot 拒绝；登记前已被本人改过或处理过的候选只略过这一条、以现在的为准，不连带其余（决定 70）。参考的记忆或待审建议在派发前有变化的照旧拒发（没花钱）；答复到达后才发现变化的，这一轮形成的建议照常登记，原因写成待核对，不自动晋升；参考条目读不到或被收回仍整轮拒绝（C-09）。该 canonical 回执不加入新提炼上下文、不返回任务结果；read:off/form:on 仍能基于新授权原件形成，下一次提炼和任务不能读回旧候选。
 
 候选写主人内部核查只有两种 `candidate_access`：形成回执固定本次 SDK 已确认的 scope/owner/id/version；提议核查固定本次 operation_id 与 scope/owner，仅在 `propose` 局部用于原有同文抑制、来源合并和每工作三条限额。后者仍按当前形成类别过滤，形成关闭的候选不阻塞允许类别；已拒绝的同文仍不重提。两者都核当前范围、形成、来源和取消，不缓存授权，不传给 Action、插件 callback、模型、任务候选列表或提炼上下文。普通候选列表与任意历史 get 走读取许可；`source_use` 只说明原件用途，不再提供候选读取豁免。该收紧遵循现行 read∩form 边界，并非旧测试夹具错误。
 

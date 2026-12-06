@@ -4,6 +4,7 @@ import { advanceInstance, handoffKey, isActionStation, nextUpdatedAt, type Workf
 import { recordStoppedDelivery, type WorkflowsStore, type WorkflowsStores } from "./store.js";
 import { workflowRequestId } from "./content-client.js";
 import { workflowsErrors } from "./error.js";
+import type { PreparedHandoff } from "./handoff.js";
 import { workflowStepFact, type WorkflowStepReport } from "./observation.js";
 
 type Input = typeof workflowsActions.continue extends ActionDefinition<infer I, unknown> ? I : never;
@@ -18,7 +19,7 @@ interface Dependencies<Reach> {
   /** Tells open pages that a run of this workflow changed, for writes a failed call made (`announce` in actions.ts). */
   announce(caller: ActionExecutionContext, workflowId: string): void;
   report?: WorkflowStepReport;
-  prepareHandoff(caller: ActionExecutionContext, content: WorkflowContentPorts, reach: Reach, current: WorkflowInstance, from: number, input: Input): Promise<{ stopped: WorkflowInstance } | { instance: WorkflowInstance; pending: Pending }>;
+  prepareHandoff(caller: ActionExecutionContext, content: WorkflowContentPorts, reach: Reach, current: WorkflowInstance, from: number, input: Input): Promise<PreparedHandoff>;
   runActionStep(caller: ActionExecutionContext, reach: Reach, current: WorkflowInstance, from: number, pending: Pending,
     target: WorkflowStation & { action: NonNullable<WorkflowStation["action"]> }, retry: boolean): Promise<{ instance: WorkflowInstance; arrived: WorkflowStepItem; arrival: Arrival }>;
 }
@@ -38,6 +39,8 @@ export function createWorkflowContinuation<Reach>(d: Dependencies<Reach>) {
         await d.report?.(workflowStepFact(prepared.stopped, from, "refused", { kind: "judgment", actor: "judgment", key: handoffKey(current, from) }, held?.verdict ? { verdict: held.verdict } : {}));
         return { instance: prepared.stopped };
       }
+      // Another call fixed this step's handoff while the model wrote: its delivery goes on, and this answer stays on the step.
+      if ("kept" in prepared) return { instance: prepared.kept };
       ({ instance: current, pending } = prepared);
     } else if (current.chain.links[from]!.kind === "manual" && input.body !== undefined
       && ([...(input.title ?? "").trim()].slice(0, 200).join("") !== pending.output.title || (input.body ?? "").trim() !== pending.output.body)) {

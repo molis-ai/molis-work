@@ -130,10 +130,8 @@ test("dialogue consumes selected sparks and history, preserves old stub rows and
   }, async prompt => { prompts.push(prompt); return "Observe the moving shadow."; });
 });
 
-for (const mode of ["missing", "failure", "empty", "cancel", "edit", "discard", "other-message"] as const) {
-  // 113-6 ③ C1: the reply was paid for, so an edit or another turn made meanwhile keeps it, added onto the conversation as it is now;
-  // only a discarded spark (the person's own stop) or a cancel still leaves nothing.
-  test(`dialogue ${mode} leaves no half turn, and keeps a paid reply unless the person stopped it`, async () => {
+for (const mode of ["missing", "failure", "empty", "cancel"] as const) {
+  test(`dialogue ${mode} leaves no half turn`, async () => {
     let enter!: () => void, release!: () => void;
     const entered = new Promise<void>(resolve => { enter = resolve; });
     const released = new Promise<void>(resolve => { release = resolve; });
@@ -142,34 +140,55 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "discard", 
       if (mode === "empty") return " ";
       enter(); await released; return "Late reply";
     };
-    await fixture(async ({ home, bound, client, caller }) => {
+    await fixture(async ({ bound, client, caller }) => {
       const { spark } = await bound.invoke(actions.create, { body: "Original material" });
       const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
       const controller = new AbortController();
       const pending = client.invoke({ ...caller, signal: controller.signal }, actions.message, { id: conversation.id, body: "Question" });
-      const kept = mode === "edit" || mode === "other-message";
-      const rejection = kept ? pending.then(() => undefined) : assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
+      const rejection = assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
         : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? { code: "lingguang.empty_reply" }
-        : mode === "cancel" ? { name: "AbortError" } : { code: "lingguang.invalid" });
-      if (!["missing", "failure", "empty"].includes(mode)) {
-        await entered;
-        if (mode === "cancel") controller.abort();
-        else {
-          // A second connection models another Host/process editing during generation.
-          const store = openLingguangStore(home, "a");
-          try {
-            if (mode === "edit") store.update(spark.id, { body: "Changed by another window" });
-            else if (mode === "discard") store.discard([spark.id]);
-            else store.addReply(conversation.id, "Other question", "Other reply");
-          } finally { store.close(); }
-        }
-        release();
-      }
+        : { name: "AbortError" });
+      if (mode === "cancel") { await entered; controller.abort(); release(); }
       await rejection;
       const final = await bound.invoke(actions.getConversation, { id: conversation.id });
-      assert.deepEqual(final.messages.map(row => row.body), mode === "other-message" ? ["Other question", "Other reply", "Question", "Late reply"]
-        : mode === "edit" ? ["Question", "Late reply"] : []);
+      assert.deepEqual(final.messages.map(row => row.body), []);
     }, mode === "missing" ? null : provider);
+  });
+}
+
+// Decision 70: a reply that came back is kept even when the material changed while it was written; it follows what is there now.
+for (const mode of ["edit", "discard", "other-message", "deleted"] as const) {
+  test(`dialogue ${mode} during generation keeps the reply that came back`, async () => {
+    const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
+    const provider: HostCompleteText = async () => { entered.resolve(); await released.promise; return "Late reply"; };
+    await fixture(async ({ home, bound }) => {
+      const { spark } = await bound.invoke(actions.create, { body: "Original material" });
+      const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
+      const pending = bound.invoke(actions.message, { id: conversation.id, body: "Question" });
+      await entered.promise;
+      // A second connection models another Host/process editing during generation.
+      if (mode === "deleted") {
+        const db = openPartitionLibraryDatabase(home, "a", LINGGUANG_PLUGIN_ID);
+        try { db.prepare("DELETE FROM conversations WHERE id = ?").run(conversation.id); } finally { db.close(); }
+      } else {
+        const store = openLingguangStore(home, "a");
+        try {
+          if (mode === "edit") store.update(spark.id, { body: "Changed by another window" });
+          else if (mode === "discard") store.discard([spark.id]);
+          else store.addReply(conversation.id, "Other question", "Other reply");
+        } finally { store.close(); }
+      }
+      released.resolve();
+      if (mode === "deleted") {
+        // The conversation is gone: there is nothing to write the turn to.
+        await assert.rejects(pending, { code: "lingguang.not_found" });
+        return;
+      }
+      const saved = await pending;
+      const expected = mode === "other-message" ? ["Other question", "Other reply", "Question", "Late reply"] : ["Question", "Late reply"];
+      assert.deepEqual(saved.messages.map(row => row.body), expected);
+      assert.deepEqual((await bound.invoke(actions.getConversation, { id: conversation.id })).messages.map(row => row.body), expected);
+    }, provider);
   });
 }
 

@@ -302,16 +302,17 @@ export class LingguangStore {
   }
 
   /**
-   * Commit a completed turn atomically onto the conversation as it is now. The reply was paid for (113-6 ③ C1): an edit to a spark
-   * or another turn made meanwhile does not drop it. Only a spark the person discarded meanwhile ends the conversation.
+   * Commit a completed turn atomically. A reply that came back is kept even when the sparks or the conversation changed while
+   * it was written (an edit, a discard, another message): it goes after what is there now (decision 70). Only a conversation
+   * that is gone leaves nothing to write to.
    */
   addReply(conversationId: string, body: string, reply: string): LingguangConversationState {
     const text = normalizeChat(body);
     if (!reply.trim()) throw lingguangErrors.invalid("回复正文不能为空");
     return this.transaction(() => {
-      const current = this.conversation(conversationId);
-      if (current.sparks.some(spark => spark.status !== "inbox")) throw lingguangErrors.invalid("关联灵光已丢弃");
-      const now = new Date(Math.max(Date.now(), Date.parse(current.conversation.updated_at) + 1)).toISOString();
+      const row = this.db.get("SELECT updated_at FROM conversations WHERE id = ?", [conversationId]);
+      if (!row) throw lingguangErrors.not_found("找不到这场对话");
+      const now = new Date(Math.max(Date.now(), Date.parse(String(row.updated_at)) + 1)).toISOString();
       insertMessage(this.db, conversationId, "user", text, now);
       insertMessage(this.db, conversationId, "assistant", reply.trim(), now);
       this.db.run("UPDATE conversations SET updated_at = ? WHERE id = ?", [now, conversationId]);

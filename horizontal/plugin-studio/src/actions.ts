@@ -255,7 +255,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.sandboxTest, async (caller, input) => {
       caller.signal?.throwIfAborted();
-      return sandbox().start(sandboxed(input.build_uuid, caller.locale ?? null));
+      return sandbox().start(sandboxed(input.build_uuid, caller.locale ?? null), caller.signal);
     }),
     defineAction(pluginStudioActions.sandboxInvoke, async (caller, input) => {
       caller.signal?.throwIfAborted();

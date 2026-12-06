@@ -16,7 +16,7 @@
  * Its reports are feedback; nothing here can refuse a trial install or an install.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -44,6 +44,9 @@ export interface StudioSandboxOptions {
 }
 
 interface Running {
+  /** This start's own staged code and temporary partition: a reset removes these and nothing a later start made. */
+  readonly code: string;
+  readonly data: string;
   readonly definition: PluginDefinition;
   readonly context: PluginStartContext;
   /** Undefined while the build is still starting. */
@@ -90,6 +93,19 @@ const DATA_PREFIX = "molis-work-studio-sandbox-";
 const stopped = () => pluginErrors.state_invalid("沙箱已经停下");
 const cancelled = () => new ActionError("actions.cancelled", "这次调用已取消", { kind: "cancelled" });
 
+/** The caller's own wait on `work`: cancelling ends it at once, whatever `work` is still waiting on (the queue, a start that hangs). */
+function raced<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work;
+  if (signal.aborted) { work.catch(() => undefined); return Promise.reject(cancelled()); }
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(cancelled());
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(value => { signal.removeEventListener("abort", abort); resolve(value); },
+      error => { signal.removeEventListener("abort", abort); reject(error); });
+  });
+}
+const removeEmpty = (folder: string) => { try { rmdirSync(folder); } catch { /* not empty, or gone */ } };
+
 class StudioSandbox implements StudioSandboxPort {
   readonly #home: string;
   readonly #codeRoot: string;
@@ -127,14 +143,14 @@ class StudioSandbox implements StudioSandboxPort {
     return next;
   }
 
-  start(draft: Parameters<StudioSandboxPort["start"]>[0]): Promise<StudioSandboxReport> {
+  start(draft: Parameters<StudioSandboxPort["start"]>[0], signal?: AbortSignal): Promise<StudioSandboxReport> {
     this.folders(draft.build_uuid);
-    return this.#queued(draft.build_uuid, () => this.#start(draft));
+    return raced(this.#queued(draft.build_uuid, () => this.#start(draft)), signal);
   }
 
   invoke(draft: Parameters<StudioSandboxPort["invoke"]>[0], call: Parameters<StudioSandboxPort["invoke"]>[1], signal?: AbortSignal): Promise<StudioSandboxCall> {
     this.folders(draft.build_uuid);
-    return this.#queued(draft.build_uuid, async () => {
+    return raced(this.#queued(draft.build_uuid, async () => {
       signal?.throwIfAborted();
       if (!this.#running.get(draft.build_uuid)?.contribution) {
         const report = await this.#start(draft);
@@ -144,20 +160,28 @@ class StudioSandbox implements StudioSandboxPort {
       const running = this.#running.get(draft.build_uuid);
       if (!running?.contribution) return { ok: false, error: { code: "reset", text: "The sandbox was reset before the call." }, invalidated: [] };
       return this.#invoke(running, draft.locale, call, signal);
-    });
+    }), signal);
   }
 
   /**
    * Stops the draft's sandbox now, without waiting behind its queue: a start or a call that never returns is cut off (its worker ends once
-   * the stop hook's wait is over, and what was waiting on it fails), then its staged code and data are removed.
+   * the stop hook's wait is over, and what was waiting on it fails), then the staged code and data of the instance it stopped are removed:
+   * only those, so a start that began while this reset waited keeps its own.
    */
   async reset(buildUuid: string): Promise<void> {
     const { code, data } = this.folders(buildUuid);
     const running = this.#running.get(buildUuid);
+    if (!running) return;
     this.#running.delete(buildUuid);
-    if (running) await this.#stop(running);
-    rmSync(code, { recursive: true, force: true });
-    rmSync(data, { recursive: true, force: true });
+    await this.#stop(running);
+    this.#discard(running);
+    removeEmpty(code);
+    removeEmpty(data);
+  }
+
+  #discard(running: Pick<Running, "code" | "data">): void {
+    rmSync(running.code, { recursive: true, force: true });
+    rmSync(running.data, { recursive: true, force: true });
   }
 
   async #stop(running: Running): Promise<void> {
@@ -189,7 +213,7 @@ class StudioSandbox implements StudioSandboxPort {
 
   async #start(draft: Parameters<StudioSandboxPort["start"]>[0]): Promise<StudioSandboxReport> {
     await this.reset(draft.build_uuid);
-    const { code, data } = this.folders(draft.build_uuid);
+    const base = this.folders(draft.build_uuid);
     const failed = (problem: StudioSandboxProblem): StudioSandboxReport => ({ ok: false, problems: [problem], actions: [], views: [] });
     let result: { ok?: unknown } | undefined;
     try { result = JSON.parse(readFileSync(join(draft.build, "build-result.json"), "utf8")) as { ok?: unknown }; }
@@ -199,12 +223,20 @@ class StudioSandbox implements StudioSandboxPort {
     try { manifest = parsePluginManifest(JSON.parse(readFileSync(join(draft.build, "manifest.json"), "utf8"))); }
     catch (error) { return failed(problemOf("manifest-invalid", error)); }
     if (manifest.plugin_uuid !== draft.plugin_uuid) return failed({ code: "plugin-uuid-changed", text: "manifest.json names another plugin_uuid than this draft's." });
-    stageStudioBuild(draft.build, code);
-    mkdirSync(data, { recursive: true, mode: 0o700 });
-
-    const release: InstalledRelease = { pluginId: manifest.plugin_uuid, directory: code, publishedAt: new Date().toISOString(), packaged: {
-      manifest, code: { entrySha256: createHash("sha256").update(readFileSync(join(code, PLUGIN_PACKAGE_FILES.entry))).digest("hex") } } };
-    const definition = codePackageDefinition(release, { host: this.options.extensionHost ?? (() => homeExtensionHost(this.#home)) });
+    // This start's own folders, fresh and unguessable, under the draft's: a reset of an earlier instance never reaches them.
+    mkdirSync(base.code, { recursive: true, mode: 0o700 });
+    mkdirSync(base.data, { recursive: true, mode: 0o700 });
+    const code = mkdtempSync(join(base.code, "s-")), data = realpathSync(mkdtempSync(join(base.data, "s-")));
+    let definition: PluginDefinition;
+    try {
+      stageStudioBuild(draft.build, code);
+      const release: InstalledRelease = { pluginId: manifest.plugin_uuid, directory: code, publishedAt: new Date().toISOString(), packaged: {
+        manifest, code: { entrySha256: createHash("sha256").update(readFileSync(join(code, PLUGIN_PACKAGE_FILES.entry))).digest("hex") } } };
+      definition = codePackageDefinition(release, { host: this.options.extensionHost ?? (() => homeExtensionHost(this.#home)) });
+    } catch (error) {
+      this.#discard({ code, data });
+      return failed(problemOf("stage-failed", error));
+    }
     const install_id = `${STUDIO_SANDBOX_PARTITION}:${draft.build_uuid}`, installation_generation = randomUUID();
     // The Manifest's own permissions, in memory for this sandbox only: never the person's grants, never written anywhere.
     const grants = [...new Set(manifest.permissions.map(item => item.permission))];
@@ -215,7 +247,7 @@ class StudioSandbox implements StudioSandboxPort {
         if (!running?.active) throw stopped();
         if (!grants.includes(permission)) throw pluginErrors.grant_denied(`沙箱里的插件没有申报 ${permission}`);
       } };
-    running = { definition, context, contribution: undefined, invalidated: [], active: true,
+    running = { code, data, definition, context, contribution: undefined, invalidated: [], active: true,
       release: () => { running!.active = false; for (const item of releases.splice(0)) { try { item(); } catch { /* released with the sandbox */ } } } };
     const current = running;
     // Known to reset from here on, so a start that never returns can be stopped.
@@ -240,6 +272,7 @@ class StudioSandbox implements StudioSandboxPort {
       // Reset while it was starting: what it started is stopped and nothing of it is kept.
       if (this.#running.get(draft.build_uuid) !== current) {
         await this.#stop(current);
+        this.#discard(current);
         return failed({ code: "reset", text: "The sandbox was reset while the build was starting." });
       }
       const app = contribution.kind === "app" ? contribution : undefined;
@@ -249,8 +282,7 @@ class StudioSandbox implements StudioSandboxPort {
     } catch (error) {
       if (this.#running.get(draft.build_uuid) === current) this.#running.delete(draft.build_uuid);
       await this.#stop(current);
-      rmSync(code, { recursive: true, force: true });
-      rmSync(data, { recursive: true, force: true });
+      this.#discard(current);
       return failed(problemOf("start-failed", error));
     }
   }
@@ -266,21 +298,13 @@ class StudioSandbox implements StudioSandboxPort {
       current_action: { provider_id: running.context.provider_id, capability_id: handler.capability_id, version: handler.version },
       beforeEffect: async () => { signal?.throwIfAborted(); if (!running.active) throw stopped(); },
     } as unknown as ActionExecutionContext;
-    // The caller's cancellation ends the wait at once; the plugin's own call ends with its worker when the sandbox is reset.
-    let abort: (() => void) | undefined;
-    const aborted = new Promise<never>((_resolve, reject) => {
-      if (!signal) return;
-      abort = () => reject(cancelled());
-      if (signal.aborted) abort(); else signal.addEventListener("abort", abort, { once: true });
-    });
-    aborted.catch(() => undefined);
+    // The caller's cancellation also ends this call's turn in the draft's queue, so the calls behind it are not held up by a call nobody waits
+    // for; the plugin's own call ends with its worker when the sandbox is reset.
     try {
-      const output = await Promise.race([Promise.resolve(handler.handle(context, call.input)), aborted]);
+      const output = await raced(Promise.resolve(handler.handle(context, call.input)), signal);
       return { ok: true, output, invalidated: running.invalidated.slice(from) };
     } catch (error) {
       return { ok: false, error: problemOf(error instanceof ActionError ? error.code : "action-failed", error), invalidated: running.invalidated.slice(from) };
-    } finally {
-      if (abort) signal?.removeEventListener("abort", abort);
     }
   }
 }

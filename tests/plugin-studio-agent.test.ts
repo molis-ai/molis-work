@@ -95,7 +95,8 @@ test("SLIM-17 controlling a round: only the person answers its question; a workf
     }
     assert.equal(controls.length, 0, "a refused answer reaches no runtime");
     // A control the round cannot take is refused by its schema before anything acts.
-    await assert.rejects(call("plugin_builder.session.control", { ...answer, control: { kind: "steer", text: "do it" } }));
+    await assert.rejects(call("plugin_builder.session.control", { ...answer, control: { kind: "steer", text: "do it" } }),
+      (error: { code?: string }) => error.code === "actions.input_invalid");
     await call("plugin_builder.session.control", answer);
     await call("plugin_builder.session.control", { ...answer, control: { kind: "pause" } },
       { ...person, actor_kind: "runtime", audience: "workflow", principal: simulatedPrincipal("workflow", "runtime:some-tool") });

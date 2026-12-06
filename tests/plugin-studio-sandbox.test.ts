@@ -115,12 +115,12 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
 
   // Its library is in its own temporary partition; the Home gained only the staged code, which no reader of kept packages sees.
   // In a fresh folder of its own under the temporary root (`mkdtemp`), not at a name anyone can predict.
-  const library = files(data).find(path => path.endsWith(`${draft.build_uuid}/libraries/${draft.plugin_uuid}.db`));
+  const library = files(data).find(path => path.includes(`${draft.build_uuid}/s-`) && path.endsWith(`/libraries/${draft.plugin_uuid}.db`));
   assert.ok(library);
   assert.match(library.split("/")[0]!, /^molis-work-studio-sandbox-[0-9a-f]{16}-.{6}$/u);
   assert.deepEqual(homeFiles(), before,
     "no real partition, permission record, consent or library of the Home was written");
-  assert.ok(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)).includes("index.mjs"));
+  assert.ok(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)).some(path => path.endsWith("/index.mjs")));
   writeFileSync(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, "bundle.json"), "{}");
   assert.deepEqual(new PluginPackageStore(home).releasesOf(draft.plugin_uuid), []);
   assert.equal(new PluginPackageStore(home).scopeOf(draft.plugin_uuid, "studio-draft"), undefined);
@@ -156,9 +156,7 @@ test("SLIM-17 a call that never returns holds up neither reset nor deleting the 
   const controller = new AbortController();
   const waiting = sandbox.invoke(where, { capability_id: "notes.hang", input: {} }, controller.signal);
   setTimeout(() => controller.abort(), 50);
-  const ended = await waiting;
-  assert.equal(ended.ok, false);
-  assert.equal(ended.error?.code, "actions.cancelled");
+  await assert.rejects(waiting, (error: { code?: string }) => error.code === "actions.cancelled");
 
   // Not cancelled: reset still returns, and the hung call ends with the worker.
   const hung = sandbox.invoke(where, { capability_id: "notes.hang", input: {} });
@@ -172,6 +170,49 @@ test("SLIM-17 a call that never returns holds up neither reset nor deleting the 
   assert.deepEqual(await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.delete", version: 1 },
     { build_uuid: draft.build_uuid }), { removed: true });
   assert.equal((await again).ok, false);
+  assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);
+});
+
+/** A draft whose build is `source`, built, and where the sandbox calls find it. */
+async function builtDraft(title: string, source: string, declared: Record<string, unknown> = {}) {
+  const drafts = new StudioDrafts(home, () => join(home, "personal-space"));
+  const draft = await drafts.create(title);
+  const folders = drafts.folders(draft.build_uuid);
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid), ...declared }));
+  writeFileSync(join(folders.draft, "src/index.ts"), source);
+  await drafts.build(draft.build_uuid);
+  return { draft, where: { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null } };
+}
+
+test("SLIM-17 a reset that is still stopping an earlier sandbox never removes a sandbox started after it", async () => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  // Its stop hook takes a while, so the reset is still stopping it when the next start stages its code and opens its library.
+  const slowStop = NOTES_PLUGIN.replace("export default {", "export default {\n  stop() { return new Promise(resolve => setTimeout(resolve, 300)); },");
+  const { draft, where } = await builtDraft("Slow stop", slowStop);
+  assert.equal((await sandbox.start(where)).ok, true);
+  const resetting = sandbox.reset(draft.build_uuid);
+  const starting = sandbox.start(where);
+  await resetting;
+  assert.equal((await starting).ok, true);
+  const added = await sandbox.invoke(where, { capability_id: "notes.add", input: { text: "kept" } });
+  assert.equal(added.ok, true, JSON.stringify(added.error));
+  assert.ok(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)).some(path => path.endsWith("index.mjs")), "the new start's code is still staged");
+  assert.ok(files(data).some(path => path.includes(draft.build_uuid) && path.endsWith(`libraries/${draft.plugin_uuid}.db`)), "the new start's library is still there");
+  assert.deepEqual((await sandbox.invoke(where, { capability_id: "notes.list", input: {} })).output, ["kept"]);
+  await sandbox.reset(draft.build_uuid);
+});
+
+test("SLIM-17 a caller who cancels stops waiting on a start that hangs, and on the calls queued behind it", async () => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const { draft, where } = await builtDraft("Hangs on start", "export default { start() { return new Promise(() => {}); } };\n", { databases: undefined });
+  const starting = new AbortController(), calling = new AbortController();
+  const start = sandbox.start(where, starting.signal);
+  const call = sandbox.invoke(where, { capability_id: "notes.list", input: {} }, calling.signal);
+  setTimeout(() => { starting.abort(); calling.abort(); }, 50);
+  await assert.rejects(start, (error: { code?: string }) => error.code === "actions.cancelled");
+  await assert.rejects(call, (error: { code?: string }) => error.code === "actions.cancelled");
+  // The start that hangs is still cut off by a reset.
+  await sandbox.reset(draft.build_uuid);
   assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);
 });
 

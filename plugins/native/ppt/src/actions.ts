@@ -19,7 +19,7 @@ import { pptErrors } from "./error.js";
 
 const text = { type: "string" }, id = { ...text, minLength: 1, pattern: "\\S" }, version = { type: "integer", minimum: 1 };
 const color = { ...text, pattern: "^#[0-9a-fA-F]{6}$" };
-const slideFields = { id: text, title: text, bullets: { ...array(text), maxItems: 12 }, notes: text, order: { type: "integer" } };
+const slideFields = { id: text, title: text, bullets: array(text), notes: text, order: { type: "integer" } };
 const slide = object({ ...slideFields, added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 }, copy_of: text }, Object.keys(slideFields));
 const recordFields = { id, project_id: id, title: text, description: text, color_primary: color, color_background: color, color_text: color,
   slides: array(slide), created_at: text, updated_at: text, version, artifact_id: text, artifact_version: { type: "integer", minimum: 0 } };
@@ -55,8 +55,8 @@ export const pptActions = {
   list: define<PageRequest, Page<PptRecord> & { ai_available: boolean; ai_unavailable_reason: string | null }>("list", 1, "演示稿列表", "按游标读取当前项目的演示稿及 AI 大纲可用性", "query", object(pageFields, []),
     object({ items: array(record), ...pageResult, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
   get: define<{ id: string }, { presentation: PptRecord }>("get", 1, "读取演示稿", "读取幻灯片、配色、版本和发布状态；id 来自列表或创建结果", "query", object({ id }), changed),
-  create: define<{ title?: string }, { presentation: PptRecord }>("create", 1, "新建演示稿", "创建带一页空白幻灯片的演示稿", "local_write", object({ title: { ...text, maxLength: 80 } }, []), changed),
-  update: define<Edit, { presentation: PptRecord }>("update", 1, "编辑演示稿", "替换指定字段或整组幻灯片。先读后改时带上读到的版本（read_version）和改过的幻灯片（edited）：别处在那之后加的、改的幻灯片会留下，同一页两边都改了就两份都留，另一份标为「另一处的修改」；只带 read_version 不带 edited 时，与存着的不同之处都算这次改的。", "local_write", object({ ...identity, read_version: version, edited: array(text), title: { ...text, maxLength: 80 }, description: { ...text, maxLength: 2000 }, color_primary: color, color_background: color, color_text: color,
+  create: define<{ title?: string }, { presentation: PptRecord }>("create", 1, "新建演示稿", "创建带一页空白幻灯片的演示稿", "local_write", object({ title: text }, []), changed),
+  update: define<Edit, { presentation: PptRecord }>("update", 1, "编辑演示稿", "替换指定字段或整组幻灯片。先读后改时带上读到的版本（read_version）和改过的幻灯片（edited）：别处在那之后加的、改的幻灯片会留下，同一页两边都改了就两份都留，另一份标为「另一处的修改」；只带 read_version 不带 edited 时，与存着的不同之处都算这次改的。", "local_write", object({ ...identity, read_version: version, edited: array(text), title: text, description: text, color_primary: color, color_background: color, color_text: color,
     slides: { ...array(object(slideFields, [])), minItems: 1 } }, ["id"]), changed),
   delete: define<Identity, { ok: true }>("delete", 1, "删除演示稿", "删除当前项目演示稿，待恢复的成果发布需先完成", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
   export: define<Identity, { filename: string; mime_type: "application/json"; content: string }>("export", 1, "导出演示稿 JSON", "返回已保存演示稿的完整 JSON、文件名和 MIME 类型；不是 PPTX", "query", object(identity, ["id"]), object({ filename: text, mime_type: { const: "application/json" }, content: text })),

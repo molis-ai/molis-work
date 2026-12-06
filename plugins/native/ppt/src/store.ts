@@ -270,13 +270,10 @@ function blankSlide(order: number): PptSlide {
 }
 
 function normalizeTitle(value: string): string {
-  const title = value.trim() || "未命名演示稿";
-  if ([...title].length > 80) throw pptErrors.invalid("标题须为 1 到 80 个字");
-  return title;
+  return value.trim() || "未命名演示稿";
 }
 
 function normalizeDescription(value: string): string {
-  if ([...value].length > 2000) throw pptErrors.invalid("说明须为 0 到 2000 个字");
   return value;
 }
 
@@ -294,9 +291,9 @@ function normalizeSlides(value: readonly PptSlideInput[]): PptSlide[] {
   if (new Set(identities).size !== identities.length) throw pptErrors.invalid("幻灯片标识不能重复");
   return value.map((slide, index) => ({
     id: slide.id || crypto.randomUUID(),
-    title: [...String(slide.title ?? "").trim()].slice(0, 80).join(""),
+    title: String(slide.title ?? "").trim(),
     bullets: normalizeBullets(slide.bullets),
-    notes: [...String(slide.notes ?? "")].slice(0, 2000).join(""),
+    notes: String(slide.notes ?? ""),
     order: index + 1,
     // A carried or stored list keeps its stamps; a save restamps through `stampItems`.
     ...stamp("added_at_version", slide.added_at_version), ...stamp("changed_at_version", slide.changed_at_version),
@@ -307,8 +304,7 @@ function normalizeSlides(value: readonly PptSlideInput[]): PptSlide[] {
 function normalizeBullets(value: unknown): string[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw pptErrors.invalid("要点须是列表");
-  if (value.length > 12) throw pptErrors.invalid("每页最多 12 条要点");
-  return value.map((item) => [...String(item ?? "").trim()].slice(0, 200).join("")).filter((item) => item.length > 0);
+  return value.map((item) => String(item ?? "").trim()).filter((item) => item.length > 0);
 }
 
 /** A carried deck's record, as `exportRecord` wrote it; checked by the same rules an edit is, before a row is written. */

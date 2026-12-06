@@ -59,7 +59,8 @@ export async function pullWebQuery(home: string, request: WebQueryRequest, run: 
       budget: { read_pages: request.read_pages, pages_read: 0 } };
   }
   run.current();
-  const receipts: Record<string, unknown>[] = [{ step: "search", source_id: found.source.source_id, results: found.results.length }];
+  // Asked for and answered, as they are: a service whose own API returns fewer answers with fewer, and nothing here cuts.
+  const receipts: Record<string, unknown>[] = [{ step: "search", source_id: found.source.source_id, requested: request.read_pages, returned: found.results.length }];
   const materials: SourcePullMaterial[] = [];
   for (const result of found.results.slice(0, request.read_pages)) {
     let page: MaterialSourceContent;

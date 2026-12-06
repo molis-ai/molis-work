@@ -76,6 +76,21 @@ test("a fake-IP answer without a configured proxy is still refused before any co
   assert.equal(seen.recordQueries, 0, "system address records are only queried when a proxy is configured");
 });
 
+test("C-04 a web query result on a private network, or whose page redirects there, is not read: the page is refused and a receipt says so", { timeout: 15_000 }, async t => {
+  for (const result of ["private", "redirect-private"] as const) {
+    await t.test(result, async t => {
+      const f = fixture(t);
+      const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false, result });
+      const pulled = await port(f).pull(webQuery(), run());
+      assert.deepEqual([pulled.outcome, pulled.materials.length], ["failed", 0], "nothing of the private page is kept");
+      const page = pulled.receipts.find(receipt => (receipt as { step?: string }).step === "page") as { url?: string; errorCode?: string } | undefined;
+      assert.equal(page?.errorCode, "material.source.private_address");
+      assert.equal(page?.url, result === "private" ? "https://intranet.example/notes" : "https://research.example/interviews");
+      assert.deepEqual(seen.calls, result === "private" ? ["search"] : ["search", "page"], "no request reaches the private address");
+    });
+  }
+});
+
 test("C-04 D-19 SOCKS-only refuses AnySearch and the Feed pull before dispatch and the pull can retry", async t => {
   const f = fixture(t);
   const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });

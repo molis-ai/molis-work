@@ -3,12 +3,10 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SearchHostTransportPort } from "@adeptify/search-evidence-layer/host/node";
 import {
   createEvidenceContentStore, LocalSqliteStorage, LOCAL_OPAQUE_BLOB_SCHEMA_SQL, type SecretStore,
 } from "@molis-ai/molis-work-storage";
-import { createSearchEvidenceRuntime } from "../apps/local-host/dist/search-evidence-runtime.js";
-import { type IntelligenceCollectRequest } from "@molis-ai/molis-work-app-local-host";
+import { buildSourcePullIntent, createSourcePullRuntime, type IntelligenceCollectRequest } from "@molis-ai/molis-work-app-local-host";
 
 function fixture(t: test.TestContext) {
   const directory = mkdtempSync(join(tmpdir(), "shared-search-"));
@@ -28,46 +26,37 @@ function fixture(t: test.TestContext) {
   t.after(() => { storage.close(); rmSync(directory, { recursive: true, force: true }); });
   return { directory, storage, secrets, content };
 }
+// The platform's search layer composition (SEL), which since 113-5 ⑥ serves only the public feeds: a web query goes through the default
+// web search source instead (`tests/anysearch-single-owner.test.ts`).
 function request(): IntelligenceCollectRequest {
-  const selectors = [{ kind: "provider" as const, value: "anysearch" }, { kind: "channel" as const, value: "web" as const },
-    { kind: "source_definition" as const, namespace: "app" as const, value: "anysearch" }];
-  return {
-    schema: "search-intent-v1", operationId: crypto.randomUUID(), goal: "Collect public evidence", taskProfile: "market_opportunity_research",
-    mode: "exact", input: { kind: "query", query: "interview evidence" }, sourcePolicy: { required: selectors, allowed: selectors },
-    budget: { maxProviderCalls: 1, maxFetchExtractCalls: 1, maxModelInputTokens: 0, maxModelOutputTokens: 0, maxMaterials: 1, maxBytes: 1_048_576, maxConcurrency: 1, deadlineMs: 30_000 },
-    partialPolicy: "allow_partial", resultProfile: "materials_v1",
-  };
+  return buildSourcePullIntent({ kind: "public_feed", operation_id: crypto.randomUUID(), source_name: "Research", definition_id: "custom-rss", address: "https://example.com/feed.xml" });
 }
+const FEED = `<?xml version="1.0"?><rss version="2.0"><channel><title>Research</title><link>https://example.com/</link>
+  <item><guid>https://example.com/posts/interviews</guid><title>Interview research</title><link>https://example.com/posts/interviews</link>
+  <description>Users review interviews by linking each conclusion to the original words.</description><pubDate>Sat, 30 Aug 2026 08:00:00 GMT</pubDate></item>
+</channel></rss>`;
 
-test("public search executes and replays persisted SEL evidence without Feed source composition", { timeout: 15_000 }, async t => {
+test("a feed pull executes and replays persisted SEL evidence", { timeout: 15_000 }, async t => {
   const f = fixture(t);
-  const calls: string[] = [];
-  const transport: SearchHostTransportPort = {
-    async execute(call) {
-      const rpc = call.request.body as { id: string; params: { name: string } };
-      calls.push(rpc.params.name);
-      const data = rpc.params.name === "extract" ? { markdown: "# Research source\n\nUsers review interviews by linking each conclusion to the original words." }
-        : { results: [{ url: "https://research.example/interviews", title: "Interview research", snippet: "Original evidence" }] };
-      return { status: 200, body: { jsonrpc: "2.0", id: rpc.id, result: { content: [{ type: "text", text: JSON.stringify(data) }] } } };
-    },
-  };
-  const options = { db: f.storage.db, secretStore: f.secrets, content: f.content, queryTransport: transport };
-  let runtime = createSearchEvidenceRuntime(options);
+  const fetched: string[] = [];
+  const fetch = async (input: string | URL) => { fetched.push(String(input)); return new Response(FEED, { status: 200, headers: { "content-type": "application/rss+xml" } }); };
+  const options = { db: f.storage.db, secretStore: f.secrets, content: f.content, fetch };
+  let runtime = createSourcePullRuntime(options);
   try {
     const input = request();
     const result = await runtime.intelligenceCollect.executeExact(input);
-    assert.equal(result.materials[0]?.canonicalUrl, "https://research.example/interviews");
+    assert.equal(result.materials[0]?.canonicalUrl, "https://example.com/posts/interviews");
     assert.match(f.content.read(result.materials[0]!.contentRef), /linking each conclusion/);
-    assert.deepEqual(calls, ["search", "extract"]);
+    assert.deepEqual(fetched, ["https://example.com/feed.xml"]);
     await runtime.shutdown();
-    runtime = createSearchEvidenceRuntime(options);
+    runtime = createSourcePullRuntime(options);
     const replay = await runtime.intelligenceCollect.executeExact(input);
     assert.deepEqual(replay.materials, result.materials);
-    assert.equal(calls.length, 2, "terminal intent is replayed from the same persistent ledger");
+    assert.equal(fetched.length, 1, "terminal intent is replayed from the same persistent ledger");
     await assert.rejects(runtime.intelligenceCollect.executeExact({ ...request(), principalRef: "another-user" } as never), /must not include principalRef/);
     const denied = await runtime.intelligenceCollect.executeExact({ ...request(), sourcePolicy: { required: [], allowed: [] } });
     assert.equal(denied.materials.length, 0);
-    assert.equal(calls.length, 2, "an unpinned query cannot perform provider I/O");
+    assert.equal(fetched.length, 1, "an unpinned feed cannot perform provider I/O");
   } finally { await runtime.shutdown(); }
 });
 
@@ -75,7 +64,7 @@ test("shared search shutdown aborts in-flight work and waits for transport clean
   const f = fixture(t);
   const entered = Promise.withResolvers<void>(), aborted = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let requests = 0, transportStopped = false, closed = false;
-  const runtime = createSearchEvidenceRuntime({ db: f.storage.db, secretStore: f.secrets, content: f.content, queryTransport: {
+  const runtime = createSourcePullRuntime({ db: f.storage.db, secretStore: f.secrets, content: f.content, transport: {
     async execute(call) {
       requests++; entered.resolve();
       call.signal.addEventListener("abort", () => aborted.resolve(), { once: true });
@@ -108,7 +97,7 @@ test("shared search shutdown aborts in-flight work and waits for transport clean
 test("W5-01-ALC-LIFE-08: real SEL composition retries failed transport cleanup without repeating successful children", async t => {
   const f = fixture(t);
   let attempts = 0;
-  const runtime = createSearchEvidenceRuntime({ db: f.storage.db, secretStore: f.secrets, content: f.content, queryTransport: {
+  const runtime = createSourcePullRuntime({ db: f.storage.db, secretStore: f.secrets, content: f.content, transport: {
     async execute() { throw new Error("no request expected"); },
     async shutdown() { if (++attempts === 1) throw new Error("transport close failed once"); },
   } });

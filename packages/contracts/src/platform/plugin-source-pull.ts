@@ -60,12 +60,20 @@ interface SourcePullBase {
 /**
  * What a plugin may ask the platform to fetch. Closed on purpose: a public feed (a catalog entry, or one of the integration's addressed
  * definitions with the address a person gave) and the HTTP cursor of the last pull, or a query. No headers, method, redirect or proxy
- * setting, no provider, no budget: where the request goes is decided by the public-feed integration's own allowlists and the platform's
- * web search service, whose key the plugin never sees (M10: the kinds and the vocabulary are the integration's declarations).
+ * setting, no provider: where the request goes is decided by the public-feed integration's own allowlists, and a query by the person's
+ * default web search source, whose key the plugin never sees (M10: the kinds and the vocabulary are the integration's declarations).
  */
 export type SourcePullRequest =
   | (SourcePullBase & { readonly kind: "public_feed"; readonly definition_id: string; readonly address?: string; readonly cursor?: unknown })
-  | (SourcePullBase & { readonly kind: "web_query"; readonly query: string });
+  | (SourcePullBase & {
+    readonly kind: "web_query";
+    readonly query: string;
+    /**
+     * How many of the first search results the platform reads the page of, with its public link reader; each page read is one material.
+     * The plugin's own choice: the platform fixes no number.
+     */
+    readonly pages: number;
+  });
 
 export type SourcePullKind = SourcePullRequest["kind"];
 

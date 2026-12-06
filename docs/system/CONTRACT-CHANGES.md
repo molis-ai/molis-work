@@ -611,6 +611,12 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **宿主：** 平台默认网页搜索的所有来源都经 `WebSearchDriver` 搜，失败按同一套说法转述；内置 AnySearch 是宿主自带的驱动，仍只经唯一的 AnySearch 传输（S-10）出站，不用给它的 `fetch`。删去内置来源的单独路径与搜索词截到 2,000 字的静默截断，搜索词整句发出。AnySearch 除「查得太快」以外的失败，说法从「AnySearch 这次没有返回结果」改为与其他来源相同的「没能完成这次搜索」。
   - **对调用方：** 目录插件的搜索在没有密钥时不发请求、按需要连接拒；把 `signal` 交给自己的请求。外部插件作者：实现 `WebSearchDriver` 的可以读 `signal`；读 `token` 的要处理它不在的情况。
   - **快照：** `tooling/gates/api/contracts/platform/integration-drivers.txt` 已刷新。
+- **第 113 批 N 线 113-5 ⑥：插件的网页查询改走本人选的默认网页搜索源，页数由插件声明，SEL 只留 RSS**（2026-12-06；B-15、D5-05；用户弹窗原话「改用我选的默认搜索源（推荐）」；开发前阶段原地改，零迁移）：
+  - **`platform/plugin-source-pull`：** `SourcePullRequest` 的 `web_query` 加必填 `pages`（正整数）：平台读前几条结果的网页正文，由插件自己定，平台不写死、不给默认值。缺、非正整数一律 `plugin.source_pull_request_invalid`。
+  - **`services/web-search`：** `WebSearchUse.audience` 多一个取值 `plugin`（插件的网页查询拉取），设置页「网页搜索」显示为插件的来源同步。
+  - **宿主：** `web_query` 经 `runWebSearch`（本人当前的默认来源与同一个 `WebSearchDriver`）搜一次，再用公网「读取链接」读取器读每条结果的网页正文（C-04）；默认来源用不了或没搜到时结果为 `failed`，回执带 `connector.web_search.*` 码，不改用别的来源。网页查询不再建 SEL 检索记录，同一 `operation_id` 重试会重新搜索。删去 `createAnySearchRuntime`、`search-query-routes.ts` 与 `search-evidence-runtime.ts`，`createSourcePullRuntime` 只装配 RSS；`@molis-ai/molis-work-app-local-host` 不再导出 `createSearchEvidenceRuntime`，新导出 `buildSourcePullIntent`（只收 `public_feed`）。
+  - **Feed：** 网页查询来源的 `definition_id` 由 `anysearch` 改为 `web-search`，拉取请求声明 `pages: 3`。
+  - **对调用方：** 仓内消费者（Feed、宿主、测试）同批改完。外部插件作者发 `web_query` 时要带 `pages`。
 - **第 113 批 kernel 补修：平台不再强制带读取版本（D-29，用户 2026-12-02「按原计划去掉」）**：开发前阶段，原地改、不留兼容。
   - **`platform/actions`：** 删除错误码 `actions.version_required`。内核整删 `version-precondition.ts`，`@molis-ai/molis-work-kernel` 不再导出 `assertActionCommandInput`；助理 preflight 改用 `assertActionInput`，与派发同一份 Schema 校验。
   - **对调用方：** AI、MCP、工作流、页面都只按动作自己的 Schema 校验。Schema 里写成可选的读取版本（`expected_version`、`expected_revision`、`expected_revisions`、`expected_updated_at`）不带也能改；带了而对不上，由事实主人按自己的规则拒绝（如 `todo.conflict`、判断规则的 `functions.draft_stale`）；Schema 写成必填的，缺了对谁都是 `actions.input_invalid`。原来按 `actions.version_required` 让模型「先读再改」的提示照旧有效，换成看主人的冲突码。

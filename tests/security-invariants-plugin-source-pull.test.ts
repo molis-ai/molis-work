@@ -261,7 +261,7 @@ test("S-97 RAC-1017: a request is the kind's own fields and nothing else, and a 
   await refused({ kind: "public_feed", ...base, definition_id: "" }, "plugin.source_pull_request_invalid");
   await refused({ kind: "ftp", ...base, definition_id: entry.id }, "plugin.source_pull_request_invalid");
   await refused({ kind: "public_feed", operation_id: "has space", source_name: "n", definition_id: entry.id }, "plugin.source_pull_request_invalid");
-  await refused({ kind: "web_query", ...base, query: "weather" }, "plugin.source_pull_permission_undeclared");
+  await refused({ kind: "web_query", ...base, query: "weather", pages: 3 }, "plugin.source_pull_permission_undeclared");
   await assert.rejects(probe.in(services => services.sourcePull!.pull!({ kind: "public_feed", ...base, definition_id: entry.id }, {} as never)), code("plugin.source_pull_hold_invalid"));
   // Addresses the platform will not fetch are refused before anything leaves (S-10), and a catalog entry that does not exist is not a source.
   for (const feed_url of ["https://127.0.0.1/feed.xml", "http://example.com/feed.xml", "https://10.0.0.5/feed.xml", "https://user:pw@example.com/feed.xml"]) {
@@ -304,12 +304,18 @@ test("S-97 RAC-1019: forgetting search records takes the pull's own, in this pro
 test("S-97 RAC-1016: a web query is planned without leaving, and a query that is too short is refused", { timeout: 120_000 }, async t => {
   const f = await fixture(t);
   const probe = await f.start("pullquery", [QUERY]);
-  const request: SourcePullRequest = { kind: "web_query", operation_id: "pull-query-1", source_name: "Weather", query: "  weather   in   Oslo " };
+  const request: SourcePullRequest = { kind: "web_query", operation_id: "pull-query-1", source_name: "Weather", query: "  weather   in   Oslo ", pages: 3 };
   const planned = await probe.in(services => services.sourcePull!.plan!(request)) as { intent_fingerprint: string };
   const again = await probe.in(services => services.sourcePull!.plan!({ ...request, query: "weather in Oslo" })) as { intent_fingerprint: string };
+  const fewer = await probe.in(services => services.sourcePull!.plan!({ ...request, pages: 1 })) as { intent_fingerprint: string };
   assert.match(planned.intent_fingerprint, /^sha256:/u);
   assert.equal(planned.intent_fingerprint, again.intent_fingerprint, "the query is normalized the way the Feed normalizes it");
+  assert.notEqual(planned.intent_fingerprint, fewer.intent_fingerprint, "how many pages are read is the plugin's choice and part of the pull");
   await assert.rejects(probe.in(services => services.sourcePull!.plan!({ ...request, query: "x" })), code("actions.input_invalid"));
+  // 113-5 ⑥: how many result pages the platform reads is the plugin's declaration, a positive whole number; the platform has no default.
+  for (const pages of [undefined, 0, -1, 1.5, "3"]) {
+    await assert.rejects(probe.in(services => services.sourcePull!.plan!({ ...request, pages } as unknown as SourcePullRequest)), code("plugin.source_pull_request_invalid"), String(pages));
+  }
   await assert.rejects(probe.in(services => services.sourcePull!.plan!({ kind: "public_feed", operation_id: "pull-query-2", source_name: "n", definition_id: f.catalog[0]!.id })), code("plugin.source_pull_permission_undeclared"));
   assert.deepEqual(f.fetched, []);
 });

@@ -31,7 +31,7 @@ export interface WebSearchUse {
   readonly title: string;
   readonly account_label?: string | null;
   readonly used_at: string;
-  /** Who asked, as the action catalog names the caller's audience: `user`, `agent` or `mcp`. */
+  /** Who asked, as the action catalog names the caller's audience (`user`, `agent` or `mcp`), or `plugin` for a plugin's web query pull. */
   readonly audience: string;
 }
 

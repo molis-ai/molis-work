@@ -4,8 +4,7 @@ import { createCipheriv, createHash, scryptSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SearchHostTransportPort } from "@adeptify/search-evidence-layer/host/node";
-import { createSearchEvidenceRuntime, type IntelligenceCollectRequest } from "@molis-ai/molis-work-app-local-host";
+import { buildSourcePullIntent, createSourcePullRuntime, type IntelligenceCollectRequest } from "@molis-ai/molis-work-app-local-host";
 import {
   createEvidenceContentStore, createFileSecretStore, createLazyFileSecretStore, inspectSealedSecretsSnapshot,
   LocalSqliteStorage, LOCAL_OPAQUE_BLOB_SCHEMA_SQL, resetSecretStoreCache, runWithMolisWorkHome,
@@ -84,16 +83,13 @@ test("S-12 N30: passphrase vaults use the current salt and refuse earlier-salt c
   assert.deepEqual(homeStorageTree(home), before);
 });
 
+/** A custom RSS pull: the search layer serves only the feeds (113-5 ⑥). */
 function request(): IntelligenceCollectRequest {
-  const selectors = [{ kind: "provider" as const, value: "anysearch" }, { kind: "channel" as const, value: "web" as const },
-    { kind: "source_definition" as const, namespace: "app" as const, value: "anysearch" }];
-  return {
-    schema: "search-intent-v1", operationId: crypto.randomUUID(), goal: "Collect public evidence", taskProfile: "market_opportunity_research",
-    mode: "exact", input: { kind: "query", query: "interview evidence" }, sourcePolicy: { required: selectors, allowed: selectors },
-    budget: { maxProviderCalls: 1, maxFetchExtractCalls: 1, maxModelInputTokens: 0, maxModelOutputTokens: 0, maxMaterials: 1, maxBytes: 1_048_576, maxConcurrency: 1, deadlineMs: 30_000 },
-    partialPolicy: "allow_partial", resultProfile: "materials_v1",
-  };
+  return buildSourcePullIntent({ kind: "public_feed", operation_id: crypto.randomUUID(), source_name: "Evidence", definition_id: "custom-rss", address: "https://example.com/feed.xml" });
 }
+const FEED = `<?xml version="1.0"?><rss version="2.0"><channel><title>Evidence</title><link>https://example.com/</link>
+  <item><guid>https://example.com/posts/current</guid><title>Current evidence</title><link>https://example.com/posts/current</link>
+  <description>Retained public evidence</description><pubDate>Sat, 30 Aug 2026 08:00:00 GMT</pubDate></item></channel></rss>`;
 
 test("S-12 N37: one search intent namespace reopens and replays; its missing key refuses without another ledger or key", { timeout: 15_000 }, async t => {
   secretEnvironment(t, "file");
@@ -103,19 +99,13 @@ test("S-12 N37: one search intent namespace reopens and replays; its missing key
   const secrets = createLazyFileSecretStore(directory);
   const content = createEvidenceContentStore({ secretStore: secrets, rootDirectory: join(directory, "security", "evidence") });
   let calls = 0;
-  const transport: SearchHostTransportPort = { async execute(call) {
-    calls++;
-    const rpc = call.request.body as { id: string; params: { name: string } };
-    const data = rpc.params.name === "extract" ? { markdown: "# Retained public evidence" }
-      : { results: [{ url: "https://research.example/current", title: "Current evidence", snippet: "Original source" }] };
-    return { status: 200, body: { jsonrpc: "2.0", id: rpc.id, result: { content: [{ type: "text", text: JSON.stringify(data) }] } } };
-  } };
-  const open = () => createSearchEvidenceRuntime({ db: storage.db, secretStore: secrets, content, queryTransport: transport });
+  const fetch = async () => { calls++; return new Response(FEED, { status: 200, headers: { "content-type": "application/rss+xml" } }); };
+  const open = () => createSourcePullRuntime({ db: storage.db, secretStore: secrets, content, fetch });
   let runtime = open();
   t.after(async () => { await runtime.shutdown(); storage.close(); resetSecretStoreCache(); rmSync(directory, { recursive: true, force: true }); });
   const input = request(), original = await runtime.intelligenceCollect.executeExact(input);
   assert.equal(original.materials.length, 1);
-  assert.equal(calls, 2);
+  assert.equal(calls, 1);
   const namespaces = () => (storage.db.prepare("SELECT DISTINCT namespace FROM opaque_blobs ORDER BY namespace").all() as Array<{ namespace: string }>).map(row => row.namespace);
   const storedNamespaces = namespaces();
   assert.ok(storedNamespaces.includes("search-evidence-layer/molis-work/search-store-v1/control/v1"));
@@ -124,7 +114,7 @@ test("S-12 N37: one search intent namespace reopens and replays; its missing key
   await runtime.shutdown(); storage.close(); resetSecretStoreCache();
   storage = new LocalSqliteStorage(dbPath); runtime = open();
   assert.deepEqual((await runtime.intelligenceCollect.executeExact(input)).materials, original.materials);
-  assert.equal(calls, 2, "a reopened intent returns the same stored evidence without provider I/O");
+  assert.equal(calls, 1, "a reopened intent returns the same stored evidence without provider I/O");
   await runtime.shutdown();
 
   const controlRef = "search-evidence-layer/molis-work/search-store-v1/control-key/v1", key = secrets.get(controlRef);
@@ -135,12 +125,12 @@ test("S-12 N37: one search intent namespace reopens and replays; its missing key
   runtime = open();
   await assert.rejects(runtime.intelligenceCollect.executeExact(input), { code: "persistence_failed" });
   await assert.rejects(runtime.intelligenceCollect.executeExact(request()), { code: "persistence_failed" });
-  assert.equal(calls, 2);
+  assert.equal(calls, 1);
   assert.deepEqual(rows(), beforeRows);
   assert.deepEqual(homeStorageTree(join(directory, "security")), beforeFiles);
   const vault = JSON.parse(readFileSync(join(directory, "security", "secrets.json"), "utf8"));
   assert.deepEqual(Object.keys(vault.entries), ["system:evidence:content-key:v1"], "no alternate control key is generated");
   secrets.put(controlRef, key);
   assert.deepEqual((await runtime.intelligenceCollect.executeExact(input)).materials, original.materials);
-  assert.equal(calls, 2, "restoring the original key makes the existing ledger readable again");
+  assert.equal(calls, 1, "restoring the original key makes the existing ledger readable again");
 });

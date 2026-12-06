@@ -15,10 +15,13 @@ import { activeLocale } from "../web-locale.js";
 
 /**
  * A reply's text drawn as HTML, by language, the work's objects and the text itself (B-08): every read of a view drew every reply
- * of every round again. Without a request language the text is drawn each time.
+ * of every round again. Without a request language the text is drawn each time. The cache's own memory floor, not a limit on
+ * replies: what it keeps (keys and HTML together) stays under this many characters, the longest-unused going first; a reply larger
+ * than all of it is drawn and not kept.
  */
-const DRAWN_TEXT_MAX = 512;
+const DRAWN_TEXT_CHARS = 4 * 1024 * 1024;
 const drawnText = new Map<string, string>();
+let drawnChars = 0;
 function replyHtml(text: string, objects: AssistantWorkView["objects"], objectsKey: string, say: (text: string, values?: Record<string, string | number>) => string): string {
   const locale = activeLocale();
   if (!locale) return assistantTextHtml(text, objects, say);
@@ -30,11 +33,14 @@ function replyHtml(text: string, objects: AssistantWorkView["objects"], objectsK
     return drawn;
   }
   const html = assistantTextHtml(text, objects, say);
+  const size = key.length + html.length;
+  if (size > DRAWN_TEXT_CHARS) return html;
   drawnText.set(key, html);
-  while (drawnText.size > DRAWN_TEXT_MAX) {
-    const oldest = drawnText.keys().next().value;
-    if (oldest === undefined) break;
+  drawnChars += size;
+  for (const [oldest, kept] of drawnText) {
+    if (drawnChars <= DRAWN_TEXT_CHARS) break;
     drawnText.delete(oldest);
+    drawnChars -= oldest.length + kept.length;
   }
   return html;
 }

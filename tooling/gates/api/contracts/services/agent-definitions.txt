@@ -20,9 +20,7 @@ export type AgentDefinitionSource = {
 } | {
     kind: "plugin";
     plugin_id: string;
-    plugin_version: string;
     title: string;
-    publisher_signature?: string;
     state?: "enabled" | "disabled";
 };
 
@@ -176,10 +174,11 @@ export interface SkillRef {
     source: {
         kind: "plugin";
         plugin_id: string;
-        plugin_version: string;
-        publisher_signature: string;
     };
     skill_id: string;
+}
+
+export interface SkillSelection extends SkillRef {
     version: number;
     install_id: string;
     installation_generation: string;

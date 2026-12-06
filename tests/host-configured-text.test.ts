@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { createServer, type Server } from "node:http";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createFileSecretStore, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, LocalSqliteStorage, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { UNMARKED_IMAGES_NOTE } from "@molis-ai/molis-work-service-agent-host";
@@ -467,7 +467,11 @@ test("protocol, cache preference, cancellation and scoped Home are preserved on 
   f.catalog.models.upsert({ ...f.catalog.models.get("anthropic")!, base_url: f.modelOrigin + "/v1/messages" });
   f.answer(async () => ({ content: [{ type: "text", text: "Anthropic reply" }] }));
   const complete = runWithMolisWorkHome(f.home, () => hostCompleteText())!;
-  assert.equal(await complete("cache this material"), "Anthropic reply");
+  // B-04: one call opens the model catalog once, however often it checks the settings it reads through it.
+  const closes = mock.method(LocalSqliteStorage.prototype, "close");
+  try { assert.equal(await complete("cache this material"), "Anthropic reply"); }
+  finally { closes.mock.restore(); }
+  assert.equal(closes.mock.calls.filter(call => (call.this as LocalSqliteStorage).path === join(f.home, "projects", "catalog.db")).length, 1);
   assert.equal(f.requests[0]!.url, "/v1/messages");
   assert.equal(f.requests[0]!.headers["x-api-key"], "anthropic-fixture-key");
   assert.equal(f.requests[0]!.headers.authorization, undefined);

@@ -7,6 +7,7 @@ import { prologueProtocolFor, promptIncludesCache, windowOutputCeiling, inferenc
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MINIMAX_ANTHROPIC_BASE_URL } from "./model-provider-templates.js";
 import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
+import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
 import { connectorChangeMark } from "./connector-lifecycle.js";
@@ -104,26 +105,28 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
       const selected = selectConfiguredTextModel(home, opened.store, options.selection);
       if (selected) {
         const selection = { provider_id: selected.provider.provider_id, model_id: selected.model.model_id };
-        const current = () => configuredTextModelSnapshot(home, selection);
         return async (prompt, request) => {
           validatePrompt(prompt); request?.signal?.throwIfAborted();
-          const before = current();
-          if (!before) throw unavailable();
-          assertVisionInput(request, before.model.vision);
-          const sent = withUnmarkedImagesNote(request, before.model.vision);
-          const config = { ...before.provider, model_id: before.model.model_id,
-            ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }) };
-          // A model reached without a key (D-30) is sent none: an empty reference names no key to the runtime.
-          const keyless = before.provider.auth_mode === "none";
-          const apiKey = keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
-          if (!keyless && !apiKey) throw unavailable();
-          const bound = textModelBinding(home, before);
-          const changed = () => textModelBinding(home, current()) !== bound;
-          if (changed()) throw unavailable();
-          return guardedGeneration(() => completeTextRequest(config, keyless ? "" : before.provider.credential_ref, () => {
-            if (changed()) throw unavailable();
-            return apiKey;
-          }, prompt, home, sent, options.resolveInference, changed), changed);
+          const catalog = callCatalog(home);
+          try {
+            const current = () => catalog.read(store => configuredTextModelSnapshot(home, store, selection));
+            const before = current();
+            if (!before) throw unavailable();
+            assertVisionInput(request, before.model.vision);
+            const sent = withUnmarkedImagesNote(request, before.model.vision);
+            const config = { ...before.provider, model_id: before.model.model_id,
+              ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }) };
+            // A model reached without a key (D-30) is sent none: an empty reference names no key to the runtime.
+            const keyless = before.provider.auth_mode === "none";
+            const apiKey = keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
+            if (!keyless && !apiKey) throw unavailable();
+            const bound = textModelBinding(home, before);
+            const changed = () => textModelBinding(home, current()) !== bound;
+            return await guardedGeneration(() => completeTextRequest(config, keyless ? "" : before.provider.credential_ref, () => {
+              if (changed()) throw unavailable();
+              return apiKey;
+            }, prompt, home, sent, options.resolveInference, changed), changed);
+          } finally { catalog.close(); }
         };
       }
       // A disabled/invalid saved provider must not silently activate an environment credential.
@@ -132,12 +135,8 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
     if (options.selection) return undefined;
   }
   const env = options.env ?? process.env;
-  const environmentState = () => {
-    if (options.env === undefined) {
-      const catalog = openConfiguredModels(home);
-      try { if (catalog?.store.list().length) return undefined; }
-      finally { catalog?.storage.close(); }
-    }
+  const environmentState = (read: CatalogRead = use => readCatalog(home, use)) => {
+    if (options.env === undefined && read(store => store?.list().length)) return undefined;
     return environmentModel(env);
   };
   const initial = environmentState();
@@ -147,13 +146,42 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
     validatePrompt(prompt); request?.signal?.throwIfAborted();
     // A key from the environment has no model settings to mark: it stays a text-only model.
     assertVisionInput(request, false);
-    const before = environmentState();
-    if (!before || JSON.stringify(before.config) !== JSON.stringify(config)) throw unavailable();
-    return guardedGeneration(() => completeTextRequest(config, ENVIRONMENT_CREDENTIAL, () => {
-      if (JSON.stringify(environmentState()) !== JSON.stringify(before)) throw unavailable();
-      return before.key;
-    }, prompt, home, request, options.resolveInference,
-    () => JSON.stringify(environmentState()) !== JSON.stringify(before)), () => JSON.stringify(environmentState()) !== JSON.stringify(before));
+    const catalog = callCatalog(home);
+    try {
+      const now = () => environmentState(catalog.read);
+      const before = now();
+      if (!before || JSON.stringify(before.config) !== JSON.stringify(config)) throw unavailable();
+      const changed = () => JSON.stringify(now()) !== JSON.stringify(before);
+      return await guardedGeneration(() => completeTextRequest(config, ENVIRONMENT_CREDENTIAL, () => {
+        if (changed()) throw unavailable();
+        return before.key;
+      }, prompt, home, request, options.resolveInference, changed), changed);
+    } finally { catalog.close(); }
+  };
+}
+
+type CatalogRead = <T>(use: (store: ModelProviderStore | undefined) => T) => T;
+
+function readCatalog<T>(home: string, use: (store: ModelProviderStore | undefined) => T): T {
+  const opened = openConfiguredModels(home);
+  try { return use(opened?.store); } finally { opened?.storage.close(); }
+}
+
+/**
+ * The model catalog one call reads (B-04): opened at the call's first check and closed when the call ends, so a call opens it once.
+ * Every check in between still reads the current settings through it, so a change made meanwhile stops the call as before; a check
+ * after the call (the commit's `validateResult`) opens the catalog afresh.
+ */
+function callCatalog(home: string): { read: CatalogRead; close(): void } {
+  let held: ReturnType<typeof openConfiguredModels>;
+  let closed = false;
+  return {
+    read: use => {
+      if (closed) return readCatalog(home, use);
+      held ??= openConfiguredModels(home);
+      return use(held?.store);
+    },
+    close: () => { closed = true; held?.storage.close(); held = undefined; },
   };
 }
 

@@ -25,7 +25,7 @@
 2. **克制不聒噪**：去掉无信息量套话与多余主语（删 `您可以在`、`正在为您`、`本页面用于`、`请先确认`、`确定要…吗`、`请点击`、`进行…操作`、`以便于`）；上层标题已交代的主语下层不再重复；不卖萌、不刷感叹号、不说教、不叠多层括号，也不把免责声明铺成长段文字。
 3. **用词精准，守住真实边界**：只读就写「只读、不改原文件」，导入备份就写「只复制导入当时的内容，不随原文件更新」，结果未知就写「暂时不确定是否完成，先核对一下」，停用不说成删除，停止不说成撤销；同一概念全站只有一个中/英/日名称。遇到用户去第三方后台必须核对的行业词（如 `API Key`、`tokens`），写成 **「白话主词（行业词）」**，如 `密钥（API Key）`、`AI 字数额度（tokens）`。
 4. **立场中性、稳定可靠**：不制造焦虑、不居高临下，也不轻描淡写不可逆风险——删除、覆盖、外部发送前把后果与保留项平实写清。
-5. **信息暴露恰到好处**：空白、阻断或失败按 **「现状或原因 → 安心说明/影响 → 下一步去哪做」** 给出出口；主界面绝不裸露原始错误码（`MODEL_HTTP_ERROR`、`SYNC_*`）、AJV / JSON 字段名与路径（`result_subject`、`subject.read`、`/api/...`）、内部流程号（`门禁 G1–G6`）、架构黑话（`宿主`、`游标`、`落盘`、`提供方`、`调用者`、`能力板`、`替身`、`父子 Contract`、`Thread`、`Runtime payload`）、本机路径或开发命令；排错细节只留给「诊断编号」复制入口和「设置 › 诊断」页。
+5. **信息暴露恰到好处**：空白、阻断或失败按 **「现状或原因 → 安心说明/影响 → 下一步去哪做」** 给出出口；主界面绝不裸露原始错误码（`MODEL_HTTP_ERROR`、`SYNC_*`）、AJV / JSON 字段名与路径（`result_subject`、`subject.read`、`/api/...`；输入不合合同时平台共用句点出的那一项字段名除外）、内部流程号（`门禁 G1–G6`）、架构黑话（`宿主`、`游标`、`落盘`、`提供方`、`调用者`、`能力板`、`替身`、`父子 Contract`、`Thread`、`Runtime payload`）、本机路径或开发命令；排错细节只留给「诊断编号」复制入口和「设置 › 诊断」页。
 
 按界面受众分两档掌握用词尺度：
 
@@ -221,7 +221,7 @@ plugin_state="$(mktemp -d)"
 开发预览只有在渲染时提供语言。正式运行的请求、动作和后台入口由宿主给上下文：页面随当前调用，后台工作开始时读同一 Home 最近用的语言。请求结束后的 promise 或定时器不能继续用原页面的语言。
 
 - **存盘与异步通知用 `OwnedTextRef`**：消息存下来以后才显示时，用 `OwnedTextRef` / `TextRef` 保存键和参数（例如 `{ owner, key: "greeting.sync.done", args: { count } }`），不存译好的句子。在拥有它的作用域用 `t` 或 `say` 显示，换语言后仍用同一条记录。用户原文按原文保留。
-- **业务报错抛结构化 `ActionError`，平台出口统一转译**：动作处理器抛 `ActionError(code, kind, details)`（使用 `defineErrorCodes`），不在各业务处把报错强转成固定单语种句子或把原始 `PrologueErrorCode`、AJV 字段路径、本机路径透传给前端。Host 在 HTTP / SSE / WS 出口及 Prologue 边界按当前请求语言统一映射到 `common.error.*` 的温和三语文案，原始技术详情只进服务端日志并向用户提供可复制的「诊断编号（`call_id`）」。拒绝要给人看的话（`text_key`）只能写自己前缀下的键或共用拒绝句（每类失败一句 `common.error.<kind>` 与 `common.scene-mismatch.<code>`，由 contracts 的 `pluginMayNameTextKey(key, textPrefix)` 判断）。宿主从当前插件取得前缀。动作或场景误用宿主的 `workbench.*`、别家键或其他 `common.error.*` 时，运行时去掉键和参数，保留原错误供出口处理。
+- **业务报错抛结构化 `ActionError`，平台出口统一转译**：动作处理器抛 `ActionError(code, kind, details)`（使用 `defineErrorCodes`），不在各业务处把报错强转成固定单语种句子或把原始 `PrologueErrorCode`、AJV 字段路径、本机路径透传给前端。动作输入不合合同时，平台自己按当前语言说清是哪一项、为什么（`common.input-mismatch.<rule>`，字段名与上下限作参数），插件不必另写。Host 在 HTTP / SSE / WS 出口及 Prologue 边界按当前请求语言统一映射到 `common.error.*` 的温和三语文案，原始技术详情只进服务端日志并向用户提供可复制的「诊断编号（`call_id`）」。拒绝要给人看的话（`text_key`）只能写自己前缀下的键或共用拒绝句（每类失败一句 `common.error.<kind>`、`common.scene-mismatch.<code>` 与输入不合合同的 `common.input-mismatch.<rule>`，由 contracts 的 `pluginMayNameTextKey(key, textPrefix)` 判断）。宿主从当前插件取得前缀。动作或场景误用宿主的 `workbench.*`、别家键或其他 `common.error.*` 时，运行时去掉键和参数，保留原错误供出口处理。
 - **插件自己的报错文案用自己前缀下的键**：给人看的拒绝（时间已过、对象已不存在、先确认再恢复等）在抛错时带上 `text`：`errors.task_invalid(message, details, { key: "<你的前缀>.error.<原因>", args })`，键写进本插件每种语言的 `locales/<语言>.json`。宿主在两个出口用同一处读取（local-host `pluginRefusalWords`）：插件路由出口（普通应答与流式拒绝行）读**这次分发的插件**正在运行的那份的词包，动作出口（页面、助理经宿主调本插件动作失败，以及 MCP 经本机网关调本插件动作失败，按这个 Home 最近用的语言）读运行时在本插件动作的门口记下的那份激活的词包；谁拒绝的从调用本身与登记来、不从报错内容读。键是共用拒绝句就读共用句；键不在自己前缀下、当前语言缺词，就照常回落到按 `kind` 的 `common.error.*` 通用句，不显示别的语言。参数只放字符串和数字，走同一条格式化路径。内部接线类错误不必带键。
 
 测试用 `installTextForTest({ packs, locale })` 装上用 `parseLocalePack` 读出的词包，并在结束时撤回；`locale: null` 模拟无语言上下文。两处都要告诉它这是谁的词：`const owner = pluginTextOwner(manifest)`（`manifest` 是插件自己的 Manifest，键按它 `ui.locales.text_prefix` 的前缀查），读文件写 `parseLocalePack(text, { owner, file })`，装词写 `installTextForTest({ packs, locale, owners: [owner] })`。`parseLocalePack` 没传 `owner` 会直接报错并说明要传什么；`installTextForTest` 漏了 `owners`，键不以主人名开头的那份词包会被直接拒绝，并说明要传 `owners: [pluginTextOwner(manifest)]`。

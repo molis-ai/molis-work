@@ -2,7 +2,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { Ajv, type AnySchemaObject, type ErrorObject, type ValidateFunction } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
-import { ActionError, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, inputMismatchTextKey, type ActionInputMismatch, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** A contract's validator. Its schema is known to compile; the validating code is built the first time it validates. */
 export interface ActionValidator {
@@ -255,10 +255,40 @@ export async function precompileActionSchemas(definitions: readonly { action: { 
 
 export function validateActionValue(validate: ActionValidator, value: unknown, side: "input" | "output", classify?: (errors: readonly ErrorObject[]) => void): void {
   if (validate(value)) return;
-  classify?.(validate.errors ?? []);
+  const errors = validate.errors ?? [];
+  classify?.(errors);
   // Report paths and constraints, never the user's values or credentials.
-  const detail = (validate.errors ?? []).map(e => `${e.instancePath || "/"} ${e.keyword}`).join(", ");
-  throw new ActionError(`actions.${side}_invalid`, `${side === "input" ? "输入" : "结果"}不符合能力合同：${detail}`);
+  const detail = errors.map(e => `${e.instancePath || "/"} ${e.keyword}`).join(", ");
+  // An input is the caller's to fix, so it also names the shared words that say which field and why; a result that does not fit is ours.
+  const words = side === "input" ? inputMismatchWords(errors) : undefined;
+  throw new ActionError(`actions.${side}_invalid`, `${side === "input" ? "输入" : "结果"}不符合能力合同：${detail}`, words ?? {});
+}
+
+/** The rules a person can be told about by name; any other is `other`. */
+const INPUT_MISMATCH_RULES: Readonly<Record<string, ActionInputMismatch>> = {
+  required: "required", dependentRequired: "required", type: "type", maxLength: "too_long", minLength: "too_short", maxItems: "too_many",
+  minItems: "too_few", maximum: "at_most", minimum: "at_least", exclusiveMaximum: "below", exclusiveMinimum: "above", enum: "not_allowed",
+  const: "not_allowed", format: "format", pattern: "format",
+};
+const BOUNDED_RULES: ReadonlySet<ActionInputMismatch> = new Set(["too_long", "too_short", "too_many", "too_few", "at_most", "at_least", "below", "above"]);
+/** Keywords that only gather their branches' errors: a branch's own error says more. */
+const GATHERING_KEYWORDS: ReadonlySet<string> = new Set(["anyOf", "oneOf", "allOf", "not", "if", "then", "else"]);
+
+/**
+ * The shared words for an input that does not fit (batch 113 B-14): the first field that does not fit, by its path in the input, and the
+ * rule it breaks with the schema's bound. A mismatch of the whole input names no field and keeps the kind's own sentence.
+ */
+function inputMismatchWords(errors: readonly ErrorObject[]): { text_key: string; text_args: Record<string, string | number> } | undefined {
+  const error = errors.find(row => !GATHERING_KEYWORDS.has(row.keyword)) ?? errors[0];
+  if (!error) return undefined;
+  const path = error.instancePath.split("/").slice(1).map(segment => segment.replaceAll("~1", "/").replaceAll("~0", "~"));
+  const named = Object.hasOwn(INPUT_MISMATCH_RULES, error.keyword) ? INPUT_MISMATCH_RULES[error.keyword]! : "other";
+  const { missingProperty, limit } = error.params as { missingProperty?: unknown; limit?: unknown };
+  if (named === "required" && typeof missingProperty === "string") path.push(missingProperty);
+  if (!path.length) return undefined;
+  const bounded = typeof limit === "number" && Number.isFinite(limit);
+  const rule = BOUNDED_RULES.has(named) && !bounded ? "other" : named;
+  return { text_key: inputMismatchTextKey(rule), text_args: { field: path.join(" › "), ...(BOUNDED_RULES.has(rule) ? { limit: limit as number } : {}) } };
 }
 
 /**

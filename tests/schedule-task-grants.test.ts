@@ -79,7 +79,7 @@ test("PWA-148 the reminders query returns this project's reminders only, never a
   const unused = () => { throw new Error("unused"); };
   const ports: ScheduleActionPorts = { listJobs: () => [job("j-reminder", { reminder }), job("j-wakeup")] as never, listTasks: () => [], pageTasks: () => [],
     listOperations: () => [{ id: "op1", input: { token: "operation-input-secret" } }] as never, setEnabled: unused, recoverReminder: unused,
-    getTask: unused, createTask: unused, updateTask: unused, archiveTask: unused, setTaskEnabled: unused, openTask: unused };
+    getTask: unused, createTask: unused, updateTask: unused, archiveTask: unused, restoreTask: unused, setTaskEnabled: unused, openTask: unused };
   const handler = createScheduleActionHandlers("p1", ports).find(item => item.capability_id === scheduleActions.reminders.capability_id)!;
   const call = (project_id: string) => handler.handle({ actor_id: "agent", project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["schedule:read"] } as never, {});
   const output = await call("p1");
@@ -200,51 +200,55 @@ test("PWA-149 a due round asks the platform once and starts the role its grants 
   assert.equal(runs.length, 3, "the next due round runs once the platform answers again");
 });
 
-/** Schedule's own task actions over a library, with `archived` going to the platform as the Runtime binds it. */
-function taskHandlers(db: SqliteDatabase, grants: ReturnType<typeof createScheduleTaskGrants>) {
+/** Schedule's own archive and restore over a library, as the Runtime binds them: neither has anything to ask of the platform. */
+function taskHandlers(db: SqliteDatabase) {
   const unused = () => { throw new Error("unused"); };
   const ports: ScheduleActionPorts = { listJobs: () => [], setEnabled: unused, recoverReminder: unused, listTasks: () => [], pageTasks: () => [], getTask: unused, createTask: unused, updateTask: unused, setTaskEnabled: unused, openTask: unused,
-    archiveTask: taskId => { db.prepare("UPDATE schedule_conversation_tasks SET archived = 1, enabled = 0 WHERE task_id = ?").run(taskId); },
-    archived: taskId => grants.archived(taskId) };
-  const archive = createScheduleActionHandlers("p1", ports).find(handler => handler.capability_id === scheduleActions.archiveTask.capability_id)!;
-  return (taskId: string) => archive.handle({ actor_id: "person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} }, { task_id: taskId });
+    archiveTask: taskId => { db.prepare("UPDATE schedule_conversation_tasks SET archived = 1 WHERE task_id = ?").run(taskId); },
+    restoreTask: taskId => { db.prepare("UPDATE schedule_conversation_tasks SET archived = 0 WHERE task_id = ?").run(taskId); return { task_id: taskId } as never; } };
+  const handlers = createScheduleActionHandlers("p1", ports);
+  const person = { actor_id: "person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as const;
+  const handle = (capability: string) => (taskId: string) => handlers.find(handler => handler.capability_id === capability)!.handle(person, { task_id: taskId });
+  return { archive: handle(scheduleActions.archiveTask.capability_id), restore: handle(scheduleActions.restoreTask.capability_id) };
 }
 
-test("PWA-151 archiving a task clears its grants; a clear the platform refused leaves the archive done and is tried again by the reconcile job", async () => {
+test("BP schedule archive restore PWA-151 archiving a task keeps its grants, so restoring it reads what it read before; the sweep takes only a vanished task's", async () => {
   const db = scheduleDatabase();
   const a = createScheduleConversationTask(db, { title: "A", instructions: "读", hour: 8, minute: 0, notify_important: true });
-  const b = createScheduleConversationTask(db, { title: "B", instructions: "读", hour: 9, minute: 0, notify_important: true });
-  const fake = platform([subject(a.task_id, ["granted"]), subject(b.task_id, ["granted"])]);
-  const grants = createScheduleTaskGrants(fake.actions), archive = taskHandlers(db, grants);
+  const fake = platform([subject(a.task_id, ["granted"]), subject("sct_gone", ["granted"])]);
+  const grants = createScheduleTaskGrants(fake.actions), { archive, restore } = taskHandlers(db);
   assert.deepEqual(await archive(a.task_id), { archived: true });
-  assert.deepEqual(fake.cleared(), [a.task_id], "the archived task's subject is cleared, after the archive");
-  fake.state.refuse = true;
-  assert.deepEqual(await archive(b.task_id), { archived: true }, "the archive stands when the platform refuses the clear");
-  assert.equal(getScheduleConversationTask(db, b.task_id)!.archived, true);
-  fake.state.refuse = false;
-  const live = new Set<string>();
-  assert.equal(await grants.reconcile(() => live), true);
-  assert.deepEqual(fake.cleared(), [a.task_id, b.task_id, b.task_id], "the reconcile job clears what the archive could not");
-  assert.deepEqual(fake.subjects, []);
+  assert.equal(getScheduleConversationTask(db, a.task_id)!.archived, true);
+  assert.deepEqual(fake.calls, [], "archiving asks the platform nothing: the archived task keeps what it may read");
+  // The sweep after the first list a round read: the archived task is still in the library, so only the vanished one's subject goes.
+  await grants.list();
+  const library = new Set((db.prepare("SELECT task_id FROM schedule_conversation_tasks").all() as Array<{ task_id: string }>).map(row => row.task_id));
+  assert.equal(await grants.reconcile(() => library), true);
+  assert.deepEqual(fake.cleared(), ["sct_gone"]);
+  await restore(a.task_id);
+  assert.equal(getScheduleConversationTask(db, a.task_id)!.archived, false);
+  assert.deepEqual(roundRole((await grants.list()).subjects.find(item => item.key === a.task_id)), { role_id: "brief", grant_subject: a.task_id },
+    "the restored task runs with the reads the person gave it");
 });
 
 test("PWA-151 a project that only starts makes no task grant call: the reconcile job asks the platform nothing until Schedule has read a list or owes a clear", async () => {
-  const fake = platform([subject("sct_archived", ["granted"])]);
+  const fake = platform([subject("sct_gone", ["granted"])]);
   const grants = createScheduleTaskGrants(fake.actions);
   for (let pass = 0; pass < 3; pass += 1) assert.equal(await grants.reconcile(() => new Set()), true);
   assert.deepEqual(fake.calls, [], "no list and no clear at start");
 });
 
-test("PWA-151 once per start the reconcile job clears subjects of archived or missing tasks from the first list a round read, never a live one; a failed clear is retried", async () => {
+test("PWA-151 BP schedule archive restore once per start the reconcile job clears subjects of missing tasks from the first list a round read, never a live or archived one; a failed clear is retried", async () => {
   const fake = platform([subject("sct_live", ["granted"]), subject("sct_gone", ["granted"]), subject("sct_archived", ["unavailable"])]);
-  const grants = createScheduleTaskGrants(fake.actions), live = new Set(["sct_live"]);
+  // The tasks the library holds, archived ones too (the reconcile job reads them so).
+  const grants = createScheduleTaskGrants(fake.actions), live = new Set(["sct_live", "sct_archived"]);
   // A due round reads the platform's list to choose its role: that one answer is what the sweep takes.
   await grants.list();
   fake.state.refuse = true;
   assert.equal(await grants.reconcile(() => live), false, "a platform that refuses the clear is tried again on the next pass");
   fake.state.refuse = false;
   assert.equal(await grants.reconcile(() => live), true);
-  assert.deepEqual(fake.subjects.map(item => item.key), ["sct_live"], "the archived and the missing task's subjects are cleared, the live one is not");
+  assert.deepEqual(fake.subjects.map(item => item.key), ["sct_live", "sct_archived"], "the missing task's subject is cleared, the live and the archived one's are not");
   assert.equal(fake.calls.filter(call => call.capability_id === agentTaskGrantActions.list.capability_id).length, 1, "the sweep listed nothing of its own");
   // A subject of a task that is not live shows up after the sweep: a second sweep would clear it, so the count below can fail.
   fake.subjects.push(subject("sct_late", ["granted"]));
@@ -252,7 +256,7 @@ test("PWA-151 once per start the reconcile job clears subjects of archived or mi
   await grants.list();
   for (let pass = 0; pass < 3; pass += 1) await grants.reconcile(() => live);
   assert.equal(fake.calls.length, before + 1, "after one sweep the job asks the platform nothing until a clear is owed, whatever is read later");
-  assert.deepEqual(fake.subjects.map(item => item.key), ["sct_live", "sct_late"], "the subject read after the one sweep is not swept again");
+  assert.deepEqual(fake.subjects.map(item => item.key), ["sct_live", "sct_archived", "sct_late"], "the subject read after the one sweep is not swept again");
 });
 
 test("PWA-151 the reconcile job reads the live tasks after the platform's list: a task made and granted in between keeps its grants", async () => {
@@ -285,7 +289,7 @@ test("PWA-152 the page reads the grants once for the whole list, as counts by st
   assert.deepEqual(fake.calls.map(call => call.capability_id), [agentTaskGrantActions.list.capability_id, agentTaskGrantActions.list.capability_id]);
 });
 
-/** N0704: exercise the plugin's public health and archive binding, with the Host's kept job and database contracts. */
+/** N0704: exercise the plugin's public health and its grant clean-up, with the Host's kept job and database contracts. */
 async function reconcileHealthFixture() {
   const fake = platform([]), db = memoryPluginDatabase(SCHEDULE_PROJECT_DATABASE.schema, ["p1"]);
   const controller = new AbortController();
@@ -328,11 +332,16 @@ async function reconcileHealthFixture() {
     live() {
       db.raw.prepare("INSERT INTO schedule_conversation_tasks (task_id,title,instructions,hour,minute,notify_important,enabled,archived,unread,job_id,last_run_at,last_error,created_at,updated_at) VALUES ('sct_live','live','read',9,0,1,1,0,0,NULL,NULL,NULL,'2026-11-01','2026-11-01')").run();
     },
-    async archive() {
-      db.raw.prepare("INSERT INTO schedule_conversation_tasks (task_id,title,instructions,hour,minute,notify_important,enabled,archived,unread,job_id,last_run_at,last_error,created_at,updated_at) VALUES ('sct_owed','owed','read',8,0,1,1,0,0,NULL,NULL,NULL,'2026-11-01','2026-11-01')").run();
+    /**
+     * A clean-up the platform will refuse: a vanished task's subject in the list Schedule reads (here through a task's review on a
+     * plugin's page, which asks what each task may read), so the reconcile job's one sweep owes its clear.
+     */
+    async owe() {
+      fake.subjects.push(subject("sct_owed", ["granted"]));
       fake.state.refuse = true;
-      assert.deepEqual(await archive.handle({ actor_id: "person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} }, { task_id: "sct_owed" }), { archived: true });
-      assert.equal(fake.calls.filter(call => call.capability_id === agentTaskGrantActions.clear.capability_id).length, 1);
+      const person = { actor_id: "person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as never;
+      await started.actions!.find(item => item.capability_id === scheduleActions.list.capability_id)!.handle(person, { subject: { kind: "risk", id: "r1" } });
+      assert.deepEqual(fake.calls.map(call => call.capability_id), [agentTaskGrantActions.list.capability_id], "the list was read and nothing is cleared yet");
     },
     start() {
       assert.equal(running, undefined);
@@ -352,12 +361,14 @@ async function reconcileHealthFixture() {
 test("N0704 failed grant cleanup makes public health unhealthy; the next successful pass clears it", async () => {
   const f = await reconcileHealthFixture();
   try {
-    await f.archive(); f.start();
+    await f.owe(); f.start();
     await f.waitFor(async () => !(await f.health()).ok);
     assert.equal((await f.health()).message, "授权清理尚未完成，稍后重试");
     f.fake.state.refuse = false;
     await f.waitFor(async () => (await f.health()).ok);
-    assert.ok(f.fake.calls.filter(call => call.capability_id === agentTaskGrantActions.clear.capability_id).length >= 3);
+    // The refused clear, then the one that went through on a later pass.
+    assert.ok(f.fake.cleared().filter(key => key === "sct_owed").length >= 2);
+    assert.deepEqual(f.fake.subjects.map(item => item.key), []);
   } finally { await f.close(); }
 });
 
@@ -366,7 +377,7 @@ for (const interruption of ["cancel", "revoke"] as const) {
     const f = await reconcileHealthFixture();
     let retry: ReturnType<typeof f.holdClear> | undefined;
     try {
-      await f.archive(); f.start();
+      await f.owe(); f.start();
       await f.waitFor(async () => !(await f.health()).ok);
       const previous = await f.health();
       retry = f.holdClear(); f.fake.state.refuse = false;
@@ -382,8 +393,8 @@ test("BL-schedule-view-refresh-followups a pass that set a task for its next tim
   const f = await reconcileHealthFixture();
   let retry: ReturnType<typeof f.holdClear> | undefined;
   try {
-    await f.archive();
-    assert.equal(f.told(), 0, "the archive, a command, leaves the open page to the Host (tests/plugin-ui-invalidate.test.ts)");
+    await f.owe();
+    assert.equal(f.told(), 0, "reading the list, a query, tells no page");
     f.live(); f.start();
     await f.waitFor(async () => !(await f.health()).ok && f.told() >= 1);
     assert.equal((await f.health()).message, "授权清理尚未完成，稍后重试", "the clean-up was refused in the pass that told the page");

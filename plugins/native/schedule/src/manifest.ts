@@ -64,6 +64,7 @@ export const scheduleManifest: PluginManifest = {
     { route_id: "schedule.task.create", method: "POST", path: "/tasks", permission: "schedule:write" },
     { route_id: "schedule.task.update", method: "POST", path: "/tasks/:task_id/update", permission: "schedule:write" },
     { route_id: "schedule.task.archive", method: "POST", path: "/tasks/:task_id/archive", permission: "schedule:write" },
+    { route_id: "schedule.task.restore", method: "POST", path: "/tasks/:task_id/restore", permission: "schedule:write" },
     { route_id: "schedule.task.enabled", method: "POST", path: "/tasks/:task_id/enabled", permission: "schedule:write" },
     { route_id: "schedule.task.open", method: "POST", path: "/tasks/:task_id/open", permission: "schedule:write" },
     { route_id: "schedule.job.enabled", method: "POST", path: "/jobs/:job_id/enabled", permission: "schedule:write" },

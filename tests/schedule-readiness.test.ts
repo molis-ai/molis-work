@@ -96,7 +96,7 @@ test("the readiness action is a project query that reports what the Host reports
 test("a Host that gives no readiness check answers the way other missing host ports do, and the route says why", async () => {
   const unused = () => { throw new Error("unused"); };
   const bound = directScheduleActions({ listJobs: () => [], setEnabled: unused, listTasks: () => [], pageTasks: unused, getTask: unused, recoverReminder: unused, createTask: unused, updateTask: unused,
-    archiveTask: unused, setTaskEnabled: unused, openTask: unused });
+    archiveTask: unused, restoreTask: unused, setTaskEnabled: unused, openTask: unused });
   const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: bound }));
   const answered = await routes.handle({ method: "GET", pathname: "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/readiness", query: new URLSearchParams(), body: {} }).catch(actionErrorResponse);
   assert.deepEqual([answered?.status, (answered?.body as { code: string }).code], [503, "actions.unredeemed"]);

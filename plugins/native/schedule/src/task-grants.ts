@@ -5,7 +5,8 @@ import { SCHEDULE_BRIEF_ROLE, SCHEDULE_READER_ROLE } from "./roles.js";
 /**
  * What a conversation task may read beyond project files is the platform's to keep (a task grant subject keyed by the task's id,
  * specs/proactive-assistant/schedule-task-reads.md §3.2, §3.6). Schedule stores no kind and no grant: it reads the platform's one
- * list when it needs to know, and takes grants away when a task ends. It never sets one; only the person does, in the platform's area.
+ * list when it needs to know, and takes grants away when a task is gone. It never sets one; only the person does, in the platform's area.
+ * An archived task keeps its grants (it never runs while archived): restoring it gives back what it could read, as the person set it.
  */
 
 /** One category a task holds, by the provider and group that owns it, without the provider's words. */
@@ -45,9 +46,9 @@ export function scheduleTaskReads(result: TaskGrantListResult): ScheduleTaskRead
 type GrantClient = Pick<BoundActionClient, "invoke">;
 
 /**
- * The installation's one handle on its tasks' grants. A clear that did not go through (the platform refused or was away) is kept and
- * tried again by the reconcile job, which also, once per start, clears every subject whose task is archived or gone (a replica may
- * have archived or removed it). That sweep asks the platform nothing of its own: it takes the subjects from the first list Schedule
+ * The installation's one handle on its tasks' grants. Once per start the reconcile job clears every subject whose task is gone from
+ * the library (a replica may have removed it); a clear that did not go through (the platform refused or was away) is kept and tried
+ * again on the job's next pass. That sweep asks the platform nothing of its own: it takes the subjects from the first list Schedule
  * reads anyway (a due round reads one to choose its role), so a project that only starts makes no task grant call.
  */
 export function createScheduleTaskGrants(actions: GrantClient) {
@@ -71,12 +72,8 @@ export function createScheduleTaskGrants(actions: GrantClient) {
   };
   return {
     list,
-    /** After a task is archived: its grants go too. A refusal does not undo the archive; the reconcile job clears it later. */
-    async archived(key: string): Promise<void> {
-      await clear(key).catch(() => pending.add(key));
-    },
     /**
-     * Called by the reconcile job with a reader of the tasks that are still live. It clears what is owed, and once per start the subjects
+     * Called by the reconcile job with a reader of the tasks the library holds (archived ones too). It clears what is owed, and once per start the subjects
      * of the first list read since (none read yet: nothing to sweep, and nothing is asked). The live tasks are read after that list, so
      * a task made and granted between the two is live, never cleared. Says whether it went through: one that did not is tried again on
      * the job's next pass, and Schedule's own work does not wait on it.

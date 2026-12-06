@@ -38,10 +38,30 @@ async function refreshDetail(page: SchedulePage, button: HTMLButtonElement, id: 
   }
 }
 
+/**
+ * Archives a task at once: archiving keeps everything of it, so it is undone rather than confirmed first (decision 70). The toast's
+ * 「撤销」 puts it back. Archived tasks are listed nowhere, so the toast is where it is put back from.
+ */
 async function archive(page: SchedulePage, button: HTMLButtonElement): Promise<void> {
   const { host } = page, id = button.dataset.scheduleTaskArchive ?? "";
-  if (!await host.confirm(uiText.text("schedule.archive.confirm"))) return;
-  await change(page, button, uiText.text("schedule.error.archive"), () => post(host, "/tasks/" + encodeURIComponent(id) + "/archive", {}, uiText.text("schedule.error.archive")), () => refreshStage(page));
+  await change(page, button, uiText.text("schedule.error.archive"), async () => {
+    await post(host, "/tasks/" + encodeURIComponent(id) + "/archive", {}, uiText.text("schedule.error.archive"));
+    host.showToast(uiText.text("schedule.archive.done"), { undo: () => { void restore(page, id); } });
+  }, () => refreshStage(page));
+}
+
+/** Puts an archived task back as it was and opens it again; a failure is a toast, as the button it came from is gone. */
+async function restore(page: SchedulePage, id: string): Promise<void> {
+  const { host } = page;
+  page.changing += 1;
+  try {
+    await post(host, "/tasks/" + encodeURIComponent(id) + "/restore", {}, uiText.text("schedule.error.restore"));
+    await refreshStage(page, id, "task");
+  } catch (error) {
+    host.showToast(messageOf(error) || uiText.text("schedule.error.restore"), true);
+  } finally {
+    page.changing = Math.max(0, page.changing - 1);
+  }
 }
 
 /** Pauses or resumes a conversation task. */

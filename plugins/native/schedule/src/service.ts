@@ -6,6 +6,8 @@ import { setScheduledOperationEnabled } from "./operations.js";
 import {
   archiveScheduleConversationTask,
   bindScheduleConversationJob,
+  restoreScheduleConversationTask,
+  setScheduleConversationTaskEnabled,
   createScheduleConversationTask,
   getScheduleConversationTask,
   listScheduleConversationTasks,
@@ -32,7 +34,6 @@ export function createScheduleActionPorts(options: {
   reminders?: ScheduleReminderManagement;
   operations?: ScheduledOperationManagement;
   readiness?: ScheduleActionPorts["readiness"];
-  archived?: ScheduleActionPorts["archived"];
   taskReads?: ScheduleActionPorts["taskReads"];
   now?: () => Date;
 }): ScheduleActionPorts {
@@ -83,7 +84,6 @@ export function createScheduleActionPorts(options: {
     },
     ...(options.taskReads ? { taskReads: options.taskReads } : {}),
     ...(options.readiness ? { readiness: options.readiness } : {}),
-    ...(options.archived ? { archived: options.archived } : {}),
     createTask(input) {
       const created = createScheduleConversationTask(options.db, input, now);
       const job = registerConversationJob(options.schedule, created, now());
@@ -107,6 +107,19 @@ export function createScheduleActionPorts(options: {
         archiveScheduleConversationTask(options.db, taskId, now);
         if (task.job_id && options.schedule.get(task.job_id)) options.schedule.cancel(task.job_id);
       }).immediate();
+    },
+    // The reverse of `archiveTask`: back in the list as it was, and a task that was on is set for its next time again (the wakeup
+    // archiving cancelled). A one-off whose time passed while it was archived has nothing left to run, so it comes back paused.
+    restoreTask(taskId) {
+      options.db.transaction(() => {
+        const was = getScheduleConversationTask(options.db, taskId);
+        const task = restoreScheduleConversationTask(options.db, taskId, now);
+        if (!was?.archived || !task.enabled) return;
+        if (task.repeat === "none" && Date.parse(task.run_at ?? "") <= now().getTime()) { setScheduleConversationTaskEnabled(options.db, taskId, false, now); return; }
+        const job = registerConversationJob(options.schedule, task, now());
+        bindScheduleConversationJob(options.db, task.task_id, job.job_id, now);
+      }).immediate();
+      return asView(taskId);
     },
     setTaskEnabled: (taskId, enabled) => {
       pauseOrResumeConversationTask(options.db, options.schedule, taskId, enabled, now);

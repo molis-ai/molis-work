@@ -6,7 +6,7 @@ import { reconcileScheduledOperations } from "./operations.js";
 import { rescheduleEnabledConversationTasks } from "./wakeup.js";
 import type { ScheduleRuntime } from "./runtime-actions.js";
 import type { ScheduleTaskGrants } from "./task-grants.js";
-import { listScheduleConversationTasks } from "./tasks.js";
+import { scheduleConversationTaskIds } from "./tasks.js";
 
 /** No work starts inside activation: Runtime first registers the contribution and marks its installation running. */
 export async function reconcileSchedule(runtime: ScheduleRuntime, installations: PluginInstallationClient, grants: ScheduleTaskGrants,
@@ -25,8 +25,9 @@ export async function reconcileSchedule(runtime: ScheduleRuntime, installations:
         const moved = rescheduleEnabledConversationTasks(runtime.db, runtime.schedule);
         rescheduled = endExpiredOnce(runtime.db, Date.now()) || moved;
       });
-      // Grants of archived or vanished tasks: the platform keeps them, so they are cleared there, after Schedule's own write.
-      const cleared = await grants.reconcile(() => new Set(listScheduleConversationTasks(runtime.db).map(task => task.task_id)));
+      // Grants of vanished tasks: the platform keeps them, so they are cleared there, after Schedule's own write. An archived task
+      // keeps its grants, so restoring it gives back what it could read.
+      const cleared = await grants.reconcile(() => scheduleConversationTaskIds(runtime.db));
       // Reconcile finished, but this round may have been cancelled or stripped of authority while it ran: only a still-current job may say so.
       control.assert_authority_current();
       tell();

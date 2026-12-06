@@ -58,9 +58,9 @@ export function portableBody(raw: unknown, fromLocal: boolean): string {
     for (const reference of list(row.subjects)) subject(reference);
   }
   for (const value of list(body.claims)) {
-    const row = object(value, ["claim_id", "text", "cites"], ["supplied_by", "edited"]);
+    const row = object(value, ["claim_id", "text", "cites"], ["supplied_by", "no_basis", "edited"]);
     requireBriefSync(id(row.claim_id) && text(row.text) && (row.supplied_by === undefined || row.supplied_by === "owner")
-      && (row.edited === undefined || row.edited === true));
+      && (row.no_basis === undefined || row.no_basis === true) && (row.edited === undefined || row.edited === true));
     for (const item of list(row.cites)) {
       const cite = object(item, ["subject", "owner_plugin_id", "revision", "title", "read_at"], ["gap"]);
       subject(cite.subject);
@@ -72,7 +72,7 @@ export function portableBody(raw: unknown, fromLocal: boolean): string {
   for (const value of list(body.attention)) {
     const row = object(value, ["item_id", "subject", "owner_plugin_id", "why"], ["blocked"]);
     subject(row.subject);
-    requireBriefSync(identifier(row.item_id) && id(row.owner_plugin_id) && text(row.why) && (row.blocked === undefined || row.blocked === true));
+    requireBriefSync(identifier(row.item_id) && (row.owner_plugin_id === "" || id(row.owner_plugin_id)) && text(row.why) && (row.blocked === undefined || row.blocked === true));
   }
   for (const value of list(body.next)) {
     const row = object(value, ["option_id", "text", "why", "act"], ["subject"]);

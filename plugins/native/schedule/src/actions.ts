@@ -101,7 +101,10 @@ export const scheduleActions = {
     "修改任务标题、说明与时间；启用中的任务按新时间重新排期，保留原对话记录", "local_write",
     object({ task_id: id, ...fields }, ["task_id", "title", "instructions"]), object({ task }), write, taskChanged),
   archiveTask: define<{ task_id: string }, { archived: true }>("tasks.archive", 1, "归档定时任务",
-    "停止任务并移出列表，取消尚未到点的唤醒；保留原对话记录", "local_write", object({ task_id: id }), object({ archived: { const: true } }), write, { invalidates: taskChanged.invalidates }),
+    "停止任务并移出列表，取消尚未到点的唤醒；对话记录、开关状态和它能读的数据都留着，可用 tasks.restore 恢复", "local_write", object({ task_id: id }), object({ archived: { const: true } }), write, { invalidates: taskChanged.invalidates }),
+  restoreTask: define<{ task_id: string }, { task: ScheduleConversationTaskView }>("tasks.restore", 1, "恢复已归档的定时任务",
+    "把归档的任务放回列表，回到归档前的样子：开着的按下一次时间重新排期（一次性任务的时间已在归档期间过去的，恢复为暂停），对话记录和它能读的数据照旧；没有归档的任务原样返回", "local_write",
+    object({ task_id: id }), object({ task }), write, taskChanged),
   setTaskEnabled: define<{ task_id: string; enabled: boolean }, { task: ScheduleConversationTaskView }>("tasks.enabled", 1, "暂停或恢复定时任务",
     "暂停时不再唤醒；恢复时从现在起计算下一次运行时间", "local_write", object({ task_id: id, enabled: { type: "boolean" } }), object({ task }), write, taskChanged),
   openTask: define<{ task_id: string }, { task: ScheduleConversationTaskView }>("tasks.open", 1, "标记定时任务已读",
@@ -150,8 +153,8 @@ export interface ScheduleActionPorts {
   createTask(input: ScheduleTaskFields): ScheduleConversationTaskView;
   updateTask(taskId: string, input: ScheduleTaskFields): ScheduleConversationTaskView;
   archiveTask(taskId: string): void;
-  /** After an archive has committed: the task's read grants go with it (the platform's; Schedule only asks it to clear them). */
-  archived?(taskId: string): Promise<void>;
+  /** Puts an archived task back as it was when archived. */
+  restoreTask(taskId: string): ScheduleConversationTaskView;
   setTaskEnabled(taskId: string, enabled: boolean): ScheduleConversationTaskView;
   openTask(taskId: string): ScheduleConversationTaskView;
 }
@@ -201,9 +204,7 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
   const project = (caller: ActionCallContext) => {
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请求项目与定时任务所在项目不一致");
   };
-  // `after` runs once the write has committed, outside its transaction: what it calls is another owner's, not part of this write.
-  const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>,
-    after?: (input: I) => Promise<void>): ActionHandlerBinding => ({
+  const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding => ({
     capability_id: definition.capability_id, version: definition.version,
     // The scheduler service's refusals leave Schedule as Schedule's own declared failures.
     handle: async (caller, input) => { try {
@@ -214,9 +215,7 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
         await caller.beforeEffect();
         return await handle(input as I, caller);
       };
-      const output = await run();
-      await after?.(input as I);
-      return output;
+      return await run();
     } catch (error) { throw scheduleFailure(error); } },
   });
   // A change that leaves out how the task repeats keeps it as it is, like its subject: editing a one-off task's title on Schedule's
@@ -262,8 +261,8 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
       if (!current) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
       return { task: ports.updateTask(input.task_id, editable(input, current)) };
     }),
-    bind(scheduleActions.archiveTask, input => { ports.archiveTask(input.task_id); return { archived: true as const }; },
-      async input => { await ports.archived?.(input.task_id); }),
+    bind(scheduleActions.archiveTask, input => { ports.archiveTask(input.task_id); return { archived: true as const }; }),
+    bind(scheduleActions.restoreTask, input => ({ task: ports.restoreTask(input.task_id) })),
     bind(scheduleActions.setTaskEnabled, input => ({ task: ports.setTaskEnabled(input.task_id, input.enabled) })),
     bind(scheduleActions.openTask, input => ({ task: ports.openTask(input.task_id) })),
     bind(scheduleActions.setJobEnabled, input => ({ job: ports.setEnabled(input.job_id, input.enabled) })),

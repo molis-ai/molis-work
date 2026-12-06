@@ -13,6 +13,8 @@ import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { formContentActions } from "./content-actions.js";
 import { FORM_DATABASE } from "./database.js";
 
+import { formSearchSource } from "./search.js";
+
 export { FORM_PLUGIN_ID, FORM_PROJECT_PLUGIN_ID };
 
 /** What the page sends a route reads up to 1 MB (kept by B2 Q3). Titles, questions, answers and answer files have no bound of their
@@ -38,6 +40,7 @@ export const formManifest: PluginManifest = {
   capabilities: { provides: [], consumes: [] },
   // Served under /api/plugins/320281a5-951e-4d88-8059-982a0578e75e in the project (a route needs a path below the plugin's own); each one only maps
   // the request to its action (plugin.ts).
+  search: { sources: [formSearchSource] },
   databases: { partition: FORM_DATABASE },
   routes: [
     { route_id: "form.list", method: "GET", path: "/forms" },
@@ -78,7 +81,7 @@ export const formManifest: PluginManifest = {
     },
     contributions: [FORM_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "directory", slot: "navigator", title: "Forms", contribution_id: FORM_UI_CONTRIBUTION_ID, icon: "clipboard", hue: "orange", order: 55, group: "make" },
+      { view_id: "directory", slot: "navigator", refresh: { revalidate_on_visible: true }, title: "Forms", contribution_id: FORM_UI_CONTRIBUTION_ID, icon: "clipboard", hue: "orange", order: 55, group: "make" },
     ],
   },
 };

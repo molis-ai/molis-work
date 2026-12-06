@@ -1,3 +1,7 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { DEFAULT_PAGE_SIZE, type ResultAnalysis } from "../pagination.js";
+import type { FormSubmissionRecord } from "../contract.js";
+import { Directory } from "./directory.js";
 import type { FormQuestion, FormRecord } from "../contract.js";
 import type { formDraft } from "./draft.js";
 import type { FormClientHost, FormFailure, FormRequest, Translate } from "./types.js";
@@ -33,7 +37,7 @@ export interface FormPage {
   readonly statsEl: HTMLElement;
   readonly importInput: HTMLInputElement | null;
   readonly confirmDialog: HTMLDialogElement | null;
-  records: FormRecord[];
+  directory: Directory;
   sel: FormRecord | null;
   tab: string;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -49,12 +53,16 @@ export interface FormPage {
   submitCall: { fingerprint: string; request_id: string } | null;
   noteScope: string;
   resultsSeq: number;
-  listSeq: number;
+  resultRead: Promise<void>;
+  resultDepth: number;
+  resultCursor: string | null;
+  submissions: FormSubmissionRecord[];
+  statistics?: ResultAnalysis["statistics"];
   /** 「AI 生成题目」, bound once the page exists (it reports back through the page). */
   draft: ReturnType<typeof formDraft> | null;
 }
 
-export type FormList = { forms?: FormRecord[]; ai_available?: boolean; ai_unavailable_reason?: string | null };
+export type FormList = Page<FormRecord> & { ai_available?: boolean; ai_unavailable_reason?: string | null };
 export type FormAnswer = { form: FormRecord };
 
 /** Finds the page's nodes under `bench`; the state starts empty. */
@@ -81,9 +89,9 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     statsEl: one("[data-form-result-stats]")!,
     importInput: one<HTMLInputElement>("[data-form-import-files]"),
     confirmDialog: one<HTMLDialogElement>("[data-form-confirm]"),
-    records: [], sel: null, tab: "editor", saveTimer: undefined, editRev: 0, savedRevision: 0, savePromise: null, saveError: null,
+    directory: new Directory(), sel: null, tab: "editor", saveTimer: undefined, editRev: 0, savedRevision: 0, savePromise: null, saveError: null,
     busy: false, aiAvailable: false, aiUnavailableReason: "", previewQuestions: [], dirty: false,
-    submitCall: null, noteScope: "", resultsSeq: 0, listSeq: 0, draft: null,
+    submitCall: null, noteScope: "", resultsSeq: 0, resultRead: Promise.resolve(), resultCursor: null, resultDepth: DEFAULT_PAGE_SIZE, submissions: [], draft: null,
   };
 }
 

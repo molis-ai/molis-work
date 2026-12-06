@@ -1,24 +1,45 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { messageOf, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PptPage } from "./types.js";
 
-interface PlacementChange { mode?: string; from?: { kind?: string; id?: string }; to?: { kind?: string } }
+import { openDeck } from "./record-commands.js";
 
-/** What the rest of the workbench says to this page: a deck moved or copied from the placement bar, a model becoming ready, the tab closing. */
+/** Record selection and model controls have their own intent. Stored data changes arrive on the page's refresh port. */
 export function installEvents(page: PptPage): void {
-  const { s } = page;
-  const reload = () => void page.loadList().catch((error: unknown) => page.showNote(messageOf(error), true));
-  // Moved or copied from the placement bar: this list changed; a deck moved away is no longer here to edit.
-  window.addEventListener("molis:placement-changed", (event) => {
-    const detail: PlacementChange = (event as CustomEvent<PlacementChange | null>).detail || {};
-    if (![detail.from && detail.from.kind, detail.to && detail.to.kind].includes("presentation")) return;
-    if (detail.mode === "move" && detail.from && s.selected && s.selected.id === detail.from.id) page.closeEditor();
-    reload();
-  });
-  document.addEventListener("molis-work:model-ready", reload);
+  const { host, s } = page;
+  const { signal } = host.scope;
+  if (host.onRefresh) host.scope.own(host.onRefresh(event => page.refresh(event)));
+  let selection: AbortController | undefined;
+  page.el.bench.addEventListener("molis-work:select-item", event => {
+    const detail = (event as CustomEvent<{ itemId?: string | null; intent?: string; quiet?: boolean }>).detail;
+    if (detail?.itemId === undefined) return;
+    selection?.abort();
+    const id = detail.itemId;
+    if (id === null) {
+      if (s.selected && s.editRev === s.savedRev && !s.saveError && !s.saveRun) page.closeEditor();
+      return;
+    }
+    if (typeof id !== "string" || !id) return;
+    event.preventDefault();
+    if (s.selected?.id === id) return;
+    selection = new AbortController();
+    const current = AbortSignal.any([signal, selection.signal]);
+    void openDeck(page, id, current).catch((error: unknown) => {
+      if (current.aborted) return;
+      if (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404) page.showNote(messageOf(error), true);
+    });
+  }, { signal });
+  document.addEventListener("molis-work:model-ready", () => {
+    void host.actionAvailability({ capability_id: "ppt.outline_ai", version: 1 }).then(ai => {
+      if (signal.aborted) return;
+      s.aiAvailable = ai.available;
+      s.aiUnavailableReason = ai.available ? "" : ai.reason;
+      page.paintOutlineModes();
+    }).catch((error: unknown) => { if (!signal.aborted) page.showNote(messageOf(error), true); });
+  }, { signal });
   window.addEventListener("beforeunload", (event) => {
     if (s.selected && (s.saveError || s.editRev > s.savedRev)) {
       event.preventDefault();
       event.returnValue = "";
     }
-  });
+  }, { signal });
 }

@@ -106,6 +106,9 @@
         "other": "質問 {count} 件"
       }
     },
+    "form.list.invalid-cursor": "ページの読み取り位置が無効です。最初のページから読み直してください。",
+    "form.list.invalid-size": "1 ページの件数には正の整数を指定してください。",
+    "form.list.more": "さらに表示",
     "form.list.retry": "再試行",
     "form.more.aria": "その他の操作",
     "form.more.label": "その他",
@@ -206,7 +209,7 @@
     "form.cap.fillpage.title": "入力ページをエクスポート",
     "form.cap.get.description": "フォームの質問・選択肢・収集状態・現在のバージョン番号・成果物の状態を読み取ります。データは変更しません。",
     "form.cap.get.title": "フォームを読み取る",
-    "form.cap.list.description": "現在のプロジェクトのフォーム一覧と、AI による質問作成が使えるかどうかを確認します。データは変更しません。",
+    "form.cap.list.description": "フォームをページ単位で取得し、AI による質問作成が使えるか確認します。page_size で件数を指定し、続きは next_cursor を cursor に渡して取得します。",
     "form.cap.list.title": "フォーム一覧",
     "form.cap.placement-export.title": "移すフォームを読み出す",
     "form.cap.placement-export.description": "フォームを1件読み出し、別の場所（個人スペースまたはプロジェクト）へ持っていけるようにします。",
@@ -224,7 +227,7 @@
     "form.cap.questions-draft.title": "AI で質問を作成",
     "form.cap.results-csv.description": "すべての回答を質問ごとの列にまとめた CSV ファイル（送信日時と回答元付き）として書き出します。Excel や Numbers でそのまま開け、データは変更しません。",
     "form.cap.results-csv.title": "回答を CSV でエクスポート",
-    "form.cap.results.description": "収集した回答と件数を読み取ります。新しい回答は送信当時の質問を保持し、質問記録のない古い回答は推測で補わずそのまま表示します。データは変更しません。",
+    "form.cap.results.description": "回答と送信時に保存された質問をページ単位で取得します。各ページに回答総数、最初のページには全回答に基づく質問別の集計も含まれます。page_size で件数を指定し、続きは next_cursor を cursor に渡して取得します。",
     "form.cap.results.title": "回答を読み取る",
     "form.cap.search-entries.description": "検索対象のフォームをページ単位で一覧取得し、検索インデックスの作成や更新に使います。データは変更しません。",
     "form.cap.search-entries.title": "検索対象のフォーム一覧",

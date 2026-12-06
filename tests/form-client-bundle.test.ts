@@ -44,7 +44,7 @@ test("RAC-155 the Form page's client is typed browser code bundled by esbuild, a
   assert.equal(pkg.devDependencies?.esbuild, root.devDependencies.esbuild, "esbuild is the package's own dev dependency, at the root's version");
   assert.doesNotThrow(() => new Function(`return ${FORM_CLIENT_FACTORY_SCRIPT}`), "the bundle is a function expression");
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, /^\(host\) => \{/u);
-  for (const mark of ["data-assistant-context", "molis:placement-result", "molis:placement-changed", "molis-work:model-ready", "form.save.saved", "form.conflict"]) {
+  for (const mark of ["data-assistant-context", "molis:placement-result", "molis-work:model-ready", "form.save.saved", "form.conflict"]) {
     assert.ok(FORM_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
   assert.doesNotMatch(FORM_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|320281a5-951e-4d88-8059-982a0578e75e/u, "requests go through molisWorkRequest and the plugin id comes from the host");

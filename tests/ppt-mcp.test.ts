@@ -36,7 +36,7 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
     assert.deepEqual((await writer.listTools()).tools.map(t=>t.name).filter(n=>n.startsWith('molis_work_v1_action_ppt.')).sort(),['list','get','create','update','delete','export','pptx','promote','artifacts.pin','outline','outline_pages','search.entries','subject.read','content.list','content.read','content.receive','content.create'].map(tool).sort());
     // A project named in the arguments is dropped before the handler (W1-b): the deck is made in A, the connection's own project; B sees none.
     let {presentation}=await call(writer,'create',{title:'MCP 演示',project_id:'b'});const id=presentation.id;
-    assert.deepEqual((await call(other,'list')).presentations,[]);
+    assert.deepEqual((await call(other,'list')).items,[]);
     for(const [client,name,args] of [[other,'get',{id}],[reader,'update',{id,title:'denied'}]] as const)assert.equal((await client.callTool({name:tool(name),arguments:args})).isError,true);
     // Two writers that read the same version both land (decision 70): each save is one whole write, the later title stays.
     const edits=await Promise.all([writer,secondWriter].map((client,index)=>client.callTool({name:tool('update'),arguments:{id,title:`Writer ${index}`,read_version:presentation.version}})));
@@ -65,6 +65,6 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
     }finally{project.close();}
     const store=openPptStore(home, projects.a.project_id);try{assert.deepEqual(store.get(id),recovered.presentation);}finally{store.close();}
     const exported=await call(reader,'export',{id});assert.deepEqual(JSON.parse(exported.content),{...recovered.presentation,slides:recovered.presentation.slides.map(slideContent)});
-    await call(restarted,'delete',{id});assert.deepEqual((await call(reader,'list')).presentations,[]);
+    await call(restarted,'delete',{id});assert.deepEqual((await call(reader,'list')).items,[]);
   }finally{await Promise.all(clients.map(client=>client.close()));}
 });

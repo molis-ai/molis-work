@@ -73,7 +73,7 @@ test("PEQ-01: a Run reads the project guidance through the platform's action, on
     async readSession(session) { return { session, owner: owner!, title: "Read", runs: [], latest_run: null }; },
     async start(request) {
       captured.push(request); const role = request.role!;
-      return { ref: { run_id: `r${captured.length}`, session_id: "s" }, frozen: { role_id: role.role_id, role_version: role.version, execution: role.execution,
+      return { ref: { run_id: `r${captured.length}`, session_id: "s" }, frozen: { role_id: role.role_id, execution: role.execution,
         model_id: "probe", prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, version: prompt.version, layer: promptLayerOf(prompt) })),
         host_tools: [...role.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null,
         directory: request.directory!, ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}) } };

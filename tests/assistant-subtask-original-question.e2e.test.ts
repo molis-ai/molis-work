@@ -19,7 +19,7 @@ for (const source of ["work", "sdk"] as const) test(`${source} child ordinary ch
       }
       if (first.includes("SAI_ORIGINAL_QUESTION_PARENT") && ++parentCalls === 1) {
         if (source === "work") return reply({ name: "delegate-work", input: { title: "Original question child", brief: "SAI_ORIGINAL_QUESTION_CHILD: ask duration before finishing.", acceptance: "Duration confirmed" } });
-        const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0]; assert.ok(character);
+        const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
         return reply({ name: "dispatch-subagent", input: { instruction: "SAI_ORIGINAL_QUESTION_CHILD: ask duration before finishing.", tools: ["ask-user"], character, idempotencyKey: "original-question-child" } });
       }
       return reply(undefined, "Parent keeps its own conversation.");

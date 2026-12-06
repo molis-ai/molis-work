@@ -34,7 +34,7 @@ test("QEA-48 · real exhausted subagents extend only their own budget from both 
       if (recover) { await release.promise; result = cogniaModelResponse('Recovered child <img src=x onerror="globalThis.budgetInjected=1">'); }
       else result = Response.json({ type: "error", error: { type: "invalid_request_error", message: "Fixture child provider refused this attempt" } }, { status: 400 });
     } else if (dispatched < 2) {
-      const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/)?.[0];
+      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
       assert.ok(character, "the actual coordinator lists a registered child character");
       dispatched++;
       result = cogniaScriptedResponse({ name: "dispatch-subagent", input: { instruction: `QEA_CHILD_${dispatched} inspect module boundaries`,

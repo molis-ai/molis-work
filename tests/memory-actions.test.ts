@@ -73,7 +73,7 @@ test("the production learning Host queues original identities only, and respects
   // This is the trusted Host fixture; the SDK attempt, not the display round, owns the original.
   const original_input = { input_id: crypto.randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
   const run = await adapter.start({ ...owner, session, task: text, workspace: "none", role_id: "assistant", original_input,
-    role: { role_id: "assistant", workspace: "none", version: 1, execution: "read-only", prompts: [], host_tools: [],
+    role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
       memory: await memory.service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text }) } });
   store.addRound(work.work_id, { run_id: run.ref.run_id, text, materials: [], context: null, started_at: new Date().toISOString() });
   const until = async (read: () => boolean | Promise<boolean>) => { for (let i = 0; i < 400; i++) { if (await read()) return; await new Promise(resolve => setTimeout(resolve, 20)); } assert.fail("production learning did not settle"); };

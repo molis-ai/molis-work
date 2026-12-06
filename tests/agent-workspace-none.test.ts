@@ -9,8 +9,8 @@ import { declarationManifest, manifestProblems } from "./fixtures/declaration-ma
 const owner = { project_id: "board", plugin_id: "unknown.inference", install_id: "installation", actor_id: "user" };
 const directory = { canonical_path: "/authorized", realpath_verified: true };
 const authority: AgentStartAuthority = { authorizedDirectories: [directory.canonical_path], manifest: {
-  roles: [{ role_id: "analyst", version: 1, name: "Analyst", execution: "read-only", workspace: "none", host_tools: [], prompts: ["analyst"] },
-    { role_id: "reader", version: 1, name: "Reader", execution: "read-only", prompts: ["analyst"] }],
+  roles: [{ role_id: "analyst", name: "Analyst", execution: "read-only", workspace: "none", host_tools: [], prompts: ["analyst"] },
+    { role_id: "reader", name: "Reader", execution: "read-only", prompts: ["analyst"] }],
   prompts: [{ prompt_id: "analyst", version: 1 }],
 }, prompts: [{ prompt_id: "analyst", version: 1, body: "Analyze only the supplied text." }] };
 
@@ -51,7 +51,7 @@ test("A2-ROLE Character instructions use the marked slot when reply and role pro
   const f = fixture();
   const session = await f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Analysis" }, authority);
   const prompt = (body: string) => ({ prompt_id: body, version: 1, body });
-  const role: NonNullable<AgentStartRequest["role"]> = { role_id: "analyst", version: 1, workspace: "none", execution: "read-only",
+  const role: NonNullable<AgentStartRequest["role"]> = { role_id: "analyst", workspace: "none", execution: "read-only",
     host_tools: [], reply_locale: "en", prompts: [{ ...prompt("Reply"), position: "after_character" }, prompt("Base"),
       { ...prompt("Project"), position: "after_character" }, prompt("Role")] };
   const request: AgentStartRequest = { ...owner, workspace: "none", session, role_id: "analyst", task: "Analyze" };

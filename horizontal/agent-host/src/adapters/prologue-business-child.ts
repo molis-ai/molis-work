@@ -13,7 +13,7 @@ import type { RunDeps } from "./prologue-run.js";
 export async function bindBusinessSubagent(deps: Pick<RunDeps, "runtime" | "state" | "options">, ref: ExactRef<"session">,
   role: NonNullable<PrologueStartInput["subagents"]>[number], gateway: NonNullable<PrologueStartInput["action_gateway"]>, requested: readonly string[], authority: { assertCurrent(): void; stopping(): boolean; work?: PrologueWorkDelegation }) {
   const parts = roundGateway(deps, { session_id: ref.id, action_gateway: gateway,
-    assertBeforeDispatch: authority.assertCurrent, character: { id: role.role_id, version: role.version, tools: role.host_tools, name: role.name, instructions: "" } }, false, authority.stopping, authority.work, undefined);
+    assertBeforeDispatch: authority.assertCurrent, character: { id: role.role_id, tools: role.host_tools, name: role.name, instructions: "" } }, false, authority.stopping, authority.work, undefined);
   const tools = parts.actionTools;
   if (!tools) throw agentErrors.capability_unavailable("业务子任务缺少动作工具绑定");
   // The SDK grants these two for the child's assigned step, independently of the Character's own tool declaration.

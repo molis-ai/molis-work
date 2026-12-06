@@ -38,7 +38,7 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
   try{
     const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true};
     const session=await adapter.createSession({...owner,directory,title:'review feedback'});
-    const handle=await adapter.start({...owner,directory,session,task:'Change a.ts after host review.',role_id:'writer',role:{role_id:'writer',version:1,execution:'text-edit',prompts:[],host_tools:['read-file','write']}});
+    const handle=await adapter.start({...owner,directory,session,task:'Change a.ts after host review.',role_id:'writer',role:{role_id:'writer',execution:'text-edit',prompts:[],host_tools:['read-file','write']}});
     const first=await until(async()=>{const review=queue.list('board','pending')[0];const view=await adapter.read(handle.ref);if(!review && ['failed','completed'].includes(view.phase))throw new Error(JSON.stringify({view,requests}));return review;});assert.equal(await readFile(join(project,'a.ts'),'utf8'),'original\n');
     const note='第 1 行不要写 wrong，改为 revised。保留新提案供我批准。反馈标记 REVIEW-FEEDBACK-1。';
     const rejected=await queue.respond({review_id:first.review_id, version: first.reference.version,decision:'reject',actor_id:'user',note});assert.equal(rejected.delivery_error,undefined);assert.equal(rejected.note,note);assert.equal(rejected.status,'rejected');
@@ -87,7 +87,7 @@ test('AC-11: packed SDK: a refused command carries its reason, naming the comman
   try{
     const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true};
     const session=await adapter.createSession({...owner,directory,title:'command feedback'});
-    const handle=await adapter.start({...owner,directory,session,task:'Touch a file.',role_id:'builder',role:{role_id:'builder',version:1,execution:'workspace-write',prompts:[],host_tools:['read-file','run-command']}});
+    const handle=await adapter.start({...owner,directory,session,task:'Touch a file.',role_id:'builder',role:{role_id:'builder',execution:'workspace-write',prompts:[],host_tools:['read-file','run-command']}});
     const asked=await until(async()=>{const review=queue.list('board','pending')[0];const view=await adapter.read(handle.ref);if(!review && ['failed','completed'].includes(view.phase))throw new Error(JSON.stringify({view,requests}));return review;});
     assert.equal(asked.document.kind,'command');
     const note='先别跑这个命令：计划的下一步是向我确认测试范围。反馈标记 COMMAND-FEEDBACK-1。';

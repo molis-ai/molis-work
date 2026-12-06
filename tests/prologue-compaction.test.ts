@@ -44,7 +44,7 @@ test("packed SDK avoids repeated compaction of protected prompts across real Nod
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ title: "Growth", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", directory });
     const handle = await adapter.start({ plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", session, directory, role_id: "reader", task: "Read sample.txt six times, preserve all observations, then finish.",
-      role: { role_id: "reader", version: 1, execution: "read-only", host_tools: ["read-file"],
+      role: { role_id: "reader", execution: "read-only", host_tools: ["read-file"],
         compaction: { above_tokens: 1000, prompt: { prompt_id: "compact", version: 1, layer: "base", body: "SELECT_ONLY: return original excerpt coordinates as JSON." } },
         prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "Preserve this role instruction. ".repeat(500) }] } });
     const deadline = Date.now() + 20_000;
@@ -231,7 +231,7 @@ test("Node file observations include the tail of ordinary source files beyond 20
     const directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({title:"Read source tail",project_id:"test",plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",install_id:"test",actor_id:"test",directory});
     const handle=await adapter.start({plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",session,directory,role_id:"reader",task:"Read layout.ts then finish.",
-      role:{role_id:"reader",version:1,execution:"read-only",host_tools:["read-file"],prompts:[]}});
+      role:{role_id:"reader",execution:"read-only",host_tools:["read-file"],prompts:[]}});
     let view=await adapter.read(handle.ref);const deadline=Date.now()+20_000;
     while(!["completed","failed","stopped","cancelled"].includes(view.phase)){
       if(Date.now()>deadline)throw new Error("tail observation did not finish");

@@ -17,7 +17,6 @@ export const scheduleAgentManifest: AgentManifest = {
   roles: [
     {
       role_id: SCHEDULE_READER_ROLE,
-      version: 1,
       name: "只读执行",
       execution: "read-only",
       prompts: ["schedule-base", "schedule-reader"],
@@ -25,7 +24,6 @@ export const scheduleAgentManifest: AgentManifest = {
     },
     {
       role_id: SCHEDULE_BRIEF_ROLE,
-      version: 1,
       name: "读数据执行",
       execution: "read-only",
       workspace: "business",

@@ -74,7 +74,7 @@ for (const mode of ["output", "thinking", "total", "turns", "duration"] as const
     const session = await adapter.createSession({ ...owner, title: "Budget" });
     const budget: AgentRunBudget = mode === "duration" ? { max_duration_ms: 100 } : mode === "total" ? { max_total_tokens: 1, max_turns: 5 } : mode === "turns" ? { max_turns: 1 } : { max_output_tokens: 7, max_turns: 1 };
     const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Read the original file", budget,
-      role: { role_id: "reader", version: 1, execution: "read-only", prompts: [], host_tools: ["read-file"] } });
+      role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: ["read-file"] } });
     const view = await new Promise<AgentRunView>((resolve, reject) => {
       let off = () => {}; const timeout = setTimeout(() => reject(new Error("Budget did not stop the original run")), 6_000);
       off = adapter.observe(handle.ref, view => { if (!["completed", "failed", "cancelled", "stopped"].includes(view.phase)) return;

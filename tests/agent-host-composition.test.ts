@@ -118,7 +118,7 @@ test("Agent Host loads current guidance through actions and freezes each real re
     async readSession(session) { return { session, owner: owner!, title: "Read", runs: [], latest_run: null }; },
     async start(request) {
       captured.push(request); const role = request.role!;
-      return { ref: { run_id: `r${captured.length}`, session_id: "s" }, frozen: { role_id: role.role_id, role_version: role.version, execution: role.execution,
+      return { ref: { run_id: `r${captured.length}`, session_id: "s" }, frozen: { role_id: role.role_id, execution: role.execution,
         model_id: "probe", prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, version: prompt.version, layer: promptLayerOf(prompt) })),
         host_tools: [...role.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}),
         ...(request.workspace === "none" ? { workspace: "none" as const } : { directory: request.directory }) } };
@@ -190,7 +190,7 @@ test("an Agent round carries the number of the call that started it: its tool ca
     async readSession(session) { return { session, owner: owner!, title: "Read", runs: [], latest_run: null }; },
     async start(given, guards) {
       request = given; execution = guards; tools = given.role!.actions!.client; const role = given.role!;
-      return { ref: { run_id: "r1", session_id: "s" }, frozen: { role_id: role.role_id, role_version: role.version, execution: role.execution, model_id: "probe",
+      return { ref: { run_id: "r1", session_id: "s" }, frozen: { role_id: role.role_id, execution: role.execution, model_id: "probe",
         prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, version: prompt.version, layer: promptLayerOf(prompt) })), host_tools: [...role.host_tools],
         skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, directory: { canonical_path: home, realpath_verified: true as const }, action_tools: given.action_tools,
         ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}) } };
@@ -257,8 +257,8 @@ test("插件的角色从它自己的 Manifest 解析；只读的可用，会写�
   const item = await fixture(null);
   try {
     const roles = await (await directoryReader(item, "roles", { roles: [
-      { role_id: "reader", version: 1, execution: "read-only", prompts: ["reader"], host_tools: [] },
-      { role_id: "writer", version: 1, execution: "text-edit", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] }))
+      { role_id: "reader", execution: "read-only", prompts: ["reader"], host_tools: [] },
+      { role_id: "writer", execution: "text-edit", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] }))
       .invoke(agentHostCapabilities.availableRoles, [READ_ONLY]);
     const reader = roles.find((role) => role.role_id === "reader");
     const writer = roles.find((role) => role.role_id === "writer");

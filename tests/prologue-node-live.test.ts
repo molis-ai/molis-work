@@ -40,7 +40,7 @@ test("Prologue Node: frozen instructions, real file tool and same-session contin
         role_id: "reader", task,
         directory: { canonical_path: workspace, realpath_verified: true },
         role: {
-          role_id: "reader", version: 1, execution: "read-only",
+          role_id: "reader", execution: "read-only",
           prompts: [{ prompt_id: "instructions", version: 1, layer: "base", body: "Every final response must start with MOLIS_CHECK. Read only. Do not invent file content. Keep responses brief." }],
           host_tools: ["read-file", "search"],
         },

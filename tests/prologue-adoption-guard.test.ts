@@ -63,7 +63,7 @@ async function fixture(yieldIt: boolean, onFirst?: () => void, opens = false) {
     const parentCalls = requests.filter(one => one.who === "parent").length;
     if (opens && parentCalls === 1) { response.end(reply({ name: "board-open", input: { id: "read-readme", title: "读 README", onFailure: "block-for-human" } })); return; }
     if (parentCalls === (opens ? 2 : 1)) {
-      const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0];
+      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0];
       assert.ok(character, "the production coordinator exposes its frozen child role");
       onFirst?.();
       response.end(reply({ name: "dispatch-subagent", input: { instruction: "Read README and say how many sections it has", tools: ["read", "search"], character,

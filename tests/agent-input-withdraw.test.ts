@@ -46,7 +46,7 @@ async function runtime(t: test.TestContext, reply: (request: number) => { tool?:
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "withdraw" });
   const start = (task: string) => adapter.start({ ...owner, directory, session, task, role_id: "reader", queued: "carry",
-    role: { role_id: "reader", version: 1, execution: "read-only", prompts: [], host_tools: ["read-file"] } });
+    role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: ["read-file"] } });
   const ended = (ref: AgentRunRef) => until(async () => { const view = await adapter.read(ref); return ["completed", "failed", "cancelled"].includes(view.phase) ? view : undefined; }, "the round's end");
   return { get adapter() { return adapter; }, session, start, ended, bodies, reopen: async () => { await adapter.close(); adapter = await open(); }, release: (request: number) => gate(request).resolve(), asked: (request: number) => until(() => bodies.length >= request, `model request ${request}`) };
 }

@@ -25,7 +25,7 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /** Bind the real business child before its first Run freezes tools; re-resolve on an explicit continuation. */
   subagentGateway?(role: AgentFrozenSubagentRole, session: AgentSessionRef): Promise<NonNullable<AgentFrozenRole["action_gateway"]>>;
   /** Current declaration and execution ceiling, checked again at the child's actual dispatch. */
-  assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "version" | "execution" | "host_tools">): void;
+  assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">): void;
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
   assertBeforeDispatch?(): void;
   /**
@@ -296,7 +296,6 @@ interface AgentFrozenStartFields {
   /** Authoritative fixed Character content and source at start, never looked up for history. */
   character?: AgentFrozenCharacter;
   role_id: string;
-  role_version: number;
   execution: AgentRoleExecution;
   model_id: string;
   /** Host-frozen context selection policy, absent when not wired for this runtime. */
@@ -374,7 +373,7 @@ export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOw
  * the only place allowed to decide what a Run is permitted to do.
  */
 export interface AgentFrozenSubagentRole {
-  role_id: string; version: number; name: string; execution: AgentRoleExecution;
+  role_id: string; name: string; execution: AgentRoleExecution;
   prompts: AgentPromptText[]; host_tools: string[];
 }
 
@@ -540,7 +539,6 @@ export interface AgentFrozenRole {
   /** Instructions from the selected Character, including the imported files chosen for this round. */
   character_instructions?: string;
   role_id: string;
-  version: number;
   execution: AgentRoleExecution;
   /** Separate selection prompt: never composed into the executing role. */
   compaction?: { prompt: AgentPromptText; above_tokens: number; window_ratio?: number };

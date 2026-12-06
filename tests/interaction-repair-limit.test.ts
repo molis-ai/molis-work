@@ -16,7 +16,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 // valid id since the SDK's rc.4; an unknown field is still refused, not silently dropped).
 const MALFORMED = { why: "选一个 YAML 解析库", questions: [{ id: "yaml-lib", type: "text", prompt: "用哪个库", placeholder: "js-yaml" }] };
 const owner = { project_id: "repair-limit", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
 const adapterIn = (home: string, modelEndpoint: string) => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "5a7801ff-aa81-4dab-b500-e67ac7548f3e", appVersion: "1.0.0" },
   storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),

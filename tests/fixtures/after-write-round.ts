@@ -71,7 +71,7 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checkers
     authorize(value: boolean) { authorized = value; },
     /** Starts a round; `turns` raises the round's tool turns above the default of 8. */
     start: (tools: readonly string[] = ["read-file", "write"], turns?: number) => adapter.start({ ...OWNER, directory, session, task: "Write the files.", role_id: "writer",
-      role: { role_id: "writer", version: 1, execution: "text-edit", prompts: [], host_tools: [...tools] }, ...(turns ? { budget: { max_turns: turns } } : {}) },
+      role: { role_id: "writer", execution: "text-edit", prompts: [], host_tools: [...tools] }, ...(turns ? { budget: { max_turns: turns } } : {}) },
     setup.beforeDispatch ? { beforeDispatch: setup.beforeDispatch } : undefined),
     /** The next review not yet answered, of this kind. */
     pending: (kind: AgentReviewRequest["document"]["kind"], seen: ReadonlySet<string> = new Set()) =>

@@ -12,7 +12,7 @@ export async function mountUnavailable() {
   document.body.append(root);
   const run = { session_id: "child", run_id: "original" };
   const conversation: AgentSubagentConversation = {
-    child: { subagent_id: "old", parent_run: { session_id: "parent", run_id: "parent-run" }, child_run: run, role_id: "reader", role_version: 1, execution: "read-only", task: "", continuation_task: { status: "unavailable" }, state: "completed", result: "Retained child result", workspace_path: null },
+    child: { subagent_id: "old", parent_run: { session_id: "parent", run_id: "parent-run" }, child_run: run, role_id: "reader", execution: "read-only", task: "", continuation_task: { status: "unavailable" }, state: "completed", result: "Retained child result", workspace_path: null },
     phase: "completed", questions: [], approvals: [], input_unavailable: subtaskWord("notice.task-unavailable"),
     messages: [
       { turn_id: "opening", kind: "notice", notice: "task-unavailable", text: "", at: null, run },

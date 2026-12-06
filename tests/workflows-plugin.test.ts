@@ -5,14 +5,15 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 
 import { railEntries } from "@molis-ai/molis-work-app-workbench";
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { inspectActionCrossReferences, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { actionResultSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { buildInboxUiEntries } from "@molis-ai/molis-work-plugin-inbox";
-import { WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_PLUGIN_ID, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseAiHandoff, parseChain, removeStation, setLink, workflowsManifest, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseAiHandoff, parseChain, removeStation, setLink, workflowsManifest, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { assertPageWords, pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -83,6 +84,15 @@ test("Function 按规则填占位，AI 的第一行当标题", () => {
 
 test("工作流程是分区插件（第 107 批起），排在左边栏，客户端脚本能解析，英文词条齐", () => {
   parsePluginManifest(workflowsManifest);
+  assert.deepEqual(inspectActionCrossReferences(WORKFLOWS_ACTIONS), [], "every declared result object is in the output");
+  // A write to a run names the run's workflow, the one kind of object Workflows' pages and search know, so pages can skip what did not change.
+  const action = (id: string) => WORKFLOWS_ACTIONS.find(definition => definition.capability_id === id)!.action;
+  const run = { instance: { instance_id: "run-1", workflow_id: "flow-1" } };
+  for (const id of ["workflows.instances.start", "workflows.instances.continue", "workflows.instances.stop", "workflows.runs.undo-step"]) {
+    assert.deepEqual(actionResultSubject(action(id), { id: "run-1" }, run)?.subject, { kind: "workflow", id: "flow-1" }, id);
+  }
+  // Edits to a workflow also change what search indexes for it.
+  for (const id of ["workflows.create", "workflows.update", "workflows.delete"]) assert.ok(action(id).invalidates?.includes("search"), id);
   const entry = withPageText("zh", ["workflows"], () => railEntries(["workflows"]).find((item) => item.id === "workflows"));
   assert.equal(entry?.label, "工作流程");
   assert.equal(entry?.glyph, "workflow");
@@ -225,10 +235,23 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
     const t1 = (await continueFrom(third, {})).body.instance as WorkflowInstance;
     assert.equal(t1.steps[0]!.handoff?.output.source_ref, undefined, "transformed content becomes its own Feed message");
 
-    // Runs keep their own content; history lists every run and reopens each one where it stopped.
-    const history = (await call("GET", `/workflows/${workflow.workflow_id}`)).body.instances as WorkflowInstance[];
-    assert.equal(history.length, 3);
-    assert.equal(history.filter((run) => run.status === "active").length, 2);
+    // Runs keep their own content; history lists every run, a page at a time, and reopens each one where it stopped.
+    const history = (await call("GET", `/workflows/${workflow.workflow_id}/instances`)).body as { items: WorkflowInstance[]; next_cursor: string | null; total: number };
+    assert.equal(history.items.length, 3);
+    assert.equal(history.next_cursor, null);
+    assert.equal(history.items.filter((run) => run.status === "active").length, 2);
+    assert.equal(history.items[0]!.instance_id, third.instance_id, "newest run first");
+    // Paged: the cursor is the last row's sort key, so a run started between two pages neither repeats nor drops a row.
+    const firstPage = (await call("GET", `/workflows/${workflow.workflow_id}/instances?page_size=2`)).body as typeof history;
+    assert.deepEqual([firstPage.items.length, firstPage.total], [2, 3]);
+    assert.ok(firstPage.next_cursor);
+    await start(items[0]!.item_id);
+    const secondPage = (await call("GET", `/workflows/${workflow.workflow_id}/instances?page_size=2&cursor=${encodeURIComponent(firstPage.next_cursor!)}`)).body as typeof history;
+    assert.deepEqual([...firstPage.items, ...secondPage.items].map(run => run.instance_id).sort(), [first, second, third].map(run => run.instance_id).sort());
+    assert.equal(secondPage.next_cursor, null);
+    assert.equal(secondPage.total, 4, "the total counts the run started meanwhile");
+    assert.equal((await call("GET", `/workflows/${workflow.workflow_id}/instances?cursor=nonsense`)).status, 400, "a cursor that is not one is refused");
+    assert.equal((await call("GET", `/workflows/${workflow.workflow_id}`)).body.instances, undefined, "reading the workflow no longer carries its runs");
     const reopenedSecond = (await call("GET", `/workflows/instances/${second.instance_id}`)).body.instance as WorkflowInstance;
     assert.equal(reopenedSecond.current, 0);
     assert.equal(reopenedSecond.steps[0]!.item?.title, items[1]!.title);
@@ -240,8 +263,20 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
     const stopped = (await call("POST", `/workflows/instances/${second.instance_id}/stop`)).body.instance as WorkflowInstance;
     assert.equal(stopped.status, "stopped");
     assert.equal((await call("POST", `/workflows/${workflow.workflow_id}/delete`)).status, 200);
-    assert.equal(((await call("GET", "/workflows")).body.workflows as unknown[]).length, 0);
+    assert.deepEqual((await call("GET", "/workflows")).body.items, []);
     assert.equal((await call("GET", `/workflows/instances/${first.instance_id}`)).body.workflow_title, "已删除的流程");
+
+    // The list pages the same way: walked one row at a time it gives every workflow once.
+    const made: string[] = [];
+    for (const title of ["列表一", "列表二", "列表三"]) made.push(((await call("POST", "/workflows", { title })).body.workflow as { workflow_id: string }).workflow_id);
+    const walked: string[] = [];
+    let cursor: string | null = "";
+    while (cursor !== null) {
+      const page = (await call("GET", `/workflows?page_size=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`)).body as { items: { workflow_id: string }[]; next_cursor: string | null };
+      assert.equal(page.items.length, 1);
+      walked.push(page.items[0]!.workflow_id); cursor = page.next_cursor;
+    }
+    assert.deepEqual(walked.sort(), made.sort());
   });
 });
 

@@ -35,6 +35,8 @@ export interface SchedulePage {
   reading: number;
   /** Counts the reads of the page (refreshStage), so an answer that comes back after a later read's does not draw over it. */
   refreshing: number;
+  /** Rows past the first page are shown (「显示更多」): a read of the whole page asks for as many rows as are shown. */
+  extended: boolean;
   /** The latest read of the page: an earlier one that answers late takes its outcome instead of drawing. */
   latestRefresh: Promise<boolean> | null;
   /** The task just created: its detail says once that what it reads is chosen there. */
@@ -66,7 +68,7 @@ export function createPage(host: ScheduleHost): SchedulePage | null {
     recoveryError: required(workbench, "[data-schedule-recovery-error]"),
     operationDialog: required<HTMLDialogElement>(workbench, "[data-schedule-operation-dialog]"),
     operationForm: required<HTMLFormElement>(workbench, "[data-schedule-operation-form]"),
-    editingTaskId: "", creating: false, recovery: null, recovering: false, operationReview: null, operationBusy: false, changing: 0, hinting: 0, reading: 0, refreshing: 0, latestRefresh: null, created: "",
+    editingTaskId: "", creating: false, recovery: null, recovering: false, operationReview: null, operationBusy: false, changing: 0, hinting: 0, reading: 0, refreshing: 0, extended: false, latestRefresh: null, created: "",
     area: null, changes: new Map(),
   };
 }

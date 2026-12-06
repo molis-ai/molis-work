@@ -3,9 +3,11 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import { directoryInputOnly, projectDirectoryActions, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
-import type { PluginReviewRecord, PluginReviewsClient } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import type { PluginFileChangesReviewDocument, PluginReviewRecord, PluginReviewsClient } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { pageByKey } from "./pagination.js";
 import { gitErrors } from "./errors.js";
 import { indexDocument, inspectGitIndex, prepareGitIndex } from "./index-review.js";
 import { prepareGitOperation, readConflictFile, readGitSummary, readPullRequestSupport } from "./operations.js";
@@ -141,35 +143,40 @@ export async function prepareOperationReview(platform: GitPlatform, input: { wor
 const RESOLVE_KEY = "git.review.resolve.action";
 const isResolve = (record: PluginReviewRecord) => record.document.action_text && "key" in record.document.action_text && record.document.action_text.key === RESOLVE_KEY;
 
+const reviewKey = (record: PluginReviewRecord) => record.requested_at + "/" + record.review_id;
+
 /** What became of each Git operation in a folder, from the platform's review queue and Git's own words for each. */
-export async function readOperations(platform: GitPlatform, workspaceId: string): Promise<GitOperationRecord[]> {
+export async function readOperations(platform: GitPlatform, workspaceId: string, request: PageRequest & { operation_id?: string }): Promise<Page<GitOperationRecord>> {
   const reviews = platform.reviews(), meta = platform.readJson<OperationMeta>(META), details = platform.readJson<OwnedTextRef>(DETAILS);
-  const records = [...await reviews.list({ kind: "git-operation", workspace_id: workspaceId }), ...(await reviews.list({ kind: "git-index", workspace_id: workspaceId })).filter(isResolve)]
-    .sort((left, right) => right.requested_at.localeCompare(left.requested_at));
-  return records.map(record => {
+  const records = await reviews.list({ workspace_id: workspaceId });
+  const page = pageByKey(records.filter(record => (record.kind === "git-operation" || record.kind === "git-index" && isResolve(record))
+    && (request.operation_id === undefined || record.operation_id === request.operation_id)), request, reviewKey, "descending");
+  return { ...page, items: page.items.map(record => {
     const own = meta[record.operation_id], detail = details[record.operation_id];
     return { operation_id: record.operation_id, review_id: record.review_id, tool: own?.tool ?? (isResolve(record) ? "git-resolve" : "git-operation"),
       summary_text: own?.action_text ?? record.document.action_text, outcome: record.outcome,
       ...(record.outcome === "succeeded" && detail ? { detail_text: detail } : {}), ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}),
       requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at };
-  });
+  }) };
 }
 
 /** Settled stage and unstage reviews of a folder; waiting, running or unknown ones are not listed. */
-export async function readIndexResults(platform: GitPlatform, workspaceId: string): Promise<GitReviewedResult[]> {
-  const results: GitReviewedResult[] = [];
-  for (const record of await platform.reviews().list({ kind: "git-index", workspace_id: workspaceId })) {
-    if (isResolve(record) || record.document.shape !== "file-changes" || ["pending", "running", "unknown"].includes(record.outcome)) continue;
+export async function readIndexResults(platform: GitPlatform, workspaceId: string, request: PageRequest & { review_id?: string }): Promise<Page<GitReviewedResult>> {
+  const records = await platform.reviews().list({ kind: "git-index", workspace_id: workspaceId });
+  const settled = records.filter((record): record is PluginReviewRecord & { document: PluginFileChangesReviewDocument } =>
+    record.document.shape === "file-changes" && !isResolve(record) && !["pending", "running", "unknown"].includes(record.outcome)
+    && (request.review_id === undefined || request.review_id === record.review_id));
+  const page = pageByKey(settled, request, record => reviewKey(record), "descending");
+  return { ...page, items: page.items.map(record => {
     const key = "key" in record.document.action_text ? record.document.action_text.key : "";
     const action = key === "git.review.unstage.action" ? "unstage" : "stage";
     const outcome = record.outcome === "succeeded" ? "succeeded" : record.outcome === "denied" ? "denied" : record.outcome === "cancelled" ? "cancelled" : "failed";
     // The key of Git's sentence for how it ended, which the page draws in the viewer's language (`indexResultKey`), never the sentence.
     const summary = indexResultKey(outcome, action, Boolean(record.reconciliation));
-    results.push({ workspace_id: workspaceId, operation_id: record.operation_id, outcome, summary,
+    return { workspace_id: workspaceId, operation_id: record.operation_id, outcome, summary,
       review: { review_id: record.review_id, action, paths: record.document.files.map(file => file.path), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
-        ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}), ...(record.reconciliation ? { reconciliation: { ...record.reconciliation } } : {}) } });
-  }
-  return results;
+        ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}), ...(record.reconciliation ? { reconciliation: { ...record.reconciliation } } : {}) } };
+  }) };
 }
 
 /** What an uncertain staging review left in the index now: evidence for a person, never proof of who wrote it. */

@@ -1,5 +1,5 @@
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { UiPageDrafts, UiPageInstructionSettings, UiPageReturns } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageDrafts, UiPageInstructionSettings, UiPageReturns, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ReceiptActions } from "../input-receipts.js";
 import type { Lifetime, ReceiptLinks, ShowReviews } from "../types.js";
 
@@ -15,7 +15,7 @@ export interface HostReceipts extends ReceiptLinks {
 export type HostInteraction = InteractionClient;
 
 /** What the workbench gives Coding's page (`host`): navigation, the shared receipts and reviews, and the page's own requests. */
-export interface CodingHost {
+export interface CodingHost extends Pick<UiPluginClientHost, "onRefresh"> {
   /** Makes the page's lifetime from its root; none when the root is gone or already mounted. */
   mountPluginClient(root: Element): Lifetime | null;
   /** The Manifest identity this page runs under; presentation only. */

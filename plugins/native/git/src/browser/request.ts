@@ -18,15 +18,15 @@ const OPERATIONS: Readonly<Record<string, { readonly GET?: string; readonly POST
 
 /**
  * The requests Git makes. On its own page they go to Git's routes; in Coding's panel the page is not Git's, so the same things
- * are asked as Git's page actions.
+ * are asked as Git's page actions, with the same folder, cursor and record filters.
  */
 export function gitRequests(host: GitFactoryHost, embedded: boolean): Pick<GitHost, "request" | "diffState"> {
   const request: GitHost["request"] = (path, method = "GET", body, signal) => {
     const url = new URL(path, "https://plugin.invalid");
     if (embedded) {
       const operation = OPERATIONS[url.pathname]?.[method] ?? url.pathname.slice(1);
-      const folder = url.searchParams.get("workspace_id");
-      const input = method !== "GET" ? body ?? {} : { ...(operation === "conflict" ? { path: url.searchParams.get("path") ?? "" } : {}), ...(folder ? { workspace_id: folder } : {}) };
+      const query = Object.fromEntries(url.searchParams);
+      const input = method !== "GET" ? body ?? {} : { ...query, ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}) };
       return action(host, "git." + operation, input, signal);
     }
     return molisWorkRequest(host.pluginRoute(path), { method, body: method === "GET" ? undefined : body ?? {}, signal, fallback: uiText.text("git.error.workspace-unreadable") });

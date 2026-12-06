@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { getScheduleReminder, getScheduledOperation, listScheduledOperationOccurrences, reminderActions, scheduledOperationActions } from "@molis-ai/molis-work-plugin-schedule";
+import { createSchedulePlugin, getScheduleConversationTask, getScheduleReminder, getScheduledOperation, listScheduledOperationOccurrences, reminderActions, scheduleActions,
+  scheduledOperationActions, SCHEDULE_ACTION_PERMISSIONS, SCHEDULE_PLUGIN_ID, SCHEDULE_PROJECT_DATABASE, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "@molis-ai/molis-work-plugin-schedule";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { scheduleRuntimeFixture } from "./fixtures/schedule-runtime.js";
+import { watchSelfRefresh } from "./fixtures/home-runtime.js";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 
 /**
  * With no auto-pull Feed sources configured, Feed registers no enabled wakeup on the project clock, so the rounds below
@@ -80,4 +83,51 @@ test("RAC-1803 a timed operation whose result is only blanks still reaches the I
   assert.deepEqual((await f.inbox()).map(item => [item.title, item.body]), [["定时笔记：汇总", "操作已结束"]], "the notice names the operation and says it finished");
   const store = await f.store();
   assert.equal(listScheduledOperationOccurrences(store.db, created.scheduleId)[0]?.state, "succeeded", "the run is recorded as done");
+});
+
+test("BL-schedule-view-refresh-followups a wakeup tells Schedule's pages once: the Host after a round that succeeded, Schedule itself after one that failed", { timeout: 60_000 }, async t => {
+  const f = await scheduleRuntimeFixture(t);
+  await assertNoFeedWakeup(f);
+  const count = watchSelfRefresh(t, f.home, f.project.project_id);
+  // A reminder rings: the Host tells the pages once the scheduler accepted the receipt, and Schedule adds no second notice.
+  const at = new Date(Date.now() + 1000).toISOString();
+  await f.sdk.invoke(reminderActions.add, { at, text: "交周报" });
+  const beforeRing = await count(SCHEDULE_PLUGIN_ID);
+  assert.equal((await f.tick(at)).invoked, 1);
+  assert.equal(await count(SCHEDULE_PLUGIN_ID), beforeRing + 1, "a wakeup that succeeded is told once");
+  // A conversation task's round fails (this Home has no model) and writes why: Schedule tells the pages itself, once.
+  const person = { actor_id: "web-user", project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SCHEDULE_ACTION_PERMISSIONS };
+  const due = new Date(Date.now() + 60_000).toISOString();
+  const { task } = await f.client.invoke(person, scheduleActions.createTask, { title: "晨报", instructions: "看", repeat: "none", at: due });
+  const beforeRound = await count(SCHEDULE_PLUGIN_ID);
+  await f.tick(task.next_due_at!);
+  const store = await f.store();
+  assert.match(getScheduleConversationTask(store.db, task.task_id)!.turns.at(-1)!.text, /没跑成/);
+  assert.equal(await count(SCHEDULE_PLUGIN_ID), beforeRound + 1, "a wakeup that failed is told once");
+});
+
+test("BL-schedule-view-refresh-followups C-09 a wakeup that throws tells its topics and task; one cancelled or stripped of its authority tells nothing", async () => {
+  const told: unknown[] = [], unused = () => { throw new Error("unexpected service call"); };
+  const db = memoryPluginDatabase(SCHEDULE_PROJECT_DATABASE.schema, ["p1"]);
+  const started = await createSchedulePlugin().start({ project_id: "p1", install_id: "install-schedule", requireGrant() {}, services: {
+    actions: { dependencies: {}, invoke: unused }, project_database: db,
+    scheduler: { list: () => [], get: () => null, isExecuting: () => false, join: unused },
+    installations: { list: () => [], get: () => undefined }, notifications: { deliver: unused },
+    ui: { invalidate: (target: unknown) => { told.push(target); } },
+    background: { keep: () => ({ done: Promise.resolve(), cancel() {} }) },
+  } } as never);
+  if (started.kind !== "app") throw new Error("expected app contribution");
+  const wakeup = started.actions!.find(item => item.capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY)!;
+  const input = { job_id: "job-1", plugin_id: SCHEDULE_PLUGIN_ID, capability_id: SCHEDULE_TASK_WAKEUP_CAPABILITY, object_ref: "sct_1", due_at: "2026-12-01T00:00:00.000Z" };
+  const caller = (extra: Record<string, unknown> = {}) => ({ actor_id: "scheduler", project_id: "p1", audience: "plugin", principal: { kind: "plugin", plugin_uuid: SCHEDULE_PLUGIN_ID },
+    plugin_install_id: "install-schedule", permissions: [], signal: new AbortController().signal, beforeEffect: async () => {}, ...extra }) as never;
+  try {
+    // The scheduler holds no such job: the wakeup throws, and the pages are told what a round would have changed.
+    await assert.rejects(async () => wakeup.handle(caller(), input));
+    assert.deepEqual(told, [{ topics: ["self", "search", "overview"], subjects: [{ kind: "schedule_task", id: "sct_1" }] }]);
+    const cancelled = new AbortController(); cancelled.abort();
+    await assert.rejects(async () => wakeup.handle(caller({ signal: cancelled.signal }), input));
+    await assert.rejects(async () => wakeup.handle(caller({ assert_authority_current: () => { throw new Error("authority withdrawn"); } }), input));
+    assert.equal(told.length, 1, "a cancelled or revoked wakeup tells no page");
+  } finally { db.close(); }
 });

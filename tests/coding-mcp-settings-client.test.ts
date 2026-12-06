@@ -112,10 +112,14 @@ test("SPC-C08 enabling Coding uses the observation shown with the button, and re
 
   enabling = answer(200, {});
   await page.status.children[0]!.fire("click");
+  const enabled = () => page.requests.findIndex(request => request.method === "POST" && (request.body as { expected_revision?: string }).expected_revision === "second");
+  for (let turn = 0; turn < 20 && !page.requests.slice(enabled() + 1).some(request => request.url === STATE); turn++) await page.settled();
   assert.deepEqual(page.requests.filter(request => request.method === "POST"), ["first", "second"].map(expected_revision => ({
     url: ENABLE, method: "POST", body: { plugin_id: "coding", expected_revision },
   })));
-  assert.equal(page.location.reloads, 1);
+  // Coding is on: the section reads its servers in place after the write, and the page is not reloaded.
+  assert.ok(enabled() >= 0 && page.requests.slice(enabled() + 1).some(request => request.url === STATE), "the servers are read after Coding is enabled");
+  assert.equal(page.location.reloads, 0);
 });
 
 test("SPC-C08 a committed Coding membership change leaves the refresh message and no second enable button", async () => {

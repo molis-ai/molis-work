@@ -119,11 +119,10 @@ test("reminder recovery through Host and HTTP uses current authorization and can
   await assert.rejects(f.client.invoke({ ...f.caller, validate_authority() { throw new Error("authority-revoked"); } }, scheduleActions.recoverReminder, input), /authority-revoked/);
   await assert.rejects(other.person.invoke(scheduleActions.recoverReminder, input), /不存在/);
   assert.equal(f.clock.get(mine.job.job_id)?.enabled, false);
-  let changed = 0;
-  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: f.person, changed() { changed++; } }));
+  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: f.person }));
   const response = await routes.handle({ method: "POST", pathname: `/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/jobs/${encodeURIComponent(input.job_id)}/recover-reminder`,
     query: new URLSearchParams(), body: {} });
-  assert.equal(response?.status, 200); assert.equal(changed, 1);
+  assert.equal(response?.status, 200);
   assert.equal((response?.body as { job: ScheduleJobView }).job.reminder?.needs_confirmation, false);
   assert.equal(other.clock.get(foreign.job.job_id)?.enabled, false);
   const local = await other.person.invoke(scheduleActions.recoverReminder, { job_id: foreign.job.job_id });

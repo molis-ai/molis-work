@@ -1,0 +1,211 @@
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+import type { AgentReasoningEffort } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
+
+// Pillar two (spec §5.5): the development standards the Studio's Coding Agent works by. Every standard can be turned off, set to another
+// level or rewritten, and the person can add rules of their own. They are guidance for the model and nothing more: the Host never refuses
+// a save, a build, a trial install or an install because one is not met (decision 70, the non-interference rule). The texts are written for
+// the model, in English (decision 74); the person reads each standard's name and summary in their own language from the Studio's locales.
+
+/** The settings groups, in the order the Studio's settings page shows them and the prompt lists them. */
+export const STUDIO_STANDARD_GROUPS = ["code", "interface", "language", "sandbox", "platform"] as const;
+export type StudioStandardGroup = (typeof STUDIO_STANDARD_GROUPS)[number];
+
+/** One built-in standard: its guidance, and for a standard with levels, one text per level. */
+export interface StudioStandard {
+  readonly id: string;
+  readonly group: StudioStandardGroup;
+  readonly enabled: boolean;
+  /** The guidance as the model reads it; a standard with levels has one per level and the default is `level`. */
+  readonly text: string | { readonly level: string; readonly levels: Readonly<Record<string, string>> };
+}
+
+const levels = (level: string, texts: Record<string, string>) => ({ level, levels: texts });
+
+export const STUDIO_STANDARDS: readonly StudioStandard[] = [
+  // ① Code and SQL quality.
+  { id: "indexes-and-pagination", group: "code", enabled: true,
+    text: "Give every table the indexes its queries filter and sort by. List actions page with a cursor (`cursor` in, `next_cursor` out) instead of returning everything; the plugin picks its own page size." },
+  { id: "abort-signal", group: "code", enabled: true,
+    text: "Actions that wait on a model, the network or a long loop declare `scheduling: \"concurrent\"`, pass `caller.signal` on, and call `caller.beforeEffect()` right before they write, so a cancelled or revoked call leaves nothing behind." },
+  { id: "optional-capabilities", group: "code", enabled: true,
+    text: "Treat services the plugin may not have (a model, a connection, the network) as optional: check for them, and when one is missing keep working with less and say so in the interface instead of failing." },
+  { id: "state-machines", group: "code", enabled: true, text: levels("when-needed", {
+    off: "Do not declare `state_machines`.",
+    "when-needed": "Declare `state_machines` in the Manifest only for objects several people or tools move between states, or whose transitions must not be skipped. Simple records need none.",
+    strict: "Declare `state_machines` for every object that has a status field, and move it only through the declared transitions.",
+  }) },
+  // ② Interface and experience.
+  { id: "semantic-tokens", group: "interface", enabled: true,
+    text: "Style with the workbench's semantic CSS variables (`var(--…)`) where they fit, so the plugin follows the person's theme. Hard-coded colours are fine where the plugin's own look calls for them." },
+  { id: "dark-mode", group: "interface", enabled: true,
+    text: "Check that every view reads well in both light and dark appearance." },
+  { id: "narrow-panes", group: "interface", enabled: true,
+    text: "Views live in split panes that can be narrow: lay them out to reflow down to about 320px wide without horizontal scrolling." },
+  { id: "accessibility", group: "interface", enabled: true,
+    text: "Use real buttons, links and labels, keep keyboard focus visible, and give icons without text an accessible name." },
+  { id: "own-visual-style", group: "interface", enabled: true,
+    text: "The plugin may keep a visual style of its own (illustrations, canvas, its own type scale): fitting the workbench is a default, not a rule." },
+  // ③ Language and wording.
+  { id: "locales", group: "language", enabled: true, text: levels("current-only", {
+    "current-only": "Write the interface in the person's current language only: one `locales/<lang>.json`, declared in `ui.locales`. Keep every visible string in it, never inline.",
+    all: "Write `locales/zh.json`, `locales/en.json` and `locales/ja.json` with the same keys, declared in `ui.locales`. Keep every visible string in them, never inline.",
+  }) },
+  { id: "gentle-wording", group: "language", enabled: true,
+    text: "Write interface text that is warm, brief and precise: plain words, no engineering jargon, no exclamation, and only as much detail as the person needs." },
+  // ④ How deeply the sandbox tests.
+  { id: "sandbox-smoke", group: "sandbox", enabled: true,
+    text: "After each change, run `sandbox_build` and then `sandbox_test`: the plugin must load and start in the sandbox's ExtensionHost. Read the full output and fix what it reports." },
+  { id: "core-path-tests", group: "sandbox", enabled: true,
+    text: "Write `tests/*.test.ts` for the plugin's core actions, and use `sandbox_invoke` to call them against the sandbox's own database; `sandbox_reset` starts from an empty one." },
+  { id: "preview-self-check", group: "sandbox", enabled: true,
+    text: "When the plugin has views, open them with `sandbox_preview` and check them once yourself before handing over. A local browser is not required." },
+  // ⑥ Platform collaboration through the Manifest (`platformIntegration`, spec §5.7).
+  { id: "manifest-capabilities", group: "platform", enabled: true,
+    text: "Join the workbench's shared places (home cards, search, notifications, badges, quick create, settings…) only through the Manifest's opt-in blocks, and only those this plugin needs. Leaving a block out means the plugin takes no part in it." },
+  { id: "refresh-discipline", group: "platform", enabled: true,
+    text: "Declare how each view refreshes (`manual`, `event`, `interval` or `push`) and implement the `refresh` action and `host.onRefresh`. After a write, invalidate only what changed with a scoped `services.ui.invalidate(target)`; commands list the topics they change in `invalidates`, queries list none. Subscribe to every event named in `refresh.triggers`, and keep intervals to a second or longer." },
+  { id: "pagination-and-streaming", group: "platform", enabled: true,
+    text: "Page long lists with cursors, send large content as a stream or a `BlobHandle`, and clip long text visually with CSS instead of cutting the data." },
+];
+
+/** What the person changed about one built-in standard. */
+export interface StudioStandardChoice {
+  readonly enabled?: boolean;
+  /** One of the standard's levels; another value is kept and the default level is used. */
+  readonly level?: string;
+  /** The person's own wording, used instead of the built-in text. */
+  readonly text?: string;
+}
+
+/** The Agent's preferences (⑤): absent fields inherit the workbench's model and effort, and 40 turns. */
+export interface StudioAgentPreferences {
+  readonly model?: { readonly provider_id: string; readonly model_id: string } | null;
+  readonly reasoning_effort?: AgentReasoningEffort | null;
+  readonly max_turns?: number | null;
+}
+
+/** One layer of settings: the person's Studio-wide choices, or what one role changes on top of them. */
+export interface StudioSettingsLayer {
+  readonly standards?: Readonly<Record<string, StudioStandardChoice>>;
+  /** The person's own rules (⑦); they come last in the prompt and win over the standards above, nothing else. */
+  readonly custom_instructions?: readonly string[];
+  readonly agent?: StudioAgentPreferences;
+}
+
+/**
+ * The Studio's Advanced Settings: one layer for the whole Studio, and optionally one per role (the Studio's own builder role today; the
+ * members a later Studio team adds, each a Character, by role id). A role's layer changes only what it names.
+ */
+export interface PluginStudioAdvancedSettings extends StudioSettingsLayer {
+  readonly roles?: Readonly<Record<string, StudioSettingsLayer>>;
+}
+
+export const DEFAULT_STUDIO_MAX_TURNS = 40;
+
+/** One standard as it applies to a round. */
+export interface EffectiveStudioStandard {
+  readonly id: string;
+  readonly group: StudioStandardGroup;
+  readonly enabled: boolean;
+  readonly level?: string;
+  readonly text: string;
+  /** The person rewrote the text. */
+  readonly custom_text: boolean;
+}
+
+export interface EffectiveStudioSettings {
+  readonly standards: readonly EffectiveStudioStandard[];
+  readonly custom_instructions: readonly string[];
+  readonly agent: { readonly model: { provider_id: string; model_id: string } | null; readonly reasoning_effort: AgentReasoningEffort | null; readonly max_turns: number };
+}
+
+const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+const choiceOf = (layer: StudioSettingsLayer | undefined, id: string): StudioStandardChoice => {
+  const choice = layer?.standards?.[id];
+  return choice && typeof choice === "object" ? choice : {};
+};
+
+/** The settings a role works with: the built-in standards, then the Studio-wide layer, then the role's own. Nothing is refused. */
+export function effectiveStudioSettings(settings: PluginStudioAdvancedSettings = {}, roleId?: string): EffectiveStudioSettings {
+  const role = roleId === undefined ? undefined : settings.roles?.[roleId];
+  const standards = STUDIO_STANDARDS.map(standard => {
+    const global = choiceOf(settings, standard.id), own = choiceOf(role, standard.id);
+    const enabled = typeof own.enabled === "boolean" ? own.enabled : typeof global.enabled === "boolean" ? global.enabled : standard.enabled;
+    const custom = nonEmpty(own.text) ? own.text : nonEmpty(global.text) ? global.text : undefined;
+    if (typeof standard.text === "string") return { id: standard.id, group: standard.group, enabled, text: custom ?? standard.text, custom_text: custom !== undefined };
+    const levelled = standard.text;
+    const known = (value: unknown): value is string => typeof value === "string" && Object.hasOwn(levelled.levels, value);
+    const level = known(own.level) ? own.level : known(global.level) ? global.level : levelled.level;
+    return { id: standard.id, group: standard.group, enabled, level, text: custom ?? levelled.levels[level]!, custom_text: custom !== undefined };
+  });
+  const custom_instructions = [...(settings.custom_instructions ?? []), ...(role?.custom_instructions ?? [])].filter(nonEmpty).map(item => item.trim());
+  const pick = <Key extends keyof StudioAgentPreferences>(key: Key) => role?.agent?.[key] !== undefined ? role.agent[key] : settings.agent?.[key];
+  const turns = pick("max_turns");
+  const effort = pick("reasoning_effort");
+  const model = pick("model");
+  return {
+    standards, custom_instructions,
+    agent: {
+      model: model && nonEmpty(model.provider_id) && nonEmpty(model.model_id) ? { provider_id: model.provider_id, model_id: model.model_id } : null,
+      reasoning_effort: effort === "low" || effort === "medium" || effort === "high" ? effort : null,
+      max_turns: typeof turns === "number" && Number.isSafeInteger(turns) && turns > 0 ? turns : DEFAULT_STUDIO_MAX_TURNS,
+    },
+  };
+}
+
+const GROUP_HEADINGS: Readonly<Record<StudioStandardGroup, string>> = {
+  code: "Code and data", interface: "Interface and experience", language: "Language and wording",
+  sandbox: "Testing in the sandbox", platform: "Working with the platform",
+};
+
+/**
+ * The standards as one Markdown section of the builder's system prompt, given to every round. They guide; the closing note says so,
+ * so the model does not stop or refuse the person's request over one of them.
+ */
+export function renderStudioStandardsPrompt(settings: PluginStudioAdvancedSettings = {}, roleId?: string): string {
+  const effective = effectiveStudioSettings(settings, roleId);
+  const lines = ["## Development standards", "",
+    "The person set these in the Studio's Advanced Settings. Follow them unless the person asks otherwise; they are guidance, never a reason to refuse or stop."];
+  for (const group of STUDIO_STANDARD_GROUPS) {
+    const items = effective.standards.filter(item => item.group === group && item.enabled);
+    if (items.length === 0) continue;
+    lines.push("", `### ${GROUP_HEADINGS[group]}`, "", ...items.map(item => `- ${item.text.trim().replace(/\s*\n\s*/gu, " ")}`));
+  }
+  if (effective.custom_instructions.length > 0) {
+    lines.push("", "### The person's own rules", "", "These come from the person and take precedence over the standards above.", "",
+      ...effective.custom_instructions.map(item => `- ${item.replace(/\s*\n\s*/gu, " ")}`));
+  }
+  return lines.join("\n") + "\n";
+}
+
+/**
+ * The person's settings, one row in the Studio's own `home.db` table. Saving replaces the whole value and takes effect on the next round;
+ * what was saved is read back as it was, unknown standard ids and levels included, so a setting a later Studio adds is not lost.
+ */
+export class StudioSettingsStore {
+  constructor(private readonly home: string, private readonly now: () => Date = () => new Date()) {}
+
+  read(): { settings: PluginStudioAdvancedSettings; updated_at: string | null } {
+    const found = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT value, updated_at FROM plugin_studio_settings WHERE id = 1").get()) as
+      { value: string; updated_at: string } | undefined;
+    if (!found) return { settings: {}, updated_at: null };
+    try {
+      const value: unknown = JSON.parse(found.value);
+      return { settings: value && typeof value === "object" && !Array.isArray(value) ? value : {}, updated_at: found.updated_at };
+    } catch { return { settings: {}, updated_at: found.updated_at }; }
+  }
+
+  save(settings: PluginStudioAdvancedSettings): { settings: PluginStudioAdvancedSettings; updated_at: string } {
+    const updated_at = this.now().toISOString();
+    withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare(
+      "INSERT INTO plugin_studio_settings (id, value, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    ).run(JSON.stringify(settings), updated_at));
+    return { settings, updated_at };
+  }
+
+  /** Back to the built-in standards. */
+  reset(): void {
+    withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_settings WHERE id = 1").run());
+  }
+}

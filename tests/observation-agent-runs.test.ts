@@ -56,7 +56,7 @@ async function round(t: test.TestContext, observeRun: (start: { owner: typeof ow
     install_id: owner.install_id, installation_generation: "g1" };
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "reader", task: "Summarise the release notes", skills: [skill],
     text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_artifact_id: "artifact-7", source_version: 3 }],
-    role: { role_id: "reader", workspace: "business", execution: "read-only", host_tools: [],
+    role: { role_id: "reader", workspace: "business", execution: "read-only", host_tools: ["context-remaining"],
       prompts: [{ prompt_id: "reader.base", version: 4, body: "Read carefully; answer in one line." }],
       skills: [{ ref: skill, origin: "own", name: "Release notes", tools: [], named: true, body: "Group the notes by area." }] } }, { call_id: "call-start-1" });
   return { home, handle, received, view: await finished(adapter, handle) };
@@ -95,6 +95,7 @@ test("OCL-01 OCL-03 OCL-05 OCL-06: an Agent round records its start, the prompt 
   };
   assert.equal(text("task"), "Summarise the release notes");
   assert.deepEqual(started.conditions.model, { provider: "openai-compatible", model_id: "scripted" });
+  assert.deepEqual(started.conditions.tools, ["context-remaining"], "the start says which tools the role ran with");
   assert.deepEqual(started.conditions.prompts, [{ key: "reader.base", version: 4 }]);
   assert.deepEqual(started.conditions.skills, [{ id: "release-notes", version: 2 }]);
   // OCL-06: the bodies in force when the round started, not their names alone.

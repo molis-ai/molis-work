@@ -165,7 +165,7 @@ test('RAC-2850 global Characters entry carries only its own CSS through real HTT
     { path: '/settings/characters', settings: true, workbench: false, style: 1 });
   assert.equal(await entry("document.querySelector('.roles-page > style').textContent.includes('.roles-page')"), true);
   assert.equal(await entry("document.querySelector('.roles-page > style').textContent.includes('[data-tab-workspace]')"), false, "no workbench stage CSS rides along");
-  assert.equal(await entry("document.querySelector('.roles-page .settings-heading p').textContent.includes('项目设置 › 角色')"), true);
+  assert.equal(await entry("document.querySelector('.roles-page .settings-heading p').textContent.includes('空间配置 › 角色')"), true);
   assert.equal(await entry("getComputedStyle(document.querySelector('.roles-hint')).fontSize"), '13px');
   const directory = `${REVIEW_EVIDENCE}/pg070-current`; await mkdir(directory, { recursive: true });
   const shot = async (name: string) => { const image = await b.command<{ data: string }>('Page.captureScreenshot', { format: 'png' }, b.sessionId); await writeFile(`${directory}/${name}.png`, Buffer.from(image.data, 'base64')); };

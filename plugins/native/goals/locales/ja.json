@@ -582,7 +582,7 @@
     "goals.policy-ui.need-approve-final-result": "最後に結果をご確認いただく必要があります。",
     "goals.policy-ui.no-final-user-approval-required": "最終確認は不要",
     "goals.policy-ui.not-required": "不要",
-    "goals.policy-ui.open-project-settings": "プロジェクト設定を開く",
+    "goals.policy-ui.open-project-settings": "スペース設定を開く",
     "goals.policy-ui.project-rules-checked-closure-goal-s-completion-requirements": "プロジェクト共通ルールは完了時に確認されます。この目標の完了要件はイベント記録で管理されます。",
     "goals.policy-ui.required": "必要",
     "goals.policy-ui.view-completion-requirements": "完了要件を表示",

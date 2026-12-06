@@ -144,7 +144,7 @@ test("BCD-05 BCD-08 BCD-10 BCD-14 the rules menu shows what each round was given
   const untrusted = await round("再说一次。", "规则");
   assert.ok(!untrusted.includes("RULES_MARKER"), "BCD-05: reading off, the round is given no instruction file");
   const off = await openMenu();
-  assert.match(off, /仓库说明文件.*没有读取.*项目设置中已关闭说明文件读取/, "BCD-08: not loaded, and why");
+  assert.match(off, /仓库说明文件.*没有读取.*空间配置中已关闭说明文件读取/, "BCD-08: not loaded, and why");
   assert.equal(await child.evaluate<string>(`document.querySelector('${DIALOG} [data-coding-rules-not-loaded]')?.dataset.codingRulesNotLoaded ?? ''`), "off");
   await shot("zh-light-1440-not-loaded");
   // 「读取这个文件夹的说明文件」 goes through the Host's own dialog; once the person says yes the menu says it applies from the next round.

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLocalWebCoreFactory, decideRuntimeRun, expiredOwnerKey, expiredSeen, LocalProjectDatabase, markExpiredSeen, runtimeExpiredSeenRequest, runtimeOverview, runtimeRunDecisionRequest, scheduledRunsOf, type RuntimeOverviewPorts, type RunsClient } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts, NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ActionError, defineRunDecisionAction, defineRunsOverviewAction, RUN_MISSED_KEPT_MS, type ActionDefinition, type ActionView, type RunsOverview,
+import { ActionError, defineRunDecisionAction, defineRunsOverviewAction, type ActionDefinition, type ActionView, type RunsOverview,
   type RunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { OverviewIndexRow } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -50,10 +50,10 @@ function harness(rows: readonly OverviewIndexRow[], answers: Record<string, (inp
     invoke: async (action, input) => answer(`${scope ?? "home"}:${action.capability_id}`, input),
   });
   const ports: RuntimeOverviewPorts = {
-    projectRuns: async (window, bounds) => {
+    projectRuns: async window => {
       assert.equal(window.now.toISOString(), NOW);
       assert.equal(window.until.getTime() - window.now.getTime(), 48 * 3_600_000, "the next two days");
-      return scheduledRunsOf(rows, MANIFESTS, window, bounds);
+      return scheduledRunsOf(rows, MANIFESTS, window);
     },
     within: async (scope, work) => scope === null || projects.some(project => project.project_id === scope) ? work(client(scope)) : undefined,
     now: () => new Date(NOW), online: () => options.online ?? true, model: () => options.model ?? true,
@@ -85,7 +85,7 @@ test("RES-05 UPP-37 the partitions' runs are read from the overview and the Home
   assert.deepEqual(calls, ["home:assistant.runs.overview"], "only the Home owner is asked; no project is");
   assert.deepEqual(result.upcoming.map(item => [item.run_id, item.project_id, item.source.scope_project_id, item.source.provider_id, item.source.title]), [
     ["pull", "p1", "p1", "feed", "Feed 来源"], ["fu", null, null, "assistant", "assistant"], ["t2", "p1", "p1", "schedule", "定时任务"]], "by time; a partition's run is that partition's");
-  assert.deepEqual(result.missed.map(item => [item.run_id, item.source.surface]), [["fu-old", "assistant"], ["t0", "schedule"]], "latest first");
+  assert.deepEqual(result.missed.map(item => [item.run_id, item.source.surface]), [["fu-old", "assistant"]], "partition missed rows are not backfilled (User 12-06 §5.3)");
   assert.deepEqual(result.gaps.map(gap => gap.cause), ["sleep"]);
   assert.deepEqual(result.unavailable_sources, []);
 });
@@ -120,27 +120,18 @@ test("RES-05 现在做 and 跳过 go to the decision action of the same owner in
     assert.throws(() => runtimeRunDecisionRequest(bad), { code: "actions.input_invalid" });
 });
 
-test("BL-missed-runs-never-expire UPP-37 the runs expired and not yet told are counted together and by owner, each owner from its own mark", async () => {
+test("User 12-06 §5.3 UPP-37 missed partition runs are not listed for backfill or counted in a 7-day expiry window", async () => {
   const asked: Record<string, string | null> = {};
-  const told = "2026-11-10T09:00:00.000Z", earlier = "2026-11-08T09:00:00.000Z";
+  const told = "2026-11-10T09:00:00.000Z";
   const rows = [
-    // p1's Schedule was told at `told`: of its runs past their seven days, one due after `told` less seven days and one missed after `told` count.
     row("p1", "schedule", "a", "2026-11-03T10:00:00.000Z", { missed_at: "2026-11-03T10:00:00.000Z" }),
-    row("p1", "schedule", "b", "2026-11-02T10:00:00.000Z", { missed_at: "2026-11-02T10:00:00.000Z" }),
-    row("p1", "schedule", "c", "2026-11-01T10:00:00.000Z", { missed_at: "2026-11-10T10:00:00.000Z" }),
-    // Never told: every expired one counts.
-    row("p2", "schedule", "d", "2026-11-01T10:00:00.000Z", { missed_at: "2026-11-01T10:00:00.000Z" }),
-    row("p1", "feed", "e", "2026-11-02T10:00:00.000Z", { missed_at: "2026-11-02T10:00:00.000Z" }),
-    // Told at `earlier`, before which this one had already expired.
-    row("p2", "feed", "f", "2026-11-01T08:00:00.000Z", { missed_at: "2026-11-01T08:00:00.000Z" }),
+    row("p1", "feed", "e", "2026-11-11T08:00:00.000Z", { missed_at: "2026-11-11T08:30:00.000Z" }),
   ];
   const result = await runtimeOverview(harness(rows, { "home:assistant.runs.overview": input => { asked.home = (input as RunsWindow).expired_after; return overview("assistant", [], [], 0, "助理定时")(input); } },
-    { seen: { [expiredOwnerKey("p1", "schedule")]: told, [expiredOwnerKey("p2", "feed")]: earlier, [expiredOwnerKey(null, "assistant")]: told } }).ports);
-  assert.deepEqual(asked, { home: told }, "the Home owner counts only what it has not been told about");
-  assert.deepEqual(result.expired, { count: 4, through: NOW, sources: [{ title: "定时任务", count: 3 }, { title: "Feed 来源", count: 1 }],
-    owners: [expiredOwnerKey("p1", "schedule"), expiredOwnerKey("p2", "schedule"), expiredOwnerKey("p1", "feed"), expiredOwnerKey("p2", "feed"), expiredOwnerKey(null, "assistant")].sort() },
-    "one count across partitions, by owner, the moment it was made, and the owners read");
-  assert.deepEqual(result.missed, [], "none of them is listed: their seven days are over");
+    { seen: { [expiredOwnerKey(null, "assistant")]: told } }).ports);
+  assert.deepEqual(asked, { home: told });
+  assert.deepEqual(result.missed, [], "missed partition runs are never listed for backfill");
+  assert.equal(result.expired.count, 0, "7-day expiry window removed");
   assert.throws(() => runtimeExpiredSeenRequest({ through: "later" }), ActionError);
   assert.deepEqual(runtimeExpiredSeenRequest({ through: NOW }), { through: NOW });
 });
@@ -164,9 +155,8 @@ test("BL-missed-runs-never-expire the marks are kept in the Home owner by owner:
   assert.deepEqual(expiredSeen(home), {}, "a version this one did not write is not read");
 });
 
-test("BL-missed-runs-never-expire /api/runtime/expired/seen isolates homes, ignores empty polls, and returns 409 on cache miss without writing", async t => {
+test("User 12-06 §5.3 /api/runtime/expired/seen returns 409 on cache miss without writing and overview ignores missed partition rows", async t => {
   const homeA = mkdtempSync(join(tmpdir(), "molis-work-rt-http-a-"));
-  const homeB = mkdtempSync(join(tmpdir(), "molis-work-rt-http-b-"));
   const token = "runtime-overview-http-test-token-0123456789";
   const create = createLocalWebCoreFactory({
     withCatalog: withMolisWorkProjectCatalog,
@@ -176,37 +166,25 @@ test("BL-missed-runs-never-expire /api/runtime/expired/seen isolates homes, igno
     ptyClientFilePath: () => "unused.js",
   });
   const serverA = create({ homeDirectory: homeA, controlToken: token });
-  const serverB = create({ homeDirectory: homeB, controlToken: token });
   t.after(async () => {
     serverA.closeAllConnections();
-    serverB.closeAllConnections();
     await new Promise<void>(resolve => serverA.close(() => resolve()));
-    await new Promise<void>(resolve => serverB.close(() => resolve()));
     rmSync(homeA, { recursive: true, force: true });
-    rmSync(homeB, { recursive: true, force: true });
   });
   await new Promise<void>(resolve => serverA.listen(0, "127.0.0.1", resolve));
-  await new Promise<void>(resolve => serverB.listen(0, "127.0.0.1", resolve));
   const addrA = serverA.address();
-  const addrB = serverB.address();
-  assert.ok(addrA && typeof addrA === "object" && addrB && typeof addrB === "object");
+  assert.ok(addrA && typeof addrA === "object");
   const originA = `http://127.0.0.1:${addrA.port}`;
-  const originB = `http://127.0.0.1:${addrB.port}`;
   const webA = new LocalHostHttpClient({ origin: originA, controlToken: token });
   const project = await createProject(webA, "Expired Summary Project");
-  // Open project in Host A first so Schedule initializes its own tables and baseline cleanly.
   const openRes = await fetch(`${originA}/projects/${project.project_id}/?openPlugin=schedule`);
   assert.equal(openRes.status, 200);
   const db = new LocalProjectDatabase(project.database_path);
   try {
-    const dueAt = new Date(Date.now() - RUN_MISSED_KEPT_MS - 2 * 86_400_000).toISOString();
+    const dueAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
     const missedAt = new Date(Date.now() - 86_400_000).toISOString();
-    db.db.prepare(
-      "INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at) VALUES (?, 'reminder', ?, ?, ?, ?)",
-    ).run(`reminder:r1:${dueAt}`, "r1", "过期提醒", dueAt, missedAt);
-    // The row Schedule keeps with it in the overview (V17), which the panel reads.
     await writeMainOverviewRows(homeA, db, project.project_id, scheduleManifest, rows => rows.upsert("scheduled_run",
-      { row_id: `reminder:r1:${dueAt}`, title: "过期提醒", due_at: dueAt, missed_at: missedAt, updated_at: missedAt }));
+      { row_id: `reminder:r1:${dueAt}`, title: "错过提醒", due_at: dueAt, missed_at: missedAt, updated_at: missedAt }));
   } finally {
     db.close();
   }
@@ -225,39 +203,17 @@ test("BL-missed-runs-never-expire /api/runtime/expired/seen isolates homes, igno
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
 
-  // Cache miss refuses with 409 and does not create run/expired-seen.json.
   const stale = await postSeen(originA, "2026-11-11T09:00:00.000Z");
   assert.equal(stale.status, 409);
   assert.equal(stale.body.applied, false);
   assert.equal(stale.body.code, "runtime.expired_summary_stale");
   assert.equal(existsSync(join(homeA, "run", "expired-seen.json")), false);
 
-  // Read non-empty summary for homeA.
   const overviewRes = await fetch(`${originA}/api/runtime/overview`);
   assert.equal(overviewRes.status, 200);
-  const first = await overviewRes.json() as { expired: { count: number; through: string } };
-  assert.equal(first.expired.count, 1, JSON.stringify(first));
-  const through = first.expired.through;
-
-  // 260 empty polls on homeB must not evict homeA's cached non-empty summary.
-  for (let i = 0; i < 260; i++) {
-    const emptyRes = await fetch(`${originB}/api/runtime/overview`);
-    assert.equal(emptyRes.status, 200);
-  }
-
-  // Different home cannot consume homeA's cached through.
-  const wrongHome = await postSeen(originB, through);
-  assert.equal(wrongHome.status, 409);
-  assert.equal(wrongHome.body.applied, false);
-
-  // homeA's cached entry survived all 260 empty polls and persists owner marks.
-  const ok = await postSeen(originA, through);
-  assert.equal(ok.status, 200);
-  assert.equal(ok.body.applied, true);
-  assert.ok(Object.keys(expiredSeen(homeA)).length > 0, "owner marks persisted to run/expired-seen.json");
-  const afterRes = await fetch(`${originA}/api/runtime/overview`);
-  const after = await afterRes.json() as { expired: { count: number } };
-  assert.equal(after.expired.count, 0, "acknowledged expired summary is not repeated");
+  const first = await overviewRes.json() as { missed: unknown[]; expired: { count: number } };
+  assert.deepEqual(first.missed, [], "missed partition rows are never backfilled");
+  assert.equal(first.expired.count, 0, "no 7-day expiry backfill summary");
 });
 
 test("B2R-02 a delayed Home provider cannot retain a revoked project in the runtime response", async () => {

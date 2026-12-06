@@ -1,6 +1,19 @@
 # Prologue SDK 构建来源
 
-## 当前包：official main 16d157178c（2026-12-04，第 113 批第二次换包：存盘内容不占资源共用上限、清会话撤掉自己名下的回执和审阅、池满单独一个错误码）
+## 当前包：official main cd6db35d22（2026-12-06，第 113 批第三次换包：放开记忆草稿 16 条 / 1000 字 / 引用 200 字硬上限）
+
+运行包为 `prologue-sdk-0.1.0-rc.4.tgz`，**1,803,522 字节**，SHA-256 `5d8aad9c32078f2fbfe62327cdfc827f684d2d7898fce73cf1d18ee8072f1464`。来自上游 `molis-ai/molis-prologue` 官方 main 提交 `cd6db35d22e23e2c3635c0e83c260aa2128d5e9d`（[Prologue #240](https://github.com/molis-ai/molis-prologue/pull/240)，树 `5dc2a6b310aa061a1ff84162136f7cbfaac4a0be`），无 vendor 补丁。上游版本号没升，文件名沿用 `0.1.0-rc.4`，`horizontal/agent-host/package.json` 的 `file:` 路径不变，只更新 `pnpm-lock.yaml` 里的 integrity。用户 2026-12-06 确认放开上游记忆上限并换包至合入后的官方 main 提交 `cd6db35d22`。
+
+本包相对上一份来源 `16d157178c` 多 main 上的两个首父提交：
+- [#239](https://github.com/molis-ai/molis-prologue/pull/239)（`2b6a3b69`）：纯文档（Window B3 短时压缩方案）。
+- [#240](https://github.com/molis-ai/molis-prologue/pull/240)（`cd6db35d22`）：按决定 70 与用户 2026-12-06 §5.2 裁决，去掉 SDK 写死的记忆提炼 16 条草稿、`maxDraftChars = 1000`、`maxEvidenceText = 200` 上限，改为调用方可按需配置（`policy.formation.{maxDrafts, maxDraftChars, maxQuoteChars}` 与 `policy.limits.maxEvidenceText`，默认不限），只保留 L5 物理/DoS `contentLimits` 与非引用结构化元数据 4096 字上限。
+
+核验：
+- 两份独立官方 `git archive` 用 Work 锁定的 Node 24.15.0 与 pnpm 11.9.0 离线构建打包，`cmp -s` 逐字节一致。
+- [上游 Quality 运行 47681998978](https://github.com/molis-ai/molis-prologue/actions/runs/47681998978) 在 PR #240 上成功。
+- 现核查 173 个 Prologue 提交。上一份同名 `0.1.0-rc.4`（`16d157178c`）包可按 `patch-history.json` 的 Git blob 找回。
+
+## 上一份：official main 16d157178c（2026-12-04，第 113 批第二次换包：存盘内容不占资源共用上限、清会话撤掉自己名下的回执和审阅、池满单独一个错误码）
 
 运行包为 `prologue-sdk-0.1.0-rc.4.tgz`，**1,802,391 字节**，SHA-256 `a75362cc3155900c2a5507acffd6ae4863eb6058c67ff04ef7f83484ba1e5a1a`。来自上游 `molis-ai/molis-prologue` 官方 main 提交 `16d157178c312e2604506bbea6e2b3b1a5689de6`（[Prologue #238](https://github.com/molis-ai/molis-prologue/pull/238)，树 `6f80954a725a364027f5515ad9f044456f588d9d`），无 vendor 补丁。上游版本号没升，文件名沿用 `0.1.0-rc.4`，`horizontal/agent-host/package.json` 的 `file:` 路径不变，只更新 `pnpm-lock.yaml` 里的 integrity。用户 2026-12-04 确认第二次换包提交为 `16d157178c`。
 

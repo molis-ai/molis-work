@@ -212,10 +212,11 @@ test("D0195: Feed pages fetch only the materials they show and one exact-key led
     assert.equal(feed.query.list("project-a", { limit: 10_000, offset: 0 }).length, 405, "the caller's page size is kept: nothing cuts a read at 200");
     const walkedItems: string[] = [];
     for (let cursor: string | null = null;;) {
-      const window = feed.query.window({ limit: 200, offset: 0, sort: "id", cursor });
-      walkedItems.push(...window.items);
-      if (!window.next_cursor) break;
-      cursor = window.next_cursor;
+      const page = feed.query.list("project-a", { limit: 200, offset: 0, sort: "id", cursor });
+      walkedItems.push(...page.map(item => item.item_id));
+      if (page.length < 200) break;
+      const tail = page.at(-1)!.item_id;
+      cursor = JSON.stringify([tail, tail]);
     }
     assert.equal(new Set(walkedItems).size, 405, "a cursor walk reads past 200 and reaches every item once");
     reads.length = 0; batches.length = 0;

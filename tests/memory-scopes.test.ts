@@ -146,7 +146,7 @@ test("only owner-bound learning commands are offered to plugins; personal prefer
   const preferenceRead = memorySettingActions.read.capability_id;
   for (const [views, ordinary] of [
     [await client.discover(plugin), learning], [await host.inspectActions(plugin, reference), learning],
-    [await client.discover(agent), ["memory.list", "memory.recall", "memory.write"]],
+    [await client.discover(agent), ["memory.erase", "memory.list", "memory.recall", "memory.write"]],
   ] as const) {
     assert.deepEqual(ofMemory(views), [...ordinary, preferenceRead].sort());
     const status = views.find(row => row.capability_id === preferenceRead)?.availability;

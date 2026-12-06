@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -205,7 +205,7 @@ async function fingerprint(response: Response, scrub: (text: string) => string):
 }
 
 test("W5-07: every address reaches the same handler, in the same order, and the rest falls through to the same 404s", async t => {
-  const home = mkdtempSync(join(tmpdir(), "web-route-table-"));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "web-route-table-")));
   const token = "web-route-table-control-token-0123456789";
   const host = new MolisWorkLocalHost({ homeDirectory: home });
   const access = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);

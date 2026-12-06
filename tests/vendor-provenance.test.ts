@@ -195,20 +195,27 @@ describe("the records of this repository", () => {
     assert.deepEqual(vendoredProvenanceProblems(repoRoot), []);
   });
 
-  test("the current Prologue package is official main 16d157178c (Prologue PR #238)", () => {
+  test("the current Prologue package is official main cd6db35d22 (Prologue PR #240)", () => {
     const provenance = json(`${folder}/${current}.provenance.json`);
     assert.equal(provenance.artifact.file, current);
     assert.equal(json("horizontal/agent-host/package.json").dependencies["@prologue/sdk"], `file:../../${folder}/${current}`);
-    assert.equal(provenance.source.commit, "16d157178c312e2604506bbea6e2b3b1a5689de6");
-    assert.match(provenance.source.note, /Official main commit 16d157178c/);
-    assert.equal(provenance.artifact.bytes, 1_802_391);
-    assert.equal(provenance.artifact.sha256, "a75362cc3155900c2a5507acffd6ae4863eb6058c67ff04ef7f83484ba1e5a1a");
+    assert.equal(provenance.source.commit, "cd6db35d22e23e2c3635c0e83c260aa2128d5e9d");
+    assert.match(provenance.source.note, /Official main commit cd6db35d22/);
+    assert.equal(provenance.artifact.bytes, 1_803_522);
+    assert.equal(provenance.artifact.sha256, "5d8aad9c32078f2fbfe62327cdfc827f684d2d7898fce73cf1d18ee8072f1464");
     assert.equal(provenance.source.candidateUpstream, undefined);
     assert.deepEqual(provenance.source.patches, []);
     assert.equal(provenance.source.dirty, false);
     // The audit must list the commit the current artifact was packed from (not just its length).
     assert.ok(json(`${folder}/patch-history.json`).upstream.commitsChecked.includes(provenance.source.commit),
       "the upstream audit lists the current package's source commit");
+    // Batch 113's third swap replaced the 16d157178c build, which had the same file name; it is recorded under its commit.
+    const replacedMain238 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { file: string }) => one.file === "prologue-sdk-0.1.0-rc.4-main-16d157178c.tgz");
+    assert.ok(replacedMain238, "the replaced 0.1.0-rc.4 official main 16d157178c build is recorded after replacement");
+    assert.equal(replacedMain238.bytes, 1_802_391);
+    assert.equal(replacedMain238.sha256, "a75362cc3155900c2a5507acffd6ae4863eb6058c67ff04ef7f83484ba1e5a1a");
+    assert.equal(replacedMain238.gitBlob, "e85e3752751b6a43007afb70bbda58a237e71c80");
+    assert.equal(replacedMain238.commit, "16d157178c312e2604506bbea6e2b3b1a5689de6");
     // Batch 113's second swap replaced the 73e69c1e build, which had the same file name; it is recorded under its commit.
     const replacedMain237 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { file: string }) => one.file === "prologue-sdk-0.1.0-rc.4-main-73e69c1e.tgz");
     assert.ok(replacedMain237, "the replaced 0.1.0-rc.4 official main 73e69c1e build is recorded after replacement");
@@ -294,8 +301,10 @@ describe("the records of this repository", () => {
     // The upstream audit keeps every commit it checked; batch 31 added 7e2de40b, 018947ae, 4493a5eb, 4a4d1d3c, 188d9f6c and 3825662d,
     // batch 32 e0625b62, 0a0dfdfa and 02a11ac5, and moved mainHead to 02a11ac5.
     const upstream = record.upstream;
-    assert.equal(upstream.mainHead, "16d157178c312e2604506bbea6e2b3b1a5689de6");
-    assert.equal(upstream.commitsChecked.length, 171);
+    assert.equal(upstream.mainHead, "cd6db35d22e23e2c3635c0e83c260aa2128d5e9d");
+    assert.equal(upstream.commitsChecked.length, 173);
+    assert.ok(upstream.commitsChecked.includes("cd6db35d22e23e2c3635c0e83c260aa2128d5e9d"));
+    assert.ok(upstream.commitsChecked.includes("2b6a3b69b69ca3815b66b2d9870d0eb792577b69"));
     assert.ok(upstream.commitsChecked.includes("16d157178c312e2604506bbea6e2b3b1a5689de6"));
     assert.ok(upstream.commitsChecked.includes("73e69c1e91a35aa1970d8dc0503355910887c884"));
     assert.ok(upstream.commitsChecked.includes("ece9bfce4892aa9627fabce6c7a164cf74e5ed12"));
@@ -340,12 +349,12 @@ describe("the records of this repository", () => {
     assert.equal(match[1], provenance.package.version);
   });
 
-  test("patch-history.json holds the 26 deleted patches and the 56 packages that never had one", () => {
+  test("patch-history.json holds the 26 deleted patches and the 57 packages that never had one", () => {
     const record = json(`${folder}/patch-history.json`);
     assert.equal(record.patches.length, 26);
-    assert.equal(record.packagesWithoutPatch.length, 56);
-    const historical = record.packagesWithoutPatch.slice(0, -15);
-    assert.deepEqual(record.packagesWithoutPatch.slice(-15).map((one: { file: string }) => one.file), ["prologue-sdk-0.0.0-rc.1-main-f279024a.tgz","prologue-sdk-0.0.0-rc.1-main-ce40e40a.tgz","prologue-sdk-0.0.0-rc.1-main-e7582079.tgz","prologue-sdk-0.0.0-rc.1-main-71662135.tgz","prologue-sdk-0.0.0-rc.1-main-0afbe2c3.tgz","prologue-sdk-0.0.0-rc.1-main-46d8920b.tgz","prologue-sdk-0.0.0-rc.1-main-97ee6617.tgz","prologue-sdk-0.0.0-rc.1-main-e4f1c01e.tgz","prologue-sdk-0.0.0-rc.1-main-64e5aaf4.tgz","prologue-sdk-0.0.0-rc.1-main-66c404c7.tgz","prologue-sdk-0.1.0-rc.1-main-cfb842e4.tgz","prologue-sdk-0.1.0-rc.2-main-ae163997.tgz","prologue-sdk-0.1.0-rc.3-main-65c1722b.tgz","prologue-sdk-0.1.0-rc.4-main-8c80bab3.tgz","prologue-sdk-0.1.0-rc.4-main-73e69c1e.tgz"]);
+    assert.equal(record.packagesWithoutPatch.length, 57);
+    const historical = record.packagesWithoutPatch.slice(0, -16);
+    assert.deepEqual(record.packagesWithoutPatch.slice(-16).map((one: { file: string }) => one.file), ["prologue-sdk-0.0.0-rc.1-main-f279024a.tgz","prologue-sdk-0.0.0-rc.1-main-ce40e40a.tgz","prologue-sdk-0.0.0-rc.1-main-e7582079.tgz","prologue-sdk-0.0.0-rc.1-main-71662135.tgz","prologue-sdk-0.0.0-rc.1-main-0afbe2c3.tgz","prologue-sdk-0.0.0-rc.1-main-46d8920b.tgz","prologue-sdk-0.0.0-rc.1-main-97ee6617.tgz","prologue-sdk-0.0.0-rc.1-main-e4f1c01e.tgz","prologue-sdk-0.0.0-rc.1-main-64e5aaf4.tgz","prologue-sdk-0.0.0-rc.1-main-66c404c7.tgz","prologue-sdk-0.1.0-rc.1-main-cfb842e4.tgz","prologue-sdk-0.1.0-rc.2-main-ae163997.tgz","prologue-sdk-0.1.0-rc.3-main-65c1722b.tgz","prologue-sdk-0.1.0-rc.4-main-8c80bab3.tgz","prologue-sdk-0.1.0-rc.4-main-73e69c1e.tgz","prologue-sdk-0.1.0-rc.4-main-16d157178c.tgz"]);
     assert.equal(historical.at(-1).file, "prologue-sdk-0.0.0-rc.1-main-02a11ac5.tgz");
     assert.equal(historical.at(-1).sha256, "7f2ba8e9495bfca7412827c330197efc3cf53604232401a04099a67463d33bcb");
     assert.equal(historical.at(-2).file, "prologue-sdk-0.0.0-rc.1-main-3825662d.tgz");
@@ -372,7 +381,7 @@ describe("the records of this repository", () => {
     const networkDispatch = record.patches.find((patch: { file: string }) => patch.file === "network-dispatch.patch");
     assert.equal(networkDispatch.package.sha256, "7ee09e00ef074b761c0d44a86a7d357e11485ea26868f3e77fb99ed757ae384e");
     assert.equal(networkDispatch.package.file, "prologue-sdk-0.0.0-rc.1-network-dispatch.tgz");
-    assert.equal(record.upstream.commitsChecked.length, 171);
+    assert.equal(record.upstream.commitsChecked.length, 173);
     // The commit named for retrieval is one that is known to hold every patch; it is not "the last one" (every later commit
     // on main up to the deletion holds them too), so the key must not say so.
     assert.deepEqual(Object.keys(record.retrieval).filter((key) => /^last/i.test(key)), []);

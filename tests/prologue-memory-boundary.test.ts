@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -20,7 +20,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
  * the text); the stored memory keeps its words.
  */
 test("a pinned memory that writes a system or fence marker reaches the model only as untrusted JSON data and is stored unchanged", { timeout: 30_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), "molis-memory-boundary-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-memory-boundary-")));
   const bodies: string[] = [];
   const storageOwner = acquireStorageOwner(join(root, "agent-runtime"));
   initializeMemoryForgetting({ homeDirectory: root, storageOwner, assertCurrent() {} });

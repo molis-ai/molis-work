@@ -4,7 +4,7 @@ import { mountComposerParts } from "./mount-composer.js";
 import { createPage, mountFoundations } from "./mount-core.js";
 import { mountControlEvents, mountSessionEvents } from "./mount-events.js";
 import { mountForms } from "./mount-forms.js";
-import { mountComposer, mountPolling } from "./mount-submit.js";
+import { mountComposer, mountRefresh } from "./mount-submit.js";
 import { mountWork } from "./mount-work.js";
 import { mountFilesFace } from "./files-face.js";
 
@@ -24,5 +24,5 @@ export function mountCoding(host: CodingHost): void {
   mountControlEvents(page);
   mountForms(page);
   mountComposer(page);
-  mountPolling(page);
+  mountRefresh(page);
 }

@@ -54,10 +54,12 @@ export function renderGitBrowserDirectory(): string {
       <div class="git-sc-note" data-git-draft-status data-state="ready" role="status" hidden><span data-git-draft-note></span><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-git-draft-retry hidden>${uiText("common.control.retry")}</button></div>
       <p class="git-sc-note" data-git-sc-status role="status"></p>
       <ol class="git-sc-log" data-git-operations aria-label="${uiText("git.ops.label")}"></ol>
+      <button type="button" class="mw-btn mw-btn--ghost" data-git-operations-more hidden>${uiText("git.history.older")}</button>
     </section>
     <button class="mw-btn mw-btn--ghost" type="button" data-git-history disabled>${uiText("git.history.title")}</button>
     <button class="mw-btn mw-btn--ghost" type="button" data-git-reopen hidden>${uiText("git.dir.reopen")}</button>
     <p data-git-status role="status"></p><div class="mw-dir__list" data-git-list></div>
+    <button type="button" class="mw-btn mw-btn--ghost" data-git-changes-more hidden>${uiText("git.list.more-changes")}</button>
   </section>`;
 }
 export function renderGitBrowserResult(): string {
@@ -67,6 +69,7 @@ export function renderGitBrowserResult(): string {
     <button class="mw-btn mw-btn--secondary" type="button" data-git-index-action hidden></button>
     <section data-git-saved-results hidden aria-label="${uiText("git.result.region")}">
       <label class="mw-field"><span class="mw-field__label">${uiText("git.result.save-label")}</span><select class="mw-select" data-git-result-choice aria-label="${uiText("git.result.choice-label")}"></select></label>
+      <button type="button" class="mw-btn mw-btn--ghost" data-git-results-more hidden>${uiText("git.history.older")}</button>
       <p>${uiText("git.result.save-help")}</p>
       <p data-git-result-summary></p><p data-git-result-paths></p><p data-git-result-provenance></p>
       <button class="mw-btn" type="button" data-git-result-save disabled>${uiText("git.result.save")}</button>

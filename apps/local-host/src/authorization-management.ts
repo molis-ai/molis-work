@@ -16,6 +16,7 @@ import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { heldInstalls, type HeldInstall } from "./plugin-holders.js";
 import { shippedPartByManifestId } from "./plugin-registry.js";
+import { uninstalledPluginAuthorization, uninstalledPluginAuthorizations } from "./authorization-uninstalled-plugins.js";
 
 export interface AuthorizationManagementPorts {
   readonly host: MolisWorkLocalHost;
@@ -32,6 +33,8 @@ const door = webEntryDoor<AuthorizationManagementPorts>("agent:authorizations", 
 const action = agentAuthorizationActions;
 const missing = () => new ActionError("actions.missing", "找不到这份授权");
 const canManage = (ports: AuthorizationManagementPorts, id: string | null) => id === null || ports.projects.has(id);
+/** Owners whose rows already name who holds them; the others' actor is a plugin or provider id the page shows by its title. */
+const SELF_NAMED: ReadonlySet<AuthorizationOwner> = new Set(["mcp-client", "assistant-policy", "uninstalled-plugin"]);
 
 function clientNames(ports: AuthorizationManagementPorts, saved: McpToolPreference) {
   const clients = new Map(ports.clientNames.map(row => [row.id, row.title]));
@@ -145,6 +148,7 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
       const policies = ports.assistant().policies.read(LOCAL_PERSON_ACTOR_ID), known = (await names()).actions;
       return [...new Set([...policies.disabled, ...policies.confirmation])].map(key => assistantPolicyEntry(key, policies.forAction(key), undefined, known.get(key)));
     },
+    "uninstalled-plugin": () => uninstalledPluginAuthorizations(ports.home),
   };
   const owners = AUTHORIZATION_OWNERS.filter(owner => !filter.owners?.length || filter.owners.includes(owner));
   // A broken owner reports its own failure without hiding the healthy owners.
@@ -152,12 +156,11 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
   const raw = results.flatMap(item => item.status === "fulfilled" ? [...item.value] : [])
     .filter(row => (row.owner === "mcp-client" || canManage(ports, row.project_id))
       && (filter.project_id === undefined || row.project_id === filter.project_id || row.owner === "assistant-policy"));
-  const { ref, owners: baseOwners } = raw.some(row => row.owner !== "mcp-client" && row.owner !== "assistant-policy")
-    ? await names() : { ref: undefined, owners: new Map<string, string>() };
-  const extra = new Set(raw.flatMap(row => row.owner !== "mcp-client" && row.owner !== "assistant-policy"
-    && !baseOwners.has(row.actor) && row.project_id && row.project_id !== ref?.project_id ? [row.project_id] : []));
+  const named = raw.filter(row => !SELF_NAMED.has(row.owner));
+  const { ref, owners: baseOwners } = named.length ? await names() : { ref: undefined, owners: new Map<string, string>() };
+  const extra = new Set(named.flatMap(row => !baseOwners.has(row.actor) && row.project_id && row.project_id !== ref?.project_id ? [row.project_id] : []));
   const fullOwners = extra.size ? await authorizationOwnerTitles(ports.host, ref, { home: ports.home, projects: extra }).catch(() => baseOwners) : baseOwners;
-  const entries = raw.map(row => row.owner === "mcp-client" || row.owner === "assistant-policy" ? row : { ...row, actor: fullOwners.get(row.actor) ?? row.actor });
+  const entries = raw.map(row => SELF_NAMED.has(row.owner) ? row : { ...row, actor: fullOwners.get(row.actor) ?? row.actor });
   const clients = await labels.catch(() => new Map(ports.clientNames.map(row => [row.id, row.title])));
   requireSynchronous(caller.assert_authority_current?.());
   return { entries, owners: results.map((row, index) => ({ owner: owners[index]!, state: row.status === "fulfilled" ? "complete" : "failed" })),
@@ -184,6 +187,8 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
       return readTaskAuthorization(ports.home, ports.host, ports.projects, await readMcpToolPreference(ports.home), key.id, caller, change?.owner === key.owner ? change : undefined);
     case "assistant-policy":
       return readAssistantPolicy(ports.host, ports.assistant(), ports.contextProject ? ports.projects.get(ports.contextProject) : undefined, key.id, caller, change?.owner === key.owner ? change : undefined);
+    case "uninstalled-plugin":
+      return uninstalledPluginAuthorization(ports.home, key.id, caller, change?.owner === "uninstalled-plugin" ? change : undefined);
     case "run-app":
     case "session-command": {
       const { reviews } = await ports.agents(), owner = reviews.permissions, current = owner.read(key.owner, key.id, reviews.recentAuthorizationUses());

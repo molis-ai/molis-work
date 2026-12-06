@@ -26,6 +26,9 @@ export interface CogniaPage {
   loaded: boolean;
   /** Counts the list loads; an answer that is not the latest is dropped. */
   seq: number;
+  nextCursor: string | null;
+  filterKey: string;
+  fixedRevision?: string | number;
   /** Counts the materials opened; only the one opened last takes the reader. */
   opened: number;
   timer: number | undefined;
@@ -47,7 +50,7 @@ export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPag
     dialog: part<HTMLDialogElement>("[data-cognia-dialog]"), form: part<HTMLFormElement>("[data-cognia-form]"),
     content: part("[data-cognia-dialog-content]"), submit: part<HTMLButtonElement>("[data-cognia-submit]"),
     state: { materials: [], domains: [], sources: [], drafts: [], ai_available: false, ai_runtime: null, ai_unavailable_reason: null },
-    selected: new Set(), cur: null, etag: "", preview: null, receipt: null, draft: null, flow: "", busy: false, loaded: false, seq: 0, opened: 0,
+    selected: new Set(), cur: null, etag: "", preview: null, receipt: null, draft: null, flow: "", busy: false, loaded: false, seq: 0, nextCursor: null, filterKey: "", opened: 0,
     timer: undefined, returnFocus: null, listScroll: 0, listFocus: null,
   };
 }

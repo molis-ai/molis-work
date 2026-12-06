@@ -30,7 +30,7 @@ const SHIPPED: Record<string, Shipped> = {
     titles: async (web, routes) => titlesOf((await web.get<{ documents: Array<{ title: string }> }>(`${routes}/pages`)).documents) },
   lingguang: { key: "lingguang", plugin_id: "1664eed4-14e6-4a1d-816d-0583cff24bab", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/sparks`, { title, body: "材料" }),
-    titles: async (web, routes) => titlesOf((await web.get<{ sparks: Array<{ title: string }> }>(`${routes}/sparks`)).sparks) },
+    titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/sparks`)).items) },
   // PEQ-01/PEQ-02/PEQ-12: Goals is a regular project plugin (not always_on): added, removed, re-added with data kept, revoked, upgraded and uninstalled.
   goals: { key: "goals", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", scope: "project", joins: true, stops_when_removed: true,
     write: (web, routes, title) => web.post(`${routes}/goals`, { title }),

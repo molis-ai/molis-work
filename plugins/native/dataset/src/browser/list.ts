@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { textCell } from "./dom.js";
 import type { Dataset, DatasetPage, Summary } from "./types.js";
@@ -9,6 +10,7 @@ const firstLine = (value: unknown, fallback = "") => String(value || "").trim().
 /** The directory of tables: its rows, which one is open, and loading and failing to load it. */
 export function installList(page: DatasetPage): void {
   const { el, s } = page;
+  let cursor: string | null = null;
 
   // A row's only label is its state: a fixed version exists, or one is still being saved. Nothing repeats the plugin's name.
   const fixedCell = (record: Summary) => {
@@ -50,6 +52,15 @@ export function installList(page: DatasetPage): void {
   const paintList = () => {
     el.empty.hidden = s.records.length > 0;
     el.rowsEl.replaceChildren(...s.records.map(listRow));
+    if (cursor !== null) {
+      const more = document.createElement("button");
+      more.type = "button"; more.className = "mw-btn mw-btn--ghost"; more.textContent = uiText.text("dataset.list.more");
+      more.addEventListener("click", () => {
+        more.disabled = true;
+        void page.loadList(undefined, true).catch(error => { more.disabled = false; page.showNote((error as Error).message, true); });
+      });
+      el.rowsEl.append(more);
+    }
     if (el.artifactBar) el.artifactBar.textContent = artifactLabel(s.selected);
   };
 
@@ -100,12 +111,20 @@ export function installList(page: DatasetPage): void {
   };
 
   // A directory refresh must not advance the editor's acknowledged version.
-  page.loadList = async () => {
+  page.loadList = async (signal, more = false) => {
     const seq = ++s.listSeq;
-    const payload = await page.request<{ datasets?: Summary[]; ai_available?: boolean; ai_unavailable_reason?: string }>("GET", page.api);
-    page.scope.assertCurrent();
+    const query = new URLSearchParams();
+    if (more && cursor !== null) query.set("cursor", cursor);
+    else if (s.records.length) query.set("page_size", String(Math.max(50, s.records.length)));
+    const payload = await page.request<Page<Summary> & { ai_available: boolean; ai_unavailable_reason: string | null }>(
+      "GET", page.api + (query.size ? "?" + query : ""), undefined, signal);
+    page.scope.assertCurrent(signal);
     if (seq !== s.listSeq) return;
-    s.records = payload.datasets || [];
+    cursor = payload.next_cursor;
+    if (more) {
+      const known = new Set(s.records.map(record => record.id));
+      s.records.push(...payload.items.filter(record => !known.has(record.id)));
+    } else s.records = [...payload.items];
     page.renderList();
     s.aiAvailable = payload.ai_available === true;
     s.aiUnavailableReason = payload.ai_unavailable_reason || "";

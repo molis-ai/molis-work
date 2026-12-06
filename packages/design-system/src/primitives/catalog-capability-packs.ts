@@ -6,13 +6,13 @@ import { section, specimen } from "./catalog-parts.js";
 import type { Say } from "./catalog-composer.js";
 import { statusLine } from "./catalog-skill-packs.js";
 import {
-  CAPABILITY_PACK_STYLES, renderAdoptBar, renderAskRow, renderCells, renderDetailTrail, renderIconCounts, renderItemGroup, renderLeaveBar, renderNowBlock, renderPickRow, renderPlaceholderList,
-  renderReplayGrid, renderStateRows, renderTextCount, renderUsage, type NowMenu, type ReplayCell,
+  CAPABILITY_PACK_STYLES, renderAskRow, renderCells, renderDetailTrail, renderIconCounts, renderItemGroup, renderLeaveBar, renderNowBlock, renderPickRow, renderPlaceholderList,
+  renderReplayGrid, renderSaveBar, renderStateRows, renderTextCount, renderUsage, type NowMenu, type ReplayCell,
 } from "./capability-pack.js";
 
 export const CAPABILITY_PACK_BOARD_STYLES = CAPABILITY_PACK_STYLES + `
-  .mw-catalog :is([data-primitive="now-block"], [data-primitive="item-group"], [data-primitive="cell-grid"], [data-primitive="detail-trail"], [data-primitive="icon-counts"], [data-primitive="state-rows"], [data-primitive="usage-figure"], [data-primitive="text-count"], [data-primitive="leave-bar"], [data-primitive="adopt-bar"], [data-primitive="ask-row"], [data-primitive="placeholder-list"]) .mw-catalog__specimens { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); align-items: start; }
-  .mw-catalog :is([data-primitive="now-block"], [data-primitive="item-group"], [data-primitive="cell-grid"], [data-primitive="detail-trail"], [data-primitive="icon-counts"], [data-primitive="state-rows"], [data-primitive="usage-figure"], [data-primitive="text-count"], [data-primitive="leave-bar"], [data-primitive="adopt-bar"], [data-primitive="replay-grid"], [data-primitive="ask-row"], [data-primitive="placeholder-list"]) .mw-catalog__row { display: grid; gap: 10px; min-width: 0; }
+  .mw-catalog :is([data-primitive="now-block"], [data-primitive="item-group"], [data-primitive="cell-grid"], [data-primitive="detail-trail"], [data-primitive="icon-counts"], [data-primitive="state-rows"], [data-primitive="usage-figure"], [data-primitive="text-count"], [data-primitive="leave-bar"], [data-primitive="save-bar"], [data-primitive="ask-row"], [data-primitive="placeholder-list"]) .mw-catalog__specimens { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); align-items: start; }
+  .mw-catalog :is([data-primitive="now-block"], [data-primitive="item-group"], [data-primitive="cell-grid"], [data-primitive="detail-trail"], [data-primitive="icon-counts"], [data-primitive="state-rows"], [data-primitive="usage-figure"], [data-primitive="text-count"], [data-primitive="leave-bar"], [data-primitive="save-bar"], [data-primitive="replay-grid"], [data-primitive="ask-row"], [data-primitive="placeholder-list"]) .mw-catalog__row { display: grid; gap: 10px; min-width: 0; }
   .mw-catalog [data-primitive="icon-counts"] .mw-items { width: 100%; }
   .mw-catalog :is([data-primitive="sticky-detail"], [data-primitive="state-rows"]) .mw-catalog__specimens { grid-template-columns: minmax(0, 1fr); }
   .mw-catalog [data-primitive="replay-grid"] .mw-catalog__specimens { grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); align-items: start; }
@@ -153,23 +153,16 @@ export function leaveBarSection(say: Say): string {
   </div>`);
 }
 
-/* 11–14 · Making a Skill better (batch 42, docs/design/skill-improvement scheme B): adopting a draft, the replay's results, telling the
-   Assistant what to change, and the placeholders of a copy of a general Skill. */
+/* 11–14 · Making a Skill better (docs/design/skill-improvement scheme B): saving the form, the try's results, telling the Assistant
+   what to change, and the placeholders of a copy of a general Skill. */
 const improve = (say: Say, key: string, values?: Record<string, string | number>) => say(`workbench.skill-improve.${key}`, values);
-export function adoptBarSection(say: Say): string {
-  const discard = renderButton({ label: improve(say, "discard"), variant: "ghost", size: "sm" });
-  const adopt = (variant: "primary" | "secondary") => renderButton({ label: improve(say, "adopt-version"), variant, size: "sm", icon: "check" });
-  const saved = improve(say, "saved-at", { at: say("workbench.catalog-kit.just-now") });
-  return section("adopt-bar", say("workbench.catalog-kit.adopt-bar"), `<div class="mw-catalog__specimens">
-    ${specimen(say("workbench.catalog-kit.ready-to-adopt"), renderAdoptBar({ primary: adopt("primary"), actions: discard, status: saved }))}
-    ${specimen(say("workbench.catalog-kit.replay-owed"), renderAdoptBar({ primary: renderButton({ label: improve(say, "replay-first"), variant: "primary", size: "sm", icon: "play" }), actions: discard,
-      status: improve(say, "not-replayed"), state: "owed" }))}
-    ${specimen(say("workbench.catalog-kit.saving-a-change"), renderAdoptBar({ primary: adopt("primary"), actions: discard, status: improve(say, "saving"), state: "saving" }))}
-    ${specimen(say("workbench.catalog-kit.a-change-not-saved"), renderAdoptBar({ primary: adopt("primary"), actions: discard,
-      status: improve(say, "save-failed", { m: say("workbench.catalog-kit.sample-save-failure") }), state: "failed" }))}
-    ${specimen(say("workbench.catalog-kit.asked-again-in-place"), renderAdoptBar({ primary: adopt("secondary"), actions: discard, status: saved,
-      confirm: { id: "board-adopt-confirm", text: improve(say, "confirm-differs", { n: 1 }),
-        actions: renderButton({ label: improve(say, "go-back"), variant: "ghost", size: "sm" }) + renderButton({ label: improve(say, "adopt-anyway"), variant: "primary", size: "sm" }) } }))}
+export function saveBarSection(say: Say): string {
+  const cancel = renderButton({ label: say("common.control.cancel"), variant: "ghost", size: "sm" });
+  const save = renderButton({ label: improve(say, "save"), variant: "primary", size: "sm", icon: "check" });
+  return section("save-bar", say("workbench.catalog-kit.save-bar"), `<div class="mw-catalog__specimens">
+    ${specimen(say("workbench.catalog-kit.ready-to-save"), renderSaveBar({ primary: save, actions: cancel, status: improve(say, "unsaved") }))}
+    ${specimen(say("workbench.catalog-kit.saving-a-change"), renderSaveBar({ primary: save, actions: cancel, status: improve(say, "saving"), state: "saving" }))}
+    ${specimen(say("workbench.catalog-kit.nothing-changed"), renderSaveBar({ primary: save, actions: cancel, status: improve(say, "unchanged") }))}
   </div>`);
 }
 
@@ -180,16 +173,15 @@ function verdictCell(say: Say, column: string, verdict: ReplayCell["verdict"], d
   return { column, verdict, mark, differences, ...(verdict === "none" ? {} : { action: renderButton({ label: improve(say, "see-result"), variant: "link", size: "sm" }) }) };
 }
 export function replayGridSection(say: Say): string {
-  const sample = { current: 2 };
-  const current = improve(say, "col-current", { v: sample.current }), draft = improve(say, "col-draft");
+  const current = improve(say, "col-live"), editing = improve(say, "col-editing");
   const grouped = say("workbench.catalog-kit.sample-difference-grouping");
-  const both = renderReplayGrid({ label: improve(say, "replay-results"), columns: [current, draft], rows: [
-    { entry: say("workbench.common.assistant"), icon: "message", cells: [verdictCell(say, current, "differs", [grouped]), verdictCell(say, draft, "match")] },
-    { entry: say("workbench.catalog-kit.sample-plugin-scene"), icon: "package", cells: [verdictCell(say, current, "unknown"), verdictCell(say, draft, "match")] } ] });
-  const fresh = renderReplayGrid({ label: improve(say, "replay-results"), columns: [draft], rows: [{ entry: say("workbench.common.assistant"), icon: "message", cells: [verdictCell(say, draft, "differs", [grouped])] }] });
+  const both = renderReplayGrid({ label: improve(say, "replay-results"), columns: [current, editing], rows: [
+    { entry: say("workbench.common.assistant"), icon: "message", cells: [verdictCell(say, current, "differs", [grouped]), verdictCell(say, editing, "match")] },
+    { entry: say("workbench.catalog-kit.sample-plugin-scene"), icon: "package", cells: [verdictCell(say, current, "unknown"), verdictCell(say, editing, "match")] } ] });
+  const fresh = renderReplayGrid({ label: improve(say, "replay-results"), columns: [editing], rows: [{ entry: say("workbench.common.assistant"), icon: "message", cells: [verdictCell(say, editing, "differs", [grouped])] }] });
   return section("replay-grid", say("workbench.catalog-kit.replay-grid"), `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.two-entries-two-versions"), both)}
-    ${specimen(say("workbench.catalog-kit.a-new-skill-only-the-draft"), fresh)}
+    ${specimen(say("workbench.catalog-kit.a-new-skill-only-the-form"), fresh)}
   </div>`);
 }
 

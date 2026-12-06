@@ -1958,9 +1958,9 @@ test("PA-22: gateway tools say they read only when they change nothing; the Host
   const kinds = Object.fromEntries(pack.tools!.map(tool => [tool.registration.name, tool.registration.effectKind]));
   assert.deepEqual(Object.entries(kinds).filter(([, kind]) => kind === "read").map(([name]) => name).sort(),
     ["check-delegated-work", "find-capabilities", "list-memories", "read-capability"]);
-  for (const name of ["suggest-action", "delegate-work", "follow-up-delegated-work", "stop-delegated-work", "remember", "forget-memory", "suggest-memory",
+  for (const name of ["suggest-action", "delegate-work", "follow-up-delegated-work", "stop-delegated-work", "remember", "forget-memory", "erase-from-memory", "suggest-memory",
     "report-delivery", "change-capability", "change-reversible"]) assert.equal(kinds[name], "external_send", name);
-  assert.deepEqual([...HOST_GOVERNED_TOOLS].sort(), ["delegate-work", "follow-up-delegated-work", "forget-memory", "remember", "report-delivery", "stop-delegated-work", "suggest-action", "suggest-memory"]);
+  assert.deepEqual([...HOST_GOVERNED_TOOLS].sort(), ["delegate-work", "erase-from-memory", "follow-up-delegated-work", "forget-memory", "remember", "report-delivery", "stop-delegated-work", "suggest-action", "suggest-memory"]);
 });
 
 // Adoption §6.0f: the gateway's tools stay the same few (BL-145), and the capabilities a round found ride on their `input`:
@@ -2252,4 +2252,22 @@ test("assistantAuthority discoverOne, check and validate_authority avoid full di
     assert.equal(inspectActionsCalls, 0);
     assert.equal(unrelatedAvailability, 0);
   } finally { await local.close(); }
+});
+
+test("decision 61: erase-from-memory runs the person's own memory erase at once, and is offered only where the round was given it", async () => {
+  const erased: unknown[] = [];
+  const client: AgentActionClient = { discover: async () => [], offer: async () => assert.fail("no card: asking is the consent"),
+    invoke: async () => assert.fail("not through the round's directory: the Assistant's memory comes through its own tools"),
+    memory: { list: async () => [], forget: async () => ({ forgotten: true }),
+      erase: async input => { erased.push(input); return { erased: true, memory_id: "m-new", text: "路由器密码 ••••" }; } } };
+  const gateway = prologueActionGateway({ client, operate: true });
+  assert.ok(gateway.names.includes("erase-from-memory"));
+  const result = JSON.parse(await gateway.executors["erase-from-memory"]!({ args: { memory_id: "m-router", passage: "Tr0ub4dor" } } as never));
+  assert.deepEqual(erased, [{ memory_id: "m-router", passage: "Tr0ub4dor" }]);
+  assert.deepEqual([result.erased, result.memory_id, result.text], [true, "m-new", "路由器密码 ••••"], "the reply says which memory it was");
+  // A work handed over by another, or a round without memory, has no erase.
+  const handed = prologueActionGateway({ client: { ...client, memory: { list: async () => [] } }, operate: true });
+  assert.equal(handed.names.includes("erase-from-memory"), false);
+  await assert.rejects(handed.executors["erase-from-memory"]!({ args: { memory_id: "m-router", passage: "Tr0ub4dor" } } as never), /actions\.forbidden: This work has no erase-from-memory tool/);
+  assert.equal(erased.length, 1);
 });

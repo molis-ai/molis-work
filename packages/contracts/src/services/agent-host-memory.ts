@@ -198,10 +198,13 @@ export interface AgentMemoryCaller {
   /** Original Run binding permits SDK explicit tools, without changing automatic task reads. */
   readonly run_explicit?: boolean;
   /**
-   * Set only by the memory owner's own code when this save switches a memory off: turning a memory off narrows its use and
-   * is allowed while forming memories is off (user 2026-11-12). Never a model or plugin input.
+   * Set only by the memory owner's own code, never a model or plugin input. `disable`: this save switches a memory off, which narrows
+   * its use and is allowed while forming memories is off (user 2026-11-12). `erase`: this save and delete replace one memory with its
+   * copy without a passage the person wanted gone (user decision 61), after the owner's own checks on who may erase it.
    */
-  readonly change?: "disable";
+  readonly change?: "disable" | "erase";
+  /** With `change: "erase"`: the one memory that erase replaces. The marker deletes nothing else. */
+  readonly erase_target?: string;
   actor_id: string;
   character_id?: string;
   project_id: string | null;
@@ -307,7 +310,8 @@ export interface AgentMemoryCapability {
   remove(input: AgentMemoryLocation & AgentMemoryMutation): Promise<void>;
   recall(input: { scope: AgentMemoryEntry["scope"]; owner: string; keywords?: string[]; text?: string; kinds?: string[]; limit?: number }): Promise<Array<{ entry: AgentMemoryEntry; score: number }>>;
   candidates: AgentMemoryCandidateCapability;
-  screen?(text: string): Promise<{ hold: boolean; reasons: string[]; redacted: string }>;
+  /** `vendor_key`: the text carries a vendor key's fixed shape, which the runtime's own content boundary refuses to store (C-02). */
+  screen?(text: string): Promise<{ hold: boolean; reasons: string[]; redacted: string; vendor_key: boolean }>;
   previewBatch(input: { scope: AgentMemoryEntry["scope"]; owner: string; action: "disable" | "remove"; operation_id: string;
     items: readonly { memory_id: string; version: number }[]; signal?: AbortSignal }): Promise<AgentMemoryBatchPreview>;
   applyBatch(input: { preview: AgentMemoryBatchPreview; signal?: AbortSignal }): Promise<AgentMemoryClearResult>;

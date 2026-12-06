@@ -1,14 +1,40 @@
 import { ActionError, requireSynchronous, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, isDirectHuman, permissionSubjectOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
-import { MemoryService, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, memoryErrors, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
 
 /** A nested action is performed by the delegating plugin named by the Host. */
 export function memoryPrincipal(context: ActionCallContext): ActionCallContext["principal"] {
   return isPluginUuid(context.delegated_by) ? { kind: "plugin", plugin_uuid: context.delegated_by } : context.principal;
+}
+
+/** What an edit of one memory is asked as: `destructive` when it cannot be taken back (an erase). */
+export type MemoryEditEffect = "local_write" | "destructive";
+
+/**
+ * Who may change one memory, answered by the Host's one permission service and nothing else: the person's own calls, a grant the person
+ * gave, and what the person asks the Assistant to do (`ASSISTANT_ON_REQUEST`). Every caller of a memory edit asks this one function, the
+ * directory's actions and the Assistant's own memory tools alike; only an `allow` lets it through.
+ */
+export function memoryEditCheck(permissions: Pick<UnifiedPermissionService, "check">, context: ActionCallContext): (id: string, effect: MemoryEditEffect) => void {
+  return (id, effect) => {
+    const principal = memoryPrincipal(context);
+    if (context.actor_id !== LOCAL_PERSON_ACTOR_ID || (principal.kind === "human" && !isMemoryPerson(context)))
+      throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
+    const decision = permissions.check({ scope: context.project_id ? { kind: "partition", partitionId: context.project_id } : { kind: "home" },
+      subject: permissionSubjectOf(principal), caller: context, capability: capability.assetEdit("memory", id), effect });
+    if (decision.verdict !== "allow") throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
+  };
+}
+
+/** Binds a memory command to the assets it edits, checked now and again at every SDK and ledger write fence. */
+export function memoryEditBinding(assertEdit: (id: string, effect: MemoryEditEffect) => void) {
+  let targets: readonly string[] = [], effect: MemoryEditEffect = "local_write";
+  const check = () => { for (const id of targets) assertEdit(id, effect); };
+  return { check, bindEditTargets: (ids: readonly string[], next: MemoryEditEffect = "local_write") => { targets = ids; effect = next; check(); } };
 }
 
 export function isMemoryPerson(context: ActionCallContext): boolean {
@@ -79,10 +105,9 @@ function controlledMemoryLedger(ledger: MemoryLedgerPort, control: AgentMemoryEx
 }
 
 export function memoryCallService(context: ActionExecutionContext, ports: ConstructorParameters<typeof MemoryService>[0],
-  backend: (control: AgentMemoryExecutionControl) => MemoryBackendPort, alive: () => boolean, assertEdit: (id: string) => void): MemoryService {
-  let targets: readonly string[] = [];
-  const checkTargets = () => { for (const id of targets) assertEdit(id); };
-  const bindEditTargets = (ids: readonly string[]) => { targets = ids; checkTargets(); };
+  backend: (control: AgentMemoryExecutionControl) => MemoryBackendPort, alive: () => boolean,
+  assertEdit: (id: string, effect: MemoryEditEffect) => void): MemoryService {
+  const { check: checkTargets, bindEditTargets } = memoryEditBinding(assertEdit);
   const control = memoryExecutionControl(context, alive);
   return controlledMemoryService({ ...ports, bindEditTargets }, backend, { beforeEffect: async () => { await control.beforeEffect(); checkTargets(); },
     assert_current: () => { control.assert_current(); checkTargets(); } });

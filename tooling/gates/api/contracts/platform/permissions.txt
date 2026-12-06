@@ -4,6 +4,8 @@
 
 export declare const ASSET_MANAGE_PERMISSIONS: Readonly<Partial<Record<EditableAssetKind, string>>>;
 
+export declare const ASSISTANT_ON_REQUEST: Readonly<Partial<Record<EditableAssetKind, readonly EffectClass[]>>>;
+
 export type CallPrincipal = {
     readonly kind: "human";
     readonly entry: "workbench" | "desktop" | "cli";
@@ -67,7 +69,7 @@ export interface PermissionCheckRequest {
 export type PermissionDecision = {
     readonly verdict: "allow";
     readonly grantId?: string;
-    readonly via: "action_as_grant" | "persistent_grant" | "once" | "scope_default" | "tier_default" | "manage_permission";
+    readonly via: "action_as_grant" | "persistent_grant" | "once" | "scope_default" | "tier_default" | "manage_permission" | "assistant_on_request";
 } | {
     readonly verdict: "prompt";
     readonly promptKey: string;

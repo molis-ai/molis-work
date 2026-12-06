@@ -179,7 +179,8 @@ export interface MemoryChangeRecord extends MemoryChange {
 export interface MemoryChangeRequest {
     memory_id: string;
     expected_version?: number;
-    action: "renew" | "reclassify" | "update" | "disable" | "enable" | "remove" | "restore" | "move";
+    action: "renew" | "reclassify" | "update" | "disable" | "enable" | "remove" | "restore" | "move" | "erase";
+    passage?: string;
     text?: string;
     kind?: MemoryFormalKind;
     classification?: {
@@ -888,6 +889,11 @@ export declare const memoryActions: {
     remove: ActionDefinition<{
         memory_id: string;
         expected_version: number;
+    }, MemoryChangeResult>;
+    erase: ActionDefinition<{
+        memory_id: string;
+        expected_version?: number;
+        passage: string;
     }, MemoryChangeResult>;
     history: ActionDefinition<{
         memory_id: string;

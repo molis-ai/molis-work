@@ -41,6 +41,7 @@
     "issues.delete",
     "mainline.items.remove",
     "memory.batch.change",
+    "memory.erase",
     "memory.remove",
     "memory.scope.clear",
     "memory.session.clear",

@@ -95,6 +95,10 @@ test("export has a version and no secrets or absolute paths; importing twice add
   // A package carrying a secret: that entry is refused, the rest still go in.
   const withSecret = { ...pack, entries: [{ text: "API key 是 sk-proj-abcdefghijklmnopqrstu12345", kind: "fact" as const, source: "manual" as const, basis: "explicit" as const, applies: {}, origin: "x", expires_at: null, classification: pack.entries[0]!.classification }] };
   assert.deepEqual(await memory.importScope(person(), "project", withSecret), { written: 0, skipped: 0, refused: 1 });
+  // The key can sit in any text the entry stores, its origin too: still that one entry refused, the others written.
+  const keyInOrigin = { ...pack, entries: [{ ...withSecret.entries[0]!, text: "部署前先看监控", origin: `pasted ${["sk", "proj", "abcdefghijklmnopqrstu12345"].join("-")}` },
+    { ...withSecret.entries[0]!, text: "发版前先冻结配置", origin: "x" }] };
+  assert.deepEqual(await memory.importScope(person(), "project", keyInOrigin), { written: 1, skipped: 0, refused: 1 });
 
   // MEM-11: disabled state with its closed reason and generic applies.objects round-trip on export/import; legacy goal_ids is rejected whole.
   const withObject = (await memory.write(person(), {

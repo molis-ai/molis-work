@@ -11,7 +11,6 @@ pub(crate) enum Direction {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct Language {
     pub tag: String,
     pub html_lang: String,
@@ -19,7 +18,6 @@ pub(crate) struct Language {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
 struct TrayWords {
     loading: String,
     loading_tip: String,
@@ -28,6 +26,7 @@ struct TrayWords {
     syncing: String,
     syncing_tip: String,
     open: String,
+    open_logs: String,
     quit: String,
     quit_confirm_title: String,
     quit_confirm_body: String,
@@ -41,7 +40,6 @@ struct TrayWords {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct WheelWords {
     pub shelf: String,
     pub summarize: String,
@@ -75,7 +73,6 @@ impl WheelWords {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct DialogWords {
     pub choose_folder_prompt: String,
     pub choose_folder_message: String,
@@ -208,7 +205,6 @@ impl ShelfNoticeCode {
 
 /// The finite projection accepted from the current, trusted main document.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct NativeLanguage {
     pub language: Language,
     words: TrayWords,
@@ -244,6 +240,7 @@ impl NativeLanguage {
             .all(|word| valid_word(word, 320))
             && [
                 &words.open,
+                &words.open_logs,
                 &words.quit,
                 &words.quit_confirm_title,
                 &words.quit_confirm_cancel,
@@ -302,6 +299,10 @@ impl NativeLanguage {
 
     pub(crate) fn restore_appearance_label(&self) -> &str {
         &self.words.restore_appearance
+    }
+
+    pub(crate) fn open_logs_label(&self) -> &str {
+        &self.words.open_logs
     }
 
     pub(crate) fn quit_confirmation(&self, kind: QuitPromptKind) -> (&str, &str, &str, &str) {
@@ -398,16 +399,15 @@ fn builtin_for_locale(locale: BuiltinLocale) -> &'static NativeLanguage {
 
 #[derive(Deserialize)]
 struct SavedUiLocale {
-    schema_version: u32,
     locale: String,
 }
 
 /// Reads the Home's persisted UI language preference (`config/ui-locale.json`, written by
-/// `horizontal/appearance/src/locale-memory.ts`), strictly checking `schema_version == 1`.
+/// `horizontal/appearance/src/locale-memory.ts`); only a well-formed language tag counts.
 pub(crate) fn read_saved_home_locale(home: &Path) -> Option<String> {
     let bytes = std::fs::read(home.join("config").join("ui-locale.json")).ok()?;
     let saved = serde_json::from_slice::<SavedUiLocale>(&bytes).ok()?;
-    if saved.schema_version != 1 || !valid_tag(&saved.locale) {
+    if !valid_tag(&saved.locale) {
         return None;
     }
     Some(saved.locale)
@@ -806,8 +806,9 @@ mod tests {
             .accept(current, 2, invalid_dialog, |_| panic!("oversized dialog"))
             .is_err());
         assert!(serde_json::from_value::<NativeLanguage>(serde_json::json!({
-            "language": { "tag": "en", "html_lang": "en", "direction": "ltr" }, "words": {}, "url": "https://example.org"
-        })).is_err());
+            "language": { "tag": "en", "html_lang": "en", "direction": "ltr" }, "words": {}
+        }))
+        .is_err());
         assert!(state
             .accept(current, 1, initial.clone(), |_| panic!("old sequence"))
             .is_err());
@@ -903,7 +904,7 @@ mod tests {
     }
 
     #[test]
-    fn saved_home_locale_reads_schema_v1_and_passes_to_bootstrap_view() {
+    fn saved_home_locale_reads_the_tag_and_passes_to_bootstrap_view() {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -931,10 +932,14 @@ mod tests {
 
         fs::write(
             home.join("config").join("ui-locale.json"),
-            r#"{"schema_version":2,"locale":"ja"}"#,
+            r#"{"schema_version":2,"locale":"ja","written_by":"later"}"#,
         )
         .unwrap();
-        assert_eq!(read_saved_home_locale(&home), None);
+        assert_eq!(
+            read_saved_home_locale(&home).as_deref(),
+            Some("ja"),
+            "BLIND-08: a format number or extra field does not lock the saved language out"
+        );
 
         fs::write(
             home.join("config").join("ui-locale.json"),

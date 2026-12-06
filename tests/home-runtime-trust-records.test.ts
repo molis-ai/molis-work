@@ -4,15 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { pluginManifestDigest, SqlitePluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { HomeConsentLedger, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 
 const SHELF = "system.shelf";
 const pathOf = (home: string) => join(home, "plugin-runtime", "plugin-runtime.db");
 function consents(home: string) {
-  const db = new DatabaseSync(pathOf(home), { readOnly: true });
-  try { return new SqlitePluginConsentLedger(db).consents(SHELF); }
-  finally { db.close(); }
+  return new HomeConsentLedger(home).consents(SHELF);
 }
 async function startShelf(home: string) {
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
@@ -36,6 +34,8 @@ test("RAC-2366 RAC-381-T1 a new Home keeps a single installation per UUID, and t
       assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, 1);
       assert.equal(db.prepare("PRAGMA integrity_check").get()!.integrity_check, "ok");
       assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+      assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'plugin_consents'").get(), undefined,
+        "plugin_consents table is retired and converged onto UnifiedPermissionService permission_grants in home.db");
     } finally { db.close(); }
     assert.deepEqual(first, [], "Shelf declares nothing that asks for an agreement (44B: nothing is 常开)");
     assert.equal((await startShelf(home)).install_id, shelf.install_id, "the next start keeps the same installation");

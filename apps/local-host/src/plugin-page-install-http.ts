@@ -25,16 +25,14 @@ export const pageInstallErrors = defineErrorCodes("host.package_install", {
   preview_unknown: "not_found",
 });
 
-const PREVIEW_TTL_MS = 15 * 60_000,
-  MAX_SHEETS = 64;
+const MAX_SHEETS = 64;
 const invalid = (message: string) => new ActionError("actions.input_invalid", message);
 
-/** What the route remembers of a preview it made: the page and project whose sheet asked, and when it lapses. */
+/** What the route remembers of a preview it made: the page and project whose sheet asked (FIFO-bounded, no wall-clock TTL under Decision 70). */
 interface Sheet {
   page_id: string;
   project_id: string;
   home: boolean;
-  expires: number;
 }
 const sheets = new Map<string, Sheet>();
 
@@ -98,8 +96,6 @@ export async function pagePackageInstall(
   const pageId = String(context.request.headers["x-molis-context-page"]);
   const keys = Object.keys(body ?? {});
   await page.beforeEffect();
-  const now = Date.now();
-  for (const [id, sheet] of sheets) if (sheet.expires <= now) sheets.delete(id);
   if (
     body?.operation === "preview" &&
     keys.length === 2 &&
@@ -123,7 +119,6 @@ export async function pagePackageInstall(
       page_id: pageId,
       project_id: project.project_id,
       home,
-      expires: now + PREVIEW_TTL_MS,
     });
     return {
       preview_id: shown.preview_id,

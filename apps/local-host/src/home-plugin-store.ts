@@ -1,17 +1,20 @@
-import { lstatSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { hostLog } from "./host-log.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, PLUGIN_CONSENT_SCHEMA_SQL,
-  readPluginReleaseManifest, readPluginRuntimeRecords, SqlitePluginConsentLedger, SqlitePluginPrivateStorage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { applySqliteBaseline, openSqliteConnection, type SqliteDatabase, checkSqliteBaselineVersion, assertSqliteBaselineShape, withHeldHomeSqlite, readDatabaseSpace, readStorageSpace, homeSqlitePath, isSqliteSchemaStructureMismatch, isSqliteVersionRefusal, openBaselineHomeSqlite, openReadOnlyHomeSqlite, sqliteVersionRefusal,
+import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
+  PermissionConsentLedger, readPluginReleaseManifest, readPluginRuntimeRecords, SqlitePluginPrivateStorage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { createPermissionService, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { applySqliteBaseline, openHomeSqliteFile, openSqliteConnection, type SqliteDatabase, checkSqliteBaselineVersion, assertSqliteBaselineShape, withHeldHomeSqlite, withHomeDatabase, onHeldHomeSqliteReleased, readDatabaseSpace, readStorageSpace, homeSqlitePath, isSqliteSchemaStructureMismatch, isSqliteVersionRefusal, openBaselineHomeSqlite, openReadOnlyHomeSqlite, sqliteVersionRefusal,
   type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { activePermissionService } from "./permission-host.js";
 
 const HOME_PLUGIN_RUNTIME_BASELINE: SqliteBaseline = {
   version: 1,
-  schema: PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL + PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL + PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL + PLUGIN_CONSENT_SCHEMA_SQL,
+  schema: PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL + PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL + PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL,
 };
 
 /**
@@ -57,8 +60,29 @@ function openWritableHomePluginDatabase(home: string) {
   catch (error) { throw namedOpenRefusal(error); }
 }
 
+/** Refuse an existing damaged store (including extra retired tables on an unbound DB) read-only before writable open can touch WAL or space binding. */
+function precheckExactHomePluginStore(home: string): void {
+  const file = homeSqlitePath(home, HOME_PLUGIN_RUNTIME_HOME_STORE.path);
+  const stat = statSync(file, { throwIfNoEntry: false });
+  if (!stat || stat.size === 0) return;
+  const closed = !["-wal", "-shm", "-journal"].some(suffix => existsSync(file + suffix));
+  const uri = pathToFileURL(file); uri.searchParams.set("immutable", "1");
+  let ro: ReturnType<typeof openHomeSqliteFile> | undefined;
+  try {
+    ro = openHomeSqliteFile(closed ? uri.href : file, { readOnly: true });
+    if (!checkSqliteBaselineVersion(ro, file, HOME_PLUGIN_RUNTIME_BASELINE, home)) return;
+    assertHomeStoreShape(ro, home);
+  } catch (error) {
+    if ((error as { errcode?: unknown }).errcode === 776) return;
+    throw namedOpenRefusal(error);
+  } finally {
+    ro?.close();
+  }
+}
+
 /** Validate the complete current structure before any repository constructor can create a missing table. */
 export function openHomePluginStore(home: string) {
+  precheckExactHomePluginStore(home);
   const db = openWritableHomePluginDatabase(home);
   try {
     assertHomeStoreShape(db, home);
@@ -177,27 +201,63 @@ export function readHomePluginInstallations(
     })) ?? [];
 }
 
+const standaloneConsentServices = new Map<string, { readonly service: LocalPermissionService; readonly stop: () => void }>();
+
+function consentHomeKey(home: string): string {
+  const resolved = path.resolve(home);
+  if (!existsSync(resolved)) return resolved;
+  try { return realpathSync(resolved); } catch { return resolved; }
+}
+
+function resolveConsentPermissionService(home: string): LocalPermissionService {
+  const key = consentHomeKey(home);
+  const live = activePermissionService(home);
+  if (live) {
+    const stale = standaloneConsentServices.get(key);
+    if (stale) { stale.stop(); standaloneConsentServices.delete(key); }
+    return live;
+  }
+  const existing = standaloneConsentServices.get(key);
+  if (existing) return existing.service;
+  let stopInvalidation: (() => void) | undefined;
+  const service = createPermissionService({
+    database: work => withHomeDatabase(home, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
+    host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined },
+    invalidations: stale => {
+      stopInvalidation = onHeldHomeSqliteReleased(covers => {
+        if (!covers(home)) return;
+        stale();
+        const entry = standaloneConsentServices.get(key);
+        if (entry?.service === service) {
+          standaloneConsentServices.delete(key);
+          entry.stop();
+        }
+      });
+      return stopInvalidation;
+    },
+  });
+  standaloneConsentServices.set(key, { service, stop: () => stopInvalidation?.() });
+  while (standaloneConsentServices.size > 64) {
+    const firstKey = standaloneConsentServices.keys().next().value!;
+    const removed = standaloneConsentServices.get(firstKey);
+    standaloneConsentServices.delete(firstKey);
+    removed?.stop();
+  }
+  return service;
+}
+
 /**
- * The Home's consent ledger, for the project platforms of this Home (the Home's own Runtime holds the store open
- * and uses it directly). Each call borrows the process's held connection to the store (its complete current structure checked when it
- * was opened) and does its one thing; the Host releases the connection with the Home.
+ * The Home's consent ledger, converged onto `UnifiedPermissionService` (`permission_grants` in `home.db`, batch 113 P3b).
+ * When a Host is active for this Home, uses its live `LocalPermissionService` directly so revocations immediately notify
+ * `onRevoked` (`C-09`); when invoked standalone against a Home directory, reads and writes the same `permission_grants` table.
  */
 export class HomeConsentLedger implements PluginConsentLedger {
-  private readonly prepareWritable: (db: HomePluginDatabase) => void;
+  private readonly ledger: PermissionConsentLedger;
   constructor(private readonly home: string) {
-    this.prepareWritable = db => assertHomeStoreShape(db, this.home);
+    this.ledger = new PermissionConsentLedger(() => resolveConsentPermissionService(this.home));
   }
-  private use<Result>(work: (ledger: SqlitePluginConsentLedger) => Result): Result {
-    let opened = false;
-    try {
-      return withHeldHomeSqlite(this.home, HOME_PLUGIN_RUNTIME_HOME_STORE.path, HOME_PLUGIN_RUNTIME_BASELINE, db => {
-        opened = true;
-        return work(new SqlitePluginConsentLedger(db));
-      }, { prepare: this.prepareWritable });
-    } catch (error) { throw opened ? error : namedOpenRefusal(error); }
-  }
-  record: PluginConsentLedger["record"] = entry => this.use(ledger => ledger.record(entry));
-  consents: PluginConsentLedger["consents"] = pluginId => this.use(ledger => ledger.consents(pluginId));
-  consent: PluginConsentLedger["consent"] = consentId => this.use(ledger => ledger.consent(consentId));
-  revoke: PluginConsentLedger["revoke"] = (consentId, at) => this.use(ledger => ledger.revoke(consentId, at));
+  record: PluginConsentLedger["record"] = entry => this.ledger.record(entry);
+  consents: PluginConsentLedger["consents"] = pluginId => this.ledger.consents(pluginId);
+  consent: PluginConsentLedger["consent"] = consentId => this.ledger.consent(consentId);
+  revoke: PluginConsentLedger["revoke"] = (consentId, at) => this.ledger.revoke(consentId, at);
 }

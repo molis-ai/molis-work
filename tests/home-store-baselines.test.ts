@@ -64,24 +64,23 @@ test("W3-06-F-04 Home Runtime created by the public Host is the complete indepen
     assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, 1);
     assert.deepEqual(readDatabaseSpace(db), ensureStorageSpace(home));
     assert.deepEqual(describeSqliteSchema(db), shape(STORAGE_SPACE_SCHEMA_SQL + pluginRuntimeBaseline().schema));
-    assert.equal(pluginRuntimeBaseline().schema.includes("'always_on'"), false, "clean v1 plugin_consents CHECK no longer includes retired 'always_on'");
+    assert.equal(pluginRuntimeBaseline().schema.includes("plugin_consents"), false, "plugin_consents table is converged into home.db permission_grants (113 P3b)");
   } finally { db?.close(); try { await host.close(); } finally { rmSync(home, { recursive: true, force: true }); } }
 });
 
-test("RAC-2645 a Runtime consent shape that still carries the removed project consent column, labeled as current, is refused intact", () => {
+test("RAC-2645 a Runtime store that still carries the retired plugin_consents table, labeled as current, is refused intact", () => {
   const home = mkdtempSync(join(tmpdir(), "project-reach-old-baseline-")), directory = join(home, "plugin-runtime"), file = join(directory, "plugin-runtime.db");
   try {
     mkdirSync(directory);
     const current = pluginRuntimeBaseline().schema;
-    // Batch 109-3 removed project consent: a store with its column is not the current baseline, and is not converted.
-    const old = current.replace(/(CREATE TABLE IF NOT EXISTS plugin_consents \([\s\S]*?revoked_at TEXT)/u, "$1,\n      approved_capability_ids TEXT");
-    assert.ok(old.includes("approved_capability_ids") && !current.includes("approved_capability_ids"));
+    // Batch 113 P3b converged plugin_consents into UnifiedPermissionService (home.db): a plugin-runtime.db still carrying it is refused intact.
+    const old = `${current}\nCREATE TABLE IF NOT EXISTS plugin_consents (consent_id TEXT PRIMARY KEY, plugin_id TEXT NOT NULL);`;
     const db = new DatabaseSync(file);
     db.exec(old + " PRAGMA user_version=1;");
-    db.prepare("INSERT INTO plugin_consents VALUES (?,?,?,?,?,?,?,?,?)").run("kept", "3dcde547-2dcc-4d12-89a1-2c67adfad5b9", "default_wiring", "default_wiring", "old", "then", "user", null, null);
+    db.prepare("INSERT INTO plugin_consents VALUES (?,?)").run("kept", "3dcde547-2dcc-4d12-89a1-2c67adfad5b9");
     db.close();
     const bytes = readFileSync(file), files = readdirSync(directory);
-    assert.throws(() => new HomeConsentLedger(home).revoke("kept", "now"), /结构与当前基线不一致/u);
+    assert.throws(() => openHomePluginStore(home), /结构与当前基线不一致/u);
     assert.deepEqual(readFileSync(file), bytes); assert.deepEqual(readdirSync(directory), files);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
@@ -108,20 +107,21 @@ test("RAR-01 repeated Home consent reads and revocations do not rebuild the expe
 
 test("RAR-02 cached expectations keep both space shapes and still refuse changed stores intact", t => {
   const root = mkdtempSync(join(tmpdir(), "home-shape-refusal-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => { releaseHeldHomeSqlite(root); rmSync(root, { recursive: true, force: true }); });
   const schema = `${pluginRuntimeBaseline().schema};\nPRAGMA user_version = 1;`;
   // Exercise a bound store first, then a complete unbound store. The latter's read-only check must use its own shape;
   // its subsequent writable open binds the space, and later reads must select the bound shape again.
-  const bound = new HomeConsentLedger(join(root, "bound"));
-  assert.deepEqual(bound.consents("missing"), []);
+  const boundStore = openHomePluginStore(join(root, "bound"));
+  boundStore.db.close();
   for (const damage of ["extra", "missing", "version", "owner"] as const) {
     const home = join(root, damage), directory = join(home, "plugin-runtime"), file = join(directory, "plugin-runtime.db");
     mkdirSync(directory, { recursive: true });
     const fixture = new DatabaseSync(file);
     try { fixture.exec(schema); } finally { fixture.close(); }
-    const ledger = new HomeConsentLedger(home);
-    assert.equal(ledger.revoke("missing", "now"), null);
-    assert.deepEqual(ledger.consents("missing"), []);
+    assert.deepEqual(readHomePluginInstallations(home), []);
+    const opened = openHomePluginStore(home);
+    opened.db.close();
+    assert.deepEqual(readHomePluginInstallations(home), []);
     const db = new DatabaseSync(file);
     try {
       assert.deepEqual(readDatabaseSpace(db), ensureStorageSpace(home));
@@ -134,8 +134,8 @@ test("RAR-02 cached expectations keep both space shapes and still refuse changed
       }
     } finally { db.close(); }
     const bytes = readFileSync(file), files = readdirSync(directory);
-    const operation = damage === "owner" ? () => ledger.consents("missing") : () => ledger.revoke("missing", "now");
-    assert.throws(operation, damage === "owner" ? /SPACE_OWNERSHIP_MISMATCH/u
+    const operation = damage === "owner" ? () => readHomePluginInstallations(home) : () => { const s = openHomePluginStore(home); s.db.close(); };
+    assert.throws(operation, damage === "owner" ? /不属于当前空间/u
       : damage === "version" ? /结构版本是 99/u : /结构与当前基线不一致/u);
     assert.deepEqual(readFileSync(file), bytes, `${damage}: refusal must leave the store unchanged`);
     assert.deepEqual(readdirSync(directory), files, `${damage}: refusal must leave no new sidecar`);
@@ -147,11 +147,11 @@ test("RAR-02 held RO plugin-runtime reads reuse their handle, see live writes, a
   const home = join(root, "home");
   const catalog = await MolisWorkProjectCatalog.open({ homeDirectory: home });
   t.after(() => { catalog.close(); releaseHeldHomeSqlite(home); rmSync(root, { recursive: true, force: true }); });
-  const ledger = new HomeConsentLedger(home);
   const observed = () => readHomePluginInstallations(home, () => ({ plugin_uuid: "plugin-1" }) as never).map(item => item.install_id);
   assert.deepEqual(observed(), [], "missing plugin-runtime store stays absent");
-  // Initialize bound store through the writable ledger.
-  assert.deepEqual(ledger.consents("missing"), []);
+  // Initialize bound store through the writable opener.
+  const init = openHomePluginStore(home);
+  init.db.close();
   assert.deepEqual(observed(), []);
   // Write an installation through another handle; the held RO read sees it immediately.
   const { db: writer } = openHomePluginStore(home);

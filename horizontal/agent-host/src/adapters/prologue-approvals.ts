@@ -39,8 +39,6 @@ export interface ProloguePending {
   why: string;
   effectRef?: { kind: "effect"; id: string; revision: number };
   origin?: { session?: string; run?: string; character?: string };
-  /** Wall-clock deadline projected using the SDK clock, never its monotonic timestamp; none when the pending waits until answered. */
-  expiresAtWallMs?: number;
 }
 
 export interface ProloguePendingPort {
@@ -141,8 +139,7 @@ export class PrologueApprovalBridge {
    */
   mirror(input: MirrorPendingInput): AgentReviewRequest {
     this.#assertOpen();
-    const deadline = input.pending.expiresAtWallMs;
-    if (input.pending.state !== "open" || (deadline !== undefined && (!Number.isFinite(deadline) || deadline <= this.#now().getTime()))) {
+    if (input.pending.state !== "open") {
       throw agentErrors.pending_not_open("这笔待批已经结束，不能再放到审查面上");
     }
     if (input.pending.kind !== "effect-approval" || input.pending.origin?.session !== input.run.session_id

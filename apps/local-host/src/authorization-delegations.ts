@@ -24,7 +24,7 @@ function entry(store: WorkDelegationStore, state: AgentDelegationState, uses: Re
   if (!row) return undefined;
   const subject = state.subject, canChange = state.lifecycle === "open" && row.revoked_at === null;
   const status = store.cancellationPending(subject) || state.lifecycle === "ending" ? "settling" : state.lifecycle === "ended" ? "ended"
-    : row.revoked_at ? "revoked" : row.expires_at && Date.parse(row.expires_at) <= store.now() ? "expired" : row.mode === "automatic" ? "active" : "restricted";
+    : row.revoked_at ? "revoked" : row.mode === "automatic" ? "active" : "restricted";
   const executor = subject.executor.plugin_id;
   return { owner: "work-delegation", id: workDelegationKey(subject), expected: version(state), project_id: subject.project_id,
     title: work?.title ?? (subject.kind === "ongoing" ? t.text("workbench.authorization.ongoing-delegation")

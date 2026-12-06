@@ -197,9 +197,10 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
     await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
     await allowCodingFacts(f);
     const catalog = await f.web.get<{ capabilities: Array<{ capability_id: string }> }>(`/projects/${f.project.project_id}/api/assistant/capabilities`);
-    // Batch 42: the Assistant may open a Skill draft (`skills.drafts.create`), which nothing uses until the person adopts it
-    // (S-skill-authoring); no capability that writes an installed Skill or method is offered to it.
-    assert.ok(!catalog.capabilities.some(item => item.capability_id !== "skills.drafts.create" && /skill.*(create|update)|method.*(create|update)/i.test(item.capability_id)), "the Assistant can open a Skill draft but write no installed Skill or method");
+    // S-skill-authoring: the Assistant has no write to Skills at all (decision 70): no capability that saves a Skill, keeps its known
+    // answers, tries or revises it, or writes a method is offered to it.
+    const skillWrite = /skill.*(create|update|save)|method.*(create|update)|^skills\.(authored|cases|trials|sources|lineage)\./i;
+    assert.ok(!catalog.capabilities.some(item => skillWrite.test(item.capability_id)), "the Assistant writes no Skill, known answer or method");
     const mixed = await f.assistant(original, [
       () => ({ name: "find-capabilities", input: { query: "Goals 长期说明" } }),
       () => guidanceCall("projects.guidance.read", {}),
@@ -212,8 +213,8 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
       request => {
         assert.equal(typeof toolField(request.messages, "found"), "number", "the Skill query really returned a directory result");
         const capabilities = toolField(request.messages, "capabilities");
-        // Only a Skill draft may be found (batch 42): it is used by nothing until the person adopts it.
-        if (Array.isArray(capabilities)) assert.ok(capabilities.every(item => item.capability_id === "skills.drafts.create" || !/skill.*(create|update)|method.*(create|update)/i.test(String(item.capability_id))));
+        // No Skill write may be found (S-skill-authoring).
+        if (Array.isArray(capabilities)) assert.ok(capabilities.every(item => !skillWrite.test(String(item.capability_id))));
         return "偏好待你认可；项目规则未保存（你拒绝了确认）；方法未保存（没有创作能力）；今天的要求只留本次会话。";
       },
     ], { decisions: ["reject"] });

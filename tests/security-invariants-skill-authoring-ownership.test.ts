@@ -5,27 +5,20 @@ import { join } from "node:path";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { actionReachesAudience, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAuthoringActions, skillCatalogActions, skillDraftActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAuthoringActions, skillCatalogActions, skillWorkshopActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MolisWorkLocalHost, SkillAuthoringService, SkillCatalog, SkillImportService, homeAgentDefinitions, molisWorkHostProjectReference, type CatalogSkill, type SkillAuthoringPorts, type SkillImportPorts } from "@molis-ai/molis-work-app-local-host";
 
-// S-skill-authoring: adopting a draft and the other authoring actions are the person's alone and are not MCP/Agent/plugin/workflow
-// tools; the Assistant may only start a draft, replay it and take its own draft back. A package of the same id from another
-// publisher is not the person's even when this Home once signed the same version.
+// S-skill-authoring: saving and every other authoring and workshop action are the person's alone and are not MCP/Agent/plugin/workflow
+// tools; the Assistant has no write to Skills or known answers at all. A package of the same id from another publisher is not the
+// person's even when this Home once signed the same version.
 
-const ASSISTANT_DRAFTING = new Set([skillDraftActions.create, skillDraftActions.discard, skillDraftActions.runTrial]);
-
-test("S-skill-authoring adopting and the authored actions are user-only and reach no MCP, Agent, workflow or plugin caller", () => {
-  for (const action of [...Object.values(skillAuthoringActions), ...Object.values(skillDraftActions).filter(action => !ASSISTANT_DRAFTING.has(action))]) {
+test("S-skill-authoring saving, the authored actions and the workshop actions are user-only and reach no MCP, Agent, workflow or plugin caller", () => {
+  for (const action of [...Object.values(skillAuthoringActions), ...Object.values(skillWorkshopActions)]) {
     assert.deepEqual(action.action.audiences, ["user"], action.capability_id);
     for (const audience of ["mcp", "agent", "workflow", "plugin"] as const)
       assert.equal(actionReachesAudience(action.action, audience), false, `${action.capability_id} must not reach ${audience}`);
   }
-  assert.ok(Object.values(skillDraftActions).includes(skillDraftActions.adopt));
-  for (const action of ASSISTANT_DRAFTING) {
-    assert.deepEqual([...action.action.audiences].sort(), ["agent", "user"], action.capability_id);
-    for (const audience of ["mcp", "workflow", "plugin"] as const)
-      assert.equal(actionReachesAudience(action.action, audience), false, `${action.capability_id} must not reach ${audience}`);
-  }
+  assert.ok(Object.values(skillAuthoringActions).includes(skillAuthoringActions.save));
 });
 
 const packaged = (publisher: string, version: string, skillId: string) => ({
@@ -109,7 +102,7 @@ test("UPP-31 R22 SkillImportService refuses scope: project in personal space and
   assert.equal(signCalls, 1);
 });
 
-test("UPP-31 R22 personal space refuses scope: project drafts/settings and unifies reading and writing skill settings onto global home layer", async () => {
+test("UPP-31 R22 personal space refuses scope: project known answers/settings and unifies reading and writing skill settings onto global home layer", async () => {
   const home = await mkdtemp(join(tmpdir(), "molis-skill-r22-"));
   let host: MolisWorkLocalHost | undefined;
   try {
@@ -122,16 +115,15 @@ test("UPP-31 R22 personal space refuses scope: project drafts/settings and unifi
     const refusedScope = (error: unknown) => (error as { code?: string; details?: { field?: string } }).code === "skills.authored_invalid"
       && (error as { details?: { field?: string } }).details?.field === "scope";
     await assert.rejects(
-      client.invoke(personalCaller, { ...skillDraftActions.create, provider_id: SKILLS_PROVIDER_ID }, { scope: "project", target: { kind: "new" } }),
+      client.invoke(personalCaller, { ...skillWorkshopActions.listCases, provider_id: SKILLS_PROVIDER_ID }, { scope: "project", skill_id: "weekly" }),
       refusedScope,
-      "personal space refuses creating a project-scoped draft",
+      "personal space refuses the known answers of a project-scoped Skill",
     );
-    const homeDraft = await client.invoke(
-      personalCaller,
-      { ...skillDraftActions.create, provider_id: SKILLS_PROVIDER_ID },
-      { scope: "home", target: { kind: "new" }, fields: { name: "个人草稿", description: "个人空间起草。", applies_to: "assistant", body: "# 做法" } },
-    ) as { scope: string; draft_id: string };
-    assert.equal(homeDraft.scope, "home");
+    await assert.rejects(
+      client.invoke(personalCaller, { ...skillWorkshopActions.listCases, provider_id: SKILLS_PROVIDER_ID }, { scope: "home", skill_id: "weekly" }),
+      { code: "skills.authored_unknown" },
+      "the personal layer is read, and has no such Skill of one's own",
+    );
     await assert.rejects(
       client.invoke(personalCaller, { ...skillCatalogActions.setState, provider_id: SKILLS_PROVIDER_ID },
         { scope: "project", install_id: "install-own-home", skill_id: "weekly", state: "auto", expected_revision: 0 }),

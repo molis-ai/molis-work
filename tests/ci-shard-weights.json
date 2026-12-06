@@ -1879,7 +1879,7 @@
  "tests/signed-surface-slot-authoring.test.ts": 6,
  "tests/skill-authoring.e2e.test.ts": 54,
  "tests/skill-catalog-actions.test.ts": 1,
- "tests/skill-draft-recovery.e2e.test.ts": 106,
+ "tests/skill-editor-recovery.e2e.test.ts": 106,
  "tests/skill-pack-declarations.test.ts": 1,
  "tests/skill-picks-consumers.test.ts": 1,
  "tests/skill-picks.e2e.test.ts": 22,

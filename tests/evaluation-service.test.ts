@@ -685,8 +685,23 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   assert.equal(retainedRun.run_id, heldRun.run_id);
 });
 
+test("BLIND-26: a Host mounts the evaluation only when it is switched on, by its option or MOLIS_WORK_ENABLE_EVALUATION=1", async (t) => {
+  const listed = async (options: { evaluation?: boolean }) => {
+    const testHome = await openTestHome(t, { host: options });
+    return (await testHome.host.homeActionClient().discover(person())).some((view) => view.provider.provider_id === EVALUATION_PROVIDER_ID);
+  };
+  const before = process.env.MOLIS_WORK_ENABLE_EVALUATION;
+  t.after(() => { if (before === undefined) delete process.env.MOLIS_WORK_ENABLE_EVALUATION; else process.env.MOLIS_WORK_ENABLE_EVALUATION = before; });
+  delete process.env.MOLIS_WORK_ENABLE_EVALUATION;
+  assert.equal(await listed({}), false, "a person's Home lists no evaluation action");
+  assert.equal(await listed({ evaluation: true }), true, "the evaluation scripts switch it on");
+  process.env.MOLIS_WORK_ENABLE_EVALUATION = "1";
+  assert.equal(await listed({}), true, "the development switch turns it on");
+  assert.equal(await listed({ evaluation: false }), false, "a Host's own option wins over the switch");
+});
+
 test("Host composition: evaluation keeps no library of its own and borrows the Home's observation block when called, evaluates real Todo plugin work, and clears project rows on deletion", async (t) => {
-  const testHome = await openTestHome(t);
+  const testHome = await openTestHome(t, { host: { evaluation: true } });
   const evaluationFolder = join(testHome.home, "evaluation"), blockFile = join(testHome.home, "observation", "observation.db");
   assert.equal(existsSync(evaluationFolder), false, "evaluation makes no library of its own at startup");
 
@@ -1786,7 +1801,7 @@ test("QRF-02: a live hold on one pinned record cannot cover the second record's 
 });
 
 test("QRF-01: a same-action retry is attributed to the frozen target and its owner's changed revision", async t => {
-  const fixture = await openTestHome(t);
+  const fixture = await openTestHome(t, { host: { evaluation: true } });
   const project = await fixture.createProject("核对目标写入", ["todo"]);
   const project_id = project.project_id;
   const caller = person({ project_id, permissions: TODO_ACTION_PERMISSIONS });

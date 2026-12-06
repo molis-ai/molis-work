@@ -17,7 +17,7 @@ const expected = JSON.parse(readFileSync(new URL("./fixtures/action-effects.json
 const AUDIENCES: readonly ActionAudience[] = ["user", "agent", "workflow", "plugin", "mcp"];
 
 test("113 W1-d every listed action declares one of the five effects, and the reviewed ask-first and program-running lists are exact", { timeout: 180_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Action effects", BUILTIN_PLUGIN_IDS);
+  const home = await openTestHome(t, { host: { evaluation: true } }), project = await home.createProject("Action effects", BUILTIN_PLUGIN_IDS);
   const effects = new Map<string, unknown>();
   const note = (id: string, effect: unknown) => {
     const prior = effects.get(id);

@@ -42,7 +42,7 @@ export function renderGoalEventDocument(
     <button type="button" data-event-form-open="concern"><strong>${uiText("goals.event-document-ui.issues-risks")}</strong><small>${uiText("goals.event-document-ui.log-resolve-issues-affecting-completion")}</small></button>
   </div></details>` : "";
   const timeline = renderTimeline(doc?.timeline.items ?? [], readText, escapeHtml, state);
-  return `<article class="goal-event-document" data-goal-view="${goalId}" data-goal-event-document data-event-work="${doc?.state.owner ? "true" : "false"}" data-agreement-version="${state?.agreement.version ?? 0}" data-config-version="${state?.config.version ?? 0}" data-observed-cursor="${state?.observed_event_cursor ?? 0}" data-goal-event-cursor="${state?.goal_event_cursor ?? 0}"${selected ? "" : " hidden"}>
+  return `<article class="goal-event-document" data-goal-view="${goalId}" data-goal-event-document data-event-work="${doc?.state.owner ? "true" : "false"}" data-agreement-version="${state?.agreement.version ?? 0}" data-observed-cursor="${state?.observed_event_cursor ?? 0}" data-goal-event-cursor="${state?.goal_event_cursor ?? 0}"${selected ? "" : " hidden"}>
     <aside class="goal-workspace-hero" aria-label="${uiText("goals.event-document-ui.goal-info")}">
       <details class="goal-info-popover" data-goal-info open>
         <summary><span class="goal-info-label">${uiText("goals.event-document-ui.goal-info")}</span><span class="goal-info-collapsed-title">${escapeHtml(goal.title)}</span>${renderVisibleGoalStatus(item)}${icon("chevron-down")}</summary>
@@ -88,7 +88,7 @@ export function renderGoalEventDocument(
             ${renderRequirements(doc, item, context, readText, escapeHtml, owned)}
           </div>
         </section>
-        ${owned && doc ? forms.renderTypeForm(doc) : ""}
+        ${owned && doc ? forms.renderTypeForm() : ""}
         ${owned && doc ? forms.renderTypeEditForms(doc) : ""}
         ${owned && doc ? doc.types.map((type) => forms.renderReportForm(doc, type)).join("") : ""}
         ${owned && state ? forms.renderAgreementForm(state) : ""}

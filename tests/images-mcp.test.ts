@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { callImageTool as call, openImagesMcp } from "./fixtures/images-mcp.js";
@@ -46,7 +47,7 @@ test("Images standard MCP generates and retrieves real bytes, then preserves the
   const deleted = await restarted.callTool({ name: "images.connections.delete__v1", arguments: { id: connection.id } }) as { isError?: boolean; content: Array<{ text: string }> };
   assert.equal(deleted.isError, true, "an MCP client does not delete the person's service");
   assert.equal(JSON.parse(deleted.content[0]!.text).code, "actions.forbidden", "the delete is refused, not failed");
-  assert.deepEqual((await call<{ jobs: unknown[] }>(restarted, "jobs.list")).jobs, []);
+  assert.deepEqual(await call<Page<unknown>>(restarted, "jobs.list"), { items: [], next_cursor: null });
 });
 
 test("Images standard MCP hides another project's jobs", { timeout: 90_000 }, async t => {
@@ -57,7 +58,7 @@ test("Images standard MCP hides another project's jobs", { timeout: 90_000 }, as
   await owner.close();
 
   const other = await connect("b");
-  assert.deepEqual((await call<{ jobs: unknown[] }>(other, "jobs.list")).jobs, []);
+  assert.deepEqual(await call<Page<unknown>>(other, "jobs.list"), { items: [], next_cursor: null });
   assert.equal((await other.callTool({ name: "images.jobs.get__v1", arguments: { id: jobId } })).isError, true);
 });
 

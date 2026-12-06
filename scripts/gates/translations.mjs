@@ -630,23 +630,6 @@ export function scanTree(snapshot, isSource = isProductSource) {
 
 export const summarise = scan => ({ keys: scan.keys, packs: scan.packs, calls: scan.calls.length, dynamicCalls: scan.dynamicCalls.length,
   errors: scan.problems, deadKeys: scan.dead.length });
-export const missingErrors = result => result.errors;
-
-export function createTranslationMetric(host) {
-  const summary = result => `${result.keys} stable words, ${result.packs} locale files, ${result.errors?.length ?? 0} translation problems`;
-  return {
-    id: "translations",
-    measure: snapshot => summarise(scanTree(snapshot, host.isSource)),
-    toBaseline: result => ({ localeWordCount: result.keys }),
-    fromBaseline(json) { host.requireShape(Number.isSafeInteger(json.localeWordCount), "localeWordCount"); return { keys: json.localeWordCount }; },
-    absolute: result => result.errors,
-    grew: () => [],
-    lowered: () => false,
-    lines: result => [summary(result), `  ${result.calls} resolved calls, ${result.dynamicCalls} dynamic calls, ${result.deadKeys} unreferenced keys (reported)`],
-    summary,
-  };
-}
-
 const AREAS = /^(apps|horizontal|modules|packages|plugins|server|tooling)\//;
 export const isProductSource = (file) => AREAS.test(file) && /\.(ts|mts)$/.test(file) && !file.endsWith(".d.ts")
   && !/(^|\/)(tests?|dist|node_modules|fixtures)\//.test(file) && !/\.test\.(ts|mts)$/.test(file);
@@ -668,7 +651,8 @@ export function main(argv) {
   const result = summarise(scan);
   if (flags.has("--json")) process.stdout.write(JSON.stringify(result, null, 2) + "\n");
   else {
-    process.stdout.write(createTranslationMetric({}).lines(result).join("\n") + "\n");
+    process.stdout.write(`${result.keys} stable words, ${result.packs} locale files, ${result.errors.length} translation problems\n`
+      + `  ${result.calls} resolved calls, ${result.dynamicCalls} dynamic calls, ${result.deadKeys} unreferenced keys (reported)\n`);
     if (flags.has("--missing")) for (const issue of scan.problems) process.stdout.write(issue + "\n");
     if (flags.has("--calls")) for (const call of scan.calls) process.stdout.write(`${call.file}:${call.line} ${call.key}\n`);
     if (flags.has("--dead")) for (const key of scan.dead) process.stdout.write(`unreferenced: ${key}\n`);

@@ -25,7 +25,7 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /** Bind the real business child before its first Run freezes tools; re-resolve on an explicit continuation. */
   subagentGateway?(role: AgentFrozenSubagentRole, session: AgentSessionRef): Promise<NonNullable<AgentFrozenRole["action_gateway"]>>;
   /** Current declaration and execution ceiling, checked again at the child's actual dispatch. */
-  assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "version" | "execution" | "host_tools">): void;
+  assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">): void;
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
   assertBeforeDispatch?(): void;
   /**
@@ -296,7 +296,6 @@ interface AgentFrozenStartFields {
   /** Authoritative fixed Character content and source at start, never looked up for history. */
   character?: AgentFrozenCharacter;
   role_id: string;
-  role_version: number;
   execution: AgentRoleExecution;
   model_id: string;
   /** Host-frozen context selection policy, absent when not wired for this runtime. */
@@ -374,7 +373,7 @@ export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOw
  * the only place allowed to decide what a Run is permitted to do.
  */
 export interface AgentFrozenSubagentRole {
-  role_id: string; version: number; name: string; execution: AgentRoleExecution;
+  role_id: string; name: string; execution: AgentRoleExecution;
   prompts: AgentPromptText[]; host_tools: string[];
 }
 
@@ -468,7 +467,7 @@ interface AgentMemoryToolControl {
 export interface AgentMemoryTools {
   /**
    * Passed through the platform's write gate (specs/archive/memory-system §6.2); it throws with the reason when the write is refused
-   * (switched off, secret-shaped, refused). It is recorded as the person's own words (“you said”) only when `text` is the whole of one message they typed in this work, as the Host saved it, apart from case, width, spacing, quotation-mark style and one sentence mark at the very end (nothing else: a superscript, a ligature or an invisible character is not a space or the plain form). A paraphrase, a part of a message, words of two messages joined, a project's name put in: not theirs. It is left as the Assistant's suggestion for them to accept: the result then has an empty `memory_id`, the suggestion's `candidate_id`, and a `note` saying it was not kept directly and why the reason is on the card (D32). The judgement is against the saved message, never against `said`, which is only a pointer, and what is kept is the saved message as they wrote it, not the text given here. `note` says it was already kept.
+   * (switched off, refused). What the person asks to keep is kept, a password included (user decision 61); `memory.erase` takes it out again. It is recorded as the person's own words (“you said”) only when `text` is the whole of one message they typed in this work, as the Host saved it, apart from case, width, spacing, quotation-mark style and one sentence mark at the very end (nothing else: a superscript, a ligature or an invisible character is not a space or the plain form). A paraphrase, a part of a message, words of two messages joined, a project's name put in: not theirs. It is left as the Assistant's suggestion for them to accept: the result then has an empty `memory_id`, the suggestion's `candidate_id`, and a `note` saying it was not kept directly and why the reason is on the card (D32). The judgement is against the saved message, never against `said`, which is only a pointer, and what is kept is the saved message as they wrote it, not the text given here. `note` says it was already kept.
    */
   remember?(input: { text: string; scope: "personal" | "project" | "character"; said: string; kind?: "preference" | "convention" | "fact" | "experience"; replaces?: string;
     /** A future ISO time when the person said it holds only for a while (today, this week…): kept short-term until then. Absent: long-term. */
@@ -477,6 +476,12 @@ export interface AgentMemoryTools {
   list(control: AgentMemoryToolControl): Promise<Array<{ memory_id: string; scope: "personal" | "project" | "character"; text: string }>>;
   /** Switches one off (not a delete: the person can switch it on again or delete it in settings), as the Assistant's change. */
   forget?(memoryId: string, control: AgentMemoryToolControl): Promise<{ forgotten: boolean; note?: string }>;
+  /**
+   * Takes one passage (a password, a key) out of one memory for good, on the person's asking: their asking is the consent (user decision 61).
+   * The memory keeps everything else under a new id with the passage as ••••; the old one, its versions and its ledger copies are purged. The
+   * one permission check of every memory edit decides it for the Assistant's own call. Absent where `forget` is.
+   */
+  erase?(input: { memory_id: string; passage: string }, control: AgentMemoryToolControl): Promise<{ erased: boolean; memory_id?: string; text?: string; note?: string }>;
   /** Suggest keeping something the person did not ask for: a candidate only, until they accept it. Absent: this round may not suggest. */
   propose?(input: { text: string; scope: "personal" | "project"; why: string; applies: string }, control: AgentMemoryToolControl): Promise<{ candidate_id: string; note: string }>;
 }
@@ -540,7 +545,6 @@ export interface AgentFrozenRole {
   /** Instructions from the selected Character, including the imported files chosen for this round. */
   character_instructions?: string;
   role_id: string;
-  version: number;
   execution: AgentRoleExecution;
   /** Separate selection prompt: never composed into the executing role. */
   compaction?: { prompt: AgentPromptText; above_tokens: number; window_ratio?: number };

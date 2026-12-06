@@ -137,7 +137,7 @@ export class AssistantSdkSubtasks {
     if (input.remember !== undefined && !["session", "app-this-round"].includes(input.remember)) throw assistantErrors.invalid("请选择原审批支持的授权范围");
     const authority = await this.ports.authority(work), parent = await adapter.read(run!);
     if (!child.host_tools) throw assistantErrors.stale("原子角色已不可核对");
-    const role = { role_id: child.role_id, version: child.role_version, execution: child.execution, host_tools: child.host_tools };
+    const role = { role_id: child.role_id, execution: child.execution, host_tools: child.host_tools };
     const execution = subagentExecution(authority, "prologue", parent.frozen, { actor_id: this.actorId, project_id: ownerOf(work) });
     const current = () => {
       requireSynchronous(caller.assertCurrent(review), "最终授权检查必须同步完成");

@@ -1,3 +1,5 @@
+import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { finishPage, orderedCursor, pageSize } from "../pagination.js";
 import { knownLibraryPartition, libraryPartition } from "./library-partition.js";
 import { storedJson } from "../stored-json.js";
 import { goalApprovalBindings, goalApprovalHistory, type GoalApprovalRules } from "./policy-projection.js";
@@ -134,6 +136,60 @@ export class GoalsRepository {
       byGoal.set(goalId, [...(byGoal.get(goalId) ?? []), criterion]);
     }
     return rows.map((row) => mapGoal(row, byGoal.get(text(row.goal_id)) ?? [], projectId));
+  }
+
+  searchHeaders(projectId: string) {
+    if (!this.holds(projectId)) return [];
+    return this.db.prepare(`SELECT goal_id, title, updated_at,
+      coalesce((SELECT max(journal_seq) FROM goal_work_events e WHERE e.goal_id = g.goal_id), 0) AS goal_event_cursor
+      FROM goals g WHERE archived_at IS NULL AND trashed_at IS NULL`).all() as {
+        goal_id: string; title: string; updated_at: string; goal_event_cursor: number;
+      }[];
+  }
+
+  directoryWindow(projectId: string, after: Pick<GoalRecord, "updated_at" | "goal_id"> | null, size: number) {
+    if (!this.holds(projectId)) return [];
+    const select = "SELECT goal_id, title, updated_at FROM goals WHERE archived_at IS NULL AND trashed_at IS NULL";
+    const order = "ORDER BY updated_at DESC, goal_id LIMIT ?";
+    const rows = after
+      ? this.db.prepare(select + " AND (updated_at < ? OR (updated_at = ? AND goal_id > ?)) " + order).all(after.updated_at, after.updated_at, after.goal_id, size)
+      : this.db.prepare(select + " " + order).all(size);
+    return rows as Pick<GoalRecord, "goal_id" | "title" | "updated_at">[];
+  }
+
+  trashedPage(projectId: string, request: PageRequest) {
+    if (!this.holds(projectId)) return { items: [], next_cursor: null };
+    const after = orderedCursor(request.cursor, ["number", "string", "string"]);
+    const size = pageSize(request);
+    const select = "SELECT goal_id, priority, created_at FROM goals WHERE trashed_at IS NOT NULL";
+    const order = "ORDER BY priority DESC, created_at, goal_id LIMIT ?";
+    const rows = (after
+      ? this.db.prepare(select + " AND (priority < ? OR (priority = ? AND (created_at, goal_id) > (?, ?))) " + order)
+        .all(after[0], ...after, size + 1)
+      : this.db.prepare(select + " " + order).all(size + 1)) as Pick<GoalRecord, "goal_id" | "priority" | "created_at">[];
+    const page = finishPage(rows, size, row => JSON.stringify([row.priority, row.created_at, row.goal_id]));
+    return { items: page.items.map(row => this.getGoal(row.goal_id)!), next_cursor: page.next_cursor };
+  }
+
+  relationPage(projectId: string, goalId: string | undefined, request: PageRequest) {
+    if (!this.holds(projectId)) return { items: [], next_cursor: null };
+    const after = orderedCursor(request.cursor, ["string", "string"]);
+    const size = pageSize(request);
+    const conditions: string[] = [];
+    const values: (string | number)[] = [];
+    if (goalId !== undefined) {
+      conditions.push("(from_goal_id = ? OR to_goal_id = ?)");
+      values.push(goalId, goalId);
+    }
+    if (after) {
+      conditions.push("(created_at, relation_id) > (?, ?)");
+      values.push(...after);
+    }
+    const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
+    const rows = this.db.prepare("SELECT * FROM goal_relations" + where + " ORDER BY created_at, relation_id LIMIT ?")
+      .all(...values, size + 1) as Row[];
+    const page = finishPage(rows, size, row => JSON.stringify([row.created_at, row.relation_id]));
+    return { items: page.items.map(row => mapRelation(row, projectId)), next_cursor: page.next_cursor };
   }
 
   listTrashedGoals(projectId: string): GoalRecord[] {

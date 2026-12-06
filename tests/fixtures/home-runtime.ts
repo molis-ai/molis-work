@@ -20,7 +20,8 @@ import { testPluginUuid } from "./plugin-uuids.js";
 /** Count self invalidations published by the actual activation, after the current publication turn. */
 export function watchSelfRefresh(t: TestContext, home: string, partition: string | null) {
   const counts = new Map<string, number>();
-  t.after(pluginPagesFor(home).events.listen(frame => {
+  const events = pluginPagesFor(home).events;
+  t.after(events.subscribe(events.cursor, frame => {
     if (frame.kind === "invalidate" && frame.partition_id === partition && frame.topics.includes("self"))
       counts.set(frame.plugin_uuid, (counts.get(frame.plugin_uuid) ?? 0) + 1);
   }));

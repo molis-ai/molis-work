@@ -77,14 +77,14 @@ test("PWA-148 the reminders query returns this project's reminders only, never a
   const reminder = { text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办", needs_confirmation: false, skipped: false,
     installation: { installation_id: "inst-secret", generation: "g", title: "待办", version: "1", publisher: "p" } };
   const unused = () => { throw new Error("unused"); };
-  const ports: ScheduleActionPorts = { listJobs: () => [job("j-reminder", { reminder }), job("j-wakeup")] as never, listTasks: () => [],
+  const ports: ScheduleActionPorts = { listJobs: () => [job("j-reminder", { reminder }), job("j-wakeup")] as never, listTasks: () => [], pageTasks: () => [],
     listOperations: () => [{ id: "op1", input: { token: "operation-input-secret" } }] as never, setEnabled: unused, recoverReminder: unused,
     getTask: unused, createTask: unused, updateTask: unused, archiveTask: unused, setTaskEnabled: unused, openTask: unused };
   const handler = createScheduleActionHandlers("p1", ports).find(item => item.capability_id === scheduleActions.reminders.capability_id)!;
   const call = (project_id: string) => handler.handle({ actor_id: "agent", project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["schedule:read"] } as never, {});
   const output = await call("p1");
   assert.deepEqual(output, { reminders: [{ job_id: "j-reminder", text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办",
-    next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, needs_confirmation: false, skipped: false }] });
+    next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, needs_confirmation: false, skipped: false }], next_cursor: null });
   for (const leak of ["operation-input-secret", "secret-ref", "inst-secret", "j-wakeup", "todo.reminders.wake"]) assert.ok(!JSON.stringify(output).includes(leak), `${leak} stays out`);
   await assert.rejects(Promise.resolve().then(() => call("p2")), { code: "actions.scope_mismatch" }, "another project's reminders are not read");
 });
@@ -119,8 +119,8 @@ test("TGA-23 Schedule declares its task grant subjects as its conversation tasks
 
 test("PWA-149 the brief role reads business data only: no directory, no host tools, read-only; the reader role is as it was", () => {
   const roles = new Map(scheduleAgentManifest.roles.map(role => [role.role_id, role]));
-  assert.deepEqual(roles.get(SCHEDULE_BRIEF_ROLE), { role_id: "brief", version: 1, name: "读数据执行", execution: "read-only", workspace: "business", prompts: ["schedule-base", "schedule-brief"], host_tools: [] });
-  assert.deepEqual(roles.get(SCHEDULE_READER_ROLE), { role_id: "reader", version: 1, name: "只读执行", execution: "read-only", prompts: ["schedule-base", "schedule-reader"], host_tools: ["read-file", "search"] });
+  assert.deepEqual(roles.get(SCHEDULE_BRIEF_ROLE), { role_id: "brief", name: "读数据执行", execution: "read-only", workspace: "business", prompts: ["schedule-base", "schedule-brief"], host_tools: [] });
+  assert.deepEqual(roles.get(SCHEDULE_READER_ROLE), { role_id: "reader", name: "只读执行", execution: "read-only", prompts: ["schedule-base", "schedule-reader"], host_tools: ["read-file", "search"] });
   const body = (id: string) => schedulePrompts.find(prompt => prompt.prompt_id === id)!.body;
   const mark = body("schedule-reader").split("\n").find(line => line.includes("IMPORTANT"))!;
   assert.ok(body("schedule-brief").split("\n").includes(mark), "the brief keeps the first-line IMPORTANT mark in the same words");
@@ -207,7 +207,7 @@ test("PWA-149 a due round asks the platform once and starts the role its grants 
 /** Schedule's own task actions over a library, with `archived` going to the platform as the Runtime binds it. */
 function taskHandlers(db: SqliteDatabase, grants: ReturnType<typeof createScheduleTaskGrants>) {
   const unused = () => { throw new Error("unused"); };
-  const ports: ScheduleActionPorts = { listJobs: () => [], setEnabled: unused, recoverReminder: unused, listTasks: () => [], getTask: unused, createTask: unused, updateTask: unused, setTaskEnabled: unused, openTask: unused,
+  const ports: ScheduleActionPorts = { listJobs: () => [], setEnabled: unused, recoverReminder: unused, listTasks: () => [], pageTasks: () => [], getTask: unused, createTask: unused, updateTask: unused, setTaskEnabled: unused, openTask: unused,
     archiveTask: taskId => { db.prepare("UPDATE schedule_conversation_tasks SET archived = 1, enabled = 0 WHERE task_id = ?").run(taskId); },
     archived: taskId => grants.archived(taskId) };
   const archive = createScheduleActionHandlers("p1", ports).find(handler => handler.capability_id === scheduleActions.archiveTask.capability_id)!;
@@ -282,7 +282,7 @@ test("PWA-152 the page reads the grants once for the whole list, as counts by st
     { task_id: "sct_b", categories: 2, granted: 0, needs_confirmation: 0, unavailable: 1, removed: 1,
       groups: [{ provider_id: "provider-0", group_id: null, status: "unavailable" }, { provider_id: "provider-1", group_id: null, status: "removed" }] },
   ], "a subject without categories reads project files, like a task with none");
-  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: { discoverOne: async () => undefined, discover: async () => [], invoke: fake.actions.invoke }, changed() {} }));
+  const routes = new SchedulePluginRouteTable(createScheduleRouteHandlers({ actions: { discoverOne: async () => undefined, discover: async () => [], invoke: fake.actions.invoke } }));
   const answer = await routes.handle({ method: "GET", pathname: "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/grants", query: new URLSearchParams(), body: {} });
   assert.equal(answer?.status, 200);
   assert.deepEqual((answer?.body as { tasks: Array<{ task_id: string }> }).tasks.map(item => item.task_id), ["sct_a", "sct_b"]);

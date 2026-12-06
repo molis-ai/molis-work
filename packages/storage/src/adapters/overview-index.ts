@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { OVERVIEW_KINDS, OVERVIEW_MAIN_TABLE, OVERVIEW_ROW_LIMIT, OVERVIEW_TABLE, type OverviewKind } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_KINDS, OVERVIEW_MAIN_TABLE, OVERVIEW_TABLE, type OverviewKind } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewIndexLibrary, OverviewIndexPort, OverviewIndexStoredRow, OverviewTableRow } from "@molis-ai/molis-work-contracts/services/search";
 import { homeSqlitePath, openHomeSqliteDatabase, openHomeSqliteFile } from "../home-sqlite.js";
 import { isRebuildableSearchDbError, searchIndexIntegrityError, TEXT_SEARCH_STORE } from "./text-search-index.js";
@@ -62,6 +62,7 @@ function isPartitionLibraryConfined(homeDirectory: string, partitionRoot: Partit
  * read-only connection (`SQLITE_OPEN_READONLY`) that runs nothing of the plugin.
  */
 const OVERVIEW_INDEX_VERSION = "1";
+const LIBRARY_PAGE_SIZE = 256;
 type Row = Record<string, unknown>;
 
 export function openOverviewIndex(options: { readonly homeDirectory: string; readonly partitionRoot: PartitionRootOf }): OverviewIndexPort {
@@ -158,15 +159,22 @@ export function openOverviewIndex(options: { readonly homeDirectory: string; rea
       }
       try {
         const main = library.table === "main", name = main ? OVERVIEW_MAIN_TABLE : OVERVIEW_TABLE;
+        // Keep all pages and kinds on one read-only snapshot until the connection closes.
+        source.exec("BEGIN");
         const table = source.prepare("SELECT 1 AS found FROM sqlite_schema WHERE type = 'table' AND name = ?").get(name);
         if (!table) return [];
         const rows: OverviewTableRow[] = [];
         // In the main database every plugin's rows share the table: only this installation's are read, and the column naming it is not kept.
-        const select = main ? source.prepare(`SELECT * FROM ${name} WHERE install_id = ? AND kind = ? ORDER BY row_id LIMIT ?`)
-          : source.prepare(`SELECT * FROM ${name} WHERE kind = ? ORDER BY row_id LIMIT ?`);
+        const select = source.prepare(`SELECT * FROM ${name} WHERE ${main ? "install_id = ? AND " : ""}kind = ? AND row_id > ? ORDER BY row_id LIMIT ?`);
         for (const kind of kinds) {
-          const read = (main ? select.all(library.install_id, kind, OVERVIEW_ROW_LIMIT) : select.all(kind, OVERVIEW_ROW_LIMIT)) as Record<string, string | number | null>[];
-          rows.push(...read.map(({ install_id: _install, ...columns }) => columns));
+          const owner = main ? [library.install_id, kind] : [kind];
+          let after = "";
+          for (;;) {
+            const page = select.all(...owner, after, LIBRARY_PAGE_SIZE) as (OverviewTableRow & { row_id: string })[];
+            for (const { install_id: _install, ...columns } of page) rows.push(columns);
+            if (page.length < LIBRARY_PAGE_SIZE) break;
+            after = page[page.length - 1]!.row_id;
+          }
         }
         return rows;
       } catch {

@@ -46,7 +46,7 @@ test("APR-08: fixed SDK action reviews keep the original MCP grant generation an
   t.after(async () => { await adapter.close(); queue.close(); await local.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const directory = { canonical_path: home, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Reviewed actions" });
   const authority: AgentStartAuthority = { authorizedDirectories: [home],
-    manifest: { roles: [{ role_id: "writer", version: 1, name: "Writer", execution: "workspace-write", prompts: ["base"], host_tools: [] }], prompts: [{ prompt_id: "base", version: 1 }] },
+    manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "workspace-write", prompts: ["base"], host_tools: [] }], prompts: [{ prompt_id: "base", version: 1 }] },
     prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "Use the selected action." }],
     actions: async () => ({ discover: async () => { const auth = await authorizeMcpActions(local, caller, home, project); return auth.service.discover(auth.context); },
       prepareReview: (view, input) => prepareMcpActionReview(local, caller, home, view, input, project, () => {}, () => {}),
@@ -125,7 +125,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
       character_id: "c", title: "Scoped writer", instructions: "Use the chosen tools.", host_tools: null, action_tools: [...selected, queryRef],
       project_id: "project", owner_actor_id: "user", saved_at: "2026-09-26T00:00:00Z" };
     let removeOnInvoke = false;
-    const authority: AgentStartAuthority = { authorizedDirectories: [home], manifest: { roles: [{ role_id: "writer", version: 1, name: "Writer", execution: "workspace-write", prompts: ["base", "writer"], host_tools: [] }],
+    const authority: AgentStartAuthority = { authorizedDirectories: [home], manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "workspace-write", prompts: ["base", "writer"], host_tools: [] }],
       characters: { selection: "optional-role", scope: "owner", role_ids: ["writer"] },
       prompts: [{ prompt_id: "base", version: 1 }, { prompt_id: "writer", version: 1 }] },
       prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "Use the selected action." }, { prompt_id: "writer", version: 1, layer: "role", body: "Write a note." }],
@@ -229,7 +229,7 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
   const authority = async (actor: string): Promise<AgentStartAuthority> => {
     const caller = { actor_id: actor, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: "p", permissions: [] };
     await writeMcpActionGrant(home, createMcpActionGrant(actor, "p", (await local.inspectActions(caller, project))[0]!, true), { host_reason: "fixture" });
-    return { authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", version: 1, name: "Reader", prompts: [], host_tools: [] }], prompts: [] },
+    return { authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: [] }], prompts: [] },
       actions: async (_runtime, validate) => {
         const current = (signal?: AbortSignal) => authorizeMcpActions(local, { ...caller, signal }, home, project, validate);
         return { discover: async () => { const auth = await current(); return auth.service.discover(auth.context); },
@@ -283,7 +283,7 @@ test("APR-08/C-08 a stopped fixed write keeps its original SDK receipt unknown a
   const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Receipt" });
   const started = await adapter.start({ ...owner, session, directory, task: "Write one note", role_id: "writer",
     action_tools: [{ capability_id: view.capability_id, provider_id: view.provider.provider_id, version: view.version }],
-    role: { role_id: "writer", version: 1, execution: "workspace-write", host_tools: [], prompts: [], actions: {
+    role: { role_id: "writer", execution: "workspace-write", host_tools: [], prompts: [], actions: {
       tools: [view], client: { discover: async () => [view], invoke: () => { writes++; entered.resolve(); return late.promise; } },
     } } });
   const review = await until(() => queue.list("board", "pending").find(row => row.run?.run_id === started.ref.run_id));

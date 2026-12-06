@@ -1,7 +1,9 @@
 // S-20 / CCR-08: independent records retain every test reference and refusal check.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { SECURITY_DOC, SECURITY_RECORDS, securityInvariantProblems } from "../scripts/gates/security-invariants.mjs";
@@ -174,4 +176,53 @@ test("F-TEST-01 darwin-only tests in the CI column require a blocking macOS job 
     assert.ok(securityInvariantProblems(altered(changes, [extra, plainFile])).some((problem: string) => problem.includes(plainFile) && problem.includes("do not run it")),
       `a plain file in the CI column that nothing runs is refused ${with_} --with-macos-cases`);
   }
+});
+
+test("S-20 pnpm health:check runs this check: a scratch tree whose only fault is a security one fails with the problem printed", () => {
+  // Through the real entry (scripts/check-health-gates.mjs --root), so dropping its call to securityInvariantProblems turns this red.
+  const repo = mkdtempSync(path.join(tmpdir(), "health-security-wiring-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "user.name=gates", "-c", "user.email=gates@example.invalid", ...args],
+      { cwd: repo, encoding: "utf8", stdio: "pipe" });
+    const gate = () => {
+      const run = spawnSync(process.execPath, [fileURLToPath(new URL("../scripts/check-health-gates.mjs", import.meta.url)), "--root", repo], { encoding: "utf8" });
+      return { code: run.status, out: `${run.stdout}${run.stderr}` };
+    };
+    git("init", "-q", "-b", "main");
+    mkdirSync(path.join(repo, "tests"));
+    const unmapped = "tests/security-invariants-extra.test.ts";
+    writeFileSync(path.join(repo, unmapped), `import test from "node:test";\ntest("an extra refusal is asserted", () => {});\n`);
+    git("add", "-A");
+    const failed = gate();
+    assert.equal(failed.code, 1, failed.out);
+    assert.match(failed.out, /Guardrails failed:\nsecurity invariants:\n {2}- docs\/system\/SECURITY-INVARIANTS\.md is missing: it maps every security invariant to its code and its tests/);
+
+    // The same tree without the security test passes, so the failure above came from this check and nothing else.
+    git("mv", unmapped, "tests/extra.test.ts");
+    const passed = gate();
+    assert.equal(passed.code, 0, passed.out);
+    assert.match(passed.out, /Guardrails passed: security invariants,/);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("S-20 a Rust test of the desktop crate is named by its #[test] fn, and in the CI column only while CI runs cargo test", () => {
+  const rust = "apps/desktop/adapters/tauri/src/context_directory_files.rs";
+  const ci = (fn: string) => row(`x | code | \`${rust}\`「${fn}」 | `);
+  assert.deepEqual(securityInvariantProblems(ci("file_rule_matches_the_hosts")), [], "a #[test] fn the native-checks job runs");
+  const noFn = /S-extra names 「(.+)」 in apps\/desktop\/adapters\/tauri\/src\/context_directory_files\.rs, which has no #\[test\] fn of that name/;
+  for (const fn of ["a_test_nobody_wrote", "file_skip_reason", "file_rule_matches", "file rule matches the hosts"]) {
+    assert.ok(securityInvariantProblems(ci(fn)).some(problem => noFn.test(problem)), `${fn}: missing, not a test, a prefix or not a name`);
+  }
+  // Without a blocking job that runs `native-checks.mjs rust`, the CI column is refused; the local column still names it.
+  const ciYml = read(".github/workflows/ci.yml")!;
+  assert.ok(ciYml.includes("node scripts/gates/native-checks.mjs rust"));
+  const withoutCargo = { ".github/workflows/ci.yml": ciYml.replaceAll("node scripts/gates/native-checks.mjs rust", "node scripts/gates/native-checks.mjs swift") };
+  const inCi = altered({ ...withoutCargo, [extra]: `| S-extra | x | code | \`${rust}\`「file_rule_matches_the_hosts」 | |\n` }, [extra]);
+  assert.ok(securityInvariantProblems(inCi).some(problem => problem.includes("no blocking job in .github/workflows/ci.yml runs `node scripts/gates/native-checks.mjs rust`")));
+  const local = altered({ ...withoutCargo, [extra]: `| S-extra | x | code | | \`${rust}\`「file_rule_matches_the_hosts」 |\n` }, [extra]);
+  assert.deepEqual(securityInvariantProblems(local), [], "the local column needs only the fn");
+  // A Rust file outside the crate cargo test runs is not a test reference at all.
+  assert.ok(securityInvariantProblems(row("x | code | `server/src/sync/protocol.rs`「anything」 | ")).some(problem => problem.includes("S-extra names no test")));
 });

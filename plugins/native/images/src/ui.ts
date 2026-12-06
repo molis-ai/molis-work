@@ -43,6 +43,7 @@ export function renderImagesWorkbench({ }: ImagesUiModel): string {
         <div class="mw-empty" data-images-history-empty><span class="mw-empty__mark">${icon("image")}</span><strong>${uiText("images.history.empty")}</strong><p>${uiText("images.history.empty-help")}</p><p data-placement-target></p></div>
         <div class="images-connection-empty" data-images-directory-connection-empty hidden><p>${uiText("images.service.connect-help")}</p><button class="mw-btn mw-btn--primary" type="button" data-images-connections>${uiText("images.service.connect")}</button></div>
         <div data-images-rows></div>
+        <button type="button" class="mw-btn mw-btn--ghost" data-images-older hidden>${uiText("images.history.older")}</button>
         <p class="images-note" role="status" data-images-list-note hidden></p>
       </div>
       <div class="plugin-stage-workspace" data-images-workspace hidden>

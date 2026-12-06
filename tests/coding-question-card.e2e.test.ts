@@ -428,7 +428,7 @@ test("AC-10-6: while Coding waits, the page reads the run again and the card, th
   await waitFor(`document.hasFocus() && document.activeElement === document.querySelector(${JSON.stringify(field)})`);
   await evaluate(`window.__card = document.querySelector(${JSON.stringify(card)}); true`);
   await command("Input.insertText", { text: "写到一半的话" }, sessionId);
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field)}).value`), "写到一半的话", "the typed text reached the question before polling");
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field)}).value`), "写到一半的话", "the typed text reached the question before the page reads again");
   await evaluate(`document.querySelector(${JSON.stringify(field)}).setSelectionRange(3, 3)`);
   // Scrolled up with the wheel, as a person reading back does.
   const lane = await evaluate<{ x: number; y: number; room: number }>(`(() => { const node = document.querySelector(${JSON.stringify(turns)}), r = node.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, room: node.scrollHeight - node.clientHeight }; })()`);
@@ -446,7 +446,9 @@ test("AC-10-6: while Coding waits, the page reads the run again and the card, th
     const observer = new MutationObserver(() => { if (++window.__reads === 3) observer.disconnect(); });
     observer.observe(label, { childList: true });
   })()`);
-  await waitFor("window.__reads >= 3", 20_000);
+  // The page keeps no timer: each read here is the person coming back to the window (the view's `revalidate_on_focus`).
+  const comeBack = () => owner.evaluate("window.dispatchEvent(new Event('focus'))");
+  for (const reads of [1, 2, 3]) { await comeBack(); await waitFor(`window.__reads >= ${reads}`, 20_000); }
   const after = await evaluate<{ same: boolean; value: string; caret: number[]; focused: boolean }>(`(() => { const input = document.querySelector(${JSON.stringify(field)});
     return { same: document.querySelector(${JSON.stringify(card)}) === window.__card, value: input.value, caret: [input.selectionStart, input.selectionEnd], focused: document.hasFocus() && document.activeElement === input }; })()`);
   assert.deepEqual(after, { same: true, value: "写到一半的话", caret: [3, 3], focused: true }, "three reads later the card is the same node, with the words, the caret and focus where they were");
@@ -463,6 +465,7 @@ test("AC-10-6: while Coding waits, the page reads the run again and the card, th
       const response = await original(...args); if (!read) return response; const data = await response.clone().json(); longer(data); return new Response(JSON.stringify(data), { status: response.status, headers: response.headers }); };
     return { id: above.dataset.turn, seen: seen.tagName, at: seen.getBoundingClientRect().top }; })()`);
   assert.ok(grown, "there is an earlier turn wholly above the view");
+  await comeBack();
   await waitFor(`window.__grown && document.querySelector('[data-turn="' + window.__grow + '"]').textContent.includes('更正：补上的一段')`, 20_000);
   await new Promise(resolve => setTimeout(resolve, 200));
   const moved = await evaluate<number>("document.querySelector('[data-probe-seen]').getBoundingClientRect().top");

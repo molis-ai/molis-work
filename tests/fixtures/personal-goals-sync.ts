@@ -127,7 +127,7 @@ export async function fixture(t: TestContext) {
 export function work(app: GoalProjectApplication, project: string, id = 'goal-main') {
   const base = { project_id: project, goal_id: id, actor_id: 'runtime-1', actor_kind: 'runtime' as const };
   app.goalEvents.createIntent({ ...base, title: '可移植的目标', outcome: '设备上可检查', idempotency_key: `${id}:intent` });
-  app.goalEvents.configure({ ...base, expected_version: 0, idempotency_key: `${id}:config`, types: [{ type_id: 'delivery', version: 1, name: '交付', purpose: '结果', semantic_family: 'delivery', source: { kind: 'runtime', label: 'Goal' }, fields: [{ field_id: 'piece', name: '结果', purpose: '结果', format: 'text', required: true }] }] });
+  app.goalEvents.configure({ ...base, idempotency_key: `${id}:config`, types: [{ type_id: 'delivery', version: 1, name: '交付', purpose: '结果', semantic_family: 'delivery', source: { kind: 'runtime', label: 'Goal' }, fields: [{ field_id: 'piece', name: '结果', purpose: '结果', format: 'text', required: true }] }] });
   // The requirement and the person's acceptance are the platform's (contract-design §10); Goals keeps the work and the decisions.
   app.setRequirements(project, id, [{ requirement_id: `${id}:requirement`, statement: '检查得到结果', human_decision_required: true }]);
   app.goalEvents.report({ ...base, idempotency_key: `${id}:report`, events: [{ type_id: 'delivery', type_version: 1, title: '已交付', fields: { piece: '结果' } }] });

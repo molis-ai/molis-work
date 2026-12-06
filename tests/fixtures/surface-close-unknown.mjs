@@ -51,7 +51,7 @@ const adapter = await createPrologueNodeAdapter({ app, storageRoot: root, review
 const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
 const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Unknown original prepare" });
 const run = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", task: "Use the attached editor.",
-  role: { role_id: "helper", version: 1, workspace: "business", execution: "operate", prompts: [], host_tools: [] }, budget: { max_turns: 5 } });
+  role: { role_id: "helper", workspace: "business", execution: "operate", prompts: [], host_tools: [] }, budget: { max_turns: 5 } });
 for (const limit = Date.now() + 10_000; ;) {
   const view = await adapter.read(run.ref);
   if (phase === "prepare" ? lost === 1 : queue.list(owner.project_id, "pending").length === 1) break;

@@ -56,7 +56,7 @@ async function round(t: test.TestContext, observeRun: (start: { owner: typeof ow
     install_id: owner.install_id, installation_generation: "g1" };
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "reader", task: "Summarise the release notes", skills: [skill],
     text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_artifact_id: "artifact-7", source_version: 3 }],
-    role: { role_id: "reader", version: 3, workspace: "business", execution: "read-only", host_tools: [],
+    role: { role_id: "reader", workspace: "business", execution: "read-only", host_tools: ["context-remaining"],
       prompts: [{ prompt_id: "reader.base", version: 4, body: "Read carefully; answer in one line." }],
       skills: [{ ref: skill, origin: "own", name: "Release notes", tools: [], named: true, body: "Group the notes by area." }] } }, { call_id: "call-start-1" });
   return { home, handle, received, view: await finished(adapter, handle) };
@@ -95,7 +95,7 @@ test("OCL-01 OCL-03 OCL-05 OCL-06: an Agent round records its start, the prompt 
   };
   assert.equal(text("task"), "Summarise the release notes");
   assert.deepEqual(started.conditions.model, { provider: "openai-compatible", model_id: "scripted" });
-  assert.equal(started.detail.role_version, 3);
+  assert.deepEqual(started.conditions.tools, ["context-remaining"], "the start says which tools the role ran with");
   assert.deepEqual(started.conditions.prompts, [{ key: "reader.base", version: 4 }]);
   assert.deepEqual(started.conditions.skills, [{ id: "release-notes", version: 2 }]);
   // OCL-06: the bodies in force when the round started, not their names alone.
@@ -151,7 +151,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
     if ((body.messages as { role: string; content: unknown }[]).some(message => message.role === "user" && opening(message).startsWith("CHILD_TASK_7Q"))) { childBodies.push(raw); return reply("Child read it."); }
     parentCalls++;
     if (parentCalls === 1) {
-      const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0]; assert.ok(character);
+      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
       return reply("", { name: "dispatch-subagent", input: { instruction: "CHILD_TASK_7Q: read sample.txt once.", tools: ["read"], character, idempotencyKey: "records-child" } });
     }
     const ref = JSON.stringify(body.messages).match(/sub-[a-z0-9-]+/u)?.[0];
@@ -233,7 +233,7 @@ test("OCL-01 OCL-05: a nested grandchild subagent's model request routes along i
     ...owner, session: { session_id: "session-parent", runtime_id: "prologue" },
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },
     role_id: "reader", task: "Coordinate two levels",
-    role: { role_id: "reader", version: 1, execution: "read-only", host_tools: [], prompts: [{ prompt_id: "p", version: 1, body: "Read." }] },
+    role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [{ prompt_id: "p", version: 1, body: "Read." }] },
   } as AgentStartRequest, { call_id: "call-nested-1" });
   assert.ok(onModelRequest);
 

@@ -1,6 +1,6 @@
 import { editConnection, loadConnections, openConnections, paintConn, paintConnections, syncParameters, usePreset } from "./connections.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { loadJobs, rememberJob, schedulePoll } from "./jobs.js";
+import { messageOf, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { loadJobs, readJob, rememberJob } from "./jobs.js";
 import { paintList, showCompose } from "./list.js";
 import { paintResult } from "./result.js";
 import type { ImageApiFormat, ImageJob, ImagesPage } from "./types.js";
@@ -22,6 +22,7 @@ async function deleteConnection(page: ImagesPage, target: HTMLButtonElement, id:
   await whileBusy(page, target, async () => {
     try { await page.request("DELETE", `/connections/${encodeURIComponent(id)}`); }
     catch (error) { await loadConnections(page).catch(() => undefined); throw error; }
+    s.loadSeq++;
     s.conns = s.conns.filter((item) => item.id !== id);
     if (s.editingId === id) editConnection(page, "");
     paintConnections(page);
@@ -36,12 +37,13 @@ async function deleteJob(page: ImagesPage, target: HTMLButtonElement, id: string
   if (!await page.host.confirm(uiText.text("images.result.delete-confirm"))) return;
   await whileBusy(page, target, async () => {
     await page.request("DELETE", `/jobs/${encodeURIComponent(id)}`);
-    if (currentContext !== page.projectId()) return;
+    if (!page.life.alive || currentContext !== page.projectId()) return;
+    s.listSeq++;
     s.jobs = s.jobs.filter((item) => item.id !== id);
     if (s.jobId === id) showCompose(page);
     paintList(page);
     page.saveDraft();
-    schedulePoll(page);
+    await loadJobs(page);
   });
 }
 
@@ -49,14 +51,14 @@ async function cancelJob(page: ImagesPage, id: string): Promise<void> {
   const { s } = page;
   if (s.cancelling) return;
   const currentContext = s.context;
-  const shown = () => paintResult(page, s.jobs.find((item) => item.id === s.jobId));
+  const shown = () => paintResult(page, s.selectedJob ?? undefined);
   s.cancelling = true;
   shown();
   try {
     const payload = await page.request<{ job: ImageJob }>("POST", `/jobs/${encodeURIComponent(id)}/cancel`, {});
     if (page.life.alive && currentContext === page.projectId()) {
       rememberJob(page, payload.job);
-      schedulePoll(page);
+      await loadJobs(page);
     }
   } finally {
     if (page.life.alive && currentContext === page.projectId()) {
@@ -68,7 +70,7 @@ async function cancelJob(page: ImagesPage, id: string): Promise<void> {
 
 function reuse(page: ImagesPage, id: string): void {
   const { s, el } = page;
-  const job = s.jobs.find((item) => item.id === id);
+  const job = s.selectedJob?.id === id ? s.selectedJob : s.jobs.find((item) => item.id === id);
   if (!job) return;
   el.prompt.value = job.prompt;
   el.size.value = job.size || "";
@@ -80,11 +82,27 @@ function reuse(page: ImagesPage, id: string): void {
   showCompose(page, true);
 }
 
-function openJob(page: ImagesPage, id: string): void {
+async function openJob(page: ImagesPage, id: string, quiet = false): Promise<void> {
   const { s } = page;
-  const job = s.jobs.find((item) => item.id === id);
-  if (!job) return;
-  s.jobId = job.id;
+  const context = page.projectId();
+  s.jobId = id;
+  const current = () => page.life.alive && context === page.projectId() && s.jobId === id;
+  let job: ImageJob | null;
+  try {
+    job = s.jobs.find(item => item.id === id) ?? await readJob(page, id, page.life.signal);
+  } catch (error) {
+    if (!current()) return;
+    if (statusOf(error) !== 403) throw error;
+    job = null;
+    quiet = false;
+  }
+  if (!current()) return;
+  if (!job) {
+    showCompose(page);
+    page.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+    if (!quiet) page.say(uiText.text("images.history.unavailable"), true);
+    return;
+  }
   page.say("");
   page.expand();
   paintList(page);
@@ -94,6 +112,7 @@ function openJob(page: ImagesPage, id: string): void {
 
 function back(page: ImagesPage): void {
   page.s.jobId = "";
+  page.s.selectedJob = null;
   page.publishContext(null);
   page.root.dataset.expanded = "false";
   page.field("workspace").hidden = true;
@@ -118,6 +137,7 @@ const COMMANDS: readonly { attr: string; run: Run }[] = [
   { attr: "data-images-new", run: (page) => { page.say(""); showCompose(page, true); } },
   { attr: "data-images-back", run: (page) => back(page) },
   { attr: "data-images-refresh", run: refresh },
+  { attr: "data-images-older", run: (page, target) => whileBusy(page, target, () => loadJobs(page, page.life.signal, { older: true })) },
   { attr: "data-images-job", run: (page, _target, value) => openJob(page, value) },
   { attr: "data-images-reuse", run: (page, _target, value) => reuse(page, value) },
   { attr: "data-images-delete-job", run: (page, target, value) => deleteJob(page, target, value) },
@@ -142,4 +162,10 @@ async function click(page: ImagesPage, event: Event): Promise<void> {
 
 export function installCommands(page: ImagesPage): void {
   page.life.listen(page.root, "click", (event) => { void click(page, event); });
+  page.life.listen(page.host.root, "molis-work:select-item", event => {
+    const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: boolean }>).detail;
+    if (typeof detail?.itemId !== "string" || !detail.itemId) return;
+    event.preventDefault();
+    void openJob(page, detail.itemId, detail.quiet).catch(error => page.say(messageOf(error) || uiText.text("images.error.history"), true));
+  });
 }

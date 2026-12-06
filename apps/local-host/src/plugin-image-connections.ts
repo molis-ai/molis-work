@@ -5,6 +5,7 @@ import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/ser
 import type { PluginImageTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { homeSqlitePath, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withConnectorConnections } from "./connector-connection-store.js";
+import { connectorBindingUseId } from "./connector-lifecycle.js";
 
 export const imagePortErrors = defineErrorCodes("host", {
   image_target_invalid: "invalid", image_connection_unavailable: "conflict", image_connection_changed: "conflict",
@@ -34,9 +35,10 @@ export function imageConnectionSnapshot(home: string, namespace: string, target:
   // Only a keyed connection the person pinned through the connection card is usable; nothing bound is never usable (decision 98).
   const available = !!selected && selected.service_id === "image-api" && selected.enabled && !selected.disconnected_at && !!sealed
     && (!targetOrigin || targetOrigin === origin);
+  const authorization_id = available ? connectorBindingUseId(home, selected.connection_id, { scope_id: "home", plugin_id: namespace, slot_id: target.slot_id }) : null;
   const revision = createHash("sha256").update(JSON.stringify([binding?.connection_id ?? null, selected?.updated_at ?? null,
-    selected?.enabled ?? null, selected?.disconnected_at ?? null, targetOrigin, sealed])).digest("hex");
-  return { connection_id: binding?.connection_id ?? null, available, has_key: available, revision,
+    selected?.enabled ?? null, selected?.disconnected_at ?? null, targetOrigin, sealed, authorization_id])).digest("hex");
+  return { connection_id: binding?.connection_id ?? null, available, has_key: available, revision, authorization_id,
     ...(!available ? { reason: "所选图像连接不可用，请检查服务连接" } : {}) };
 }
 

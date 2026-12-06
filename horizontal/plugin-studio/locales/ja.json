@@ -15,6 +15,16 @@
     "plugin-builder.help.scope": "設計と生成には接続済みのテキストモデルを使用します（プロバイダの料金体系に従います）。生成されたプラグインは隔離環境で動作し、あなたが許可した権限のみ付与されます。",
     "plugin-builder.help.advanced-summary": "プラグインの権限とアップデート",
     "plugin-builder.help.advanced": "試用中は本番のプロジェクトデータを変更しません。あとから改良したときは、あなたの確認を経て既存データを保ったまま新バージョンへ更新されます。",
-    "plugin-builder.agent-studio.rebuilding": "作成スタジオはコードを書く作成アシスタントに作り替え中のため、このバージョンではまだ新しいプラグインを作れません。"
+    "plugin-builder.agent-studio.rebuilding": "作成スタジオはコードを書く作成アシスタントに作り替え中のため、このバージョンではまだ新しいプラグインを作れません。",
+    "plugin-builder.agent-role.plugin-builder.name": "プラグイン作成アシスタント",
+    "plugin-builder.agent-role.plugin-builder.purpose": "対話しながら下書きフォルダでプラグインを書き、隔離サンドボックスで確認します",
+    "plugin-builder.agent-role.plugin-reviewer.name": "プラグインレビュー",
+    "plugin-builder.agent-role.plugin-reviewer.purpose": "下書きを読んで問題を指摘します。ファイルは変更しません",
+    "plugin-builder.agent-prompt.plugin-studio-standards.title": "開発の基準",
+    "plugin-builder.agent-prompt.plugin-studio-standards.purpose": "作成スタジオの詳細設定から来ます。そちらで調整してください",
+    "plugin-builder.agent-prompt.plugin-builder.title": "プラグイン作成アシスタント",
+    "plugin-builder.agent-prompt.plugin-reviewer.title": "プラグインレビュー",
+    "plugin-builder.agent-prompt.plugin-studio-compaction.title": "以前の内容の整理",
+    "plugin-builder.agent-prompt.plugin-studio-compaction.purpose": "長い会話がコンテキストの上限に近づいたときに以前の内容を整理します"
   }
 }

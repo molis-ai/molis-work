@@ -58,8 +58,8 @@ test("「加输入…」 on a Goal takes a document either following the origina
   // A fixed input can be taken off the Goal from the same list; the version stays in the 成果库.
   await click("[data-goal-inputs] [data-placement-input-fixed] [data-placement-input-remove]");
   await waitFor("!document.querySelector('[data-goal-inputs] [data-placement-input-fixed]')", 10_000);
-  const left = await evaluate<{ inputs: unknown[] }>(`fetch('/projects/${projectId}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs').then(r => r.json())`);
-  assert.deepEqual(left.inputs, []);
+  const left = await evaluate<{ items: unknown[]; next_cursor: string | null }>(`fetch('/projects/${projectId}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs').then(r => r.json())`);
+  assert.deepEqual([left.items, left.next_cursor], [[], null]);
 });
 
 // An input an Agent only proposed reads 「待确认」 on the Goal, and the person decides it right there (specs/archive/repository-anti-corruption §1, 2026-10-10).

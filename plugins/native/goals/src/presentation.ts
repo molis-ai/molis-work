@@ -1,3 +1,4 @@
+import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { bindActionHandler, defineItemCreateAction, defineItemNextAction, type ActionHandlerBinding, type WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, PRESENTATION_LIMITS,
@@ -19,8 +20,8 @@ const start = { capability_id, version };
  * A Goal can become a work item on the mainline (specs/work-mainline/contract-design.md §4): 「建成目标」 makes one through Goals' own
  * create, keyed by the mainline's request id so a retry makes one; the next step is the Goal's own answer, read in one call for many.
  */
-const itemCreate = defineItemCreateAction("goals.items.create", 1, { kind: "goal", title: "建成目标",
-  description: "按给出的名字新建一个目标，供主线把它设为事项；同一请求 id 只建一个。", permissions: ["goals:write"] });
+const itemCreate = affectsGoalSlices(defineItemCreateAction("goals.items.create", 1, { kind: "goal", title: "建成目标",
+  description: "按给出的名字新建一个目标，供主线把它设为事项；同一请求 id 只建一个。", permissions: ["goals:write"] }), "home", "search", "mainline");
 const itemNext = defineItemNextAction("goals.items.next", 1, { kind: "goal", title: "目标的下一步",
   description: "一次读出多个目标各自的下一步：等你定的事或进展里写的下一步（要求在平台的要求栏里）；已完成或已取消的没有下一步。只读。", permissions: ["goals:read"] });
 export const goalsPresentationActions = [values, overview, itemCreate, itemNext];

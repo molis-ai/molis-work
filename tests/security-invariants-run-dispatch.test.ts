@@ -71,7 +71,7 @@ async function fixture(t: TestContext, tool: "run-command" | "start-command", ex
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" }, directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Original dispatch" });
   const started = await adapter.start({ ...owner, session, directory, role_id: "worker", task: "Run the specified command once.", budget: { max_turns: 2 },
-    role: { role_id: "worker", version: 1, execution: "workspace-write", prompts: [], host_tools: [tool] } }, execution);
+    role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: [tool] } }, execution);
   const review = await until(async () => queue.list(owner.project_id, "pending")[0], "command did not reach original SDK approval");
   assert.equal(review.kind, "command");
   return { root, queue, adapter, started, review,
@@ -148,7 +148,7 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
   const start = async (beforeDispatch?: () => Promise<void>) => {
     send = true;
     return adapter.start({ ...owner, session, directory, role_id: "worker", task: "Run the specified local fixture.", budget: { max_turns: 2 },
-      role: { role_id: "worker", version: 1, execution: "workspace-write", prompts: [], host_tools: ["run-command"],
+      role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: ["run-command"],
         directories: { default: output, read_write: [output], read: [], directories_revision: "original", execution: { kind: "folder", workspace_id: output } } } }, {
       delegation: { subject, session_owner_id: owner.project_id }, beforeDispatch,
     });
@@ -383,7 +383,7 @@ test("APR-11: an async final Run fence is refused before a model request", { tim
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Bad final fence" });
   const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Say done", role: {
-    role_id: "reader", version: 1, workspace: "none", execution: "read-only", prompts: [], host_tools: [] } }, { assertBeforeDispatch: async () => {} });
+    role_id: "reader", workspace: "none", execution: "read-only", prompts: [], host_tools: [] } }, { assertBeforeDispatch: async () => {} });
   const failed = await until(async () => { const view = await adapter.read(handle.ref); return view.phase === "failed" ? view : undefined; }, "asynchronous authority was not refused");
   assert.match(failed.stop_reason ?? "", /EFFECT_NOT_AUTHORIZED/);
   assert.equal(requests, 0);

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { RISK_PLUGIN_ID, RISK_READ, RISK_WRITE, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview } from "@molis-ai/molis-work-plugin-risk";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
@@ -154,23 +158,51 @@ test("RISK-02 the overview lists open risks by default, filters, and pages by cu
     made.push((await call<{ risk: RiskRecord }>(riskActions.create, { title, statement: "s", impact, likelihood: "low", owner_name: title === "二" ? "小王" : null })).risk);
   }
   await call(riskActions.setStatus, { risk_id: made[1]!.risk_id, status: "closed" });
-  type Page = { risks: Array<RiskRecord & { links: unknown[] }>; owners: string[]; next_cursor: string | null };
+  type Page = { items: Array<RiskRecord & { links: unknown[] }>; owners: string[]; next_cursor: string | null };
   const open = await call<Page>(riskActions.list, {});
-  assert.deepEqual(open.risks.map(risk => risk.title).sort(), ["一", "三"]);
+  assert.deepEqual(open.items.map(risk => risk.title).sort(), ["一", "三"]);
   assert.deepEqual(open.owners, ["小王"]);
-  assert.deepEqual((await call<Page>(riskActions.list, { status: "closed" })).risks.map(risk => risk.title), ["二"]);
-  assert.equal((await call<Page>(riskActions.list, { status: "all", impact: "high" })).risks.length, 2);
-  const first = await call<Page>(riskActions.list, { status: "all", limit: 2 });
-  assert.equal(first.risks.length, 2);
+  assert.deepEqual((await call<Page>(riskActions.list, { status: "closed" })).items.map(risk => risk.title), ["二"]);
+  assert.equal((await call<Page>(riskActions.list, { status: "all", impact: "high" })).items.length, 2);
+  const first = await call<Page>(riskActions.list, { status: "all", page_size: 2 });
+  assert.equal(first.items.length, 2);
   assert.ok(first.next_cursor);
-  const second = await call<Page>(riskActions.list, { status: "all", limit: 2, cursor: first.next_cursor });
-  assert.equal(second.risks.length, 1);
+  const second = await call<Page>(riskActions.list, { status: "all", page_size: 2, cursor: first.next_cursor });
+  assert.equal(second.items.length, 1);
   assert.equal(second.next_cursor, null);
-  assert.deepEqual(new Set([...first.risks, ...second.risks].map(risk => risk.title)), new Set(["一", "二", "三"]));
-  assert.deepEqual((await call<Page>(riskActions.list, { keyword: "一" })).risks.map(risk => risk.title), ["一"]);
-  assert.deepEqual((await call<Page>(riskActions.list, { keyword: "找不到" })).risks, []);
+  assert.deepEqual(new Set([...first.items, ...second.items].map(risk => risk.title)), new Set(["一", "二", "三"]));
+  assert.deepEqual((await call<Page>(riskActions.list, { keyword: "一" })).items.map(risk => risk.title), ["一"]);
+  assert.deepEqual((await call<Page>(riskActions.list, { keyword: "找不到" })).items, []);
   assert.equal(await code(call(riskActions.list, { cursor: "not-a-cursor" })), "risk.invalid");
-  assert.equal(await code(call(riskActions.list, { limit: 201 })), "actions.input_invalid");
+  assert.deepEqual((await call<Page>(riskActions.list, { cursor: null, page_size: 201 })).items, open.items);
+  assert.equal(await code(call(riskActions.list, { page_size: 0 })), "actions.input_invalid");
+});
+
+test("BCDR-02 Risk keeps filters across overview pages and link pickers can select beyond eight hits", async t => {
+  const home = await mkdtemp(join(tmpdir(), "risk-pages-"));
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
+  const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
+  const bound = bindActionClient(host.actionClient(reference), () => person([...RISK_WRITE, SEARCH_READ_PERMISSION], "a"));
+  const expected: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    const { risk } = await bound.invoke(riskActions.create, { title: `Deadline ${i}`, statement: "Dependency", impact: "high", likelihood: "low" });
+    expected.push(risk.risk_id);
+  }
+  await bound.invoke(riskActions.create, { title: "Another risk", statement: "Other", impact: "low", likelihood: "low" });
+  const list = await bound.invoke(riskActions.list, { impact: "high", page_size: 8 });
+  assert.equal(list.items.length, 8);
+  assert.ok(list.next_cursor);
+  const end = await bound.invoke(riskActions.list, { impact: "high", cursor: list.next_cursor, page_size: 8 });
+  assert.equal(end.next_cursor, null);
+  assert.deepEqual([...list.items, ...end.items].map(row => row.risk_id).sort(), expected.toSorted());
+  const query = { query: "Deadline", kinds: ["risk"], page_size: 8 };
+  const first = await bound.invoke(riskActions.findLinks, query);
+  assert.equal(first.items.length, 8);
+  assert.ok(first.next_cursor);
+  const rest = await bound.invoke(riskActions.findLinks, { ...query, cursor: first.next_cursor });
+  assert.equal(rest.next_cursor, null);
+  assert.deepEqual([...first.items, ...rest.items].map(item => item.id).sort(), expected.toSorted());
 });
 
 test("RISK-03 a risk links an object only through its owner's reader, and never itself", { timeout: 60_000 }, async t => {
@@ -182,8 +214,8 @@ test("RISK-03 a risk links an object only through its owner's reader, and never 
   await call(riskActions.addLink, { risk_id: a.risk_id, subject: { kind: "risk", id: b.risk_id } });
   assert.equal((await call<{ links: unknown[] }>(riskActions.get, { risk_id: a.risk_id })).links.length, 1, "linking twice keeps one");
   // RISK-04 RISK-09 the overview filters by any linked object, linked or not, whatever plugin owns it (no Goal needed).
-  type Titles = { risks: RiskRecord[] };
-  const titles = async (input: unknown) => (await call<Titles>(riskActions.list, input)).risks.map(risk => risk.title).sort();
+  type Titles = { items: RiskRecord[] };
+  const titles = async (input: unknown) => (await call<Titles>(riskActions.list, input)).items.map(risk => risk.title).sort();
   assert.deepEqual(await titles({ linked: { kind: "risk", id: b.risk_id } }), ["甲"]);
   assert.deepEqual(await titles({ unlinked: true }), ["乙"]);
   assert.deepEqual(await titles({ unlinked: false }), ["甲"]);
@@ -223,16 +255,16 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   assert.deepEqual(home.subjects, [{ kind: "risk", id: risk.risk_id }]);
   assert.equal(await code(call(riskActions.create, { title: "x", statement: "s", impact: "low", likelihood: "low" }, reader)), "actions.forbidden", "reading does not let one write");
   // RISK-09 the link pickers search as the person (actions:delegate): every source they can read, not only the ones Risk consumes.
-  type Found = { candidates: Array<{ kind: string; id: string; label: string }> };
+  type Found = { items: Array<{ kind: string; id: string; label: string }>; next_cursor: string | null };
   const finder = person([...RISK_READ, SEARCH_READ_PERMISSION], here.project_id);
-  const found = await call<Found>(riskActions.findLinks, { query: "上线延期", limit: 8 }, finder);
-  assert.deepEqual(found.candidates.filter(item => item.kind === "risk").map(item => [item.id, item.label]), [[risk.risk_id, "上线延期"]]);
-  const byKind = await call<Found>(riskActions.findLinks, { query: "上线", kinds: ["risk"], limit: 8 }, finder);
-  assert.deepEqual(byKind.candidates.map(item => [item.kind, item.id]), [["risk", risk.risk_id]]);
+  const found = await call<Found>(riskActions.findLinks, { query: "上线延期", page_size: 8 }, finder);
+  assert.deepEqual(found.items.filter(item => item.kind === "risk").map(item => [item.id, item.label]), [[risk.risk_id, "上线延期"]]);
+  const byKind = await call<Found>(riskActions.findLinks, { query: "上线", kinds: ["risk"], page_size: 8 }, finder);
+  assert.deepEqual(byKind.items.map(item => [item.kind, item.id]), [["risk", risk.risk_id]]);
   // Only the person's own page uses it: an agent, MCP client or workflow searches with search.query itself (a plugin too: an action
   // without the agent audience reaches no plugin, actionReachesAudience).
   for (const audience of ["agent", "workflow", "mcp"] as const)
-    assert.equal(await code(call(riskActions.findLinks, { query: "上线延期", limit: 8 }, { ...finder, audience, principal: simulatedPrincipal(audience) })), "actions.forbidden", `${audience} is not offered risk.links.find`);
+    assert.equal(await code(call(riskActions.findLinks, { query: "上线延期", page_size: 8 }, { ...finder, audience, principal: simulatedPrincipal(audience) })), "actions.forbidden", `${audience} is not offered risk.links.find`);
 });
 
 test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, moved, paused, read with its grant state, cancelled, and archived on close", { timeout: 60_000 }, async t => {
@@ -266,9 +298,9 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   // Schedule at all, so the risk says the review is unavailable rather than reaching around the caller.
   assert.equal(await code(call(riskReviewActions.schedule, { risk_id: risk.risk_id, at })), "risk.review_unavailable");
 
-  assert.deepEqual(await as(riskReviewActions.cancel, { risk_id: risk.risk_id }), { cancelled: true });
+  assert.deepEqual(await as(riskReviewActions.cancel, { risk_id: risk.risk_id }), { risk_id: risk.risk_id, cancelled: true });
   assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null });
-  assert.deepEqual(await as(riskReviewActions.cancel, { risk_id: risk.risk_id }), { cancelled: false });
+  assert.deepEqual(await as(riskReviewActions.cancel, { risk_id: risk.risk_id }), { risk_id: risk.risk_id, cancelled: false });
 
   await as(riskReviewActions.schedule, { risk_id: risk.risk_id, at });
   const closed = await as<{ risk: RiskRecord; review_left?: unknown }>(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" });

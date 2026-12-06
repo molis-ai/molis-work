@@ -79,7 +79,7 @@ type Body = { tools?: Tool[]; messages?: unknown; system?: unknown };
 const enumOf = (body: Body | undefined) => body?.tools?.find(tool => tool.name === "ask-user")?.input_schema.properties.questions.items.properties.refKinds?.items?.enum;
 const external = (kind: string, title: string, plugin_id = "36c0caec-8f06-4e7a-b6a8-e3842d06334e"): ReferenceKindCandidate => ({ plugin_id, installation: plugin_id, kind, title });
 const owner = { project_id: "questions", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-const helper = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+const helper = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
 
 async function rounds(t: TestContext, referenceKindsFor: ReferenceKindsFor | undefined, reply: (body: Body, index: number) => Response, count = 1) {
   const home = await mkdtemp(join(tmpdir(), "agent-reference-kinds-"));
@@ -154,7 +154,7 @@ async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgen
     if (parent === 1) parentKinds = enumOf(body);
     if (parent === 1) {
       // N31: the scripted model chooses the exact character and version in the current round.
-      const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0]; assert.ok(character, "the coordinator can dispatch a child");
+      const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character, "the coordinator can dispatch a child");
       return cogniaScriptedResponse({ name: "dispatch-subagent", input: { instruction: "CHILD_ASKS which note to use.", tools: ["read", "ask-user"], character, idempotencyKey: "kinds-child" } });
     }
     const ref = JSON.stringify(body.messages).match(/sub-[a-z0-9-]+/)?.[0];

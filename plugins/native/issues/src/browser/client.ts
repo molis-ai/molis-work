@@ -1,12 +1,12 @@
 import { installCapture } from "./capture.js";
-import { installDetail } from "./detail.js";
-import { composerKey, messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { statusOf } from "./dom.js";
+import { installDetail, reportUnreadable, returnToSavedIssue } from "./detail.js";
+import { composerKey } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { installImages } from "./images.js";
 import { installList } from "./list.js";
 import { isPending, issuesPage } from "./page.js";
 import { installReview } from "./review.js";
-import type { Issue, IssuesHost, IssuesPage } from "./types.js";
+import type { IssuesHost, IssuesPage } from "./types.js";
 
 const t = globalThis.t;
 
@@ -20,8 +20,11 @@ async function onClick(page: IssuesPage, event: Event) {
   if (button.dataset.issueId) await page.open(button.dataset.issueId);
   else if (button.dataset.type) { page.pick(button.dataset.type); page.flag(); }
   else if (is("back")) await page.back();
-  else if (is("edit") && current) { state.editing = true; page.fill(current as Issue); page.mode(); el.titleInput.focus(); }
-  else if (is("cancel") && current) { if (isPending(current)) await page.abandon(current); else page.show(current as Issue); }
+  else if (is("edit") && current && !isPending(current)) { state.editing = true; page.fill(current); page.mode(); el.titleInput.focus(); }
+  else if (is("cancel") && current) {
+    if (isPending(current)) await page.abandon(current);
+    else await returnToSavedIssue(page, current);
+  }
   else if (is("redo") && current) { if (isPending(current)) await page.redo(current); else await page.reviewIssue(); }
   else if (is("delete") && current && !isPending(current)) {
     const target = current;
@@ -31,8 +34,8 @@ async function onClick(page: IssuesPage, event: Event) {
     if (state.current === target) await page.back();
     page.toast(t.text("issues.editor.deleted"));
   }
-  else if (is("more")) await page.load(true);
-  else if (is("reload")) await page.refresh();
+  else if (is("more")) await page.loadMore();
+  else if (is("reload")) await page.refreshList(page.scope.signal);
   else if (is("toast-action") && state.toastRun) {
     const then = state.toastRun;
     el.toastBox.hidden = true;
@@ -48,15 +51,24 @@ function onSelectItem(page: IssuesPage, event: Event) {
   if (typeof id !== "string") return;
   event.preventDefault();
   page.el.gone.hidden = true;
-  page.run(() => page.open(id).catch((error: unknown) => {
-    const status = statusOf(error);
-    if (status !== 404 && status !== 403) throw error;
-    page.el.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
-    if (!quiet || status === 403) {
-      page.el.gone.textContent = status === 404 ? t.text("issues.detail.missing") : messageOf(error);
-      page.el.gone.hidden = false;
-    }
-  }));
+  page.run(() => page.open(id).catch((error: unknown) => reportUnreadable(page, id, error, quiet)));
+}
+
+async function refreshIssues(page: IssuesPage, { target, trigger, signal }: RefreshEvent): Promise<void> {
+  if (signal.aborted) return;
+  // The host has already selected this mount. Both Issue views render the same list and detail.
+  if (target?.topics && !target.topics.some(topic => topic === "self" || topic === "view:issues" || topic === "view:capture")) return;
+  if (trigger === "visible") page.fit(page.el.desc);
+  const ids = target?.subjects && new Set(target.subjects.filter(subject => subject.kind === "issue").map(subject => subject.id));
+  if (ids?.size === 0) return;
+  const { current } = page.state;
+  if (current && ids) {
+    for (const id of ids) page.state.dirtyRows.add(id);
+    if (ids.has(current.id)) await page.refreshDetail(signal);
+    return;
+  }
+  page.state.dirtyRows.clear();
+  await Promise.all([page.refreshList(signal, ids), page.refreshDetail(signal)]);
 }
 
 function listenToKeys(page: IssuesPage) {
@@ -116,12 +128,7 @@ export function mountIssues(host: IssuesHost): void {
   scope.listen(el.root, "molis-work:select-item", (event) => onSelectItem(page, event));
   listenToPage(page);
   page.ready();
-  scope.whenVisible(() => {
-    page.run(page.refresh);
-    scope.frame(() => page.fit(el.desc));
-    return scope.listen(window, "molis:assistant-effect", (event) => {
-      const capability = (event as CustomEvent<{ capability_id?: unknown } | undefined>).detail?.capability_id;
-      if (typeof capability === "string" && capability.startsWith("issues.")) page.run(page.refresh);
-    });
-  });
+  scope.own(host.onRefresh(event => refreshIssues(page, event)));
+  page.run(() => page.refreshList(scope.signal));
+  scope.frame(() => page.fit(el.desc));
 }

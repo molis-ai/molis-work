@@ -24,7 +24,7 @@ for (const entry of ["board", "card", "results"] as const) test(`Coding's ${entr
         return reply(undefined, attempt === 1 ? "CODING_ORIGINAL_CHILD_RESULT" : attempt === 2 ? "CODING_CONTINUED_CHILD_RESULT" : "CODING_THIRD_CHILD_RESULT");
       }
       if (first.includes("SAI_CODING_PARENT") && ++parentCalls === 1) {
-        const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0]; assert.ok(character);
+        const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
         return reply({ name: "dispatch-subagent", input: { instruction: "SAI_CODING_CHILD: inspect this task without changing files.", tools: [], character, idempotencyKey: "coding-ui-child", maxTurns: 3 } });
       }
       return reply(undefined, "CODING_PARENT_STAYS_HERE");

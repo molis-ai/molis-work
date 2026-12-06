@@ -21,7 +21,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
       if (userTexts(body)[0]?.includes(`CHILD_${source}_59`)) { childCalls++; if (words.includes(`FOLLOW_UP_${source}_59`)) await followUp.promise; return reply(undefined, `Child answer ${childCalls}`); }
       if (words.includes(`PARENT_${source}_59`) && ++parentCalls === 1) {
         if (source === "work") return reply({ name: "delegate-work", input: { title: "真实子任务 59", brief: `CHILD_${source}_59: reply with one sentence.`, acceptance: "一句话" } });
-        const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0]; assert.ok(character, "real registered child Character is offered");
+        const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character, "real registered child Character is offered");
         return reply({ name: "dispatch-subagent", input: { instruction: `CHILD_${source}_59: reply with one sentence.`, tools: [], character, idempotencyKey: "ui-child" } });
       }
       return reply(undefined, "Parent stays here.");

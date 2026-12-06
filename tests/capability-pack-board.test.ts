@@ -12,7 +12,7 @@ import { renderMolisWorkSettingsStylesheet } from "./workbench-renderer-fixture.
 // page calls, their board sections, their English, tokens only, and the settings shell's scrolling-area height.
 
 const SECTIONS = ["now-block", "item-group", "cell-grid", "detail-trail", "icon-counts", "state-rows", "usage-figure", "sticky-detail",
-  "text-count", "leave-bar", "adopt-bar", "replay-grid", "ask-row", "placeholder-list"];
+  "text-count", "leave-bar", "save-bar", "replay-grid", "ask-row", "placeholder-list"];
 const sectionOf = (html: string, id: string) => {
   const start = html.indexOf(`<section class="mw-catalog__section" id="${id}"`);
   assert.ok(start >= 0, `section ${id}`);
@@ -68,9 +68,9 @@ test("CPK-01: the board has its sections, in order, with English for every word 
   // The board is read by chapter (lists, patterns, display…), so a part's place is its chapter's; what is checked is that each has its section.
   for (const id of SECTIONS) assert.ok(board.includes(`<section class="mw-catalog__section" id="${id}"`), `${id} has its section`);
   assert.match(sectionOf(board, "sticky-detail"), /<div class="mw-list-detail" data-list-detail data-sticky-detail>/);
-  // Batch 42's four parts: the adopt bar with its states, the replay grid with both versions, the ask row and the placeholder list.
-  assert.match(sectionOf(board, "adopt-bar"), /class="mw-adopt-bar"/);
-  assert.match(sectionOf(board, "adopt-bar"), /data-state="saving"/);
+  // The four parts of making a Skill better: the save bar with its states, the try grid with both sides, the ask row and the placeholder list.
+  assert.match(sectionOf(board, "save-bar"), /class="mw-save-bar"/);
+  assert.match(sectionOf(board, "save-bar"), /data-state="saving"/);
   assert.match(sectionOf(board, "replay-grid"), /class="mw-replay-grid"/);
   assert.match(sectionOf(board, "ask-row"), /class="mw-ask-row"/);
   assert.match(sectionOf(board, "placeholder-list"), /class="mw-placeholders"/);

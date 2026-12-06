@@ -28,7 +28,7 @@ for (const source of ["work", "sdk"] as const) test(`Assistant ${source} sibling
       if (words.includes("SAI11_PARENT") && ++parentCalls <= 2) {
         const key = parentCalls === 1 ? "A" : "B", instruction = `SAI11_CHILD_${key}: report your findings.`;
         if (source === "work") return reply({ name: "delegate-work", input: { title: `Sibling ${key}`, brief: instruction, acceptance: "Report findings" } });
-        const character = JSON.stringify(body.system).match(/molis-child-[a-z0-9-]+@\d+/u)?.[0]; assert.ok(character);
+        const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
         return reply({ name: "dispatch-subagent", input: { instruction, tools: [], character, idempotencyKey: `sibling-${key}` } });
       }
       return reply(undefined, "Parent remains unchanged.");

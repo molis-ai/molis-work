@@ -312,3 +312,32 @@ test("QEA-63 · a judgment's actual refusal stays on the stopped step without cl
   assert.equal(judged, 2); assert.equal(b.pages.list().length, 1);
   assert.equal(b.current(0).steps[0]!.handoff?.actor, "judgment");
 });
+
+test("the open run follows a handoff made elsewhere without a reload, and a notice during a manual draft keeps the draft", { timeout: 90_000 }, async t => {
+  const b = await handoffs(t);
+  // The shell hands each refresh notice to the frame's container; it does not bubble, so a capturing listener sees it.
+  await b.evaluate("window.__wfNotices = []; document.addEventListener('molis-work:view-refresh', event => window.__wfNotices.push(event.detail), true)");
+  await b.frame.evaluate("window.__wfSamePage = true");
+  // Another window hands A's content over: the run shown here updates from the notice alone.
+  await b.web.post(`${b.path}/instances/${b.runs[0]!.instance_id}/continue`, { from: 0, updated_at: b.current(0).updated_at, title: "别处交接", body: "从另一个窗口交过去" });
+  await b.frame.waitFor("document.querySelector('.wf-run__status')?.dataset.mwState === 'done'");
+  assert.equal(await b.frame.evaluate("window.__wfSamePage === true"), true, "the page was not reloaded");
+  assert.equal(b.current(0).steps[0]!.handoff?.output.body, "从另一个窗口交过去");
+
+  // B's manual draft is open when B's workflow changes elsewhere: the draft stays, and handing it over sends what the person wrote.
+  await b.open(1);
+  await b.frame.click("[data-wf-action=continue]");
+  await b.frame.waitFor("document.querySelector('[data-wf-manual]')");
+  const body = "通知到来时还在写的交接";
+  await b.frame.evaluate(`(() => { const el = document.querySelector('[data-wf-manual] textarea'); el.value = ${JSON.stringify(body)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const flow = b.flows[1]!, renamed = "B 在别处改了名";
+  const seen = await b.evaluate<number>("window.__wfNotices.length");
+  await b.web.post(`${b.path}/${flow.workflow_id}`, { revision: flow.revision, title: renamed });
+  await b.waitFor(`window.__wfNotices.length > ${seen}`);
+  await b.frame.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.equal(await b.frame.evaluate("document.querySelector('[data-wf-manual] textarea')?.value"), body, "the draft survives the notice");
+  await b.frame.click("[data-wf-action=handoff-submit]");
+  await b.frame.waitFor("document.querySelector('.wf-run__status')?.dataset.mwState === 'done'");
+  assert.equal(b.current(1).steps[0]!.handoff?.output.body, body);
+  await b.frame.waitFor(`document.querySelector('[data-wf-open="${flow.workflow_id}"]')?.textContent.includes(${JSON.stringify(renamed)})`);
+});

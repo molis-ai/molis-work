@@ -20,7 +20,7 @@ function elementsOf(workbench: HTMLElement): Elements {
 }
 
 const freshState = (): LingguangState => ({
-  records: [], picks: new Set(), selected: null, editorBase: null, conversation: null, saveTimer: undefined, listSeq: 0,
+  records: [], picks: new Set(), selected: null, editorBase: null, conversation: null, saveTimer: undefined, listSeq: 0, nextCursor: null,
   saveQueue: Promise.resolve(), sending: false, fresh: new Map(), fates: new Map(), shownMessages: [], loadingFor: null,
   wantedId: null, wantedByLink: false,
 });

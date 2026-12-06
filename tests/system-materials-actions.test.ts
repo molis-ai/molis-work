@@ -333,15 +333,15 @@ test("BSH-08 a Goal takes a fixed version of a project-folder file by its exact 
   assert.deepEqual([again.replayed, again.binding.binding_id], [true, first.binding.binding_id], "the same fixed version is bound once");
 
   // Listed back as the reader: the full reference for one who may read the folder; only the opaque version, no path, for one who may not.
-  const list = (permissions: string[]) => m.call<{ bindings: Bound[] }>({ capability_id: "goals.inputs.list", version: 1 }, { goal_id: goalId }, person(permissions, m.project.project_id));
-  const shown = (await list([...reading, "goals:read"])).bindings.find(item => item.binding_id === first.binding.binding_id)!;
+  const list = (permissions: string[]) => m.call<{ items: Bound[]; next_cursor: string | null }>({ capability_id: "goals.inputs.list", version: 1 }, { goal_id: goalId }, person(permissions, m.project.project_id));
+  const shown = (await list([...reading, "goals:read"])).items.find(item => item.binding_id === first.binding.binding_id)!;
   assert.deepEqual([shown.subject, shown.ref, shown.readable], [fixed.ref.subject, fixed.ref, true]);
-  const hidden = (await list(["goals:read"])).bindings.find(item => item.binding_id === first.binding.binding_id)!;
+  const hidden = (await list(["goals:read"])).items.find(item => item.binding_id === first.binding.binding_id)!;
   assert.deepEqual([hidden.subject.kind, hidden.readable, hidden.ref], ["material_snapshot", false, undefined]);
   assert.ok(!hidden.subject.id.includes("notes.md") && !JSON.stringify(hidden).includes(m.folder), "no path in what is kept or shown without the read");
 
   // A version the platform did not fix, and a live reference, are refused and nothing is bound.
-  const count = async () => (await list([...reading, "goals:read"])).bindings.length;
+  const count = async () => (await list([...reading, "goals:read"])).items.length;
   const before = await count();
   await assert.rejects(bind({ ref: { subject: fixed.ref.subject, pin: { mode: "snapshot", version: { artifact_id: "forged", version: 1 } } } }),
     (error: unknown) => (error as { code?: string }).code === "actions.subject_unavailable");

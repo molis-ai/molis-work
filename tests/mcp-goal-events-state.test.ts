@@ -62,7 +62,7 @@ test("Runtime state tools record progress and close without applying user identi
     const created = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.create__v1", { title: "内部试用故事", outcome: "玩家能走完开场", idempotency_key: "intent-state",
     }));
     const goal_id = created.goal.goal_id as string;
-    await runtime.callTool("molis_work_v1_action_goals.events.configure__v1", { goal_id, expected_version: 0, idempotency_key: "cfg-state",
+    await runtime.callTool("molis_work_v1_action_goals.events.configure__v1", { goal_id, idempotency_key: "cfg-state",
       types: [localType()],
     });
     // The requirement is the platform's (contract-design §10).
@@ -185,7 +185,7 @@ test("Runtime agree with an unknown field and close with an omitted version are 
     const created = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.create__v1", { title: "未知字段", outcome: "原结果", idempotency_key: "intent-unknown",
     }));
     const goal_id = created.goal.goal_id as string;
-    await runtime.callTool("molis_work_v1_action_goals.events.configure__v1", { goal_id, expected_version: 0, idempotency_key: "cfg-unknown", types: [localType()],
+    await runtime.callTool("molis_work_v1_action_goals.events.configure__v1", { goal_id, idempotency_key: "cfg-unknown", types: [localType()],
     });
     const state = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id })) as GoalEventStateView;
     await assert.rejects(
@@ -243,7 +243,7 @@ test("MCP agreement_change request keeps request-time commitment; later related 
     const created = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.create__v1", { title: "精确授权", outcome: "用户能完成真实购买", idempotency_key: "intent-stale-mcp",
     }));
     const goal_id = created.goal.goal_id as string;
-    await runtime.callTool("molis_work_v1_action_goals.events.configure__v1", { goal_id, expected_version: 0, idempotency_key: "cfg-stale-mcp", types: [localType()],
+    await runtime.callTool("molis_work_v1_action_goals.events.configure__v1", { goal_id, idempotency_key: "cfg-stale-mcp", types: [localType()],
     });
     // The requirement is the platform's (contract-design §10); the request below proposes a new outcome only.
     const projectRef = molisWorkHostProjectReference({ projectId: project_id, databasePath: project.database_path });

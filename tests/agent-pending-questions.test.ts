@@ -45,7 +45,7 @@ function startRequest(): AgentStartRequest {
     role_id: "reader",
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },
     role: {
-      role_id: "reader", version: 1, execution: "read-only",
+      role_id: "reader", execution: "read-only",
       prompts: [{ prompt_id: "p", version: 1, body: "b" }], host_tools: [],
     },
   } as AgentStartRequest;

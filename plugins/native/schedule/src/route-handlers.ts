@@ -7,16 +7,12 @@ import { scheduleTaskReads } from "./task-grants.js";
 
 export interface ScheduleRouteHandlerPorts {
   readonly actions: BoundActionClient;
-  changed(): void;
 }
 
 /** HTTP adapts presentation and form parameters; validation and business work belong to actions. */
 export function createScheduleRouteHandlers(options: ScheduleRouteHandlerPorts): Record<string, SchedulePluginRouteHandler> {
-  const run = async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, status = 200): Promise<SchedulePluginRouteResponse> => {
-    const body = await options.actions.invoke(definition, input);
-    if (definition.operation === "command") options.changed();
-    return { status, body };
-  };
+  const run = async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, status = 200): Promise<SchedulePluginRouteResponse> =>
+    ({ status, body: await options.actions.invoke(definition, input) });
   const task = (body: Readonly<Record<string, unknown>>): ScheduleTaskInput => ({
     title: typeof body.title === "string" ? body.title : "",
     instructions: typeof body.instructions === "string" ? body.instructions : "",

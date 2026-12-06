@@ -103,7 +103,7 @@ test("MCP composes a lazy Host-owned review service before Web; later Web approv
       "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify({ review_id: first.review_id, version: firstReview.reference.version, decision: "approve" }) });
     assert.equal(decided.status, 200, await decided.text());
     assert.equal(git("show", ":note"), "after\n");
-    assert.equal((await actions.invoke(gitActions.results, {})).results[0]?.result.outcome, "succeeded");
+    assert.equal((await actions.invoke(gitActions.results, {})).items[0]?.result.outcome, "succeeded");
     await writeFile(join(directory, "note"), "later\n");
     const pending = await prepare();
     const pendingReview = service.agentHost.reviews.get(pending.review_id)!;

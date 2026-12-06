@@ -56,7 +56,7 @@ for (const remoteSession of [true, false]) test(`ASC-51/APR-11: stopping a nativ
   const tools = (await library.list(owner))[0]!.tools; assert.equal(tools.length, 1);
   const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Cancel native MCP" });
   const run = await adapter.start({ ...owner, session, directory, role_id: "worker", task: "Record one note.", mcp_tools: tools,
-    role: { role_id: "worker", version: 1, execution: "workspace-write", prompts: [], host_tools: [] } });
+    role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: [] } });
   const review = await until(async () => queue.list(owner.project_id, "pending")[0], "original MCP review did not appear");
   await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: owner.actor_id });
   await until(async () => businessId, "approved native MCP call never reached the server");
@@ -119,7 +119,7 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
     send = true;
     const tools = (await adapter.mcpLibrary!.list(owner))[0]!.tools;
     return adapter.start({ ...owner, session, directory, role_id: "worker", task: "Record one note.", mcp_tools: tools, budget: { max_turns: 2 },
-      role: { role_id: "worker", version: 1, execution: "workspace-write", prompts: [], host_tools: [] } },
+      role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: [] } },
       { delegation: { subject, session_owner_id: owner.project_id } });
   };
   const pending = (runId: string) => until(async () => queue.list(owner.project_id, "pending").find(row => row.run?.run_id === runId

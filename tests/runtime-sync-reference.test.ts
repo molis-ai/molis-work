@@ -9,6 +9,8 @@ import { existingPartitionPluginHost, molisWorkHostProjectReference } from '@mol
 import { todoManifest } from '@molis-ai/molis-work-plugin-todo';
 import { goalsActions } from '@molis-ai/molis-work-plugin-goals';
 import { pagesActions } from '@molis-ai/molis-work-plugin-pages';
+import { LINGGUANG_ACTION_PERMISSIONS, lingguangActions, lingguangManifest } from '@molis-ai/molis-work-plugin-lingguang';
+import { SEARCH_READ_PERMISSION, searchActions } from '@molis-ai/molis-work-contracts/services/search';
 import { person } from './fixtures/home-runtime.js';
 import { approvalSelections } from './fixtures/personal-goals-sync.js';
 import { pagesSyncSelection } from './fixtures/personal-sync-coordinator.js';
@@ -57,6 +59,34 @@ test('a fresh Pages replica receives documents with Goals references on its firs
 
   const restored = await client(target).invoke(pagesActions.get, { id: document.id });
   assert.equal(restored.document.goal_id, goal_id);
+});
+
+test('BCDR-01 rows synced into an installation that lists into search reach the next search on the receiving Home', { timeout: 90_000 }, async t => {
+  // Lingguang declares its search refresh, so search trusts a listing until told: the sync round has to tell it.
+  const { owner, source, target } = await syncOwnerPair(t, ['lingguang']);
+  const client = (side: typeof source) => bindActionClient(side.actions(), () => ({
+    ...person([...LINGGUANG_ACTION_PERMISSIONS, SEARCH_READ_PERMISSION], side.project().project_id), actor_id: owner,
+  }));
+  const titles = async (query: string) => (await client(target).invoke(searchActions.query, { query, scope: 'project' })).hits.map(hit => hit.title);
+  const round = async () => {
+    await source.sync.run(); assert.equal(source.sync.status().error, null);
+    await target.sync.run(); assert.equal(target.sync.status().error, null);
+  };
+  const { spark } = await client(source).invoke(lingguangActions.create, { title: 'Harbor survey', body: 'Tides and moorings' });
+  await source.sync.run();
+  await source.sync.save({ ...source.sync.policy(), selections: lingguangManifest.sync!.collections.map(collection => ({ plugin_id: lingguangManifest.plugin_uuid,
+    publisher_id: lingguangManifest.publisher.publisher_id, publisher_signature: lingguangManifest.publisher.signature, collection_id: collection.id, schema_version: collection.schema_version })) });
+  await round();
+  assert.deepEqual(await titles('Harbor'), ['Harbor survey']);
+
+  await client(source).invoke(lingguangActions.update, { id: spark.id, title: 'Lighthouse survey' });
+  await round();
+  assert.deepEqual(await titles('Lighthouse'), ['Lighthouse survey'], 'a synced rename is found under its new title');
+  assert.deepEqual(await titles('Harbor'), [], 'and no longer under its old one');
+
+  await client(source).invoke(lingguangActions.discard, { ids: [spark.id] });
+  await round();
+  assert.deepEqual(await titles('Lighthouse'), [], 'a synced discard leaves search');
 });
 
 test('B2R-07 a sleeping partition can synchronize a legal collection without optional recovery hooks', { timeout: 90_000 }, async t => {

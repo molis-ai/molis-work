@@ -230,7 +230,7 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
       else await loadArchivedDirectory(page);
     } finally { target.disabled = false; }
   }],
-  ["[data-coding-archived-more]", page => loadArchivedDirectory(page, true)],
+  ["[data-coding-archived-more]", page => loadArchivedDirectory(page, "more")],
   ["[data-coding-restore]", async (page, target, event) => {
     event.preventDefault(); target.disabled = true; directoryStatus(page, "");
     try {

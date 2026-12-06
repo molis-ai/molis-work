@@ -14,7 +14,7 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
   const { readText } = page, f: FrozenSetup = run.frozen, values: Fact[] = [[readText("coding.facts.model"), f.model_id], [readText("coding.facts.usage"), codingUsageSummary(run.usage, readText)], [readText("coding.facts.scope"), f.directory?.canonical_path || readText("coding.facts.no-directory"), true]], unused: string[] = [];
   const joiner = readText("common.list.separator");
   if (f.subagent_workspaces?.length) values.push([readText("coding.facts.subagent-dirs"), f.subagent_workspaces.map(item => item.directory.canonical_path).join(readText("common.punctuation.semicolon")), true]);
-  values.push([readText("coding.facts.role"), f.role_id + " · v" + f.role_version]);
+  values.push([readText("coding.facts.role"), f.role_id]);
   if (f.skills.length) values.push([readText("coding.facts.methods"), f.skills.map(skill => skill.name + " · v" + skill.ref.version).join(joiner)]);
   else unused.push(readText("coding.attach.method"));
   if ((f.action_tools || []).length) values.push([readText("coding.facts.actions"), (f.action_tools || []).map(ref => ref.capability_id + " · v" + ref.version + " · " + ref.provider_id).join(joiner)]);

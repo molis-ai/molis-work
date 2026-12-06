@@ -62,7 +62,7 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["coding"], lifecycle: "long-term" } } });
   const owner = { project_id: "test", plugin_id: caller.plugin_id, install_id: "test", actor_id: caller.actor_id };
   const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Memory boundary" });
-  const role = { role_id: "reader", version: 1, workspace: "none" as const, execution: "read-only" as const, host_tools: [], prompts: [],
+  const role = { role_id: "reader", workspace: "none" as const, execution: "read-only" as const, host_tools: [], prompts: [],
     memory: { pinned: [{ scope: "user" as const, owner: caller.actor_id, memory_id: memory.memory_id, version: memory.version }],
       consumer: "agent", current_scene: "coding", scopes: [{ scope: "user" as const, owner: caller.actor_id }],
       facts: { plugins: [caller.plugin_id] }, task: false, skip: false, budget_tokens: 800, budget_chars: 3000,

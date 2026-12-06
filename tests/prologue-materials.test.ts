@@ -47,7 +47,7 @@ test("RAC-2920 the packed SDK starts a round with over 50 ordinary and fixed mat
     const original = structuredClone(materials);
     const task = "只根据材料说明内容，不读磁盘。";
     const starting = adapter.start({ ...owner, session, directory, task, role_id: "reader", text_materials: materials,
-      role: { role_id: "reader", version: 1, execution: "read-only", prompts: [], host_tools: [] } });
+      role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } });
     ordinary.text = fixed.text = "changed after submission";
     const handle = await starting;
     const view = await new Promise<AgentRunView>((resolve, reject) => {
@@ -103,7 +103,7 @@ test("RAC-2920 malformed sources and over-limit material envelopes are refused b
     for (const fields of invalid) {
       const material = { ...plain, ...fields } as AgentTextMaterial;
       await assert.rejects(adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials: [material],
-        role: { role_id: "reader", version: 1, execution: "read-only", prompts: [], host_tools: [] } }), /材料/);
+        role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } }), /材料/);
       assert.equal(f.requests.length, 0, "an invalid attachment sends no request");
     }
     for (const source of [{}, { source_artifact_id: "fixed", source_version: 7 }]) {
@@ -112,7 +112,7 @@ test("RAC-2920 malformed sources and over-limit material envelopes are refused b
       const fits = { ...plain, ...source, text: "🌲".repeat(Math.floor(room / 2)) + (room % 2 ? "字" : "") } as AgentTextMaterial;
       assert.equal(agentTextMaterialContent(fits).length, 20_000, "the bound counts UTF-16 units including the header");
       await assert.rejects(adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials: [{ ...fits, text: fits.text + "字" }],
-        role: { role_id: "reader", version: 1, execution: "read-only", prompts: [], host_tools: [] } }), /20,000/);
+        role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } }), /20,000/);
     }
     assert.equal(f.requests.length, 0);
   } finally { await adapter.close(); await f.close(); }
@@ -130,13 +130,13 @@ test("RAC-2920 a batch exceeding the UTF-8 byte budget leaves no sent round", as
   const text = "字".repeat(19_900);
   const text_materials = Array.from({ length: 2250 }, (_, i) => ({ material_id: `m-${i}`, title: "文", text }));
   await assert.rejects(adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials,
-    role: { role_id: "reader", version: 1, execution: "read-only", prompts: [], host_tools: [] } },
+    role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } },
     { handing: () => assert.fail("an oversized batch was marked as sent") }), { code: "agent.material_batch_too_large" });
   assert.equal((await adapter.readSession(session)).latest_run, null);
   // P1AH4-03: the UTF-8 envelope of each entry fits easily, but each creates a separate resource file and record.
   const tiny = Array.from({ length: 32_769 }, (_, i) => ({ material_id: String(i), title: "t", text: "x" }));
   await assert.rejects(adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials: tiny,
-    role: { role_id: "reader", version: 1, execution: "read-only", prompts: [], host_tools: [] } },
+    role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } },
     { handing: () => assert.fail("tiny resources over budget were marked as sent") }), { code: "agent.material_batch_too_large", kind: "too_large" });
   assert.equal((await adapter.readSession(session)).latest_run, null);
 });

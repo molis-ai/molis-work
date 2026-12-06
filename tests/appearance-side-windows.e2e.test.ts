@@ -330,7 +330,7 @@ test("X1-03 two windows share one shell stream and the successor resumes after t
   await until(() => current().length === 1);
   const first = current()[0]!, pages = pluginPagesFor(b.homeDirectory);
   let cursor = -1;
-  const off = pages.events.listen(frame => { if (frame.kind === "attention" && frame.partition_id === b.projectId) cursor = frame.seq; });
+  const off = pages.events.subscribe(pages.events.cursor, frame => { if (frame.kind === "attention" && frame.partition_id === b.projectId) cursor = frame.seq; });
   pages.events.attention(b.projectId!); off();
   const saved = `Object.keys(localStorage).some(key => key.includes('molis-work-events') && localStorage.getItem(key)?.startsWith(${JSON.stringify(pages.events.epoch + ":")}) && Number(localStorage.getItem(key).split(":")[1]) >= ${cursor})`;
   await peer.wait(saved);

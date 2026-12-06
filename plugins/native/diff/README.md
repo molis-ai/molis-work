@@ -27,6 +27,11 @@ retain the selection, and late responses cannot replace a newer choice. The
 file list remains available when the chosen file has no text rows. Coding's
 embedded reader keeps its own selector rather than rendering duplicate buttons.
 
+The `browse` and `comparison` views declare `refresh: { revalidate_on_visible: true }`: the page reads once when first shown,
+and the Host's refresh notice (`host.onRefresh`) brings every later showing and every input that becomes ready or
+unavailable (Diff invalidates both views from `onUpstreamReady` / `onUpstreamUnavailable`). Each reread keeps the chosen
+file index; the view lifetime and the notice's signal stop a stale read before it touches the page.
+
 
 ## 开发要求
 

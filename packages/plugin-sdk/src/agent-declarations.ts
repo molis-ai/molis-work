@@ -111,7 +111,7 @@ function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): Revi
     problems.push("Agent 至少需要一个角色");
   }
   for (const role of agent.roles ?? []) {
-    if (!validToken(role.role_id) || !validVersion(role.version)) {
+    if (!validToken(role.role_id)) {
       problems.push("Agent 角色声明不合法");
       continue;
     }
@@ -229,7 +229,7 @@ function agentSubagentProblems(
   }
   const childRoles = new Set<string>();
   for (const child of subagents.roles ?? []) {
-    if (!validToken(child.role_id) || !validVersion(child.version)) {
+    if (!validToken(child.role_id)) {
       problems.push("子 Agent 角色声明不合法");
       continue;
     }

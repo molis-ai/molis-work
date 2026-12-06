@@ -95,9 +95,15 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
     await type(words);
     return current();
   };
-  /** Waits until the page has read its state again (the read whose `controls()` used to open the box), and a little more. */
+  /**
+   * The person comes back to the window: Coding's conversation view reads again (its Manifest declares `revalidate_on_focus`; the page
+   * keeps no timer of its own).
+   */
+  const comeBack = () => browser.evaluate("window.dispatchEvent(new Event('focus'))");
+  /** Has the page read its state again (the read whose `controls()` used to open the box), and waits a little more. */
   const afterAStateRead = async () => {
     const reads = await evaluate<number>("stateReads");
+    await comeBack();
     await waitFor(`stateReads > ${reads}`, 15_000);
     await new Promise(resolve => setTimeout(resolve, 300));
   };
@@ -135,5 +141,5 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
     await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.dataset.uiClientState === 'ready'`, 30_000);
     await evaluate(interceptRequests);
   };
-  return { ...browser, ...frame, frame, owner: browser, box, type, current, closed, trySend, sentWith, start, afterAStateRead, shut, press, offered, nextRound, saved, stored, openItem, intercept };
+  return { ...browser, ...frame, frame, owner: browser, box, type, current, closed, trySend, sentWith, start, comeBack, afterAStateRead, shut, press, offered, nextRound, saved, stored, openItem, intercept };
 }

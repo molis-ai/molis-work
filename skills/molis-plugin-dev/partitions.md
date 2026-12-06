@@ -39,7 +39,7 @@
 
 1. 在 Manifest 写 `overview_projection: { kinds: [...] }`，种类只能是 `task`（待办）、`event`（日程）、`notification`（通知）、`brief`（简报）、`background_task`（还在跑的后台工作）、`scheduled_run`（定时运行）；可选 `title_text` 给总览里的显示名。不写列名映射、不写 SQL。所有有状态插件统一在自己的独立分区库建 `molis_overview_rows` 表，无需区分主库插件与分区库插件。
 2. 从 `@molis-ai/molis-work-contracts/platform/plugin` 导入 `OVERVIEW_TABLE_SQL`（表名 `molis_overview_rows`）原样放进 `databases.partition.schema`，少了装不上。
-3. 写业务数据的**同一个事务**里用 SDK 的 `overviewRows(tx)` 顺手更新：`upsert(kind, row)`、`remove(kind, rowId)`、`removePrefix(kind, prefix)`。开发期自觉保持总览摘要精简（标题长度、带时区的时刻、待办状态 `open`／`done`／`cancelled`、优先级 0–3、合法 IANA 时区、通知级别 `info`／`warning`／`urgent`），每个种类建议控制在 `OVERVIEW_ROW_LIMIT`（500）行以内；运行期若超出条数上限，只截断保留最新摘要并记录诊断告警，**绝不因总览投影条数打断或拒绝用户正常保存业务数据**。
+3. 写业务数据的**同一个事务**里用 SDK 的 `overviewRows(tx)` 顺手更新：`upsert(kind, row)`、`remove(kind, rowId)`、`removePrefix(kind, prefix)`。开发期自觉保持总览摘要精简（标题长度、带时区的时刻、待办状态 `open`／`done`／`cancelled`、优先级 0–3、合法 IANA 时区、通知级别 `info`／`warning`／`urgent`），由插件决定每个种类要保留哪些行。宿主按安装和种类分页读取完整投影。
 
 ```ts
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";

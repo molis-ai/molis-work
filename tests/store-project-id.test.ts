@@ -92,7 +92,7 @@ test("AIC-14: a project id of 81 characters works in all five stores (the old 80
   // A saved version travels too, without what only meant something where it was, so the replay still finds it the same.
   dataset.saveVersion(d.id, "第一版");
   assert.equal(carry(dataset, there.dataset, d.id).project_id, other);
-  assert.equal(there.dataset.listVersions(d.id).length, 1);
+  assert.equal(there.dataset.versionPage(d.id, {}).items.length, 1);
 
   const f = form.create({ title: "问卷" });
   assert.deepEqual(form.list().map(row => row.id), [f.id]);

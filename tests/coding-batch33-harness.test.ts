@@ -187,7 +187,7 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
         { id: "step-2", title: "补齐回归用例", state: "running", reports: [], owner: { kind: "session", label: "本会话" } },
       ],
     },
-    frozen: { workspace: "none", role_id: "writer", role_version: 1, execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
+    frozen: { workspace: "none", role_id: "writer", execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
   };
 
   const digest = codingHistoryDigest([fakeRun], "继续做完剩余步骤");
@@ -309,7 +309,7 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
     const baseFrozen = {
       model_id: "m",
       role_id: "reader",
-      role_version: 1,
+
       skills: [],
       text_materials: [{
         material_id: "mat-pdf",
@@ -410,7 +410,7 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
     const frozenShort = {
       model_id: "m",
       role_id: "reader",
-      role_version: 1,
+
       skills: [],
       text_materials: [{
         material_id: "page:p-short@rev1",
@@ -454,7 +454,7 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
       terminal: false,
       nodes,
     },
-    frozen: { workspace: "none", role_id: "writer", role_version: 1, execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
+    frozen: { workspace: "none", role_id: "writer", execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
   };
   const digest = codingHistoryDigest([sampleRun], "下一步");
   assert.doesNotMatch(digest, /pnpm build/, "start-command with exit 0 is ok and never misclassified as failed or unknown");
@@ -838,7 +838,7 @@ test("BL-051, BL-182: subagent attempt budget tracking, exhaustion guard, +3 bud
     if (!isChild && !parentDispatched) {
       parentDispatched = true;
       const sysText = JSON.stringify((req as { system?: unknown }).system ?? "");
-      const character = sysText.match(/molis-child-[a-z0-9-]+@\d+/)?.[0];
+      const character = sysText.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
       assert.ok(character, `missing child character in coordinator system prompt: ${sysText.slice(0, 300)}`);
       return cogniaScriptedResponse({
         name: "dispatch-subagent",

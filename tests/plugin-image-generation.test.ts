@@ -53,7 +53,7 @@ for (const change of ["disabled", "removed", "disconnected"] as const) test(`W5-
   const listed = await f.client(null).invoke(actions.connections, {});
   assert.equal(listed.connections[0]!.auth_connection_id, account.connection_id); assert.equal(listed.connections[0]!.available, false);
   await assert.rejects(f.client().invoke(actions.start, { request_id: "blocked", connection_id: connection.id, prompt: "blocked" }), { code: "images.key_required" });
-  assert.equal(f.calls.length, 0); assert.deepEqual((await f.client().invoke(actions.list, {})).jobs, []);
+  assert.equal(f.calls.length, 0); assert.deepEqual((await f.client().invoke(actions.list, {})).items, []);
 });
 
 test("W5-01-IMGPORT-02: an asynchronous final authority check is refused before a binding or task write", async t => {
@@ -65,7 +65,7 @@ test("W5-01-IMGPORT-02: an asynchronous final authority check is refused before 
   const { connection } = await f.connection();
   await assert.rejects(f.client("project-a", { permissions: ["images:generate"] }).invoke(actions.start,
     { request_id: "without-model-permission", connection_id: connection.id, prompt: "denied" }), { code: "actions.forbidden" });
-  assert.deepEqual((await f.client().invoke(actions.list, {})).jobs, []);
+  assert.deepEqual((await f.client().invoke(actions.list, {})).items, []);
   const { job } = await f.client().invoke(actions.start, { request_id: "authorized", connection_id: connection.id, prompt: "allowed" });
   assert.equal((await imageTerminal(f.client(), job.id)).status, "succeeded");
 });

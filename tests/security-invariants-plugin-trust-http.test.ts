@@ -64,10 +64,10 @@ test("RAC-408 a package is previewed (nothing is written), then installed once t
   assert.deepEqual((await env.overview()).plugins.length, before.plugins.length, "a preview installs nothing");
   assert.equal((await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: shown.preview_id, consent: false } })).body.code, "plugin.consent_required");
   assert.deepEqual(await env.overview(), before, "a confirmation without consent installs nothing");
-  assert.equal((await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: shown.preview_id, consent: true } })).body.code, "plugin.preview_unknown", "a preview is used up by its confirmation");
-  const again = (await env.send<{ preview_id: string }>("/api/plugin-trust/install/preview", { body: { bundle } })).body;
-  const installed = await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: again.preview_id, consent: true } });
+  // B-13: a confirmation the person can correct (no consent yet) leaves the preview for the next try; an install uses it up.
+  const installed = await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: shown.preview_id, consent: true } });
   assert.equal(installed.status, 200, JSON.stringify(installed.body));
+  assert.equal((await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: shown.preview_id, consent: true } })).body.code, "plugin.preview_unknown", "a preview is used up by its installation");
   const after = await env.overview();
   const plugin = after.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID)!;
   assert.deepEqual([plugin.trust, plugin.publisher_signature, plugin.manifest_available, plugin.permissions.map(item => item.permission)], ["pinned", publisher.identity, true, ["storage:private"]]);

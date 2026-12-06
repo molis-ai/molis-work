@@ -197,10 +197,9 @@ export class AssistantRoundMaterials {
         ...lines].join("\n")));
     }
     // Background work it started: those still running, and those that ended since its latest round began.
-    const jobs = await this.link.jobs.material(work).catch(() => undefined);
+    // What its sub-tasks handed back that it has not had yet (marked with the rest once the round has started). The two are read at once (B-08).
+    const [jobs, handed] = await Promise.all([this.link.jobs.material(work).catch(() => undefined), this.link.delegations.material(work)]);
     if (jobs) dynamic.push(...chunked({ title: "后台任务" }, "jobs", jobs));
-    // What its sub-tasks handed back that it has not had yet (marked with the rest once the round has started).
-    const handed = await this.link.delegations.material(work);
     if (handed) dynamic.push(handed);
     // Professional roles this work may hand a part to (choosable here now): semi-static per scope, so it sits before `situation`.
     const rolesText = !work.delegated_by && this.ports.characters && work.executor.kind !== "plugin"

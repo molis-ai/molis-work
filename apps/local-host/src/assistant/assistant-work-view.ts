@@ -78,6 +78,8 @@ export async function listWorkViews(store: AssistantStore, ports: AssistantServi
 
 export async function readWorkView(workId: string, store: AssistantStore, ports: AssistantServicePorts, actorId: string, link: WorkViewLinks): Promise<AssistantWorkView> {
     const work = await link.reads.named(store.get(actorId, workId));
+    // Suggestions whose moment has passed are put away while the rest of the view is read (B-08), and before its cards are listed.
+    const swept = link.offers.sweep(work).then(() => null, (error: unknown) => ({ error }));
     // One work, whoever ran each round: the Assistant's own session, and the executor's session it carries or handed to.
     const assistant = work.session_id ? await link.reads.assistantPart(work) : null;
     const carried = await link.dispatcher.carried(work).catch(() => null);
@@ -99,7 +101,8 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const memory_candidates = await link.memory.memoryCandidates(work.work_id).catch(() => null);
     const { changes: memory_changes } = await link.memory.memoryTrail(work, rounds, store.rounds(work.work_id), assistant?.memory ?? new Map()).catch(() => ({ changes: [] as MemoryChange[] }));
     const usage = work.executor.kind === "plugin" ? null : await link.budget.workUsage(work).catch(() => null);
-    await link.offers.sweep(work);
+    const sweepFailed = await swept;
+    if (sweepFailed) throw sweepFailed.error;
     return { work: link.reads.publicWork(shown, state), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
       cards: store.cards(work.work_id).map(card => cardView(card)), objects: await link.reads.workObjects(work), ...(delegated.length ? { delegated } : {}),
       ...(scheduled.length ? { scheduled } : {}), ...(claim ? { schedule_survives_close: claim.survives_window_close } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),

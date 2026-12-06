@@ -510,6 +510,51 @@ export async function locateJsonlSessionFile<TCheck extends { candidate: boolean
   return null;
 }
 
+/** Where each session's file was last found, by root and session id (B-11): read again only when the file is no longer there or no longer it. */
+const LOCATED_MAX = 256;
+const locatedFiles = new Map<string, string>();
+
+/**
+ * A session's JSONL file under `root`. The file found last time is checked first (one `stat`, then the same check a walk's candidates
+ * get); only when it is gone or no longer this session is the root walked again, `maxDepth` deep.
+ */
+export async function findJsonlSessionFile<TCheck extends { candidate: boolean; stem: string }>(
+  ports: SessionsPorts,
+  root: string,
+  nativeId: string,
+  classify: (relative: string, fileName: string) => TCheck,
+  signal: AbortSignal,
+  maxDepth: number,
+  options?: Parameters<typeof locateJsonlSessionFile<TCheck>>[6],
+): Promise<{ relative: string; check: TCheck } | null> {
+  const key = `${root}\0${nativeId}`;
+  const remembered = locatedFiles.get(key);
+  if (remembered !== undefined) {
+    locatedFiles.delete(key);
+    const stat = await ports.files.stat(root, remembered, signal);
+    if (stat) {
+      const name = remembered.slice(remembered.lastIndexOf("/") + 1);
+      const entry: SessionDirectoryEntry = { name, kind: "file", size: stat.size, mtime_ms: stat.mtime_ms };
+      const found = await locateJsonlSessionFile(ports, root, [{ relative: remembered, entry }], nativeId, classify, signal, options);
+      if (found) {
+        locatedFiles.set(key, found.relative);
+        return found;
+      }
+    }
+  }
+  const walked = await walkFilesUnderRoot(ports, root, signal, maxDepth);
+  const found = await locateJsonlSessionFile(ports, root, walked.files, nativeId, classify, signal, options);
+  if (found) {
+    locatedFiles.set(key, found.relative);
+    while (locatedFiles.size > LOCATED_MAX) {
+      const oldest = locatedFiles.keys().next().value;
+      if (oldest === undefined) break;
+      locatedFiles.delete(oldest);
+    }
+  }
+  return found;
+}
+
 type JsonlRecordKind =
   | "housekeeping"
   | "sidechain"

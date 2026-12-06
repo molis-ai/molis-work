@@ -359,6 +359,9 @@ test("RAC-382 S-84 a preview needs the person's consent, belongs to its project,
     assert.equal(preview.publisher.key_id, publisher.identity);
     await assert.rejects(h.service.confirm({ preview_id: preview.preview_id, consent: false }, who), refused("plugin.consent_required"));
     h.nothingWritten();
+    // B-13: the refusal leaves the preview to its owner: another project still cannot use it.
+    await assert.rejects(h.service.confirm({ preview_id: preview.preview_id, consent: true }, { ...who, project_id: "another-project" }), refused("plugin.preview_unknown"));
+    h.nothingWritten();
     const other = await h.service.preview({ bundle }, who);
     await assert.rejects(h.service.confirm({ preview_id: other.preview_id, consent: true }, { ...who, project_id: "another-project" }), refused("plugin.preview_unknown"), "a preview belongs to its project");
     h.nothingWritten();
@@ -371,6 +374,24 @@ test("RAC-382 S-84 a preview needs the person's consent, belongs to its project,
     const next = await h.service.preview({ bundle: signedPackage(publisher, undefined, { version: "1.1.0" }) }, who);
     await h.service.confirm({ preview_id: next.preview_id, consent: true }, who);
     assert.equal(h.installed.length, 2);
+  } finally { await h.done(); }
+});
+
+test("RAC-382 S-84 B-13 a confirmation refused because kept data cannot be read leaves the preview to its owner's next answer", async () => {
+  const h = await harness();
+  try {
+    const publisher = newPublisher(), bundle = signedPackage(publisher);
+    // An earlier version was uninstalled with its data kept, and this one does not say it reads that data.
+    const manifest = bundle.payload.manifest as PluginManifest;
+    h.projectRecords.push({ ...installRecord(manifest), version: "0.1.0", state: "uninstalled", retain_private_data: true, uninstalled_at: AT });
+    const preview = await h.service.preview({ bundle }, who);
+    assert.equal(preview.kept_data_incompatible, true);
+    for (const attempt of [1, 2]) {
+      await assert.rejects(h.service.confirm({ preview_id: preview.preview_id, consent: true }, who), refused("plugin.kept_data_incompatible"), `attempt ${attempt}: asked again, not unknown`);
+      h.nothingWritten();
+    }
+    assert.equal(h.service.readPreview(preview.preview_id, who).preview_id, preview.preview_id, "the preview is still held for its owner");
+    await assert.rejects(h.service.confirm({ preview_id: preview.preview_id, consent: true }, { ...who, project_id: "another-project" }), refused("plugin.preview_unknown"));
   } finally { await h.done(); }
 });
 

@@ -354,16 +354,16 @@ export class PluginInstallService {
 
   /**
    * `complete` is a trusted owner commit supplied by Host composition, never by the preview or action input.
-   * Installs what a preview showed. The preview is used up by this call, whatever happens.
+   * Installs what a preview showed. An answer the person can correct (no consent yet, kept data not yet chosen) leaves the preview for
+   * the next try (B-13); from the first install step on, the preview is used up, whatever happens.
    */
   async confirm(input: PluginInstallConfirmInput, who: PreviewOwner, caller?: ActionExecutionContext, complete?: () => void): Promise<PluginInstallConfirmResult> {
     if (input.discard_kept_data === true) assertPackageDiscardEntry(caller, input.preview_id);
     const held = requireHeldPreview(this.held.get(input.preview_id), who);
-    this.held.delete(input.preview_id);
     if (input.consent !== true) throw pluginErrors.consent_required('安装前请确认插件要使用的权限');
-    if (input.discard_kept_data === true) {
-      if (!held.view.kept_data_incompatible) throw pluginErrors.preview_unknown('请重新查看要安装的版本');
-    } else if (held.view.kept_data_incompatible) throw pluginErrors.kept_data_incompatible('这个版本无法读取上次卸载时保留的数据');
+    if (input.discard_kept_data !== true && held.view.kept_data_incompatible) throw pluginErrors.kept_data_incompatible('这个版本无法读取上次卸载时保留的数据');
+    this.held.delete(input.preview_id);
+    if (input.discard_kept_data === true && !held.view.kept_data_incompatible) throw pluginErrors.preview_unknown('请重新查看要安装的版本');
     // The agreement covers every permission the preview listed (install means grant, user decision 2026-11-28): there is no choice per permission.
     return this.confirmHeld(held, caller, undefined, complete);
   }

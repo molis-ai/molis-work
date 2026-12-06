@@ -10,6 +10,8 @@ import { createPositionCorrections } from "./project-position-corrections.js";
 import { positionMenuKey } from "./project-position-menu.js";
 import { createPositionPeek } from "./project-position-peek.js";
 import type { mountHomePages } from "./project-home-pages.js";
+import type { HomeLayout, HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { editLayout, homeBlocks, layoutWord, type LayoutEdit } from "./project-home-layout.js";
 
 import { renderCheckSummary, renderCompareAdoptBar, renderEditConflict } from "@molis-ai/molis-work-design-system/home-page-adoption";
 import type { installRenderers } from "./mainline-ui.js";
@@ -201,8 +203,11 @@ export function mountHome(host: HomeHost) {
     refresh: async () => sync() });
   let display: SurfaceHomeDisplay | null = null, reading: AbortController | null = null, clicking: AbortController | null = null;
   let peekOpener: PeekOpener | null = null, shown = false, needsRead = true, receipt: HomeControl | null = null;
-  /** Whether the person opened every row of 「自你上次来」 during this visit. */
+  /** Whether the person opened every row of 「自你上次来」 during this visit, and which plugin blocks they opened past their first rows. */
   let showAll = false;
+  const opened = new Set<string>();
+  /** Whether the person is arranging the page's blocks; a change is saved at once, with one step back. */
+  let adjusting = false, arranging: AbortController | null = null;
   const holder = window.frameElement;
   const visible = () => root.isConnected && !document.hidden && !root.closest("[hidden]") && (!holder || holder.isConnected && !holder.closest("[hidden]"));
   const placement = createPositionPeek(groups, (body, signal) => host.read(body.click ? "/click" : "", body.click ?? body, signal), host,
@@ -238,7 +243,8 @@ export function mountHome(host: HomeHost) {
   const unsafe = (error: unknown) => [401, 403, 404, 409].includes(Number((error as { status?: unknown })?.status));
 
   function paint(result: SurfaceHomeDisplay) {
-    const page = renderHome(result, controls, { since: visit.begin(), readAt: new Date().toISOString(), showAll,
+    const page = renderHome(result, controls, { since: visit.begin(), readAt: new Date().toISOString(), showAll, opened,
+      layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, adjusting,
       settingsHref: section => host.settingsHref?.(section) ?? "#" }, corrections.rendering(result));
     reconcileSurfaceRows(groups, page.column, rowMarkup);
     margin.innerHTML = page.margin;
@@ -370,8 +376,76 @@ export function mountHome(host: HomeHost) {
     } finally { if (reading === request) { reading = null; void applySlices(); } }
   }
 
+  /** Saves the person's layout change and draws the page with it at once; the receipt offers the step back. */
+  async function arrange(change: { change: "save"; layout: HomeLayout } | { change: "undo" | "reset" }, focus?: string) {
+    if (!display || arranging) return;
+    const request = arranging = new AbortController();
+    // Where the person is on the page stays put across the redraw: a field they moved into keeps the focus.
+    const active = root.ownerDocument.activeElement instanceof HTMLElement && groups.contains(root.ownerDocument.activeElement) ? root.ownerDocument.activeElement : null;
+    const keep = active && ["homeLayoutForm", "homeLayoutCount", "homeLayoutTitle", "homeLayoutBody", "homeControl"].flatMap(name => {
+      const value = active.dataset[name];
+      return value === undefined ? [] : [`[data-${name.replace(/[A-Z]/gu, letter => "-" + letter.toLowerCase())}="${CSS.escape(value)}"]`];
+    })[0];
+    try {
+      const state = await host.read<HomeLayoutState>("", { layout: change }, request.signal);
+      if (request.signal.aborted || !display) return;
+      display = { ...display, layout: state };
+      paint(display); primary.apply(); corrections.afterPaint();
+      status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "save" ? "saved" : change.change === "reset" ? "reset-done" : "undone")) + "</p>"
+        + (state.can_undo ? homeButton("layout:undo", layoutWord(change.change === "undo" ? "redo" : "undo")) : "");
+      const target = focus ?? keep;
+      if (target) groups.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+    } catch (error) {
+      if (!request.signal.aborted) { if (unsafe(error)) drop(); caption("refresh-failed", "refresh"); }
+    } finally { if (arranging === request) arranging = null; }
+  }
+  const currentBlocks = () => display ? homeBlocks(display.layout?.layout ?? null,
+    display.groups.flatMap(group => group.kind === "plugin" && group.owner_plugin_id ? [group.owner_plugin_id] : [])) : [];
+  function edit(change: LayoutEdit, focus?: string) {
+    const layout = editLayout(currentBlocks(), change);
+    if (layout) void arrange({ change: "save", layout }, focus);
+  }
+  groups.addEventListener("change", event => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) || !adjusting) return;
+    const { homeLayoutForm: form, homeLayoutCount: count, homeLayoutTitle: title, homeLayoutBody: body } = target.dataset;
+    if (form !== undefined) edit({ kind: "form", index: Number(form), form: target.value as "row" | "card" | "" });
+    else if (count !== undefined) {
+      const value = target.value.trim() === "" ? null : Number(target.value);
+      if (value === null || Number.isSafeInteger(value) && value >= 1) edit({ kind: "count", index: Number(count), count: value });
+    } else if (title !== undefined || body !== undefined) {
+      const index = Number(title ?? body), block = groups.querySelectorAll<HTMLElement>("[data-home-block]")[index];
+      edit({ kind: "text", index, title: block?.querySelector<HTMLInputElement>("[data-home-layout-title]")?.value ?? "",
+        body: block?.querySelector<HTMLTextAreaElement>("[data-home-layout-body]")?.value ?? "" });
+    }
+  });
+
   async function act(key: string, focus: HTMLElement) {
     if (!visible() || clicking) return;
+    if (key === "adjust" || key === "layout:done") {
+      adjusting = key === "adjust";
+      if (!display) return;
+      paint(display); primary.apply(); corrections.afterPaint();
+      groups.querySelector<HTMLElement>(adjusting ? "[data-home-adjust-bar] button" : "[data-home-block], .mw-first-page__section")?.focus({ preventScroll: true });
+      return;
+    }
+    if (key.startsWith("layout:")) {
+      const [, verb, at] = key.split(":"), index = Number(at);
+      if (verb === "undo" || verb === "reset") return arrange({ change: verb });
+      if (verb === "add-text") return edit({ kind: "add-text", block_id: crypto.randomUUID() }, "[data-home-layout-title]");
+      if (verb === "move-up" || verb === "move-down") return edit({ kind: "move", index, by: verb === "move-up" ? -1 : 1 }, `[data-home-control="layout:${verb}:${verb === "move-up" ? index - 1 : index + 1}"]`);
+      if (verb === "toggle") return edit({ kind: "toggle", index }, `[data-home-control="layout:toggle:${index}"]`);
+      if (verb === "remove") return edit({ kind: "remove", index });
+      return;
+    }
+    if (key.startsWith("more:") || key.startsWith("less:")) {
+      const block = key.slice(5);
+      if (key.startsWith("more:")) opened.add(block); else opened.delete(block);
+      if (!display) return;
+      paint(display); primary.apply(); corrections.afterPaint();
+      groups.querySelector<HTMLElement>(`[data-home-control="${CSS.escape((key.startsWith("more:") ? "less:" : "more:") + block)}"]`)?.focus({ preventScroll: true });
+      return;
+    }
     if (key === "refresh") {
       if (display) caption("refreshing");
       await syncAll();
@@ -473,6 +547,9 @@ export function mountHome(host: HomeHost) {
     needsRead = true;
     visit.end();
     showAll = false;
+    opened.clear();
+    adjusting = false;
+    arranging?.abort();
     cancel(true);
   };
   const visibility = () => {

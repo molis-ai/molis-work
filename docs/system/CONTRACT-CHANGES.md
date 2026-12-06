@@ -1,5 +1,7 @@
 # 合同变更流程
 
+2026-12-06 首页按人排块（第 113 批首页第一刀）。`system.surfaces` 新增 `surfaces.home-layout.read@1`、`.save@1`、`.undo@1`、`.reset@1`（本人与为本人工作的助理可用，`local_write`，不比对版本），合同 `HomeLayout` / `HomeBlock` / `HomeLayoutState` 在 `services/surface-composition`。项目库基线新增 `home_layouts` 表与 `home_layouts` 个人配置日志，同步集合 `system.home-layouts / home_layouts / 1` 只在本人设备间走。首页读取回包多一个 `layout`；`/api/host/surface-home` 收 `{ layout: { change: "save", layout } | { change: "undo" | "reset" } }`。「自你上次来」「下一步」与开头一行的 6/4/3 改为块上的「先显示几条」，平台不设上限。没有由拒变放的改动。旧开发 Home 按现行基线重建。
+
 2026-12-05 插件安装按 UUID 唯一登记。调用方提交 `{ payload: { manifest, files } }`，作者显示名为 `publisher.publisher_id`。CLI 只需打包；发布者密钥、签包命令、本机签包动作、验签导出及相应错误码均已删除。安装预览返回 `already_installed`、当前项目是否已有同一内容的 `already_installed_here` 和 `replacing_version`。内容相同且已在本分区安装时可直接结束；内容改变时由本人确认该次预览。随应用提供的包通过 UUID 和 `package_digest` 引用。安装记录、默认连线、分区库、导出及同步使用同一个插件 UUID，同步集合的命名空间为 `[plugin_id, collection_id, schema_version]`。OAuth 连接以声明插件 UUID 和端点指纹绑定；同步句柄按当前已确认包摘要失效。修复使用安装记录中的整包摘要。旧开发 Home 按现行基线重建。
 
 2026-12-05 中央账号同步 Auth v1（合同包 2.0.0）。移除旧配置字段 `policyProfile`、计费 DTO 和对应账号动作。安装与 Home 不再读取旧登录记录，使用者需重新登录。Work 的租户和审计动作保留，订阅与席位转至账号中心。

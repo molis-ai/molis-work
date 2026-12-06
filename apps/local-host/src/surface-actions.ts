@@ -10,9 +10,9 @@ import { type PresentationOverviewPage, type PresentationValues, type Presentati
 import { readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
-import { surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { homeLayoutActions, surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { attentionSurfaceEntries } from "./attention-reader.js";
-import { createSurfaceCorrections, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import { createHomeLayouts, createSurfaceCorrections, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import type { HomePluginHost } from "./home-plugins.js";
 import { hostLog } from "./host-log.js";
 import type { PlacementHost } from "./placement-actions.js";
@@ -63,7 +63,7 @@ async function surfacePlugins(ports: SurfaceHostPorts, current: () => void): Pro
 }
 
 /** What the project's surface provider registers, reserved from the Host's start (`platformActions()`). */
-export const SURFACE_ACTION_DEFINITIONS: readonly ActionDefinition[] = Object.values(surfaceCompositionActions);
+export const SURFACE_ACTION_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(surfaceCompositionActions), ...Object.values(homeLayoutActions)];
 
 export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRegistration {
   const { reference: { project_id: projectId }, store, client } = ports;
@@ -130,12 +130,27 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       diagnostic: (event, details) => hostLog.warn("surfaces", event, undefined, details),
     };
   };
+  // The person's home layout: theirs in this project, read and changed by them or the assistant working for them.
+  const layout = (caller: ActionExecutionContext) => {
+    const current = () => {
+      if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "调用上下文与项目不一致");
+      if (!store.db.open) throw new ActionError("actions.host_closed", "项目运行环境已关闭");
+      caller.signal?.throwIfAborted();
+      requireSynchronous(caller.assert_authority_current?.());
+    };
+    current();
+    return { layouts: createHomeLayouts(store.db, caller), control: { beforeEffect: caller.beforeEffect, current }, now: () => ports.now().toISOString() };
+  };
   return {
     provider: { provider_id: SURFACES_PROVIDER_ID, kind: "system", title: "操作面组合", title_text: { owner: "workbench", key: "workbench.provider.surfaces" }, project_id: projectId },
     definitions: SURFACE_ACTION_DEFINITIONS,
     handlers: [
       bindActionHandler(surfaceCompositionActions.compose, (input, caller) => service.compose(input, forCall(caller, input.slot.kind))),
       bindActionHandler(surfaceCompositionActions.correct, (input, caller) => service.correct(input, forCall(caller, input.slot.kind))),
+      bindActionHandler(homeLayoutActions.read, (_input, caller) => layout(caller).layouts.read()),
+      bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return layouts.save(input.layout, control, now); }),
+      bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return layouts.undo(control, now); }),
+      bindActionHandler(homeLayoutActions.reset, (_input, caller) => { const { layouts, control, now } = layout(caller); return layouts.reset(control, now); }),
     ],
   };
 }

@@ -6,7 +6,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contrac
 import { attentionContentReplicationDefinition } from '@molis-ai/molis-work-module-attention-resumption';
 import { FUNCTIONS_HOME_STORE, FUNCTIONS_STORE_BASELINE, judgmentConfigReplica } from '@molis-ai/molis-work-module-judgment-rules';
 import { blueprintConfigReplica, BLUEPRINTS_BASELINE, BLUEPRINTS_STORE } from '@molis-ai/molis-work-service-blueprints';
-import { SURFACE_CONFIG_JOURNAL, surfaceConfigOwner } from '@molis-ai/molis-work-service-surfaces';
+import { HOME_LAYOUT_JOURNAL, homeLayoutOwner, SURFACE_CONFIG_JOURNAL, surfaceConfigOwner } from '@molis-ai/molis-work-service-surfaces';
 import { personSettingsChanged } from './plugin-partition-services.js';
 import { PERSON_SETTINGS_BASELINE, PERSON_SETTINGS_STORE, personSettingsConfigReplica, type PersonSettingsInstallation } from '@molis-ai/molis-work-service-person-settings';
 import { createSyncConflictState, createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
@@ -101,6 +101,11 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
     projectPlatformSyncRegistration({
       owner: 'surfaces', journal: SURFACE_CONFIG_JOURNAL, denied: '呈现组合的同步授权或项目已变化', locate: projectLink,
       replica: (db, id, scope, authorize) => personalConfigReplica(db, SURFACE_CONFIG_JOURNAL, { spaceId: scope, authorize }, surfaceConfigOwner(db, id, actor)),
+    }, home, spaceId, check, catalog, readCatalog, selected),
+    // The person's home layout: only the person's own row, only to the person's own devices (batch 113 home cut 1).
+    projectPlatformSyncRegistration({
+      owner: 'home-layouts', journal: HOME_LAYOUT_JOURNAL, denied: '首页排法的同步授权或项目已变化', locate: projectLink,
+      replica: (db, id, scope, authorize) => personalConfigReplica(db, HOME_LAYOUT_JOURNAL, { spaceId: scope, authorize }, homeLayoutOwner(db, id, actor)),
     }, home, spaceId, check, catalog, readCatalog, selected),
     projectPlatformSyncRegistration({
       owner: 'attention', journal: ATTENTION_KIND, denied: '注意事项的同步授权或项目已变化', locate: projectLink,

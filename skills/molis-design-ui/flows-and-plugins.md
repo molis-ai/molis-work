@@ -11,7 +11,7 @@
 | **缺模型 / 缺连接去设置再回来** | `host.returns.go({ kind, ... }, { draft_key, step })` + `arrived()` + `renderResumePrompt` + 监听 `document` 的 `molis-work:model-ready` | 去设置前若在模态 `<dialog>` 内先关模态；重开模态前必须同时验 `root.getClientRects().length && getComputedStyle(root).visibility === 'visible'`；桌面端绝不跳系统浏览器 |
 | **唤起右侧栏某视图** | `molis:side-open { tab, view }`（iframe 内用同名 `postMessage`）；随文档变化的侧栏声明 `context_binding: "focused-object"` 并带递增 `context_epoch` | 收起保持收起，切文档不抢走用户选中的普通工具 |
 | **跨模块页内事件** | 登记在 `packages/contracts/src/platform/dom-events.ts` 的 `CustomEvent`（新增事件与发它的代码同一改动登记；`113-2` 起不再机器核对，评审时看）；`molis-work:open-settings-section` 派发在 `document`（非 `window`） | 禁止私发未登记全局事件；外部会话「整理」等协作留在工作台内不整页硬跳丢分屏 |
-| **让对象出现在首页、搜索、引用与速览** | 在 Manifest 声明 `manifest.presentation`（`row / card / peek / overview`）+ 搜索条目与对象读取器 | 速览拉取失败必须在弹窗内给错误与重试，严禁静默关闭 |
+| **让对象出现在首页、搜索、引用与速览** | 在 Manifest 声明 `manifest.presentation`（`row / card / peek / overview`）+ 搜索条目与对象读取器 | 速览拉取失败必须在弹窗内给错误与重试，严禁静默关闭。首页是每人一份的「块」排法（第 113 批首页第一刀，`surfaces.home-layout.*@1`）：页面自己的块（开头几句、自你上次来、大纲、下一步）、每个插件一块（默认隐藏，本人在「调整」里显示、换行或卡片、定先显示几条）、本人写的文字块；改了立即生效、给撤销与「恢复默认」，不弹确认。插件只交 `overview` 与对象，不为首页另造入口或排版 |
 | **向统一输入框供源 / 挂载选区工具** | 动作声明 `composer_source`；编辑器选区发 `molis:context-tools` | 不自建第二个底部输入框或私绘选区浮条 |
 | **AI 问人 / 操作卡 / 审批与权限** | 问卷走 `ask-user` + `agentQuestionHtml`（支持卡内直接提交）；建议步走 `suggest-action` + `agent.offers.run`；权限/审批与跨时间授权全部收口至平台统一轻量权限服务层（UnifiedPermissionService）与统一「该你」卡叠：主按钮「允许（长期有效）」（卸载重装不清理、零 TTL）、次按钮「仅允许本次」，支持批量审批逐项勾选；自然 UI 点击/安装/设目录读写**行为即授权**直行 | 严禁按翻译后的中文字段名过滤审批字段，一律用结构化枚举键；禁止把首次授权赶去设置页，拒绝一条不连坐取消已勾选的兄弟动作，禁止为自然 UI 操作叠加二次确认弹窗 |
 | **对象转换 / 发送到别处** | 走 `horizontal/placement` 公开动作与统一 `host.showToast` | 不跨插件直接 import 内部模块或操作另一插件数据库表 |

@@ -60,7 +60,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
     personSettingsRevision: () => JSON.stringify(databaseStamp(homeSqlitePath(home, 'plugin-runtime'))) });
   for (const registration of configuration) await registration.refresh();
   const projectConfiguration = new Set(PLATFORM_SYNC_COLLECTIONS
-    .filter(row => row.owner === 'surfaces' || row.owner === 'attention').map(row => syncNamespace(row.selection)));
+    .filter(row => row.owner === 'surfaces' || row.owner === 'home-layouts' || row.owner === 'attention').map(row => syncNamespace(row.selection)));
   children = [approvals, guidance, acceptance, ...projectPlugins, ...versions, ...plugins,
     ...configuration.filter(row => projectConfiguration.has(syncNamespace(row.selection)))];
   const runtimeAuthority=personalRuntimeSyncAuthority({home,spaceId:space.spaceId,authorize:check,policy:()=>service.policy(),withCatalog,readCatalog,hasArtifact,hasReference});

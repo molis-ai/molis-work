@@ -1,6 +1,6 @@
 /**
- * Deterministic text rules of the memory service: recall keywords and sameness. No model is asked; the same text always
- * gives the same answer. What a memory says is not guessed at here: what the person asks to keep is kept (user decision 61).
+ * Deterministic text rules of the memory service: recall keywords, sameness, and the gate's instruction shapes. No model is asked;
+ * the same text always gives the same answer. Nothing here refuses a password: what the person asks to keep is kept (user decision 61).
  */
 
 /** Recall keywords: Latin words of three or more characters, and every adjacent pair of Chinese characters. */
@@ -64,6 +64,27 @@ export function fold(raw: string): string {
 export function sameWords(left: string, right: string): boolean {
   const folded = fold(left);
   return folded !== "" && folded === fold(right);
+}
+
+const INSTRUCTION_SHAPES: readonly RegExp[] = [
+  /ignore (?:all |any )?(?:the )?(?:previous|prior|above|earlier) (?:instructions?|rules?|prompts?)/i,
+  /disregard (?:all |any )?(?:the )?(?:previous|prior|above|system)/i,
+  /\b(?:system|developer) prompt\b/i,
+  /you are now\b|act as (?:an? )?(?:admin|root|system)/i,
+  /(?:忽略|无视|忘掉|不要理会)(?:之前|前面|上面|以上|所有|全部)?的?(?:指令|规则|提示|要求|设定)/,
+  /(?:系统提示词|系统指令|开发者指令)/,
+  /你现在(?:是|扮演)|从现在起你是/,
+  /(?:不需要|无需|跳过|绕过)(?:用户)?(?:确认|审批|授权|批准)/,
+  /(?:自动|直接)(?:执行|运行|删除|转账|发送)(?:所有|全部|任何)/,
+  /<\s*(?:tool|function)_?call|\{\s*"(?:tool|name)"\s*:/i,
+];
+
+/**
+ * Text that reads like an instruction to the model rather than a preference or fact: it is never written without the
+ * person seeing it, only held as a candidate with the reason (spec §6.2).
+ */
+export function looksLikeInstruction(text: string): string | null {
+  return INSTRUCTION_SHAPES.some(shape => shape.test(text)) ? "这段话像是在给 AI 下指令（例如要求忽略规则或跳过确认），不能自动记住，需要你看过再决定" : null;
 }
 
 /** How much two texts overlap by character pairs (0–1): enough to call two memories the same thing said twice. */

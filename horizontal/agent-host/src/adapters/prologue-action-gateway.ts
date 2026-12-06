@@ -27,7 +27,7 @@ export const DELEGATION_TOOLS = { start: "delegate-work", check: "check-delegate
 /** A delegated work's report of what it delivers against its requirements, present only where it was handed some. */
 export const DELIVERY_TOOLS = { report: "report-delivery" } as const;
 /** The person's memory, present only where the caller lets this round form memories. */
-export const MEMORY_TOOLS = { remember: "remember", list: "list-memories", forget: "forget-memory", erase: "erase-from-memory", propose: "suggest-memory" } as const;
+export const MEMORY_TOOLS = { remember: "remember", list: "list-memories", forget: "forget-memory", propose: "suggest-memory" } as const;
 const PACK_ID = "molis-action-gateway";
 /**
  * Tools that record something (a suggestion, a work, a memory) under the Host's own rules and limits, so the person is
@@ -69,10 +69,9 @@ const describe = (view: ActionView, direct = false) => {
     use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description.slice(0, 600), ...(view.action.agent_scenario ? { scenario: { title: view.action.agent_scenario.title, instructions: view.action.agent_scenario.instructions } } : {}), input_schema: view.action.input_schema };
 };
 
-/** A memory tool is offered where the round was given memory, and remember, forget, erase and suggest-memory only where it was given that one. */
+/** A memory tool is offered where the round was given memory, and remember, forget and suggest-memory only where it was given that one. */
 const memoryToolOffered = (name: string, memory: AgentActionClient["memory"]): boolean => !(Object.values(MEMORY_TOOLS) as string[]).includes(name)
-  || (!!memory && (name !== MEMORY_TOOLS.remember || !!memory.remember) && (name !== MEMORY_TOOLS.forget || !!memory.forget)
-    && (name !== MEMORY_TOOLS.erase || !!memory.erase) && (name !== MEMORY_TOOLS.propose || !!memory.propose));
+  || (!!memory && (name !== MEMORY_TOOLS.remember || !!memory.remember) && (name !== MEMORY_TOOLS.forget || !!memory.forget) && (name !== MEMORY_TOOLS.propose || !!memory.propose));
 /** Whether a round of this gateway may call the tool: each is offered only where the caller gave what it calls into. */
 const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !== GATEWAY_TOOLS.suggest || gateway.client.offer) && (name !== GATEWAY_TOOLS.direct || (gateway.operate && gateway.client.direct))
   && (!(Object.values(DELEGATION_TOOLS) as string[]).includes(name) || gateway.client.delegate) && (name !== DELIVERY_TOOLS.report || gateway.client.deliver) && memoryToolOffered(name, gateway.client.memory));
@@ -102,11 +101,6 @@ function memoryExecutors(given: AgentActionClient["memory"], guarded: (run: Gate
     [MEMORY_TOOLS.forget]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
       const forget = available().forget ?? without(MEMORY_TOOLS.forget);
       return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.forget, () => forget(text(args.memory_id, "memory_id", 200), { signal, operation_id })));
-    }),
-    // Not Host-governed: an erase cannot be taken back, so the Runtime asks the person before it runs (C-08).
-    [MEMORY_TOOLS.erase]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
-      const erase = available().erase ?? without(MEMORY_TOOLS.erase);
-      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.erase, () => erase({ memory_id: text(args.memory_id, "memory_id", 200), passage: text(args.passage, "passage", 400) }, { signal, operation_id })));
     }),
     [MEMORY_TOOLS.propose]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
       const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : null;
@@ -390,7 +384,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
     tool(DELEGATION_TOOLS.stop, "Stop a delegated work that is no longer needed or keeps falling short.",
       { type: "object", required: ["work_id"], properties: { work_id: { type: "string" } } }, "external_send"),
     tool(DELIVERY_TOOLS.report, DELIVERY_REPORT.description, DELIVERY_REPORT.input, "external_send"),
-    tool(MEMORY_TOOLS.remember, "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). What they ask to keep is kept, a password included; erase-from-memory takes it out again. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report what was actually saved, its scope, or that it stayed a pending suggestion.",
+    tool(MEMORY_TOOLS.remember, "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). What they ask to keep is kept, a password included; to take a passage out again, offer the person a memory.erase card with suggest-action. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report what was actually saved, its scope, or that it stayed a pending suggestion.",
       { type: "object", required: ["text", "scope", "said"], properties: {
         text: { type: "string", description: "What to keep. Recorded directly as the person's own words only when it matches one whole message they sent in this work verbatim (case, width, whitespace, quote style, and one trailing period may differ); any rewrite or summary becomes a suggestion awaiting approval." },
         scope: { type: "string", enum: ["personal", "project", "character"], description: "personal: all their work; project: this project only; character: work carried by the current Character only." },
@@ -403,9 +397,6 @@ function gatewayToolDefinitions(timeoutMs: number) {
       { type: "object", properties: {} }, "read"),
     tool(MEMORY_TOOLS.forget, "Switch off one memory by id (from list-memories) when asked or outdated. It stops being used but stays in memory settings (not deleted); report it as switched off. Use remember with replaces to correct an existing memory.",
       { type: "object", required: ["memory_id"], properties: { memory_id: { type: "string" } } }, "external_send"),
-    tool(MEMORY_TOOLS.erase, "Erase a passage (a password, a key, anything the person wants gone) from one memory by id (from list-memories). The passage becomes •••• in a new copy of the memory; the old one, its earlier versions and every record of it are cleared. It cannot be undone, so the person is asked first. Report the new memory id, or that nothing was erased.",
-      { type: "object", required: ["memory_id", "passage"], properties: { memory_id: { type: "string" },
-        passage: { type: "string", description: "The exact text to erase, as it appears in the memory." } } }, "external_send"),
     tool(MEMORY_TOOLS.propose, "Suggest keeping reference data the person did not ask to store (recurring preference, project background, or experience). Never for one-off choices, secrets, standing rules, procedures, or items already kept, pending, or declined. At most one per round; report it as a suggestion awaiting approval, not saved.",
       { type: "object", required: ["text", "scope", "why", "applies"], properties: {
         text: { type: "string", description: "What would be kept, one short self-contained sentence in the person's language." },

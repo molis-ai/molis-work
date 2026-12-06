@@ -85,7 +85,16 @@ export class MemoryMoves {
     const move = previous ?? operations.begin(caller, `${kind}-create`, { kind: "append", scope: to, owner: target.owner });
     if (move.kind !== "append" || move.scope !== to || move.owner !== target.owner || move.phase === "closed")
       throw memoryErrors.conflict("原操作的新记忆已关闭或与本次不一致");
-    let destination: Located;
+    let destination: Located | undefined;
+    // From here an erase has (or may have) written its cleaned copy while the original, passage and all, is still there until the purge
+    // below finishes: a stop or failure in between is said as exactly that, never as an ordinary error the person could read as "not done".
+    const unfinished = (error: unknown): never => {
+      if (kind !== "erase") throw error;
+      throw memoryErrors.unavailable("抹掉没有做完：原来那条记忆（还带着这段内容）还在，抹掉后的新一条可能已经存好。请用同一个操作再试一次把它做完，或到记忆设置里删掉原来那条",
+        { operation_id: caller.operation_id, erase: "incomplete", original_memory_id: request.memory_id,
+          ...(destination ? { memory_id: destination.entry.memory_id } : {}), cause: (error as { code?: unknown } | null)?.code ?? null });
+    };
+    try {
     if (move.result?.memory_id) {
       const found = (await scopes.located(caller, to, target.owner)).find(item => item.entry.memory_id === move.result!.memory_id);
       if (!found || found.entry.version !== move.result.version) throw memoryErrors.conflict("移动目标已有变化，不能把后来版本当成原移动结果");
@@ -96,16 +105,18 @@ export class MemoryMoves {
       preferences.assertEnabled(caller.actor_id, target);
       destination = await this.create(caller, located, target, stamp.at, move.operation_id, kind, rewrite);
       caller.signal?.throwIfAborted();
+      const created = destination;
       ledger.transaction(() => {
-        operations.committed(caller, move, { memory_id: destination.entry.memory_id, version: destination.entry.version });
-        ledger.addRevision(destination.entry.memory_id, { version: destination.entry.version,
+        operations.committed(caller, move, { memory_id: created.entry.memory_id, version: created.entry.version });
+        ledger.addRevision(created.entry.memory_id, { version: created.entry.version,
           change: "created", by: "person", at: stamp.at });
       });
     }
     await this.ports.purge(caller, source, stamp.expected_version!, target.moved ? to as "personal" | "project" : undefined);
+    } catch (error) { unfinished(error); }
     caller.signal?.throwIfAborted();
-    const change = this.ports.record(caller, destination, kind);
-    return { memory: scopes.item(destination), change: changeView(change) };
+    const change = this.ports.record(caller, destination!, kind);
+    return { memory: scopes.item(destination!), change: changeView(change) };
   }
 
   private async create(caller: MemoryCaller, original: Located, target: { scope: MemoryScope; owner: string; project: string | null }, at: string, operation_id: string,

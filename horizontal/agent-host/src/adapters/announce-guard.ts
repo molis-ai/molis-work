@@ -131,7 +131,7 @@ export function noteRoundEvent(facts: RoundFacts, event: { type: string; [key: s
  * Tools that act in the person's world when they return: the Host-governed records, and acting on a page or an app.
  * Keeping and forgetting a memory are counted by what they really did (a forget may return having switched nothing off).
  */
-const ACTING_TOOLS = new Set([...HOST_GOVERNED_TOOLS.filter(name => name !== MEMORY_TOOLS.remember && name !== MEMORY_TOOLS.forget), MEMORY_TOOLS.erase, "surface-act"]);
+const ACTING_TOOLS = new Set([...HOST_GOVERNED_TOOLS.filter(name => name !== MEMORY_TOOLS.remember && name !== MEMORY_TOOLS.forget), "surface-act"]);
 /** Whether a returned call this round recorded or acted on something (a capability change is judged by its effect, a memory by its count). */
 export function actedThisRound(facts: RoundFacts, options: { readonly except?: ReadonlySet<string> } = {}): boolean {
   return facts.calls.some(call => call.ended === "returned" && ACTING_TOOLS.has(call.tool) && !options.except?.has(call.tool));

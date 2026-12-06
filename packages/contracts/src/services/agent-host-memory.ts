@@ -308,7 +308,8 @@ export interface AgentMemoryCapability {
   remove(input: AgentMemoryLocation & AgentMemoryMutation): Promise<void>;
   recall(input: { scope: AgentMemoryEntry["scope"]; owner: string; keywords?: string[]; text?: string; kinds?: string[]; limit?: number }): Promise<Array<{ entry: AgentMemoryEntry; score: number }>>;
   candidates: AgentMemoryCandidateCapability;
-  screen?(text: string): Promise<{ hold: boolean; reasons: string[]; redacted: string }>;
+  /** `vendor_key`: the text carries a vendor key's fixed shape, which the runtime's own content boundary refuses to store (C-02). */
+  screen?(text: string): Promise<{ hold: boolean; reasons: string[]; redacted: string; vendor_key: boolean }>;
   previewBatch(input: { scope: AgentMemoryEntry["scope"]; owner: string; action: "disable" | "remove"; operation_id: string;
     items: readonly { memory_id: string; version: number }[]; signal?: AbortSignal }): Promise<AgentMemoryBatchPreview>;
   applyBatch(input: { preview: AgentMemoryBatchPreview; signal?: AbortSignal }): Promise<AgentMemoryClearResult>;

@@ -914,6 +914,7 @@ export interface AgentMemoryCapability {
         hold: boolean;
         reasons: string[];
         redacted: string;
+        vendor_key: boolean;
     }>;
     previewBatch(input: {
         scope: AgentMemoryEntry["scope"];
@@ -1371,14 +1372,6 @@ export interface AgentMemoryTools {
     }>>;
     forget?(memoryId: string, control: AgentMemoryToolControl): Promise<{
         forgotten: boolean;
-        note?: string;
-    }>;
-    erase?(input: {
-        memory_id: string;
-        passage: string;
-    }, control: AgentMemoryToolControl): Promise<{
-        erased: boolean;
-        memory_id?: string;
         note?: string;
     }>;
     propose?(input: {

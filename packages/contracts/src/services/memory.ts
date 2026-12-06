@@ -604,7 +604,7 @@ export const memoryActions = {
     output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version: number }, MemoryChangeResult>,
   /** User decision 61: what the person asked to keep is kept, a password included; this takes such a passage out again, everywhere memory holds it. */
   erase: { capability_id: "memory.erase", version: 1, operation: "command", action: { ...writes, ...notForPlugins, effect: "destructive", audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_WRITE_PERMISSION],
-    title: "抹掉记忆里的一段内容", description: "把一条记忆里的一段内容（例如密码、密钥）彻底抹掉：这段换成 ••••，其余照旧另存为新的一条；原来那条连同历史版本、召回索引、使用记录、最近变动与由它而来的建议里的这段内容一起清除，不能撤回。passage 要和记忆正文里的写法一字不差。对话原文不归记忆管，不在此列。",
+    title: "抹掉记忆里的一段内容", description: "把一条记忆里的一段内容（例如密码、密钥）彻底抹掉：这段换成 ••••，其余照旧另存为新的一条；原来那条连同历史版本、召回索引、使用记录、最近变动与由它而来的建议里的这段内容一起清除，不能撤回。passage 要和记忆正文里的写法一字不差。对话原文不归记忆管，不在此列。助理不直接执行：用 suggest-action 把它作为卡片交给本人，本人点了才执行。",
     input_schema: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 }, passage: { type: "string", minLength: 1, maxLength: 400, pattern: "\\S" } },
       required: ["memory_id", "expected_version", "passage"] },
     output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version: number; passage: string }, MemoryChangeResult>,

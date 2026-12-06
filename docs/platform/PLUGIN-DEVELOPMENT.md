@@ -1,6 +1,6 @@
 # 本地 Plugin 开发
 
-仓库外的作者可以从完整产品 npm 归档取得公开两包，试跑样例、组包并核对清单与资源。只交技能可直接制作内容包。随产品构建的内置插件另有宿主装配步骤。[安装版作者入门](../../skills/molis-plugin-dev/authoring.md#安装版开发入口) · [技能内容包](../../skills/molis-plugin-dev/skills-and-kits.md) · [内置插件接线](../../skills/molis-plugin-dev/host.md)
+仓库外的作者可以从完整产品 npm 归档取得公开两包，试跑样例、组包并核对清单与资源。只交技能可直接制作内容包。随产品构建的内置插件另有宿主装配步骤。[安装版作者入门](../../skills/molis-plugin-dev/authoring.md#installed-cli-workflow) · [技能内容包](../../skills/molis-plugin-dev/skills-and-kits.md) · [内置插件接线](../../skills/molis-plugin-dev/host.md)
 
 本手册解释动作录取、MCP 和包格式。具体场景的写法由对应章节维护。[界面及输入失败恢复](../../skills/molis-plugin-dev/ui.md) · [个人同步与恢复](../../skills/molis-plugin-dev/sync.md) · [按交付物选择开发路径](../../skills/molis-plugin-dev/SKILL.md)
 
@@ -19,7 +19,7 @@
 
 正文在 `skills/molis-plugin-dev/`（`SKILL.md` 加 `elements.md` / `ui.md` / `host.md` / `authoring.md` / `integrations.md` / `examples.md`），随 npm 包和 `molis-work install` 的 Home release 一起发布。它**不会**在「设置 → AI 与执行工具」里自动挂到 Codex / Claude；外部 Runtime 只经 MCP 接入并按动作目录发现能力（原 `goal-advance` Skill 已于第 44 批删除）。
 
-安装到自己的 Agent 后才能在别的仓库里用；命令、`release_path` 的取法与 npm 包路径见 [Skill「安装」](../../skills/molis-plugin-dev/SKILL.md#安装)。Codex / Claude Code / OpenCode 把目标目录改成各自的 `skills/molis-plugin-dev`。本仓库里 `.cursor/skills/molis-plugin-dev` 已指向这份正文。
+安装到自己的 Agent 后才能在别的仓库里用；命令、`release_path` 的取法与 npm 包路径见 [Skill「安装」](../../skills/molis-plugin-dev/SKILL.md#install)。Codex / Claude Code / OpenCode 把目标目录改成各自的 `skills/molis-plugin-dev`。本仓库里 `.cursor/skills/molis-plugin-dev` 已指向这份正文。
 
 ## 一套标准：官方插件与生成插件
 
@@ -108,7 +108,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 写进成果库的类型要在 Manifest 的 `artifacts.produces` 声明，并满足下面几条（`specs/archive/artifact-positioning` A1、A4b、A7；`AGENTS.md`「成果库只收人要留存、引用的固定版本」）。规则在 `packages/plugin-sdk/src/artifact-declarations.ts`，由 `parsePluginManifest` 在解析时检查，所以 `definePlugin`、命令行 `validate` 与 `create`、Runtime 的安装与升级、本地开发加载走的是同一份；不满足时一次报出全部问题（`plugin.declaration_invalid`，Runtime 安装包成 `plugin.manifest_invalid`）。以前只有内置插件被一个测试（`tests/artifact-type-gate.test.ts`）守着，别的 Manifest 可以产出没人读得了的一版。
 
-- **显示名与多语言 `title_text`**：每个产出类型有非空的 `title`，成果库用它给人看；可同时声明本插件的 `title_text`（`{ "key": "<前缀>.artifacts.type-title" }`，默认语言须提供不超过 80 字的无参单行短句，多语言缺词时按默认语言优雅回退，规则见 [文字与外观](../../skills/molis-plugin-dev/text-and-appearance.md#目录和连接服务的文字)）。
+- **显示名与多语言 `title_text`**：每个产出类型有非空的 `title`，成果库用它给人看；可同时声明本插件的 `title_text`（`{ "key": "<前缀>.artifacts.type-title" }`，默认语言须提供不超过 80 字的无参单行短句，多语言缺词时按默认语言优雅回退，规则见 [文字与外观](../../skills/molis-plugin-dev/text-and-appearance.md#catalog-and-connection-service-text)）。
 - **预览**：每个产出类型有 `preview`，指向本 Manifest 里用 `defineArtifactPreviewAction` 定义的预览查询，并用 `bindArtifactPreview` 绑定处理器（Runtime 要求 Manifest 声明的动作都有处理器）。
 - **固定与比较**：对象可以当场固定成新一版的类型写 `pin`，指向 `defineArtifactPinAction` 定义的命令，且只对一种对象（`subject_kinds` 恰好一个）；写了 `pin` 就必须同时写 `compare`（`defineArtifactCompareAction` 的查询），成果库才能告诉人「原文已改」。
 - **继续**：能从一版成果新建对象的插件，用动作的 `intake.accepts` 声明 `kind: "artifact"` 和具体 `artifact_types`，并兑现动作的业务写入。
@@ -130,7 +130,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 子任务浮窗使用 [SDK 对话适配](../../packages/plugin-sdk/README.md#子任务浮窗对话)。如果等待入口已经返回完整对话，适配器可直接用该投影绘制首屏和更新。尝试额度由 Agent Host 投影是否可增加，页面沿原命令和精确执行引用提交。
 
-**物理隔离单测默认入口（决定 85）**：仓库内新增插件与模块单元测试，默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（与 `IsolatedHostBoundaryError` / `ISOLATED_HOST_CROSS_PLUGIN_DENIED`），`<5 ms` 在内存中启动、**挂载零个无关内置插件**，支持显式 `stubs` 模拟单个跨边界调用，防「改 A 崩 B」；改到存量插件时按童子军法则顺手将其重型整机单测迁移至 `createIsolatedPluginHarness` 并清重复（详见 [`skills/molis-plugin-dev/authoring.md`](../../skills/molis-plugin-dev/authoring.md#测试) 与 [`packages/test-kit/README.md`](../../packages/test-kit/README.md)）。不要在单插件单测里启动整机 `local-host` + 20 个无关内置插件。
+**物理隔离单测默认入口（决定 85）**：仓库内新增插件与模块单元测试，默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（与 `IsolatedHostBoundaryError` / `ISOLATED_HOST_CROSS_PLUGIN_DENIED`），`<5 ms` 在内存中启动、**挂载零个无关内置插件**，支持显式 `stubs` 模拟单个跨边界调用，防「改 A 崩 B」；改到存量插件时按童子军法则顺手将其重型整机单测迁移至 `createIsolatedPluginHarness` 并清重复（详见 [`skills/molis-plugin-dev/authoring.md`](../../skills/molis-plugin-dev/authoring.md#testing) 与 [`packages/test-kit/README.md`](../../packages/test-kit/README.md)）。不要在单插件单测里启动整机 `local-host` + 20 个无关内置插件。
 
 只有在需要验证完整真实安装/运行/卸载链路时，嵌入式集成测试才使用 `@molis-ai/molis-work-app-local-host` 的公共 `runPluginDevelopment(input, options)`：输入是已授权的源码目录、项目、grants（`PluginDevelopmentInput` 没有操作者字段）；options 注入操作者 `actor_id`（嵌入的调用方自己传：这个函数既不固定它，也不读 `input` 里的身份）、真实 Artifact owner、UiHost、Plugin Runtime repository、私有存储工厂，以及 `actions: { registry, client, project_id }`。registry/client 必须来自同一 Host：分别使用 `host.actionRegistry(reference)` 和 `host.syncActionClient(reference)`；项目已打开后才可同步调用。独立测试可显式共享一个 ActionService，不在生产创建临时注册表兜底。它与应用命令使用同一安装/运行/卸载实现，返回 `PluginDevelopmentResult`，不要求导入仓库测试文件。数据库装配属于应用 Host，不属于 SDK 或 CLI。CLI 的 `PluginCliHost.runDevelopment` 是具名的注入接口，不是任意方法总线。命令行的开发入口（`runLocalPluginDevelopment`）复用 Host 函数 `developInPrivateHost`，在本次私有 Host 打开的 reference 中运行。操作者固定为 `local-plugin-developer`，输入中的 `actor_id`、`actor_kind` 或 `audit_actor_id` 在加载代码前拒绝；项目必须匹配 reference。旧开发 typed ID 已删除，插件的 consumes 声明、身份参数或复制的描述符均不能恢复入口。开发状态仍必须带当前 marker，普通非空目录拒绝，只有本次创建的 Host 由本次调用关闭。
 
@@ -372,7 +372,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 
 ## 对象的呈现
 
-对象、字段与四种呈现形态沿用同一份声明。原生插件的读取绑定、手写app 包的固定读取协议和组件板自查，见 [插件开发 Skill · 对象的呈现](../../skills/molis-plugin-dev/ui.md#对象的呈现)。
+对象、字段与四种呈现形态沿用同一份声明。原生插件的读取绑定、手写app 包的固定读取协议和组件板自查，见 [插件开发 Skill · 对象的呈现](../../skills/molis-plugin-dev/ui.md#object-presentation)。
 
 ## 系统搜索
 
@@ -428,7 +428,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 
 ## 能力包：插件在里面怎样出现
 
-「设置 › 能力包」把做一类事要用的东西放在一起看：技能、MCP、工具，以及搭配的角色和角色的提示词。合同是[能力包设计稿](../../specs/capability-pack/contract-design.md)第 4 节；作者的说明在 [`skills-and-kits.md`](../../skills/molis-plugin-dev/skills-and-kits.md#能力包你的插件怎样出现在里面)。
+「设置 › 能力包」把做一类事要用的东西放在一起看：技能、MCP、工具，以及搭配的角色和角色的提示词。合同是[能力包设计稿](../../specs/capability-pack/contract-design.md)第 4 节；作者的说明在 [`skills-and-kits.md`](../../skills/molis-plugin-dev/skills-and-kits.md#kits-how-your-plugin-appears)。
 
 - 插件就是包，Manifest 不加键。条目由各自的事实主人上报（`defineKitReportAction`，`@molis-ai/molis-work-contracts/platform/kit-report`），`horizontal/kit` 只汇总、拼包（`kit.catalog.list@1`，只给本人）。插件一般不写上报；自己另存了提示词、角色或 MCP 的才写，只能报这三类，来源与所属的包由汇总处按安装盖（设计稿第 4.6 节）。
 - 直接调模型的指令可选写 `role_id`（`defineInstructionPrompt`），必须是同一主人声明的角色，否则登记被拒（`agent_definitions.instruction_role_unknown`）；不写归个人助理。
@@ -468,11 +468,11 @@ Host 侧改哪里、调用链怎么走，见 [CLI 与开发 · 对外 MCP](../cl
 
 ## 事件去向的动作名单
 
-Runtime 插件的持久事件总线与这里的判断场景不同。订阅声明和权限属于安装实例；处理器使用 `delivery.signal/beforeEffect()`，等待后写入前复查，不保存发布者的临时调用上下文。游标绑定安装世代，旧发布 client 停止后失效；重装不重放旧工作，处理中断的未知结果隔离而不自动重试。事件处理与外部副作用不能凭游标宣称 exactly-once。具体协议见 [插件平台](PLUGIN-PLATFORM.md) 与 [事件 Skill](../../skills/molis-plugin-dev/elements.md#插件事件总线不是判断场景)。
+Runtime 插件的持久事件总线与这里的判断场景不同。订阅声明和权限属于安装实例；处理器使用 `delivery.signal/beforeEffect()`，等待后写入前复查，不保存发布者的临时调用上下文。游标绑定安装世代，旧发布 client 停止后失效；重装不重放旧工作，处理中断的未知结果隔离而不自动重试。事件处理与外部副作用不能凭游标宣称 exactly-once。具体协议见 [插件平台](PLUGIN-PLATFORM.md) 与 [事件 Skill](../../skills/molis-plugin-dev/elements.md#plugin-event-bus)。
 
 Functions「用在哪」里，首页 / Inbox / Feed 是事件去向：判断本身不改数据，也不在现场长出新按钮。默认建议人点击已有处置。Feed 来源规则另有用户显式配置的 `admission: "inbox"`：Feed 用例消费判断后加入 Inbox（失败或不确定进入待复核），不改变 Functions 的只判断职责，也不授权其他自动动作。旧规则默认 `suggest`。Agent 去向才放「能调、但不长在这张卡片上」的动作（含 MCP 写工具）。
 
-Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等收据归 Pages，Attention 仍归 Inbox 对应 Module。Workbench 助手复用这些 HTTP 动作；未新增对外 MCP 或 Native 事件总线。标签对象恢复与调用约定见 [Host 接线](../../skills/molis-plugin-dev/host.md#信息整理的-host-组合)。
+Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等收据归 Pages，Attention 仍归 Inbox 对应 Module。Workbench 助手复用这些 HTTP 动作；未新增对外 MCP 或 Native 事件总线。标签对象恢复与调用约定见 [Host 接线](../../skills/molis-plugin-dev/host.md#inbox-to-pages-host-composition)。
 
 **判断可推荐的动作，必须是该对象上真实可执行的处置。** 推荐不是执行授权；用户执行建议时仍要准备实际参数并核对当前对象和权限。
 
@@ -482,7 +482,7 @@ Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等�
 
 例如 Feed 捕捉读取原消息，只有规则明确配置自动入箱时才消费相应结果；Home 返回推荐，执行仍由原 offers 处理器完成。导航、来源设置和账号管理是否出现在某个场景，应由实际对象和消费合同决定，不把插件所有能力都加入一个统一选项池。
 
-接入步骤与当前迁移边界见 [SDK](../../packages/plugin-sdk/README.md#动作与判断消费场景)、[Host 接线](../../skills/molis-plugin-dev/host.md#接到统一判断场景)及[迁移清单](../../specs/action-architecture/migration.md)。旧 Agent 行为目录尚待清理，新增消费者不再扩充旧池。
+接入步骤与当前迁移边界见 [SDK](../../packages/plugin-sdk/README.md#动作与判断消费场景)、[Host 接线](../../skills/molis-plugin-dev/host.md#connecting-to-unified-judgment-scenes)及[迁移清单](../../specs/action-architecture/migration.md)。旧 Agent 行为目录尚待清理，新增消费者不再扩充旧池。
 
 ## 打包
 
@@ -709,7 +709,7 @@ Todo 与 Form 的浏览器工厂使用 `@molis-ai/molis-work-contracts/platform/
 
 `action.delegation` 有三种情况：未声明只可考虑完整参数精确授权，有限声明对象可提取对象范围，`"confirmation-only"` 明确拒绝可复用自动委托。准备、授予与实际执行都须检查；该标记不禁用人工确认后的原调用及嵌套调用。间接调用无法固定目标的入口时，外层动作也须明确标记，不能借委托改变 audience 绕过。
 
-动作的 `action.delegation` 描述实际输入中的有限目标与全部副作用，不授予权限。封闭顶层字段须完整分类，修改关联／位置也须列为副作用；仅版本和幂等字段属于控制。原输入 schema 校验后使用公共 SDK `extractActionDelegation`，所有激活操作均须在原 owner 授权范围内；不支持的目标不能回退精确参数放行。文字引用与空串目标名称沿可信动作提供方词包，空名称缺失时不能准备或授予对象级候选。目标名复用 `presentation.values` 按 owner 批读，不读正文。写前仍由业务 owner 核对象、项目、版本和当前权限，授予时的标题读取不代替最终检查。写法和 Pages 的首批边界见[插件 Skill](../../skills/molis-plugin-dev/capabilities.md#声明有限委托范围)与[有限委托合同](../../specs/agent-approval/delegation-contract-design.md)。
+动作的 `action.delegation` 描述实际输入中的有限目标与全部副作用，不授予权限。封闭顶层字段须完整分类，修改关联／位置也须列为副作用；仅版本和幂等字段属于控制。原输入 schema 校验后使用公共 SDK `extractActionDelegation`，所有激活操作均须在原 owner 授权范围内；不支持的目标不能回退精确参数放行。文字引用与空串目标名称沿可信动作提供方词包，空名称缺失时不能准备或授予对象级候选。目标名复用 `presentation.values` 按 owner 批读，不读正文。写前仍由业务 owner 核对象、项目、版本和当前权限，授予时的标题读取不代替最终检查。写法和 Pages 的首批边界见[插件 Skill](../../skills/molis-plugin-dev/capabilities.md#declare-bounded-delegation-scope)与[有限委托合同](../../specs/agent-approval/delegation-contract-design.md)。
 
 ## Reading paged plugin results
 

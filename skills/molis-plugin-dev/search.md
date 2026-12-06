@@ -1,77 +1,76 @@
-# 系统搜索：让你的内容能被搜到、打开到
+# System Search: Making Plugin Content Searchable and Openable
 
-工作台 ⌘K、个人助理、工作流和外部 MCP 客户端都用同一个系统动作 `search.query` 找内容。插件不接入搜索服务的代码，也不写索引；你只**声明一个搜索来源**，其余由系统做：首次建立索引、按版本增量更新、删除清理、失败重试、按调用者权限过滤、打开前核对。你的表、业务状态和校验规则不变。
+Workbench `⌘K`, the personal assistant, workflows, and external MCP clients all find content through the same system action, `search.query`. Plugins never import search service code or write search indexes themselves. You declare a **search source**, and the platform handles initial indexing, revision-based incremental updates, deletion cleanup, retry on failure, caller permission filtering, and pre-open verification. Your tables, business states, and validation rules stay untouched.
 
-需求与合同：`specs/archive/system-search/spec.md`；协议定义在 `@molis-ai/molis-work-contracts/platform/actions`（`platform/search-sources.ts`），SDK 同名导出。
+Specification and contracts: `specs/archive/system-search/spec.md`; protocol types live in `@molis-ai/molis-work-contracts/platform/actions` (`platform/search-sources.ts`) and are re-exported from `@molis-ai/molis-work-plugin-sdk`.
 
-## 要做的三件事
+## Three Things to Provide
 
-1. **对象读取器。** 可搜索的每种对象都要有读取器（见 [continuity.md](continuity.md) 第 1 条）。搜索的正文就从它来，所以助理读到的与搜索索引的是同一份。对象不存在、已删除或已归档时抛 `<plugin>.not_found`：搜索据此把旧结果移出，助理显示“已不存在”。
+1. **Object reader.** Every searchable object kind must have a reader (see [continuity.md](continuity.md#what-your-plugin-provides)). Search indexes body text through that reader, so the assistant and system search always see the exact same authorized text. Throw `<plugin>.not_found` when an object does not exist, was deleted, or was archived—search evicts stale entries on that error and the assistant reports it as gone.
 
-2. **条目列出动作。** 一个来源列出你的全部当前可搜索条目，系统按版本比对：
+2. **Entries listing action.** One source lists all currently searchable items, and the system compares revisions incrementally:
 
    ```ts
    import { bindSearchEntriesHandler, defineSearchEntriesAction } from "@molis-ai/molis-work-plugin-sdk";
 
    export const notesSearchEntries = defineSearchEntriesAction("notes.search.entries", 1,
-     [{ kind: "note", title: "笔记", surface: "notes" }],   // 对象种类、给人看的名字、工作台打开它的插件标识
-     "笔记", ["notes:read"]);                               // 不传第六个参数就是项目范围，处理器按 caller.project_id 列；个人范围见下
+     [{ kind: "note", title: "Notes", surface: "notes" }],   // object kind, display title, Workbench surface ID
+     "Notes", ["notes:read"]);                               // omit the 6th arg for partition/project scope; audience options below
 
    bindSearchEntriesHandler(notesSearchEntries, caller => store.list(caller.project_id!).map(note => ({
      subject: { kind: "note", id: note.id },
-     revision: String(note.version),       // 你自己的版本；任何会被搜到的内容一变，它就必须变
+     revision: String(note.version),       // your own revision; MUST change whenever any searchable content changes
      title: note.title,
-     summary: "",                          // 允许明文进入索引的简短文字（可空）
+     summary: "",                          // short plaintext safe for the index (may be empty)
      updated_at: note.updated_at,
-     content: "context",                   // 正文经读取器进入索引；"summary" 表示只索引标题与摘要
+     content: "context",                   // index body text via your reader; "summary" indexes title + summary only
      open: { surface: "notes", id: note.id },
    })));
    ```
 
-   `bindSearchEntriesHandler` 负责排序、游标分页和集合版本；**按决定 70（`113-4`/`113-5`/`110-1` `SLIM-20`）**：全部插件统一按当前分区（`"personal"` 或项目分区）独立分库声明搜索来源，不再新建旧 `"home"` 作用域双来源；全面取消 `32_000` 字符静默截断、`400` 候选硬顶与 `freshMs = 3_000` 盲重列，改由分块索引、游标分页与预计算切片缓存支撑（这个来源自己的刷新策略写在动作的 `search_source.refresh` 上；写了它，或有命令声明 `invalidates` 含 `search`，索引就信任来源的版本号直到收到失效）；列表里不要放已删除、已丢弃、已归档的对象——不在列表里，就会从索引里删掉。
+   `bindSearchEntriesHandler` handles ordering, cursor pagination, and collection versions. Under Decision 70, all plugins declare search sources per active partition (`"personal"` or a project partition) backed by their independent partition library rather than creating dual legacy `"home"` sources. Hardcoded `32,000`-char silent truncation, `400`-candidate caps, and `freshMs = 3,000` blind relists are removed in favor of chunked indexing, cursor pagination, and precomputed slice caching. Declare the source's refresh policy on `search_source.refresh` (or list `"search"` in command `invalidates`); once declared, the index trusts the source revision until invalidated. Omit deleted, discarded, or archived objects from the listing so search removes them automatically.
 
-3. **能按 id 打开。** `open.surface` 是工作台插件标识，`open.id` 是对象在你页面里的 id。工作台先经 `search.open` 让你的读取器核对对象还在，再打开：支持条目标签的插件用 `molis-work:select-item`；要在自己页面里就地打开，在视图上声明 `record_kinds`，页面用 `host.onOpenRecord` 接 `open-record { kind, id, text, reason: "search" }`，自己滚到并用 SDK 的 `markRecordText` 标出命中文字；外壳不进你的页面找文字。处理器显示出记录就返回 `true`，返回 `false`、抛错或没注册时外壳给一句轻提示。本人在 ⌘K 的「全部」里会搜到别的项目的内容：点开时工作台先跳到那个项目，再在那里同样开你的视图、发同一条 `open-record`，你的页面不用分辨是从哪里来的。自带插件旧的 `searchRow` 登记各插件改完后删。
+3. **Open by ID.** `open.surface` is your plugin surface ID and `open.id` is the object ID inside your page. Before opening, Workbench calls `search.open` so your reader verifies the object still exists. Plugins supporting item tabs handle `molis-work:select-item`; plugins opening records in place declare `record_kinds` on the view and handle `host.onOpenRecord` for `open-record { kind, id, text, reason: "search" }`, scrolling to the record and highlighting matched text with SDK `markRecordText` (the shell never reaches into your page DOM to hunt for text). Jumping to a record opens the target surface/project directly without a fragile "page already open" precheck or false "not displayed" toast; when `⌘K` "Everywhere" jumps to another project, Workbench switches to that project first, opens your surface, and delivers the exact same `open-record` event so your page needs no cross-project special-casing.
 
-   范围：`search.query` 的 `scope` 有 `all`（默认，本项目＋个人）、`project`、`personal`，以及只给本人在工作台直接用的 `everywhere`（全部打开着的项目＋个人）。插件页面、插件动作、Agent、工作流与 MCP 调 `everywhere` 一律被拒（`actions.forbidden`），别的项目的结果也打不开。
+   **Scope rules:** `search.query` supports `all` (default: current project + personal), `project`, `personal`, and `everywhere` (all open projects + personal, restricted strictly to the local human in Workbench). Plugin pages, plugin actions, Agents, workflows, and MCP callers are always refused `everywhere` (`actions.forbidden`) and cannot open results from other projects.
 
-## 哪些内容能进索引
+## What May Enter the Index
 
-- **可以**：你已经明文存着、也会显示给这个人的文字：标题、正文、题目、单元格、备注。
-- **只给摘要（`content: "summary"`）**：正文加密存放或属于别人私下的内容（Feed 保留的原文、会话里的终端输出）；把能公开的标题、来源、摘要放进 `summary`。
-- **不要**：密钥、令牌、授权信息；二进制；别人的回答（例如问卷的填写结果）；运行日志。
-- **没有“查询时再搜”这种来源。** 内容不能写进索引的，就按“只给摘要”声明，正文留在你手里；系统搜索只列出和读取，不在查询时调用你的搜索（`defineSearchQueryAction` 已删除，Manifest 里这样声明会被拒绝）。
+- **Index full text (`content: "context"`):** plaintext you already store and display to the person—titles, document bodies, questions, cells, notes.
+- **Summary only (`content: "summary"`):** encrypted bodies or private third-party payloads (e.g., encrypted Feed content, session terminal output); expose only safe titles, sources, and summaries.
+- **Never index:** secrets, tokens, credentials, binary blobs, third-party form submissions, or runtime logs.
+- **No query-time search sources:** content that cannot enter the index uses `"summary"` mode and keeps bodies inside the plugin. System search only lists and reads—it never invokes a plugin query callback during `search.query` (`defineSearchQueryAction` was removed and manifests declaring one are rejected).
 
-## 权限与范围
+## Permissions and Scope
 
-- **来源的受众不能比你原有的读取更宽。** 原来只给本机界面看的内容（例如 Shelf 的剪贴板历史，所有剪贴板动作都只对 `user`）单独声明一个来源，第六个参数传 `["user"]`：索引照常建立，助理、工作流与 MCP 客户端发现不到它，授予也不能放宽。来源必须对 `user` 开放（索引以本机用户建立），否则声明检查拒绝。
-- 调用者看不到你的来源，就看不到你的结果；正文由读取器提供的条目，还要求调用者能用读取器。这些都由动作目录的现有授权决定（Web 用户、每个 MCP 客户端的授予、助理的单独开关、生成插件的安装授权），不要自己再判断一遍。
-- 项目作用域的来源只在该项目里被搜到；`"home"` 作用域的来源在任何项目和项目外都能在“个人”范围搜到。
-- 插件在项目里被停用或卸载，系统删掉它的索引内容；重新启用后从你的数据重建。
+- **Never widen audience beyond existing read permissions.** Content intended only for the local human UI (such as Shelf clipboard history, where every action is `user`-only) declares a separate source passing `["user"]` as the 6th argument. Indexing still runs as the local user, while assistants, workflows, and MCP clients cannot discover or query it (and grants cannot widen it). Every source must include `"user"` in its audience or manifest validation rejects it.
+- A caller that cannot see your source cannot see its results; for `"context"` entries, the caller must also be authorized for your object reader. Enforcement comes solely from the action catalog and `UnifiedPermissionService`—do not duplicate permission checks inside your listing handler.
+- Partition-scoped sources are searched inside that partition (personal or project).
+- Disabling or uninstalling a plugin in a partition deletes its search index entries; re-enabling rebuilds the index from your live data.
 
-## 让人挑一个对象（`search.references`）
+## Object Pickers (`search.references`)
 
-Agent 问「挂在哪个 Goal 下」这类要人挑对象的题时，候选来自系统动作 `search.references@1`：按种类在调用者的项目里搜，每一个都经它的主人的读取器、以调用者的权限重新读过才给出，模型给不了候选。人提交之后、交给运行之前，宿主再读一遍；读取器抛 `<plugin>.not_found` 或调用者已不能读，这一题就被拒，原因是 `reference-unavailable`（宿主的原因，与 SDK 的题型原因并列）。
+When an Agent asks the person to pick an object (e.g., "Which Goal should this attach to?"), candidates come from system action `search.references@1`. It searches the caller's project by object kind, re-reads every candidate through its owner's reader under the caller's permissions, and never accepts model-invented candidates. After the person submits a selection, the Host re-reads the object before passing it to the run; if the reader throws `<plugin>.not_found` or the caller lost read access, the answer is rejected with `reference-unavailable`.
 
-你不用为此多写什么：声明了搜索来源、读取器按现在的状态回答，你的对象就能被挑、被复核。不要在读取器里放宽「还在」的判断，它就是复核用的那一读。
+You need no extra code for this: declaring a search source and having an honest object reader is sufficient. Never relax "still exists" checks in your reader—that read is the security verification.
 
-## 不要做的
+## What Not to Do
 
-- 不要为搜索另建表、另存一份正文，或在你的动作里调用搜索服务。
-- 不要让 `revision` 在内容不变时每次都变（每次都会重读正文），也不要在内容变了时不变（结果会过期）。
-- 不要在条目里放调用者不该看到的字段：条目是按“能用这个来源”的授权返回的。
-- 生成插件（插件创作台）目前还不能声明搜索来源：它们的动作由设计的 operations 派生，不含协议型动作。
+- Never create separate search tables, duplicate body text for search, or invoke the search service from your own actions.
+- Never let `revision` change when searchable content did not change (causes unnecessary re-reads) or stay unchanged when searchable content changed (leaves stale results).
+- Never leak fields in listing entries that callers authorized for the source should not read.
 
-## 样例与验证
+## Examples and Verification
 
-- 每个分区一份存储、一个来源：Todo（`todo.search.entries`，在个人空间和每个项目里各读自己那份）。
-- 项目内容：Form（`plugins/native/form/src/search.ts`）、Pages（`pages.search.entries`）、Goals（版本与读取器一致）。
-- 只给摘要：Feed（`feed.search.entries`，保留正文加密）、Inbox、Sessions。
-- 按分区读：Cognia、Jelly（三种对象、三个读取器）。
-- 只给本机的人：Shelf 剪贴板（`shelf.clipboard.search.entries`，受众 `user`）。
-- 宿主提供的动作：Characters（不是插件；`modules/characters/src/action-bindings.ts` 的 `bindCharactersActions` 绑定，宿主在 `apps/local-host/src/characters-host.ts` 注册提供方）。
-- Runtime 插件：Coding（路由兑现）。
-- 测试：`tests/system-search.test.ts`（协议、中文与短词、增量、失败、停用、重建）、`tests/system-search-host.test.ts`（真实宿主、项目隔离、MCP 授权、未知插件仅凭声明接入）、`tests/system-search-lifecycle.test.ts`（停用/启用、重启、MCP 进程、助理消费）、`tests/search-references.test.ts`（挑对象的候选）、`tests/security-invariants-object-references.test.ts`（S-26：提交前的复核）。
+- **Per-partition storage & source:** Todo (`todo.search.entries`, reading personal and project partitions independently).
+- **Project content:** Form (`plugins/native/form/src/search.ts`), Pages (`pages.search.entries`), Goals (revision aligned with reader).
+- **Summary-only:** Feed (`feed.search.entries`, encrypted body), Inbox, Sessions.
+- **Multi-kind partition readers:** Cognia, Jelly (three object kinds, three readers).
+- **Local-user-only:** Shelf clipboard (`shelf.clipboard.search.entries`, audience `["user"]`).
+- **Host-provided actions:** Characters (`modules/characters/src/action-bindings.ts` `bindCharactersActions`, registered in `apps/local-host/src/characters-host.ts`).
+- **Runtime plugin:** Coding (route-backed).
+- **Tests:** `tests/system-search.test.ts` (protocol, CJK/short queries, incremental updates, failures, disable/rebuild), `tests/system-search-host.test.ts` (real Host, project isolation, MCP grants, unknown plugin joining via declaration alone), `tests/system-search-lifecycle.test.ts` (disable/enable, restart, MCP process, assistant consumption), `tests/search-references.test.ts`, `tests/security-invariants-object-references.test.ts` (`S-26` pre-submit verification).
 
-## Long searchable content
+## Long Searchable Content
 
-Publish the complete authorized text or use `subjectContextPage(snapshot, request, caller)`. Search follows its opaque `next_cursor` under the original caller, checks the object and revision at every read, and indexes the joined text. Page sizes count Unicode code points. An owner reporting an incomplete body without a continuation keeps the partial-content flag. Source page size is a caller choice. Continue a listing until its cursor is null.
+Publish the complete authorized text or use `subjectContextPage(snapshot, request, caller)`. Search follows its opaque `next_cursor` under the original caller, verifies the object and revision on every read, and indexes the joined text. Page sizes count Unicode code points. An owner reporting an incomplete body without a continuation keeps the partial-content flag. Source page size is a caller choice; continue listing until `next_cursor` is `null`.

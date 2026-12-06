@@ -20,6 +20,8 @@ import {
   renderWordmark,
 } from "@molis-ai/molis-work-design-system";
 import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
+// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
+import "@molis-ai/molis-work-app-workbench/board";
 
 // The arrival components (specs/archive/project-arrival-flow): what the opening, Welcome, the project chooser and the
 // new-project journey share. Their markup and rules are the board's, so a page cannot drift from them.

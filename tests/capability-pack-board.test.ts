@@ -19,6 +19,8 @@ import {
 import { CAPABILITY_PACK_BOARD_STYLES, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
 import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkSettingsStylesheet } from "./workbench-renderer-fixture.js";
+// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
+import "@molis-ai/molis-work-app-workbench/board";
 
 // 09 AI kits (docs/design/capability-pack/README.md「组件板新增」, decided 2026-11-09): the board's eight new parts as renderers a
 // page calls, their board sections, their English, tokens only, and the settings shell's scrolling-area height.

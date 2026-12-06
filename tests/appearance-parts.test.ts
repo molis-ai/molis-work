@@ -6,6 +6,8 @@ import { BASELINE_FONT, BASELINE_SKIN, BASELINE_SPEC, renderLookCard, renderLook
 import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
 import { fontTokenDeclarations, skinTokenDeclarations } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack, withPageText } from "./fixtures/page-text.js";
+// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
+import "@molis-ai/molis-work-app-workbench/board";
 
 // The look card, the specimen card and the fade when the look changes, on the component board (docs/design/appearance-selection/README.md「组件板新增」;
 // specs/font-and-skin-system/a-section-contract.md FSS-66, FSS-67, FSS-68). What the page does with them is in board-appearance.e2e.test.ts; this file

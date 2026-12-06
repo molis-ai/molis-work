@@ -19,6 +19,8 @@ import {
   renderSheet,
 } from "@molis-ai/molis-work-design-system";
 import { PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog, resolveCatalogSay } from "@molis-ai/molis-work-design-system/board";
+// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
+import "@molis-ai/molis-work-app-workbench/board";
 
 test("primary button emits mw classes, data-slot, and escaped attributes", () => {
   const html = renderButton({

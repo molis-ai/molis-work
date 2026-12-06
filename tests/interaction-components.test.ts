@@ -22,6 +22,8 @@ import {
 } from "@molis-ai/molis-work-design-system";
 import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board";
 import { renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
+// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
+import "@molis-ai/molis-work-app-workbench/board";
 
 const footer = { note: "草稿只在本页保留", actions: [{ id: "submit", label: "提交回答", variant: "primary" as const, type: "submit" as const }] };
 const fields: InteractionField[] = [

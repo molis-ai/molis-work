@@ -21,19 +21,22 @@ function skeleton(pluginUuid: string, title: string): Record<string, string> {
   return {
     "manifest.json": JSON.stringify({ plugin_uuid: pluginUuid, name: title, ui: { locales: ["en"] } }, null, 2) + "\n",
     "package.json": JSON.stringify({ name: "draft-" + pluginUuid.slice(0, 8), private: true, type: "module" }, null, 2) + "\n",
-    "src/index.ts": "import type { PluginDefinition } from \"@molis-ai/molis-work-contracts/platform/plugin\";\n\nexport const plugin = {} as PluginDefinition;\n",
+    // The platform loads the default export in its extension process, as it loads every installed plugin's.
+    "src/index.ts": "import type { PluginDefinition } from \"@molis-ai/molis-work-contracts/platform/plugin\";\n\n"
+      + "export default {\n  start() {\n    return { kind: \"app\" as const, actions: [], views: [] };\n  },\n} satisfies Pick<PluginDefinition, \"start\">;\n",
     "locales/en.json": "{}\n",
   };
 }
 
-/** The Studio's tables in `home.db`: the person's drafts and their Advanced Settings (`settings.ts`). Statements run on every open, so each one is `IF NOT EXISTS`. */
+/** The Studio's tables in `home.db`: the person's drafts, their Advanced Settings (`settings.ts`) and each draft's conversation (`sessions`). Statements run on every open, so each one is `IF NOT EXISTS`. */
 export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "horizontal/plugin-studio",
   schema: `CREATE TABLE IF NOT EXISTS plugin_studio_drafts (
     build_uuid TEXT PRIMARY KEY, plugin_uuid TEXT NOT NULL UNIQUE, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
   );
-  CREATE TABLE IF NOT EXISTS plugin_studio_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  CREATE TABLE IF NOT EXISTS plugin_studio_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS plugin_studio_sessions (build_uuid TEXT PRIMARY KEY, session_id TEXT NOT NULL, created_at TEXT NOT NULL)`,
 };
 
 export interface StudioDraft {
@@ -129,8 +132,23 @@ export class StudioDrafts {
     return withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) !== undefined;
   }
 
-  /** Removes the draft, its files and its build; one already gone is not an error (the person's intent is met). */
+  /** The draft's conversation with the Studio's builder, once its first round started one. */
+  session(buildUuid: string): string | null {
+    const found = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT session_id FROM plugin_studio_sessions WHERE build_uuid = ?").get(buildUuid)) as
+      { session_id: string } | undefined;
+    return found?.session_id ?? null;
+  }
+
+  /** Records the conversation a draft's first round started; a draft deleted meanwhile keeps none. */
+  rememberSession(buildUuid: string, sessionId: string): void {
+    withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare(
+      "INSERT INTO plugin_studio_sessions (build_uuid, session_id, created_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?) ON CONFLICT(build_uuid) DO NOTHING",
+    ).run(buildUuid, sessionId, this.now().toISOString(), buildUuid));
+  }
+
+  /** Removes the draft, its files, its build and its conversation record; one already gone is not an error (the person's intent is met). */
   async remove(buildUuid: string): Promise<{ removed: boolean }> {
+    withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_sessions WHERE build_uuid = ?").run(buildUuid));
     const result = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid));
     if (BUILD_UUID.test(buildUuid)) {
       const folders = this.folders(buildUuid);

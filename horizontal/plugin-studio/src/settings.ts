@@ -134,9 +134,10 @@ export function effectiveStudioSettings(settings: PluginStudioAdvancedSettings =
     const enabled = typeof own.enabled === "boolean" ? own.enabled : typeof global.enabled === "boolean" ? global.enabled : standard.enabled;
     const custom = nonEmpty(own.text) ? own.text : nonEmpty(global.text) ? global.text : undefined;
     if (typeof standard.text === "string") return { id: standard.id, group: standard.group, enabled, text: custom ?? standard.text, custom_text: custom !== undefined };
-    const known = (value: unknown): value is string => typeof value === "string" && Object.hasOwn(standard.text.levels, value);
-    const level = known(own.level) ? own.level : known(global.level) ? global.level : standard.text.level;
-    return { id: standard.id, group: standard.group, enabled, level, text: custom ?? standard.text.levels[level]!, custom_text: custom !== undefined };
+    const levelled = standard.text;
+    const known = (value: unknown): value is string => typeof value === "string" && Object.hasOwn(levelled.levels, value);
+    const level = known(own.level) ? own.level : known(global.level) ? global.level : levelled.level;
+    return { id: standard.id, group: standard.group, enabled, level, text: custom ?? levelled.levels[level]!, custom_text: custom !== undefined };
   });
   const custom_instructions = [...(settings.custom_instructions ?? []), ...(role?.custom_instructions ?? [])].filter(nonEmpty).map(item => item.trim());
   const pick = <Key extends keyof StudioAgentPreferences>(key: Key) => role?.agent?.[key] !== undefined ? role.agent[key] : settings.agent?.[key];

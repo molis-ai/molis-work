@@ -1,0 +1,156 @@
+/**
+ * Spec §5.5 pillar three (SLIM-17): the Studio's Isolated Test Sandbox. A draft's build runs as an installed code package runs (the same
+ * definition, an ExtensionHost worker, the same library client), on an empty temporary partition of its own, with its Manifest's
+ * permissions granted in memory only. Its staged code is never taken for an installed plugin, and reset, deletion, closing and starting
+ * the Host all remove it. Its reports never refuse anything.
+ */
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { after, before, test } from "node:test";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { registerHomeTables } from "@molis-ai/molis-work-storage";
+import {
+  assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
+  PluginPackageStore, pluginStudioSandboxFor, STUDIO_SANDBOX_DIRECTORY,
+} from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { simulatedPrincipal } from "./fixtures/principals.js";
+
+registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
+
+const NOTES_SQL = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL)";
+const manifest = (pluginUuid: string) => ({
+  plugin_uuid: pluginUuid, version: "0.1.0", name: "Notes", kind: "app", publisher: { publisher_id: "studio", signature: "studio-draft" },
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+  permissions: [{ permission: "storage:private", reason: "notes" }, { permission: "notes:read", reason: "notes" }, { permission: "notes:write", reason: "notes" },
+    { permission: "ui:register", reason: "views" }],
+  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  databases: { partition: { version: 1, schema: NOTES_SQL, read_permission: "notes:read", write_permission: "notes:write" } },
+});
+const NOTES_PLUGIN = `
+export default {
+  start(context: any) {
+    const db = context.services.database;
+    return { kind: "app", views: [], actions: [
+      { capability_id: "notes.add", version: 1, async handle(caller: any, input: any) {
+        await db.transaction(caller.beforeEffect, (tx: any) => tx.run("INSERT INTO notes (text) VALUES (?)", [input.text]));
+        context.services.ui.invalidate({ topics: ["home"], reason: "note added" });
+        return { added: input.text };
+      } },
+      { capability_id: "notes.list", version: 1, handle() { return db.all("SELECT text FROM notes ORDER BY id").map((row: any) => row.text); } },
+      { capability_id: "notes.network", version: 1, handle() { context.requireGrant("network:fetch"); return "reached"; } },
+    ] };
+  },
+};
+`;
+
+let home: string, data: string, host: ExtensionHost;
+before(async () => {
+  home = realpathSync(mkdtempSync(join(tmpdir(), "molis-work-studio-sandbox-home-")));
+  data = realpathSync(mkdtempSync(join(tmpdir(), "molis-work-studio-sandbox-data-")));
+  mkdirSync(join(home, "plugin-packages"));
+  const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
+  const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
+  host = new ExtensionHost({ launch, silenceMs: 5_000 });
+});
+after(async () => {
+  await closePluginStudioSandbox(home).catch(() => undefined);
+  await host.stop();
+  rmSync(home, { recursive: true, force: true });
+  rmSync(data, { recursive: true, force: true });
+});
+
+/** Every file under `root`, relative to it. */
+const files = (root: string): string[] => !existsSync(root) ? [] : readdirSync(root, { recursive: true, withFileTypes: true })
+  .filter(entry => entry.isFile()).map(entry => relative(root, join(entry.parentPath, entry.name))).sort();
+
+test("SLIM-17 a draft's build runs in the sandbox with its own empty library; its code is never an installed package; reset empties it", async () => {
+  // A leftover from a run that ended without closing goes when the Host starts its sandbox.
+  mkdirSync(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, "stale"), { recursive: true });
+  writeFileSync(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, "stale", "index.mjs"), "export default {};\n");
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY)), []);
+
+  const partition = () => join(home, "personal-space");
+  const service = new ActionService();
+  service.registerProvider(pluginStudioActionProvider(home, partition, { sandbox: () => sandbox }));
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+  const call = <T>(capability: string, input: Record<string, unknown>) => service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability, version: 1 }, input) as Promise<T>;
+
+  const drafts = new StudioDrafts(home, partition);
+  const draft = await drafts.create("Notes");
+  const folders = drafts.folders(draft.build_uuid);
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest(draft.plugin_uuid)));
+  writeFileSync(join(folders.draft, "src/index.ts"), NOTES_PLUGIN);
+
+  // Nothing built yet: the sandbox says so, it does not throw.
+  const unbuilt = await call<StudioSandboxReport>("plugin_builder.sandbox.test", { build_uuid: draft.build_uuid });
+  assert.equal(unbuilt.ok, false);
+  assert.equal(unbuilt.problems[0]?.code, "build-missing");
+
+  const built = await call<{ ok: boolean; errors: unknown[] }>("plugin_builder.build", { build_uuid: draft.build_uuid });
+  assert.deepEqual(built.errors, []);
+  // SQLite's own side files come and go with its connections; everything else in the Home is compared.
+  const homeFiles = () => files(home).filter(path => !path.startsWith(`plugin-packages/${STUDIO_SANDBOX_DIRECTORY}/`) && !/-(wal|shm|journal)$/u.test(path));
+  const before = homeFiles();
+  const report = await call<StudioSandboxReport>("plugin_builder.sandbox.test", { build_uuid: draft.build_uuid });
+  assert.deepEqual(report.problems, []);
+  assert.equal(report.ok, true);
+  assert.deepEqual(report.actions.map(item => item.capability_id), ["notes.add", "notes.list", "notes.network"]);
+
+  const added = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.add", input: { text: "first" } });
+  assert.equal(added.ok, true, JSON.stringify(added.error));
+  assert.deepEqual(added.invalidated, [{ topics: ["home"], reason: "note added" }]);
+  const listed = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.list" });
+  assert.deepEqual(listed.output, ["first"]);
+
+  // Its permissions are its Manifest's, in memory: one it did not declare is refused, and is reported rather than thrown.
+  const network = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.network" });
+  assert.equal(network.ok, false);
+  assert.ok(network.error?.text);
+
+  // Its library is in its own temporary partition; the Home gained only the staged code, which no reader of kept packages sees.
+  assert.ok(files(join(data)).some(path => path.endsWith(`${draft.build_uuid}/libraries/${draft.plugin_uuid}.db`)));
+  assert.deepEqual(homeFiles(), before,
+    "no real partition, permission record, consent or library of the Home was written");
+  assert.ok(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)).includes("index.mjs"));
+  writeFileSync(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, "bundle.json"), "{}");
+  assert.deepEqual(new PluginPackageStore(home).releasesOf(draft.plugin_uuid), []);
+  assert.equal(new PluginPackageStore(home).scopeOf(draft.plugin_uuid, "studio-draft"), undefined);
+
+  // Reset stops it and empties it: the next start begins with an empty library.
+  await call("plugin_builder.sandbox.reset", { build_uuid: draft.build_uuid });
+  assert.deepEqual(files(join(data, draft.build_uuid)), []);
+  assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);
+  const fresh = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.list" });
+  assert.deepEqual(fresh.output, []);
+
+  // Deleting the draft takes its sandbox with it.
+  await call("plugin_builder.drafts.delete", { build_uuid: draft.build_uuid });
+  assert.deepEqual(files(join(data, draft.build_uuid)), []);
+  assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);
+});
+
+test("SLIM-17 a build whose start throws is reported with its stack; closing the Host removes every sandbox", async () => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const drafts = new StudioDrafts(home, () => join(home, "personal-space"));
+  const draft = await drafts.create("Broken");
+  const folders = drafts.folders(draft.build_uuid);
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid), databases: undefined }));
+  writeFileSync(join(folders.draft, "src/index.ts"), "export default { start() { throw new Error('not ready yet'); } };\n");
+  await drafts.build(draft.build_uuid);
+  const report = await sandbox.start({ build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null });
+  assert.equal(report.ok, false);
+  assert.match(report.problems[0]!.text, /not ready yet/);
+  assert.ok(report.problems[0]!.stack);
+
+  writeFileSync(join(folders.draft, "src/index.ts"), "export default { start() { return { kind: 'app', actions: [], views: [] }; } };\n");
+  await drafts.build(draft.build_uuid);
+  assert.equal((await sandbox.start({ build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null })).ok, true);
+  await closePluginStudioSandbox(home);
+  assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY)), []);
+  assert.deepEqual(files(data).filter(path => path.includes(draft.build_uuid)), []);
+});

@@ -213,6 +213,8 @@ What an author working in Studio sees in the builder's prompt, by group (ids in 
 
 Settings have a Studio-wide layer and an optional layer per role (`roles[<role_id>]`), so a later Studio team can give each member its own standards, rules and model. A role's layer changes only what it names. The settings are read and saved through `plugin_builder.settings.get`, `.save` and `.reset`; `get` also returns the effective standards and the exact prompt section, so nothing the Agent is told is hidden. Saving accepts any shape: an unknown standard or level is kept and the default is used.
 
+In the Studio, the builder works in the draft's own folder with the same file tools as Coding and checks its work in the Isolated Test Sandbox: `plugin_builder.build` bundles the draft, `plugin_builder.sandbox.test` starts the build the way an installed plugin starts (the Home's ExtensionHost, an empty library of its own, the Manifest's permissions granted in memory only) and reports its actions, views and any error with its stack, `plugin_builder.sandbox.invoke` calls one of the plugin's actions and reports the refresh targets it sent, and `plugin_builder.sandbox.reset` starts over empty. The sandbox never touches the person's data, and nothing it reports blocks a trial install or an install. A plugin written outside the Studio meets the same contract, so the same entry (`index.mjs` default export with `start`) and Manifest work in both.
+
 ## UI
 
 - `ui.locales`：`{ default, available }` 声明随包提供的语言文件（`locales/<语言>.json`，推荐覆盖 `en`/`zh`/`ja` 并向 N 语种扩展；禁止写二元 `zh`/`en` 逻辑分支），详见 [text-and-appearance.md](text-and-appearance.md)。

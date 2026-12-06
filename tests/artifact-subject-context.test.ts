@@ -1,8 +1,9 @@
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { artifactSubjectId, parseArtifactSubjectId, type ArtifactVersionRecord, type RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError, resolveActionSubject, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ArtifactsModule, createArtifactsSchema, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
@@ -130,7 +131,7 @@ test("Artifact subject reads retain the Action gate for current permissions, pro
   await assert.rejects(resolveActionSubject(f.actions, caller, subject()), { code: "actions.subject_unavailable" });
 });
 
-test("Artifact subject uses only exact explicit Goal relations and marks bounded projection truncation", async t => {
+test("Artifact subject uses only exact explicit Goal relations and returns the complete stored projection", async t => {
   const f = fixture(t), first = f.publish();
   f.publish({ version: 2 });
   const scope = { kind: "personal" as const, id: projectId };
@@ -150,8 +151,9 @@ test("Artifact subject uses only exact explicit Goal relations and marks bounded
   assert.notEqual((await resolveActionSubject(f.actions, caller, subject())).context.revision, result.context.revision);
   const long = f.publish({ artifact_id: "long", content: { kind: "inline", payload: "x".repeat(40000) } });
   const context = (await resolveActionSubject(f.actions, caller, subject(long))).context;
-  assert.equal(context.content.length, 32000);
-  assert.equal(context.truncated, true);
+  const projection = JSON.parse(context.content!);
+  assert.deepEqual([projection.artifact_id, projection.version, projection.payload], ["long", 1, "x".repeat(40000)]);
+  assert.equal(context.truncated, false);
   const stored: ArtifactVersionRecord = f.artifacts.query.getArtifactVersion(projectId, long)!;
   assert.equal((stored.payload as string).length, 40000);
 });

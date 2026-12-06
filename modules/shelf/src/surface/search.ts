@@ -1,4 +1,5 @@
-import { bindFileEntriesHandler, bindSearchEntriesHandler, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, FILE_CONTENT_MAX_BYTES, searchRevisionOf, searchText, subjectContext, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { type ActionCallContext, bindActionHandler, type SubjectContextRequest, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, searchRevisionOf, searchText, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfSnapshot } from "../contract.js";
 import { shelfErrors } from "../index.js";
@@ -27,17 +28,18 @@ export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntr
  * reaches as far as `shelf.items.read` (no plugins); a copy deleted from the shelf answers `shelf.not_found`.
  */
 const reader = defineSubjectContextAction("shelf.subject.read", 1, "shelf_item", "置物架材料", ["shelf:read"], "home");
-export const shelfSubjectAction: ActionDefinition<{ subject_id: string }, ActionSubjectContext> = withActionText(
+export const shelfSubjectAction: ActionDefinition<SubjectContextRequest, ActionSubjectContext> = withActionText(
   { ...reader, action: { ...reader.action, execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"] } },
   "subject-read",
 );
 
-function shelfSubjectContext(snapshot: ShelfSnapshot, id: string): ActionSubjectContext {
+function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest, caller: ActionCallContext): ActionSubjectContext {
+  const id = request.subject_id;
   const item = [...snapshot.materials, ...snapshot.results].find(entry => entry.item_id === id);
   if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
   const content = [item.preview_text, item.failure_reason].filter(Boolean).join("\n");
-  return subjectContext({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content,
-    open: { surface: "shelf", id } });
+  return subjectContextPage({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content,
+    open: { surface: "shelf", id } }, request, caller);
 }
 
 function shelfSearchEntries(snapshot: ShelfSnapshot): SearchEntry[] {
@@ -72,7 +74,7 @@ function shelfFileEntries(snapshot: ShelfSnapshot) {
 }
 
 export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile?: (itemId: string) => { item: ShelfSnapshot["materials"][number]; bytes: Buffer }): ActionHandlerBinding[] {
-  return [{ capability_id: shelfSubjectAction.capability_id, version: shelfSubjectAction.version, handle: async (_caller, input) => shelfSubjectContext(await snapshot(), (input as { subject_id: string }).subject_id) },
+  return [bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller)),
     bindSearchEntriesHandler(shelfSearchEntriesAction, async () => shelfSearchEntries(await snapshot())),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async () => shelfClipboardSearchEntries(await snapshot())),
     bindFileEntriesHandler(shelfFileEntriesAction, async () => shelfFileEntries(await snapshot())),
@@ -83,7 +85,7 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
       if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
       const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash]);
       // Links and captured text show as text (a link in it opens in the side panel's browser); files as their bytes.
-      if (item.kind === "url" || item.kind === "website" || !readFile || item.size_bytes > FILE_CONTENT_MAX_BYTES && !media.startsWith("text/"))
+      if (item.kind === "url" || item.kind === "website" || !readFile)
         return fileContentOf({ subject, revision, title: item.name, media_type: media.startsWith("text/") ? media : "text/plain", text: item.preview_text ?? "" });
       const { bytes } = readFile(item.item_id);
       return media.startsWith("text/") ? fileContentOf({ subject, revision, title: item.name, media_type: media, text: bytes.toString("utf8") })

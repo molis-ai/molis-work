@@ -9,8 +9,6 @@ import { TEXT_REF_SCHEMA, type TextRef } from "./ui-text.js";
 // intake (`accepts: [{ kind: "code_root" | "documents" | "drafts" }]`, item-intake.ts). The platform finds the takers by that
 // declaration and calls them, naming no plugin; the input and output of each are exactly the shapes below.
 
-/** At most this many materials go with a take; the person is told how many went. */
-export const ONBOARDING_TAKE_MATERIALS_MAX = 30;
 
 /** What a `code_root` take is given. Identity (actor, project, installation) comes from the call, never from here. */
 export interface OnboardingCodeRootTake {
@@ -27,16 +25,16 @@ export interface OnboardingTakeResult {
   readonly open: { readonly item_id: string; readonly title: string } | null;
 }
 
-const text = <const N extends number>(maxLength: N) => ({ type: "string", minLength: 1, maxLength } as const);
+const text = { type: "string", minLength: 1 } as const;
 /** The take action's input, exactly: the SDK's Manifest check refuses a declared action whose input is any other shape. It keeps its literals, so a plugin reads its input type from it. */
 export const ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA = closed({
-  request_id: text(200),
-  code_root: closed({ workspace_id: text(200) }),
-  materials: { type: "array", maxItems: ONBOARDING_TAKE_MATERIALS_MAX, items: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string", maxLength: 500 } }) },
+  request_id: text,
+  code_root: closed({ workspace_id: text }),
+  materials: { type: "array", items: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string" } }) },
 } as const);
 /** The take action's output, exactly. */
 export const ONBOARDING_TAKE_RESULT_SCHEMA: ActionSchema = closed({
-  open: { anyOf: [closed({ item_id: text(200), title: { type: "string", maxLength: 500 } }), { type: "null" }] },
+  open: { anyOf: [closed({ item_id: text, title: { type: "string" } }), { type: "null" }] },
 });
 
 // ---- documents: each material, and the summary, kept as the taker's documents (§2.5) ----------------------------------------------
@@ -67,22 +65,16 @@ export interface OnboardingDocumentsResult {
 }
 
 export const ONBOARDING_DOCUMENTS_INPUT_SCHEMA = closed({
-  request_id: text(300), request_hash: text(200), title: text(1000), markdown: { type: "string", maxLength: ONBOARDING_DOCUMENT_TEXT_MAX },
+  request_id: text, request_hash: text, title: text, markdown: { type: "string", maxLength: ONBOARDING_DOCUMENT_TEXT_MAX },
 } as const);
 export const ONBOARDING_DOCUMENTS_RESULT_SCHEMA = closed({
-  parts: { type: "array", minItems: 1, maxItems: 10_000, items: closed({ subject: ACTION_SUBJECT_SCHEMA, open: closed({ surface: text(200), id: text(500), title: { type: "string", maxLength: 1000 } }) }) },
+  parts: { type: "array", minItems: 1, items: closed({ subject: ACTION_SUBJECT_SCHEMA, open: closed({ surface: text, id: text, title: { type: "string" } }) }) },
 } as const);
 
 // ---- drafts { get, keep }: drafted from the materials, for the person to confirm (§2.5) -------------------------------------------
 
 /** How much of one material a draft call reads: longer text goes in parts this many characters long (a 🟢 is one). */
 export const ONBOARDING_DRAFT_PART_CHARS = 60_000;
-/** Materials one draft call takes. */
-export const ONBOARDING_DRAFT_MATERIALS_MAX = 50;
-/** Batches one `get` reads. */
-export const ONBOARDING_DRAFT_GET_MAX = 50;
-/** Candidates one `keep` decides. */
-export const ONBOARDING_DRAFT_KEEP_MAX = 80;
 
 export interface OnboardingDraftInput {
   readonly origin: "onboarding";
@@ -120,27 +112,27 @@ export interface OnboardingDraftBatch {
 export interface OnboardingDraftGetInput { readonly ids: readonly string[] }
 export interface OnboardingDraftKeepInput { readonly id: string; readonly expected_revision: number; readonly keep: readonly string[] }
 
-const batchId = text(200);
+const batchId = text;
 const ONBOARDING_DRAFT_BATCH_SCHEMA = closed({
   batch_id: batchId, revision: { type: "integer", minimum: 0 },
-  notes: { type: "array", maxItems: 50, items: TEXT_REF_SCHEMA },
+  notes: { type: "array", items: TEXT_REF_SCHEMA },
   reference_only: { type: "integer", minimum: 0 },
-  candidates: { type: "array", maxItems: 2000, items: closed({
-    candidate_id: text(200), title: { type: "string", maxLength: 500 }, selected: { type: "boolean" },
+  candidates: { type: "array", items: closed({
+    candidate_id: text, title: { type: "string" }, selected: { type: "boolean" },
     label: closed({ text: TEXT_REF_SCHEMA, state: { type: "string", enum: STATE_RING_FAMILIES.map(family => family.key) } }),
-    meta: { type: "array", maxItems: 4, items: TEXT_REF_SCHEMA },
-    evidence: { type: "string", maxLength: 500 },
-    decision: { anyOf: [closed({ item_id: { anyOf: [text(200), { type: "null" }] } }), { type: "null" }] },
+    meta: { type: "array", items: TEXT_REF_SCHEMA },
+    evidence: { type: "string" },
+    decision: { anyOf: [closed({ item_id: { anyOf: [text, { type: "null" }] } }), { type: "null" }] },
   }, ["candidate_id", "title", "selected", "label", "meta", "decision"]) },
 });
 export const ONBOARDING_DRAFT_INPUT_SCHEMA = closed({
-  origin: { type: "string", enum: ["onboarding"] }, title: text(200), request_id: text(300),
-  materials: { type: "array", minItems: 1, maxItems: ONBOARDING_DRAFT_MATERIALS_MAX, items: closed({ title: text(200), text: { type: "string", minLength: 1, maxLength: ONBOARDING_DRAFT_PART_CHARS * 2 } }) },
+  origin: { type: "string", enum: ["onboarding"] }, title: text, request_id: text,
+  materials: { type: "array", minItems: 1, items: closed({ title: text, text: { type: "string", minLength: 1 } }) },
 } as const);
 export const ONBOARDING_DRAFT_RESULT_SCHEMA = closed({ batch: ONBOARDING_DRAFT_BATCH_SCHEMA });
-export const ONBOARDING_DRAFT_GET_INPUT_SCHEMA = closed({ ids: { type: "array", minItems: 1, maxItems: ONBOARDING_DRAFT_GET_MAX, items: batchId } } as const);
-export const ONBOARDING_DRAFT_GET_RESULT_SCHEMA = closed({ batches: { type: "array", maxItems: ONBOARDING_DRAFT_GET_MAX, items: ONBOARDING_DRAFT_BATCH_SCHEMA } });
+export const ONBOARDING_DRAFT_GET_INPUT_SCHEMA = closed({ ids: { type: "array", minItems: 1, items: batchId } } as const);
+export const ONBOARDING_DRAFT_GET_RESULT_SCHEMA = closed({ batches: { type: "array", items: ONBOARDING_DRAFT_BATCH_SCHEMA } });
 export const ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA = closed({
-  id: batchId, expected_revision: { type: "integer", minimum: 0 }, keep: { type: "array", maxItems: ONBOARDING_DRAFT_KEEP_MAX, items: text(200) },
+  id: batchId, expected_revision: { type: "integer", minimum: 0 }, keep: { type: "array", items: text },
 } as const);
 export const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA = closed({ batch: ONBOARDING_DRAFT_BATCH_SCHEMA });

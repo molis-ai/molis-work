@@ -64,7 +64,7 @@ function localGenerations(t: TestContext) {
   return { database, notices, service, add };
 }
 
-test("S03 Images recovery keeps every reportable generation in the overview", async t => {
+test("SLIM-20 AP-14 S03 Images recovery keeps every reportable generation in the overview", async t => {
   const { database, service, add } = localGenerations(t);
   const ids = Array.from({ length: 501 }, (_, i) => `job-${i}`);
   for (const id of ids) add(id);

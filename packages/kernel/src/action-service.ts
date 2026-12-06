@@ -163,6 +163,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     };
     const disposers: Array<() => void> = [];
     let active = true;
+    const providerLifetime = new AbortController();
     const sourceAvailability = (context: ActionCallContext): ActionAvailability => {
       if (!active) return unavailable("actions.stopped", "能力来源已停止");
       if (!context.actor_id) return unavailable("actions.unauthenticated", "缺少可信调用身份");
@@ -172,6 +173,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const dispose = () => {
       if (!active) return;
       active = false;
+      providerLifetime.abort(new ActionError("actions.provider_changed", "能力来源已停止"));
       for (let i = disposers.length - 1; i >= 0; i--) disposers[i]!();
     };
     try {
@@ -200,7 +202,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           adopt.capability_id === definition.capability_id && adopt.version === definition.version);
         const owner = accepts && accepts.length ? { ...provider, adopts: accepts } : provider;
         const registeredDefinition = definitionForRegistration(definition, owner, handler.observation_source);
-        const execute = registerActionExecution({ registeredDefinition, handler, validateInput, validateOutput,
+        const execute = registerActionExecution({ registeredDefinition, providerSignal: providerLifetime.signal, handler, validateInput, validateOutput,
           registry: this.registry, resolve: (context, ref) => this.registry.descriptor(ref, context.project_id, callerSees(context)), availability, effects: this.effects });
         disposers.push(this.registry.register(registeredDefinition, execute,
           { availability, metadataAvailability: context => availability(context, true), synchronous: handler.execution === "sync" }));

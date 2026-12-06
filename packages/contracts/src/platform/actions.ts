@@ -273,6 +273,8 @@ export interface RetainedActionAuthority {
 }
 
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
+  /** Cooperative work stops on caller cancellation, provider disposal or the declared timeout. Never a caller credential. */
+  readonly execution_signal?: AbortSignal;
   /** Kernel-issued, once while this handler is active; only a synchronous owner reader. */
   readonly provideSubjectState?: (current: () => import("./action-subjects.js").ActionSubjectCurrentState) => void;
   readonly beforeEffect: () => Promise<void>;
@@ -754,7 +756,7 @@ function version(v: unknown): v is number { return typeof v === "number" && Numb
 /** Exact selections do not grant permission; the action service checks live authority, so a wider provider id reaches no new provider. */
 export type ExactActionReference = ActionReference & { readonly provider_id: string };
 export function parseExactActionReferences(value: unknown): ExactActionReference[] {
-  if (!Array.isArray(value) || value.length > 100) throw new ActionError("actions.reference_invalid", "Invalid action selection or more than 100 actions");
+  if (!Array.isArray(value)) throw new ActionError("actions.reference_invalid", "An action selection must be an array");
   const refs = value.map(item => {
     if (!object(item) || !id(item.capability_id) || !version(item.version) || !providerId(item.provider_id)) {
       throw new ActionError("actions.reference_invalid", "An action selection requires its exact identity, version and provider");

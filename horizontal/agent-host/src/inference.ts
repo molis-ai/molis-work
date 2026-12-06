@@ -48,7 +48,7 @@ export interface PrologueTextResult extends PrologueExecutionReceipt {
   /**
    * The answer came back but is not all it was asked to be, and is kept as the model gave it (decision 70: a paid answer is not thrown
    * away; the caller decides what to do with it). `"structure_invalid"`: a structure was asked for and the text does not decode to one
-   * that fits it, so `structured` is absent. `"truncated"`: the text stopped at the longest string this process can hold.
+   * that fits it, so `structured` is absent. `"truncated"`: the text outgrew what the requested output tokens (or one string) can hold; the run was stopped there.
    */
   kept?: "structure_invalid" | "truncated";
 }

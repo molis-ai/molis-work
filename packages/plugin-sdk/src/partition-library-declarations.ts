@@ -8,9 +8,8 @@ import { isRecord } from "./json-value.js";
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/u;
 const JOIN_COLUMNS = ["id_column", "version_column", "artifact_id_column", "artifact_version_column"] as const;
 const JOIN_FIELDS = new Set(["table", ...JOIN_COLUMNS, "write_columns", "pending_column"]);
-const LABEL_LIMIT = 200;
 export const projectDeletionLine = (label: string): boolean =>
-  label.trim().length > 0 && label.length <= LABEL_LIMIT && !/[\p{Cc}\u2028\u2029]/u.test(label);
+  label.trim().length > 0 && !/[\p{Cc}\u2028\u2029]/u.test(label);
 const CREATED_TABLE = /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z_][A-Za-z0-9_.]*)/giu;
 
 /** The confirmation line and step order a project's deletion shows for a partition library (`deletion`). */
@@ -19,7 +18,7 @@ function deletionLineProblems(path: string, value: Record<string, unknown>): str
   const label = value.label;
   const literal = typeof label === "string" ? label : isRecord(label) && typeof label.literal === "string" ? label.literal : undefined;
   if (literal !== undefined && !projectDeletionLine(literal)) {
-    problems.push(`${path}.label 必须是不超过 ${LABEL_LIMIT} 字的非空单行文字（不含控制字符或 Unicode 换行）`);
+    problems.push(`${path}.label 必须是非空单行文字（不含控制字符或 Unicode 换行）`);
   } else if (typeof label !== "string" && (textRefProblems(label).length || isRecord(label) && ("args" in label || "fallback" in label))) {
     problems.push(`${path}.label 必须是无参词键或非空单行文字`);
   }

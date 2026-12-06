@@ -165,4 +165,4 @@ node --import tsx --test tests/plugin-sample.e2e.test.ts tests/plugin-package.te
 
 ### 日评 A-1 公开复用入口
 
-第 113 批起插件身份统一收敛为唯一 UUID（淘汰反向域名长度与前缀命名空间锁）；执行生命周期与动作声明检查可从 `@molis-ai/molis-work-plugin-sdk/execution` 读取，与根入口是同一实现。subjectContext 的分页 offset/length 按 Unicode 码点计数，调用方按同一单位推进；不自行按 UTF-16 长度换算。
+第 113 批起插件身份统一收敛为唯一 UUID（淘汰反向域名长度与前缀命名空间锁）；执行生命周期与动作声明检查可从 `@molis-ai/molis-work-plugin-sdk/execution` 读取，与根入口是同一实现。Use the SDK’s `subjectContextPage(snapshot, request, caller)`. Page sizes count Unicode code points. Pass the opaque continuation back to the same authorized reader at the same revision.

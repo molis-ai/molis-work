@@ -345,17 +345,17 @@ test('AP-04 synced attention_entries invalidate and refresh ATTENTION_OVERVIEW_S
   // Starting Goals there installs it: the reader reads an owner's entries from its installation, never from the entry's word.
   await bindActionClient(target.actions(), () => ({ ...person(['goals:read'], targetProject.project_id), actor_id: owner })).invoke(goalsActions.list, {});
   const index = openOverviewIndex({ homeDirectory: target.home, partitionRoot });
-  const attentionRowIds = () => index.rows({ partitions: [targetProject.project_id], kinds: ['notification'], limit: 50 })
+  const attentionRowIds = () => index.rows({ partitions: [targetProject.project_id], kinds: ['notification'], page_size: 50 }).items
     .filter(row => row.install_id === ATTENTION_OVERVIEW_SOURCE).map(row => row.row_id);
   try {
-    index.replace({
+    index.stage({
       partition_id: targetProject.project_id,
       install_id: ATTENTION_OVERVIEW_SOURCE,
       plugin_id: ATTENTION_OVERVIEW_SOURCE,
       path: targetProject.database_path,
       kinds: ['notification'],
       table: 'attention',
-    }, [], []);
+    }).publish();
     assert.deepEqual(index.state(targetProject.project_id, ATTENTION_OVERVIEW_SOURCE), { dirty: false });
     assert.deepEqual(attentionRowIds(), []);
     // Read-only counts() does not mark or refresh ATTENTION_OVERVIEW_SOURCE.

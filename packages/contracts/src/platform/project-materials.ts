@@ -42,8 +42,6 @@ export type MaterialOriginQuery = { ref: MaterialRef } | { subject: ActionSubjec
  * is not told which. Null to the person only for what has no one owner now (its plugin was uninstalled, or more than one declares its kind).
  */
 export interface MaterialOriginAnswer { origin: MaterialOrigin | null }
-/** How many items one `materials.origins@1` call reads. */
-export const MATERIAL_ORIGINS_MAX = 20;
 /** How many `current` references one read compares by content; the rest are only looked for. */
 export const MATERIAL_ORIGINS_COMPARE = 5;
 /** The notes the platform writes into an origin (Chinese source text, translated where shown). */
@@ -53,36 +51,22 @@ export const MATERIAL_ORIGIN_NOTES = {
   other_default_output: "另一台设备的默认输出目录",
 } as const;
 
-export const MATERIAL_REF_LIMITS = {
-  subject_kind: 200,
-  /** The longest workspace file id: a 200-character folder id, the colon, and 64 path segments of 255 with their separators. */
-  subject_id: 16_584,
-  revision: 1000,
-  artifact_id: 200,
-  /** What `knowledge.read` takes, so a stored anchor can always be read back. */
-  anchor: 200,
-} as const;
-/** How many references one `materials.recent.record@1` call takes. */
-export const MATERIAL_RECENT_RECORD_MAX = 10;
-/** How many references one caller keeps in one project, which is also the most `materials.recent@1` returns. */
-export const MATERIAL_RECENT_KEEP = 20;
-
-const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
+const text = { type: "string", minLength: 1 };
 const positive = { type: "integer", minimum: 1 };
 const closed = (properties: Record<string, unknown>, required = Object.keys(properties)): ActionSchema => ({ type: "object", properties, required });
-const version = closed({ artifact_id: text(MATERIAL_REF_LIMITS.artifact_id), version: positive });
+const version = closed({ artifact_id: text, version: positive });
 const roles = ["input", "output"] satisfies DirectoryRole[];
 
 /** The JSON shape only. A workspace file id's path also has to stay inside its folder, and its `read_revision` has to be the sha256 of its bytes or `size:<bytes>`, so an owner runs `assertMaterialRef` on what it accepts. */
-const subject = closed({ kind: text(MATERIAL_REF_LIMITS.subject_kind), id: text(MATERIAL_REF_LIMITS.subject_id) });
+const subject = closed({ kind: text, id: text });
 export const MATERIAL_REF_SCHEMA: ActionSchema = closed({
   subject,
   pin: { oneOf: [
-    closed({ mode: { const: "current" }, read_revision: text(MATERIAL_REF_LIMITS.revision) }),
+    closed({ mode: { const: "current" }, read_revision: text }),
     closed({ mode: { const: "fixed" }, version }),
     closed({ mode: { const: "snapshot" }, version }),
   ] },
-  range: { ...closed({ anchor: text(MATERIAL_REF_LIMITS.anchor), line: positive, length: positive, page: positive }, []), minProperties: 1 },
+  range: { ...closed({ anchor: text, line: positive, length: positive, page: positive }, []), minProperties: 1 },
 }, ["subject", "pin"]);
 
 const anyText = { type: "string" };
@@ -186,8 +170,6 @@ export interface MaterialsReadResult {
   /** Only for a file read in windows. */
   window?: MaterialsReadWindow;
 }
-/** The longest cursor: it carries the file's reference id. */
-export const MATERIALS_CURSOR_MAX = 24_000;
 
 /**
  * What a fixed version of the materials service stands for, restored from the version alone (a Goal keeps only its id and version):
@@ -195,8 +177,6 @@ export const MATERIALS_CURSOR_MAX = 24_000;
  */
 export interface MaterialsPinnedInput { versions: readonly ArtifactReference[] }
 export interface MaterialsPinnedResult { items: Array<{ version: ArtifactReference; ref: MaterialRef | null; title: string | null; read_revision: string | null }> }
-/** The most versions one `materials.pinned` reads. */
-export const MATERIALS_PINNED_MAX = 100;
 
 /** Where a person was last reading in this project: a folder of it and a path in it, never an absolute path. */
 export interface MaterialsPosition { workspace_id: string; path: readonly string[] }
@@ -207,7 +187,7 @@ const materialsReading = { permissions: ["workspace:read"], required_actions: [
   { capability_id: "projects.directories.get", version: 1 },
 ] };
 const capturePort = { enum: ["before", "after", "selection"] };
-const cursorShape = { type: "string", minLength: 1, maxLength: MATERIALS_CURSOR_MAX };
+const cursorShape = { type: "string", minLength: 1 };
 
 /**
  * `open` and `capture` also write (the reading position, the fixed process item, the platform's ports), so they ask what Files' own
@@ -235,7 +215,7 @@ export const materialsActions = {
     action: { title: "固定资料", description: "重新读取并核对看过的指纹，把全文或一段选区固定成过程项并返回它的引用；给了 port 时同一次提交交到这个输出；不改原文件",
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], subject_kinds: ["workspace", "file"], ...materialsReading,
       permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read"],
-      input_schema: { ...shape({ workspace_id: { type: "string", minLength: 1 }, path: filePath, fingerprint: { type: "string", minLength: 1, maxLength: MATERIAL_REF_LIMITS.revision },
+      input_schema: { ...shape({ workspace_id: { type: "string", minLength: 1 }, path: filePath, fingerprint: { type: "string", minLength: 1 },
         cursor: cursorShape, port: capturePort, start: offset, end: offset }, ["workspace_id", "path"]), oneOf: [{ required: ["fingerprint"] }, { required: ["cursor", "start", "end"] }] },
       output_schema: shape({ ref: MATERIAL_REF_SCHEMA, port: nullable(capturePort), snapshot: snapshotShape }) },
   } as ActionDefinition<MaterialsCaptureInput, MaterialsCaptureResult>,
@@ -267,7 +247,7 @@ export const materialsActions = {
     operation: "query",
     action: { title: "固定资料的出处", description: "按过程项的 id 与版本读回平台资料固定下来的快照或选区，给出它的完整引用、题名与摘要；读不了的（已不在、不是平台资料固定的、不是调用的人的）给空，不给路径；只读",
       kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: ["file"], ...materialsReading,
-      input_schema: shape({ versions: { type: "array", minItems: 1, maxItems: MATERIALS_PINNED_MAX, items: version } }),
+      input_schema: shape({ versions: { type: "array", minItems: 1, items: version } }),
       output_schema: shape({ items: { type: "array", items: shape({ version, ref: nullable(MATERIAL_REF_SCHEMA), title: nullable({ type: "string" }), read_revision: nullable({ type: "string" }) }) } }),
       output_type: "materials.pinned" },
   } as ActionDefinition<MaterialsPinnedInput, MaterialsPinnedResult>,

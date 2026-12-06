@@ -5,6 +5,9 @@ import { withRecordedCallId } from "./call-id-response.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
 import { sharedRefusalWords } from "./ui-error-words.js";
 
+/** L5-16. Admission budget for local routes that buffer and parse a complete JSON body. */
+export const LOCAL_JSON_CONTROL_BYTES = 256 * 1024;
+
 export interface NativePluginJsonResult {
   readonly status: number;
   readonly body?: unknown;

@@ -1,4 +1,5 @@
 /** Local SQLite technical owner. */
+export { readSqliteKeysetPage } from "./sqlite-keyset-page.js";
 export { openSqliteConnection, sqliteErrorName, sqliteRowAuthorizerCodes, type SqliteAuthorizer } from "./sqlite-connection.js";
 export { readSqlStatementShape } from "./sqlite-statement-shape.js";
 export { LocalSqliteJournal, LocalSqliteStorage, LOCAL_JOURNAL_SCHEMA_SQL, onEventAppended, type SqliteDatabase } from "./sqlite.js";

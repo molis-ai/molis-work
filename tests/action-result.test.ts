@@ -9,14 +9,17 @@ const definition = (resultView: unknown): ActionDefinition => ({ capability_id: 
   action: { title: "新建", description: "新建一份材料", kind: "operation", effect: "local_write", scope: "project", audiences: ["workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, result_view: resultView as ActionResultView } });
 
-test("provider result presentation selects original values, safely encodes the original object link and bounds visible text", () => {
+test("SLIM-20-L1p result presentation keeps complete provider-selected fields and the safe internal link", () => {
   assert.deepEqual(inspectActionDeclarations([definition(view)], undefined), []);
   const result = presentActionResult(view, { item: { id: "a/b?x=1", name: "研究 & 复盘", body: "真实正文", internal_path: "/private/secret" } }, "project-one");
   assert.deepEqual(result, { summary: "已保存材料", title: "研究 & 复盘", text: "真实正文",
     link: { label: "打开材料", href: "/projects/project-one/?openItem=a%2Fb%3Fx%3D1&openTitle=%E7%A0%94%E7%A9%B6%20%26%20%E5%A4%8D%E7%9B%98" } });
-  const long = presentActionResult(view, { item: { body: "正文".repeat(3000) } }, "p");
-  assert.equal(long?.text?.length, 4000); assert.equal(long?.text_truncated, true);
-  assert.equal(long?.link, undefined); assert.equal(long?.title, undefined);
+  const name = "名".repeat(301), body = "正文".repeat(3000);
+  const long = presentActionResult(view, { item: { id: "目标", name, body } }, "p");
+  assert.equal(long?.title, name); assert.equal(long?.text, body);
+  assert.equal(long?.link?.href, `/projects/p/?openItem=${encodeURIComponent("目标")}&openTitle=${encodeURIComponent(name)}`);
+  const missing = presentActionResult(view, { item: { body } }, "p");
+  assert.equal(missing?.link, undefined); assert.equal(missing?.title, undefined);
   assert.equal(presentActionResult(undefined, { ok: true }), undefined);
   assert.equal(presentActionResult(view, { item: { id: "i", name: "t" } })?.link, undefined, "no project means no invented destination");
 });

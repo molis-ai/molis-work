@@ -5,7 +5,7 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionReviewControl, AgentRuntimeAdapter, AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { RUN_MISSED_GRACE_MS, RUN_MISSED_KEPT_MS, RUNS_MISSED_LIMIT, RUNS_UPCOMING_LIMIT, assertRunsWindow,
+import { RUN_MISSED_GRACE_MS, RUN_MISSED_KEPT_MS, assertRunsWindow,
   runHasExpired, runExpiredUntold, runsExpiryBounds, withinRunsWindow,
   type MissedRun, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type AssistantNotice, type AssistantNoticeKind, type AssistantRule, type AssistantRuleInput, type AssistantSavedText, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -443,10 +443,10 @@ function followUpRuns(all: readonly AssistantFollowUp[], window: RunsWindow): Ru
   const run = (followUp: AssistantFollowUp, dueAt: string): ScheduledRun => ({ run_id: missedRunId(followUp.followup_id, dueAt), title: followUp.label,
     due_at: dueAt, project_id: null, open: { surface: "assistant", id: followUp.work_id }, needs: ["model"] });
   const upcoming = all.filter(item => item.enabled && item.next_at && withinRunsWindow(item.next_at, window)).map(item => run(item, item.next_at!))
-    .sort((a, b) => a.due_at.localeCompare(b.due_at)).slice(0, RUNS_UPCOMING_LIMIT);
+    .sort((a, b) => a.due_at.localeCompare(b.due_at));
   const times = all.flatMap(item => (item.missed ?? []).map(entry => ({ item, entry, due: Date.parse(entry.due_at) })));
   const missed: MissedRun[] = times.filter(({ due }) => due > listed).map(({ item, entry }) => ({ ...run(item, entry.due_at), missed_at: entry.missed_at }))
-    .sort((a, b) => b.due_at.localeCompare(a.due_at)).slice(0, RUNS_MISSED_LIMIT);
+    .sort((a, b) => b.due_at.localeCompare(a.due_at));
   // The host page shows this label in the caller's language; a direct call with no text context keeps the Chinese word.
   let title = "助理定时";
   try { const word = uiText.text("workbench.runtime-panel.assistant-source"); if (word !== "workbench.runtime-panel.assistant-source") title = word; } catch { /* no text context */ }

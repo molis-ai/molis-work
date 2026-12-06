@@ -1,8 +1,8 @@
+import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "./refresh.js";
 import { inputSchemaFor } from "./action-input.js";
 import type { ActionSubject } from "./action-subject.js";
-import { ActionError } from "./action-errors.js";
 import { actionDotPathValue } from "./action-undo.js";
-import type { ActionCallContext, ActionClient, ActionDefinition, ActionReference, ActionView, ExactActionReference, RetainedActionAuthority } from "./actions.js";
+import type { ActionDefinition, ActionView, ExactActionReference, RetainedActionAuthority } from "./actions.js";
 
 export const SUBJECT_REFERENCE_TYPE = "molis.subject-reference.v1";
 export const SUBJECT_CONTEXT_TYPE = "molis.subject-context.v1";
@@ -49,27 +49,19 @@ export interface ActionSubjectContext {
    * Objects stored in a project partition leave it out — the partition says where they are (specs/archive/work-placement §7.2).
    */
   project_id?: string | null;
-  /**
-   * Where `content` starts in the object's whole text and how long that text is, in Unicode code points. A reader gives both when it reads a page
-   * past the first (`offset` in its input; specs/project-knowledge §4.4); a reader that leaves them out gives only the first page.
-   */
-  offset?: number;
-  length?: number;
+  /** Opaque continuation for the same object revision, or null when the available content is complete. */
+  next_cursor: string | null;
 }
-/** What one reader call gives at most; a longer text is read page by page from `offset` by a reader that takes it. */
-export const SUBJECT_CONTEXT_PAGE_CHARS = 32_000;
-export interface SubjectContextRequest { subject_id: string; offset?: number }
+export interface SubjectContextRequest extends PageRequest { subject_id: string }
 const id = { type: "string", minLength: 1 } as const;
-const position = { type: "integer", minimum: 0 } as const;
 export const ACTION_SUBJECT_SCHEMA = { type: "object", properties: { kind: id, id }, required: ["kind", "id"] } as const;
-export const SUBJECT_CONTEXT_INPUT_SCHEMA = { type: "object", properties: { subject_id: id, offset: position }, required: ["subject_id"] } as const;
-const required = { subject: ACTION_SUBJECT_SCHEMA, revision: id, title: { type: "string", maxLength: 1000 }, content: { type: "string", maxLength: SUBJECT_CONTEXT_PAGE_CHARS },
-  truncated: { type: "boolean" } };
-const properties = { ...required, attached_to: { type: "array", maxItems: 100, items: ACTION_SUBJECT_SCHEMA } };
-const paging = { offset: position, length: position };
+export const SUBJECT_CONTEXT_INPUT_SCHEMA = { type: "object", properties: { subject_id: id, ...PAGE_REQUEST_PROPERTIES }, required: ["subject_id"] } as const;
+const required = { subject: ACTION_SUBJECT_SCHEMA, revision: id, title: { type: "string" }, content: { type: "string" },
+  truncated: { type: "boolean" }, next_cursor: NEXT_CURSOR_SCHEMA };
+const properties = { ...required, attached_to: { type: "array", items: ACTION_SUBJECT_SCHEMA } };
 const open = { type: "object", properties: { surface: { ...id, pattern: "^[a-zA-Z0-9_.-]+$" }, id }, required: ["surface", "id"] };
 const belongsTo = { type: ["string", "null"], maxLength: 120 };
-export const SUBJECT_CONTEXT_OUTPUT_SCHEMA = { type: "object", properties: { ...properties, open, project_id: belongsTo, ...paging }, required: Object.keys(required) };
+export const SUBJECT_CONTEXT_OUTPUT_SCHEMA = { type: "object", properties: { ...properties, open, project_id: belongsTo }, required: Object.keys(required) };
 /** The v1 output before `project_id` was added: readers declared with it keep working. */
 export const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT = { type: "object", properties: { ...properties, open }, required: Object.keys(required) };
 /** The v1 output before `open` was added: readers declared with it keep working. */
@@ -83,22 +75,10 @@ export function defineSubjectContextAction(capabilityId: string, version: number
     kind: "query", effect: "read", scope, scheduling: "concurrent", audiences: ["user", "agent", "workflow", "mcp", "plugin"], permissions, subject_kinds: [kind],
     input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE, input_schema: inputSchemaFor<SubjectContextRequest>()(SUBJECT_CONTEXT_INPUT_SCHEMA), output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA } };
 }
-/**
- * One page of an object's context. A reader that passes its own `request` reads from `request.offset` and says where the page
- * starts and how long the whole text is, so a long object is read page by page; without it the first page is all there is.
- */
-export function subjectContext(input: Omit<ActionSubjectContext, "truncated" | "offset" | "length"> & { truncated?: boolean }, request?: Pick<SubjectContextRequest, "offset">): ActionSubjectContext {
-  const requested = Math.max(0, Math.floor(request?.offset ?? 0));
-  let length = 0, content = "";
-  for (const character of input.content) {
-    if (length >= requested && length < requested + SUBJECT_CONTEXT_PAGE_CHARS) content += character;
-    length++;
-  }
-  const offset = Math.min(requested, length);
-  // An object attached to nothing has no `attached_to`, not an empty one.
+/** A complete subject read. A provider offering pages uses the SDK's subjectContextPage. */
+export function subjectContext(input: Omit<ActionSubjectContext, "truncated" | "next_cursor"> & { truncated?: boolean }): ActionSubjectContext {
   const { attached_to: attached, ...rest } = input;
-  return { ...rest, title: [...input.title].slice(0, 1000).join(""), content, truncated: input.truncated === true || offset + [...content].length < length,
-    ...(attached?.length ? { attached_to: uniqueSubjects(attached) } : {}), ...(request ? { offset, length } : {}) };
+  return { ...rest, next_cursor: null, truncated: input.truncated === true, ...(attached?.length ? { attached_to: uniqueSubjects(attached) } : {}) };
 }
 
 /** Each object once, in the order first named. */
@@ -182,21 +162,4 @@ export function findSubjectReader(views: readonly ActionView[], kind: string): S
   if (available.length > 1) return { found: "ambiguous" };
   if (available[0]) return { found: "one", view: available[0] };
   return matches[0] ? { found: "unavailable", view: matches[0] } : { found: "none" };
-}
-/**
- * Protocol discovery confers no authority; invocation keeps the original caller and exact provider. A caller that already discovered
- * its directory in this request passes it, so the reader is found without discovering again.
- */
-export async function resolveActionSubject(client: ActionClient, caller: ActionCallContext, subject: ActionSubject, directory?: readonly ActionView[]): Promise<{ context: ActionSubjectContext; reader: ActionReference }> {
-  const lookup = findSubjectReader(directory ?? await client.discover(caller), subject.kind);
-  if (lookup.found === "ambiguous") throw new ActionError("actions.subject_ambiguous", "有多个能力提供此对象上下文，不能任意选择提供方");
-  if (lookup.found !== "one") {
-    const state = lookup.found === "unavailable" ? lookup.view.availability : undefined;
-    throw new ActionError(state && !state.available ? state.code : "actions.subject_unavailable", state && !state.available ? state.reason : "此对象尚未提供可读取的上下文");
-  }
-  const selected = lookup.view;
-  const reader = { capability_id: selected.capability_id, version: selected.version, provider_id: selected.provider.provider_id };
-  const context = await client.invoke(caller, reader, { subject_id: subject.id }) as ActionSubjectContext;
-  if (context.subject.id !== subject.id || context.subject.kind !== subject.kind) throw new ActionError("actions.subject_mismatch", "对象上下文与当前选择不一致");
-  return { context, reader };
 }

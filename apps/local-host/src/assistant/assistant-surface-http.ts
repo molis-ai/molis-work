@@ -2,7 +2,6 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { PRESENTATION_LIMITS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AssistantStore } from "./assistant-store.js";
 import { identity } from "./assistant-relations.js";
 import type { MolisWorkLocalHost } from "../project-host.js";
@@ -39,7 +38,7 @@ function conversationSource(store: AssistantStore, workId: string, projectId: st
     for (const round of store.rounds(workId, 40))
       for (const material of round.materials) if (material.object)
         include(material.object, [round.run_id, material.material_id, material.object.version]);
-    const subjects = [...unique.values()].slice(-PRESENTATION_LIMITS.values_subjects);
+    const subjects = [...unique.values()];
     const request = { slot: { kind: "conversation" }, subjects, delivery_subjects: subjects.filter(subject => result.has(key(subject))),
       ...(expanded ? { expanded: true } : {}) } satisfies SurfaceRequest;
     return { request, witnesses };

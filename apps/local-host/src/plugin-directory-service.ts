@@ -1,3 +1,4 @@
+import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { lstat, realpath } from "node:fs/promises";
 import { basename, isAbsolute, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -111,7 +112,7 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
         check();
         if (!(await sameDirectory(grant))) { check(); removed(revokeDirectoryGrant(key, grant.grant_id), { host_reason: "folder_changed" }); return { outcome: "changed" }; }
         check();
-        const result: PluginDirectoryReadResult = await readGrantedDirectory(grant.root, request, check); check();
+        const result: PluginDirectoryReadResult = await readGrantedDirectory(grant.root, request, check, JSON.stringify([grant.grant_id, pageCaller(invocation.caller)])); check();
         // What is delivered is recorded and told first: a read that cannot be recorded is not delivered.
         const now = Date.now();
         recordDirectoryRead(key, grant.grant_id, { at: new Date(now).toISOString(), origin, caller: invocation.caller.actor_id, outcome: result.outcome });

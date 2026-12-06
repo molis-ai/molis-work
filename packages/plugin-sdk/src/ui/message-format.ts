@@ -1,4 +1,4 @@
-import { TEXT_REF_LIMITS, type TextArg, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
+import { type TextArg, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { fillMessage } from "../message-text.js";
 
 // One sentence, formatted (specs/font-and-skin-system/a-section-contract.md §3.5). The plural form is chosen and the values are written with
@@ -15,7 +15,7 @@ type Locale = string | undefined;
 
 /** Intl is the authority on the zones this runtime can actually display. */
 export function isTextTimeZone(value: unknown): value is string {
-  if (typeof value !== "string" || !value.length || value.length > TEXT_REF_LIMITS.arg_time_zone) return false;
+  if (typeof value !== "string" || !value.length) return false;
   try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; }
   catch { return false; }
 }

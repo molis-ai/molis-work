@@ -52,7 +52,7 @@ function directory(views: readonly ActionView[], calls: string[], notes: { attac
     if (id.endsWith(".attached")) return { targets: [t1] };
     if (id.endsWith(".attach")) return { targets: [t1, (input as { target: ActionSubject }).target] };
     if (id.endsWith(".detach")) return { targets: [] };
-    if (id.endsWith(".pick")) return { targets: [{ subject: t1, current: true }] };
+    if (id.endsWith(".pick")) return { items: [{ subject: t1, current: true }], next_cursor: null };
     if (id.endsWith(".make")) return { targets: [{ kind: "topic", id: "t9" }, t1] };
     const subject = (input as { subject_id: string }).subject_id;
     if (id.endsWith(".read.topic")) return subjectContext({ subject: { kind: "topic", id: subject }, revision: "1", title: "第一个话题", content: "" });
@@ -234,4 +234,26 @@ test("RAC-638 Lingguang names where a spark went from the owner placement report
   const messages = readFileSync(new URL("../plugins/native/lingguang/locales/zh.json", import.meta.url), "utf8");
   assert.doesNotMatch(messages, /lingguang\.fate\.(goal|todo|page|jelly)\b/);
   assert.match(messages, /lingguang\.fate\.into/);
+});
+
+test("SLIM-20-L1s placement reads titles only for the candidate page requested", async t => {
+  const plugin = "d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87";
+  const views = [...owner(plugin, "topic", FIVE), reader(plugin, "topic")];
+  const base = directory(views, []);
+  const pages: unknown[] = [], titles: string[] = [];
+  const client = fakeActionClient({ ...base, invoke: async (context, ref, input) => {
+    if (ref.capability_id.endsWith(".pick")) {
+      const request = input as { cursor?: string };
+      pages.push(request.cursor);
+      return { items: [{ subject: { kind: "topic", id: request.cursor ? "b" : "a" }, current: false }],
+        next_cursor: request.cursor ? null : "continue" };
+    }
+    if (ref.capability_id.endsWith(".read.topic")) titles.push((input as { subject_id: string }).subject_id);
+    return base.invoke(context, ref, input);
+  } });
+  const service = serviceOver(t, client);
+  const [first] = await service.attachTargets("q4", NOTE);
+  assert.deepEqual([pages, titles, first?.next_cursor], [[undefined], ["a"], "continue"]);
+  const [second] = await service.attachTargets("q4", NOTE, { cursor: first!.next_cursor, target_kind: "topic" });
+  assert.deepEqual([pages, titles, second?.targets.map(row => row.id)], [[undefined, "continue"], ["a", "b"], ["b"]]);
 });

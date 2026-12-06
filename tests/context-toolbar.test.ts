@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { withPageText } from "./fixtures/page-text.js";
 import test from "node:test";
-import { CONTEXT_TOOL_LIMITS } from "@molis-ai/molis-work-contracts/services/contextual";
 import {
   CONTEXT_TOOLBAR_CLIENT_SCRIPT,
   CONTEXT_TOOLBAR_STYLES,
@@ -16,7 +15,7 @@ import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system/board
 // the bar is a page program the workbench carries in its own script and sheet (W2); the shared design-system sheets do not carry it.
 
 const item = (id: string, over: Record<string, unknown> = {}) => ({ id, label: `工具 ${id}`, ...over });
-const publish = (groups: unknown, context_id: unknown = "ctx-1") => sanitizeContextTools({ context_id, groups }, CONTEXT_TOOL_LIMITS);
+const publish = (groups: unknown, context_id: unknown = "ctx-1") => sanitizeContextTools({ context_id, groups });
 
 test("T08: tools are plain data read bounded and closed; what does not fit the shape is dropped, not repaired", () => {
   const clean = publish([
@@ -31,16 +30,16 @@ test("T08: tools are plain data read bounded and closed; what does not fit the s
   ] }, "a glyph outside the set, an icon that is not a name, a flag that is not a boolean and a collapse that is not a word are left out");
 });
 
-test("T08: the limits hold — groups, items in all, label length — and nothing is taken from a stale or malformed offer", () => {
-  const many = Array.from({ length: CONTEXT_TOOL_LIMITS.groups + 3 }, (_, index) => ({ id: `g${index}`, items: [item(`a${index}`)] }));
-  assert.equal(publish(many)!.groups.length, CONTEXT_TOOL_LIMITS.groups);
+test("T08: all declared groups, tools and labels survive while malformed entries are discarded", () => {
+  const many = Array.from({ length: 70 }, (_, index) => ({ id: `g${index}`, items: [item(`a${index}`)] }));
+  assert.deepEqual(publish(many)!.groups.map(group => group.id), many.map(group => group.id));
   const crowded = [{ id: "a", items: Array.from({ length: 20 }, (_, index) => item(`x${index}`)) }, { id: "b", items: Array.from({ length: 20 }, (_, index) => item(`y${index}`)) }];
-  assert.equal(publish(crowded)!.groups.flatMap(group => group.items).length, CONTEXT_TOOL_LIMITS.items, "24 items in all, across groups");
-  assert.equal((publish([{ id: "a", items: [item("x", { label: "长".repeat(80) })] }])!.groups[0]!.items[0]!.label as string).length, CONTEXT_TOOL_LIMITS.label);
+  assert.equal(publish(crowded)!.groups.flatMap(group => group.items).length, crowded.flatMap(group => group.items).length);
+  assert.equal((publish([{ id: "a", items: [item("x", { label: "长".repeat(80) })] }])!.groups[0]!.items[0]!.label as string).length, 80);
   assert.equal(publish([{ id: "a", items: [item("x"), item("x"), item("y", { label: "  " }), { id: "no label" }, "text"] }])!.groups[0]!.items.length, 1, "a repeated id, an empty label and a non-object are dropped");
   assert.deepEqual(publish([{ id: "a", items: [] }, { id: "a", items: [item("x")] }, { id: "has space", items: [item("y")] }])!.groups.map(group => group.id), ["a"], "an empty group, a bad id and a repeated one are dropped");
-  for (const bad of [null, "x", [], { groups: [] }, { context_id: "", groups: [] }, { context_id: "c", groups: "no" }]) assert.equal(sanitizeContextTools(bad, CONTEXT_TOOL_LIMITS), null);
-  assert.equal(publish([], "x".repeat(300))!.context_id.length, 240);
+  for (const bad of [null, "x", [], { groups: [] }, { context_id: "", groups: [] }, { context_id: "c", groups: "no" }]) assert.equal(sanitizeContextTools(bad), null);
+  assert.equal(publish([], "x".repeat(300))!.context_id.length, 300);
 });
 
 test("W1-06: the program is one function of its host; it carries the placement and the sanitizer as source, and sends no event nobody registered", () => {

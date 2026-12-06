@@ -168,7 +168,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       if ("answered" in before) return before.answered!;
       const directory = ports.directory(), views = await directory.discover();
       const drafted = await checkedDraft(input.draft, before.current, views, ports, at);
-      const sources = withTurns(await readBriefSources(directory, views, before.current?.sources ?? [], at), drafted.attention, before.current?.sources ?? []);
+      const sources = withTurns(await readBriefSources(directory, views, before.current?.sources ?? [], at, caller.execution_signal ?? caller.signal!), drafted.attention, before.current?.sources ?? []);
       const named = input.task ? (await readBriefSubjects(directory, views, [input.task])).get(briefSubjectKey(input.task))?.state === "ok" : false;
       const body: BriefBody = { sources, ...drafted }, made = producedBy(caller, input.task, named);
       return writeBrief(caller, store => {
@@ -213,7 +213,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         const { gap: _gap, ...rest } = cite;
         return now.context.revision === cite.revision && now.context.title === cite.title ? rest : frozen(cite.subject, now, at);
       }) });
-      const rows = await readBriefSources(directory, views, current?.sources ?? [], at);
+      const rows = await readBriefSources(directory, views, current?.sources ?? [], at, caller.execution_signal ?? caller.signal!);
       // The refresh is laid over the version as it is when written, so a sentence the person changed while it read is kept.
       const bodyOf = (latest: BriefVersion | null | undefined): BriefBody => {
         const attention = latest?.attention ?? [];

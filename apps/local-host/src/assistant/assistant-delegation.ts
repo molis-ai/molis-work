@@ -1,7 +1,6 @@
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { roleKey } from "./assistant-characters.js";
-import { cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { MATERIAL_PART_UNITS } from "./assistant-material-parts.js";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { broughtText } from "./assistant-send-materials.js";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { takeBackAssistantWork } from "./assistant-work-control.js";
@@ -143,7 +142,7 @@ export class AssistantDelegations {
       const reply = work.session_id ? await this.ports.lastReply(work).catch(() => undefined) : undefined;
       const results = store.relations.forWork(identity(work)).filter(row => row.relation === "result").map(row => ({ kind: row.object.kind, id: row.object.id, revision: row.object.revision }));
       const requirements = await readStanding(this.ports, work);
-      return { work_id: work.work_id, title: work.title, state, ...(reply ? { reply: cutWithEllipsis(reply, 1200, { prefixLength: 1200 }) } : {}),
+      return { work_id: work.work_id, title: work.title, state, ...(reply ? { reply } : {}),
         ...(results.length ? { results } : {}), follow_ups: followUps(partSteps(nodes, work)), ...(requirements ? { requirements } : {}),
         ...(work.delegated_by?.taken_back_at ? { taken_back: true, note: TAKEN_BACK_NOTE } : {}) };
     };
@@ -173,12 +172,12 @@ export class AssistantDelegations {
         }
         // Item-by-item requirements hang on the sub-task's own object, in its project (`modules/acceptance`); a personal work has
         // no such record, so there they are part of the brief and the round is told so.
-        const listed = (input.requirements ?? []).slice(0, 20).map((item, index) => ({ id: `r${index + 1}`, statement: item.statement, ...(item.expected ? { expected: item.expected } : {}), requires_person: item.requires_person === true }));
+        const listed = (input.requirements ?? []).map((item, index) => ({ id: `r${index + 1}`, statement: item.statement, ...(item.expected ? { expected: item.expected } : {}), requires_person: item.requires_person === true }));
         const hung = listed.length > 0 && Boolean(parent.project_ref && this.ports.acceptance);
         const node_id = `p-${randomUUID().slice(0, 12)}`;
-        const child = store.create({ actor_id: actorId, title: cutHead(input.title, 80), scope: parent.scope, ...(parent.scope_title ? { scope_title: parent.scope_title } : {}),
+        const child = store.create({ actor_id: actorId, title: input.title, scope: parent.scope, ...(parent.scope_title ? { scope_title: parent.scope_title } : {}),
           origin: { surface: "assistant", title: `「${parent.title}」委托` }, ...(parent.project_ref ? { project_ref: parent.project_ref } : {}),
-          delegated_by: { taskboard_id, node_id, title: parent.title, acceptance: cutHead(input.acceptance, 2000), ...(hung ? { requirements: listed.length } : {}) },
+          delegated_by: { taskboard_id, node_id, title: parent.title, acceptance: input.acceptance, ...(hung ? { requirements: listed.length } : {}) },
           // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
           ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track || !parent.project_ref ? {} : { serves: eventBehind(parent) }),
           ...(input.track && parent.project_ref ? { line_event: true as const } : {}) });
@@ -377,9 +376,9 @@ export class AssistantDelegations {
     const host = await this.ports.host(), back = await this.#back(host, work);
     if (!back.length) return undefined;
     const lines = await Promise.all(back.map(({ child, state }) => handedBackLines(this.ports, child, state)));
-    return { material_id: "handed-back", title: "子任务交回", text: cutHead([
+    return { material_id: "handed-back", title: "子任务交回", text: [
       "下面这些子任务结束了，结果交回给这项工作；它们的答复是子任务自己说的，宿主没有核对过。带逐项要求的，核验与认可以平台的记录为准，没通过的项不要对用户说成完成：",
-      ...lines].join("\n"), MATERIAL_PART_UNITS) };
+      ...lines].join("\n") };
   }
 
   /** The Host started: works whose parts all came back while it was away go on now (the SDK kept their continuations). */

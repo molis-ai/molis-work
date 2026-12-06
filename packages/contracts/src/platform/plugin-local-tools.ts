@@ -2,7 +2,6 @@
 export const PLUGIN_LOCAL_TOOLS_PERMISSION = "local-tools:read";
 
 /** The most tools, binary names and extra directories a Manifest may declare: a plugin names what it looks for, it does not scan. */
-export const PLUGIN_LOCAL_TOOLS_LIMITS = Object.freeze({ tools: 32, binaries: 4, directories: 24 });
 
 /**
  * What a plugin's Manifest declares to find command-line tools on this machine (`local_tools`, PG-112): the tools by id, the

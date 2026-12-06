@@ -567,7 +567,7 @@ test('UPP-34 113 item 20 S2 a version switch marks the installation\'s overview 
     };
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' as const, principal: { kind: 'human' as const, entry: 'workbench' as const }, permissions: [], project_id: null };
     const tasks = async () => (await refreshedOverview(() => rig.host.homeActionClient().invoke(person, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ['task'] }) as Promise<OverviewReadResult>))
-      .rows.filter(row => row.plugin_id === pluginId).map(row => [row.partition_id, row.row_id]);
+      .items.filter(row => row.plugin_id === pluginId).map(row => [row.partition_id, row.row_id]);
     // The plugin writes a task row through its own database service: the overview joins that write and reads it right after.
     assert.equal(await rig.host.actionClient(fixture.ref).invoke(rig.caller, fixtureAction(fixture.release, 'task'), { value: 'before' }), 'before');
     assert.equal(state(), false, 'read right after the write: current');

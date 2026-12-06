@@ -12,7 +12,7 @@ import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginInvoc
 import type { ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextEdge } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
-import { assertAttentionEntryInput } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, assertAttentionEntryInput } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginNamespace } from "./plugin-namespace.js";
 import { joinPluginTransaction } from "./plugin-transaction.js";
 import { attentionChanged } from "./attention-changes.js";
@@ -97,11 +97,14 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
     || !declared(manifest, PLUGIN_ATTENTION_READ_PERMISSION) && !declared(manifest, PLUGIN_ATTENTION_WRITE_PERMISSION)) return undefined;
   const main = connection as AttentionSqliteDatabase & PluginRuntimeDatabase;
   const projectId = ports.project_id, gate = gateFor(context, projectId, assertActive, record);
-  const reading = () => { gate.read(PLUGIN_ATTENTION_READ_PERMISSION); return attentionReader(main, home, projectId); };
+  const reading = (list = "all") => {
+    const scope = gate.read(PLUGIN_ATTENTION_READ_PERMISSION);
+    return attentionReader(main, home, projectId, scope ? pageCaller(scope.caller) : ports.actor_id, [manifest.plugin_uuid, context.install_id, list]);
+  };
   const client: PluginAttentionClient = {
     list: page => reading().page(page),
     get: entry => reading().get(entry),
-    listWaiting: page => { const reader = reading(); return reader.page(page, reader.waiting); },
+    listWaiting: page => { const reader = reading("waiting"); return reader.page(page, reader.waiting); },
     getWaiting: entry => reading().getWaiting(entry),
     findActiveForSubject: subject => reading().findActiveForSubject(subject),
     findForSubject: subject => reading().findForSubject(subject),

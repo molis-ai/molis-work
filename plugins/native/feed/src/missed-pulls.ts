@@ -1,15 +1,11 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ActionError, assertRunsWindow, bindActionHandler, defineRunDecisionAction, defineRunsOverviewAction, runHasExpired, runsExpiryBounds, withinRunsWindow,
-  RUNS_MISSED_LIMIT, RUNS_UPCOMING_LIMIT,
   type ActionExecutionContext, type ActionHandlerBinding, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_TEXT_LIMITS, type PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sourceDeletedAt } from "./contract/sources.js";
 import type { FeedApplication } from "./application.js";
-
-/** How many missed and upcoming pulls Feed keeps in the overview: Feed's own choice (the platform sets no row limit, #2654). */
-const FEED_OVERVIEW_ROW_LIMIT = 500;
 
 /**
  * Feed's part in the menu-bar panel (resident-runtime-design §2.1): the sources' next scheduled pulls, and the pulls that came up more
@@ -32,11 +28,11 @@ export function feedRunsOverview(feed: FeedApplication, projectId: string, windo
   const upcoming: ScheduledRun[] = feed.sources.list(projectId)
     .flatMap(source => source.enabled && source.status !== "paused" && source.status !== "disconnected" && source.schedule.mode === "interval"
       && source.schedule.enabled && source.schedule.next_pull_at && withinRunsWindow(source.schedule.next_pull_at, window)
-      ? [{ run_id: missedPullRunId(source.source_id, source.schedule.next_pull_at), title: [...source.name].slice(0, 300).join("") || source.source_id,
+      ? [{ run_id: missedPullRunId(source.source_id, source.schedule.next_pull_at), title: source.name || source.source_id,
         due_at: source.schedule.next_pull_at, project_id: projectId, open: { surface: FEED_SURFACE, id: source.source_id }, needs: ["network" as const] }] : [])
-    .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at)).slice(0, RUNS_UPCOMING_LIMIT);
+    .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at));
   const bounds = runsExpiryBounds(window);
-  const missed = feed.sources.missed.list(RUNS_MISSED_LIMIT, bounds.listed_after).map(entry => ({ run_id: entry.run_id, title: entry.title, due_at: entry.due_at,
+  const missed = feed.sources.missed.list(bounds.listed_after).map(entry => ({ run_id: entry.run_id, title: entry.title, due_at: entry.due_at,
     project_id: projectId, open: { surface: FEED_SURFACE, id: entry.source_id }, needs: ["network" as const], missed_at: entry.missed_at }));
   const expired = feed.sources.missed.expired(bounds);
   // The host page shows this label; the plugin's own words follow the action caller's language, with the old Chinese as a fallback for
@@ -79,27 +75,27 @@ export function createFeedRunsHandlers(projectId: string, ports: { feed(): FeedA
   ];
 }
 
-const OPEN_PART = /^[A-Za-z0-9._:-]{1,200}$/;
+const OPEN_PART = /^[A-Za-z0-9._:-]+$/;
 
 /**
- * Rebuild the overview in the transaction that changed a scheduled or missed pull.
- * The shared row budget goes to the pulls nearest to now, on either side of it.
+ * Rebuild the overview in the transaction that changed a scheduled or missed pull: each scheduled source's next pull, and each missed
+ * pull nobody decided on, nearest to now first.
  * What is expired and what the person was told stays the Home's (`runExpiredUntold`).
  */
 export function writeFeedRunRows(rows: PluginOverviewRows, feed: FeedApplication, projectId: string, now: number): void {
   rows.removePrefix("scheduled_run", "pull:");
-  const at = new Date(now).toISOString(), title = (name: string, fallback: string) => [...(name.trim() || fallback)].slice(0, OVERVIEW_TEXT_LIMITS.title).join("");
+  const at = new Date(now).toISOString(), title = (name: string, fallback: string) => name.trim() || fallback;
   const open = (sourceId: string) => OPEN_PART.test(sourceId) ? { open: { surface: FEED_SURFACE, id: sourceId } } : {};
   const upcoming = feed.sources.stored(projectId).flatMap(source => {
     const due = source.schedule.mode === "interval" && source.schedule.enabled && source.schedule.next_pull_at;
     return source.enabled && source.status !== "paused" && source.status !== "disconnected" && due && Date.parse(due) > now
       ? [{ row_id: missedPullRunId(source.source_id, due), title: title(source.name, source.source_id), due_at: due, updated_at: at, ...open(source.source_id) }] : [];
   });
-  const missed = feed.sources.missed.list(FEED_OVERVIEW_ROW_LIMIT, "").map(entry => ({ row_id: entry.run_id, title: title(entry.title, entry.source_id),
+  const missed = feed.sources.missed.list("").map(entry => ({ row_id: entry.run_id, title: title(entry.title, entry.source_id),
     due_at: entry.due_at, updated_at: entry.missed_at, missed_at: entry.missed_at, ...open(entry.source_id) }));
   const distance = (due: string) => Math.abs(Date.parse(due) - now);
   const nearest = [...upcoming, ...missed].sort((a, b) => distance(a.due_at) - distance(b.due_at) || a.row_id.localeCompare(b.row_id));
-  for (const entry of nearest.slice(0, FEED_OVERVIEW_ROW_LIMIT)) {
+  for (const entry of nearest) {
     rows.upsert("scheduled_run", { ...entry, needs: ["network"] });
   }
 }

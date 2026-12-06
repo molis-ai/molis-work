@@ -1,5 +1,6 @@
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { ActionError, bindActionHandler, fileContentOf, fileEntriesPage, retainActionAuthority, subjectContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
+import { pageCaller, pageCursor, fileEntriesPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { randomBytes, randomUUID } from "node:crypto";
+import { ActionError, bindActionHandler, fileContentOf, retainActionAuthority, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
   type FileEntry, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactJsonValue, ArtifactReference, ArtifactsApplicationApi, FixedVersionRecord, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -9,7 +10,7 @@ import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_S
 import { MATERIALS_PORTS, MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_PRODUCER_VERSION, SYSTEM_MATERIALS_SOURCE, type MaterialRef, type MaterialsCaptureInput,
   type MaterialsPinnedResult, type MaterialsPosition, type MaterialsReadResult, type MaterialsWorkspace } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { projectWorkspaceFiles, type ProjectCapabilityPorts } from "./project-capabilities.js";
-import type { WorkspaceWindowPosition, WorkspaceWindowResult } from "./workspace-files.js";
+import { WORKSPACE_WINDOW_BYTES, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { SqlitePluginPrivateStorage, type PluginInputGraph } from "@molis-ai/molis-work-plugin-runtime";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -41,27 +42,21 @@ export interface SystemMaterialsPorts {
 }
 
 /** Who a window cursor is for and where it reads next: the project, the person, the reference's id and the folder it resolved to. */
-interface CursorClaim { p: string; a: string; s: string; w: string; o: number; u: number; obs: string }
-
-/**
- * Window cursors, signed with a key only this provider holds and that dies with the Host: a cursor cannot be made, moved to another
- * project, person or file, or kept past a restart. What it names is read again under the caller's authority each time.
- */
-function windowCursors() {
-  const key = randomBytes(32), mac = (body: string) => createHmac("sha256", key).update(body).digest("base64url");
-  return {
-    seal: (claim: CursorClaim) => { const body = Buffer.from(JSON.stringify(claim)).toString("base64url"); return `${body}.${mac(body)}`; },
-    open(cursor: string, expected: Omit<CursorClaim, "o" | "u" | "obs">): WorkspaceWindowPosition {
-      const [body = "", tag = ""] = cursor.split(".");
-      const given = Buffer.from(tag), wanted = Buffer.from(mac(body));
-      let claim: Partial<CursorClaim> = {};
-      if (given.length === wanted.length && timingSafeEqual(given, wanted)) {
-        try { claim = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Partial<CursorClaim>; } catch { claim = {}; }
-      }
-      if (claim.p !== expected.p || claim.a !== expected.a || claim.s !== expected.s || claim.w !== expected.w
-        || !Number.isSafeInteger(claim.o) || !Number.isSafeInteger(claim.u) || typeof claim.obs !== "string") throw invalid("这一段的位置已失效，请从头读取");
-      return { offset: claim.o!, utf16: claim.u!, observed: claim.obs };
-    },
+/** Reading and capturing a selection share one authenticated window for this provider and file. */
+function windowCursors(projectId: string) {
+  const key = randomBytes(32);
+  return (caller: ActionExecutionContext, workspaceId: string, path: readonly string[]) => {
+    const reader = pageCaller({ ...caller, current_action: undefined });
+    const cursor = pageCursor(["integer", "integer", "text"], reader, ["materials.window", projectId, workspaceFileSubjectId(workspaceId, path)], key);
+    return {
+      open(token: string): WorkspaceWindowPosition {
+        const [offset, utf16, observed] = cursor.decode(token)!;
+        return { offset, utf16, observed };
+      },
+      seal(position: WorkspaceWindowPosition) {
+        return cursor.encode(position.offset, position.utf16, position.observed);
+      },
+    };
   };
 }
 
@@ -98,7 +93,7 @@ function notText(result: WorkspaceFileResult | WorkspaceWindowResult): ActionErr
 
 /** What every step of the service shares: its stored values, its cursors, the caller's reads and the one write window. */
 function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
-  const values = ports.privateValues.forSystem(MATERIALS_PROVIDER_ID), cursors = windowCursors();
+  const values = ports.privateValues.forSystem(MATERIALS_PROVIDER_ID), cursors = windowCursors(projectId);
   const nested = (caller: ActionExecutionContext, definition: { capability_id: string; version: number }) =>
     retainActionAuthority(caller, { capability_id: definition.capability_id, version: definition.version, provider_id: MATERIALS_PROVIDER_ID });
   const folders = (caller: ActionExecutionContext) => ports.client.invoke(caller, projectDirectoryActions.get, {}) as Promise<ProjectDirectories>;
@@ -109,8 +104,8 @@ function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
     if (!folder) throw unavailable("这个文件夹已不在项目里，请刷新后重新选择文件");
     return folder;
   }
-  const read = (caller: ActionExecutionContext, workspaceId: string, path: readonly string[], kind: "directory" | "text") =>
-    ports.client.invoke(caller, workspaceReadActions.file, { workspace_id: workspaceId, path, kind }) as Promise<WorkspaceFileResult>;
+  const read = (caller: ActionExecutionContext, workspaceId: string, path: readonly string[], kind: "directory" | "text", maxBytes?: number) =>
+    ports.client.invoke(caller, workspaceReadActions.file, { workspace_id: workspaceId, path, kind, ...(maxBytes === undefined ? {} : { max_bytes: maxBytes }) }) as Promise<WorkspaceFileResult>;
 
   /** Records the next version of one port's line and hands it on; inside the caller's transaction. */
   function handOn(graph: PluginInputGraph, port: string, type: { artifact_type_id: string; schema_version: number }, payload: ArtifactJsonValue, actorId: string) {
@@ -141,12 +136,12 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
   async function seen(caller: ActionExecutionContext, folder: ProjectDirectory, path: readonly string[], input: MaterialsCaptureInput) {
     if (input.cursor !== undefined) {
       if (!ports.windows) throw new ActionError("actions.service_unavailable", "这里不能分段读取文件");
-      const from = cursors.open(input.cursor, { p: projectId, a: caller.actor_id, s: workspaceFileSubjectId(folder.workspace_id, path), w: folder.workspace_id });
+      const from = cursors(caller, folder.workspace_id, path).open(input.cursor);
       const window = await ports.windows({ workspace_id: folder.workspace_id, path }, from);
       if (window.outcome !== "window") throw notText(window);
       return { text: window.text, start: window.start, whole: false };
     }
-    const result = await read(caller, folder.workspace_id, path, "text");
+    const result = await read(caller, folder.workspace_id, path, "text", WORKSPACE_WINDOW_BYTES);
     if (result.outcome !== "text") throw notText(result);
     if (input.fingerprint !== result.fingerprint) throw new ActionError("actions.subject_changed", "文件已改变，请刷新并查看后再固定快照");
     return { text: result.text, start: 0, whole: true };
@@ -235,7 +230,7 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
       ref: { subject: ref.subject, pin: { mode: "current", read_revision: ref.pin.mode === "current" ? ref.pin.read_revision : revision }, ...(ref.range ? { range: ref.range } : {}) },
       title: title(named.path), read_revision: revision, comparable: !revision.startsWith("size:"),
       state: ref.pin.mode === "current" && revision === ref.pin.read_revision ? "ok" : "changed", ...extra });
-    const result = withText && cursor !== undefined ? null : await read(caller, named.workspace_id, named.path, "text");
+    const result = withText && cursor !== undefined ? null : await read(caller, named.workspace_id, named.path, "text", WORKSPACE_WINDOW_BYTES);
     if (result && result.outcome === "text") return answer(result.fingerprint, withText ? { text: result.text } : {});
     if (result && result.outcome !== "too-large") {
       if (!withText && "fingerprint" in result) return answer(result.fingerprint, {});
@@ -244,13 +239,13 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
     if (!withText) return answer(`size:${result!.outcome === "too-large" ? result!.bytes : 0}`, {});
     // Too long for one read: in windows, each read again under the caller's authority and from the same file as the one before.
     if (!ports.windows) throw result ? notText(result) : new ActionError("actions.service_unavailable", "这里不能分段读取文件");
-    const claim = { p: projectId, a: caller.actor_id, s: workspaceFileSubjectId(named.workspace_id, named.path), w: named.workspace_id };
-    const from = cursor === undefined ? null : cursors.open(cursor, claim);
+    const position = cursors(caller, named.workspace_id, named.path);
+    const from = cursor === undefined ? null : position.open(cursor);
     const window = await ports.windows({ workspace_id: named.workspace_id, path: named.path }, from);
     if (window.outcome !== "window") throw notText(window);
     const at = from ?? { offset: 0, utf16: 0, observed: window.observed };
-    return answer(`size:${window.size}`, { text: window.text, window: { start: window.start, cursor: cursors.seal({ ...claim, o: at.offset, u: at.utf16, obs: at.observed }),
-      next_cursor: window.next ? cursors.seal({ ...claim, o: window.next.offset, u: window.next.utf16, obs: window.next.observed }) : null } });
+    return answer(`size:${window.size}`, { text: window.text, window: { start: window.start, cursor: position.seal(at),
+      next_cursor: window.next ? position.seal(window.next) : null } });
   }
   /** Versions this service fixed, restored from the version alone; what the caller cannot read is nulls, with no path. */
   function pinned(caller: ActionExecutionContext, versions: readonly ArtifactReference[]): MaterialsPinnedResult {
@@ -302,7 +297,7 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
         }
       };
       for (const folder of (await folders(call)).directories) await walk(folder, [], 0);
-      return fileEntriesPage(files, input);
+      return fileEntriesPage(files, input, pageCaller(caller));
     }),
     bindActionHandler(materialsFileSource.content, async (input, caller) => {
       const call = nested(caller, materialsFileSource.content);
@@ -317,7 +312,7 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
         if (!ports.bytes) throw new ActionError("actions.service_unavailable", "这里不能预览整份文件");
         await read(call, named.workspace_id, named.path.slice(0, -1), "directory");
         result = await ports.bytes({ workspace_id: named.workspace_id, path: named.path });
-      } else result = await read(call, named.workspace_id, named.path, "text");
+      } else result = await read(call, named.workspace_id, named.path, "text", WORKSPACE_WINDOW_BYTES);
       if (result.outcome === "bytes") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, bytes: Buffer.from(result.data, "base64") });
       if (result.outcome === "text") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, text: result.text });
       if (result.outcome === "missing") throw unavailable("文件已不存在");
@@ -339,8 +334,8 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
       if (!named) throw unavailable("这个文件不在当前项目的文件夹里");
       const title = named.path.at(-1) ?? "文件", open = { surface: MATERIALS_SURFACE, id: subject.id };
       const result = await read(call, named.workspace_id, named.path, "text");
-      if (result.outcome === "text") return subjectContext({ subject, revision: result.fingerprint, title, content: result.text, open }, input);
-      if (result.outcome === "too-large") return subjectContext({ subject, revision: `size:${result.bytes}`, title, content: "", truncated: true, open }, input);
+      if (result.outcome === "text") return subjectContextPage({ subject, revision: result.fingerprint, title, content: result.text, open }, input, caller);
+      if (result.outcome === "too-large") return subjectContextPage({ subject, revision: `size:${result.bytes}`, title, content: "", truncated: true, open }, input, caller);
       if (result.outcome === "missing") throw unavailable("文件已不存在");
       throw notText(result);
     }),

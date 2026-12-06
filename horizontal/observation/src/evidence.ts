@@ -1,7 +1,7 @@
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { DatabaseSync } from "node:sqlite";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { OBSERVATION_LIMITS, type ObservationEvidence } from "@molis-ai/molis-work-contracts/services/observation";
+import type { ObservationEvidence } from "@molis-ai/molis-work-contracts/services/observation";
 import type { ObservationKeys } from "./keys.js";
 import type { PendingEvidence } from "./records.js";
 
@@ -21,7 +21,7 @@ export interface ResolvedEvidence {
 
 /**
  * Turn a record's queued evidence into what is stored (contract-design §6), inside the write batch: redact credential shapes, take the
- * keyed digest, and keep the body once per digest, compressed and sealed. A body over `snapshot_bytes`, or one the rule keeps out (a page
+ * keyed digest, and keep the body once per digest, compressed and sealed. A body the rule keeps out (a page
  * read's result), keeps only its digest and length. Missing references a writer gave are counted under their reason.
  */
 export function resolveEvidence(db: DatabaseSync, keys: ObservationKeys, pending: readonly PendingEvidence[], storedAt: string): ResolvedEvidence {
@@ -45,9 +45,9 @@ export function resolveEvidence(db: DatabaseSync, keys: ObservationKeys, pending
     try { digest = keys.digest(text); }
     catch { unavailable++; evidence.push({ role: item.role, ref: { kind: "missing", reason: "not_obtained" } }); continue; }
     digests.push(digest);
-    if (item.digest_only || bytes > OBSERVATION_LIMITS.snapshot_bytes) {
-      if (item.digest_only) byRule++; else truncated++;
-      evidence.push({ role: item.role, ref: { kind: "missing", reason: item.digest_only ? "by_rule" : "truncated", digest, bytes } });
+    if (item.digest_only) {
+      byRule++;
+      evidence.push({ role: item.role, ref: { kind: "missing", reason: "by_rule", digest, bytes } });
       continue;
     }
     if (!exists.get(digest)) {

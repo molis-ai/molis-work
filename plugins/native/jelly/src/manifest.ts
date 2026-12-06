@@ -5,6 +5,7 @@ import { JELLY_UI_CONTRIBUTION_ID } from "./ui.js";
 import { JELLY_ACTIONS, JELLY_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
+import { JELLY_OVERVIEW } from "./overview.js";
 import { JELLY_DATABASE } from "./database.js";
 export const jellyManifest: PluginManifest = {
   summary: "日历和随手记，按天安排。", summary_text: { key: "jelly.directory.summary" },
@@ -39,7 +40,7 @@ export const jellyManifest: PluginManifest = {
   ],
   // Each partition's own calendar and notes (specs/unified-partition-plugins §4.2, batch 108); its open entries are the overview's events.
   databases: { partition: JELLY_DATABASE },
-  overview_projection: { kinds: ["event"], rolling_window: true, refresh: { revalidate_on_visible: true } },
+  overview_projection: JELLY_OVERVIEW,
   sync: jellySync,
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "jelly" },
     help: {

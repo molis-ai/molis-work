@@ -1,4 +1,4 @@
-import { BLUEPRINT_LIMITS, type Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { type Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SETTINGS_LAYERS } from "@molis-ai/molis-work-contracts/platform/settings";
 import { isId, isText } from "./action-declarations.js";
@@ -56,21 +56,21 @@ function inspect(value: unknown, options: RoleTemplateInspectionOptions, transla
   if (!blueprint) return problems;
 
   inspectText(blueprint.title, "$.title", inspection);
-  const parts = listAt(blueprint.parts, "$.parts", BLUEPRINT_LIMITS.parts, problems);
+  const parts = listAt(blueprint.parts, "$.parts", problems);
   if (parts?.length === 0) problems.push({ path: "$.parts", reason: "场景包至少要有一个部分" });
   for (const [index, part] of parts?.entries() ?? []) inspectPart(part, `$.parts[${index}]`, inspection);
   const purpose = objectAt(blueprint.purpose, "$.purpose", purposeFields, problems);
   if (purpose) {
     for (const field of purposeFields) inspectText(purpose[field], `$.purpose.${field}`, inspection);
   }
-  const steps = listAt(blueprint.steps, "$.steps", BLUEPRINT_LIMITS.steps, problems);
+  const steps = listAt(blueprint.steps, "$.steps", problems);
   for (const [index, value] of steps?.entries() ?? []) {
     const path = `$.steps[${index}]`;
     const step = objectAt(value, path, ["step_id", "title", "part_ids"], problems);
     if (!step) continue;
     if (!isText(step.step_id)) problems.push({ path: `${path}.step_id`, reason: "步骤标识必须是非空字符串" });
     inspectText(step.title, `${path}.title`, inspection);
-    inspectIds(step.part_ids, `${path}.part_ids`, BLUEPRINT_LIMITS.parts, problems);
+    inspectIds(step.part_ids, `${path}.part_ids`, problems);
   }
   inspectExample(blueprint.example_task, inspection);
   if (problems.length === 0) inspectReferences(value as Blueprint, problems);
@@ -153,10 +153,6 @@ function inspectRequirement(value: unknown, required: unknown, path: string, pro
 
 function inspectTemplate(value: unknown, path: string, inspection: Inspection): void {
   const { options, problems, translatable } = inspection;
-  if (isJsonObject(value) && Array.isArray(value.works_with) && value.works_with.length >= BLUEPRINT_LIMITS.parts) {
-    problems.push({ path: `${path}.works_with`, reason: `协作角色最多 ${BLUEPRINT_LIMITS.parts - 1} 个` });
-    return;
-  }
   for (const problem of inspectRoleTemplate(value, options)) {
     problems.push({ ...problem, path: path + (problem.path?.slice(1) ?? "") });
   }
@@ -169,7 +165,7 @@ function inspectExample(value: unknown, inspection: Inspection): void {
   if (!example) return;
   inspectText(example.title, `${path}.title`, inspection);
   inspectText(example.input, `${path}.input`, inspection);
-  inspectIds(example.step_ids, `${path}.step_ids`, BLUEPRINT_LIMITS.steps, problems);
+  inspectIds(example.step_ids, `${path}.step_ids`, problems);
   const result = objectAt(example.result, `${path}.result`, ["part_id", "location"], problems);
   if (!result) return;
   if (!isText(result.part_id)) problems.push({ path: `${path}.result.part_id`, reason: "结果部分标识必须是非空字符串" });
@@ -202,14 +198,13 @@ function inspectFields(value: Record<string, unknown>, path: string, fields: rea
   }
 }
 
-function listAt(value: unknown, path: string, max: number, problems: PluginDeclarationProblem[]): readonly unknown[] | undefined {
+function listAt(value: unknown, path: string, problems: PluginDeclarationProblem[]): readonly unknown[] | undefined {
   if (!Array.isArray(value)) problems.push({ path, reason: "必须是数组" });
-  else if (value.length > max) problems.push({ path, reason: `最多 ${max} 项` });
   else return value;
 }
 
-function inspectIds(value: unknown, path: string, max: number, problems: PluginDeclarationProblem[]): void {
-  const ids = listAt(value, path, max, problems);
+function inspectIds(value: unknown, path: string, problems: PluginDeclarationProblem[]): void {
+  const ids = listAt(value, path, problems);
   for (const [index, id] of ids?.entries() ?? []) {
     if (!isText(id)) problems.push({ path: `${path}[${index}]`, reason: "引用标识必须是非空字符串" });
   }

@@ -141,7 +141,6 @@
     "workflows.ready.no-template": "no handoff rule yet",
     "workflows.ready.rule-gone": "The selected judgment rule is unavailable or its version changed",
     "workflows.ready.rule-unavailable": "The selected judgment rule is currently unavailable",
-    "workflows.result.excerpt-full": "Showing an excerpt. See technical details for the full response.",
     "workflows.result.input": "Content given to the action",
     "workflows.result.returned": "Action returned",
     "workflows.result.technical": "Technical details",

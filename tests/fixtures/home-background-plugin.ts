@@ -1,10 +1,11 @@
+import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkHostProjectReference, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, defineBackgroundTasksAction, defineSubjectContextAction, defineTaskServesAction, defineWorkEventsAction, subjectContext, type ActionExecutionContext, type ActionRegistryPort, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, defineBackgroundTasksAction, defineSubjectContextAction, defineTaskServesAction, defineWorkEventsAction, type ActionExecutionContext, type ActionRegistryPort, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ACCEPTANCE_REPORT_PERMISSION, acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
@@ -81,10 +82,10 @@ export function backgroundPlugin(answer: (projectId: string) => unknown, { reade
       if (role === "release") state.serves.set(task.id, []);
       if (role === "create") state.serves.set(task.id, [{ kind: "homebg_item", id: `from-${task.id}` }]);
       return (state.servesAnswer?.(role) ?? { serves: state.serves.get(task.id)! }) as never;
-    } })), ...(reader ? [{ ...read, async handle(_caller: ActionExecutionContext, input: unknown) {
-      const id = (input as { subject_id: string }).subject_id;
-      return subjectContext({ subject: { kind: "homebg_task", id }, revision: "1", title: `任务 ${id}`, content: "示例任务的正文" });
-    } }] : []), ...(relay ? [{ ...relaySet, async handle(caller: ActionExecutionContext, input: unknown) {
+    } })), ...(reader ? [bindActionHandler(read, (input, caller) => {
+      const id = input.subject_id;
+      return subjectContextPage({ subject: { kind: "homebg_task", id }, revision: "1", title: `任务 ${id}`, content: "示例任务的正文" }, input, caller);
+    })] : []), ...(relay ? [{ ...relaySet, async handle(caller: ActionExecutionContext, input: unknown) {
       return await context.services!.actions!.invoke(acceptanceActions.set, input as never, caller) as never;
     } }] : [])] };
   } };

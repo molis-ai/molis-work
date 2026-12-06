@@ -1,4 +1,5 @@
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { createFeedInformationPlanHandler } from "./information-plan.js";
 import { addressedDefinition, isHttpFeedSourceKind } from "./source-request.js";
 import { FEED_INSTRUCTIONS } from "./prompts.js";
@@ -6,7 +7,7 @@ import { createFeedRunsHandlers, feedRunsActions, writeFeedRunRows } from "./mis
 import { releaseHistoryPages } from "./history-pages.js";
 import { feedDemoSeedAction, seedFeedDemo } from "./demo-seed.js";
 import { syncBindings } from "./sync-binding.js";
-import { ActionError, resolveActionSubject, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFeedPresentationHandlers } from "./presentation.js";
 import { feedPresentationRecords } from "./store/presentation.js";

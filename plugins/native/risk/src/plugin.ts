@@ -1,4 +1,5 @@
-import { ActionError, resolveActionSubject, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createRiskActionHandlers, type RiskActionPorts } from "./actions.js";
 import { riskManifest } from "./manifest.js";

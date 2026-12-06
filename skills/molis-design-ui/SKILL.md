@@ -18,6 +18,8 @@ For document link imports, use the workbench paste field (`host.pickMaterialText
 
 ---
 
+Bind page requests to the lifetime of the view. In the file reader, request a byte budget for a single window. Keep the opaque cursor and fingerprint with that view so a selection refers to the text the person actually saw. A placement picker reads titles for the visible candidate page and requests the next page when the person asks. On a paged overview, render the first page and offer the next one while `next_cursor` is present. Pass the cursor unchanged under the current view’s authority. A filtered page can be empty while more results are available. Home preview owners choose their subjects, opening sentences and start actions. Render their complete text and keep the source references associated with each sentence.
+
 ## 按任务读哪章（渐进披露，不要一次硬背 150 KB）
 
 | 你正在做什么 | 必读章节 |
@@ -60,3 +62,5 @@ For document link imports, use the workbench paste field (`host.pickMaterialText
 4. **体积与首屏核对（按需）**：想看体积时跑 `pnpm page-assets:check` + `node scripts/gates/first-screen.mjs --base origin/main`，对照 `tooling/gates/page-asset-budgets.json` 的参考值；`113-2` G2 起不卡 CI，明显变大、调高预算表上限或把资源移出路由都在 PR 里写明原因，评审时看。
 5. **视觉与交互定向回归**：按改动面跑 `pnpm visual:compare` 及受影响的 `tests/touch-targets.e2e.test.ts` / `tests/busy-feedback.e2e.test.ts` / `tests/save-failure.e2e.test.ts`；改了 `skills/molis-plugin-dev/` 或创作台提示词，在隔离 Home 里做真实模型前后对比（`skills/molis-prologue-ai/SKILL.md`；旧 `studio:replay` 已随 `113-5` 波 2 退役）。
 6. **隔离真页目视复核**：在隔离 `MOLIS_WORK_HOME`（绝不动真实 `~/.molis-work`）检查 **浅色 + 深色**、**简体中文 + English + 日本語**（原地切换无残留、三项语言切换条不折行不溢出）、**1440px 全宽 / 680px 二分屏 / 390px 窄屏**、**键盘 Tab 焦点与触控热区**。
+
+Context toolbar groups, labels and actions are owner data. Preserve each valid entry and use the responsive overflow menu for narrow panes.

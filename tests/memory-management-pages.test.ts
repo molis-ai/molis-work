@@ -19,6 +19,17 @@ async function pages(service: MemoryService, request: MemoryPageRequest) {
   return result;
 }
 
+test("SLIM-20-L1 a caller reads 105 saved memories using its requested page size", async t => {
+  const f = await memoryServiceHome(t, { projects: ["project-a"] });
+  await f.open();
+  const expected = Array.from({ length: 105 }, (_, i) => "memory " + i + " " + "words ".repeat(100));
+  for (const [i, text] of expected.entries()) {
+    await f.raw().write({ scope: "personal", owner: person.actor_id, operation_id: "long-" + i, text, origin: "person", meta });
+  }
+  const result = await pages(new MemoryService({ ledger: f.ledger(), backend: f.raw() }), { scope: "personal", limit: 105 });
+  assert.deepEqual(result.flatMap(page => page.items.map(item => item.text)).sort(), expected.sort());
+});
+
 test("formal management uses bounded SDK pages, resumes after reopen and never calls full list", async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a", "project-b"] }); await f.open();
   for (let index = 0; index < 5; index++) await f.raw().write({ scope: "personal", owner: person.actor_id,
@@ -30,6 +41,8 @@ test("formal management uses bounded SDK pages, resumes after reopen and never c
   })), managementPages: { scanLimit: 2 } });
   const first = await service().page(person, { scope: "personal", limit: 2 });
   assert.equal(first.items.length, 2); assert.equal(scans, 1); assert.equal(first.exhausted, false);
+  assert.ok(first.cursor);
+  await assert.rejects(service().page(person, { scope: "personal", cursor: first.cursor + "x" }), { code: "memory.invalid" });
   assert.deepEqual(first.total, { kind: "unknown" });
   // The SDK counts the records it looked at and the bodies it read, and its records store reports what one bounded page cost
   // it: a bounded read of its rows, never a full traversal.

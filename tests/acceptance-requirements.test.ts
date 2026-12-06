@@ -243,6 +243,36 @@ test("PWA-146 rework keeps every round: what was accepted and not touched stays 
   assert.ok(item(done, "r1").history.some(entry => entry.type === "delivery" && entry.version === "v4" && !entry.touched));
 });
 
+test("SLIM-20-L1i acceptance stores every requested requirement and evidence and returns named objects in order", async t => {
+  const { service } = rig(t);
+  const ports = platform({}).ports(agent());
+  const statement = "requirement ".repeat(120).trim();
+  const observed = "observation ".repeat(190).trim();
+  const requirements = Array.from({ length: 81 }, (_, i) => ({ id: `r${i}`, statement, requires_person: true }));
+  const set = { subject: SUBJECT, requirements };
+  assert.equal(compileActionSchema(acceptanceActions.set.action.input_schema)(set), true);
+  service.set(agent(), set);
+  await service.deliver(agent(), { subject: SUBJECT, version: "v1" }, ports);
+  const evidence = Array.from({ length: 9 }, (_, i) => ({ kind: "artifact_version" as const, artifact_id: `a${i}`, version: 1 }));
+  const reports = requirements.map(row => report(row.id, "v1", { evidence, observed }));
+  const submitted = { subject: SUBJECT, reports };
+  assert.equal(compileActionSchema(acceptanceActions.report.action.input_schema)(submitted), true);
+  await service.report(agent(), submitted, ports);
+  const returns = requirements.map(({ id }) => ({ id, version: 1, note: observed }));
+  const decision = { subject: SUBJECT, version: "v1", accepts: [], returns };
+  assert.equal(compileActionSchema(acceptanceActions.decide.action.input_schema)(decision), true);
+  service.decide(me(), decision);
+  const subjects = [...Array.from({ length: 32 }, (_, i) => ({ ...SUBJECT, subject: { kind: "assistant.work", id: `other${i}` } })), SUBJECT];
+  assert.equal(compileActionSchema(acceptanceActions.read.action.input_schema)({ subjects }), true);
+  const { views } = service.read(me(), { subjects });
+  assert.deepEqual(views.map(view => view.subject), subjects);
+  const last = views.at(-1)!;
+  assert.deepEqual(last.requirements.map(row => row.id).sort(), requirements.map(row => row.id).sort());
+  for (const row of last.requirements) {
+    assert.deepEqual([row.statement, row.check?.observed, row.check?.evidence, row.decision?.note, row.person], [statement, observed, evidence, observed, "returned"]);
+  }
+});
+
 test("113 D-24 a requirement is returned with or without a reason, and SUP-08 a check keeps every piece of evidence it was reported with", async t => {
   const { service, world } = await delivered(t);
   const nine = [receipt("c1"), receipt("c3"), ...Array.from({ length: 7 }, (_, index) => ({ kind: "artifact_version" as const, artifact_id: "shot", version: index + 1 }))];

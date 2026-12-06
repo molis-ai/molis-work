@@ -32,7 +32,7 @@ test("VUX-12: files dropped on the Shelf together say which went in and which di
       const name = /"filename":"([^"]+)"/u.exec(request.postData ?? "")?.[1] ?? "";
       asked.push(name);
       if (refusing && name === "second.md") {
-        await command("Fetch.fulfillRequest", { requestId, responseCode: 413, responseHeaders: [{ name: "content-type", value: "application/json" }], body: Buffer.from(JSON.stringify({ error: "文件太大", code: "files.too_large" })).toString("base64") }, sessionId);
+        await command("Fetch.fulfillRequest", { requestId, responseCode: 413, responseHeaders: [{ name: "content-type", value: "application/json" }], body: Buffer.from(JSON.stringify({ error: "文件太大", code: "shelf.too_large" })).toString("base64") }, sessionId);
         return;
       }
     }

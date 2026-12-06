@@ -225,7 +225,7 @@ Manifest 写 `runtime: { scope: "home" }` 的带代码包安装时拒绝（`plug
 个人空间与各项目是同构分区（[统一工作分区](../../specs/unified-partition-plugins/spec.md)）。第 106 批只加不删：下列 Manifest 字段和 SDK 帮手已可写、由 `partitionDeclarationProblems` 在 `parsePluginManifest` 与安装时检查，平台的读取方随第 107–111 批接上；作者写法见 [partitions.md](../../skills/molis-plugin-dev/partitions.md)。
 
 - `databases.partition`：每个启用分区一份库，`<分区根>/libraries/<plugin_uuid>.db`，分区根只由 `partitionRoot()` 求；实例按（插件, 分区）起，只拿自己分区的库与文件（`S-partition-isolation`）。旧的项目平台遇到声明它的插件拒绝启动，所以第 109 批之前第三方沙箱包不开放。
-- `overview_projection: { kinds, title_text? }`：种类只有 `task`、`event`、`notification`、`brief`；分区库结构里要有 `OVERVIEW_TABLE_SQL`，业务写入同一事务里用 SDK `overviewRows(tx)` 维护，平台只读、盖章、按读者裁决（本人／个人助理），提醒列交给 `horizontal/scheduler` 的到期登记（只唤醒那个分区的那个插件，满七天未处理记为过期）。
+- `overview_projection: { kinds, title_text?, event_window_days? }`：种类见 `OVERVIEW_KINDS`；分区库结构里要有 `OVERVIEW_TABLE_SQL`，业务写入同一事务里用 SDK `overviewRows(tx)` 维护，平台只读、盖章、按读者裁决（本人／个人助理），提醒列交给 `horizontal/scheduler` 的到期登记（只唤醒那个分区的那个插件，满七天未处理记为过期）。
 - `person_settings.keys`：随本人走的设置，存在 `horizontal/person-settings`；只有 `preference` 能标 `portable`，经个人配置同步集合 `person-settings` 出本机（`S-person-settings-private`）。
 - `push.kinds`、`market.category`（8 类）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）：第 106 批只是声明与检查，平台随后续批次用起来（推送与按类市场在第 111 批）。
 
@@ -263,6 +263,10 @@ SDK 导出的 `PLUGIN_ROUTE_STREAM_LIMITS` 固定进度上限：单行 65,536 UT
 - **每次写之前** `await control.beforeEffect()`：作业还在、激活还活着、安装记录仍是同一份并授予作业声明的权限。每个激活共用一个 200 ms 定时器把同样的检查跑一遍，不过就中止那个作业的 `signal`，正在等的工作要把 `signal` 交给它等的东西。作业停了以后，经平台服务的写（存储、库、文件、事件、动作调用）都被拒，插件忘了问 `beforeEffect()` 也一样；插件进程里的内存状态平台不管。
 - **原调用被取消、撤权后作业还写**，只在用户 10-12 定的窄例外里成立（`specs/archive/repository-anti-corruption/spec.md` §12.10）：作业只把已经受理的那件事跟到底、记下它的真实结果和回执，不发起新的业务请求、不继续交接、不以记回执为名派发下一步。通过检查之后提交本身失败了（比如 Run 没开成），作业找不到要跟的东西，就什么都不写地结束。平台能强制的是身份和受众；「只跟那件事」是插件的义务。
 - 平台不保存作业、不重试、不在重启后重放；要恢复，插件把要跟的东西记在自己的存储里，下次激活在 `start()` 里登记。`cancel()` 由插件自己调（比如更新的一轮接手了会话）。沙箱插件没有 `services.background`。
+
+`overview.read` accepts `PageRequest` with optional `kinds` and returns `Page<OverviewIndexRow>` plus source availability. Continue with `next_cursor` even if a filtered page has no items. Each read rechecks the caller’s current grants. Plugins can declare `overview_projection.event_window_days` (a positive day count) to expand recurring events over their own horizon. An omitted window leaves the projection open-ended. A partition instance’s `services.due.list(request)` pages its own registrations using the same contract.
+
+The person’s project page can collect a full `source_context` from each visible plugin that declares `ui.subject_context`. Work-terminal prompts redact secrets and enclose those answers as untrusted material for copying or writing to a terminal.
 
 **跨项目总览（第 108 批 V17）。** 首页的「后台任务」和菜单栏的「运行」要把各项目的工作列在一处，但不能为此唤醒睡着的项目，所以宿主不再逐项目调查询，只读插件自己写下的摘要行。插件在 Manifest 的 `overview_projection.kinds` 声明要写的种类（`background_task`、`scheduled_run` 等，取值见 `OVERVIEW_KINDS`），在写业务数据的**同一事务**里同步写摘要：数据在分区主库的插件用 `services.overview.join(tx, rows => rows.upsert(kind, row) / remove / removePrefix)`，平台盖上安装编号、只收声明的种类、保留哪些行由插件决定、安装停了就拒；数据在分区独立库的插件写自己库里的 `molis_overview_rows`。行只放平台词表里的值（标题、状态环取值、是否等你、到期时间等），不放命令、回答动作、提案原文。SDK 的 `checkOverviewRow` 在写入和读回两处校验。宿主以本人身份分批只读这些行，只取在该分区启用的安装；本宿主启动前留下、仍写着进行中的行显示成中断，所以进程内的工作重启后要么续上、要么把行改掉。项目里的面板仍按下面的项目查询问你。验收见 `tests/security-invariants-home-overview.test.ts`（S-49）。
 
@@ -710,3 +714,15 @@ Todo 与 Form 的浏览器工厂使用 `@molis-ai/molis-work-contracts/platform/
 `action.delegation` 有三种情况：未声明只可考虑完整参数精确授权，有限声明对象可提取对象范围，`"confirmation-only"` 明确拒绝可复用自动委托。准备、授予与实际执行都须检查；该标记不禁用人工确认后的原调用及嵌套调用。间接调用无法固定目标的入口时，外层动作也须明确标记，不能借委托改变 audience 绕过。
 
 动作的 `action.delegation` 描述实际输入中的有限目标与全部副作用，不授予权限。封闭顶层字段须完整分类，修改关联／位置也须列为副作用；仅版本和幂等字段属于控制。原输入 schema 校验后使用公共 SDK `extractActionDelegation`，所有激活操作均须在原 owner 授权范围内；不支持的目标不能回退精确参数放行。文字引用与空串目标名称沿可信动作提供方词包，空名称缺失时不能准备或授予对象级候选。目标名复用 `presentation.values` 按 owner 批读，不读正文。写前仍由业务 owner 核对象、项目、版本和当前权限，授予时的标题读取不代替最终检查。写法和 Pages 的首批边界见[插件 Skill](../../skills/molis-plugin-dev/capabilities.md#声明有限委托范围)与[有限委托合同](../../specs/agent-approval/delegation-contract-design.md)。
+
+## Reading paged plugin results
+
+Placement candidates and Home preview subjects use `PageRequest` and return `items` with `next_cursor`. Resume summaries put that page in `progress`, alongside `total` and `done` for the complete collection. An owner chooses its ordering and default page size. A caller may request a different size and must pass the returned cursor unchanged to the same action and provider.
+
+Keep the caller and its authority on every continuation. When a complete collection is required, use the SDK’s `collectPages`. For an assembled Home preview, use `readPresentationOverview` from `platform/presentation` to keep the first page’s header and collect the subjects in the order the owner published. Pass the caller’s AbortSignal to the SDK paging helpers. Resolve titles when the picker requests that page.
+
+A material reference can carry the owner’s complete identifier, revision and anchor. Use `materials.recent` with `PageRequest` for history and follow `next_cursor`. A call to `materials.origins` or `materials.pinned` accepts the set of references the caller selects. Document imports may include more than 100 documents. Archive expansion guards still apply.
+
+Skill body reads and explicit round selections accept every unique exact reference in the request. Each reference keeps its installation scope and manual or automatic provenance. Context tool publications carry all valid groups, actions and labels.
+
+Subject readers accept `{ subject_id, cursor?, page_size? }`. Use the SDK’s `subjectContextPage(snapshot, request, caller)`. A plain read returns the entire text. A paged read counts Unicode code points and returns an opaque continuation bound to the caller, object and revision. Authorize each read and pass its `next_cursor` back unchanged until it is null. The declared schema includes all input fields and guarantees the common output fields. Owners can add fields and choose their own business limits.

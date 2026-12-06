@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ActionError, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SURFACE_HOME_ORDER_LIMIT, type SurfaceCorrectionInput, type SurfaceDescription, type SurfaceGroup, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { type SurfaceCorrectionInput, type SurfaceDescription, type SurfaceGroup, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSurfaceDescription } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import type { SurfaceCorrectionsSnapshot } from "./corrections.js";
@@ -26,7 +26,7 @@ export interface ComposeRead {
 
 function homeFor(request: SurfaceRequest, ports: SurfaceComposePorts) {
   const order = request.home_order;
-  if (order !== undefined && (request.slot.kind !== "home" || !Array.isArray(order) || order.length > SURFACE_HOME_ORDER_LIMIT
+  if (order !== undefined && (request.slot.kind !== "home" || !Array.isArray(order)
     || new Set(order).size !== order.length || order.some(id => typeof id !== "string" || !id.length || id.length > 200))) {
     throw new ActionError("actions.input_invalid", "首页顺序只接受不重复的插件 id");
   }

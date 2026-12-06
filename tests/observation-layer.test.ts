@@ -151,12 +151,13 @@ test("OCL-11: credential shapes are redacted before a snapshot is kept, and the 
   assert.ok(!JSON.stringify(f.records()).includes("abc.def"), "no credential shape is kept in detail");
 });
 
-test("OCL-09: a snapshot over the size limit keeps its digest and length, and counts as a truncation", t => {
-  const f = fixture(t);
-  f.layer.observed(agent(), write, done({ body: "x".repeat(OBSERVATION_LIMITS.snapshot_bytes + 10) }, { ok: true }));
+test("SLIM-20-L1n OCL-09 keeps the complete snapshot over 4 MiB", t => {
+  const f = fixture(t), body = "x".repeat(4 * 1024 * 1024) + "tail";
+  f.layer.observed(agent(), write, done({ body }, { ok: true }));
   const input = f.records()[0]!.evidence.find(item => item.role === "input")!.ref;
-  assert.ok(input.kind === "missing" && input.reason === "truncated" && input.bytes! > OBSERVATION_LIMITS.snapshot_bytes);
-  assert.equal(readCoverage(f.db())[0]!.truncated, 1);
+  assert.ok(input.kind === "snapshot");
+  assert.deepEqual(JSON.parse(snapshotText(f.db(), observed(f.layer, (_db, keys) => keys)!.value, input.digest)!), { body });
+  assert.equal(readCoverage(f.db())[0]!.truncated, 0);
 });
 
 test("OCL-13: a demonstration project's records are demo, a source scope classes its work, and the scope closes when its run ends", async t => {
@@ -197,7 +198,7 @@ test("OCL-15: a reporter's day quota holds across a restart, and the overflow is
   const plugin = pluginCaller("spam", "spam-install");
   const facts = (n: number, offset = 0) => Array.from({ length: n }, (_, i) => ({ fact: `spam.f${i + offset}`, outcome: "succeeded" }));
   let call = reporter(f.layer);
-  for (let sent = 0; sent < OBSERVATION_LIMITS.facts_per_reporter_day; sent += OBSERVATION_LIMITS.facts_per_report) call(plugin, facts(OBSERVATION_LIMITS.facts_per_report, sent));
+  for (let sent = 0; sent < OBSERVATION_LIMITS.facts_per_reporter_day; sent += 100) call(plugin, facts(100, sent));
   f.layer.flush();
   call = reporter(f.reopen());
   for (let i = 0; i < 3; i++) assert.throws(() => call(plugin, facts(2, i * 2)), /observation\.report_quota_exceeded|上限/u);
@@ -208,12 +209,22 @@ test("OCL-15: a reporter's day quota holds across a restart, and the overflow is
   assert.ok(!readCoverage(f.db()).some(row => row.fact === "spam.f20000"));
 });
 
-test("OCL-15: a report over 1 MiB of content is turned down whole", t => {
-  const f = fixture(t);
-  const plugin = pluginCaller("notes", "i");
-  const big = { fact: "notes.x", outcome: "succeeded", evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: "y".repeat(OBSERVATION_LIMITS.report_content_bytes + 1) } }] };
-  assert.throws(() => reporter(f.layer)(plugin, [big]), /observation\.report_too_large|1 MiB/u);
-  assert.equal(f.records().length, 0);
+test("SLIM-20-L1n OCL-15 keeps every fact, subject, detail and evidence supplied by the reporting plugin", t => {
+  const f = fixture(t), plugin = pluginCaller("notes", "i"), body = "y".repeat(1024 * 1024) + "tail";
+  const subjects = Array.from({ length: 17 }, (_, i) => ({ kind: "note", id: `n${i}` }));
+  const detail = Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`field${i}`, "word".repeat(130)]));
+  const evidence = subjects.map(({ id }) => ({ role: id, ref: { kind: "content", media_type: "text/plain", text: id === "n16" ? body : id } }));
+  const facts = Array.from({ length: 101 }, (_, i) => ({ fact: `notes.f${i}`, outcome: "succeeded", ...(i === 100 ? { subjects, detail, evidence } : {}) }));
+  assert.deepEqual(reporter(f.layer)(plugin, facts), { accepted: 101, rejected: [] });
+  const records = f.records();
+  assert.deepEqual(records.map(one => one.fact).sort(), facts.map(one => one.fact).sort());
+  const last = records.find(one => one.fact === "notes.f100")!;
+  assert.deepEqual(last.subjects, subjects);
+  assert.deepEqual(last.detail, detail);
+  assert.deepEqual(last.evidence.map(one => one.role), subjects.map(one => one.id));
+  const ref = last.evidence.at(-1)!.ref;
+  assert.ok(ref.kind === "snapshot");
+  assert.equal(snapshotText(f.db(), observed(f.layer, (_db, keys) => keys)!.value, ref.digest), body);
 });
 
 // The clean-up half of OCL-12. Retention, expiry, quotas and the manual clean-up are batch 29's (contract-design §1).
@@ -393,4 +404,19 @@ test("F-horiz-runtime-21: stale read fold target falls back to INSERT when its p
   f.layer.observed(agent(), read, done({ q: "fold-fallback" }, { items: ["v1"] }));
   f.layer.flush();
   assert.equal(readRecords(f.db()).length, 1, "stale fold UPDATE with 0 changes must fall back to INSERT");
+});
+
+test("SLIM-20-L1-resource SLIM-20-L1s report admission charges detail and subjects before queueing, including their UTF-8 and JSON escapes", t => {
+  const f = fixture(t), caller = pluginCaller("notes", "notes-test");
+  const fact = { fact: "notes.saved", outcome: "succeeded", detail: { note: '引號"🙂\n'.repeat(35) }, subjects: [{ kind: "note", id: "一".repeat(80) }] };
+  const size = Buffer.byteLength(JSON.stringify({ facts: [fact] }));
+  reporter(f.layer)(caller, [fact]);
+  f.layer.flush();
+  const db = f.db(), reporterId = "install:notes-test";
+  assert.equal(db.prepare("SELECT bytes FROM report_quota WHERE reporter = ?").get(reporterId)!.bytes, size);
+  db.prepare("UPDATE report_quota SET bytes = ? WHERE reporter = ?").run(OBSERVATION_LIMITS.content_bytes_per_reporter_day - size, reporterId);
+  const report = reporter(f.reopen());
+  assert.deepEqual(report(caller, [fact]), { accepted: 1, rejected: [] });
+  assert.throws(() => report(caller, [fact]), { code: "observation.report_quota_exceeded" });
+  assert.deepEqual(f.records().map(row => [row.detail.note, row.subjects]), [[fact.detail.note, fact.subjects], [fact.detail.note, fact.subjects]]);
 });

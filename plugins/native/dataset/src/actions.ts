@@ -1,7 +1,7 @@
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields } from "./pagination.js";
 import { randomUUID } from "node:crypto";
-import { objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { DATASET_NAME_COLUMN } from "./prompts.js";
 import { bindActionHandler as bind, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -155,7 +155,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
 export function createDatasetContentHandlers(stores: DatasetStores): ActionHandlerBinding[] {
   const { read, write } = stores;
   return bindWorkflowContentHandlers(datasetContentActions, {
-    list: () => read(store => store.list().map(dataset => ({ item_id: dataset.id, title: dataset.title, caption: dataset.row_count + " 行", at: dataset.updated_at }))),
+    list: (request, caller) => read(store => workflowStartPage(store.list().map(dataset => ({ item_id: dataset.id, title: dataset.title, caption: dataset.row_count + " 行", at: dataset.updated_at })), request, 100, caller)),
     read: ({ item_id }) => read(store => { const dataset = store.get(item_id); return { title: dataset.title, body: toCsv(dataset), source: "数据表" }; }),
     receive: ({ title, body, request_id, url }, caller) => write(caller, store => {
       const sourceKey = url?.trim();

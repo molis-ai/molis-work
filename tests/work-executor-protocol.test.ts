@@ -1,3 +1,4 @@
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { WORK_EXECUTOR_PROTOCOL, WORK_EXECUTOR_ROLES, defineWorkExecutorActions, workExecutorRoleOf, type WorkExecutorActionOptions,
@@ -52,4 +53,15 @@ test("PG-036 an executor publishes every role once: half a set or a role twice i
   const actions = whole();
   assert.match(inspectActionCrossReferences(actions.slice(0, 4)).join("\n"), /缺 run\.start、缺 run\.control/);
   assert.match(inspectActionCrossReferences([...actions, { ...actions[0]!, capability_id: "fixture.executor.state-again" }]).join("\n"), /state 重复/);
+});
+
+test("SLIM-20-L1m a work executor chooses its modes, session window and number of answers", () => {
+  const modes = Array.from({ length: 21 }, (_, i) => ({ id: `mode${i}`, title: "long mode ".repeat(20) }));
+  const workspaces = Array.from({ length: 201 }, (_, i) => ({ workspace_id: `w${i}`, name: "shared", path: "/project" }));
+  const state = { modes, default_mode: "mode0", images: false, workspaces };
+  assert.deepEqual(assertActionInput(WORK_EXECUTOR_PROTOCOL.state.output_schema, state), state);
+  const read = { session_id: "s", window: 51 };
+  assert.deepEqual(assertActionInput(WORK_EXECUTOR_PROTOCOL["session.read"].input_schema, read), read);
+  const answers = { session_id: "s", run_id: "r", kind: "answer", pending_id: "p", pending_revision: 1, answers: modes.map(({ id }) => ({ selected: id })) };
+  assert.deepEqual(assertActionInput(WORK_EXECUTOR_PROTOCOL["run.control"].input_schema, answers), answers);
 });

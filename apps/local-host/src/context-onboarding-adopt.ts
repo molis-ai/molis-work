@@ -4,7 +4,6 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, objectLink, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import {
-  ONBOARDING_DRAFT_GET_MAX, ONBOARDING_DRAFT_KEEP_MAX, ONBOARDING_TAKE_MATERIALS_MAX,
   type OnboardingCodeRootTake, type OnboardingDocumentsInput, type OnboardingDocumentsResult,
   type OnboardingDraftBatch, type OnboardingDraftGetInput, type OnboardingDraftKeepInput, type OnboardingTakeResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
@@ -146,7 +145,7 @@ export async function handToTaker(home: string, journey: ContextJourney, handed:
   if (!taker || !ports.take) return notTaken("unavailable");
   const output = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.projectDirectories(journey.project_id).directories.find(folder => folder.roles.includes("output")));
   if (!output || output.canonical_path !== await realpath(take.code_root).catch(() => null)) return notTaken("moved");
-  const materials = handed.slice(0, ONBOARDING_TAKE_MATERIALS_MAX).map(item => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId(item.version) }, pin: { mode: "fixed" as const, version: item.version } }, title: item.title.slice(0, 500) }));
+  const materials = handed.map(item => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId(item.version) }, pin: { mode: "fixed" as const, version: item.version } }, title: item.title }));
   let answered: OnboardingTakeResult;
   try {
     const client = await ports.take(home, journey.project_id, taker.take);
@@ -184,12 +183,13 @@ export async function keepDrafts(home: string, journey: ContextJourney, ports: O
   const keeper = taker.drafts.keep as ActionDefinition<OnboardingDraftKeepInput, { batch: OnboardingDraftBatch }>;
   const reading = await ports.take(home, journey.project_id, get), keeping = await ports.take(home, journey.project_id, keeper);
   const ids = drafts.batches.map(batch => batch.batch_id), latest: OnboardingDraftBatch[] = [];
-  for (let start = 0; start < ids.length; start += ONBOARDING_DRAFT_GET_MAX) latest.push(...(await reading.invoke(get, { ids: ids.slice(start, start + ONBOARDING_DRAFT_GET_MAX) })).batches);
+  const batchSize = 50;
+  for (let start = 0; start < ids.length; start += batchSize) latest.push(...(await reading.invoke(get, { ids: ids.slice(start, start + batchSize) })).batches);
   const kept: OnboardingDraftBatch[] = [];
   for (let batch of latest) {
     const chosen = batch.candidates.filter(candidate => keep.has(candidate.candidate_id) && !candidate.decision).map(candidate => candidate.candidate_id);
-    for (let start = 0; start < chosen.length; start += ONBOARDING_DRAFT_KEEP_MAX) {
-      batch = (await keeping.invoke(keeper, { id: batch.batch_id, expected_revision: batch.revision, keep: chosen.slice(start, start + ONBOARDING_DRAFT_KEEP_MAX) })).batch;
+    for (let start = 0; start < chosen.length; start += batchSize) {
+      batch = (await keeping.invoke(keeper, { id: batch.batch_id, expected_revision: batch.revision, keep: chosen.slice(start, start + batchSize) })).batch;
     }
     kept.push(batch);
   }

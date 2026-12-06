@@ -2,7 +2,7 @@ import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation"
 import type { ActionSubject, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantMaterial, AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_MAX_CHARS, knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { CONVERSATION_ATTACHMENT_LIMITS, CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { assistantErrors } from "./assistant-errors.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -132,7 +132,7 @@ export async function readPickedPiece(actions: { invoke(definition: { capability
   const reader = views.find(view => view.capability_id === knowledgeActions.read.capability_id && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.availability.available);
   if (!reader) throw assistantErrors.unsupported(`现在读不到项目资料「${material.title}」，请稍后再试或去掉它`);
   const read = await actions.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: KNOWLEDGE_PROVIDER_ID },
-    { subject: material.reference.subject, max_chars: KNOWLEDGE_READ_MAX_CHARS }).catch((error: unknown) => {
+    { subject: material.reference.subject, max_chars: 12_000 }).catch((error: unknown) => {
     throw assistantErrors.invalid(`项目资料「${material.title}」读不到（${error instanceof Error ? error.message : String(error)}）；去掉它或重新选择后再发`);
   }) as KnowledgeReadResponse;
   const rest = read.remaining ? `\n（只读了开头 ${read.text.length} 字，还有 ${read.remaining} 字没读：要用就以「读取资料原文」读 subject ${read.ref ?? JSON.stringify(read.subject)}，从 offset ${read.end} 接着读。）` : "";

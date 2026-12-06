@@ -250,4 +250,4 @@ export interface AgentDraftTextResult {
   usage: { input: number; output: number } | null;
 }
 
-export { agentSubagentCommandSchema, agentHostCapabilities, PENDING_REVIEW_SESSIONS_PER_QUERY, type AgentHostCapabilityId } from "./agent-host-capabilities.js";
+export { agentSubagentCommandSchema, agentHostCapabilities, type AgentHostCapabilityId } from "./agent-host-capabilities.js";

@@ -85,7 +85,11 @@ test("Git reads distinguish HEAD/index/worktree, preserve exact text and never r
     assert.equal((await readWorkspaceGit({ workspace_id: "nested", kind: "status" }, [{ ...workspaces[0]!, workspace_id: "nested", canonical_path: path.join(root, "nested") }])).outcome, "not-a-repository");
     assert.equal((await readWorkspaceGit({ workspace_id: "w", kind: "status" }, [])).outcome, "denied");
     await writeFile(path.join(root, "binary"), Buffer.from([0, 255])); assert.equal((await diff("binary", "worktree")).outcome, "binary");
-    await writeFile(path.join(root, "large"), "x".repeat(256 * 1024 + 1)); assert.equal((await diff("large", "worktree")).outcome, "too-large");
+    const longText = "x".repeat(256 * 1024) + "尾";
+    await writeFile(path.join(root, "large"), longText);
+    const largeDiff = await diff("large", "worktree");
+    assert.equal(largeDiff.outcome, "diff");
+    assert.equal(largeDiff.after, longText);
     await symlink("/etc/hosts", path.join(root, "link")); assert.equal((await diff("link", "worktree")).outcome, "denied");
     assert.equal((await diff("missing", "index")).outcome, "missing");
     // A path climbing out of the folder is a malformed request, refused with the path contract's own code (batch 109-2: the plugin reads

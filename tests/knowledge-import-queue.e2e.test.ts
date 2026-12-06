@@ -28,31 +28,31 @@ async function openImport(t: Parameters<typeof openGoalBrowser>[0], language: "z
   });
 }
 
-test("QEA-05 importing a batch keeps the remaining selection and stores each file exactly once", { timeout: 360_000 }, async t => {
+test("SLIM-20-L1h QEA-05 importing a selection stores all 201 files exactly once", { timeout: 360_000 }, async t => {
   const b = await openImport(t, "en"); if (!b) return;
   const folder = join(b.homeDirectory, "chosen"); await mkdir(folder);
   const files = Array.from({ length: 201 }, (_, index) => join(folder, `document-${index}.txt`));
   await Promise.all(files.map((file, index) => writeFile(file, `Document ${index}: independently identifiable content.`)));
   await b.pick(files);
-  await b.waitFor("document.querySelectorAll('[data-knowledge-import-picked] li').length === 200");
+  await b.waitFor("document.querySelectorAll('[data-knowledge-import-picked] li').length === 201");
   await b.click("[data-knowledge-import-submit]"); await b.idle();
-  assert.equal(b.records().length, 200);
+  assert.equal(b.records().length, 201);
   await b.setViewport(390, 844);
   await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
   await b.waitFor("document.documentElement.dataset.resolvedTheme === 'light'");
-  assert.match(await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent"), /1 file remains\. Select Import to continue\./);
+  assert.match(await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent"), /201 imported/);
   assert.equal(await b.evaluate(`(() => {
     const dialog = document.querySelector('[data-knowledge-import-dialog]'), box = dialog.getBoundingClientRect();
     return box.left >= 0 && box.right <= innerWidth && dialog.scrollWidth <= dialog.clientWidth;
-  })()`), true, "the remaining-file result fits the narrow English dialog");
+  })()`), true, "the import result fits the narrow English dialog");
   const evidence = `${REVIEW_EVIDENCE}/quality-experience-audit`;
   await mkdir(evidence, { recursive: true });
   const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
-  await writeFile(`${evidence}/import-remaining-en-390-light.png`, Buffer.from(shot.data, "base64"));
+  await writeFile(`${evidence}/import-complete-en-390-light.png`, Buffer.from(shot.data, "base64"));
   await b.setViewport(1440, 900);
-  assert.equal(await b.evaluate("document.querySelector('[data-knowledge-import-submit]').disabled"), false, "the 201st file is still selected");
-  await b.click("[data-knowledge-import-submit]"); await b.idle();
-  assert.deepEqual(await b.rows(), [{ name: "document-200.txt", failed: false, done: true }]);
+  const rows = await b.rows();
+  assert.equal(rows.length, 201);
+  assert.ok(rows.every(row => row.done && !row.failed));
   const records = b.records();
   assert.equal(records.length, 201);
   assert.deepEqual(records.map(row => row.title).sort(), Array.from({ length: 201 }, (_, index) => `document-${index}`).sort());
@@ -68,8 +68,7 @@ test("QEA-05 importing a batch keeps the remaining selection and stores each fil
   const tail = join(folder, "after-rejected-batch.txt"); await writeFile(tail, "Still worth importing.");
   await b.pick([...rejected, tail]);
   await b.click("[data-knowledge-import-submit]"); await b.idle();
-  assert.equal(b.records().length, 201, "the rejected batch saved nothing");
-  await b.click("[data-knowledge-import-submit]"); await b.idle();
+  assert.equal((await b.rows()).filter(row => row.failed).length, 200);
   const tailRecord = b.records().find(row => row.title === "after-rejected-batch");
   assert.equal((tailRecord?.payload as Record<string, unknown> | undefined)?.content, "Still worth importing.", "failed files do not starve the unattempted tail");
   assert.equal(b.records().length, 202);
@@ -152,9 +151,9 @@ test("QEA-07 dropping a folder keeps every eligible selection beyond 400 and ski
   const point = await b.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('[data-knowledge-import-drop]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
   for (const type of ["dragEnter", "dragOver", "drop"]) await b.command("Input.dispatchDragEvent", { type, ...point, data: { items: [], files: [folder], dragOperationsMask: 1 } }, b.sessionId);
   await b.waitFor("document.querySelector('[data-knowledge-import-status]').textContent.includes('401')", 15_000);
-  assert.equal((await b.rows()).length, 200, "only the next batch is rendered");
+  assert.equal((await b.rows()).length, 401, "every chosen file is rendered");
   assert.equal((await b.rows()).some(row => row.name.includes("node_modules")), false);
-  // A deeply nested dropped tree (> 16 levels) stops recursion cleanly and shows the bounded status instead of freezing.
+  // A dropped directory stays reachable past the former 16-level boundary.
   await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
   await b.click("[data-knowledge-import-open]");
   await b.waitFor("document.querySelector('[data-knowledge-import-dialog]')?.open === true");
@@ -197,12 +196,10 @@ test("QEA-07 dropping a folder keeps every eligible selection beyond 400 and ski
     document.querySelector("[data-knowledge-import-drop]").dispatchEvent(event);
     return new Promise(resolve => setTimeout(() => resolve(maxDepth), 200));
   })()`);
-  assert.equal(deepDepthVisited, 16, "dropped directory recursion stops cleanly at depth 16");
-  await b.waitFor("document.querySelector('[data-knowledge-import-status]').textContent.includes(globalThis.t.text('workbench.import.folder-scan-truncated'))", 10_000);
-  const deepStatus = await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent");
-  assert.match(deepStatus, /16/, "shows the actual scanned count when <= 200");
-  assert.doesNotMatch(deepStatus, /200/, "must not show the 200-per-batch limit message when <= 200 files were selected");
-  // Dropping > 200 files together with a deep truncated tree shows BOTH the 200-per-batch limit and the folder-scan-truncated notice.
+  assert.equal(deepDepthVisited, 25);
+  await b.waitFor("document.querySelectorAll('[data-knowledge-import-picked] li').length === 26", 10_000);
+  assert.ok((await b.rows()).some(row => row.name.endsWith("/note-25.txt")));
+  // Additional selections append to all the previously selected files.
   await b.evaluate(`(() => {
     const entries = Array.from({ length: 205 }, (_, i) => ({
       isFile: true,
@@ -229,13 +226,9 @@ test("QEA-07 dropping a folder keeps every eligible selection beyond 400 and ski
     });
     document.querySelector("[data-knowledge-import-drop]").dispatchEvent(event);
   })()`);
-  await b.waitFor("document.querySelector('[data-knowledge-import-status]').textContent.includes('200')", 10_000);
-  const bothStatus = await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent");
-  assert.match(bothStatus, /200/, "shows the 200-per-batch limit once > 200 files are selected");
-  assert.ok(
-    bothStatus.includes(await b.evaluate<string>("globalThis.t.text('workbench.import.folder-scan-truncated')")),
-    "keeps the folder-scan-truncated explanation alongside the 200-per-batch limit",
-  );
+  await b.waitFor("document.querySelectorAll('[data-knowledge-import-picked] li').length === 231", 10_000);
+  assert.ok((await b.rows()).some(row => row.name.endsWith("/extra-204.txt")));
+
 });
 
 // QEA-06: a display path is not a file identity; the artifact service owns content deduplication.

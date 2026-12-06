@@ -9,7 +9,6 @@ import { CONSUMER_LABELS } from "./prefs.js";
 import type { MemoryCaller } from "./service.js";
 
 /** The longest memory text, in characters. */
-export const MAX_TEXT = 400;
 /** The Molis memory package envelope version; the SDK export payload is versioned separately. */
 export const MEMORY_PACKAGE_VERSION = 1 as const;
 
@@ -81,17 +80,17 @@ export function readPackage(pack: unknown): MemoryExportPackage["entries"] {
   const value = pack as Partial<MemoryExportPackage>;
   if (value.format !== "molis.memory") refuse("格式不认识");
   if (value.version !== MEMORY_PACKAGE_VERSION) refuse(`版本 ${String(value.version)} 不认识`);
-  if (!Array.isArray(value.entries) || value.entries.length > 2000) refuse("条目缺失或太多");
+  if (!Array.isArray(value.entries)) refuse("条目缺失");
   return value.entries!.map((item, index) => {
     const at = `第 ${index + 1} 条`;
     if (!item || typeof item !== "object") refuse(`${at}损坏`);
-    if (typeof item.text !== "string" || !item.text.trim() || item.text.length > MAX_TEXT) refuse(`${at}的内容不合格`);
+    if (typeof item.text !== "string" || !item.text.trim()) refuse(`${at}的内容不合格`);
     if (!MEMORY_FORMAL_KINDS.includes(item.kind)) refuse(`${at}的类别不认识`);
     if (typeof item.origin !== "string") refuse(`${at}缺少出处`);
     if (item.applies !== undefined) {
       if (typeof item.applies !== "object" || item.applies === null || Array.isArray(item.applies)
         || Object.keys(item.applies).some(key => key !== "plugin_ids" && key.endsWith("_ids"))) refuse(`${at}的适用情境损坏`);
-      if (item.applies.objects !== undefined && (!Array.isArray(item.applies.objects) || item.applies.objects.length > 20
+      if (item.applies.objects !== undefined && (!Array.isArray(item.applies.objects)
         || item.applies.objects.some(obj => !obj || typeof obj !== "object" || Array.isArray(obj)
           || typeof obj.plugin_id !== "string" || !obj.plugin_id.trim()
           || typeof obj.kind !== "string" || !obj.kind.trim()

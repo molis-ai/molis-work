@@ -4,7 +4,7 @@ import { objectSchema } from "../platform/object-schema.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import { observationHoldActions } from "./observation-holds.js";
 import {
-  OBSERVATION_ENTRIES, OBSERVATION_LIMITS, OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_RECORD_KINDS, OBSERVATION_SOURCE_CLASSES,
+  OBSERVATION_ENTRIES, OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_RECORD_KINDS, OBSERVATION_SOURCE_CLASSES,
   observationNullableToken as nullableToken, observationToken as token, observationVersion,
 } from "./observation-types.js";
 
@@ -205,23 +205,23 @@ const OWNER_REF = objectSchema({ kind: { const: "owner" }, owner: token, id: tok
 const CONTENT = objectSchema({ kind: { const: "content" }, media_type: token, text: { type: "string" } });
 const MISSING = objectSchema({ kind: { const: "missing" }, reason: { enum: OBSERVATION_WRITER_MISSING_REASONS } });
 const FACT_SCHEMA = objectSchema({
-  fact: { type: "string", pattern: OBSERVATION_FACT_PATTERN, maxLength: OBSERVATION_LIMITS.fact_name },
+  fact: { type: "string", pattern: OBSERVATION_FACT_PATTERN },
   outcome: { enum: OBSERVATION_OUTCOMES },
-  stage: { type: "string", minLength: 1, maxLength: OBSERVATION_LIMITS.stage },
+  stage: { type: "string", minLength: 1 },
   occurred_at: { type: "string", format: "date-time" },
-  subjects: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ kind: token, id: token, version }, ["kind", "id"]) },
+  subjects: { type: "array", items: objectSchema({ kind: token, id: token, version }, ["kind", "id"]) },
   source_class: { enum: OBSERVATION_OWNER_SOURCE_CLASSES },
   work: objectSchema({ run_id: token, work_ref: token }, []),
   conditions: objectSchema({
     plugin: objectSchema({ id: token, version: token }),
-    prompts: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ key: token, version }) },
-    skills: { type: "array", maxItems: OBSERVATION_LIMITS.subjects, items: objectSchema({ id: token, version }) },
+    prompts: { type: "array", items: objectSchema({ key: token, version }) },
+    skills: { type: "array", items: objectSchema({ id: token, version }) },
     model: objectSchema({ provider: token, model_id: token }),
     tools: { type: "array", items: token },
   }, []),
-  detail: { type: "object", maxProperties: OBSERVATION_LIMITS.detail_keys,
-    additionalProperties: { type: ["string", "number", "boolean"], maxLength: OBSERVATION_LIMITS.detail_text } },
-  evidence: { type: "array", maxItems: OBSERVATION_LIMITS.evidence,
+  detail: { type: "object",
+    additionalProperties: { type: ["string", "number", "boolean"] } },
+  evidence: { type: "array",
     items: objectSchema({ role: token, ref: { oneOf: [OWNER_REF, CONTENT, MISSING] } }) },
 }, ["fact", "outcome"]);
 
@@ -542,9 +542,8 @@ export const observationActions = {
     operation: "command",
     action: { title: "记下工作过程", description: "把界面阶段或插件自己的事实记进本机的工作记录；只记调用方自己的事实，不改任何业务内容",
       kind: "operation", scope: "home", effect: "local_write", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
-      execution: { max_calls_per_minute: OBSERVATION_LIMITS.reports_per_minute },
       input_schema: inputSchemaFor<ObservationReportInput>()(objectSchema({
-        facts: { type: "array", minItems: 1, maxItems: OBSERVATION_LIMITS.facts_per_report, items: FACT_SCHEMA } })),
+        facts: { type: "array", minItems: 1, items: FACT_SCHEMA } })),
       output_schema: objectSchema({ accepted: { type: "integer", minimum: 0 },
         rejected: { type: "array", items: objectSchema({ index: { type: "integer", minimum: 0 }, code: token }) } }) },
   } as ActionDefinition<ObservationReportInput, ObservationReportResult>,
@@ -559,7 +558,7 @@ export const observationActions = {
       input_schema: inputSchemaFor<ObservationQueryInput>()(objectSchema({
         use: { enum: OBSERVATION_USES },
         ...OBSERVATION_QUERY_FIELDS,
-        record_ids: { type: "array", minItems: 1, maxItems: 500, items: token },
+        record_ids: { type: "array", minItems: 1, items: token },
       }, [])),
       output_schema: objectSchema({
         records: { type: "array" },

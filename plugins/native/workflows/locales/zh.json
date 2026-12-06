@@ -129,7 +129,6 @@
     "workflows.ready.no-template": "还没写交接规则",
     "workflows.ready.rule-gone": "所选判断规则已不可用或版本已变化",
     "workflows.ready.rule-unavailable": "所选判断规则暂不可用",
-    "workflows.result.excerpt-full": "正文仅显示节选，完整返回值见技术详情。",
     "workflows.result.input": "交给动作的内容",
     "workflows.result.returned": "动作已返回",
     "workflows.result.technical": "技术详情",

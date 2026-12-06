@@ -3,9 +3,9 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createJellyActionHandlers } from "./actions.js";
 import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { armJellyWindow, jellyDue, jellyWindowNeeded } from "./overview.js";
+import { armJellyWindow, jellyDue, jellyWindowNeeded, jellyWindowPending } from "./overview.js";
 import { jellyManifest } from "./manifest.js";
-import { JellyStore, refillJellyOverview, type JellyStores } from "./store.js";
+import { JellyStore, rollJellySeriesOverview, type JellyStores } from "./store.js";
 import { jellyUiContribution } from "./ui.js";
 
 /** One instance per partition Jelly is enabled in owns that partition's Jelly actions and views. It needs its database and nothing else: no model, no settings. */
@@ -28,7 +28,7 @@ export function createJellyPlugin(): PluginDefinition {
             // Only membership can change as the clock advances; the facts themselves did not change.
             const ids = () => transaction.all(`SELECT row_id FROM ${OVERVIEW_TABLE} WHERE kind = 'event' ORDER BY row_id`).map(row => row.row_id);
             const before = ids();
-            refillJellyOverview(transaction, true);
+            rollJellySeriesOverview(transaction);
             const after = ids();
             return before.length !== after.length || before.some((id, index) => id !== after[index]);
           },
@@ -38,7 +38,7 @@ export function createJellyPlugin(): PluginDefinition {
       };
       if (
         jellyWindowNeeded(database, new Date().toISOString().slice(0, 10)) &&
-        !due?.list().some((entry) => entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY)
+        (!due || !jellyWindowPending(due))
       )
         await roll(() => context.requireGrant("storage:private"));
       const stores: JellyStores = {

@@ -16,6 +16,8 @@
 
 合同在 `@molis-ai/molis-work-contracts/platform/kit-report`（上报协议与条目形状）和 `@molis-ai/molis-work-contracts/services/kit`（`kit.catalog.list@1`、包与导出文件）。Host 装配与宿主自己的上报者在 [apps/local-host/src/kit-actions.ts](../../apps/local-host/src/kit-actions.ts)、[apps/local-host/src/kit-mcp-reports.ts](../../apps/local-host/src/kit-mcp-reports.ts)、[apps/local-host/src/agent-definitions/kit-report.ts](../../apps/local-host/src/agent-definitions/kit-report.ts)。
 
+Each reporter owns its list of entries, roles, tools, places and descriptions. The catalog carries the complete declaration and checks that sources and management links belong to the reporting authority.
+
 ## 本地开发
 
 以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。

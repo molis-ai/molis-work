@@ -1,5 +1,6 @@
-import { ActionError, bindActionHandler, PERSONAL_SPACE_PROJECT_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, PRESENTATION_LIMITS,
+import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationHeldIn, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { sourceDeletedAt, type SourceQuery, type SourceRecord } from "./contract/sources.js";
 import { feedPresentationRecords } from "./store/presentation.js";
@@ -56,8 +57,8 @@ export function createFeedPresentationHandlers(projectId: string, items: ReturnT
             ...(source ? { held_in: heldIn(source) } : {}) } }];
       }) };
     }),
-    bindActionHandler(overview, () => {
-      const limit = PRESENTATION_LIMITS.overview_subjects;
+    bindPresentationOverviewHandler(overview, 50, () => {
+      const limit = 5;
       const faults = sources.list(projectId).filter(source => source.status === "error" || source.status === "disconnected")
         .slice(0, limit).map(source => ({ kind: "source", id: source.source_id }));
       const subjects = [...faults, ...items.recent(limit - faults.length).map(item => ({ kind: "feed_item", id: item.item_id }))];

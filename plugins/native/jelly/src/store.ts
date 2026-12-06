@@ -1,13 +1,13 @@
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_TABLE, type PluginDatabaseTransaction, type PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginDatabaseTransaction, type PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellySeries } from "./contract.js";
-import { JELLY_UNCATEGORIZED_ID, assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, jellyAddDays, jellyDate, jellyOccurrences, occurrenceOrder, validateJellyEntry, validateJellySeries, type JellyCategoryIds, type OccurrenceOrder } from "./calendar.js";
+import { JELLY_UNCATEGORIZED_ID, assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, jellyDate, jellyOccurrences, occurrenceOrder, validateJellyEntry, validateJellySeries, type JellyCategoryIds, type OccurrenceOrder } from "./calendar.js";
 import { cursorFields, JELLY_PAGE_SIZE, pageOf, pageSize } from "./pagination.js";
 import { jellyAssert, jellyErrors } from "./error.js";
 import type { OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { JELLY_DATABASE } from "./database.js";
-import { JELLY_EVENT_SUMMARY_LIMIT, removeJellyOverview, removeJellySeriesOverview, writeJellyOverview, writeJellySeriesOverview } from "./overview.js";
+import { removeJellyOverview, removeJellySeriesOverview, writeJellyOverview, writeJellySeriesOverview } from "./overview.js";
 export { JELLY_DATABASE };
 
 /** The one category every calendar has. It is a row only once someone changes its colour; until then it is this. */
@@ -70,26 +70,19 @@ export interface JellyStores {
 
 type ProjectionDatabase = OverviewRowsWriter & Pick<PluginDatabaseTransaction, "all">;
 
-/** Bring back eligible rows previously omitted by the cap. The plugin reads its own business facts inside the same transaction. */
-export function refillJellyOverview(db: ProjectionDatabase, catchUp = false): void {
-  const since = jellyAddDays(new Date().toISOString().slice(0, 10), -7);
-  const absent = db.all(`SELECT i.* FROM jelly_items i WHERE i.completed_at IS NULL AND i.end_date >= ?
-    AND NOT EXISTS (SELECT 1 FROM ${OVERVIEW_TABLE} p WHERE p.kind = 'event' AND p.row_id = i.id)
-    ORDER BY i.start_date, i.id`, [since]);
-  for (const row of absent) writeJellyOverview(db, decodeJellyRow("item", row));
-  for (const row of db.all("SELECT * FROM jelly_series ORDER BY start_date, id")) writeJellySeriesOverview(db, decodeJellyRow("series", row), catchUp);
+/** Roll the occurrences of every recurring series in one transaction. */
+export function rollJellySeriesOverview(db: ProjectionDatabase): void {
+  for (const row of db.all("SELECT * FROM jelly_series ORDER BY start_date, id")) writeJellySeriesOverview(db, decodeJellyRow("series", row), true);
 }
 
-/** Local and replicated changes share the same bounded projection and fill a freed slot before the transaction commits. */
-export function updateJellyOverview<K extends JellyRowKind>(db: ProjectionDatabase, kind: K, id: string, row: JellyRows[K] | null, replacing: boolean): void {
+/** Project local and replicated changes in the same transaction as the business row. */
+export function updateJellyOverview<K extends JellyRowKind>(db: OverviewRowsWriter, kind: K, id: string, row: JellyRows[K] | null): void {
   if (kind !== "item" && kind !== "series") return;
-  const wasFull = replacing && db.get(`SELECT 1 FROM ${OVERVIEW_TABLE} WHERE kind = 'event' LIMIT 1 OFFSET ?`, [JELLY_EVENT_SUMMARY_LIMIT - 1]);
   if (kind === "item") {
     if (row) writeJellyOverview(db, row as JellyItem); else removeJellyOverview(db, id);
   } else {
     if (row) writeJellySeriesOverview(db, row as JellySeries); else removeJellySeriesOverview(db, id);
   }
-  if (wasFull) refillJellyOverview(db);
 }
 
 /** Reads and writes rows. A write names the revision it was made on; a row that moved on since is a conflict for that row alone. */
@@ -163,9 +156,11 @@ export class JellyStore {
       [start, end, request.cursor == null ? "" : jellyDate(request.cursor), size + 1]).map(row => String(row.day));
     return pageOf(days, size, day => day);
   }
-  /** All notes of this store in display order. Paged action readers use notesPage. */
-  notes(): JellyNote[] {
-    return this.many("note", "SELECT * FROM jelly_notes ORDER BY updated_at DESC, id");
+  /** Notes newest first. `after` continues from the workflow station's position; paged action readers use notesPage. */
+  notes(filter: { after?: { at: string | null; item_id: string }; limit?: number } = {}): JellyNote[] {
+    const parameters: unknown[] = filter.after ? [filter.after.at ?? "", filter.after.at ?? "", filter.after.item_id] : [];
+    if (filter.limit !== undefined) parameters.push(filter.limit);
+    return this.many("note", `SELECT * FROM jelly_notes${filter.after ? " WHERE (updated_at < ? OR (updated_at = ? AND id > ?))" : ""} ORDER BY updated_at DESC, id${filter.limit === undefined ? "" : " LIMIT ?"}`, parameters);
   }
   notesPage(filter: PageRequest & { day?: string | null; query?: string }): Page<JellyNote> {
     const where: string[] = [], parameters: unknown[] = [];
@@ -194,7 +189,7 @@ export class JellyStore {
     jellyAssert(!this.db.get(`SELECT 1 FROM ${JELLY_TABLES[kind]} WHERE id = ?`, [row.id]), "这个 ID 已经有一条记录");
     const columns = COLUMNS[kind];
     this.db.run(`INSERT INTO ${JELLY_TABLES[kind]} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`, encodeJellyRow(kind, row));
-    updateJellyOverview(this.db, kind, row.id, row, false);
+    updateJellyOverview(this.db, kind, row.id, row);
     return row;
   }
   /** Writes `row` over the stored one only if that is still at `expected`; `row.revision` is the new revision. */
@@ -205,7 +200,7 @@ export class JellyStore {
     const changed = this.db.run(`UPDATE ${JELLY_TABLES[kind]} SET ${columns.map(column => `${column} = ?`).join(", ")} WHERE id = ? AND revision = ?`,
       [...encodeJellyRow(kind, row).slice(1), row.id, expected]);
     if (changed.changes !== 1) this.conflict(kind, row.id);
-    updateJellyOverview(this.db, kind, row.id, row, true);
+    updateJellyOverview(this.db, kind, row.id, row);
     return row;
   }
   /**
@@ -222,7 +217,7 @@ export class JellyStore {
   delete(kind: JellyRowKind, id: string, expected: number): void {
     const changed = this.db.run(`DELETE FROM ${JELLY_TABLES[kind]} WHERE id = ? AND revision = ?`, [id, expected]);
     if (changed.changes !== 1) this.conflict(kind, id);
-    updateJellyOverview(this.db, kind, id, null, true);
+    updateJellyOverview(this.db, kind, id, null);
   }
   /** The row is gone or moved on: say which, and its revision now, so the page can reload that one row. */
   conflict(kind: JellyRowKind, id: string): never {

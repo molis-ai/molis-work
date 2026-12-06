@@ -1,4 +1,4 @@
-import { LOCALE_TAG, TEXT_REF_LIMITS, UI_FILE_LIMITS, UI_FORMAT_VERSIONS, type UiFileResult, type UiLocalePack, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
+import { LOCALE_TAG, UI_FILE_LIMITS, UI_FORMAT_VERSIONS, type UiFileResult, type UiLocalePack, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assertTextOwner, keyBelongsTo, keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY } from "./text-keys.js";
 import type { TextOwner } from "./text-owner.js";
 import { checkFormatVersion, childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
@@ -31,8 +31,8 @@ export interface LocalePackOptions {
 }
 
 function textProblems(sink: ProblemSink, path: string, text: unknown, contentPack: boolean): void {
-  if (typeof text !== "string" || text === "" || text.length > TEXT_REF_LIMITS.literal) {
-    sink.add(path, "ui.locale_text", `文字必须是 1 到 ${TEXT_REF_LIMITS.literal} 个字符的字符串`, "改成一句不为空的文字");
+  if (typeof text !== "string" || text === "") {
+    sink.add(path, "ui.locale_text", `文字必须是非空字符串`, "改成一句不为空的文字");
     return;
   }
   for (const [, inner] of text.matchAll(BRACED)) {
@@ -56,8 +56,8 @@ function messageProblems(sink: ProblemSink, path: string, message: unknown, cont
 
 function keyProblems(sink: ProblemSink, path: string, key: string, words: TextOwner): void {
   const name = words.prefix;
-  if (key.length > TEXT_REF_LIMITS.key || !STABLE_KEY.test(key)) {
-    sink.add(path, "ui.locale_key", `键最长 ${TEXT_REF_LIMITS.key} 个字符，形状是 <主人>.<区域>.<名称>（小写，2～5 段）`, "按这个形状改");
+  if (!STABLE_KEY.test(key)) {
+    sink.add(path, "ui.locale_key", `键的形状是 <主人>.<区域>.<名称>（小写，2～5 段）`, "按这个形状改");
     return;
   }
   const prefix = key.split(".")[0];
@@ -66,7 +66,7 @@ function keyProblems(sink: ProblemSink, path: string, key: string, words: TextOw
 
 function packFieldProblems(sink: ProblemSink, pack: Record<string, unknown>, owner: TextOwner): void {
   checkFormatVersion(sink, pack, UI_FORMAT_VERSIONS.locale);
-  if (typeof pack.owner !== "string" || pack.owner === "" || pack.owner.length > TEXT_REF_LIMITS.owner) sink.add("$.owner", "ui.locale_owner", `owner 必须是 1 到 ${TEXT_REF_LIMITS.owner} 个字符的字符串`, "写 plugin_uuid，平台主人写它的名字");
+  if (typeof pack.owner !== "string" || pack.owner === "") sink.add("$.owner", "ui.locale_owner", `owner 必须是非空字符串`, "写 plugin_uuid，平台主人写它的名字");
   else if (pack.owner !== owner.owner) sink.add("$.owner", "ui.locale_owner", `owner 是 ${pack.owner.slice(0, 80)}，这份文件应是 ${owner.owner} 的`, `把 owner 改成 ${owner.owner}`);
   else {
     const problem = keyOwnerProblem(owner);

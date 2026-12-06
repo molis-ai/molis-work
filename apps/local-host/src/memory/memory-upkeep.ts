@@ -20,8 +20,8 @@ import type { MolisWorkLocalHost } from "../project-host.js";
 const PAIRS_SCHEMA = {
   type: "object",
   properties: {
-    duplicates: { type: "array", maxItems: 20, items: { type: "array", minItems: 2, maxItems: 2, items: { type: "string", maxLength: 200 } } },
-    conflicts: { type: "array", maxItems: 20, items: { type: "object", properties: { a: { type: "string", maxLength: 200 }, b: { type: "string", maxLength: 200 }, why: { type: "string", maxLength: 200 } },
+    duplicates: { type: "array", items: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" } } },
+    conflicts: { type: "array", items: { type: "object", properties: { a: { type: "string" }, b: { type: "string" }, why: { type: "string" } },
       required: ["a", "b", "why"] } },
   },
   required: ["duplicates", "conflicts"],
@@ -37,7 +37,7 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
     projects: input.projects,
     ...(generate ? { tidy: async entries => {
       const result = await generate(resolveModelPrompt(input.homeDirectory, instructed(MEMORY_TIDY, fencedMaterials({ memories: entries }, randomBytes(8).toString("hex"))), "memory.tidy"), {
-        structured: { mode: "local", name: "memory_pairs", schema: PAIRS_SCHEMA as never }, timeoutMs: 120_000, maxOutputTokens: 1200 });
+        structured: { mode: "local", name: "memory_pairs", schema: PAIRS_SCHEMA as never }, timeoutMs: 120_000, maxOutputTokens: "model-window" });
       const found = result.structured as { duplicates?: Array<[string, string]>; conflicts?: Array<{ a: string; b: string; why: string }> } | undefined;
       return found && Array.isArray(found.duplicates) && Array.isArray(found.conflicts) ? { duplicates: found.duplicates, conflicts: found.conflicts } : null;
     } } : {}),

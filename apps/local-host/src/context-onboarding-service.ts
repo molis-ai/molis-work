@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type ActionDefinition, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  ONBOARDING_DRAFT_MATERIALS_MAX, ONBOARDING_DRAFT_PART_CHARS,
+  ONBOARDING_DRAFT_PART_CHARS,
   type OnboardingDraftBatch, type OnboardingDraftInput,
 } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { Readable } from "node:stream";
@@ -540,13 +540,14 @@ export function chosenTaker(ports: Pick<ContextOnboardingPorts, "takers">, kind:
  * long ones in parts of that size, so all of the text is read, 50 a batch.
  */
 async function* draftBatches(home: string, id: string, references: ContextReference[]): AsyncGenerator<{ title: string; text: string }[]> {
+  const batchSize = 50;
   let batch: { title: string; text: string }[] = [];
   for (const ref of references) {
     const parts = textParts(await readStagedText(home, id, ref.text), ONBOARDING_DRAFT_PART_CHARS, "characters");
     for (const [index, text] of parts.entries()) {
       if (!text.trim()) continue;
       batch.push({ title: partTitle(ref.title, index + 1, parts.length, 200), text });
-      if (batch.length === ONBOARDING_DRAFT_MATERIALS_MAX) { yield batch; batch = []; }
+      if (batch.length === batchSize) { yield batch; batch = []; }
     }
   }
   if (batch.length) yield batch;

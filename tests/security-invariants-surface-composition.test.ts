@@ -170,7 +170,7 @@ test("IUI-02 SCS-09 fallback uses the original four live slots and one deadline 
   assert.ok(signals.every(signal => signal === signals[0] && signal.aborted));
   assert.deepEqual(result.groups[0]?.items.map(item => [item.subject, item.state, item.actions]), [[note(0), "stale", []]]);
   assert.equal(result.groups[0]?.overflow, undefined);
-  pending.resolve({ subject: note(1), title: "Late title", revision: "late", content: "Late body", truncated: false });
+  pending.resolve({ subject: note(1), title: "Late title", revision: "late", content: "Late body", next_cursor: null, truncated: false });
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(started.length, 3);
   assert.doesNotMatch(JSON.stringify(result), /Late|record-1/u);
@@ -193,6 +193,6 @@ test("IUI-02 refuses a changed reader after its fallback read is already in flig
   }));
   await started.promise;
   current = { ...exact };
-  held.resolve({ subject: note(0), title: "Old title", revision: "r1", content: "Old body", truncated: false });
+  held.resolve({ subject: note(0), title: "Old title", revision: "r1", content: "Old body", next_cursor: null, truncated: false });
   await assert.rejects(compose, { code: "actions.provider_changed" });
 });

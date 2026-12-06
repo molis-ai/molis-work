@@ -85,7 +85,7 @@ export interface PermissionRevokedEvent { readonly scopeKey: PermissionScopeKey;
 export type GrantSource = "os_picker" | "ui_toggle" | "install_consent" | "approval_card" | "task_created";
 // PermissionGrantRecord 另加两个可选字段：source?: GrantSource；subjectLabel?: TextRef（落账时对象的显示名，原对象不在后照常显示）
 // UnifiedPermissionService 另加一个读列表的方法（U 线请求 2）：
-listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabilityPrefix?: string; effect?: "allow" | "deny" }, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
+listGrants(caller: ActionCallContext, query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabilityPrefix?: string; effect?: "allow" | "deny" }, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
 ```
 
 `GrantSource`、两个可选字段与 `listGrants` 都是新增，照 U 线请求进 `113-3A`；写入方是 P，读取方是 U（波 3）。
@@ -605,7 +605,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 | X | 删 `plugin-trust.ts`、`publisher_trust`、`provider_ambiguous`/`subject_ambiguous`、`embedded_plugins` 等 | 删除 | 第 3 节第 3、22 行 |
 | C（用户裁决） | 资产唯一 UUID 只存引用；验收证据不分档；内部提示词不展示 | 新增 + 删除 | 第 11、12 节；第 3 节第 17～21 行 |
 | U | 授权记录加 `source?: GrantSource` 与 `subjectLabel?: TextRef` | 新增 | 进 `113-3A`（第 2.2 节） |
-| U | `UnifiedPermissionService.listGrants(query, page?)` | 新增 | 进 `113-3A`（第 2.2 节）；实现归 P |
+| U | `UnifiedPermissionService.listGrants(caller, query, page?)` | 新增 | 进 `113-3A`（第 2.2 节）；实现归 P |
 | U | 不加 `PermissionDecision.prompt.batchable` | 删除（还没落） | 照办，总规范 §2.4 同步删 |
 | U → X | 安装预览加 `identity_collision?: { existing_plugin_uuid, existing_name, same_content }` | 新增 | 归 X 波 3 安装预览合同，随契约 ③ 或 X 自己的新增小 PR；`same_content` 为真不问、直接重装，为假问一次是否替换（与 AGENTS.md「撞上已装插件身份且内容不同时问一次」一致） |
 

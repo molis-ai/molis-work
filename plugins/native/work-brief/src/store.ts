@@ -3,7 +3,6 @@ import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } fr
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { searchRevisionOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import { overviewRows, type ActionCard, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
-import { OVERVIEW_TEXT_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { workBriefErrors } from "./error.js";
 import { BRIEF_KIND } from "./identity.js";
 import { type BriefBody, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead,
@@ -42,9 +41,8 @@ export function writeBriefOverview(writer: OverviewRowsWriter | PluginDatabaseTr
     rows.remove("brief", brief.brief_id);
     return;
   }
-  const cut = (value: string, limit: number) => [...value].slice(0, limit).join("");
-  rows.upsert("brief", { row_id: brief.brief_id, title: cut(brief.title.trim() || sentences[0]!, OVERVIEW_TEXT_LIMITS.title),
-    summary: cut(sentences.slice(brief.title.trim() ? 0 : 1, 4).join("\n"), OVERVIEW_TEXT_LIMITS.summary) || null, updated_at: brief.updated_at });
+  rows.upsert("brief", { row_id: brief.brief_id, title: brief.title.trim() || sentences[0]!,
+    summary: sentences.slice(brief.title.trim() ? 0 : 1, 4).join("\n") || null, updated_at: brief.updated_at });
 }
 
 function briefOf(row: PluginSqlRow, partitionId: string): BriefRecord {
@@ -78,11 +76,11 @@ export class BriefStore {
     const rows = this.db.all(`SELECT * FROM briefs ${where} ORDER BY scope, updated_at DESC, id LIMIT ?`, [...parameters, size + 1]);
     return fromWindow(rows.map(row => briefOf(row, this.partitionId)), size, brief => JSON.stringify([brief.scope, brief.updated_at, brief.brief_id]));
   }
-  /** Counts cover every brief. The home card has its own presentation contract for the topics it previews. */
-  overviewSummary(limit: number) {
+  /** Counts cover every brief; every topic is listed, and the overview's caller pages through them. */
+  overviewSummary() {
     const counts = this.db.get(`SELECT COUNT(*) AS briefs, SUM(json_array_length(v.body_json, '$.attention')) AS waiting
       FROM briefs b LEFT JOIN brief_versions v ON v.brief_id = b.id AND v.version = b.current_version`);
-    const topics = this.db.all("SELECT id FROM briefs WHERE scope = 'topic' ORDER BY updated_at DESC, id LIMIT ?", [limit]);
+    const topics = this.db.all("SELECT id FROM briefs WHERE scope = 'topic' ORDER BY updated_at DESC, id");
     return { count: Number(counts?.briefs ?? 0), waiting: Number(counts?.waiting ?? 0), topics: topics.map(row => text(row.id)) };
   }
   searchable(request: PageRequest): Page<BriefRecord> {

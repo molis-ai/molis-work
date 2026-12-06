@@ -53,17 +53,17 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
     : owner.roles.filter(role => role.prompt_ids.includes(prompt.prompt_id)).map(roleRef);
   const prompts = visiblePrompts.map(prompt => ({ prompt, view: definitions.prompt(`${owner.owner_id}/${prompt.prompt_id}`) })).filter(({ view }) => view.override_policy !== "protected").map(({ prompt, view }): KitReportedEntry => {
     const copy = display?.prompts[prompt.prompt_id];
-    return { ...common, kind: "prompt", entry_id: `${placed.pack}/${view.key}`, name: (copy?.title ?? prompt.title).slice(0, 200), description: (copy?.purpose ?? prompt.purpose).slice(0, 2000),
+    return { ...common, kind: "prompt", entry_id: `${placed.pack}/${view.key}`, name: (copy?.title ?? prompt.title), description: (copy?.purpose ?? prompt.purpose),
       version: { label: say.version(prompt.version), ...(view.default_updated && view.user ? { change: { kind: "default_updated" as const, base_version: view.user.base_version, default_version: prompt.version } } : {}) },
-      where: (copy?.used_by ?? promptPlaces(owner, prompt, locale)).slice(0, 20).map(text => text.slice(0, 200)), usage: usage([view.key]), manage: { href: "/settings/prompts", label: say.prompts },
+      where: copy?.used_by ?? promptPlaces(owner, prompt, locale), usage: usage([view.key]), manage: { href: "/settings/prompts", label: say.prompts },
       export: view.effective === "user" ? "user_data" : "none", ref: { owner_id: owner.owner_id, prompt_id: prompt.prompt_id },
       prompt: { use: prompt.kind, edited: view.effective === "user", roles: owner.owner_id === ASSISTANT_PLUGIN_ID ? [] : rolesOf(prompt) } };
   });
   // The assistant's own roles are one: the personal assistant every role-less prompt hangs under (§4.2).
   const roles = owner.owner_id === ASSISTANT_PLUGIN_ID ? [assistantEntry(owner, common, usage, say)] : owner.roles.map((role): KitReportedEntry => {
-    const tools = placed.tools(role).slice(0, 64);
+    const tools = [...placed.tools(role)];
     const copy = display?.roles[role.role_id];
-    return { ...common, kind: "role", entry_id: `${placed.pack}/${owner.owner_id}/role:${role.role_id}`, name: (copy?.name ?? role.name).slice(0, 200), description: (copy?.purpose ?? role.purpose).slice(0, 2000),
+    return { ...common, kind: "role", entry_id: `${placed.pack}/${owner.owner_id}/role:${role.role_id}`, name: (copy?.name ?? role.name), description: (copy?.purpose ?? role.purpose),
       declares: { ...common.declares, tools }, where: [], usage: usage(role.prompt_ids.map(id => `${owner.owner_id}/${id}`)),
       manage: { href: "/settings/characters", label: say.characters }, export: "reference", ref: roleRef(role),
       role: { subagent: Boolean(role.subagent), execution: role.execution, host_tools: tools } };
@@ -72,7 +72,7 @@ function ownerEntries(definitions: AgentDefinitions, owner: AgentDefinitionRegis
 }
 
 function assistantEntry(owner: AgentDefinitionRegistration, common: Common, usage: (keys: string[]) => KitUsage, say: ReturnType<typeof words>): KitReportedEntry {
-  const tools = [...new Set(ASSISTANT_AGENT.roles.flatMap(role => role.host_tools ?? []))].slice(0, 64);
+  const tools = [...new Set(ASSISTANT_AGENT.roles.flatMap(role => role.host_tools ?? []))];
   return { ...common, kind: "role", entry_id: "assistant", name: say.assistant, description: say.assistantAbout,
     declares: { ...common.declares, tools }, where: [], usage: usage(owner.prompts.map(prompt => `${owner.owner_id}/${prompt.prompt_id}`)),
     manage: { href: "/settings/assistant", label: say.assistant }, export: "reference", ref: ASSISTANT,

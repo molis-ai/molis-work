@@ -38,6 +38,8 @@ pnpm --filter @molis-ai/molis-work-service-search build
 
 ## 开发要求
 
+总览每页分别复核分区与字段授权。即使本页的候选行全部被过滤，调用方仍可用非空游标继续翻页。
+
 - A collection revision permits reuse until a search invalidation from that provider and partition. An unversioned source or one that has not opted into search invalidation is listed again on the next read. Elapsed wall time does not make a versioned source stale.
 
 - 负责：搜索来源发现、索引首次构建与增量比对、删除清理、失败与重启恢复、查询排序去重与聚合、按调用者权限过滤、打开前核对。
@@ -63,3 +65,9 @@ pnpm --filter @molis-ai/molis-work-service-search build
 
 
 上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
+
+## Index coverage
+
+The index stores complete authorized titles, summaries and bodies. It follows a range only while its subject and revision still match. Search ranks all matching, readable candidates before applying the caller’s result window. The catalog records whether an owner supplied partial content.
+
+Overview refresh stages keyset batches from the owner’s read-only snapshot. Readers switch to the complete generation when it is ready. Full-text continuation seeks the relevance, date, title and document ID position in SQLite.

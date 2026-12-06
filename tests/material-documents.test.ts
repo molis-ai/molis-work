@@ -31,6 +31,20 @@ test("the shared document reader returns semantic content; Pages separately owns
   assert.throws(() => preparePagesImport({ ...materials, documents: [{ ...materials.documents[0]!, coverage: { status: "partial", issues: [], truncated: true } }] }), /截断/);
 });
 
+test("SLIM-20-L1 reads each of 105 selected documents", async () => {
+  const input = Array.from({ length: 105 }, (_, i) => ({ file_name: `note-${i}.txt`, bytes: Buffer.from(`row ${i}`) }));
+  const result = await readMaterialDocuments(input);
+  assert.deepEqual(result.documents.map(item => [item.name, item.content]), input.map(item => [item.file_name, item.bytes.toString()]));
+});
+
+test("SLIM-20-L1o plain material uploads keep all bytes beyond both the old upload and expanded-archive budgets", async () => {
+  const prefix = "a".repeat(10 * 1024 * 1024);
+  const bodies = [prefix + "尾甲", prefix + "尾乙"];
+  const batch = await readMaterialUploads(bodies.map((body, i) => ({ file_name: `plain-${i}.txt`, data_base64: Buffer.from(body).toString("base64") })));
+  assert.deepEqual(batch.documents.map(item => item.content), bodies);
+  assert.deepEqual(batch.documents.map(item => item.coverage.truncated), [false, false]);
+});
+
 test("DOCX/ZIP parsing cancellation and timeout release the real worker and do not poison later imports", async () => {
   const ports = () => process.getActiveResourcesInfo().filter(resource => resource === "MessagePort").length;
   const initial = ports(), source = [{ file_name: "source.docx", bytes: docx() }];

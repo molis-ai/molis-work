@@ -1,3 +1,4 @@
+import { ActionError } from "./action-errors.js";
 import type { ActionSubject } from "./action-subject.js";
 
 /**
@@ -93,4 +94,14 @@ export interface Page<T> {
   /** Null on the last page. */
   readonly next_cursor: string | null;
   readonly total?: number;
+}
+
+export const PAGE_REQUEST_PROPERTIES = { cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } } as const;
+export const NEXT_CURSOR_SCHEMA = { type: ["string", "null"] } as const;
+
+/** A positive safe integer. The owner supplies the default and can accept a different size on the next page. */
+export function pageSize(value: unknown, defaultSize: number): number {
+  const size = value === undefined ? defaultSize : value;
+  if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1) throw new ActionError("actions.input_invalid", "page_size");
+  return size;
 }

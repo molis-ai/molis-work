@@ -1,5 +1,4 @@
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { SUBJECT_CONTEXT_OUTPUT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workBriefErrors } from "./error.js";
 import { BRIEF_LIMITS } from "./model.js";
 
@@ -66,7 +65,7 @@ export function portableBody(raw: unknown, fromLocal: boolean): string {
       const cite = object(item, ["subject", "owner_plugin_id", "revision", "title", "read_at"], ["gap"]);
       subject(cite.subject);
       requireBriefSync(text(cite.owner_plugin_id, 200) && (cite.revision === "" || identifier(cite.revision))
-        && text(cite.title, SUBJECT_CONTEXT_OUTPUT_SCHEMA.properties.title.maxLength) && stamp(cite.read_at)
+        && typeof cite.title === "string" && stamp(cite.read_at)
         && (cite.gap === undefined || ["changed", "gone", "unreadable"].includes(String(cite.gap))));
     }
   }

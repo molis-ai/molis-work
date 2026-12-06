@@ -1,11 +1,10 @@
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, FRAGMENT_OFFERS_INPUT_TYPE, takesSelectedText, type ActionView, type FragmentActionOffer, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
-import { CONTEXTUAL_DRAFT_LIMITS, type ContextualCandidate, type ContextualDraft, type SurfaceFocus, type SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
+import type { ContextualCandidate, ContextualDraft, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { DraftMaterial, DraftTarget } from "../drafting/draft-data.js";
 import { draftIntake, type DraftInput, type DraftPorts } from "../drafting/draft-service.js";
 import { chosenCandidate } from "./contextual-choice.js";
 import { contextualErrors, invalid, readEntry, readJudgeRequest, readString } from "./contextual-request.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fragmentOffersInput, type ContextualDirectory } from "./contextual-service.js";
 
 /**
@@ -35,7 +34,7 @@ function targetOf(view: ActionView & { action: { intake: Intake } }): DraftTarge
 }
 
 /** The words in hand: every selected part, in order, as the page reported them. */
-const passage = (focus: SurfaceFocus): string => cutHead(focus.targets.map(target => target.text.trim()).filter(Boolean).join("\n"), CONTEXTUAL_DRAFT_LIMITS.kept);
+const passage = (focus: SurfaceFocus): string => focus.targets.map(target => target.text.trim()).filter(Boolean).join("\n");
 
 function sourceOf(focus: SurfaceFocus): NonNullable<DraftMaterial["source"]> {
   const around = focus.surroundings;
@@ -93,14 +92,14 @@ async function draftForSentence(entry: ReturnType<typeof readEntry>, said: strin
  */
 export async function draftRequest(body: Record<string, unknown>, views: readonly ActionView[], context: DraftRequestContext,
   ownerOf?: (kind: string) => string | undefined): Promise<ContextualDraft> {
-  const requestId = readString(body.request_id, "request_id", 120);
-  const said = body.said === undefined ? undefined : readString(body.said, "said", CONTEXTUAL_DRAFT_LIMITS.said);
+  const requestId = readString(body.request_id, "request_id");
+  const said = body.said === undefined ? undefined : readString(body.said, "said");
   if (body.key === undefined) {
     if (said === undefined) throw invalid("said");
     return draftForSentence(readEntry(body), said, requestId, views, context);
   }
   const { focus, landing } = readJudgeRequest(body, ownerOf);
-  return draftChosen(views, focus, landing, readString(body.key, "key", 80), said, requestId, context);
+  return draftChosen(views, focus, landing, readString(body.key, "key"), said, requestId, context);
 }
 
 /** A destination the person chose in the bar. Only creation entries are drafted here; adding to an object is prepared elsewhere. */

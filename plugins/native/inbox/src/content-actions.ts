@@ -1,4 +1,5 @@
-import { defineSubjectContextAction, subjectContext, bindSearchEntriesHandler, defineSearchEntriesAction, searchRevisionOf, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext,
+import { bindSearchEntriesHandler, workflowStartPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, searchRevisionOf, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext,
   type ActionExecutionContext, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -48,9 +49,9 @@ export const sameInboxEntry = (current: ContentEntry, previous: ContentEntry) =>
 
 export function createInboxContentHandlers(ports: InboxContentPorts) {
   return [createInboxHomeEventsHandler(ports, (caller, entries) => briefsOf(ports, caller, entries)), ...bindWorkflowContentHandlers(inboxContentActions, {
-    list: async caller => {
+    list: async (request, caller) => {
       const entries = openEntries(ports), { items, sources } = await briefsOf(ports, caller, entries);
-      return entries.flatMap(entry => {
+      return workflowStartPage(entries.flatMap(entry => {
         if (entry.subject_type === "feed_item") {
           const item = items.get(entry.subject_id);
           return item ? [{ item_id: attentionEntryKey(entry), title: item.title, caption: item.source_label || "Feed", at: entry.updated_at }] : [];
@@ -60,7 +61,7 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
           return source ? [{ item_id: attentionEntryKey(entry), title: `来源「${source.name}」需要处理`, caption: "来源故障", at: entry.updated_at }] : [];
         }
         return [];
-      });
+      }), request, 100, caller);
     },
     read: async ({ item_id }, caller) => {
       const entry = ports.entry(item_id);
@@ -90,14 +91,14 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
       return { subject: { kind: "inbox_entry", id: key }, revision: searchRevisionOf([String(entry.revision), entry.status, title, summary]), title, summary,
         updated_at: entry.updated_at, content: "summary", open: { surface: "inbox", id: key } };
     });
-  }), { ...inboxSubjectAction, handle: async (caller: ActionCallContext, input: unknown) => {
-    const entry = ports.entry((input as { subject_id: string }).subject_id);
+  }), bindActionHandler(inboxSubjectAction, async (input, caller) => {
+    const entry = ports.entry(input.subject_id);
     if (entry.status !== "open" && entry.status !== "in_progress") throw new ActionError("actions.subject_unavailable", "此事项已处理，请回到原记录查看");
     if (!ports.readSubject) throw new ActionError("actions.service_unavailable", "对象上下文服务不可用");
     const related = await ports.readSubject(inboxOrigin(entry), caller);
     const key = attentionEntryKey(entry), current = ports.entry(key);
     if (!sameInboxEntry(current, entry)) throw new ActionError("actions.subject_changed", "事项在读取期间已变化");
-    return subjectContext({ subject: { kind: "inbox_entry", id: key }, revision: `${entry.revision}:${related.revision}`,
-      title: related.title, content: related.content, truncated: related.truncated, open: { surface: "inbox", id: key }, ...(related.attached_to ? { attached_to: related.attached_to } : {}) });
-  } }];
+    return subjectContextPage({ subject: { kind: "inbox_entry", id: key }, revision: `${entry.revision}:${related.revision}`,
+      title: related.title, content: related.content, truncated: related.truncated, open: { surface: "inbox", id: key }, ...(related.attached_to ? { attached_to: related.attached_to } : {}) }, input, caller);
+  })];
 }

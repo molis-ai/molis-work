@@ -1,11 +1,11 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ActionError, assertRunsWindow, bindActionHandler, runHasExpired, runIsMissed, runsExpiryBounds,
-  withinRunsWindow, RUN_MISSED_KEPT_MS, RUNS_MISSED_LIMIT, RUNS_UPCOMING_LIMIT,
+  withinRunsWindow, RUN_MISSED_KEPT_MS,
   type ActionExecutionContext, type ActionHandlerBinding, type MissedRun, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupInput, ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { OVERVIEW_TEXT_LIMITS, type OverviewScheduledRunRow, type PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type OverviewScheduledRunRow, type PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { scheduleRunsActions, SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
 import { scheduleErrors } from "./error.js";
 import { SCHEDULE_PLUGIN_ID, SCHEDULE_PROJECT_PLUGIN_ID } from "./manifest.js";
@@ -68,7 +68,7 @@ export async function noteMissedWakeup(db: ScheduleTaskDatabase, input: Schedule
     db.prepare("DELETE FROM schedule_missed_runs WHERE ((decision IS NOT NULL AND decided_at < ?) OR (decision IS NULL AND due_at < ?))")
       .run(new Date(now - ENDED_KEPT_MS).toISOString(), new Date(now - ENDED_KEPT_MS - RUN_MISSED_KEPT_MS).toISOString());
     db.prepare(`INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(run_id) DO NOTHING`).run(runId, kind, current.ref, [...current.title].slice(0, 300).join(""), input.due_at, at);
+      ON CONFLICT(run_id) DO NOTHING`).run(runId, kind, current.ref, current.title, input.due_at, at);
   });
   return { detail: "missed" };
 }
@@ -171,13 +171,12 @@ export function scheduleRunsOverview(db: ScheduleTaskDatabase, jobs: readonly Sc
     if (!kind || job.plugin_id !== SCHEDULE_PLUGIN_ID || !job.enabled || !withinRunsWindow(job.next_due_at, window)) continue;
     const current = target(db, kind, job.job_id, job.object_ref);
     if (!current) continue;
-    upcoming.push({ run_id: missedRunId(kind, current.ref, job.next_due_at), title: [...current.title].slice(0, 300).join(""), due_at: job.next_due_at,
+    upcoming.push({ run_id: missedRunId(kind, current.ref, job.next_due_at), title: current.title, due_at: job.next_due_at,
       project_id: projectId, open: open(current.ref), needs: kind === "task" ? ["model"] : [] });
-    if (upcoming.length >= RUNS_UPCOMING_LIMIT) break;
   }
   const bounds = runsExpiryBounds(window);
-  const missed = (db.prepare("SELECT * FROM schedule_missed_runs WHERE decision IS NULL AND due_at > ? ORDER BY due_at DESC LIMIT ?")
-    .all(bounds.listed_after, RUNS_MISSED_LIMIT) as MissedRow[]).map((entry): MissedRun => ({ run_id: entry.run_id, title: entry.title, due_at: entry.due_at,
+  const missed = (db.prepare("SELECT * FROM schedule_missed_runs WHERE decision IS NULL AND due_at > ? ORDER BY due_at DESC")
+    .all(bounds.listed_after) as MissedRow[]).map((entry): MissedRun => ({ run_id: entry.run_id, title: entry.title, due_at: entry.due_at,
     project_id: projectId, open: open(entry.ref), needs: entry.kind === "task" ? ["model"] : [], missed_at: entry.missed_at }));
   // The host page shows this label; the plugin's own words follow the action caller's language, with the old Chinese as a fallback for
   // direct calls that install no text context.
@@ -204,10 +203,8 @@ export function createScheduleRunsHandlers(projectId: string, ports: {
   ];
 }
 
-/** How many upcoming and missed runs Schedule keeps in the overview at most: well under the platform's limit of rows per kind. */
-const OVERVIEW_UPCOMING_ROWS = 200, OVERVIEW_MISSED_ROWS = 250;
-const OPEN_PART = /^[A-Za-z0-9._:-]{1,200}$/;
-const overviewTitle = (title: string) => [...title.trim()].slice(0, OVERVIEW_TEXT_LIMITS.title).join("") || "-";
+const OPEN_PART = /^[A-Za-z0-9._:-]+$/;
+const overviewTitle = (title: string) => title.trim() || "-";
 
 /**
  * Schedule's rows in the overview (specs/unified-partition-plugins §6.1「主库摘要表」, V17, batch 108), written again at the end of every
@@ -219,7 +216,6 @@ export function writeScheduleRunRows(rows: PluginOverviewRows, db: ScheduleTaskD
   for (const kind of ["task", "operation", "reminder"] as const) rows.removePrefix("scheduled_run", `${kind}:`);
   const at = new Date(now).toISOString();
   const open = (ref: string) => OPEN_PART.test(ref) ? { open: { surface: SCHEDULE_PROJECT_PLUGIN_ID, id: ref } } : {};
-  let upcoming = 0;
   for (const job of [...jobs].sort((a, b) => Date.parse(a.next_due_at) - Date.parse(b.next_due_at))) {
     const kind = KIND_BY_CAPABILITY[job.capability_id];
     if (!kind || job.plugin_id !== SCHEDULE_PLUGIN_ID || !job.enabled) continue;
@@ -229,10 +225,9 @@ export function writeScheduleRunRows(rows: PluginOverviewRows, db: ScheduleTaskD
     const row: OverviewScheduledRunRow = { row_id: missedRunId(kind, current.ref, due), title: overviewTitle(current.title), due_at: due, updated_at: at,
       ...(kind === "task" ? { needs: ["model"] } : {}), ...open(current.ref) };
     rows.upsert("scheduled_run", row);
-    if (++upcoming >= OVERVIEW_UPCOMING_ROWS) break;
   }
   // The partition's main database holds this one project, so every undecided row is this project's.
-  const missed = db.prepare("SELECT * FROM schedule_missed_runs WHERE decision IS NULL ORDER BY due_at DESC LIMIT ?").all(OVERVIEW_MISSED_ROWS) as MissedRow[];
+  const missed = db.prepare("SELECT * FROM schedule_missed_runs WHERE decision IS NULL ORDER BY due_at DESC").all() as MissedRow[];
   for (const entry of missed) {
     rows.upsert("scheduled_run", { row_id: entry.run_id, title: overviewTitle(entry.title), due_at: entry.due_at, missed_at: entry.missed_at, updated_at: entry.missed_at,
       ...(entry.kind === "task" ? { needs: ["model"] } : {}), ...open(entry.ref) });

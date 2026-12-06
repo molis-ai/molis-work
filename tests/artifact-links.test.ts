@@ -7,7 +7,7 @@ import { ArtifactsModule, createArtifactsSchema, ARTIFACTS_PROVIDER_ID, ARTIFACT
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { artifactsActions, createArtifactActionHandlers } from "@molis-ai/molis-work-module-artifacts";
 import { artifactLinkKinds, artifactLinkSubjectActions, artifactLinkSubjectsPort, artifactProducerSources, captureHostLog, type ArtifactProducerSource, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, ARTIFACT_LINK_SUBJECTS_BATCH, bindActionClient, defineArtifactLinkSubjectsAction, isArtifactLinkSubjectsAction, isArtifactReferrersAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, defineArtifactLinkSubjectsAction, isArtifactLinkSubjectsAction, isArtifactReferrersAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { artifactBrowserUiContribution } from "@molis-ai/molis-work-app-workbench";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
@@ -170,10 +170,10 @@ test("RAC-2087: a Plugin with more linking objects than one call takes is asked 
     asked.push(ids.length);
     return new Map(ids.map(id => [id, { title: `Note ${id}`, open: { surface: "notes", id } }] as const));
   });
-  const ids = Array.from({ length: ARTIFACT_LINK_SUBJECTS_BATCH + 1 }, (_, index) => `N${String(index).padStart(3, "0")}`);
+  const ids = Array.from({ length: 201 }, (_, index) => `N${String(index).padStart(3, "0")}`);
   for (const id of ids) r.edge("notes", "note.cites", id);
   const objects = (await r.links() as { plugins: Array<{ objects: Array<{ id: string; title: string }> }> }).plugins[0]!.objects;
-  assert.deepEqual(asked, [ARTIFACT_LINK_SUBJECTS_BATCH, 1]);
+  assert.deepEqual(asked, [200, 1]);
   assert.equal(objects.length, ids.length);
   assert.ok(objects.every(item => item.title === `Note ${item.id}`), "no batch falls back to ids");
 });

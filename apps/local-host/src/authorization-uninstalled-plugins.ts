@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AuthorizationChange, AuthorizationDetail, AuthorizationEntry } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PermissionGrantRecord, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -36,12 +36,12 @@ interface LeftAgreements {
 const missing = () => new ActionError("actions.missing", "找不到这份授权");
 const stale = (current: AuthorizationEntry) => new ActionError("actions.conflict", "授权已变化，请按当前状态重新决定", { details: { current } });
 
-async function pluginGrants(service: UnifiedPermissionService | undefined, uuid?: string): Promise<PermissionGrantRecord[]> {
+async function pluginGrants(service: UnifiedPermissionService | undefined, caller: ActionCallContext, uuid?: string): Promise<PermissionGrantRecord[]> {
   if (!service) return [];
   const found: PermissionGrantRecord[] = [];
   let cursor: string | null = null;
   do {
-    const page = await service.listGrants({ effect: "allow", ...(uuid ? { subjectKey: PREFIX + uuid } : {}) }, { cursor, page_size: 200 });
+    const page = await service.listGrants(caller, { effect: "allow", ...(uuid ? { subjectKey: PREFIX + uuid } : {}) }, { cursor, page_size: 200 });
     found.push(...page.items.filter(grant => grant.subjectKey.startsWith(PREFIX)));
     cursor = page.next_cursor;
   } while (cursor);
@@ -61,14 +61,14 @@ function pluginTitle(uuid: string, held: readonly HeldInstall[]): string {
 }
 
 /** Every UUID installed nowhere in the Home (and not shipped with the app) that still holds an agreement. A Home that cannot be read throws. */
-async function leftAgreements(home: string, only?: string): Promise<LeftAgreements[]> {
+async function leftAgreements(home: string, caller: ActionCallContext, only?: string): Promise<LeftAgreements[]> {
   const held = heldInstalls(home);
   const installed = new Set(held.filter(entry => entry.record.state !== "uninstalled").map(entry => entry.record.plugin_id));
   const gone = (uuid: string) => !installed.has(uuid) && !builtinPluginByManifestId(uuid) && (only === undefined || uuid === only);
   const byPlugin = new Map<string, { consents: PluginConsentRecord[]; grants: PermissionGrantRecord[] }>();
   const of = (uuid: string) => byPlugin.get(uuid) ?? byPlugin.set(uuid, { consents: [], grants: [] }).get(uuid)!;
   for (const consent of homeConsents(home)) if (consent.revoked_at === null && gone(consent.plugin_id)) of(consent.plugin_id).consents.push(consent);
-  for (const grant of await pluginGrants(homePermissionServiceNow(home), only)) {
+  for (const grant of await pluginGrants(homePermissionServiceNow(home), caller, only)) {
     const uuid = grant.subjectKey.slice(PREFIX.length);
     if (gone(uuid)) of(uuid).grants.push(grant);
   }
@@ -87,14 +87,14 @@ function entryOf(left: LeftAgreements, status: "active" | "revoked" = "active"):
     reason: t.text(status === "active" ? "workbench.authorization.uninstalled-plugin-note" : "workbench.authorization.uninstalled-plugin-revoked") };
 }
 
-export async function uninstalledPluginAuthorizations(home: string): Promise<AuthorizationEntry[]> {
-  return (await leftAgreements(home)).map(left => entryOf(left));
+export async function uninstalledPluginAuthorizations(home: string, caller: ActionCallContext): Promise<AuthorizationEntry[]> {
+  return (await leftAgreements(home, caller)).map(left => entryOf(left));
 }
 
 /** One uninstalled plugin's agreements; with `change`, the person takes all of them back. */
 export async function uninstalledPluginAuthorization(home: string, uuid: string, caller: ActionExecutionContext,
   change?: Pick<AuthorizationChange, "expected">): Promise<AuthorizationDetail> {
-  const [left] = await leftAgreements(home, uuid);
+  const [left] = await leftAgreements(home, caller, uuid);
   if (!left) throw missing();
   const current = entryOf(left);
   if (!change) return current;

@@ -1,4 +1,3 @@
-import { CONTEXT_TOOL_LIMITS } from "@molis-ai/molis-work-contracts/services/contextual";
 import { compactScript } from "./compact-script.js";
 import { sanitizeContextTools } from "./context-tools.js";
 import { FLOATING_CLIENT_SOURCE } from "./floating-source.js";
@@ -57,7 +56,6 @@ export const CONTEXT_TOOLBAR_STYLES = `
 }
 `;
 
-const LIMITS = JSON.stringify(CONTEXT_TOOL_LIMITS);
 
 export const CONTEXT_TOOLBAR_CLIENT_SCRIPT = compactScript(String.raw`(host) => {
 const readText = globalThis.t.text, doc = document, parent = host.parent || doc.body, on = (n, t, f, o) => n.addEventListener(t, f, o);
@@ -201,7 +199,7 @@ on(doc, "scroll", (e) => { if (!(menu || panel || root).contains(e.target)) plac
 addEventListener("resize", () => { left = undefined; if (view) draw(false); });
 // The plugin's side: its tools, as data, for the context it names; a form it wants under the bar; the click goes back on the element that published the tools.
 doc.addEventListener("molis:context-tools", (e) => {
-const clean = sanitizeContextTools(e.detail, ${LIMITS});
+const clean = sanitizeContextTools(e.detail);
 if (!clean) return;
 tools = { ...clean, source: e.target instanceof Element ? e.target : null };
 if (view?.context_id === clean.context_id && !root.hidden) draw(false);
@@ -210,7 +208,7 @@ doc.addEventListener("molis:context-panel-open", (e) => {
 const d = e.detail;
 if (d?.node === null && panel) { closePanel(); e.preventDefault(); return; }
 if (!(d?.node instanceof Node)) return;
-const onClose = typeof d.onClose === "function" ? d.onClose : null, label = String(d.label || "").slice(0, 40);
+const onClose = typeof d.onClose === "function" ? d.onClose : null, label = String(d.label || "");
 if (panel?.contains(d.node)) { panel.setAttribute("aria-label", label); panel.onClose = onClose; panel.keep = !!d.keep; e.preventDefault(); place(); return; }
 if (!view || d.context_id !== view.context_id) return;
 e.preventDefault(); closeMenu(); closePanel();

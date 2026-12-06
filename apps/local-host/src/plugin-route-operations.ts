@@ -7,7 +7,7 @@ import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { SKILL_BODY_READ_MAX_REFS, SKILL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { offeredOriginalFile } from "./material-original-entry.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
@@ -73,7 +73,7 @@ function takeNamedSkills(body: unknown, installId: string | null | undefined, co
   if (!installId || !control) throw new ActionError("actions.input_invalid", "点名信封无效");
   // A field a ref does not declare is dropped here, as on the action chain (batch 113 W1-b): only the declared ref reaches the named list.
   let refs: SkillRef[];
-  try { refs = assertActionInput({ type: "array", maxItems: SKILL_BODY_READ_MAX_REFS, items: SKILL_REF_SCHEMA }, offered) as SkillRef[]; }
+  try { refs = assertActionInput({ type: "array", items: SKILL_REF_SCHEMA }, offered) as SkillRef[]; }
   catch { throw new ActionError("actions.input_invalid", "点名信封无效"); }
   const own = refs.filter(ref => ref.install_id === installId);
   if (own.length) offerRoutedNamedSkills(control, own);

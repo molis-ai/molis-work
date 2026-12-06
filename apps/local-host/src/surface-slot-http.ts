@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PRESENTATION_FORM_KINDS, PRESENTATION_LIMITS } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { PRESENTATION_FORM_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { actionErrorResponse, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { projectRoutePrefix, type ProjectRequestContext } from "./web-project-context.js";
@@ -31,7 +31,7 @@ const closed = (value: Record<string, unknown>, ...keys: string[]) => Object.key
 function intentOf(body: Record<string, unknown>): Intent {
   const { intent, mount_id, slot_id, subjects, slot, render, control, preparation } = body;
   if (intent === "reserve" && closed(body, "intent", "mount_id", "slot_id", "subjects") && typeof mount_id === "number" && Number.isSafeInteger(mount_id)
-    && mount_id > 0 && name(slot_id) && Array.isArray(subjects) && subjects.length <= PRESENTATION_LIMITS.values_subjects) {
+    && mount_id > 0 && name(slot_id) && Array.isArray(subjects)) {
     const checked = subjects.map(subject => {
       if (!isRecord(subject) || !closed(subject, "kind", "id") || typeof subject.kind !== "string" || !subject.kind.length
         || typeof subject.id !== "string" || !subject.id.length) throw invalid();

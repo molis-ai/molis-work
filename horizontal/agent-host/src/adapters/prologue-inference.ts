@@ -1,12 +1,9 @@
+import { constants as bufferLimits } from "node:buffer";
 import { collectRun, decodeJsonOutput, type ExactRef, type ModelProtocol, type Runtime } from "@prologue/sdk";
 import { withInferenceImages } from "./prologue-inference-materials.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
-/** The most one picture resource may hold before it is copied out, whoever asks. */
-const IMAGE_RESOURCE_BYTES = 20 * 1024 * 1024;
-/** The longest string V8 holds (2^29 - 24 UTF-16 units): the one bound on collected text, a physical one, not a business limit (D-30). */
-const LONGEST_TEXT_CHARS = 0x1fff_ffe8;
 
 /**
  * One bounded call's two ways to end. `signal` ends the wait for the model: a cancellation, a revocation or the call's clock. Once the
@@ -14,6 +11,9 @@ const LONGEST_TEXT_CHARS = 0x1fff_ffe8;
  * a reason to throw an answer away (decision 70); a cancellation or revocation still is (C-09).
  */
 interface InferenceWait { readonly signal: AbortSignal; answered(): void; current(): AbortSignal }
+// Allow long single-token vocabulary entries and fragmentary deltas. Lifecycle and usage events also occur for a one-token reply.
+const TEXT_UNITS_PER_TOKEN = 128;
+const RUN_CONTROL_EVENTS = 16;
 
 /** Borrows the owning Runtime; never constructs a Host or a second model execution path. */
 export function createPrologueInference(runtime: Runtime,
@@ -52,6 +52,9 @@ export function createPrologueInference(runtime: Runtime,
     } catch (error) { throw refused ?? error; }
   })();
   const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check) => {
+    if (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1) {
+      throw new PrologueInferenceError("agent.inference.invalid_output_tokens", "模型输出令牌数必须是正整数");
+    }
     return withInferenceImages(runtime, input.images, check, async attachments => {
       const session = await runtime.sessions.create({ ephemeral: true });
       try {
@@ -62,12 +65,12 @@ export function createPrologueInference(runtime: Runtime,
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) });
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
-        // Events are only counted, so their bound is none; the text's is what one string can hold.
-        const result = await collectRun(run, { signal: wait.signal, maxTextChars: LONGEST_TEXT_CHARS, maxEvents: Number.MAX_SAFE_INTEGER, onEvent: event => {
+        const maxTextChars = Math.min(bufferLimits.MAX_STRING_LENGTH, input.max_output_tokens * TEXT_UNITS_PER_TOKEN);
+        const result = await collectRun(run, { signal: wait.signal, maxTextChars, maxEvents: maxTextChars + RUN_CONTROL_EVENTS, onEvent: event => {
           if (event.type === "text-delta" || event.type === "model-reported" || event.type === "usage-recorded") input.onProgress?.(event);
         } });
         wait.answered();
-        // Text past what one string holds does not end the run: it is stopped here, and what came is kept.
+        // Text past what the requested tokens or one string can hold does not end the run: it is stopped here, and what came is kept.
         if (result.truncated) await run.cancel();
         const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: result.usage };
         input.onReceipt?.(execution);
@@ -111,7 +114,7 @@ export function createPrologueInference(runtime: Runtime,
         if (cap && receipt.images.length > cap.max_images) throw new PrologueInferenceError("agent.inference.image_too_large", `最多交付 ${cap.max_images} 张图片`);
         for (const ref of receipt.images) {
           const size = runtime.resources.inspect(ref)?.byteLength;
-          if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0 || size > IMAGE_RESOURCE_BYTES) throw new PrologueInferenceError("agent.inference.image_invalid", "图片资源不可读取或超出大小限制");
+          if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0 || size > bufferLimits.MAX_LENGTH) throw new PrologueInferenceError("agent.inference.image_invalid", "图片资源不可读取或超出大小限制");
           sizes.push(size); total += size;
           if (cap && (size > cap.max_image_bytes || total > cap.max_total_bytes)) throw new PrologueInferenceError("agent.inference.image_too_large", "图片超出这次能交付的大小");
         }

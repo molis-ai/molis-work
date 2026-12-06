@@ -118,8 +118,7 @@ async function fileOrigin(reading: OriginReading, subject: ActionSubject, pin: M
   if (checked === "late") return { ...base, directory, state: "unreadable", note: MATERIAL_ORIGIN_NOTES.unchecked };
   if (checked.outcome === "missing") return { ...base, directory, state: "missing" };
   if (checked.outcome === "denied" || checked.outcome === "unsupported") return { ...base, directory, state: "unreadable" };
-  // A reference was written from a read under the limit, so a file past it now is not the same one.
-  if (checked.outcome === "too-large") return { ...base, directory, state: "changed" };
+  if (checked.outcome === "changed") return { ...base, directory, state: "changed" };
   const size = SIZE_REVISION.exec(revision);
   if (reading.compare && size) return { ...base, directory, state: Number(size[1]) === checked.size ? "ok" : "changed" };
   if (hash && checked.fingerprint) return { ...base, directory, state: checked.fingerprint === revision ? "ok" : "changed" };

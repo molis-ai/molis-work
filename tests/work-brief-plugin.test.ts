@@ -4,7 +4,7 @@ import { ActionError, type ActionCallContext, type SearchEntriesPage } from "@mo
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
-import type { PresentationOverview } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -494,8 +494,8 @@ test("WBR-22 POLISH-82 with Work Brief in the project its card carries the openi
   const cards = (description: SurfaceDescription) => description.groups.filter(group => group.kind === "plugin").map(group => [group.owner_plugin_id, group.state]);
   assert.ok(cards(withBrief).some(([owner, state]) => owner === RISK_ID && state === "ok"), "the source keeps its own card");
   // Its overview is the same public read every plugin gives, no model. The project's own brief is the page's sentences, not a row of it.
-  const overview = await call<PresentationOverview>(workBriefPresentationActions.find(action => action.capability_id.endsWith("presentation.overview"))!, {});
-  assert.deepEqual([overview.subjects, overview.lede?.sentences.length], [[], 1]);
+  const overview = await call<PresentationOverviewPage>(workBriefPresentationActions.find(action => action.capability_id.endsWith("presentation.overview"))!, {});
+  assert.deepEqual([overview.items, overview.lede?.sentences.length], [[], 1]);
   // Taken out of the project: no sentences, the other plugins' cards as before, and the source's facts untouched.
   await change("DELETE", "work-brief");
   const basic = await home();
@@ -506,11 +506,11 @@ test("WBR-22 POLISH-82 with Work Brief in the project its card carries the openi
   await change("POST", "work-brief");
   assert.equal((await call<BriefView>(workBriefActions.get, {})).version!.claims.length, 1);
   assert.equal(card(await home())?.plugin_card?.lede?.sentences.length, 1);
-  // Astral-plane text up to PRESENTATION_LIMITS.lede_sentence (600) code points stays intact without splitting surrogate pairs.
-  const astralClaim = "a" + "🚀".repeat(599);
+  // Astral-plane text beyond the former shared preview limit stays intact without splitting surrogate pairs.
+  const astralClaim = "a" + "🚀".repeat(601);
   await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: astralClaim, cites: [{ kind: "risk", id: made.risk_id }] }] } });
   const astral = card(await home())?.plugin_card?.lede?.sentences[0]?.text ?? "";
-  assert.equal(astral, astralClaim, "lede sentence keeps all 600 code points instead of UTF-16 slicing or splitting a surrogate pair");
+  assert.equal(astral, astralClaim, "lede sentence keeps all 602 code points instead of UTF-16 slicing or splitting a surrogate pair");
 });
 
 // WBR-23, batch 109-3: taking a plugin out is the partition's membership; the Home's one install table keeps its row, read here as the card.
@@ -554,7 +554,7 @@ test("WBR-24 each partition's brief is one row of the person's overview, read ac
   await save(call, { kind: "risk", id: a.risk_id }, "要决定是否换供应商。");
   await save(second.call, { kind: "risk", id: b.risk_id }, "要决定是否对冲。");
   const me = person([], null);
-  const briefs = async () => ((await host.homeActionClient().invoke(me, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["brief"] })) as OverviewReadResult).rows
+  const briefs = async () => ((await host.homeActionClient().invoke(me, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["brief"] })) as OverviewReadResult).items
     .map(row => [row.partition_id, row.plugin_id, row.fields.title, row.fields.summary]).sort();
   assert.deepEqual(await briefs(), [
     [here.project_id, WORK_BRIEF_PLUGIN_ID, "要决定是否换供应商。", "还没有人跟进。"], [second.here.project_id, WORK_BRIEF_PLUGIN_ID, "要决定是否对冲。", "还没有人跟进。"]].sort(),

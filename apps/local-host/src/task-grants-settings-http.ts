@@ -1,4 +1,4 @@
-import { ActionError, bindActionClient, isSearchEntriesSource, SEARCH_ENTRIES_PAGE_LIMIT, type ActionView, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, isSearchEntriesSource, type ActionView, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentTaskGrantActions, type TaskGrantSetCategory } from "@molis-ai/molis-work-contracts/services/agent-task-grants";
@@ -94,7 +94,7 @@ export async function handleTaskGrantsSettingsHttp(context: WebRequestContext, p
     for (let scanned = 0; scanned < MAX_TITLE_PAGES; scanned += 1) {
       disconnected.signal.throwIfAborted();
       control.assertCurrent();
-      const page = await actionClient.invoke(caller, ref, { cursor, limit: SEARCH_ENTRIES_PAGE_LIMIT }) as SearchEntriesPage;
+      const page = await actionClient.invoke(caller, ref, { cursor, limit: 500 }) as SearchEntriesPage;
       for (const entry of page.entries) {
         if (entry.subject.kind !== kind) continue;
         entries.push({ key: entry.subject.id, title: entry.title, open: entry.open ?? { surface, id: entry.subject.id } });

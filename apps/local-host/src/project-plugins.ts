@@ -247,8 +247,10 @@ export function declarePartitionPlugins(home: string): void {
   const fixtures = fixtureDeclarationsFor(home, "project");
   // Execution checks for fixtures belong to their partition's opening (`openPartitionPlugins`).
   const sandboxFixtures = new Set(fixtures.filter(entry => entry.definition.execution === "sandbox").map(entry => entry.definition));
-  partitionPluginHostFor(home, startPartitionPluginInstance).declare([...projectPluginEntries(), ...fixtures].filter(({ definition }) =>
-    assembledPerPartition(definition.manifest) && !sandboxFixtures.has(definition)));
+  const host=partitionPluginHostFor(home,startPartitionPluginInstance);
+  const entries=[...projectPluginEntries(),...fixtures].filter(({definition})=>!sandboxFixtures.has(definition));
+  host.declare(entries.filter(({definition})=>assembledPerPartition(definition.manifest)));
+  host.declareGroup(entries.filter(({definition})=>!assembledPerPartition(definition.manifest)));
 }
 
 /**

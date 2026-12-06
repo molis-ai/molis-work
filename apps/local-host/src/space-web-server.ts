@@ -25,6 +25,7 @@ import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from './action-gateway.js';
 import { createPersonalSync } from './personal-sync.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import {serveSpaceSync} from './space-sync-http.js';
+import { projectCopyContent } from './personal-copy-content.js';
 import { resolveConfiguredHome } from "./product-home.js";
 import { acquireUpgradedHomeOwner, closeHostResourceSteps, ensureHomeStorageOwner, retainInitializationCleanup } from './home-storage-lifetime.js';
 import { trackHostListener } from './host-endpoints.js';
@@ -308,6 +309,8 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     if (!identity) return null;
     const targetSpaceId = selected.space.spaceId;
     const targetWithCatalog = entry.server.withSyncCatalog ?? withCatalog;
+    const content=entry.server.readSyncCatalog ? projectCopyContent({sourceHome:home,targetHome:entry.home,targetSpaceId,
+      sourceWithCatalog:withCatalog,targetCatalog:entry.server.readSyncCatalog}) : {};
     return {
       sourceHome: home,
       targetHome: entry.home,
@@ -315,7 +318,10 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       actorId: identity.userId,
       sourceWithCatalog: withCatalog,
       targetWithCatalog,
+      ...content,
+      quota:async()=>{const service=await syncFor(selected,request);return await service?.readQuotaObservation()??null;},
       authorize: () => {
+        if (response.destroyed || response.writableEnded) throw new ActionError('actions.forbidden', '请求已关闭。');
         if (stopping) throw new ActionError('actions.unavailable', '服务正在关闭。');
         if (account.preparing()) throw new ActionError('actions.conflict', '正在处理旧页面的未保存内容，请稍候。');
         if (!valid() || surfaces.get(targetSpaceId) !== entry) {

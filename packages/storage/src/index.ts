@@ -154,5 +154,5 @@ export {
 } from "./versioned-file.js";
 export { rollbackPreservingError } from "./transaction-errors.js";
 
-export { openExistingBaselineHomeSqlite } from "./sqlite-baseline.js";
+export { openExistingBaselineHomeSqlite, openExistingBaselineSqliteFile } from "./sqlite-baseline.js";
 export { heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, withHeldHomeSqlite, type ReleasedHomes } from "./sqlite-baseline.js";

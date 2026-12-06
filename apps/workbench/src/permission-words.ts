@@ -32,6 +32,7 @@ const entry = (icon: PermissionWords["icon"], tint: PermissionWords["tint"], nam
  * it as JSON (`PERMISSION_WORDS_SOURCE`).
  */
 export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, PermissionWords>>; readonly kinds: Readonly<Record<string, PermissionWords>>;
+  readonly reads: Readonly<Record<string, PermissionWords>>;
   readonly platformKinds: readonly string[]; readonly platform: PermissionWords; readonly own: PermissionWords } = {
   exact: {
     "storage:private": entry("database", "blue", "keep-its-own-data", { meaning: "meaning-storage-private" }),
@@ -46,8 +47,6 @@ export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, Permiss
     "terminal:run": entry("terminal", "amber", "run-programs-on-your-computer", { meaning: "meaning-terminal-run" }),
     // Any package may use Git (user decision 130): it is its own line, agreed once at install, kept as a lasting allow the person can take back.
     "vcs:run": entry("git-branch", "amber", "use-git", { meaning: "meaning-vcs-run" }),
-    // Reading what is scheduled is its own words, not the stronger "schedule things" (user 12-05).
-    "schedule:read": entry("clock", "plain", "see-scheduled-things"),
     // The package's own code, not a platform service, touches this computer (spec §3.4).
     "local:files": entry("folder", "amber", "use-files-on-your-computer"),
     "local:network": entry("globe", "amber", "go-online-on-its-own", { online: true }),
@@ -68,7 +67,7 @@ export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, Permiss
     secret: entry("key", "amber", "use-keys-you-save", { meaning: "meaning-secret" }),
     capabilities: entry("target", "green", "use-other-plugins"),
     background: entry("clock", "plain", "work-in-background"),
-    // The platform's scheduling service: scheduling things; reading what is scheduled has its own line above.
+    // The platform's scheduling service: scheduling things; reading what is scheduled has its own words (`reads`).
     schedule: entry("clock", "plain", "schedule-things"),
     connections: entry("link", "blue", "use-connected-accounts"),
     model: entry("sparkles", "accent", "use-your-model"),
@@ -80,18 +79,23 @@ export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, Permiss
     "context-ledger", "directory", "evidence", "functions", "home", "journal", "judgments", "kit", "knowledge", "local-tools", "mainline",
     "materials", "mcp", "memory", "model", "network", "notifications", "placement", "plugin-data", "plugins", "projects", "scenes", "search",
     "secret", "skills", "sources", "storage", "surface", "terminal", "vcs", "workspace"],
+  // A kind's read (`<kind>:read`) in its own words, apart from the kind's stronger name, so agreeing to read never reads as agreeing to
+  // change (user 12-05: reading what is scheduled is not "schedule things").
+  reads: {
+    schedule: entry("clock", "plain", "see-scheduled-things"),
+  },
   platform: entry("shield", "plain", "platform-permission", { meaning: "meaning-platform-permission" }),
   own: entry("shield", "plain", "plugins-own-permission", { own: true }),
 };
 
 /**
- * One permission's words: its exact entry, else its kind's, else the platform's for a platform kind, else the plugin's own. Self-contained, so
- * the settings page's program inlines it.
+ * One permission's words: its exact entry, else its kind's read words for a `<kind>:read`, else its kind's, else the platform's for a
+ * platform kind, else the plugin's own. Self-contained, so the settings page's program inlines it.
  */
 export function permissionWords(table: typeof PERMISSION_WORDS, permission: string): PermissionWords {
-  const at = permission.indexOf(":"), kind = at >= 0 ? permission.slice(0, at) : permission;
-  return Object.hasOwn(table.exact, permission) ? table.exact[permission]! : Object.hasOwn(table.kinds, kind) ? table.kinds[kind]!
-    : table.platformKinds.includes(kind) ? table.platform : table.own;
+  const at = permission.indexOf(":"), kind = at >= 0 ? permission.slice(0, at) : permission, read = at >= 0 && permission.slice(at + 1) === "read";
+  return Object.hasOwn(table.exact, permission) ? table.exact[permission]! : read && Object.hasOwn(table.reads, kind) ? table.reads[kind]!
+    : Object.hasOwn(table.kinds, kind) ? table.kinds[kind]! : table.platformKinds.includes(kind) ? table.platform : table.own;
 }
 
 /** What follows a permission's first colon (`network:api.example.com` → the site): the `{target}` its meaning names. */

@@ -1,6 +1,6 @@
 # 多会话并行开发
 
-> **2026-11-28 决定 70 口径切换声明（将于 `113-2` / `113-8` 随代码全文重写）**：`113-2` 将退役 `tooling/versions.json`、`scripts/merge-drivers/`、135 份形式主义门禁快照与 `visual-audit.yml`（改为按需工具与 `<30s` 6 项真护栏 `health:check`）。下文中涉及 `tooling/versions.json`、合并驱动与 `verify-release-versions.mjs` 的说明仅为 `113-2` 合入前的过渡期现役记录。
+> **决定 70 口径（`113-2`，2026-12-05 落地）**：中央版本表、合并驱动（`.gitattributes`、`scripts/merge-drivers/`、`pnpm merge:regenerate`）、公开 API 快照（`tooling/gates/api/`、`pnpm api:update`）、只许变小的数字门禁与 `visual-audit.yml` 均已退役；CI 里能挡合并的只剩六道护栏（[tooling/gates/README.md](../../tooling/gates/README.md)），每道只看当前工作树、没有基线。`113-8` 还会再整理本文其余部分。
 
 状态：现行规范（2026-10-08 入库）。同一台机器上常有几个会话（人和 Agent）、很多个工作树、几个在途 PR 同时在改这个仓库。这份文档写它们怎样不互相踩：开工、改枢纽文件、构建与测试排时段、合并、清理。每条规则后面写了依据；还没做、还开着的在最后一节「还没做、还开着」。`AGENTS.md`「协作」一节指到这里。
 
@@ -38,14 +38,14 @@ git log origin/main --first-parent --since=2026-09-28 --format=%H | while read m
 
 | 类 | 文件 |
 | --- | --- |
-| 工作台聚合（`apps/workbench/src/` 下） | `index.ts`、`plugin-catalog.ts`、`ui-composition.ts`、`renderer.ts`、`shell-page-renderer.ts`、`page-assets.ts`、`immersive-shell.ts`、`scripts/client/initialization.ts`、`scripts/client/plugin-workbench.ts`；工作台多语言词表在 `apps/workbench/resources/locales/*.json`（第 16 批已取代旧总词典，且由第 2.1 节 JSON 合并驱动自动按键合并）；另有 `packages/design-system/src/styles/craft-finish.ts`（总样式）；`builtin-plugins.ts` 是 `node scripts/generate-plugin-registry.mjs` 生成的，不再是手写枢纽：条目写在各包的 `plugins/native/<目录>/src/registration.ts`，枢纽变成这些文件和生成脚本 `scripts/generate-plugin-registry.mjs`，合并冲突时重新生成而不手合 |
+| 工作台聚合（`apps/workbench/src/` 下） | `index.ts`、`plugin-catalog.ts`、`ui-composition.ts`、`renderer.ts`、`shell-page-renderer.ts`、`page-assets.ts`、`immersive-shell.ts`、`scripts/client/initialization.ts`、`scripts/client/plugin-workbench.ts`；工作台多语言词表在 `apps/workbench/resources/locales/*.json`（第 16 批已取代旧总词典；冲突的解法见第 2.1 节）；另有 `packages/design-system/src/styles/craft-finish.ts`（总样式）；`builtin-plugins.ts` 是 `node scripts/generate-plugin-registry.mjs` 生成的，不再是手写枢纽：条目写在各包的 `plugins/native/<目录>/src/registration.ts`，枢纽变成这些文件和生成脚本 `scripts/generate-plugin-registry.mjs`，合并冲突时重新生成而不手合 |
 | 宿主聚合（`apps/local-host/src/` 下） | `web-request.ts`（路由分发，连同它的路由表 `web-project-platform-routes.ts`、`web-catalog-index-routes.ts`）、`web-catalog.ts`、`project-host.ts`、`index.ts`（出口） |
 | 公共合同（`packages/contracts/src/` 下） | `platform/plugin.ts`（与同目录的 `plugin-manifest.ts`、`plugin-host-services.ts`、`plugin-routes.ts`）、`platform/actions.ts`、`services/agent-host.ts`、`services/assistant.ts` |
 | 登记与门禁 | `scripts/workspace-packages.mjs`、`scripts/check-package-boundaries.mjs`、根 `package.json` 与 `pnpm-lock.yaml`、`.github/workflows/ci.yml`、`tests/ci-product-subset.txt`（CI 产品子集的清单，见下） |
 | 文档 | `AGENTS.md`、`DESIGN.md`、`docs/SSOT-MATRIX.md`、`docs/platform/PLUGIN-DEVELOPMENT.md`、`skills/molis-plugin-dev/SKILL.md`、`specs/README.md`、`specs/BACKLOG.md`、`specs/archive/repository-anti-corruption/spec.md` |
 | 巨大文件 | `apps/workbench/src/scripts/client/assistant-island.ts`、`apps/local-host/src/assistant/assistant-service.ts`、`horizontal/agent-host/src/adapters/announce-guard.ts` |
 
-`apps/local-host/src/project-plugins.ts` 虽按 `AGENTS.md` 硬约束不再为新增内置插件修改（新插件在各包 `src/registration.ts` 声明 `project_runtime` 由其统一装配），但改动它本身影响全部项目插件监督装配，仍按枢纽对待。`tests/ci-product-subset.txt`（2026-10-09 才有，谈不上次数）也按枢纽对待：它点名三百多个用例，其中任何一个改名或删除，都要在同一个 PR 里改它的那一行，不然 `pnpm health:check` 变红（见第 3 节）；一行一个文件，解冲突时两边的行都留。
+`apps/local-host/src/project-plugins.ts` 虽按 `AGENTS.md` 硬约束不再为新增内置插件修改（新插件在各包 `src/registration.ts` 声明 `project_runtime` 由其统一装配），但改动它本身影响全部项目插件监督装配，仍按枢纽对待。`tests/ci-product-subset.txt`（2026-10-09 才有，谈不上次数）也按枢纽对待：它点名三百多个用例，其中任何一个改名或删除，都要在同一个 PR 里改它的那一行，不然 CI 的 `product-subset` 作业由运行器直接拒绝这份清单（见第 3 节）；一行一个文件，解冲突时两边的行都留。
 
 动枢纽的规矩：
 
@@ -57,46 +57,32 @@ git log origin/main --first-parent --since=2026-09-28 --format=%H | while read m
    ```
 
 2. 只加自己的几行，写在自己的位置上。不顺手重排、重命名、换格式；那类改动单独一个 PR，不夹逻辑改动。
-3. 解冲突时两边的条目都要留，不整块取「我的」或「对方的」。解完重跑 `pnpm boundary:check` 和健康门禁。健康快查只在工作树的 Git 元数据里，不提交；需要刷新时运行 `node scripts/check-health-gates.mjs --update --base origin/main`。页面资源许可、安全不变量、待办和巨大单元例外按任务或源文件分别登记，改独立事项无需碰共享总表。`tooling/gates/api/` 生成的快照不手工合并，几份 JSON 词表和登记表也不必逐行合，由合并驱动处理，见第 2.1 节；合完跑 `pnpm merge:regenerate`，再看 diff 里是否只剩自己的 API 变化。
+3. 解冲突时两边的条目都要留，不整块取「我的」或「对方的」。解完重跑 `pnpm boundary:check` 和 `pnpm health:check`（护栏只看当前工作树，没有要刷新的基线）。安全不变量、待办按任务或源文件分别登记，改独立事项无需碰共享总表。JSON 词表与生成文件的冲突怎么解见第 2.1 节。
 4. 两个 PR 动同一个枢纽：先准备好的先合；后一个合入 main 再重跑相关用例。文字上没有冲突也一样，合并队列的 `Verify` 替代不了这一步。
-5. 门禁脚本、`tooling/gates/`、`limits.json`、CI 工作流的改动单独一个 PR：它们是唯一能放宽数字的地方（`AGENTS.md` 的健康门禁一条）。这几处在 `.github/CODEOWNERS` 里只请求 @yijunw0212 评审；这是请求，不是强制（必需批准数是 0，见第 3 节）。放宽数字的 PR 在描述里写清放宽哪一项、为什么。
+5. 护栏脚本、`tooling/gates/`、CI 工作流的改动单独一个 PR，先问用户（`AGENTS.md`「协作」的红线）。这几处在 `.github/CODEOWNERS` 里只请求 @yijunw0212 评审；这是请求，不是强制（必需批准数是 0，见第 3 节）。改护栏的 PR 在描述里写清改了哪一道、守哪条 `C-xx`、为什么。
 
 枢纽名单会随结构变短：翻译改用稳定键、词典按主人分（用户 2026-10-08 定，spec §1「界面翻译」），内置插件名单与路由改成声明式登记（路线图 W5-02、W5-03）落地后，对应文件不再逐个点名插件，就从上表删掉。
 
-### 2.1 自动合并的生成文件与 JSON 词表（2026-11-14）
+### 2.1 生成文件与 JSON 词表的冲突
 
-一周内 149 个合入 main 的 PR 里，冲突最多的是生成文件和只往里加条目的 JSON（当时的中央版本表、`tooling/gates/api/` 的快照、动作快照、版本例外、Goals 页面金样、工作台语言文件；版本表、版本例外与动作快照已随 `113-2` G1 退役）。根目录的 `.gitattributes` 给它们指了两个合并驱动（用户 2026-11-14 批准），实现在 `scripts/merge-drivers/`：
+冲突最多的是生成文件和只往里加条目的 JSON。原先根目录 `.gitattributes` 指的两个合并驱动（`scripts/merge-drivers/`、`pnpm merge:regenerate`，用户 2026-11-14 批准）随 `113-2` 退役：它们服务的公开 API 快照、中央版本表、版本例外与动作快照都已删掉，剩下的冲突照常手工解：
 
-| 驱动 | 文件 | 怎么合 |
-| --- | --- | --- |
-| `molis-json` | 所有 `locales/*.json`、`tests/fixtures/goals-page-golden/golden.json` | 按键三方合并：两边改的是不同的键就干净合入，同一个键两边改成不同的值才算冲突，这时退回 git 的逐行合并、照常留冲突标记。数组两边都改就冲突。没有重新排版：整块取自一边的值原样照抄，两边都动过的对象只按原来的空白重写，`JSON.stringify` 写的文件合完仍和它写的一样 |
-| `molis-snapshot` | `tooling/gates/api/**` | 取进来的一边让合并走完，把路径记进本工作树的待生成清单（`git rev-parse --git-path molis-merge-regenerate`，每个工作树一份），并打印一行提示。这时文件是旧的，要重新生成 |
-
-合完 main（或变基）之后跑：
-
-```sh
-pnpm merge:regenerate        # 按清单跑需要的 api:update，成功后清空清单
-node scripts/regenerate-after-merge.mjs --dry-run   # 只看要跑什么
-node scripts/regenerate-after-merge.mjs --all       # 不看清单全跑一遍（变基之后、拿不准时）
-```
-
-生成出来的改动看一遍再提交：合并没有别的冲突时 git 已经自动提交了合并，重新生成的改动就单独提交一次；想和合并放在同一个提交里，合并时用 `git merge --no-commit`。忘了跑也漏不过去：快照与源码不符时 `pnpm health:check`（API 快照）和 `pnpm test:contracts`（动作合同快照）都会失败，版本产物过期时 `pnpm build` 直接报错，CI 里同样挡合并。
-
-驱动由 `scripts/setup-merge-drivers.mjs` 写进仓库的共享 Git 配置（所有工作树共用，命令是相对路径，每个工作树跑自己那份），根 `package.json` 的 `prepare` 让每次 `pnpm install` 都执行一遍，重复执行不改任何东西；不在 Git 检出里或写不进配置时只打印一行，不让安装失败。`node scripts/setup-merge-drivers.mjs --check` 查有没有登记。驱动出任何错（读不懂的 JSON、驱动自己的缺陷）都退回 git 不带驱动时的逐行合并；只在合并结果读回、核对无误后才写文件，不会留下写了一半的文件。按键合出冲突、逐行合并却是干净的（例如数组两边改了不相邻的元素），也照 git 不带驱动时的做法算干净合入，只打印一行提醒去看一眼这个文件。工作树里还没有驱动脚本时（还在旧分支上的工作树、变基到旧基点、`git stash apply`），登记的命令先查脚本在不在，不在就直接跑 `git merge-file`，和没有驱动时完全一样，不会把对方的改动丢掉。驱动执行的是当前检出里的脚本，和 `pnpm build` 一样只在自己信任的检出里合并。
-
-没有交给驱动的：页面资源预算与门禁数字按 merge-base 实时量取，不取单边（原静态基线文件与巨大单元例外目录均已移除）；`package.json`、`pnpm-lock.yaml` 由 pnpm 管；Goals 页面金样不是生成文件（按测试注释里的录制规程从参照构建录下来），所以不取一边、不自动重录，只按键合：两边改了不同的页面记录可以合，同一条记录两边都改仍是冲突，要按规程重录；`tests/goals-page-golden.test.ts` 会核对合出来的每一条。
+- `locales/*.json`：两边加的键都留；同一个键两边改成不同的值，按界面语义取一个。解完跑 `pnpm health:check`（界面词一道核对缺键与参数）。
+- 内置插件登记表（`apps/workbench/src/builtin-plugins.ts`、`apps/local-host/src/plugin-registry.generated.ts` 与三处 `package.json` 的内置插件依赖）：不手合，跑 `node scripts/generate-plugin-registry.mjs` 重新生成；`pnpm health:check` 会拒绝过期的登记表。
+- Goals 页面金样（`tests/fixtures/goals-page-golden/golden.json`）不是生成文件（按测试注释里的录制规程从参照构建录下来）：两边改了不同的页面记录都留，同一条记录两边都改要按规程重录；`tests/goals-page-golden.test.ts` 会核对每一条。
+- `package.json`、`pnpm-lock.yaml` 由 pnpm 管。
 
 ## 3. 合并
 
-- **合并前的硬条件（2026-10-20 复审后补）**：PR 只能在最后一轮评审的「要改」全部落实或被评审明确豁免后入队；共享核心（`packages/contracts`、`packages/kernel`、`packages/plugin-sdk`、`packages/plugin-runtime`、`horizontal/agent-host`、`modules/`、`apps/local-host` 的装配、`apps/workbench` 外壳）必须在最终 head 上跑完 full-suite，贴运行链接，不能拿合并后的补跑替代；入队前在最终 head 上跑 `pnpm health:check`、`pnpm boundary:check`、页面资源和 `pnpm secrets:check`；stacked PR 写明父 PR，MERGEED 不等于在 main，父 PR 合入并确认目标分支后才算完成。
+- **合并前的硬条件（2026-10-20 复审后补）**：PR 只能在最后一轮评审的「要改」全部落实或被评审明确豁免后入队；共享核心（`packages/contracts`、`packages/kernel`、`packages/plugin-sdk`、`packages/plugin-runtime`、`horizontal/agent-host`、`modules/`、`apps/local-host` 的装配、`apps/workbench` 外壳）必须在最终 head 上跑完 full-suite，贴运行链接，不能拿合并后的补跑替代；入队前在最终 head 上跑 `pnpm health:check`、`pnpm boundary:check` 和 `pnpm secrets:check`（页面资源是按需工具，动了页面体积时再跑）；stacked PR 写明父 PR，MERGEED 不等于在 main，父 PR 合入并确认目标分支后才算完成。
 - **全量不比 main 多红、夜间红有人修（用户 2026-11-12 定，11-14 改）**：路线书批次（`batch/**` 的那个 PR）在最终 head 上的全量不能比 main 多红，才放进合并队列：只许剩当时「main 的夜间全量红了」issue 里列的文件和 `tests/quarantine.json` 里登记了 owner 和到期日的已知红，PR 里逐个写明；其余必须绿（[决定 44](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-44)，取代 11-12 的「全量须绿」）。别的 PR 按第一条的共享核心条件跑全量的，同样按这条。main 的夜间全量不提前停、列出所有两次都失败的文件；红了自动开（或在已开的上追加）一个 issue「main 的夜间全量红了」，写明红文件、运行链接和上次夜间绿以来合入的 PR，由合入它们的批次认领修复，一个工作日内修好或登记进 `tests/quarantine.json`（写 owner 和到期日），修好前不再入队新的改动到同一区域；第一次全绿的夜间运行自动关掉它（`.github/workflows/full-suite.yml` 的 `nightly-report`）。只在 Linux CI 上红的，按第 8.1 节在本机复现。分支保护不变，仍只要求 `Verify`。
 - 合同与扩展点先合，实现后合；体量大的需求按包与层拆开（`docs/prompts/repository-anti-corruption.md` §4.7）。例外：路线书批次的合同在本批分支上先做、随本批 PR 合入，只有别人确实在等时才切出先合（[开发流程第 8.4 节](../../specs/post-anticorruption-roadmap/reference/development-workflow.md#batch-grouping)）；全量和第一条的硬条件照旧在最终 head 上。
-- **合并队列**（spec §1，2026-10-15，取代 2026-10-02「不开合并队列」和 2026-10-03「合并前把分支同步到最新 main」）：CI 通过后用 `gh pr merge <号> --squash`（或网页上的 Merge when ready）把 PR 放进队列，不用再手动同步分支、等 CI 重跑。队列把 PR 建在 main 和排在它前面的 PR 之上，`Verify` 在这个提交上通过就合入；没通过的出队，前面的 PR 不受影响。队列里的 CI 是 `ci.yml` 的 `merge_group` 事件：健康门禁、资源预算与 Studio 回放以 `merge_group.base_sha` 为比较点（`scripts/ci-health-base.mjs`），密钥扫描从那里扫；`security-invariants`、`product-subset` 同样进入队列并运行完整清单。PR 只有在 `test-selection` 成功且对应作业 mode 为 `none` 时才跳过该项；成功的 `some` 按选中文件和分片运行，`whole`、空或未知 mode、选择失败/取消/跳过均回退完整清单，安全 8 片、产品 6 片。`Verify` 只豁免上述合法 `none` 的 skipped，两个作业分别核自己的 mode（T-130，`scripts/ci-test-selection.mjs`，做法见 [PACKAGE-BOUNDARIES.md](PACKAGE-BOUNDARIES.md) 的「产品子集作业」）。走队列合入后的 push main 不重跑挡合并的作业（T-129，`queue-check` 作业、`scripts/ci-queue-verified.mjs`）：同一个提交在队列里的 `ci.yml` 运行结论 success、`Verify` 也 success，并且那次运行的比较起点就是这次推送前的 main 末端（`Verify` 里名为 `Merge queue base <sha>` 的一步记下 `merge_group.base_sha`，要等于推送的 `before`；健康门禁、资源预算、Studio 回放和密钥扫描都以起点比较，叠在别的组上的组起点可能不同），挡合并的作业 才跳过，`Verify` 凭那次运行通过并给出链接。跳过要同时满足三条：事件是 push、`queue-check` 成功、它说 `true`；`Verify` 的放行用同一个条件。不是走队列进来的推送（管理员直推、绕过队列）、起点不同或没记、查不到、API 出错、`queue-check` 失败，照旧全跑，`queue-check` 自己失败不算一项检查。几个前后相叠的组在一次推送里一起落地时（队列一次把几个提交推上 main），推送的 `after` 是最后一个组的头，它的起点是前一个组的头，不等于推送前的 main 末端（`before`），目前这样的推送一律全跑，只有一次只落一个组的推送才省；这是有意的保守做法，不是故障。队列重建或 PR 出队后，GitHub 会删掉旧条目的 `gh-readonly-queue/…` 分支，但不会取消那次运行；所以每个挡合并作业在 merge_group 上 checkout 之后、安装之前，先用 `git ls-remote --exit-code` 查自己的分支还在不在，只有「连上了但分支不在」（退出码 2）才退出，网络出错等照常往下跑；这只看领到 runner 那一刻，已经在跑的不会被中断。默认分支上的「Test durations」种子因此改由每晚的运行和不走队列的推送刷新（PR 先找自己的缓存，再找默认分支的）；种子缺了只是用例排序变差。要回退，把 `queue-check` 的 `if` 改成 false 即可；删掉这个作业的话，要同时删掉各作业 `needs` 里的它、条件和 `verify` 里的引用。和别的 PR 冲突的 PR 仍要自己解冲突再进队列。
-- main 的分支保护（2026-10-08 用 `gh api repos/molis-ai/molis-work/branches/main/protection` 读到；2026-10-15 去掉了「必须与 main 同步」，加了带合并队列的规则集）：必需检查只有 `Verify`（对应 `.github/workflows/ci.yml` 的 `verify` 作业，它汇总构建、实际健康与合同检查、选中的门禁自测、密钥、原生与脚本检查、登录、安全和产品检查。作业跳过须有对应的有效选择依据；needs 里另有 `queue-check`（只在 push main 上运行，T-129）和 `test-selection`（PR 选择），两者是辅助依赖，不是额外必须成功的检查；`queue-check` 只让队列已验过的提交在 main 上不重跑；改这个作业的名字就等于改保护规则）；必需的批准数是 0，没有开「必须由代码所有者批准」。
+- **合并队列**（spec §1，2026-10-15，取代 2026-10-02「不开合并队列」和 2026-10-03「合并前把分支同步到最新 main」）：CI 通过后用 `gh pr merge <号> --squash`（或网页上的 Merge when ready）把 PR 放进队列，不用再手动同步分支、等 CI 重跑。队列把 PR 建在 main 和排在它前面的 PR 之上，`Verify` 在这个提交上通过就合入；没通过的出队，前面的 PR 不受影响。队列里的 CI 是 `ci.yml` 的 `merge_group` 事件：密钥扫描从 `merge_group.base_sha` 扫起，变更选择也以它为基点（`scripts/ci-health-base.mjs`）；护栏只看当前工作树，不比较；`security-invariants`、`product-subset` 同样进入队列并运行完整清单。PR 只有在 `test-selection` 成功且对应作业 mode 为 `none` 时才跳过该项；成功的 `some` 按选中文件和分片运行，`whole`、空或未知 mode、选择失败/取消/跳过均回退完整清单，安全 5 片、产品 3 片（`113-2` 前是 8 片、6 片）。`Verify` 只豁免上述合法 `none` 的 skipped，两个作业分别核自己的 mode（T-130，`scripts/ci-test-selection.mjs`，做法见 [PACKAGE-BOUNDARIES.md](PACKAGE-BOUNDARIES.md) 的「产品子集作业」）。走队列合入后的 push main 不重跑挡合并的作业（T-129，`queue-check` 作业、`scripts/ci-queue-verified.mjs`）：同一个提交在队列里的 `ci.yml` 运行结论 success、`Verify` 也 success，并且那次运行的比较起点就是这次推送前的 main 末端（`Verify` 里名为 `Merge queue base <sha>` 的一步记下 `merge_group.base_sha`，要等于推送的 `before`；密钥扫描与变更选择以起点比较，叠在别的组上的组起点可能不同），挡合并的作业 才跳过，`Verify` 凭那次运行通过并给出链接。跳过要同时满足三条：事件是 push、`queue-check` 成功、它说 `true`；`Verify` 的放行用同一个条件。不是走队列进来的推送（管理员直推、绕过队列）、起点不同或没记、查不到、API 出错、`queue-check` 失败，照旧全跑，`queue-check` 自己失败不算一项检查。几个前后相叠的组在一次推送里一起落地时（队列一次把几个提交推上 main），推送的 `after` 是最后一个组的头，它的起点是前一个组的头，不等于推送前的 main 末端（`before`），目前这样的推送一律全跑，只有一次只落一个组的推送才省；这是有意的保守做法，不是故障。队列重建或 PR 出队后，GitHub 会删掉旧条目的 `gh-readonly-queue/…` 分支，但不会取消那次运行；所以每个挡合并作业在 merge_group 上 checkout 之后、安装之前，先用 `git ls-remote --exit-code` 查自己的分支还在不在，只有「连上了但分支不在」（退出码 2）才退出，网络出错等照常往下跑；这只看领到 runner 那一刻，已经在跑的不会被中断。默认分支上的「Test durations」种子因此改由每晚的运行和不走队列的推送刷新（PR 先找自己的缓存，再找默认分支的）；种子缺了只是用例排序变差。要回退，把 `queue-check` 的 `if` 改成 false 即可；删掉这个作业的话，要同时删掉各作业 `needs` 里的它、条件和 `verify` 里的引用。和别的 PR 冲突的 PR 仍要自己解冲突再进队列。
+- main 的分支保护（2026-10-08 用 `gh api repos/molis-ai/molis-work/branches/main/protection` 读到；2026-10-15 去掉了「必须与 main 同步」，加了带合并队列的规则集）：必需检查只有 `Verify`（对应 `.github/workflows/ci.yml` 的 `verify` 作业，它汇总构建、`checks`（密钥扫描、shell/Python、护栏、包边界、类型、合同测试与选中的护栏和 CI 脚本自测）、Rust/Swift 检查、登录、安全和产品检查。作业跳过须有对应的有效选择依据；needs 里另有 `queue-check`（只在 push main 上运行，T-129）和 `test-selection`（PR 选择），两者是辅助依赖，不是额外必须成功的检查；`queue-check` 只让队列已验过的提交在 main 上不重跑；改这个作业的名字就等于改保护规则）；必需的批准数是 0，没有开「必须由代码所有者批准」。
 - 不强制评审（spec §1，2026-10-02）。`.github/CODEOWNERS` 只自动请求评审，不改分支保护；谁评审、评审哪些包见 `docs/SSOT-MATRIX.md` 的「归属」列。
-- PR 描述按 `.github/pull_request_template.md` 写，包括验证结果、基线比对、API 与动作合同影响和基本合同检查。
-- 产品子集（决定 #14）与安全不变量现已纳入 `Verify`，分支保护仍只要求 `Verify`。作业分工、PR 选择与整套回退、分片、预算、退出码及隔离规则统一见 [PACKAGE-BOUNDARIES.md「自动门禁」](PACKAGE-BOUNDARIES.md#6-自动门禁)与[「产品子集作业」](PACKAGE-BOUNDARIES.md#产品子集作业w2-16决定-14)；作业超时及调整依据见 `.github/workflows/ci.yml` 注释与 `tests/ci-timeouts.test.ts`。**日常怎么用**：新增或修改的产品用例若快、在 Linux 上稳、走用户动线，就加进 `tests/ci-product-subset.txt`；作业红了先看摘要的 Failed 与 Flaky，回归要修，偶发失败按摘要条目写入 `tests/quarantine.json`，不跳过或放宽断言、不为变绿删清单。全量安排见第 7 节。
-- 清单和隔离文件自己的规则也挡合并：这些规则（每行的文件存在、没有 live 或 macOS 专有的用例、冒烟 3 到 5 个、`tests/i18n.test.ts` 在内、隔离项的字段与日期）在 `pnpm health:check` 里，随挡合并的 `gates`（经 `Verify`）检查，没有基线，出一处就失败。这是 W2-16 实现时加的，当时决定 #14 说的是作业先不挡合并（记在 spec §1 同一行）。对每个人的影响：重命名或删除清单里的某个用例，要在同一个 PR 里改 `tests/ci-product-subset.txt` 那一行；给清单里的用例加上 macOS 专有或 live 的用法（直接写，或经它引入的夹具）也会变红，那个用例已经不适合 Linux 子集，在 PR 描述里说明后从清单拿掉。需要日期的两条（隔离到期、`since` 不在将来）不在门禁里，由运行器按当天日期判断。
+- PR 描述按 `.github/pull_request_template.md` 写，包括验证结果、公开 API 与动作合同对调用方的影响和基本合同检查。
+- 产品子集（决定 #14）与安全不变量现已纳入 `Verify`，分支保护仍只要求 `Verify`。作业分工、PR 选择与整套回退、分片、预算、退出码及隔离规则统一见 [PACKAGE-BOUNDARIES.md「自动门禁」](PACKAGE-BOUNDARIES.md#6-自动门禁)与[「产品子集作业」](PACKAGE-BOUNDARIES.md#产品子集作业w2-16决定-14)；作业超时及调整依据见 `.github/workflows/ci.yml` 注释。**日常怎么用**：新增或修改的产品用例若快、在 Linux 上稳、走用户动线，就加进 `tests/ci-product-subset.txt`；作业红了先看摘要的 Failed 与 Flaky，回归要修，偶发失败按摘要条目写入 `tests/quarantine.json`，不跳过或放宽断言、不为变绿删清单。全量安排见第 7 节。
+- 清单和隔离文件自己的规则也挡合并：这些规则（每行的文件存在、没有 live 或 macOS 专有的用例、冒烟 3 到 5 个、`tests/i18n.test.ts` 在内、隔离项的字段与日期）由 `product-subset` 作业的运行器自己检查（`scripts/ci-product-subset/plan.mjs`；`113-2` 起不再另在 `pnpm health:check` 里查），清单或隔离文件有错，作业直接失败、经 `Verify` 挡合并。对每个人的影响：重命名或删除清单里的某个用例，要在同一个 PR 里改 `tests/ci-product-subset.txt` 那一行；给清单里的用例加上 macOS 专有或 live 的用法（直接写，或经它引入的夹具）也会变红，那个用例已经不适合 Linux 子集，在 PR 描述里说明后从清单拿掉。需要日期的两条（隔离到期、`since` 不在将来）由运行器按当天日期判断。
 
 ## 4. PR 体量
 
@@ -137,7 +123,7 @@ node scripts/regenerate-after-merge.mjs --all       # 不看清单全跑一遍�
 | 共享核心（contracts、kernel、plugin-sdk、plugin-runtime、horizontal/agent-host、modules、local-host 的装配、workbench 外壳）、迁移或存储、改动跨三个以上包、删除整块旧代码、或合入后相关用例意外失败 | 全量交 CI `full-suite` 执行（本机不跑全量，详见第 7 节；历史本地参考耗时约 58 分钟） |
 | 每个阶段收尾 | 全量一次（CI `full-suite`），作为阶段证据 |
 
-测试与包的引用：一个测试进程既读包的 `src` 又读它的构建（包名、`dist`）就加载了两份，`instanceof`、模块级缓存和 `AsyncLocalStorage` 会对不上。改了包的出口、搬了名字或 rebase 之后，`node scripts/test-imports.mjs --check` 列出这样的测试，`--report` 按规则出重写计划（公开的名字走包入口，其余走 `dist` 里的同一个模块），`--write` 落地；`pnpm health:check` 对每个测试文件及独立子进程夹具要求这个数为零；改旧基线或 `--update` 也不能放过混用（`tooling/gates/README.md`）。
+测试与包的引用：一个测试进程既读包的 `src` 又读它的构建（包名、`dist`）就加载了两份，`instanceof`、模块级缓存和 `AsyncLocalStorage` 会对不上。改了包的出口、搬了名字或 rebase 之后，`node scripts/test-imports.mjs --check` 列出这样的测试，`--report` 按规则出重写计划（公开的名字走包入口，其余走 `dist` 里的同一个模块），`--write` 落地；`pnpm health:check` 对每个测试文件及独立子进程夹具要求这个数为零（`tooling/gates/README.md`）。
 
 不变的底线：每个 PR 的 CI 必须通过；跑测试前先整体构建；构建与浏览器用例串行；不跳过、不放宽、不删除断言；失败先分清产品回归、预期变化、测试缺陷、环境与时序，并用干净的基线工作树比对（下面第 8 节）。
 
@@ -219,7 +205,7 @@ node scripts/affected-tests.mjs --list [--unit-only|--browser-only]   # 只列�
 node scripts/test-inventory.mjs | awk -F '\t' '$2 == "macOS" || $4 ~ /(^|,)darwin(,|$)/ { print $1 }'
 ```
 
-**全量在 CI 上跑**（spec §1，2026-10-15）：`.github/workflows/full-suite.yml` 把 `node scripts/run-tests.mjs` 不带参数时的全部文件（含浏览器文件）分给 60 个分片。每片最多同时运行 3 个文件，其中最多 1 个浏览器文件。60 个分片共享组织的 runner 容量，实际启动时间取决于可用槽位。测试按已提交的耗时权重和浏览器槽位分配，未知文件用已有样本中位数；预测片间偏差写进日志和分片摘要，实际耗时与慢文件用于后续刷新，具体墙钟改善须云端实测。失败的文件自动重跑一次（`--retries 1`），重跑通过的在摘要里单列为「flaky」、不让分片变红，持续失败的文件会让 `Full suite` 变红（2026-10-15：3 个同时跑时，每轮都有一批不同的浏览器文件因 CDP、DOM 等待超时失败，#519 前后五轮）；一个文件两次都失败，这个分片就停下（`--bail`：不再开新文件，正在跑的也停掉），其余分片随之取消（`fail-fast`），所以红的一次只报出第一个失败的文件，要看其余文件要修好后再跑（用户 2026-10-18）。集成分支上不这样（用户 2026-10-20）：不带 `--bail`、不 `fail-fast`，每个分片跑完所有文件；路线书批次（`batch/**` 分支开的那个 PR，或在这条分支上手动跑）也一样（用户 2026-11-07，决定 31），但推 `batch/**` 不触发全量，推送只是备份。一次红的运行列出所有两次都失败的文件，这批的失败可以同时修，不用修一个跑一次。触发：PR 加上 `full-suite` 标签时跑一次（之后推送不再自动跑；要再跑就去掉标签再加上，或 `gh workflow run full-suite.yml --ref <分支>`）；推到 `integration/**` 分支；每晚的 main（和集成分支一样跑完所有文件，红了开 issue，见第 3 节，用户 2026-11-12）；Actions 页面手动跑任意分支。每个分片的摘要列出失败文件和只重跑它们的命令，汇总检查叫 `Full suite`。它不挡合并。Linux 只排除首行声明 `// @requires-platform darwin` 的整文件。混合文件按用例里的平台条件运行，全部跳过会在摘要中单列。涉及原生能力时在 Mac 定向补跑。完整 Full 同时用实际 Rust WASM 和临时 D1/R2 运行同步 Worker 专项，复用工作区构建；指定 `only_files` 的定向重跑只跑选中的根测试。完整 60 片按仓库权重与顺序运行，省去每片的耗时缓存恢复和保存。只有 `only_files` 定向重跑使用这层排序缓存，读写各限 1 分钟。所以下面第 2 步的「最后跑一次全量」，先推集成分支让 CI 跑；本机点名运行 macOS 专有文件或复现 CI 失败。
+**全量在 CI 上跑**（spec §1，2026-10-15）：`.github/workflows/full-suite.yml` 把 `node scripts/run-tests.mjs` 不带参数时的全部文件（含浏览器文件）分给 30 个分片（`113-2` 前是 60 片；最多占组织 runner 的一半，给合并队列留出位置）。每片最多同时运行 3 个文件，其中最多 1 个浏览器文件。30 个分片与 `ci.yml`、合并队列共享组织的 runner 容量，实际启动时间取决于可用槽位。测试按已提交的耗时权重和浏览器槽位分配，未知文件用已有样本中位数；预测片间偏差写进日志和分片摘要，实际耗时与慢文件用于后续刷新，具体墙钟改善须云端实测。失败的文件自动重跑一次（`--retries 1`），重跑通过的在摘要里单列为「flaky」、不让分片变红，持续失败的文件会让 `Full suite` 变红（2026-10-15：3 个同时跑时，每轮都有一批不同的浏览器文件因 CDP、DOM 等待超时失败，#519 前后五轮）；一个文件两次都失败，这个分片就停下（`--bail`：不再开新文件，正在跑的也停掉），其余分片随之取消（`fail-fast`），所以红的一次只报出第一个失败的文件，要看其余文件要修好后再跑（用户 2026-10-18）。集成分支上不这样（用户 2026-10-20）：不带 `--bail`、不 `fail-fast`，每个分片跑完所有文件；路线书批次（`batch/**` 分支开的那个 PR，或在这条分支上手动跑）也一样（用户 2026-11-07，决定 31），但推 `batch/**` 不触发全量，推送只是备份。一次红的运行列出所有两次都失败的文件，这批的失败可以同时修，不用修一个跑一次。触发：PR 加上 `full-suite` 标签时跑一次（之后推送不再自动跑；要再跑就去掉标签再加上，或 `gh workflow run full-suite.yml --ref <分支>`）；推到 `integration/**` 分支；每晚的 main（和集成分支一样跑完所有文件，红了开 issue，见第 3 节，用户 2026-11-12）；Actions 页面手动跑任意分支。每个分片的摘要列出失败文件和只重跑它们的命令，汇总检查叫 `Full suite`。它不挡合并。Linux 只排除首行声明 `// @requires-platform darwin` 的整文件。混合文件按用例里的平台条件运行，全部跳过会在摘要中单列。涉及原生能力时在 Mac 定向补跑。完整 Full 同时用实际 Rust WASM 和临时 D1/R2 运行同步 Worker 专项，复用工作区构建；指定 `only_files` 的定向重跑只跑选中的根测试。完整 30 片按仓库权重与顺序运行，省去每片的耗时缓存恢复和保存。只有 `only_files` 定向重跑使用这层排序缓存，读写各限 1 分钟。所以下面第 2 步的「最后跑一次全量」，先推集成分支让 CI 跑；本机点名运行 macOS 专有文件或复现 CI 失败。
 
 Full 红了先看首个失败。代码有修复时，在新的最终提交上触发 Full。同一次运行遇到已定位的临时故障、且原构建产物仍有效时，用 `gh run rerun <run-id> --failed` 补未通过的作业。汇总按原构建及分片编号核对每片最近的状态；缺片、取消、仍失败或混入另一轮构建都会被拦下。产物过期或无法补齐时重新跑完整 Full。手动指定 `only_files` 的运行只记录点名的文件。共享核心等高风险改动仍按第 3 节在最终 head 上验全量。
 
@@ -228,7 +214,7 @@ Full 红了先看首个失败。代码有修复时，在新的最终提交上触
 几个 PR 同时动共享核心，各跑一次全量太贵，也看不到它们合在一起的结果。做法（第二步各批的做法，记录在 spec §9.5）：
 
 1. 开一个集成工作树和分支，名字 `integration/batch-<月-日><字母>`；把这几个 PR 的分支合进去。
-2. 整体构建一次；`pnpm boundary:check`、健康门禁（`node scripts/check-health-gates.mjs --base origin/main`）和类型检查过了，再跑这批的相关用例，最后推送并由 CI `full-suite` 跑一次全量。
+2. 整体构建一次；`pnpm boundary:check`、护栏（`pnpm health:check`）和类型检查过了，再跑这批的相关用例，最后推送并由 CI `full-suite` 跑一次全量。
 3. 失败先和干净基线比对。属于某个 PR 的，修在那个 PR 的分支上，再合进集成分支重跑受影响的用例；不在集成分支上直接改。
 4. 全量通过后，各 PR 仍然各自合入：各自的 CI 通过，分支同步到最新 main，批次结果贴在各 PR 里，也记进对应 spec。集成分支本身不合入 main。路线书批次不走这一步：本批分支就是集成分支，子分支不开 PR，全批开一个 PR 合入 main（[开发流程第 8.4 节](../../specs/post-anticorruption-roadmap/reference/development-workflow.md#batch-grouping)）。
 5. 用完删掉集成工作树与分支（第 10 节）。
@@ -287,7 +273,7 @@ node scripts/linux-repro.mjs tests/<文件>.e2e.test.ts [--test-name-pattern=…
 
 ## 11. Prologue SDK 合成包
 
-- 只有 `horizontal/agent-host` 依赖 `@prologue/sdk`（`AGENTS.md` 硬约束）。包放在 `vendor/prologue-sdk/`，目录里只留当前使用的一份，最多再加一份在途分支的；换新包时删掉旧包，旧包从 Git 历史取。健康门禁数这个目录里的 `.tgz` 包数，上限是 `tooling/gates/limits.json` 的 `vendoredPrologueSdk`（现在是 2：当前一份加一份在途）。
+- 只有 `horizontal/agent-host` 依赖 `@prologue/sdk`（`AGENTS.md` 硬约束）。包放在 `vendor/prologue-sdk/`，目录里只留当前使用的一份，最多再加一份在途分支的；换新包时删掉旧包，旧包从 Git 历史取。包数上限（原 `tooling/gates/limits.json` 的 `vendoredPrologueSdk`）随 `113-2` 不再机器核对，评审时看；每份包带 `.sha256` 与 `.provenance.json` 仍由护栏核对。
 - 两条线要不同的 SDK 改动时，合成一个包共用，不各带一份：先落地的线在 Prologue 仓库里把几条分支合成一个分支，打一个包；后一条线在这个包的基础上重建，不另加包。当前包的来源记在 `vendor/prologue-sdk/<包>.provenance.json` 和 `.sha256`，`vendor/prologue-sdk/README.md` 当前一节写重建步骤（检出哪个上游提交、构建、`pnpm pack`）与验证结果；这几份的写法就是模板，`pnpm health:check` 核对它们和 tgz 相符。
 - 方向已定（spec §1，2026-10-08「Prologue SDK 收敛与私有包」）：来源分支 `feat/molis-side-panel-surfaces-on-memory` 收敛到上游基线，按一个合成流程、一个负责人；删掉重建用不着的历史补丁，记下 sha256 与来源；`prologue-sdk`、`adeptify intelligence-client`、`search-evidence-layer` 的 tgz 改从私有 registry 或 release 附件取，不再放进公开仓库。来源分支早已作为 Prologue PR #3 合入上游 main，没有要推的东西；历史补丁已删，记录在 `vendor/prologue-sdk/patch-history.json`（W1-23）。换包的规矩：Molis 只依赖 Prologue `main` 上的一个具名提交，不依赖分支、不叠补丁；一次换包是一个 Molis PR，里面是 `vendor/` 的新包与记录、`pnpm-lock.yaml`、`horizontal/agent-host` 的适配与测试，不夹别的改动；需要先试用没合并的 SDK 改动时才临时多放一份在途包（`vendoredPrologueSdk` 的上限 2），合并前换成 `main` 上的提交。不自动前进，只在功能需要上游的改动、安全修复、或负责人看过落后提交数决定追时才换。tgz 移出公开仓库（改从私有 release 附件取、清单加取包脚本、CI 配只读凭据、门禁改成不允许跟踪 tgz）还没做，设计见 [dependencies-and-sdk-plan.md](../../specs/archive/repository-anti-corruption/dependencies-and-sdk-plan.md) §5；做完之前上面的做法照旧，删除 vendored 的 tgz 按用户当次的授权办。
 - 合成负责人：还没有指定人。上面的决定要求设一个，W1-20 出方案时提名。在那之前，谁要换包谁做，并把 README 写全；`/vendor/` 在 `.github/CODEOWNERS` 里走默认规则，只请求 @yijunw0212。指定之后，把负责人写在这一节。

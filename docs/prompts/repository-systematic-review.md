@@ -1,6 +1,6 @@
 # 仓库系统性整理 Prompt
 
-> **2026-11-28 决定 70 口径切换声明（将于 `113-2` / `113-8` 随代码全文重写）**：本评审 Prompt 后续必须以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与[瘦身总规范](../../specs/slimming-and-unified-permissions/spec.md)为最高准绳——只守 12 条 Bucket C 硬安全底线、严守不干涉原则、平台-插件彻底解耦（`S01..S22` Opt-In Manifest）、包/调用链/代码边界/调用关系绝对清晰零特例、零插件签名与版本号、以及 `113-2` 退役 `tooling/versions.json` / 形式主义门禁后的极简真护栏；下文涉及 `tooling/versions.json`、`WORDING_HISTORY`、运行期签名或旧门禁快照的条款仅为过渡期历史记录，评审时不得继续按旧规卡人。
+> **决定 70 口径（2026-11-28 定；门禁部分已随 `113-2` 于 2026-12-05 落地，其余待 `113-8` 随代码重写）**：本评审 Prompt 后续必须以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与[瘦身总规范](../../specs/slimming-and-unified-permissions/spec.md)为最高准绳——只守 12 条 Bucket C 硬安全底线、严守不干涉原则、平台-插件彻底解耦（`S01..S22` Opt-In Manifest）、包/调用链/代码边界/调用关系绝对清晰零特例、零插件签名与版本号、以及 `113-2` 退役 `tooling/versions.json` / 形式主义门禁后的六道护栏（只守 `C-01..C-12` 与真实损毁，口径见 [tooling/gates/README.md](../../tooling/gates/README.md)）；下文涉及 `tooling/versions.json`、`WORDING_HISTORY`、运行期签名或旧门禁快照的条款仅为过渡期历史记录，评审时不得继续按旧规卡人。
 
 请对当前仓库开展一次系统性的架构、功能、实现与体验整理，完成必要修复、重构、清理、验证和开发规范沉淀。
 
@@ -383,7 +383,7 @@ Skill 写清触发条件、必读材料、能力归属判断、实施步骤、�
 
 每项改动对应具体问题、证据和验收，优先完成小而完整的路径，不积累大量未验证重构。
 
-按风险执行类型检查、架构门禁、定向回归、构建和真实集成；重大跨模块调整完成后执行必要整体回归。
+按风险执行类型检查、护栏（`pnpm health:check`、`pnpm boundary:check`、`pnpm secrets:check`）、定向回归、构建和真实集成；重大跨模块调整完成后执行必要整体回归。
 
 代表性端到端场景包括：
 
@@ -399,7 +399,7 @@ Skill 写清触发条件、必读材料、能力归属判断、实施步骤、�
 
 并发问题制造真实交错，重试验证无重复副作用，失败和取消验证不会继续发布结果。
 
-将稳定、重要且适合自动验证的要求纳入现有门禁或必要回归；依赖业务判断的规则写清方法和示例，不把所有要求变成脆弱的字符串检查。
+只有守 `C-01..C-12` 或防真实损毁、且能在当前工作树上判定通过或失败的要求才纳入护栏或必要回归（不加对照 merge-base 只许变小的数字锁）；其余质量要求写进开发规范、Skill 与评审提示词，写清方法和示例，不把所有要求变成脆弱的字符串检查。
 
 明确区分源码审查、Mock、真实集成、产品实操和用户验收。已有有效证据不机械重跑，未验证范围不得隐藏。
 

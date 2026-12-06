@@ -7,8 +7,8 @@
 //                                 right now. It stays in the list but its result does not count; every entry has an owner and
 //                                 an end date, and the end date is at most 30 days after `since`.
 //
-// This module reads and judges the two files. `readPlan` has no clock, so the health gate (scripts/gates/product-subset.mjs,
-// `pnpm health:check`) and the runner (scripts/ci-product-subset.mjs) read them the same way; the two questions that need a date
+// This module reads and judges the two files. `readPlan` has no clock, so the runner (scripts/ci-product-subset.mjs) and the
+// security-invariants check (scripts/gates/security-invariants.mjs) read them the same way; the two questions that need a date
 // (`resolvePlan`: has an entry run out, `datingProblems`: does one begin in the future) are asked by the runner with `today`.
 // Node built-ins only: it runs before any dependency is installed.
 //

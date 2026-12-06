@@ -481,7 +481,7 @@ test("ci.yml: the product subset is an ubuntu job that Verify waits for, that a 
   assert.doesNotMatch(job, /^    continue-on-error:/m, "a red subset turns Verify red (decision #14, 2026-10-31)");
   assert.match(job, /^    name: Product subset \(\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}\)$/m);
   assert.match(job, /^      fail-fast: false$/m, "a failure does not cancel the other shard");
-  assert.ok(job.includes("        shard: ${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.product_mode == 'some' && needs.test-selection.outputs.product_shards || '[1, 2, 3, 4, 5, 6]') }}"), "only a PR's successful some consumes selected shards; whole or untrusted outputs retain all six complete shards (RAC-1764)");
+  assert.ok(job.includes("        shard: ${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.product_mode == 'some' && needs.test-selection.outputs.product_shards || '[1, 2, 3]') }}"), "only a PR's successful some consumes selected shards; whole or untrusted outputs retain all three complete shards (RAC-1764)");
   assert.ok(job.includes("--shard ${{ matrix.shard }}/${{ strategy.job-total }}"));
   assert.ok(job.includes("name: product-subset-${{ matrix.shard }}"), "each shard preserves its own artifact");
   assert.match(job, /^\s+exec node scripts\/ci-product-subset\.mjs --expect-platform linux /m, "the runner is the step's own process, so a cancel's signal reaches it, and it refuses to record another platform");
@@ -506,7 +506,7 @@ test("ci.yml: the product subset is an ubuntu job that Verify waits for, that a 
   assert.ok(budget + browserBudget <= 25, "the job stays within about 25 minutes of tests, so Verify in the merge queue is not held much longer");
   assert.ok(blockingJobs().includes("product-subset"), "Verify waits for it");
   const needs = workflow.split("\n").filter((line) => /^\s*needs:/.test(line) && line.includes("product-subset"));
-  assert.deepEqual(needs, ["    needs: [build, account-login, gates, gates-built, gate-rules, secret-scan, native-checks, shell-checks, security-invariants, security-invariants-macos, product-subset, queue-check, test-selection]"], "verify is the only job that needs it; the selector is an auxiliary dependency");
+  assert.deepEqual(needs, ["    needs: [build, checks, account-login, native-checks, security-invariants, security-invariants-macos, product-subset, queue-check, test-selection]"], "verify is the only job that needs it; the selector is an auxiliary dependency");
   assert.ok(jobBlock("verify").includes("          PRODUCT_SUBSET_RESULT: ${{ needs.product-subset.result }}"), "its result reaches Verify's last step (judged in tests/ci-queue-verified.test.ts, RAC-1903)");
   assert.match(jobBlock("verify"), /^    name: Verify$/m, "the required check keeps its name");
 });
@@ -519,15 +519,14 @@ test("ci.yml: a blocking job runs the subset's own rules", () => {
 
 test("MR19-06 workflows: shared dist build artifacts are passed via build job outputs so --failed reruns resolve attempt-1 outputs", () => {
   for (const [file, prefix, expectedDownloads] of [
-    ["ci.yml", "ci-dist", 5],
+    ["ci.yml", "ci-dist", 4],
     ["full-suite.yml", "full-suite-dist", 2],
-    ["visual-audit.yml", "visual-audit-dist", 2],
   ] as const) {
     const text = readFileSync(path.join(repoRoot, ".github/workflows", file), "utf8");
     assert.match(text, /^    outputs:\n(?:      #.*\n)*      dist-artifact: \$\{\{ steps\.pack\.outputs\.artifact-name \}\}$/m, `${file}: build exports dist-artifact output`);
     assert.ok(text.includes(`printf 'artifact-name=${prefix}-%s-%s\\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"`), `${file}: pack step emits attempt-scoped artifact name`);
     assert.ok(text.includes("name: ${{ steps.pack.outputs.artifact-name }}"), `${file}: upload step uses pack output name`);
-    const downloads = [...text.matchAll(/- name: Download build outputs\n\s+uses: actions\/download-artifact@v4\n\s+with:\n\s+name: (.+)/g)].map((m) => m[1]!.trim());
+    const downloads = [...text.matchAll(/- name: Download build outputs\n(?:\s+if: .+\n)?\s+uses: actions\/download-artifact@v4\n\s+with:\n\s+name: (.+)/g)].map((m) => m[1]!.trim());
     assert.equal(downloads.length, expectedDownloads, `${file}: expected ${expectedDownloads} build artifact download(s)`);
     for (const name of downloads) {
       assert.equal(name, "${{ needs.build.outputs.dist-artifact }}", `${file}: download must read needs.build.outputs.dist-artifact, not github.run_attempt`);

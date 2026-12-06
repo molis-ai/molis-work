@@ -112,7 +112,7 @@ Agent 会话等平台审批时，任务行用 `held_reviews: { session_id, ids }
 10. **构建**：`pnpm --filter @molis-ai/molis-work-plugin-<id> build`。根目录 `pnpm build` 含 workspace。
 11. **会点名插件名单的测试**：`tests/plugin-declarative-mounting.test.ts`（插件切换/常驻/内置插件名单 `BUILTIN_PLUGIN_IDS`）、`tests/creative-tools-plugins.test.ts` 的市场分类、`tests/uninstall.test.ts` 的 `{home}` 库名、有列表时 `tests/list-silent-refresh.test.ts` 的 factory 表。按需改 `tests/plugin-catalog-companions.test.ts`。
 12. **动作定义**：用 SDK 的 `defineAction` 写一份定义，同一份既进 Manifest 的 `actions`，也绑定运行实例的 `actions` 处理器（`packages/plugin-sdk/README.md`）；注册后自动进共同目录，UI、编排、Agent、MCP 共用它，没有另外的适配。
-13. **快照与预算**：改了动作或场景，在 PR 里写明对固定引用的影响；改了 contracts 子路径或 SDK 的公开 API，跑 `pnpm api:update`；页面静态资源与首屏字节是按需工具：想看时跑 `pnpm page-assets:check` 与 `node scripts/gates/first-screen.mjs --base origin/main`，对照 `tooling/gates/page-asset-budgets.json` 的参考值（`113-2` G2 起不卡 CI，调高上限或把资源移出路由在 PR 里写明原因、评审时看；原 `tooling/gates/page-asset-allowances/` 目录已于第 100 批退役，新增 `.json` 会直接导致 `pnpm health:check` 失败）。
+13. **快照与预算**：改了动作或场景，在 PR 里写明对固定引用的影响；改了 contracts 子路径或 SDK 的公开 API，在 PR 里写对调用方的影响（API 快照与 `pnpm api:update` 已随 `113-2` 退役）；页面静态资源与首屏字节是按需工具：想看时跑 `pnpm page-assets:check` 与 `node scripts/gates/first-screen.mjs --base origin/main`，对照 `tooling/gates/page-asset-budgets.json` 的参考值（`113-2` G2 起不卡 CI，调高上限或把资源移出路由在 PR 里写明原因、评审时看；原 `tooling/gates/page-asset-allowances/` 目录已于第 100 批退役）。
 
 导航、设置位置、项目启用由 catalog 和 Manifest 推导；客户端与 i18n 仍需接线。公共动作注册后自动进入 MCP 目录，没有另外的 MCP 适配。
 

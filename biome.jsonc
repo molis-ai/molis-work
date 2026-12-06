@@ -1,11 +1,7 @@
 {
-  // Static checks (specs/archive/repository-anti-corruption W1-09): the minimal rule set. tooling/gates/README.md ("Static checks")
-  // says what each rule is for and how the frozen per-file baseline works; the gate is scripts/gates/lint.mjs, run by
-  // `pnpm health:check`. Formatter is enabled for opt-in formatting (`biome format` / editor) while `pnpm lint` only lints.
-  // The gate reads only the settings that this file uses (scripts/gates/lint.mjs, policyOf): a rule option, a per-language
-  // switch, domains or extends is refused instead of ignored, because each of them can turn a check off with no trace in the
-  // numbers. A level per rule, files.includes, linter.includes, plugins and the includes of an override are compared with
-  // the merge-base's, and may only get stricter.
+  // Static checks: the minimal rule set, a reminder in the editor and in `pnpm lint`, not a CI gate (113-2, decision 70: quality
+  // rules move to the development requirements and the Skills). tooling/gates/README.md ("Static checks") says what each rule is
+  // for. Formatter is enabled for opt-in formatting (`biome format` / editor) while `pnpm lint` only lints.
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "root": true,
   "vcs": { "enabled": false },
@@ -13,17 +9,14 @@
   "assist": { "enabled": false },
   "files": {
     // Code only: the packages, the cross-package tests, the repository scripts and the examples, TypeScript and ES modules.
-    // Prototypes under docs/ and the archive under specs/ are not code that ships. scripts/gates/lint.mjs keeps the same
-    // list (LINT_ROOTS) and refuses a files.includes that lacks one of them; the gate copies only tracked files of these
-    // kinds into a scratch tree before it runs Biome.
+    // Prototypes under docs/ and the archive under specs/ are not code that ships.
     //
     // "!!.claude" (a force-ignore: Biome does not even scan the folder) is for the working trees of other sessions, which are
     // checked out below .claude/worktrees/. Each one carries its own copy of this file with "root": true; with vcs off Biome
     // does not read .gitignore, so it walks into them, finds a second root configuration and stops with "Found a nested root
     // configuration" before it lints anything, in `pnpm lint` and in the editor extension alike. The pattern is anchored (no
     // leading **/) on purpose: with **/ it also matches the .claude in the path of a checkout that itself lives below
-    // .claude/worktrees/, and `pnpm lint` there would check 0 files (Biome 2.5.14). tests/health-gates-lint.test.ts runs Biome in
-    // both places.
+    // .claude/worktrees/, and `pnpm lint` there would check 0 files (Biome 2.5.14).
     "includes": [
       "apps/**/*.{ts,mts,mjs}", "horizontal/**/*.{ts,mts,mjs}", "modules/**/*.{ts,mts,mjs}", "packages/**/*.{ts,mts,mjs}",
       "plugins/**/*.{ts,mts,mjs}", "server/**/*.{ts,mts,mjs}", "tooling/**/*.{ts,mts,mjs}", "tests/**/*.{ts,mts,mjs}",
@@ -32,7 +25,7 @@
     ],
     "maxSize": 4000000
   },
-  // Rules that are not a Biome built-in. Each is a GritQL pattern in tooling/gates/lint/, counted by the gate like a rule.
+  // Rules that are not a Biome built-in. Each is a GritQL pattern in tooling/gates/lint/.
   "plugins": [
     "./tooling/gates/lint/no-empty-catch.grit",
     "./tooling/gates/lint/no-double-cast.grit"
@@ -55,8 +48,7 @@
       }
     }
   },
-  // A rule is switched off for a directory only here, with the reason beside it. The gate refuses an entry that is new
-  // relative to the merge-base (scripts/gates/lint.mjs, "the rule set only gets stricter").
+  // A rule is switched off for a directory only here, with the reason beside it.
   "overrides": [
     {
       // Command-line programs and repository scripts: printing is what they do.

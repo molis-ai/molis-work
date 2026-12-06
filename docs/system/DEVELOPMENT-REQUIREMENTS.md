@@ -60,3 +60,16 @@
 - 不重抄手册：详细机制链接到 `docs/modules/*.md`、`docs/horizontal/*.md`、`docs/platform/*.md` 或 spec。
 - 测试选能在几分钟内跑完、直接守住上面不变量的那几份；全量回归另跑。
 - 长度是评审建议，不设门禁：文件过 800 行、类过 300 行或 25 个方法、函数过 150 行时，先看能不能按职责拆开；确实内聚的大单元可以留，在 PR 里写一句理由。拆分不为凑数字，职责混杂的才拆。
+
+## 不再机器核对、评审时看的规矩（`113-2`，决定 70）
+
+CI 里能挡合并的只剩守 `C-01..C-12` 或防真实损毁的六道护栏（[tooling/gates/README.md](../../tooling/gates/README.md)）。下面这些原先由数字门禁守，门禁已退役，规矩照旧，作者自查、评审时看：
+
+- 页面里跨模块的 DOM `CustomEvent` 在 `packages/contracts/src/platform/dom-events.ts` 登记，与发它的代码同一个改动（[UI Platform](../platform/UI-PLATFORM.md#页面里的事件与状态归属)）。
+- 平台代码（`apps`、`packages`、`horizontal`、`modules`、`server`）不点名插件、不按插件开分支（`AGENTS.md`）。
+- 不加兼容标记与历史格式读取（`legacy`、`compat`、`backfill`），开发前阶段零迁移（[合同变更流程](CONTRACT-CHANGES.md)第 3 节）。
+- 改公开 API（contracts 子路径、插件 SDK、包的 `./contract`）在 PR 里写对调用方的影响；不再有 API 快照要刷新。
+- 内核核心不导入情境排序，情境排序保持纯函数（[`packages/kernel/README.md`](../../packages/kernel/README.md)）。
+- 动作输入用 `InferActionInput<typeof schema>` 推导，不新增处理器输入 `as` 强转。
+- 评审截图写进被忽略的 `.impeccable/qa/review/`，`docs/` 不放原始采集与开发机路径，根目录新条目在 `tooling/gates/root-allowlist.json` 写理由（[仓库卫生](REPOSITORY-HYGIENE.md)）。
+- Biome（`pnpm lint`）的空 `catch`、`as unknown as`、浮动 promise、显式 `any`、`console`、`debugger` 是编辑器与本机提醒，不进 CI。

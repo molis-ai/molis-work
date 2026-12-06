@@ -60,16 +60,16 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 工作台是一页：外壳、插件界面和几个 iframe。目标规则是：模块之间不传内部对象（上一节），页面内的状态变化用 DOM `CustomEvent` 宣布、请别的模块改状态也用它。这条通道的词汇登记在一份合同里：[`packages/contracts/src/platform/dom-events.ts`](../../packages/contracts/src/platform/dom-events.ts)（子路径 `@molis-ai/molis-work-contracts/platform/dom-events`）。登记只覆盖这一条通道，页面今天也不是处处守着这条规则；差距写在本节末的「现状与例外」里，不要把规则读成现状。
 
 - **事件**（`DOM_EVENTS`，按名字排序）：名字、种类、主人、发在哪里、载荷、含义。种类只有两种：`announcement`（主人报告自己状态的变化或自己做的决定，主人发、别人听）和 `request`（别人请主人去改它的状态，主人听、别人发；一个界面把自己的情况报给持有共同状态的主人，也是 `request`，如 `molis:surface-focus`、`molis:assistant-surface-changed`）。发在哪里是 `window`、`document` 或某个元素（`bubbles` 说明它是否冒泡）；`window` 上的监听器听不到发在 `document` 上的、不冒泡的事件，两个模块对不上多半就是这一条。带 `cancelable` 的事件（登记里现在五个：请求 `molis:side-open`、`molis:context-panel-open`、`molis-work:open-settings-path`、`molis-work:open-settings-section`，公告 `molis:assistant-context-action-chosen`）由接住它的一方调用 `preventDefault()`，发的一方读结果决定要不要另想办法。
-- **页面状态的主人**（`PAGE_STATE_OWNERS`）：持有一块页面状态的客户端模块和它持有什么。工作台客户端由许多片段文件拼成一个程序，所以一个主人可以是几个文件。目标规则：一块状态一个主人，别的模块不去改它的内部变量，只发 request、听 announcement。门禁查的只有主人这一侧（announcement 从它的文件里发出、request 在它的文件里被听到），不查别的模块有没有绕过去。登记的范围是「别的模块要通过事件看到或请它改」的状态；模块内部的变量和存储键都不在其中（`state` 的描述里提到某个存储键，只是说明主人持有什么，那个键本身没有登记）。
-- **前缀**（`DOM_EVENT_PREFIXES`）：平台自己的前缀现在有两种写法（`molis-work:`、`molis:`）。合成一种是后续单独的改动；在那之前，平台事件的名字必须落在列表里的某个前缀上。插件主人另用 `molis-<owner>-`，判定见 `dom-events.ts`：同一张 `PAGE_STATE_OWNERS` 表中，该主人的 `files` 全部属于同一个 `plugins/<组>/<目录>/` 包；跨插件与平台、或跨两个插件包的主人必须拆开登记。事件登记的 `owner` 须等于最长完整前缀中的 `<owner>`（`molis:shelf-notice` 的主人是 `shelf`）。平台主人不能用该通用前缀，平台表不再给某个插件开专用前缀（ac-artifacts A4，PG-096）；前缀和登记的主人对不上，门禁直接失败。
+- **页面状态的主人**（`PAGE_STATE_OWNERS`）：持有一块页面状态的客户端模块和它持有什么。工作台客户端由许多片段文件拼成一个程序，所以一个主人可以是几个文件。目标规则：一块状态一个主人，别的模块不去改它的内部变量，只发 request、听 announcement。主人这一侧要守住：announcement 从它的文件里发出、request 在它的文件里被听到；别的模块不绕过去。登记的范围是「别的模块要通过事件看到或请它改」的状态；模块内部的变量和存储键都不在其中（`state` 的描述里提到某个存储键，只是说明主人持有什么，那个键本身没有登记）。
+- **前缀**（`DOM_EVENT_PREFIXES`）：平台自己的前缀现在有两种写法（`molis-work:`、`molis:`）。合成一种是后续单独的改动；在那之前，平台事件的名字必须落在列表里的某个前缀上。插件主人另用 `molis-<owner>-`，判定见 `dom-events.ts`：同一张 `PAGE_STATE_OWNERS` 表中，该主人的 `files` 全部属于同一个 `plugins/<组>/<目录>/` 包；跨插件与平台、或跨两个插件包的主人必须拆开登记。事件登记的 `owner` 须等于最长完整前缀中的 `<owner>`（`molis:shelf-notice` 的主人是 `shelf`）。平台主人不能用该通用前缀，平台表不再给某个插件开专用前缀（ac-artifacts A4，PG-096）；前缀和登记的主人要对得上。
 
-加一个事件：在 `DOM_EVENTS` 里按名字顺序加一条，与发它的代码在同一个改动里；浏览器代码里把名字写成字符串字面量，不拼接、不放进变量（浏览器程序是模板字符串，不能 import 这份合同，门禁只能读源码；TypeScript 的类型实参 `new CustomEvent<T>("名字")` 照常读）。合同的公开 API 快照随之变，跑 `pnpm api:update`，并在 PR 里说明新事件对插件和调用方意味着什么。
+加一个事件：在 `DOM_EVENTS` 里按名字顺序加一条，与发它的代码在同一个改动里；浏览器代码里把名字写成字符串字面量，不拼接、不放进变量（浏览器程序是模板字符串，不能 import 这份合同，评审时要能从源码直接读到名字）。在 PR 里说明新事件对插件和调用方意味着什么。
 
-门禁 `scripts/gates/dom-events.mjs`（`pnpm health:check` 里跑，CI 里同样；它自己的规则由 `tests/dom-events-contract.test.ts` 逐条突变验证，CI 里单独一步跑）在下面几种情况失败，没有基线、从 0 起算：创建了没登记的 `CustomEvent`（或带页面前缀的 `Event`）；`CustomEvent` 的名字读不出来；`addEventListener`、`removeEventListener` 或 `.listen` 监听一个带页面前缀却没登记的名字（拼错的监听器永远听不到）；登记了的事件没有任何代码发或听；主人不持有它名下的事件（`announcement` 要从主人的文件里发出，`request` 要在主人的文件里被听到）；条目重复、乱序、字段不对。测试文件不扫（测试可以对自己驱动的页面发自己的事件）。`node scripts/gates/dom-events.mjs --report` 按事件列出谁发、谁听，并指出对不上的地方：接收方对不上、发了没人听、听了没人发、公告被主人以外的文件发；那是线索，不是失败，但它在真实代码里指出的每一条都要写进下面的「现状与例外」（`tests/dom-events-contract.test.ts` 核对，按事件名和文件名），所以报告发现了死路而没人记录，会在 CI 里失败。
+原先核对这份登记的门禁（`scripts/gates/dom-events.mjs` 与 `tests/dom-events-contract.test.ts`）已随 `113-2` 退役（决定 70），登记规则照旧，作者自查、评审时看：不创建没登记的 `CustomEvent`（或带页面前缀的 `Event`）；名字要能直接读出；不监听带页面前缀却没登记的名字（拼错的监听器永远听不到）；登记了的事件要有代码发或听，删了事件就删条目；主人持有它名下的事件；条目不重复、按名字排序。下面「现状与例外」里的死路与例外照旧记录，新发现的同样补进来。
 
 #### 现状与例外
 
-登记只覆盖 DOM `CustomEvent`。页面里还有下面这些通道，没有登记，门禁也不看：
+登记只覆盖 DOM `CustomEvent`。页面里还有下面这些通道，没有登记：
 
 - 外壳与 iframe 之间的 `postMessage`（`type` 如 `workbench-surface-focus`、`molis:side-open`、`molis:im-visibility`）；
 - `data-assistant-context` 属性：界面把自己的对象写在属性里，情境动作从那里读（属性值的形状是 `services/assistant` 合同里的 `AssistantSurfaceContext`）；
@@ -84,7 +84,7 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 其余的主人没有逐一核对过：登记写的是谁应该持有，不是已经证明只有它碰。
 
-门禁对公告也只查「主人的文件里有人发」，不查「只有主人发」，所以下面一条登记为公告、却有主人以外的文件在发的事件它拦不住（`--report` 会列出）。它同样是待清的差距，不是批准的例外；清的时候改成经主人发，或者改登记的种类：
+下面一条登记为公告、却有主人以外的文件在发。它同样是待清的差距，不是批准的例外；清的时候改成经主人发，或者改登记的种类：
 
 - `molis-work:select-item`（主人 `tab-workspace`）：`apps/workbench/src/judgment-rules/client-events.ts`（判断规则页，`client.ts` 的一部分）在自己的行被点击、或地址指定了某条规则时，给自己的界面根发它；`apps/workbench/src/scripts/client/deferred-plugin-client.ts` 在按需装载的界面装好之后，把先前被它截住的那一次补发出去。前者不是工作台在宣布「打开了某项」，后者是重放，都不是主人的决定。
 

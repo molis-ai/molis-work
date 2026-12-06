@@ -409,5 +409,5 @@ R-38 第 2 片的 Store 状态归属整理（PR #1273 FIRST 第 3 项，2026-10-
 
 ## 4. 维护（已归档）
 
-- 本文已归档，不再作为人工维护的巨大单元台账。当前门禁阈值与规则请以 [`tooling/gates/README.md`](../../tooling/gates/README.md)、[`tooling/gates/limits.json`](../../tooling/gates/limits.json) 及 `node scripts/check-health-gates.mjs --report` 为准；原 `giant-exceptions/` 登记目录已移除。
+- 本文已归档，不再作为人工维护的巨大单元台账。长度现在只是评审建议，见 [`DEVELOPMENT-REQUIREMENTS.md`](DEVELOPMENT-REQUIREMENTS.md#写法)「写法」；原 `giant-exceptions/` 登记目录、`tooling/gates/limits.json` 与巨大单元门禁均已移除。
 - 路线收尾（W6-04）对比基准保留记录：2026-10-02 开工时共 37 个超过 800 行的文件、43 个超过 300 行的类、25 个方法数超过 25 的类、99 个超过 150 行的函数（`specs/archive/repository-anti-corruption/spec.md` §2.3）。

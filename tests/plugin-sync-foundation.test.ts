@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { parsePluginManifest, parsePluginSyncDeclaration, expandPluginSyncSelection } from "@molis-ai/molis-work-plugin-sdk";
+import { manifestAdvisories, parsePluginManifest, parsePluginSyncDeclaration, expandPluginSyncSelection } from "@molis-ai/molis-work-plugin-sdk";
 import {parseSpaceSyncPolicy} from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -38,7 +38,16 @@ test("sync declarations are optional, validated, immutable and dependency-aware"
   assert.deepEqual(expandPluginSyncSelection(declaration, []), []);
   assert.throws(() => expandPluginSyncSelection(declaration, ["unknown"]), hasCode("sync.invalid"));
   assert.ok(Object.isFrozen(parsePluginSyncDeclaration(declaration).collections));
-  for (const sync of [null, {}, { ...declaration, collections: [] }, { ...declaration, typo: true },
+  // Rejected → allowed (decision 70: no strict-key lock, no install refusal on non-safety grounds). Unknown keys install,
+  // are left out of the parsed result, and are named by a build-time advisory instead; cascade_children is one of them.
+  const extended = { ...declaration, typo: true, collections: [{ ...declaration.collections[0], cascade_children: true }, ...declaration.collections.slice(1)] };
+  const installed = parsePluginManifest({ ...legacy, sync: extended }).sync!;
+  assert.deepEqual(installed, declaration);
+  assert.equal(Object.hasOwn(installed, "typo") || installed.collections.some(row => Object.hasOwn(row, "cascade_children")), false);
+  assert.deepEqual(manifestAdvisories({ ...legacy, sync: extended }).filter(note => note.code === "unknown-sync-field").map(note => note.path),
+    ["sync.typo", "sync.collections[0].cascade_children"]);
+  assert.deepEqual(manifestAdvisories({ ...legacy, sync: declaration }).filter(note => note.code === "unknown-sync-field"), []);
+  for (const sync of [null, {}, { ...declaration, collections: [] },
     { ...declaration, collections: [declaration.collections[0]] },
     { ...declaration, collections: [declaration.collections[1], declaration.collections[1]] },
     { ...declaration, collections: [{ ...declaration.collections[0], requires: ["documents"] }] },

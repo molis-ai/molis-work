@@ -290,7 +290,7 @@ export declare const MATERIAL_EXTENSIONS: {
 export declare const MATERIAL_UPLOAD_MAX_BYTES: number;
 
 export interface ManifestAdvisory extends Pick<UiFileProblem, "file" | "path"> {
-    readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval" | "invalidate-without-receiver" | "unknown-invalidate-topic" | "unknown-agent-field";
+    readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval" | "invalidate-without-receiver" | "unknown-invalidate-topic" | "unknown-agent-field" | "unknown-sync-field";
     readonly message: Extract<OwnedTextRef, {
         key: string;
     }>;

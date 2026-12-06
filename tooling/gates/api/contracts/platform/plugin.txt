@@ -5938,6 +5938,7 @@ export interface PluginSyncCollectionDefinition {
 }
 
 export interface PluginSyncCollectionOwner {
+    isConcurrentSingleton?(event: import('./sync-transport.js').SyncEvent): boolean;
     authorizeKey(key: string, value?: unknown): void;
     read(key: string): unknown | null;
     apply(key: string, value: unknown | null): void;

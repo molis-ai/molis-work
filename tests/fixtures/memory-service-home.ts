@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import type { TestContext } from "node:test";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -78,7 +78,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   /** Which business session an original source belongs to; the Host reads its own source identity format. */
   sourceSession?: (ref: { event_id: string; version: string }) => string | undefined;
 }) {
-  const home = await mkdtemp(join(tmpdir(), "molis-memory-service-"));
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-memory-service-")));
   const initialOwner = acquireStorageOwner(join(home, "agent-runtime"));
   try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: initialOwner, assertCurrent() {} }); }
   finally { initialOwner.release(); }

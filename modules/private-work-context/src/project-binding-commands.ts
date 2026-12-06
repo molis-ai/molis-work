@@ -79,9 +79,8 @@ export class RuntimeProjectBindingCommands {
     if (!projectId) {
       throw projectCatalogErrors.project_not_found("绑定时必须选择一个 Molis Work 项目");
     }
-    if (input.binding_scope === "workspace_default") {
-      throw bindingErrors.workspace_default_unsupported("工作目录不再保存默认项目；请为当前 Session 选择项目",
-      );
+    if (input.binding_scope === "workspace_default" && !normalized.workspace) {
+      throw bindingErrors.workspace_required("设置工作目录默认项目时，Runtime 必须提供当前项目目录");
     }
 
     const bindingScope = input.binding_scope
@@ -107,10 +106,16 @@ export class RuntimeProjectBindingCommands {
           );
         }
         const projectId = this.validation.requiredProjectId(input.project_id ?? "");
+        const removedDefault = this.workContexts.removeWorkspaceDefault(normalized.workspace.canonical_path, projectId);
+        if (removedDefault) {
+          this.projects.lifecycle.appendEvent(projectId, "project.workspace_default_unbound", actorId, {
+            canonical_path: normalized.workspace.canonical_path,
+          });
+        }
         const membership = this.records.findWorkspaceMembershipAt(normalized.workspace.canonical_path, projectId);
         // The project's output folder keeps offering it (SSC-17), and a relation the person made stays theirs: nothing is unlinked there.
         const outcome = membership ? this.projects.lifecycle.unlinkWorkspaceMembership(membership.workspace_id, projectId, actorId) : "absent";
-        if (outcome !== "unlinked") {
+        if (outcome !== "unlinked" && !removedDefault) {
           return {
             resolution: this.resolveRuntimeContext(input.context),
             unbound_project: null,
@@ -123,6 +128,7 @@ export class RuntimeProjectBindingCommands {
           resolution: this.resolveRuntimeContext(input.context),
           unbound_project: { project_id: project.project_id, display_name: project.display_name },
           changed: true,
+          ...(outcome === "person_kept" ? { kept: personRelationKept() } : {}),
         };
       }
       const current = this.contextResolution.findRuntimeContextBinding(normalized);
@@ -147,10 +153,31 @@ export class RuntimeProjectBindingCommands {
     normalized: NormalizedRuntimeWorkContext;
     projectId: string;
     actorId: string;
-    /** workspace_default is refused by both entries before they get here, so the type leaves it out. */
-    bindingScope: "session" | "workspace_member";
+    bindingScope: "session" | "workspace_member" | "workspace_default";
   }): MolisWorkRuntimeContextResolution {
     const project = this.projects.query.getProject(input.projectId);
+    if (input.bindingScope === "workspace_default") {
+      if (!input.normalized.workspace) {
+        throw bindingErrors.workspace_required("设置工作目录默认项目时，Runtime 必须提供当前项目目录");
+      }
+      // Directory membership uses the existing tool-bound path (stays read-only per SUP-03 until the person toggles it in project settings).
+      this.projects.lifecycle.upsertWorkspaceMembership(input.normalized.workspace, project.project_id, input.actorId);
+      const now = new Date().toISOString();
+      const { previous_project_id } = this.workContexts.upsertWorkspaceDefault({
+        canonical_path: input.normalized.workspace.canonical_path,
+        project_id: project.project_id,
+        bound_by: input.actorId,
+        now,
+      });
+      this.projects.lifecycle.appendEvent(project.project_id, "project.workspace_default_bound", input.actorId, {
+        canonical_path: input.normalized.workspace.canonical_path,
+        previous_project_id,
+      });
+      if (!input.normalized.stable_work_context_id) {
+        return boundResolution(input.normalized, project);
+      }
+      return this.bindSessionInTransaction(input.normalized, project, input.actorId);
+    }
     if (input.bindingScope === "workspace_member") {
       // Both entries ran requireRoutableRuntimeWorkContext: a context without a Session id has a workspace.
       this.projects.lifecycle.upsertWorkspaceMembership(input.normalized.workspace!, project.project_id, input.actorId);
@@ -164,15 +191,23 @@ export class RuntimeProjectBindingCommands {
     if (input.normalized.workspace) {
       this.projects.lifecycle.upsertWorkspaceMembership(input.normalized.workspace, project.project_id, input.actorId);
     }
-    const current = this.contextResolution.findRuntimeContextBinding(input.normalized);
+    return this.bindSessionInTransaction(input.normalized, project, input.actorId);
+  }
+
+  private bindSessionInTransaction(
+    normalized: NormalizedRuntimeWorkContext,
+    project: ReturnType<ProjectsQueryApi["getProject"]>,
+    actorId: string,
+  ): MolisWorkRuntimeContextResolution {
+    const current = this.contextResolution.findRuntimeContextBinding(normalized);
     if (!current) {
       const now = new Date().toISOString();
       const binding: MolisWorkRuntimeContextBinding = {
         binding_id: `context-binding-${randomUUID()}`,
-        runtime_id: input.normalized.runtime_id,
-        stable_work_context_id: input.normalized.stable_work_context_id!,
+        runtime_id: normalized.runtime_id,
+        stable_work_context_id: normalized.stable_work_context_id!,
         project_id: project.project_id,
-        bound_by: input.actorId,
+        bound_by: actorId,
         created_at: now,
         updated_at: now,
       };
@@ -181,47 +216,47 @@ export class RuntimeProjectBindingCommands {
         binding,
         type: "context.bound",
         previousProjectId: null,
-        actorId: input.actorId,
+        actorId,
         createdAt: now,
       });
-      this.projects.lifecycle.appendEvent(project.project_id, "project.runtime_context_bound", input.actorId, {
+      this.projects.lifecycle.appendEvent(project.project_id, "project.runtime_context_bound", actorId, {
         binding_id: binding.binding_id,
         runtime_id: binding.runtime_id,
         stable_work_context_id: binding.stable_work_context_id,
       });
-      return boundResolution(input.normalized, project);
+      return boundResolution(normalized, project);
     }
 
     if (current.project_id === project.project_id) {
-      return boundResolution(input.normalized, project);
+      return boundResolution(normalized, project);
     }
     const now = new Date().toISOString();
-    this.workContexts.updateProject(current.binding_id, project.project_id, input.actorId, now);
+    this.workContexts.updateProject(current.binding_id, project.project_id, actorId, now);
     const rebound: MolisWorkRuntimeContextBinding = {
       ...current,
       project_id: project.project_id,
-      bound_by: input.actorId,
+      bound_by: actorId,
       updated_at: now,
     };
     this.records.appendRuntimeContextBindingEvent({
       binding: rebound,
       type: "context.rebound",
       previousProjectId: current.project_id,
-      actorId: input.actorId,
+      actorId,
       createdAt: now,
     });
-    this.projects.lifecycle.appendEvent(current.project_id, "project.runtime_context_rebound_from", input.actorId, {
+    this.projects.lifecycle.appendEvent(current.project_id, "project.runtime_context_rebound_from", actorId, {
       binding_id: current.binding_id,
       runtime_id: current.runtime_id,
       stable_work_context_id: current.stable_work_context_id,
       next_project_id: project.project_id,
     });
-    this.projects.lifecycle.appendEvent(project.project_id, "project.runtime_context_rebound_to", input.actorId, {
+    this.projects.lifecycle.appendEvent(project.project_id, "project.runtime_context_rebound_to", actorId, {
       binding_id: current.binding_id,
       runtime_id: current.runtime_id,
       stable_work_context_id: current.stable_work_context_id,
       previous_project_id: current.project_id,
     });
-    return boundResolution(input.normalized, project);
+    return boundResolution(normalized, project);
   }
 }

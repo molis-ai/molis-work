@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { LOCAL_PERSON_ACTOR_ID, RUN_MISSED_KEPT_MS, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, RUN_MISSED_GRACE_MS, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type PluginDatabaseDeclaration, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginLibrary, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries,
@@ -91,17 +91,17 @@ test("UPP-31 batch 108: a wake that fails keeps its entry and is tried again lat
   } finally { timer.close(); due.close(); }
 }));
 
-test("UPP-31 95-3's rule belongs to the due registry: an entry reached seven days after its time is kept as expired and not run", async () => withHome(home => {
+test("UPP-31 User 12-06 §5.3: missed entries past the grace window are expired immediately without backfill", async () => withHome(home => {
   const start = Date.parse("2026-11-01T08:00:00.000Z");
   let now = new Date(start);
   const due = openDueRegistry(home, { now: () => now });
   try {
     due.register(A, { entry_key: "missed", due_at: new Date(start).toISOString() });
-    due.register(A, { entry_key: "late", due_at: new Date(start + 60_000).toISOString() });
-    now = new Date(start + RUN_MISSED_KEPT_MS);
+    due.register(A, { entry_key: "within-grace", due_at: new Date(start + 60_000).toISOString() });
+    now = new Date(start + RUN_MISSED_GRACE_MS + 1);
     const taken = due.dueNow();
-    assert.deepEqual(taken.expired.map(entry => entry.entry_key), ["missed"], "exactly seven days past its time");
-    assert.deepEqual(taken.due.map(entry => entry.entry_key), ["late"], "a minute less is still run");
+    assert.deepEqual(taken.expired.map(entry => entry.entry_key), ["missed"], "past missed grace is expired without waking");
+    assert.deepEqual(taken.due.map(entry => entry.entry_key), ["within-grace"], "still within grace runs normally");
     due.register(A, { entry_key: "also-missed", due_at: new Date(start).toISOString() });
     due.dueNow();
     const first = due.expired({ page_size: 1 });
@@ -389,7 +389,7 @@ test("UPP-31 Home-level uninstall (partitionId = null) clears due entries, overv
   const libraries = partitionOverviewLibraries(home, ["personal", "project-a", "project-b"].map(partition_id => ({
     partition_id, plugins: [{ install_id: A.install_id, manifest: todoManifest }],
   })));
-  const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("unused"); } } });
+  const services = new PartitionPlatformServices({ home, now: () => new Date("2026-12-01T07:00:00.000Z"), assembly: { acquire: async () => { throw new Error("unused"); } } });
   try {
     const read = () => services.readOverview(localPerson, libraries, () => ({ readable: ["personal", "project-a", "project-b"], grants: [] }));
     assert.deepEqual(read(), { items: [], next_cursor: null, updating: true, refreshing: ["personal", "project-a", "project-b"] });
@@ -440,7 +440,7 @@ test("UPP-06 overview-readers enforces assistant audit_actor_id, calling_plugin_
   const libraries = partitionOverviewLibraries(home, ["project-a", "project-b"].map(partition_id => ({
     partition_id, plugins: [{ install_id: A.install_id, manifest: todoManifest }],
   })));
-  const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("never woken"); } } });
+  const services = new PartitionPlatformServices({ home, now: () => new Date("2026-12-01T00:00:00.000Z"), assembly: { acquire: async () => { throw new Error("never woken"); } } });
   try {
     // Assistant only granted project-a's due_at: project-b must NOT be refreshed or opened, and row `no-due` (empty allowed fields) must be dropped without leaking row_id!
     const { items: rows } = services.readOverview(personalAssistant, libraries, () => ({ readable: ["project-a", "project-b"], grants: [{ partition_id: "project-a", fields: ["due_at"] }] }));
@@ -491,6 +491,7 @@ test("UPP-34 113 item 20 S2 a partition whose plugins cannot be told now keeps i
   let catalogReadable = true;
   const services = new PartitionPlatformServices({
     home,
+    now: () => new Date("2026-12-01T07:00:00.000Z"),
     libraries: partitionId => {
       if (!catalogReadable) throw new Error("the catalog cannot be read now");
       return libraries.filter(library => library.partition_id === partitionId);
@@ -579,7 +580,7 @@ test("UPP-34 113 item 20 S2 a plugin write the overview cannot join is still mar
 test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears only on ENOENT, and self-heals a corrupt search.db", async () => withHome(async home => {
   writeOverviewTasks(home, "project-a", [{ id: "keep-me", title: "保留", remind_at: "2026-12-01T08:00:00.000Z" }]);
   const libraries = partitionOverviewLibraries(home, [{ partition_id: "project-a", plugins: [{ install_id: A.install_id, manifest: todoManifest }] }]);
-  const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("unused"); } } });
+  const services = new PartitionPlatformServices({ home, now: () => new Date("2026-12-01T07:00:00.000Z"), assembly: { acquire: async () => { throw new Error("unused"); } } });
   try {
     assert.equal(services.readOverview(localPerson, libraries, () => ({ readable: ["project-a"], grants: [] })).items.length, 1);
     assert.equal(services.due.entries().items.length, 1);

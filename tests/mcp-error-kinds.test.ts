@@ -16,7 +16,7 @@ import type { RuntimeWorkContext } from "@molis-ai/molis-work-contracts/modules/
 const DECLARED: Readonly<Record<McpErrorReason, string>> = {
   action_revoked: "forbidden", permission_revoked: "forbidden", authority_denied: "forbidden", tool_unknown: "not_found",
   unexpected_field: "invalid", startup_entry_missing: "unavailable", startup_failed: "unavailable",
-  grant_invalid: "invalid", grant_scope: "invalid", grant_missing: "invalid", grant_requires: "invalid",
+  grant_invalid: "invalid",
   context_host_missing: "invalid", runtime_identity_missing: "invalid",
   context_changed: "invalid", context_refresh_required: "conflict", tool_disabled: "unavailable", connection_incomplete: "unavailable",
   not_found: "not_found", path_required: "invalid", url_invalid: "invalid", runtime_decide_unsupported: "invalid",
@@ -92,7 +92,7 @@ test("RAC-2761 RAC-2762 runtime is denied a platform management tool without a c
 
 test("RAC-2713 the statuses the HTTP edges derive from these kinds are the ones they answered before", () => {
   // Codes whose throw sites answer HTTP: context gateway identity checks and the settings grant errors keep 400.
-  for (const code of ["mcp.context_host_missing", "mcp.runtime_identity_missing", "mcp.grant_invalid", "mcp.grant_scope", "mcp.grant_missing", "mcp.grant_requires"]) {
+  for (const code of ["mcp.context_host_missing", "mcp.runtime_identity_missing", "mcp.grant_invalid"]) {
     assert.equal(actionHttpStatus(createPresentationError(code, "message")), 400, code);
   }
   assert.equal(actionHttpStatus(kindOfError(() => requireMcpRuntimeContextHost({ runtimeContextHost: null }))), 400);

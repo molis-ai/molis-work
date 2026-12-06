@@ -102,7 +102,8 @@ test("RAC-2446: what the Host measures for knowledge.locate is exactly the data 
   const model = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
-    const content = JSON.parse(raw).messages[0].content as string;
+    const rawContent = JSON.parse(raw).messages[0].content;
+    const content = typeof rawContent === "string" ? rawContent : Array.isArray(rawContent) ? rawContent.map((part: { text?: string }) => part?.text ?? "").join("") : "";
     // The locate request's data is the fenced JSON payload carrying its question; a Host that re-serializes it differently is exactly what
     // this test catches (canonical fenced `{"question":...}`).
     const fenced = extractFencedMaterials(content);

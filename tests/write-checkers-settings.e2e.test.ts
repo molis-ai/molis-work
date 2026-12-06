@@ -159,8 +159,9 @@ test("PA-41 PA-43 conflict and failed reread preserve the form; revoking the fol
   await waitFor(`document.querySelector('${row("node")}')`);
   await click(`${row("node")} [data-act=edit]`);
   await fields({ display_name: "Must not be saved" });
-  // The person sets the output back to the default location: the folder leaves this project, and the default output is its one group.
+  // Under D-10 (WMD-09), changing the default back keeps the previous folder linked until the person explicitly removes it.
   const defaultOutput = projectDefaultOf(await changeProjectDirectories(web, f.projectId, "set_default", { default_output: true })).workspace_id;
+  await changeProjectDirectories(web, f.projectId, "remove", { workspace_id: f.workspace });
   await click(submit);
   await waitFor(`!document.querySelector('${editor} [data-wc=error]').hidden && !document.querySelector('${submit}').disabled`);
   assert.equal(await evaluate(`document.querySelector('${editor}').open`), true);

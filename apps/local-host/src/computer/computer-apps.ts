@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { tierOf, type AppIdentity } from "./app-tiers.js";
+import { tierOf, type AppIdentity, type AppTier } from "./app-tiers.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -11,7 +11,7 @@ const execFileAsync = promisify(execFile);
 export interface DiscoveredComputerApp {
   readonly bundle_id: string;
   readonly name: string;
-  readonly tier: "forbidden" | "look-and-click" | "ask";
+  readonly tier: AppTier;
   readonly reason: string;
   readonly built_in: boolean;
   readonly user_forbidden: boolean;

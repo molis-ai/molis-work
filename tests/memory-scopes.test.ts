@@ -136,7 +136,7 @@ test("only owner-bound learning commands are offered to plugins; personal prefer
   const ofMemory = (views: readonly { provider: { provider_id: string }; capability_id: string }[]) => views.filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID).map(view => view.capability_id).sort();
 
   // The ordinary memory actions still have no plugin audience; the two C2 source-owner commands are separate.
-  for (const action of [memoryActions.recall, memoryActions.list, memoryActions.write]) {
+  for (const action of [memoryActions.recall, memoryActions.list, memoryActions.write, memoryActions.erase]) {
     assert.equal(action.action.audiences.includes("plugin" as never), false, action.capability_id);
     assert.equal(action.action.plugin, false, action.capability_id);
   }
@@ -146,7 +146,7 @@ test("only owner-bound learning commands are offered to plugins; personal prefer
   const preferenceRead = memorySettingActions.read.capability_id;
   for (const [views, ordinary] of [
     [await client.discover(plugin), learning], [await host.inspectActions(plugin, reference), learning],
-    [await client.discover(agent), ["memory.list", "memory.recall", "memory.write"]],
+    [await client.discover(agent), ["memory.erase", "memory.list", "memory.recall", "memory.write"]],
   ] as const) {
     assert.deepEqual(ofMemory(views), [...ordinary, preferenceRead].sort());
     const status = views.find(row => row.capability_id === preferenceRead)?.availability;
@@ -164,6 +164,7 @@ test("only owner-bound learning commands are offered to plugins; personal prefer
   await assert.rejects(call(memoryActions.recall, { query: "表格 日期 排序" }), forbidden);
   await assert.rejects(call(memoryActions.list, {}), forbidden);
   await assert.rejects(call(memoryActions.remove, { memory_id: "m1", expected_version: 1 }), forbidden);
+  await assert.rejects(call(memoryActions.erase, { memory_id: "m1", passage: "secret" }), forbidden);
   // This issued project plugin is not the source owner of a session it does not own; the source-owner gate refuses both commands.
   await assert.rejects(call(memoryLearningActions.enqueue, { session_id: "not-owned-session", run_id: "not-owned-run" }), { code: "memory.forbidden" });
   await assert.rejects(call(memoryLearningActions.form, { session_id: "not-owned-session", run_id: "not-owned-run", task_key: "not-owned-task" }), { code: "memory.forbidden" });

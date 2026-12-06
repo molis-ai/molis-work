@@ -8,13 +8,14 @@ import { connectorManagementActions, type ManagedConnectorView } from "../connec
 import { assistantAuthority } from "./assistant-authority.js";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { connectorReadyChecker } from "../connector-ready-checker.js";
+import { activePermissionService } from "../permission-host.js";
 import { ASSISTANT_STORE_NAME, AssistantStore, type StoredWork } from "./assistant-store.js";
 
 /** Restores only permission to read this session's own setup state, never an old round's general action grant. */
 async function withConnectionActions<T>(home: string, localHost: MolisWorkLocalHost, scope: ConnectorSetupCheckScope, required: typeof connectorManagementActions.authorization, read: (actions: AgentActionClient, work: StoredWork) => Promise<T>): Promise<T> {
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
   try {
-    const store = new AssistantStore(db);
+    const store = new AssistantStore(db, undefined, () => activePermissionService(home));
     const work = store.list(scope.actor_id, { limit: Number.MAX_SAFE_INTEGER }).find(row => row.session_id === scope.session_id);
     if (scope.plugin_id !== ASSISTANT_PLUGIN_ID || !work || work.archived || work.continuation_hold === "stopped" || work.executor.kind !== "assistant" || work.reply_target
       || (work.project_ref?.project_id ?? ASSISTANT_PERSONAL_OWNER) !== scope.project_id) throw new ActionError("actions.forbidden", "原助理工作已不可用");

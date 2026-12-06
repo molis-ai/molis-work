@@ -113,15 +113,15 @@ test("CLI help and failed input retain storage side effects, error order and inj
 test("BLIND-15 v1 --project names a project of the Home by id or name, and a name several projects share is refused with each id", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-cli-project-"));
   const home = join(directory, "home");
+  const [single, twinA, twinB] = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => [
+    await catalog.createProject({ display_name: "只此一个", actor_id: "user" }),
+    await catalog.createProject({ display_name: "同名", actor_id: "user" }),
+    await catalog.createProject({ display_name: "同名", actor_id: "user" }),
+  ]);
   const host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const previousLocale = process.env.MOLIS_WORK_LOCALE;
   process.env.MOLIS_WORK_LOCALE = "zh";
   try {
-    const [single, twinA, twinB] = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => [
-      await catalog.createProject({ display_name: "只此一个", actor_id: "user" }),
-      await catalog.createProject({ display_name: "同名", actor_id: "user" }),
-      await catalog.createProject({ display_name: "同名", actor_id: "user" }),
-    ]);
     const run = (...flags: string[]) => runV1Cli(["review-request", ...flags, "--json", "{"], { localHost: host, homeDirectory: home });
     // The project is found and its library opened: what stops the command is the broken payload, read only after that.
     for (const wanted of [single!.project_id, "只此一个", twinA!.project_id]) await assert.rejects(run("--project", wanted), SyntaxError, wanted);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -266,7 +266,7 @@ async function reached<T>(read: () => Promise<T> | T): Promise<Exclude<T, false 
 
 /** Real source stores, Runtime queue and SDK writes; only the provider's answer is controlled. */
 async function queuedLearning(t: test.TestContext) {
-  const home = await mkdtemp(join(tmpdir(), "molis-memory-originals-"));
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-memory-originals-")));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   let roundGate: Promise<void> | null = null, modelCalls = 0, alive = true, completeEvidence = false;
@@ -795,4 +795,32 @@ test("the same suggestion formed again in another work is not registered twice, 
   const second = await learn(inWork("twin-2", "周报 2"), { said: [message], proposals: [{ ...riskFirst, text, quote: text }] });
   assert.deepEqual(second.map(item => [item.outcome, item.candidate_id]), [["skipped", waiting!.candidate_id]]);
   assert.equal((await service.candidates(person, { scope: "project" })).length, 1, "still one suggestion waiting");
+});
+
+test("113-0b User 12-06 §5.2 real vendored SDK allows >16 drafts, >1000-char draft text, and >200-char quotes end-to-end", { timeout: 60_000 }, async t => {
+  const { service, learn } = await memoryHome(t);
+  const longText = `以后周报务必完整保留风险说明与复盘背景：${"包括具体依赖方、阻塞时长、应对方案与负责人。".repeat(70)}`;
+  const longQuote = `原话引用必须完整不截断：${"请每次评审都在开篇写明上线窗口、灰度范围与回滚方案。".repeat(25)}`;
+  assert.ok(longText.length > 1200, "draft text exceeds old 1000-char SDK cap");
+  assert.ok(longQuote.length > 600, "evidence quote exceeds old 200-char SDK cap");
+  const kinds = ["convention", "fact", "experience", "preference"] as const;
+  const scopes = ["project", "personal"] as const;
+  const proposals: MemoryProposal[] = [];
+  for (let i = 0; i < 18; i++) {
+    const scope = scopes[Math.floor(i / 9)]!;
+    const kind = kinds[Math.floor((i % 9) / 3)]!;
+    const text = i === 0 ? longText : `第 ${i + 1} 条长期习惯：保持编号 ${i + 1} 的完整记录`;
+    const quote = i === 0 ? longQuote : text;
+    proposals.push({ scope, kind, text, quote, basis: "explicit" });
+  }
+  const said = [longQuote, ...proposals.slice(1).map(p => p.text)];
+  const learned = await learn(inWork("caps-free-1", "长记忆测试"), { said, proposals });
+  assert.equal(learned.length, 18, "all 18 drafts exceed old 16-draft cap and are formed cleanly");
+  assert.ok(learned.every(item => item.outcome === "candidate"));
+  const allCandidates = await service.candidates(person, { scope: "all" });
+  assert.equal(allCandidates.length, 18);
+  const longCandidate = allCandidates.find(item => item.text === longText);
+  assert.ok(longCandidate, "1200+ char draft with 600+ char quote is stored intact");
+  const accepted = await service.accept(person, longCandidate!.candidate_id, { expected_version: longCandidate!.version });
+  assert.equal(accepted.memory!.text, longText);
 });

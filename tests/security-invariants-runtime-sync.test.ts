@@ -141,7 +141,7 @@ test('Runtime maintenance retains the same activation and account fences as repl
  let calls=0;const f=await fixture(t,()=>{calls++;}),binding=(await f.bind())!;assert.ok(binding.replica.maintain);binding.replica.maintain();assert.equal(calls,1);f.supervisor.revoke(f.manifest.plugin_uuid);assert.throws(()=>binding.replica.maintain!(),{code:'actions.forbidden'});assert.equal(calls,1);
 });
 
-for (const scenario of ['upload','policy-revoked','instance-stopped','account-changed','aborted'] as const) {
+for (const scenario of ['upload','policy-widened','policy-revoked','instance-stopped','account-changed','aborted'] as const) {
   test('T5 plugin upload through host and Runtime guards · '+scenario, async t => {
     const {space,homes}=personalSyncFixture(t);
     const home=homes[0]!;
@@ -210,7 +210,8 @@ for (const scenario of ['upload','policy-revoked','instance-stopped','account-ch
         ownerCompletions++;
         return result;
       }
-      if(scenario==='policy-revoked')policy.revision++;
+      if(scenario==='policy-widened'){policy.selections=[...policy.selections,{...registration.selection,collection_id:'other-added-collection'}];policy.revision++;}
+      if(scenario==='policy-revoked'){policy.selections=[];policy.revision++;}
       if(scenario==='account-changed')user='bob';
       if(scenario==='aborted')lease.abort(new Error('LEASE_ABORTED'));
       const result=await pending;
@@ -221,8 +222,8 @@ for (const scenario of ['upload','policy-revoked','instance-stopped','account-ch
     await client.run();
     assert.equal(asyncCall.mock.callCount(),1,asyncCall.mock.callCount()===0?client.status().error??'encoder was not reached':undefined);
     assert.equal(ownerCompletions,1);
-    if(scenario==='upload'){
-      assert.ok(replies>=2,'separate event-loop turns must answer plugin availability during compression');
+    if(scenario==='upload'||scenario==='policy-widened'){
+      if(scenario==='upload')assert.ok(replies>=2,'separate event-loop turns must answer plugin availability during compression');
       assert.equal(client.status().error,null);
       assert.deepEqual(published,legacy.value);
       assert.ok(legacy.blobs.length>0);

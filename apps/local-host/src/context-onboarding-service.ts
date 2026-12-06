@@ -602,8 +602,8 @@ async function draftFromMaterials(
       for await (const materials of draftBatches(home, journey.id, references)) {
         signal.throwIfAborted();
         if (++index <= completed) continue;
-        // Each batch keeps its own cancellation window.
-        const client = await ports.take(home, draftPartition(journey), taker.take, AbortSignal.any([signal, AbortSignal.timeout(20 * 60_000)]));
+        // Caller cancellation ends drafting; no arbitrary wall-clock cap kills a healthy batch (Decision 70, D-30).
+        const client = await ports.take(home, draftPartition(journey), taker.take, signal);
         // The journey id and the batch number make a retried pass return the same drafts instead of drafting twice.
         const { batch } = await timedCall(drafts.timing, () => client.invoke(
           taker.take as ActionDefinition<OnboardingDraftInput, { batch: OnboardingDraftBatch }>,

@@ -5,9 +5,8 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionReviewControl, AgentRuntimeAdapter, AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { RUN_MISSED_GRACE_MS, RUN_MISSED_KEPT_MS, assertRunsWindow,
-  runHasExpired, runExpiredUntold, runsExpiryBounds, withinRunsWindow,
-  type MissedRun, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
+import { RUN_MISSED_GRACE_MS, assertRunsWindow, withinRunsWindow,
+  type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type AssistantNotice, type AssistantNoticeKind, type AssistantRule, type AssistantRuleInput, type AssistantSavedText, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
@@ -35,8 +34,6 @@ export const FOLLOW_UP_KIND = "assistant.follow-up";
  * outside the page that created it, so the sentence is written where it starts, in the language last used (FSS-69).
  */
 export type FollowUpMessageWords = Extract<AssistantSavedText, { readonly key: string }>;
-/** A missed time is kept a month after its seven days ran out, so the panel can count it as skipped on its own; then it goes. */
-const EXPIRED_KEPT_MS = 30 * 86_400_000;
 const MAX_FOLLOW_UPS_PER_WORK = 5;
 
 type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
@@ -302,11 +299,9 @@ export class AssistantFollowUps<W extends FollowUpWork> {
       const days = followUp.repeat === "daily" ? 1 : followUp.repeat === "weekly" ? 7 : 0;
       let next = days && !work?.archived ? sameLocalTimeLater(Date.parse(due), days, followUp.time_zone) : undefined;
       while (next !== undefined && next <= now.getTime()) next = sameLocalTimeLater(next, days, followUp.time_zone);
-      const { next_at: _next, missed: earlier = [], ...rest } = followUp;
-      const kept = earlier.filter(entry => entry.due_at !== due && now.getTime() - Date.parse(entry.due_at) < RUN_MISSED_KEPT_MS + EXPIRED_KEPT_MS);
-      const missed = outcome === "missed" ? [...kept, { due_at: due, missed_at: now.toISOString() }] : kept;
+      const { next_at: _next, missed: _earlier, ...rest } = followUp;
       const saved: AssistantFollowUp = { ...rest, ...(next !== undefined ? { next_at: new Date(next).toISOString() } : {}), enabled: next !== undefined,
-        last: { due_at: due, at: now.toISOString(), outcome, ...(detail ? { detail } : {}) }, ...(missed.length ? { missed } : {}) };
+        last: { due_at: due, at: now.toISOString(), outcome, ...(detail ? { detail } : {}) } };
       if (!ports.records.save(ports.actorId, saved, followUp)) return;
       if (next !== undefined && work?.session_id) await this.#enqueueCurrent(saved, work.session_id, await ports.schedule(), held && { assertCurrent: held.assertCurrent });
     } finally { held?.release(); }
@@ -318,41 +313,9 @@ export class AssistantFollowUps<W extends FollowUpWork> {
    */
   runsOverview(window: RunsWindow): RunsOverview { return followUpRuns(this.list(), window); }
 
-  /**
-   * 「现在做」 or 「跳过」 on one missed time. 现在做 starts one round the way the time itself would have (the same words and the same
-   * request id, so it cannot start twice) and does not wait for it; 跳过 only takes it off the list. A time already decided, or a
-   * follow-up or work no longer there, is `gone`. A work in the middle of a round is refused: the person tries again when it is free.
-   */
-  async decideMissed(decision: RunDecision): Promise<RunDecided> {
-    const { ports } = this, parsed = parseMissedRunId(decision.run_id);
-    const find = () => { const followUp = parsed && this.list().find(item => item.followup_id === parsed.followupId); return followUp && followUp.missed?.find(entry => Date.parse(entry.due_at) === parsed.due) ? followUp : null; };
-    const followUp = find();
-    if (!followUp || !parsed) return { state: "gone" };
-    const due = followUp.missed!.find(entry => Date.parse(entry.due_at) === parsed.due)!.due_at;
-    // Its seven days ran out before the click: it was skipped on its own, and stays counted as that until it goes.
-    if (runHasExpired(due, ports.now().getTime())) return { state: "gone" };
-    const work = whenThere(() => ports.work(followUp.work_id));
-    if (decision.decision === "run_now") {
-      if (!work || work.archived) { this.#forgetMissed(followUp.followup_id, due); return { state: "gone" }; }
-      const host = await ports.host(), state = await ports.state(host, work);
-      if (assistantRoundOpen(state)) throw assistantErrors.busy("这项工作正在进行，等这一轮结束再做");
-      if (state === "needs-check") throw assistantErrors.state("请先核对上一轮的中断结果再做");
-      if (assistantStateUnknown(state) && !await ports.executorGone(work)) throw assistantErrors.state("暂时读不到这项工作的状态，请稍后再试");
-      await ports.send(work, assistantWords("workbench.assistant-followup.scheduled-message", { label: followUp.label, text: followUp.text }), `fu-${followUp.followup_id}-${parsed.due}`, () => find() !== null);
-    }
-    return this.#forgetMissed(followUp.followup_id, due) ? { state: decision.decision === "run_now" ? "started" : "skipped" } : { state: "gone" };
-  }
-
-  /** Take one missed time off a follow-up, reading it again until the write lands on the row it read; false when it was not there. */
-  #forgetMissed(followupId: string, due: string): boolean {
-    const { ports } = this;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const current = this.list().find(item => item.followup_id === followupId);
-      if (!current?.missed?.some(entry => entry.due_at === due)) return false;
-      const { missed = [], ...rest } = current, left = missed.filter(entry => entry.due_at !== due);
-      if (ports.records.save(ports.actorId, { ...rest, ...(left.length ? { missed: left } : {}) }, current)) return true;
-    }
-    return false;
+  /** Missed follow-ups are never backfilled (User 2026-12-06 §5.3); any decision finds them gone. */
+  async decideMissed(_decision: RunDecision): Promise<RunDecided> {
+    return { state: "gone" };
   }
 
   /**
@@ -436,26 +399,18 @@ export function sameLocalTimeLater(at: number, days: number, timeZone: string | 
   return target - (wall(guess) - guess);
 }
 
-/** The follow-ups' runs in a window: the queued times in it, the missed ones still waiting, and how many ran out their seven days. */
+/** The follow-ups' runs in a window: queued upcoming times only (missed follow-ups are never backfilled, User 2026-12-06 §5.3). */
 function followUpRuns(all: readonly AssistantFollowUp[], window: RunsWindow): RunsOverview {
   assertRunsWindow(window);
-  const bounds = runsExpiryBounds(window), listed = Date.parse(bounds.listed_after);
   const run = (followUp: AssistantFollowUp, dueAt: string): ScheduledRun => ({ run_id: missedRunId(followUp.followup_id, dueAt), title: followUp.label,
     due_at: dueAt, project_id: null, open: { surface: "assistant", id: followUp.work_id }, needs: ["model"] });
   const upcoming = all.filter(item => item.enabled && item.next_at && withinRunsWindow(item.next_at, window)).map(item => run(item, item.next_at!))
     .sort((a, b) => a.due_at.localeCompare(b.due_at));
-  const times = all.flatMap(item => (item.missed ?? []).map(entry => ({ item, entry, due: Date.parse(entry.due_at) })));
-  const missed: MissedRun[] = times.filter(({ due }) => due > listed).map(({ item, entry }) => ({ ...run(item, entry.due_at), missed_at: entry.missed_at }))
-    .sort((a, b) => b.due_at.localeCompare(a.due_at));
   // The host page shows this label in the caller's language; a direct call with no text context keeps the Chinese word.
   let title = "助理定时";
   try { const word = uiText.text("workbench.runtime-panel.assistant-source"); if (word !== "workbench.runtime-panel.assistant-source") title = word; } catch { /* no text context */ }
-  return { source: { surface: "assistant", title }, upcoming, missed, expired: times.filter(({ entry }) => runExpiredUntold(entry, bounds)).length };
+  return { source: { surface: "assistant", title }, upcoming, missed: [], expired: 0 };
 }
 
-/** `followup:<followup id>:<due time in ms>`: stable for one missed time of one follow-up. */
+/** `followup:<followup id>:<due time in ms>`: stable for one occurrence of one follow-up. */
 function missedRunId(followupId: string, dueAt: string): string { return `followup:${followupId}:${Date.parse(dueAt)}`; }
-function parseMissedRunId(runId: string): { followupId: string; due: number } | null {
-  const match = /^followup:(.+):(\d+)$/u.exec(runId);
-  return match ? { followupId: match[1]!, due: Number(match[2]) } : null;
-}

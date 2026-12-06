@@ -1,11 +1,11 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
-import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, THIS_COMPUTER_SERVICES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
+import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { onHeldHomeSqliteReleased, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
@@ -138,12 +138,25 @@ export interface HostPermissions {
   close(): void;
 }
 
+const activeHomePermissions = new Map<string, LocalPermissionService>();
+
+function homeKey(home: string): string {
+  const resolved = resolve(home);
+  if (!existsSync(resolved)) return resolved;
+  try { return realpathSync(resolved); } catch { return resolved; }
+}
+
+/** The active `UnifiedPermissionService` registered for `home` by its running Host, if any. */
+export function activePermissionService(home: string): LocalPermissionService | undefined {
+  return activeHomePermissions.get(homeKey(home));
+}
+
 /**
  * The Host's one permission service. With a Home its grants live in the Home's `permissions` table. A Host without a Home (the developer
  * door, a standalone review, a Home-less MCP server) holds nothing of the person's, so its grants live in a library of its own in memory
  * and end when the Host closes; every rule, default and floor is the same (batch 113 P 0a: one permission chain, whatever the Host).
  */
-export function createHostPermissions(home: string | undefined, enabled: HostEnabledPlugins): HostPermissions {
+export function createHostPermissions(home: string | undefined, enabled: HostEnabledPlugins, options?: { readonly register?: boolean }): HostPermissions {
   let stop: (() => void) | undefined;
   const memory = home ? undefined : memoryPermissionDatabase();
   const service = createPermissionService({
@@ -167,7 +180,11 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   });
   // A Home's folder switches are read through this service while it is open (D-10); a service with no Home has none.
   const unbindDirectories = home ? bindHomeDirectoryAccess(home, service) : () => {};
+  const registered = Boolean(home && options?.register !== false);
+  const key = home ? homeKey(home) : undefined;
+  if (registered && key) activeHomePermissions.set(key, service);
   const close = () => {
+    if (registered && key && activeHomePermissions.get(key) === service) activeHomePermissions.delete(key);
     storedAllows.close();
     unbindDirectories();
     stopAborts();
@@ -448,6 +465,6 @@ export async function recordHomeEnabledConsent(service: UnifiedPermissionService
  * library is opened for this write and let go; the next Host reads it when it starts.
  */
 export async function recordShippedEnabledConsentAtHome(home: string, partitionId: string, pluginKeys: readonly string[]): Promise<void> {
-  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }));
+  const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, homePlugins: () => undefined }), { register: false });
   try { await recordShippedEnabledConsent(permissions.service, partitionId, pluginKeys); } finally { permissions.close(); }
 }

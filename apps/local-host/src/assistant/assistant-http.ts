@@ -2,8 +2,6 @@ import { assistantAttachmentImage, assistantAttachments } from "./assistant-atta
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginPageRequest } from "../plugin-page-authority.js";
-import { computerHolderFor } from "../computer/computer-surfaces.js";
-import { assertHumanReview } from "../computer/computer-policy.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
 import { scopedRoles } from "../plugin-role-offers.js";
 import { assistantLineAcceptance } from "../acceptance-review.js";
@@ -221,9 +219,6 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     characters: project => asPersonWithRoles(ports, project, where => assistantRoleCatalog(personClient(where))),
     resolveRole: project => asPersonWithRoles(ports, project, where => assistantResolveRole(personClient(where))),
     projectTitle: ports.projectTitle,
-    overviewReadable: (actor_id, workId, candidates) => ports.localHost.overviewReadable({
-      actor_id, audit_actor_id: "assistant:" + workId, actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [],
-    }, candidates),
     // Role material from the Home's registry of Agent definitions; Skills from the shared catalog, read as the person.
     methods: {
       roles: async project => {
@@ -285,7 +280,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     clear: async projectId => { await purgeAssistantProject(ports.homeDirectory, projectId, { stop: id => service.closeForProjectDeletion(id) }); } });
   // The person's attention rules are the Assistant's own actions: found like any capability, changed only on confirmation.
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), lineActions = assistantLineRegistration(() => assistantLineSource(store, taskTable, service, WEB_ACTOR,
-    review => assertHumanReview(computerHolderFor(ports.localHost)?.(), review.run?.session_id), assistantLineAcceptance(ports)));
+    () => undefined, assistantLineAcceptance(ports)));
   try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service, ports.homeDirectory,
     { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...lineActions.definitions], handlers: [...threadActions.handlers, ...relatedActions.handlers, ...lineActions.handlers] }); }
   catch (error) { hostLog.warn("assistant", "rule_actions_registration_failed", error); }
@@ -389,7 +384,7 @@ export const assistantPanelActions = {
   subtaskReview: panel("works.subtask.review", 1, "local_write", "决定指定子任务的原审批", ofSdkReview, async (entry, input, caller) => ({
     receipt: await of(entry).service.sdkSubtasks.review(input.work_id, input.parent_run_id, input.child_id,
       { ...pageBody<Omit<import("@molis-ai/molis-work-contracts/services/assistant").AssistantSdkSubtaskReview, "review_id">>(input.body), review_id: input.item }, {
-        beforeEffect: async () => { await assistantPermissionCaller(caller, entry.page).beforeEffect(); }, assertCurrent: review => { assistantPermissionCaller(caller, entry.page).assertCurrent(); assertHumanReview(computerHolderFor(entry.ports.localHost)?.(), review.run?.session_id); },
+        beforeEffect: async () => { await assistantPermissionCaller(caller, entry.page).beforeEffect(); }, assertCurrent: () => { assistantPermissionCaller(caller, entry.page).assertCurrent(); },
       }),
   })),
   cards: panel("cards", 1, "local_write", "放下页面准备的操作卡", ofPanel, (entry, { body }) => of(entry).service.offers.offerFromPage(pageBody<AssistantPageCardInput>(body), scoped(entry))),
@@ -435,8 +430,8 @@ export const assistantPanelActions = {
   review: panel("works.review", 1, "local_write", "批准或拒绝工作里的待审操作", ofReview, (entry, input, caller) => {
     const control = assistantPermissionCaller(caller, entry.page);
     const decision = { review_id: input.item, version: input.body.version, decision: input.body.decision, ...(typeof input.body.note === "string" ? { note: input.body.note } : {}) };
-    const assertReview = (review: import("@molis-ai/molis-work-contracts/services/agent-host").AgentReviewRequest) => {
-      control.assertCurrent(); assertHumanReview(computerHolderFor(entry.ports.localHost)?.(), review.run?.session_id);
+    const assertReview = () => {
+      control.assertCurrent();
     };
     return input.body.subtask === undefined ? of(entry).service.outcomes.decide(input.work_id, decision, { beforeEffect: async () => { await control.beforeEffect(); }, assertCurrent: assertReview })
       : of(entry).service.workSubtasks.review(input.work_id, { ...decision, subtask: pageBody<Pick<import("@molis-ai/molis-work-contracts/services/assistant").AssistantSubtaskReview, "subtask">>(input.body).subtask }, {

@@ -26,9 +26,8 @@ return async function createProjectAndBindRuntimeContext(
     const normalized = ports.validation.requireRoutableRuntimeWorkContext(input.context);
     const actorId = ports.validation.requiredActorId(input.actor_id);
     const displayName = ports.validation.requiredName(input.display_name);
-    if (input.binding_scope === "workspace_default") {
-      throw bindingErrors.workspace_default_unsupported("工作目录不再保存默认项目；请为当前 Session 选择项目",
-      );
+    if (input.binding_scope === "workspace_default" && !normalized.workspace) {
+      throw bindingErrors.workspace_required("设置工作目录默认项目时，Runtime 必须提供当前项目目录");
     }
     const idempotencyKey = ports.validation.requiredContextIdempotencyKey(input.idempotency_key);
     const requestFingerprint = JSON.stringify({

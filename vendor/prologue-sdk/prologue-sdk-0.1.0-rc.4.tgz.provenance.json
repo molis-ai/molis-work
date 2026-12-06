@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "16d157178c312e2604506bbea6e2b3b1a5689de6",
+    "commit": "cd6db35d22e23e2c3635c0e83c260aa2128d5e9d",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 16d157178c (Prologue PR #238, tree 6f80954a725a364027f5515ad9f044456f588d9d), the one first-parent commit after the previous package source 73e69c1e (PR #237). #238: durable resources no longer count against the shared in-memory pool (publishedBytes counts memory only; storedBytes counts durable ones, re-read after a restart; optional maxStoredBytes, unset by default); a Session purge revokes the run-record resources and the reviews it owns before deleting its run records (fork-shared runs kept until the last holder); previewPurgeMany / purgeMany; a full shared pool is its own code RESOURCE_CAPACITY_FULL, apart from RESOURCE_LIMIT_EXCEEDED. Version stays 0.1.0-rc.4. No vendor patch."
+    "note": "Official main commit cd6db35d22 (Prologue PR #240, tree 5dc2a6b310aa061a1ff84162136f7cbfaac4a0be), two first-parent commits after the previous package source 16d157178c (PR #238): #239 (docs-only Window B3 compaction spec) and #240 (Decision 70 / Molis Work 2026-12-06 §5.2: release hardcoded memory formation caps of 16 drafts, 1000 draft chars, and 200 quote chars to optional caller configuration while keeping L5 contentLimits; structured non-quote metadata retains its 4096-char budget). Version stays 0.1.0-rc.4. No vendor patch."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1802391,
-    "sha256": "a75362cc3155900c2a5507acffd6ae4863eb6058c67ff04ef7f83484ba1e5a1a",
-    "integrity": "sha512-lN36gBoXggGpzt33T0RZrD5FEbvK89Y9JRPGiETtr4z6JHuhdMe2f5sSw616547NBl712siLmJcJkGHBb1Yi6w=="
+    "bytes": 1803522,
+    "sha256": "5d8aad9c32078f2fbfe62327cdfc827f684d2d7898fce73cf1d18ee8072f1464",
+    "integrity": "sha512-Ix+N26skbCOZQuukBZC7HZ4qQWNNCRCtrYabaSbsSDZ5mtnwjsE9p3243vldOdgwePhciLFTIK90sSu9Zg8yQw=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract two independent clean archives from official main commit 16d157178c312e2604506bbea6e2b3b1a5689de6 (Prologue PR #238) via git archive.",
+      "Extract two independent clean archives from official main commit cd6db35d22e23e2c3635c0e83c260aa2128d5e9d (Prologue PR #240) via git archive.",
       "Run pnpm install --frozen-lockfile --offline --ignore-scripts, pnpm build, and pnpm -C packages/sdk pack in both clean archives using Node 24.15.0 and pnpm 11.9.0.",
       "Confirm both produced prologue-sdk-0.1.0-rc.4.tgz tarballs are byte-identical via cmp -s and record exact bytes, SHA-256, and SHA-512 integrity."
     ],
-    "packedOn": "2026-12-04",
-    "note": "Packed with Work's locked toolchain (Node 24.15.0, pnpm 11.9.0); the two packs are byte-identical. Upstream GitHub Actions Quality run 47330589443 on 16d157178c completed with success. The user confirmed 16d157178c as the second swap commit on 2026-12-04, replacing 73e69c1e."
+    "packedOn": "2026-12-06",
+    "note": "Packed with Work's locked toolchain (Node 24.15.0, pnpm 11.9.0); the two packs are byte-identical. Upstream GitHub Actions Quality run 47681998978 on PR #240 (squash-merged to cd6db35d22) completed with success. The user confirmed releasing the upstream memory caps and swapping to the resulting official main commit on 2026-12-06, replacing 16d157178c."
   }
 }

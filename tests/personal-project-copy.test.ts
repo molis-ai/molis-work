@@ -145,14 +145,12 @@ test('PCSYNC-OPT-15 S-122: atomic hidden staging never exposes partial copies, r
     /INTERRUPTED_DURING_STAGE/,
   );
   let stagedTargetId = '';
-  let stagedState = '';
   await withMolisWorkProjectCatalog({ homeDirectory: personalHome }, c => {
     const visible = c.listProjects().filter(p => p.project_id !== 'personal');
     assert.equal(visible.length, 0, 'S-122 interrupted copy never exposes a partial project in listProjects()');
     const recycled = c.recycle.list();
     assert.equal(recycled.length, 1, 'staged project stays hidden in recycle state');
     stagedTargetId = recycled[0]!.project_id;
-    stagedState = recycled[0]!.state;
   });
 
   // P2-7: interrupted hidden staged copy must NOT appear in GET /api/settings/projects/recycle
@@ -177,14 +175,14 @@ test('PCSYNC-OPT-15 S-122: atomic hidden staging never exposes partial copies, r
   const restoreWhileStaged = await fetch(`${recycleOrigin}/api/settings/projects/${encodeURIComponent(stagedTargetId)}/recycle`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ recycled: false, confirmed: true, expected_state: stagedState, operation_id: 'manual-premature-restore' }),
+    body: JSON.stringify({ recycled: false, operation_id: 'manual-premature-restore' }),
   });
   assert.equal(restoreWhileStaged.status, 409);
   assert.equal((await restoreWhileStaged.json()).code, 'actions.conflict');
 
   await assert.rejects(
     new ProjectDeletionService(withMolisWorkProjectCatalog, recyclePorts).changeRecycled(personalHome, {
-      project_id: stagedTargetId, actor_id: 'alice', operation_id: 'direct-premature-restore', expected_state: stagedState, recycled: false, confirmed: true,
+      project_id: stagedTargetId, actor_id: 'alice', operation_id: 'direct-premature-restore', recycled: false,
     }, () => {}),
     { code: 'actions.conflict' },
   );

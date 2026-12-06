@@ -217,7 +217,7 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   }
   const runtimeContext = { runtime_id: "codex", stable_work_context_id: "peq01-no-goals-ctx", host_declares_stable: true };
   await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, c => {
-    c.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+    c.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
   });
   const mcpServer = new MolisWorkServer("runtime", { databasePath: project.database_path, projectId: project.project_id, webBaseUrl: origin },
     { homeDirectory: home, runtimeContext }, host);

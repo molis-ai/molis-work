@@ -21,7 +21,7 @@ async function fixture(legacy = true) {
     const second = await catalog.createProject({ display_name: "Other project", actor_id: "user" });
     for (const [id, project] of [["first", first], ["second", second]] as const) {
       catalog.bindRuntimeContext({ context: context(id), project_id: project.project_id,
-        actor_id: `user-${id}`, user_confirmed: true });
+        actor_id: `user-${id}` });
     }
     const bindings = catalog.listRuntimeContextBindings();
     const events = catalog.listRuntimeContextBindingEvents();
@@ -59,12 +59,10 @@ test("binding changes and deletion atomically preserve metadata, events, Ledger 
     const ledger = createContextLedger(db, { authorize: () => true });
     const original = data.bindings.find((binding) => binding.stable_work_context_id === "first")!;
     const key = `work.binding_project:${original.binding_id}`;
-    const bind = (projectId: string, id = "first", confirmed = true) => catalog.bindRuntimeContext({
-      context: context(id), project_id: projectId, actor_id: "changing-user",
-      user_confirmed: true, rebind_confirmed: confirmed });
-    const unbind = () => catalog.unbindRuntimeContext({ context: context("first"), actor_id: "changing-user", user_confirmed: true });
+    const bind = (projectId: string, id = "first") => catalog.bindRuntimeContext({
+      context: context(id), project_id: projectId, actor_id: "changing-user" });
+    const unbind = () => catalog.unbindRuntimeContext({ context: context("first"), actor_id: "changing-user" });
     assert.throws(() => bind("project-does-not-exist", "missing"), /项目/);
-    assert.throws(() => bind(data.second.project_id, "first", false), /确认/);
     assert.deepEqual(catalog.listRuntimeContextBindings(), data.bindings);
     assert.deepEqual(catalog.listRuntimeContextBindingEvents(), data.events);
     assert.equal(ledger.query.list(access).length, 2);
@@ -112,7 +110,7 @@ test("D0253: binding and event pages retain all projects and narrow inside the o
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: data.homeDirectory });
   try {
     for (let n = 0; n < 405; n++) catalog.bindRuntimeContext({ context: context(`page-${String(n).padStart(3, "0")}`),
-      project_id: n % 2 ? data.second.project_id : data.first.project_id, actor_id: "page-owner", user_confirmed: true });
+      project_id: n % 2 ? data.second.project_id : data.first.project_id, actor_id: "page-owner" });
     const pages = [0, 200, 400].map(offset => catalog.listRuntimeContextBindings({ limit: 200, offset }));
     assert.deepEqual(pages.map(page => page.length), [200, 200, 7]);
     assert.equal(new Set(pages.flat().map(binding => binding.binding_id)).size, 407);
@@ -124,7 +122,7 @@ test("D0253: binding and event pages retain all projects and narrow inside the o
     assert.deepEqual(catalog.listRuntimeContextBindings({ limit: 200, offset: 0, project_id: "another-project" }), []);
     const events = [0, 200, 400].flatMap(offset => catalog.listRuntimeContextBindingEvents(undefined, { limit: 200, offset }));
     assert.equal(new Set(events.map(event => event.event_id)).size, 407);
-    catalog.bindRuntimeContext({ context: context("page-000"), project_id: data.second.project_id, actor_id: "page-owner", user_confirmed: true, rebind_confirmed: true });
+    catalog.bindRuntimeContext({ context: context("page-000"), project_id: data.second.project_id, actor_id: "page-owner" });
     const history = catalog.listRuntimeContextBindingEvents(context("page-000"), { limit: 200, offset: 0, project_id: data.first.project_id });
     assert.deepEqual(history.map(event => event.type), ["context.bound", "context.rebound"], "a source project retains the event that moved its binding away");
     assert.ok(catalog.listRuntimeContextBindingEvents(undefined, { limit: 200, offset: 0, project_id: data.first.project_id }).every(event => event.project_id === data.first.project_id || event.previous_project_id === data.first.project_id));

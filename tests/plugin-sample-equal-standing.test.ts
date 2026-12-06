@@ -105,7 +105,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   // P1-4: real MolisWorkServer context_resolve aggregates the sample plugin's resume.summary section.
   const runtimeContext = { runtime_id: "codex", stable_work_context_id: "sample-standing-ctx", host_declares_stable: true };
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, catalog => {
-    catalog.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+    catalog.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
   });
   await home.grant("runtime:codex", project.project_id, [view("resume.summary")].map((item: ActionView) => ({ capability_id: item.capability_id, version: item.version })));
   const runtimeServer = new MolisWorkServer("runtime", {
@@ -501,7 +501,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   // 3. resume_summary: aggregated by real MolisWorkServer context_resolve.
   const runtimeContext = { runtime_id: "codex", stable_work_context_id: "sbx-standing-ctx", host_declares_stable: true };
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, catalog => {
-    catalog.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+    catalog.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
   });
   const resumeView = byId("resume.summary");
   await home.grant("runtime:codex", project.project_id, [{ capability_id: resumeView.capability_id, version: resumeView.version }]);

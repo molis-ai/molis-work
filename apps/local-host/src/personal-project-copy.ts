@@ -229,14 +229,11 @@ export async function executeLocalProjectsCopy(
         await context.targetWithCatalog({ homeDirectory: context.targetHome }, async catalog => {
           check();
           if (catalog.recycle.isRecycled(project.targetId)) {
-            const observed = catalog.recycle.inspect(project.targetId);
             await catalog.commit(() => catalog.recycle.change({
               project_id: project.targetId,
               recycled: false,
-              confirmed: true,
               actor_id: context.actorId,
               operation_id: `copy-publish:${input.operationId}:${project.targetId}`,
-              expected_state: observed.state,
             }, check));
           }
         });

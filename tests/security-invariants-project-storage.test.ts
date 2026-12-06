@@ -293,7 +293,7 @@ test("SSC-21 S-102 a receipt edited to name a project still in the catalog never
     const live = await catalog.createProject({ display_name: "还在用的项目", actor_id: "tester" });
     const recycled = await catalog.createProject({ display_name: "在回收站里的项目", actor_id: "tester" });
     await catalog.commit(() => catalog.recycle.change({ project_id: recycled.project_id, actor_id: "tester", operation_id: "recycle-one",
-      expected_state: catalog.recycle.inspect(recycled.project_id).state, recycled: true, confirmed: true }, () => undefined));
+      recycled: true }, () => undefined));
     for (const project of [live, recycled]) {
       mkdirSync(join(outputs, project.project_id), { recursive: true });
       writeFileSync(join(outputs, project.project_id, "work.md"), "in use");

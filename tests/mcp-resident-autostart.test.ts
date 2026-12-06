@@ -88,11 +88,11 @@ test("RAC-625 RAC-626 RAC-628 RAC-629: installed MCP cold start, contention, can
     await f.reset(); const count = (await readdir(f.attempts)).length;
     const a = await f.connect("cancel-session"), eof = await f.connect("eof-session"), survivor = await f.connect("survivor-session");
     a.notify({ id: 70, method: "tools/call", params: { name: "molis_work_v1_context_create_and_bind", arguments: {
-      display_name: "取消绝不创建", user_confirmed: true, idempotency_key: "cancelled-create" } } });
+      display_name: "取消绝不创建", idempotency_key: "cancelled-create" } } });
     await waitUntil(async () => (await readdir(f.attempts)).length >= count + 1);
     a.notify({ method: "notifications/cancelled", params: { requestId: 70 } });
     assert.deepEqual((await a.request("ping").promise).result, {});
-    const abandoned = tool(eof, "context_create_and_bind", { display_name: "EOF绝不创建", user_confirmed: true, idempotency_key: "eof-create" });
+    const abandoned = tool(eof, "context_create_and_bind", { display_name: "EOF绝不创建", idempotency_key: "eof-create" });
     const rejected = assert.rejects(abandoned, /MCP closed/);
     await waitUntil(async () => (await readdir(f.attempts)).length >= count + 2);
     const start = performance.now(); await eof.close(); await rejected; assert.ok(performance.now() - start < 3000);
@@ -144,9 +144,9 @@ test("RAC-625 RAC-626 RAC-628 RAC-629: installed MCP cold start, contention, can
     for (const params of [
       { name: "not_a_tool", arguments: {} },
       { name: "molis_work_v1_context_resolve", arguments: false },
-      { name: "molis_work_v1_context_bind", arguments: { project_id: "x", user_confirmed: "yes" } },
+      { name: "molis_work_v1_context_bind", arguments: { project_id: "x", binding_scope: "everywhere" } },
       { name: "molis_work_v1_context_resolve", arguments: { command: "/bin/echo", home: "/tmp/elsewhere", port: 9999 } },
-      { name: "molis_work_v1_context_bind", arguments: { project_id: "x", user_confirmed: true, actor_id: "forged" } },
+      { name: "molis_work_v1_context_bind", arguments: { project_id: "x", actor_id: "forged" } },
     ]) {
       const answer = await peer.request("tools/call", params).promise;
       if (params.arguments === false) {

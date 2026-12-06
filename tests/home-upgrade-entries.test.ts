@@ -132,7 +132,7 @@ test("UPG1-16: a project in the recycle bin is upgraded with the rest, and opens
   captureLog(t);
   const change = async (operation_id: string, recycled: boolean) => {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: f.home });
-    try { await catalog.commit(() => catalog.recycle.change({ project_id: id, actor_id: "fixture", operation_id, expected_state: catalog.recycle.inspect(id).state, recycled, confirmed: true }, () => {})); }
+    try { await catalog.commit(() => catalog.recycle.change({ project_id: id, actor_id: "fixture", operation_id, recycled }, () => {})); }
     finally { catalog.close(); }
   };
   await change("to-the-bin", true);

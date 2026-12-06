@@ -415,7 +415,6 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
         assert.equal(unresolved.context.workspace.canonical_path, await realpath(directory));
         const bound = await firstMcp.call("molis_work_v1_context_bind", {
           project_id: created.project.project_id,
-          user_confirmed: true,
         }) as { connection: { project_id: string } };
         assert.equal(bound.connection.project_id, created.project.project_id);
         assert.equal("board_id" in bound.connection, false, "a connection names the project once");
@@ -520,7 +519,6 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
         assert.deepEqual(genericSuggested.suggested_projects.map((project: { project_id: string }) => project.project_id), [created.project.project_id]);
         const genericBound = await genericMcp.call("molis_work_v1_context_bind", {
           project_id: created.project.project_id,
-          user_confirmed: true,
         }, genericSessionA);
         assert.equal(genericBound.connection.project_id, created.project.project_id);
         const genericResolved = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA);

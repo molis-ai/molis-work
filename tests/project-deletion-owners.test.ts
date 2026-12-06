@@ -201,7 +201,7 @@ test("RAC-2457 deleting a project through the catalog removes the directory reco
     mkdirSync(shared, { recursive: true });
     const bind = (projectId: string, workspace: string, thread: string) => catalog.bindRuntimeContext({
       context: { runtime_id: "codex", stable_work_context_id: thread, host_declares_stable: true, workspace: { canonical_path: workspace, realpath_verified: false } },
-      project_id: projectId, actor_id: "test-user", user_confirmed: true,
+      project_id: projectId, actor_id: "test-user",
     });
     bind(gone, alone, "thread-alone");
     bind(gone, shared, "thread-shared-1");

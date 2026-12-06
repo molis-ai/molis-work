@@ -163,7 +163,7 @@ test('PCSYNC-20 recycle refuses active work and fences Runtime and PTY starts un
   const work=new Promise<void>(resolve=>{endWork=resolve;});
   const active=resident.localHost.withProject(reference,async()=>{started();await work;},{activatePlugins:false});
   await startedWork;
-  const input={project_id:project.project_id,actor_id:'test-user',operation_id:'recycle-live',expected_state:catalog.recycle.inspect(project.project_id).state,recycled:true,confirmed:true};
+  const input={project_id:project.project_id,actor_id:'test-user',operation_id:'recycle-live',recycled:true};
   let released=0,finishRelease!:()=>void,releaseStarted!:()=>void;
   const releasing=new Promise<void>(resolve=>{releaseStarted=resolve;});
   const releaseWait=new Promise<void>(resolve=>{finishRelease=resolve;});
@@ -198,7 +198,7 @@ test('PCSYNC-20 recycle refuses active work and fences Runtime and PTY starts un
   const blocked=await openPage();
   assert.notEqual(blocked.status,200);assert.match(await blocked.text(),/找不到.*项目|project_not_found/);
   assert.equal(existsSync(project.database_path),true);
-  const restored=await service.changeRecycled(home,{...input,operation_id:'restore-live',expected_state:archived.state,recycled:false},()=>{});
+  const restored=await service.changeRecycled(home,{...input,operation_id:'restore-live',recycled:false},()=>{});
   assert.equal(restored.recycled,false);assert.equal(released,1,'restoration never starts or stops execution');
   assert.equal((await service.changeRecycled(home,input,()=>{})).recycled,true,'old archive receipt cannot archive the restored project again');
   await resident.localHost.withProject(reference,()=>undefined,{activatePlugins:false});
@@ -737,14 +737,10 @@ test("P2-6 finalizeExpiredPersonalProject replays committed deletion receipts by
   const ports: ProjectDeletionPorts = { isPanelAlive: () => false, isProjectBusy: () => false, async releaseProject() {} };
   const service = new ProjectDeletionService(withCatalog, ports);
 
-  const observed = catalog.recycle.inspect(project.project_id);
   await service.changeRecycled(home, {
     project_id: project.project_id,
     actor_id: "alice",
-    operation_id: "p2-6-recycle",
-    expected_state: observed.state,
-    recycled: true,
-    confirmed: true,
+    operation_id: "p2-6-recycle", recycled: true,
   }, () => {});
 
   // First finalization commits the DB deletion (clearing project_recycle), then we simulate interrupted post-commit cleanup

@@ -24,29 +24,27 @@ test("S-07 RAC-105-A-09: shipped stdio shares the resident Home for context tool
   const peer = await peers.start(join(resident.home, "agent-runtime"));
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
   const forgedBeforeAlias = await client.callTool({ name: "molis_work_v1_context_bind",
-    arguments: { project_id: projects.two.project_id, user_confirmed: true, actor_id: "fixture-user" }, _meta: { "molis-work/sessionId": "refused-native-session" } });
+    arguments: { project_id: projects.two.project_id, actor_id: "fixture-user" }, _meta: { "molis-work/sessionId": "refused-native-session" } });
   assert.equal(forgedBeforeAlias.isError, true); assert.match(JSON.stringify(forgedBeforeAlias), /mcp.unexpected_field/);
   assert.equal(await resident.catalog({ homeDirectory: resident.home }, catalog => catalog.terminalPanels.get(projects.panel.panel_id)?.host_session_id), null,
     "a tool-supplied actor is refused before the protocol Session alias writes anything");
   type Resolution = { status: string; connection: { project_id: string } | null };
   assert.equal((await contextTool<Resolution>(client, "context_resolve")).connection?.project_id, projects.one.project_id);
-  const refused = await client.callTool({ name: "molis_work_v1_context_bind", arguments: { project_id: projects.two.project_id, user_confirmed: true } });
-  assert.equal(refused.isError, true); assert.match(JSON.stringify(refused), /rebind_confirmation_required/);
-  const switched = await contextTool<Resolution>(client, "context_bind", { project_id: projects.two.project_id, user_confirmed: true, rebind_confirmed: true });
+  const switched = await contextTool<Resolution>(client, "context_bind", { project_id: projects.two.project_id });
   assert.equal(switched.connection?.project_id, projects.two.project_id);
-  await contextTool(client, "context_unbind", { user_confirmed: true });
+  await contextTool(client, "context_unbind", {});
   const workspace = await mkdtemp(join(tmpdir(), "home-context-rejection-workspace-"));
   t.after(() => rm(workspace, { recursive: true, force: true }));
   const rejection = await homeContextStdio(t, { ...resident, workContext: "fresh-rejection-session", sessionTitle: "已有项目", workspace });
   const suggestions = await contextTool<{ suggested_projects: Array<{ project_id: string }> }>(rejection, "context_resolve");
   assert.ok(suggestions.suggested_projects.some(project => project.project_id === projects.one.project_id));
-  assert.equal((await contextTool<{ changed: boolean }>(rejection, "context_reject_suggestion", { project_id: projects.one.project_id, user_confirmed: true })).changed, true);
+  assert.equal((await contextTool<{ changed: boolean }>(rejection, "context_reject_suggestion", { project_id: projects.one.project_id })).changed, true);
   await rejection.close();
-  const input = { display_name: "真正由常驻服务创建", user_confirmed: true, idempotency_key: "create-from-real-stdio" };
+  const input = { display_name: "真正由常驻服务创建", idempotency_key: "create-from-real-stdio" };
   const created = await contextTool<Resolution>(client, "context_create_and_bind", input);
   assert.ok(created.connection);
   assert.equal((await contextTool<Resolution>(client, "context_create_and_bind", input)).connection?.project_id, created.connection.project_id);
-  const forged = await client.callTool({ name: "molis_work_v1_context_bind", arguments: { project_id: projects.one.project_id, user_confirmed: true, rebind_confirmed: true, actor_id: "fixture-user" } });
+  const forged = await client.callTool({ name: "molis_work_v1_context_bind", arguments: { project_id: projects.one.project_id, actor_id: "fixture-user" } });
   assert.equal(forged.isError, true); assert.match(JSON.stringify(forged), /mcp.unexpected_field/);
   await contextTool(client, "context_list_projects", {}, { "molis-work/sessionId": "late-native-session" });
   const persisted = await resident.catalog({ homeDirectory: resident.home }, catalog => ({
@@ -59,7 +57,7 @@ test("S-07 RAC-105-A-09: shipped stdio shares the resident Home for context tool
   const deleted = await contextTool<{ deletion: { actor_id: string } }>(client, "project_delete", { project_id: created.connection.project_id, delete_confirmed: true, idempotency_key: "delete-from-real-stdio" });
   assert.equal(deleted.deletion.actor_id, `runtime:codex:${projects.panel.panel_id}`);
   await contextTool(client, "project_delete", { project_id: created.connection.project_id, delete_confirmed: true, idempotency_key: "delete-from-real-stdio" });
-  await contextTool(client, "context_bind", { project_id: projects.two.project_id, user_confirmed: true });
+  await contextTool(client, "context_bind", { project_id: projects.two.project_id });
   await client.close();
   const restarted = await homeContextStdio(t, { ...resident, workContext: projects.panel.panel_id });
   assert.ok((await restarted.listTools()).tools.some(tool => tool.name === "molis_work_v1_context_resolve"));
@@ -74,7 +72,7 @@ test("S-03/S-07 RAC-105-A-10: context transport refuses foreign authority, open 
   const metadata = { runtimeContext: { runtime_id: "codex", stable_work_context_id: "wire-session", host_declares_stable: true } };
   const protocol = { runtimeSessionId: "wire-native", runtimeSessionIdSource: "threadId" };
   const envelope = { operation: "tool", home_id: homeId, instance_id: resident.host.instanceId, metadata, protocol, call_id: randomUUID(),
-    tool: { name: "molis_work_v1_context_create_and_bind", arguments: { display_name: "forbidden", user_confirmed: true, idempotency_key: "forbidden-create" } } };
+    tool: { name: "molis_work_v1_context_create_and_bind", arguments: { display_name: "forbidden", idempotency_key: "forbidden-create" } } };
   const send = (body: unknown, headers: Record<string, string> = {}, raw?: string) => fetch(endpoint, { method: "POST", headers: {
     origin: resident.origin, "content-type": "application/json", "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID(), ...headers,
   }, body: raw ?? JSON.stringify(body) });

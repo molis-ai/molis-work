@@ -306,20 +306,23 @@ test('PCSYNC-16 cloud history is discoverable without local history, paginated a
   assert.equal(await b.evaluate('window.historyPurges.length'),0,'PTR-01 retained cloud versions cannot be purged by the trial UI');
 });
 
-test('PCSYNC-20 personal project recycle UI binds confirmation to the observed state and reuses its operation identity',{timeout:60000},async t=>{
+test('PCSYNC-20 personal project recycle UI acts on one click, reuses its operation identity on retry, and offers the undo',{timeout:60000},async t=>{
  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch.bind(window);window.recycleCalls=[];window.fetch=async(input,init={})=>{const path=new URL(String(input),location.href).pathname;
  if(path==='/api/sync')return Response.json({available:true,policy:{spaceId:'personal-test',revision:1,selections:[]},device:{automatic:false},collections:[],unavailable:[],progress:{selected:0,pending:0,conflicts:0,waiting:0,failures:0,unavailable:0,complete:false}});
- if(path==='/api/settings/projects/recycle')return Response.json({items:[{project_id:'p',display_name:'Project original',recycled:false,state:'a'.repeat(64)}]});
- if(path==='/api/settings/projects/p/recycle'){window.recycleCalls.push(JSON.parse(init.body));if(window.recycleCalls.length===1)return Response.json({error:'retry this operation'},{status:503});return Response.json({recycled:true});}
+ if(path==='/api/settings/projects/recycle')return Response.json({items:[{project_id:'p',display_name:'Project original',recycled:false}]});
+ if(path==='/api/settings/projects/p/recycle'){window.recycleCalls.push(JSON.parse(init.body));if(window.recycleCalls.length===1)return Response.json({error:'retry this operation'},{status:503});return Response.json({project_id:'p',display_name:'Project original',recycled:true});}
  return original(input,init);};})();`},b.sessionId);
  await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/settings/sync'},b.sessionId));await b.waitFor("document.querySelector('[data-sync-projects]')?.hidden===false");
  await b.click('[data-sync-projects]');await b.waitFor("[...document.querySelectorAll('dialog[open] h3')].some(el=>el.textContent==='Project original')");
- await b.evaluate("[...document.querySelectorAll('dialog[open] button')].find(el=>el.textContent==='移入回收站').click()");await b.waitFor("document.querySelectorAll('dialog[open]').length===2");assert.equal(await b.evaluate('window.recycleCalls.length'),0);
- await b.evaluate("[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('footer button').click()");await b.waitFor('window.recycleCalls.length===1');
- await b.waitFor("[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('[role=alert]')?.textContent.includes('retry this operation')");
- await b.evaluate("[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('footer button').click()");await b.waitFor('window.recycleCalls.length===2');
- const calls=await b.evaluate<Array<{operation_id:string;expected_state:string;confirmed:boolean}>>('window.recycleCalls');assert.deepEqual(calls[0],calls[1]);assert.equal(calls[0]!.expected_state,'a'.repeat(64));assert.equal(calls[0]!.confirmed,true);
+ const click=(label:string)=>b.evaluate(`[...document.querySelectorAll('dialog[open] button')].find(el=>el.textContent===${JSON.stringify(label)}).click()`);
+ // D-16: no confirmation sheet; the click sends the request, and a failure shows in the row.
+ await click('移入回收站');await b.waitFor('window.recycleCalls.length===1');assert.equal(await b.evaluate("document.querySelectorAll('dialog[open]').length"),1);
+ await b.waitFor("document.querySelector('dialog[open] .settings-section [role=alert]')?.textContent.includes('retry this operation')");
+ await click('移入回收站');await b.waitFor('window.recycleCalls.length===2');
+ const calls=await b.evaluate<Array<Record<string,unknown>>>('window.recycleCalls');assert.deepEqual(calls[0],calls[1]);assert.deepEqual(Object.keys(calls[0]!).sort(),['operation_id','recycled']);
+ // The row now offers the opposite action, which is the undo.
+ await b.waitFor("[...document.querySelectorAll('dialog[open] button')].some(el=>el.textContent==='恢复项目')");
 });
 
 test('PCSYNC-27 resident indicator reports conflict and offline states without showing a completed claim',{timeout:60000},async t=>{

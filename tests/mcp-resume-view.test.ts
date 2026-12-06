@@ -90,7 +90,7 @@ test("context_resolve shows Goals' own pick as the focus and writes no Session",
     };
     catalog.bindRuntimeContext({
       context: runtimeHost.runtimeContext, project_id: project.project_id,
-      actor_id: "focus-user", user_confirmed: true,
+      actor_id: "focus-user",
     });
     catalog.close();
     host = createMolisWorkLocalHost({ homeDirectory: directory });

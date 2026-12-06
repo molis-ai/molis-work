@@ -66,7 +66,6 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
         context: { runtime_id: "claude-code", stable_work_context_id: "ctx-tool", host_declares_stable: true, workspace: { canonical_path: toolDir, realpath_verified: true } },
         project_id: alpha.project_id,
         actor_id: "runtime:claude-code",
-        user_confirmed: true,
       }),
     ),
   );

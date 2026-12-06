@@ -377,7 +377,6 @@ async function catalogFixture() {
       },
       project_id: created.project_id,
       actor_id: "test-user",
-      user_confirmed: true,
       binding_scope: "session",
     });
     // Goals and Feed actions honor the project's enabled plugins; these journeys use both, so the project has them.

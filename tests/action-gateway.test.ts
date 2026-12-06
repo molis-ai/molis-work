@@ -54,7 +54,7 @@ test("official MCP process uses the shared Host registry and durable writes with
   const sdk = new Client({ name: "untrusted-name", version: "1" });
   await host.configurePersonalPlanning(home, withCatalog)({ homeDirectory: home }, catalog => catalog.bindRuntimeContext({
     context: { runtime_id: "gateway", stable_work_context_id: "gateway-session", host_declares_stable: true },
-    project_id: project.project_id, actor_id: "user", user_confirmed: true,
+    project_id: project.project_id, actor_id: "user",
   }));
   const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx",
     fileURLToPath(new URL("../apps/desktop/launchers/mcp/server.ts", import.meta.url))], env: {
@@ -313,7 +313,7 @@ test("RAC-105-A-09 RAC-625: production stdio lists context tools offline and rep
     assert.equal(result.isError, true, JSON.stringify(result));
     assert.match(JSON.stringify(result), /mcp.startup_entry_missing/);
     const create = await sdk.callTool({ name: "molis_work_v1_context_create_and_bind", arguments: {
-      display_name: "Must not be created offline", user_confirmed: true, idempotency_key: "offline-create",
+      display_name: "Must not be created offline", idempotency_key: "offline-create",
     } });
     assert.equal(create.isError, true);
     assert.match(JSON.stringify(create), /mcp.startup_entry_missing/);

@@ -40,7 +40,7 @@ test("official MCP connection summaries obey live action grants, preserve bindin
     await actions.invoke(goalsActions.create, { goal_id: "CONTEXT-SECRET", title: "Authorized goal content", idempotency_key: "create-context" });
     await actions.invoke(projectGuidanceActions.add, { kind: "constraint", content: "Authorized project instruction", reason: "Fixture",
       confirmation_summary: "Exact instruction confirmed", user_confirmed: true, idempotency_key: "guidance-context" });
-    await withHostCatalog({ homeDirectory: home }, c => c.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: "user", user_confirmed: true }));
+    await withHostCatalog({ homeDirectory: home }, c => c.bindRuntimeContext({ context: runtimeContext, project_id: project.project_id, actor_id: "user" }));
     const bindingsBefore = await withHostCatalog({ homeDirectory: home }, c => c.listRuntimeContextBindings());
     const cursorBefore = await host.withProject(ref, r => r.store.eventCursor(project.project_id));
     await sdk.connect(new StdioClientTransport({ command: process.execPath,
@@ -91,16 +91,14 @@ test("official MCP connection summaries obey live action grants, preserve bindin
     disabled = false;
     assert.deepEqual(await withHostCatalog({ homeDirectory: home }, c => c.listRuntimeContextBindings()), bindingsBefore);
     assert.equal(await host.withProject(ref, r => r.store.eventCursor(project.project_id)), cursorBefore, "read-only recovery never claims work or rewrites project facts");
-    result = await contextCall("molis_work_v1_context_bind", { project_id: second.project_id,
-      user_confirmed: true, rebind_confirmed: true });
+    result = await contextCall("molis_work_v1_context_bind", { project_id: second.project_id });
     assert.equal(result.connection.project_id, second.project_id); assert.deepEqual(result.resume, none);
     assert.doesNotMatch(JSON.stringify(result), /CONTEXT-SECRET|Authorized goal content/);
     result = await contextCall("molis_work_v1_context_create_and_bind", { display_name: "New ungranted project",
-      user_confirmed: true, rebind_confirmed: true, idempotency_key: "new-context-project" });
+      idempotency_key: "new-context-project" });
     assert.equal(result.status, "bound"); assert.notEqual(result.connection.project_id, project.project_id);
     assert.equal(result.project_guidance, null); assert.deepEqual(result.resume, none);
-    await contextCall("molis_work_v1_context_bind", { project_id: project.project_id,
-      user_confirmed: true, rebind_confirmed: true });
+    await contextCall("molis_work_v1_context_bind", { project_id: project.project_id });
     await grant(projectGuidanceActions.read.capability_id, true);
     const offlineBindings = await withHostCatalog({ homeDirectory: home }, c => c.listRuntimeContextBindings());
     await served.close();

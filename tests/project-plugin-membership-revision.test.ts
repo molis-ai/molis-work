@@ -276,8 +276,7 @@ test("BL-project-membership-revision-read the member list matches the unversione
 
   const recycle = f.projects.recycle;
   recycle.change({
-    project_id: otherProjectId, actor_id: actorId, operation_id: "recycle-1",
-    expected_state: recycle.inspect(otherProjectId).state, recycled: true, confirmed: true,
+    project_id: otherProjectId, actor_id: actorId, operation_id: "recycle-1", recycled: true,
   }, () => {});
   assert.throws(() => projects.query.projectPluginMembership(otherProjectId), { code: "catalog.project_not_found" });
   assert.throws(() => get(otherProjectId), { code: "catalog.project_not_found" });

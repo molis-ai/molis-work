@@ -83,7 +83,7 @@ test("UPP-02 S-personal-partition-reserved creating, sync receiving, copy stagin
       "a whole-project copy stages only under a fresh copy id; the record it prepares refuses the reserved id too (below)");
     assert.throws(() => catalog.renameProject(PERSONAL_SPACE_PROJECT_ID, "改名", "local-person", "个人空间"), refused);
     assert.throws(() => catalog.recycle.check({ project_id: PERSONAL_SPACE_PROJECT_ID, actor_id: "local-person", operation_id: "recycle-personal",
-      expected_state: "0".repeat(64), recycled: true, confirmed: true }), refused);
+      recycled: true }), refused);
     assert.throws(() => catalog.recycle.stageHidden(PERSONAL_SPACE_PROJECT_ID), refused);
     await assert.rejects(catalog.deleteProject({ project_id: PERSONAL_SPACE_PROJECT_ID, actor_id: "local-person", delete_confirmed: true,
       idempotency_key: "delete-personal", output_files: "keep" }), refused);
@@ -161,9 +161,7 @@ test("UPP-02 S-personal-partition-reserved service-layer deletion, recycle, sync
         project_id: id,
         actor_id: LOCAL_PERSON_ACTOR_ID,
         operation_id: "service-recycle-personal",
-        expected_state: "0".repeat(64),
         recycled: true,
-        confirmed: true,
       }, () => {}),
       refused,
       `changeRecycled(${JSON.stringify(id)})`,

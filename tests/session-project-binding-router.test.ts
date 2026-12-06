@@ -67,14 +67,12 @@ test("W1-18-SESSION-CONFIRM-01 formal MCP requires confirmation, restores that S
     assert.equal(fresh.status, "suggested"); assert.equal(fresh.connection, null);
     assert.deepEqual(fresh.suggested_projects.map((item: { project_id: string }) => item.project_id), [project.project_id]);
     assert.deepEqual(catalog.listRuntimeContextBindings(), []);
-    assert.equal((await call("molis_work_v1_context_bind", { project_id: project.project_id, user_confirmed: false })).isError, true);
-    assert.deepEqual(catalog.listRuntimeContextBindings(), []);
-    const bound = await call("molis_work_v1_context_bind", { project_id: project.project_id, user_confirmed: true });
+    const bound = await call("molis_work_v1_context_bind", { project_id: project.project_id });
     assert.equal(bound.isError, false, bound.content[0]?.text);
     assert.equal(JSON.parse(bound.content[0]!.text).connection.project_id, project.project_id);
     await server.close(); server = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, host, localHost);
     const restored = await resolve(); assert.equal(restored.status, "bound"); assert.equal(restored.connection.project_id, project.project_id);
-    const unbound = await call("molis_work_v1_context_unbind", { user_confirmed: true }); assert.equal(unbound.isError, false, unbound.content[0]?.text);
+    const unbound = await call("molis_work_v1_context_unbind", {}); assert.equal(unbound.isError, false, unbound.content[0]?.text);
     const after = await resolve(); assert.equal(after.status, "suggested"); assert.equal(after.connection, null);
     await server.close();
     server = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, { ...host, runtimeContext: { ...host.runtimeContext, stable_work_context_id: "new-session" } }, localHost);

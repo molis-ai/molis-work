@@ -218,7 +218,6 @@ test("SRB-14 S-sessions-person-decides: Project Settings distinguishes tool-brou
         },
         project_id: proj.project_id,
         actor_id: "runtime:claude-code",
-        user_confirmed: true,
       }),
     ),
   );

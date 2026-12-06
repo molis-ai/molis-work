@@ -762,8 +762,7 @@ test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists
   assert.ok(enabledBefore.includes(DATASET));
 
   const catalog = f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog);
-  await catalog.withCatalog({ homeDirectory: f.home }, value => value.commit(() => value.recycle.change({ project_id: a.project_id, actor_id: "test", operation_id: "recycle-a",
-    expected_state: value.recycle.inspect(a.project_id).state, recycled: true, confirmed: true }, () => {})));
+  await catalog.withCatalog({ homeDirectory: f.home }, value => value.commit(() => value.recycle.change({ project_id: a.project_id, actor_id: "test", operation_id: "recycle-a", recycled: true }, () => {})));
   assert.equal(await catalog.withCatalog({ homeDirectory: f.home }, value => value.listPartitions().some(item => item.project_id === a.project_id)), false, "the catalog no longer lists A");
 
   assert.deepEqual(await host.refresh(a.project_id), [], "a round with unknown membership switches nothing");
@@ -813,9 +812,8 @@ test("UPP-21 S-partition-isolation recycling a project, here or by a synced recy
 
   // ① The product entry: the recycle route of the settings page.
   const catalog = f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog);
-  const stateOf = (projectId: string) => catalog.withCatalog({ homeDirectory: f.home }, value => value.recycle.inspect(projectId).state);
   const recycle = async (recycled: boolean, operation: string) => f.request(`/api/settings/projects/${here.project_id}/recycle`, { method: "POST",
-    body: { recycled, confirmed: true, expected_state: await stateOf(here.project_id), operation_id: operation } });
+    body: { recycled, operation_id: operation } });
   const recycled = await recycle(true, "upp21-recycle-here");
   assert.equal(recycled.status, 200, await recycled.clone().text());
   await closed(here, "recycled here");

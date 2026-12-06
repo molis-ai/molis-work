@@ -118,7 +118,7 @@ async function fixture(t: TestContext, defaultOpen = false) {
   const withCatalog = host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog;
   await withCatalog({ homeDirectory: home.home }, catalog => catalog.bindRuntimeContext({
     context: { runtime_id: "search-authority", stable_work_context_id: "search-authority-session", host_declares_stable: true },
-    project_id: project.project_id, actor_id: "user", user_confirmed: true,
+    project_id: project.project_id, actor_id: "user",
   }));
   const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx",
     fileURLToPath(new URL("../apps/desktop/launchers/mcp/server.ts", import.meta.url))], env: {

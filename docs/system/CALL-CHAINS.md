@@ -470,14 +470,14 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 
 **守住它的用例**：`tests/observation-layer.test.ts`、`tests/observation-management.test.ts`、`tests/work-records-settings.e2e.test.ts`、`tests/observation-agent-runs.test.ts`、`tests/observation-agent-events.test.ts`、`tests/observation-assistant-work.test.ts`、`tests/observation-coverage-plan.test.ts`、`tests/observation-grant-changes.test.ts`、`tests/observation-manual-work.test.ts`、`tests/observation-schedule-wakeups.test.ts`、`tests/observation-shell-stages.test.ts`、`tests/observation-source-classes.test.ts`、`tests/observation-workflow-steps.test.ts`、`tests/security-invariants-observation-records.test.ts`、`tests/schedule-task-runner.test.ts`（唤醒记录 `call_id`）；预算另见 `tests/call-budget.test.ts`。
 
-## 13. 技能草稿、回放与采用链（2026-11-17 补，第 42 批）
+## 13. 技能编辑、试用与保存链（2026-11-17 补，第 42 批；2026-12-05 第 113 批波 4 改为保存即生效，决定 70）
 
 | # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 | 事件与记录 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 起草 | `system.skills` 的 `skills.drafts.create@1`（`apps/local-host/src/agent-definitions/skill-workshop.ts`） | 一次真实工作的过程 → 草稿（字段、来源、一个已知答案）；不生效 | 本人或助理；助理的来源工作取调用上下文的 `audit_actor_id` | 没有文字模型/格式不对拒绝；不写技能包 | `skill_drafts`、`skill_cases` |
-| 2 | 编辑 | 设置 › 能力包页 → `/api/skills/drafts/*`（`skill-settings-http.ts`） | 字段/占位符/一句话改 → 下一修订；采用前不进目录 | 本人；`expected_revision` 防并发 | 冲突 `skills.draft_conflict`；不覆盖 | `skill_drafts` 的 revision |
-| 3 | 回放 | `skills.trials.run@1` → `HostCompleteText`（`skill-workshop.ts`） | 一个已知答案 × 入口（助理/Coding）× 版本（现在/草稿）→ 结果与判定 | 本人或这件工作里起它的助理；只调模型、无工具；动作记录来源 `trial` | 无模型 `actions.connection_required`；修订冲突不写结果 | `skill_trials`；该动作的 `action.call` 标 `trial` |
-| 4 | 采用 | `/api/plugin-trust/skills/drafts/adopt` → 安装提供方（`skill-authoring.ts` 的 `adoptDraft`） | 有已知答案的草稿先过 `untried` 门，有出入带 `accept_differences` → 签名安装「我的技能」包的下一版 | 只给本人；助理/MCP/工作流/插件页面都拒绝 | 字段/重名/回放门拒绝；草稿保留 | 已签名发布；`skill_cases` 随技能；来源 `skill_lineage` |
-| 5 | 收尾 | 页面调 `skills.settings.set@1`（`turnOffSource`） | 采用改一份后关掉原来的（按使用的地方） | 本人；关不掉如实提示 | 关不上不影响采用，页面说清 | `skill_settings` |
+| 1 | 打开表单 | 设置 › 能力包页（`apps/workbench/src/browser/kit/`）读 `skills.authored.read@1`、`skills.sources.read@1`、`skills.cases.list@1` | 自己的技能 / 别的技能的一份 / 来源的新版 → 表单字段；什么都不写 | 本人 | 读不到如实提示 | 无 |
+| 2 | 改与预览 | 页面本地改字段；`skills.authored.revise@1`、`skills.trials.run@1` → `HostCompleteText`（`apps/local-host/src/agent-definitions/skill-workshop.ts`） | 一句话改 → 改后的字段交回表单；一个已知答案 × 入口（助理/插件场景）× 两边（现在生效的或原来的/正在改的）→ 结果与判定；都不保存 | 本人；只调模型、无工具；试用的动作记录来源 `trial` | 无模型 `actions.connection_required`；回答不是技能 `skills.draft_unreadable` | 该动作的 `action.call` 标 `trial` |
+| 3 | 已知答案 | `skills.cases.{put,remove}@1`（`skill-cases.ts`） | 已保存技能的已知答案；新技能的先留在页面，保存后一起记下 | 本人；技能要是这个范围里自己的 | 超过 `SKILL_CASES_MAX` 在写入事务里拒绝 | `skill_cases` |
+| 4 | 保存 | `/api/plugin-trust/skills/authored/save` → 安装提供方（`skill-authoring.ts` 的 `saveOwnSkill`） | 字段 → 签名安装「我的技能」包的下一版，立即生效；新技能保存后就在用（本人随时可以关掉）；`lineage` 在安装的同一次提交里记下 | 只给本人；助理/MCP/工作流/插件页面都拒绝 | 字段/重名/场景不可用拒绝；来源记不下整次保存不生效 | 已签名发布；来源 `skill_lineage` |
+| 5 | 收尾 | 页面调 `skills.settings.set@1`（`turnOffSource`） | 保存改的一份后关掉原来的（按使用的地方） | 本人；关不掉如实提示 | 关不上不影响保存，页面说清 | `skill_settings` |
 
-**守住它的用例**：`tests/skill-drafts.test.ts`、`tests/security-invariants-skill-authoring.test.ts`、`tests/security-invariants-skill-authoring-ownership.test.ts`、`tests/security-invariants-plugin-pages.test.ts`、`tests/skill-authoring.e2e.test.ts`、`tests/capability-pack-board.test.ts`；观测来源见 `tests/skill-drafts.test.ts` 的「replay's own action call is recorded as a trial」。
+**守住它的用例**：`tests/skill-workshop.test.ts`、`tests/skill-save-lifecycle.test.ts`、`tests/security-invariants-skill-authoring.test.ts`、`tests/security-invariants-skill-authoring-ownership.test.ts`、`tests/security-invariants-plugin-pages.test.ts`、`tests/skill-authoring.e2e.test.ts`、`tests/skill-editor-recovery.e2e.test.ts`、`tests/capability-pack-board.test.ts`；观测来源见 `tests/skill-workshop.test.ts` 的「the try's own action call is recorded as a trial」。

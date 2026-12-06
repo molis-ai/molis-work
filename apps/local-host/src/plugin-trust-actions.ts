@@ -127,7 +127,7 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
         const rows = scope === "home" ? await installedHomePlugins(source.homePlugins()) : await installedPluginsInProject(source, projectId);
         return rows.find(({ record }) => record.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS[scope] && record.state !== "uninstalled" && record.execution === "sandbox")?.record.publisher_signature;
       } }),
-    drafts: homeAgentDefinitions(home).skillDrafts,
+    cases: homeAgentDefinitions(home).skillCases,
     draft: async (intent, caller) => {
       const scenes = await activeScopeSkillScenes(source, caller.project_id, caller.locale);
       return draftSkill(intent, model(), { signal: caller.signal, beforeDispatch: caller.beforeEffect, onReceipt: observeHostTextUsage(home, caller, SKILL_DRAFT.prompt_id) },

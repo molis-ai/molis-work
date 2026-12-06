@@ -141,9 +141,9 @@ Surface 的浏览器和电脑驱动按原 `HostSurfaceContext` 保留观察与�
 
 - Shell refresh uses the authenticated `GET /api/events` bus and its replay cursor. Derive the UUID, partition and echo identifier from the installation or page grant. Resolve named objects through the publishing installation’s local read action. Send the verified IDs together. If any object cannot be verified, send one whole-topic notice for that installation and partition with `subjects` omitted. Recheck the session, account, partition and activation for each delivery and replay. Late slice notices belong to the requesting web session and partition. The page grant names the mounted view. A direct page invocation owns its echo identifier only for that invocation. A stopped or revoked activation cannot complete a refresh or publish a late slice. See [Shell refresh delivery](#shell-refresh-delivery) for replay limits.
 
-Skill 回放结果在 Agent definitions 原事务同时复核草稿修订和本次模型使用的案例任务/材料/答案；等待中变化拒绝写结果。每条案例保留最近结果，采用按每条案例最新有效回放判断，不因其他案例重复回放要求重跑。回归 `tests/skill-drafts.test.ts`（QEA-103）包含真实公开动作交错、拒绝后的实际未写入与恢复采用。
+技能保存即生效（决定 70）：表单在页面里改，`skills.authored.save@1` 签名安装「我的技能」包的下一版；回放（`skills.trials.run@1`）与「告诉助理怎么改」（`skills.authored.revise@1`）只调文字模型、什么都不保存。已知答案挂在已保存的技能上（`skill-cases.ts`，每个技能至多 `SKILL_CASES_MAX` 个，数量在写入事务里核）。回归 `tests/skill-workshop.test.ts`。
 
-同一 Skill 草稿采用期间由原 Home store 占用至签名安装与同步结算结束，其他项目及已启动模型的尾写在 store 拒绝；失败/取消释放，其他草稿不受影响。案例改写/删除与旧回放清理共用原事务，仅改标题保留有效回放。回归 `tests/skill-adoption-lifecycle.test.ts`（QEA-104/105）和 `tests/skill-drafts.test.ts`（QEA-106）；此约束不声称包安装与草稿库跨崩溃原子提交。
+保存一份复制来的技能时，来源（`skill_lineage`）在安装的同一次提交里记下；记不下就整次保存不生效。回归 `tests/skill-save-lifecycle.test.ts`（QEA-118/119）；此约束不声称包安装与 Agent definitions 库跨崩溃原子提交。
 
 助理候选卡的接受/拒绝从 HTTP 响应绑定同次取消信号，再交 Memory 公开动作；断连后原 SDK 提交检查拒绝晚写，不另做回滚或自动重试。定向回归 `tests/security-invariants-assistant-memory-candidates.test.ts`（QEA-49）覆盖真实候选、接受/拒绝取消、正式记忆/流水账不变及新请求恢复。
 
@@ -413,7 +413,7 @@ WORK-06 的个人/租户选择、定向邀请、角色管理、交接与平台�
 
 场景执行与 required_scene 依赖按原场景引用查询，普通 usages 只投影实际绑定的判断；推荐来源为 subject-offers 时仍查询完整授权目录。Host 策略与 Kernel 当前授权各自负责原边界，不缓存跨等待的批准。Inbox 批量更新通过同一生产路径验证，见 quality-experience-audit QEA-90/91。
 
-Skill草稿采用由Host组合签名安装与Agent definitions结算：Home/Project共享安装生命周期先完成原目录刷新，再同步复核原授权并调用可信 `complete`，最后保存草稿/案例/来源事务；结算抛错沿原安装撤销或版本回滚，不靠下次采用猜测同名Skill已经成功。回调不来自HTTP输入，不跨异步持有SQLite事务，SQL成功后没有新的异步刷新或权限尾检。新装/升级的精确安装身份补偿、签名包及pin保留规则不变；数据库升级已提交时仍走原scope检查和激活失败处理，不把新schema退回旧代码。QEA-118采用正常设置HTTP证明真实SQL拒绝/重试，QEA-119覆盖在途异步取消、外部停用和已提交回执丢失；不声称进程崩溃时两个owner跨库原子性。
+Skill保存由Host组合签名安装与Agent definitions结算：Home/Project共享安装生命周期先完成原目录刷新，再同步复核原授权并调用可信 `complete`，最后记下复制来源；结算抛错沿原安装撤销或版本回滚，不靠下次保存猜测同名Skill已经成功。回调不来自HTTP输入，不跨异步持有SQLite事务，SQL成功后没有新的异步刷新或权限尾检。新装/升级的精确安装身份补偿、签名包及pin保留规则不变；数据库升级已提交时仍走原scope检查和激活失败处理，不把新schema退回旧代码。QEA-118用正常设置HTTP证明真实SQL拒绝/重试，QEA-119覆盖在途异步取消、外部停用和已提交回执丢失；不声称进程崩溃时两个owner跨库原子性。
 
 第 102-2 批运行与维护硬化：① 常驻宿主在控制令牌与幂等门之后暴露 `POST /api/internal/home-maintenance`（`src/home-maintenance-gateway.ts`，`S-07`），拒绝浏览器页面会话头（`x-molis-work-page-session`/`sec-fetch-site`），通过 `createOnlineHomeSnapshot` 在 Host 内在线复制整个 Home；CLI 客户端 `requestResidentHomeSnapshot` 发送令牌前先经随机 challenge HMAC `/health?challenge=` 验权，任何拒绝、启动/升级/空间切换中、冒充者或结果未知均不回退离线直开库（回归：`tests/security-invariants-home-backup.test.ts`）。② Web/LaunchAgent/CLI/Desktop 统一经 `selectAvailableHostPort`（`src/host-endpoint.ts`）优先绑定 `4173`、冲突（含 macOS 通配监听）回退 `4174–4199` 并写 `run/endpoint.json`（回归：`tests/host-endpoint.test.ts`）。③ `/health` 新增 O(1) `active_work` 计数（聚合活跃 PTY、Agent Run 与插件后台作业），供桌面端 `⌘Q` 退出前 ≤400 ms 查询。④ 原来给沙箱包跑语句的子进程与它的内存采样已随第 113 批 X-2a 删除：所有插件的项目库语句都在宿主里经同一道 `pluginStatementGuard`（`S-59`，回归：`tests/security-invariants-plugin-project-database.test.ts`）。
 

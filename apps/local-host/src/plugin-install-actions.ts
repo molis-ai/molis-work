@@ -3,13 +3,13 @@ import { PLUGIN_INSTALL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platf
 import { PLUGIN_INSTALL_WRITE, PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type PluginInstalledView, type PluginUninstallResult, type PluginUninstallTarget, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 export { PLUGIN_INSTALL_PROVIDER_ID };
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillDraftActions, skillImportActions, type SkillAuthoredFields } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillImportActions, type SkillAuthoredFields } from "@molis-ai/molis-work-contracts/services/skills";
 import { PROJECT_INSTALLATION } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assertPluginPermissionSettingsEntry } from "./plugin-consent-settings-entry.js";
 import type { BundledPluginList, PluginInstallConfirmInput, PluginInstallConfirmResult, PluginInstallPreviewInput, PluginInstallPreviewResult, PluginInstallService, ProjectPackageControl } from "./plugin-install-service.js";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { adoptDraft, type SkillAuthoringService } from "./skill-authoring.js";
-import type { SkillDraftStore } from "./agent-definitions/skill-drafts.js";
+import { saveOwnSkill, type SkillAuthoringService } from "./skill-authoring.js";
+import type { SkillCaseStore } from "./agent-definitions/skill-cases.js";
 import type { SkillImportService } from "./skill-import.js";
 
 // Installing a plugin from a signed package, as the person's own act (ac-trust T2, specs/archive/repository-anti-corruption/slices/ac-trust-install.md
@@ -146,17 +146,17 @@ export const pluginControlActions = {
 /** Importing Skills from this machine is installing the content package the import makes, so this provider offers it too (batch 08, 08-8). */
 export const pluginInstallDefinitions = (imports?: SkillImportService, authoring?: SkillAuthoring) =>
   [...Object.values(pluginInstallActions), ...Object.values(pluginControlActions), ...imports ? Object.values(skillImportActions) : [],
-    ...authoring ? [skillDraftActions.adopt, skillAuthoringActions.remove, skillAuthoringActions.draft] : []] as ActionDefinition[];
+    ...authoring ? [skillAuthoringActions.save, skillAuthoringActions.remove, skillAuthoringActions.draft] : []] as ActionDefinition[];
 
 /**
- * Writing Skills of one's own (batch 41): adopting a draft (batch 42) and removing are installing and taking off the scope's package of
- * own Skills, so this provider offers them; drafting asks the text model and writes nothing. Reading a Skill's fields and every other
- * draft action are the catalog's (`system.skills`).
+ * Writing Skills of one's own (batch 41): saving and removing are installing and taking off the scope's package of own Skills, so this
+ * provider offers them; drafting asks the text model and writes nothing. Reading a Skill's fields, its known answers, trying and its
+ * sources are the catalog's (`system.skills`).
  */
 export interface SkillAuthoring {
   service: SkillAuthoringService;
-  /** The drafts adopting reads and closes: the catalog owner's store. */
-  drafts: SkillDraftStore;
+  /** The known answers and sources a save records and a removal forgets: the catalog owner's store. */
+  cases: SkillCaseStore;
   draft(intent: string, caller: Parameters<ActionHandlerBinding["handle"]>[0]): Promise<SkillAuthoredFields>;
   draftAvailability(): ActionAvailability;
 }
@@ -210,17 +210,17 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
       }),
     ] : [],
     ...authoring ? [
-      bindActionHandler(skillDraftActions.adopt, async (input, caller) => {
-        // The person's own act alone (S-skill-authoring): an Agent may open a draft and replay it, never adopt it.
+      bindActionHandler(skillAuthoringActions.save, async (input, caller) => {
+        // The person's own act alone (S-skill-authoring): no Agent, plugin, workflow or MCP caller writes a Skill.
         const who = pluginInstallPerson(caller); await caller.beforeEffect();
-        return adoptDraft(authoring.service, authoring.drafts, input, who, caller);
+        return saveOwnSkill(authoring.service, authoring.cases, input, who, caller);
       }),
       bindActionHandler(skillAuthoringActions.remove, async (input, caller) => {
         // Removing the last one takes the package off, which is the project settings door's alone (S-94); so every removal asks that door.
         assertPluginPermissionSettingsEntry(caller);
         const who = pluginInstallPerson(caller); await caller.beforeEffect();
         const removed = await authoring.service.remove(input, who, caller);
-        authoring.drafts.forgetSkill(input.scope === "home" ? "home" : who.project_id, input.skill_id);
+        authoring.cases.forgetSkill(input.scope === "home" ? "home" : who.project_id, input.skill_id);
         return removed;
       }),
       { ...bindActionHandler(skillAuthoringActions.draft, async (input, caller) => { pluginInstallPerson(caller); return authoring.draft(input.intent, caller); }),

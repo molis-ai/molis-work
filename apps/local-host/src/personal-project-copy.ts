@@ -3,6 +3,7 @@ import { modulesProjectsContract } from "@molis-ai/molis-work-contracts/modules/
 import type { ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
 import { previewProjectCopy, executeProjectCopy, type ProjectCopyPreviewView, type ProjectCopyReceipt, type ProjectCopySource } from "@molis-ai/molis-work-service-placement";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
+import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { openProjectCopyJournal } from "./project-copy-journal.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -21,20 +22,30 @@ export interface LocalProjectsCopyContext {
   readonly actorId: string;
   readonly sourceWithCatalog: LocalWebCatalogRunner;
   readonly targetWithCatalog: LocalWebCatalogRunner;
-  readonly extraSources?: () => Promise<{ sources: readonly ProjectCopySource[]; close(): void }>;
-  readonly extraTarget?: (ownerId: string, check: () => void) => { owner: ProjectCopyOwner; close(): void } | null;
+  readonly extraSources?: (projectIds: readonly string[], check: () => void) => Promise<{ sources: readonly ProjectCopySource[]; close(): void }>;
+  readonly extraTarget?: (ownerId: string, check: () => void, projectId: string | null) => { owner: ProjectCopyOwner; close(): void } | null;
+  quota?(): Promise<{usedBytes:number;limitBytes:number}|null>;
   authorize(): void;
 }
 
+const localOnly = ['directory_permissions','work_terminals','account_connections'] as const;
+
+type CopyProjectView = CopyableLocalProject & {readonly content:readonly Omit<ProjectCopyPreviewView['content'][number],'projectId'>[]};
 export interface LocalProjectsCopyPreviewResult {
   readonly preview: ProjectCopyPreviewView;
   readonly targetSpaceId: string;
-  readonly projects: readonly CopyableLocalProject[];
+  readonly projects: readonly CopyProjectView[];
+  readonly estimatedBytes:number;
+  readonly quota:{usedBytes:number;limitBytes:number;availableBytes:number;exceedsAvailable:boolean}|null;
+  readonly localOnly:typeof localOnly;
+  readonly unsupportedPlugins:readonly string[];
 }
 
 export interface LocalProjectsCopyExecuteResult {
   readonly receipt: ProjectCopyReceipt;
   readonly status: "local_ready_pending_sync";
+  readonly localOnly:typeof localOnly;
+  readonly unsupportedPlugins:readonly string[];
 }
 
 function assertSpaces(sourceHome: string, targetHome: string, targetSpaceId: string, authorize: () => void) {
@@ -69,6 +80,11 @@ export async function listCopyableLocalProjects(
       }))
       .sort((a, b) => a.project_id.localeCompare(b.project_id));
   });
+}
+
+function unsupportedPlugins(projects:readonly CopyableLocalProject[],sources:readonly ProjectCopySource[]){
+  const available=new Set(sources.flatMap(source=>[source.ownerId,builtinPluginByManifestId(source.ownerId)?.project_plugin_id]));
+  return [...new Set(projects.flatMap(project=>project.plugins).filter(plugin=>!available.has(plugin)))].sort();
 }
 
 function createProjectMetadataCopyOwner(
@@ -114,7 +130,7 @@ function createProjectMetadataCopyOwner(
       authorize();
     },
   };
-  return { ownerId, owner };
+  return { ownerId, owner, title: "Project" };
 }
 
 /**
@@ -137,7 +153,8 @@ export async function previewLocalProjectsCopy(
     if (!project) throw errors.copy_project_invalid(`本地项目不可复制或不存在: ${id}`);
     selected.push(project);
   }
-  const extra = context.extraSources ? await context.extraSources() : { sources: [], close() {} };
+  const checkSpaces = () => assertSpaces(context.sourceHome, context.targetHome, context.targetSpaceId, context.authorize);
+  const extra = context.extraSources ? await context.extraSources(selected.map(item=>item.project_id),checkSpaces) : { sources: [], close() {} };
   try {
     const metaSource = createProjectMetadataCopyOwner(byId, source.spaceId, context.targetSpaceId, context.authorize);
     const sources: ProjectCopySource[] = [metaSource, ...extra.sources.filter(item => item.ownerId !== metaSource.ownerId)];
@@ -147,7 +164,15 @@ export async function previewLocalProjectsCopy(
       sources,
       authorize: () => assertSpaces(context.sourceHome, context.targetHome, context.targetSpaceId, context.authorize),
     });
-    return { preview: preview.view, targetSpaceId: context.targetSpaceId, projects: selected };
+    const view=preview.view,estimatedBytes=view.savedBytes+view.attachmentBytes;
+    const observed=await context.quota?.().catch(()=>null)??null;
+    checkSpaces();
+    const availableBytes=observed?Math.max(0,observed.limitBytes-observed.usedBytes):0;
+    return { preview:view,targetSpaceId:context.targetSpaceId,estimatedBytes,
+      projects:selected.map(project=>({...project,content:view.content.filter(row=>row.projectId===project.project_id).map(({projectId:_,...row})=>row)})),
+      quota:observed?{...observed,availableBytes,exceedsAvailable:estimatedBytes>availableBytes}:null,
+      localOnly,unsupportedPlugins:unsupportedPlugins(selected,extra.sources),
+    };
   } finally {
     extra.close();
   }
@@ -177,7 +202,7 @@ export async function executeLocalProjectsCopy(
     return project;
   });
   if (!selected.length) throw errors.copy_project_invalid("请至少选择一个本地项目");
-  const extra = context.extraSources ? await context.extraSources() : { sources: [], close() {} };
+  const extra = context.extraSources ? await context.extraSources(selected.map(item=>item.project_id),checkSpaces) : { sources: [], close() {} };
   try {
     const metaSource = createProjectMetadataCopyOwner(byId, source.spaceId, context.targetSpaceId, checkSpaces);
     const sources: ProjectCopySource[] = [metaSource, ...extra.sources.filter(item => item.ownerId !== metaSource.ownerId)];
@@ -200,11 +225,11 @@ export async function executeLocalProjectsCopy(
       sources,
       journal,
       authorize: checkSpaces,
-      target(ownerId, check) {
+      target(ownerId, check, projectId) {
         if (ownerId === metaSource.ownerId) {
           return { owner: metaSource.owner, close() {} };
         }
-        const resolved = context.extraTarget?.(ownerId, check);
+        const resolved = context.extraTarget?.(ownerId, check, projectId);
         if (!resolved) throw new ActionError("actions.unavailable", `目标空间尚未接入复制所有者: ${ownerId}`);
         return resolved;
       },
@@ -243,7 +268,7 @@ export async function executeLocalProjectsCopy(
         check();
       },
     });
-    return { receipt, status: "local_ready_pending_sync" };
+    return { receipt, status: "local_ready_pending_sync", localOnly, unsupportedPlugins: unsupportedPlugins(selected,extra.sources) };
   } finally {
     extra.close();
   }

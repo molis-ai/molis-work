@@ -202,6 +202,8 @@ export interface ProjectCopyOwner {
  prepare?(asset:ProjectCopyAsset):Promise<void>;
  /** Kinds use the bound owner ID plus a colon; a Runtime cannot claim another publisher’s owner namespace. */
  readonly kinds:readonly string[];
+ /** Verified originals carried outside the saved JSON body, identified by content hash. */
+ attachments?(asset:ProjectCopyAsset):readonly {digest:string;size:number}[];
  read(reference:ProjectCopyReference):ProjectCopyAsset|null;
  snapshot(projectId:string):readonly ProjectCopyAsset[];
  references(asset:ProjectCopyAsset):readonly ProjectCopyReference[];

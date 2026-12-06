@@ -16,7 +16,7 @@ const gate = () => { let release!: () => void; const promise = new Promise<void>
 test("APR-08: close after SDK acceptance preserves the decision but cannot create a new app allowance", async () => {
   const f = fixture(), accepted = gate(), returnAnswer = gate(); let appGrants = 0;
   const pending = { ref: { kind: "pending" as const, id: "desktop", revision: 1 }, kind: "effect-approval", state: "open" as const,
-    origin: { session: "session", run: "run" }, why: "Click", expiresAtWallMs: Date.now() + 60_000 };
+    origin: { session: "session", run: "run" }, why: "Click" };
   const document = { kind: "tool-operation" as const, tool: "surface-act", summary: "Click", round_allow: { app: "test.application", label: "Test" }, fields: [] };
   const reference = { ...request("prologue:desktop").reference, version: reviewProposalVersion(document) };
   const approval = { beforeEffect: async () => {}, assertCurrent() {} };

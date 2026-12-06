@@ -17,7 +17,7 @@
 **已实现（生产能力）**：
 
 - `tooling/plugin-cli`：提供 `create`、`validate`、`pack`、`pack-content`、`pack-bundled`、`dev` 与 `install`（`tooling/plugin-cli/src/cli.ts`）。打包拒绝符号链接、越界路径与超限包，不执行 glob 或生命周期脚本（`package-files.ts`）。
-- 安装按插件 UUID 登记。Home 级 `plugin_consents` 记录本人对声明的同意。
+- 安装按插件 UUID 登记。本人对声明的同意收口至统一权限服务 `home.db`（`permission_grants`，`plugin:consent:*`）。
 - 安装与修复经 `apps/local-host/src/plugin-install-service.ts`。外壳展示权限、范围及将要替换的包，并把选择交给常驻 Host。
 - 执行与同等合同（第 113 批 X-2a）：装好的包是代码包（`manifest.json`、`index.mjs`、可选 `client.mjs` 与 `locales/`），和内置插件跑在同一个 ExtensionHost 进程里，每个插件一个 worker（`apps/local-host/src/extension-host/`）：进程只读代码根，不能写文件、起程序、直接联网，联网只经 `services.connections`，存储只经宿主服务（S-extension-host-isolation）；页面是 `srcdoc` 帧载入的 `client.mjs`，帧的策略只放行这个插件自己的页面代码。官方、自造、创作台与外装插件用同一套 Manifest 声明（`resume_summary`、`placement_relation`、`settings_entries`、`memory_scene`、`state_machines`、多语言 `ui.locales` 等），没有按来源的分支。
 - 替换内容与本机开发：插件没有版本号，也没有升级兼容声明（决定 70）；同一 UUID 的新内容经本人显式确认替换，已装包的库声明不同则拒绝，要改库就装成新插件（新 UUID）；`molis-work plugin dev` 仅用于隔离开发目录试跑，由 Runtime 的 `inProcess.admit` 守住唯一进程内例外（宿主构建不拥有的其余进程内代码一律被 `plugin.in_process_denied` 拒绝）。
@@ -101,7 +101,7 @@ Manifest 里有两类声明会改变这个插件在别处的效果，安装预�
 | --- | --- | --- |
 | `install` 等 CLI 命令 | `tooling/plugin-cli/src/cli.ts`、`apps/desktop/launchers/cli/main.ts` | 已实现（仅转发给常驻宿主） |
 | 安装服务 | `apps/local-host/src/plugin-install-service.ts`、`plugin-trust-actions.ts` | 已实现（预览、检查包内容、本人确认以及撤回同意） |
-| 同意账本 | `packages/plugin-runtime` + `plugin-runtime/plugin-runtime.db`（`plugin_consents`） | 已实现并登记到 [HOME-DATA.md](HOME-DATA.md) |
+| 同意账本 | `packages/plugin-runtime`（`PermissionConsentLedger`）+ `horizontal/permissions`（`home.db` 的 `permission_grants`） | 已收口至统一权限服务并登记到 [HOME-DATA.md](HOME-DATA.md) |
 | 已确认的包到插件定义 | `apps/local-host/src/installed-code-definition.ts`、`code-package.ts` | 已实现（代码包在 ExtensionHost 里起，与内置插件同一条路） |
 | 确认对话框、「安装插件包」与原处安装单 | `apps/workbench/src/settings-plugins.ts` 等 | 已实现 |
 | 远程目录索引与官方审核 | `BL-058` | 规划中 |

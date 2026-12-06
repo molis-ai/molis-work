@@ -40,7 +40,7 @@ test("ASR-11 QEA-96 unchanged Home plugin structures are compared once while eac
   const scratch = { plain: 0, scoped: 0 }, connections = new Set<DatabaseSync>();
   const exec = DatabaseSync.prototype.exec, prepare = DatabaseSync.prototype.prepare;
   const ddl = t.mock.method(DatabaseSync.prototype, "exec", function(this: DatabaseSync, sql: string) {
-    if (this.location() === null && sql.includes("plugin_runtime_installs") && sql.includes("plugin_consents")) {
+    if (this.location() === null && sql.includes("plugin_runtime_installs") && sql.includes("plugin_private_values")) {
       scratch[sql.includes("molis_storage_space") ? "scoped" : "plain"]++;
     }
     return exec.call(this, sql);

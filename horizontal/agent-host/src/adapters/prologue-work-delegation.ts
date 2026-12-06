@@ -1,7 +1,8 @@
 import type { HookContext, HookVerdict, Run } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { WorkDelegationPermission } from "../delegation-permissions.js";
-import { workDelegationKey, type WorkDelegationStore } from "../delegations.js";
+import { delegationCapability, delegationPermissionSubject, delegationScopeOf, workDelegationKey, type WorkDelegationStore } from "../delegations.js";
 import { agentErrors } from "../errors.js";
 import type { PrologueStartInput } from "./prologue-ports.js";
 import type { SessionIndex } from "./prologue-session-index.js";
@@ -51,6 +52,7 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
   const ongoingKey = workDelegationKey({ kind: "ongoing", actor_id: permission.subject.actor_id,
     project_id: permission.subject.project_id, executor: permission.subject.executor });
   let active: Run | undefined, invalidated = false;
+  const done = new AbortController();
   const assertCurrent = () => {
     if (invalidated) throw agentErrors.delegation_changed("原工作的权限已变化，请按当前范围重新开始");
     permission.assertCurrent();
@@ -62,9 +64,22 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
     const original = active;
     return original && change.reason === "selection" ? { settle: () => stopSdkRun(original) } : undefined;
   });
+  if (store.permissions) {
+    const scopeKey = permissionScopeKey(delegationScopeOf(permission.subject));
+    const subjectKey = subjectKeyOf(delegationPermissionSubject(permission.subject));
+    const onAbort = () => {
+      invalidated = true;
+      const original = active;
+      if (original) void stopSdkRun(original).catch(() => undefined);
+    };
+    for (const key of [workKey, ongoingKey]) {
+      const signal = store.permissions.revocationSignal({ scopeKey, subjectKey, capability: delegationCapability(key) }, done.signal);
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+  }
   return { store, permission, assertCurrent,
     accept(run: Run) { assertCurrent(); active = run; },
-    release() { active = undefined; release(); },
+    release() { active = undefined; done.abort(); release(); },
   };
 }
 

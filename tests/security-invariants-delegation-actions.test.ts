@@ -148,16 +148,18 @@ test("APR-08/11: target fences guard matched object grants without blocking orig
   assert.equal(f.pages.get(f.doc.id).title, "Original");
 });
 
-test("APR-08/11: object identity needs the exact target owner and fence, installation and declaration", async t => {
+test("APR-08/11: object identity needs the exact target owner and live fence while surviving installation generation and declaration digest changes", async t => {
   const f = await fixture(t), p = f.proposal("update", { id: f.doc.id, title: "Proposed" }); await f.grant([f.scopes()]);
-  const owners: Proposal["target_owners"][] = [{}, { document: { ...p.target_owners.document!, identity: { ...p.target_owners.document!.identity, kind: "other-kind" } } },
-    { document: { ...p.target_owners.document!, identity: { ...p.target_owners.document!.identity, installation_generation: "new-target" } } }];
-  for (const target_owners of owners) {
+  const badOwners: Proposal["target_owners"][] = [{}, { document: { ...p.target_owners.document!, identity: { ...p.target_owners.document!.identity, kind: "other-kind" } } },
+    { document: { ...p.target_owners.document!, identity: { ...p.target_owners.document!.identity, provider_id: "other-provider" } } }];
+  for (const target_owners of badOwners) {
     assert.equal((await f.decide({ ...p, target_owners })).decision.state, "confirm");
   }
-  assert.equal((await f.decide({ ...p, provider_installation_generation: "new-provider" })).decision.state, "confirm");
-  assert.equal((await f.decide({ ...p, provider_installation_generation: null })).decision.state, "confirm");
-  await f.grant([{ ...f.scopes(), declaration_digest: "previous-declaration" }]); assert.equal((await f.decide(p)).decision.state, "confirm");
+  // Decision 70 / P3b: grants are keyed by stable provider & target identity, surviving installation_generation and declaration_digest updates.
+  assert.equal((await f.decide({ ...p, target_owners: { document: { ...p.target_owners.document!, identity: { ...p.target_owners.document!.identity, installation_generation: "new-target" } } } })).decision.state, "delegation");
+  assert.equal((await f.decide({ ...p, provider_installation_generation: "new-provider" })).decision.state, "delegation");
+  assert.equal((await f.decide({ ...p, provider_installation_generation: null })).decision.state, "delegation");
+  await f.grant([{ ...f.scopes(), declaration_digest: "previous-declaration" }]); assert.equal((await f.decide(p)).decision.state, "delegation");
   await f.grant([f.scopes()]);
   await assert.rejects(f.decide({ ...p, target_owners: { document: { identity: p.target_owners.document!.identity, assertCurrent: async () => {} } } }), { code: "actions.async_required" });
   const permit = await f.decide(p); f.flags.target = false; assert.throws(() => permit.assertCurrent(), /target replaced/);

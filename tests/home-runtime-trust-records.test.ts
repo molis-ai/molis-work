@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { MolisWorkLocalHost, SHELF_INSTALLATION_GENERATION } from "@molis-ai/molis-work-app-local-host";
+import { HomeConsentLedger, MolisWorkLocalHost, SHELF_INSTALLATION_GENERATION } from "@molis-ai/molis-work-app-local-host";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 
 const SHELF = "system.shelf";
@@ -28,9 +28,11 @@ test("RAC-2366 RAC-381-T1 the platform part Shelf keeps a fixed identity and wri
   try {
     const shelf = await startShelf(home);
     assert.equal(existsSync(pathOf(home)), false, "Shelf needs no plugin-runtime.db install or consent row (S-34, 113-4 ①)");
+    assert.deepEqual(new HomeConsentLedger(home).consents(SHELF), [], "Shelf records no plugin consent grant");
     const again = await startShelf(home);
     assert.equal(again.install_id, shelf.install_id, "the next start keeps the same fixed platform identity");
     assert.equal(again.installation_generation, shelf.installation_generation);
     assert.equal(existsSync(pathOf(home)), false);
+    assert.deepEqual(new HomeConsentLedger(home).consents(SHELF), []);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

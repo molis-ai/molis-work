@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentDelegationMode, AgentDelegationSelection, AgentDelegationState, AgentDelegationSubject } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { validDelegationScope } from "./delegation-scopes.js";
@@ -36,10 +35,17 @@ function selection(value: unknown): value is AgentDelegationSelection {
     && (value.supersedes === null || text(value.supersedes) && value.supersedes !== value.id);
 }
 
+export function sameDelegationSubject(left: AgentDelegationSubject, right: AgentDelegationSubject): boolean {
+  if (left.kind !== right.kind || left.actor_id !== right.actor_id || left.project_id !== right.project_id
+    || left.executor.plugin_id !== right.executor.plugin_id || left.executor.role_id !== right.executor.role_id) return false;
+  if (left.kind === "work" && right.kind === "work") return left.work.owner_id === right.work.owner_id && left.work.id === right.work.id;
+  return true;
+}
+
 function validState(value: unknown, subject?: AgentDelegationSubject): value is StoredDelegationState {
   if (!isRecord(value) || !keys(value, ["schema", "submission_id", "subject", "storage_version", "epoch", "lifecycle", "ended_at", "ended_reason", "selection_id", "selections"])
     || value.schema !== WORK_DELEGATION_SCHEMA_VERSION || !text(value.submission_id) || !validDelegationSubject(value.subject)
-    || subject && !isDeepStrictEqual(subject, value.subject) || !integer(value.storage_version) || !text(value.epoch)
+    || subject && !sameDelegationSubject(subject, value.subject) || !integer(value.storage_version) || !text(value.epoch)
     || value.lifecycle !== "open" && value.lifecycle !== "ending" && value.lifecycle !== "ended"
     || !Array.isArray(value.selections) || !value.selections.every(selection)) return false;
   const actor = value.subject.actor_id;

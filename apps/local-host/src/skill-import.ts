@@ -24,7 +24,8 @@ import type { InstalledRelease } from './installed-release.js';
 import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';
 import type { PluginInstallService } from './plugin-install-service.js';
 
-const PREVIEW_TTL_MS = 30 * 60 * 1000;
+/** At most this many unconfirmed import previews wait in memory at once (FIFO eviction, no wall-clock TTL under Decision 70). */
+const MAX_PREVIEWS = 32;
 /**
  * The 「给谁用」 an import pre-selects: `both`, from any source. Only a suggestion; the platform names no plugin scene, so a coding tool's
  * Skills folder no longer pre-selects Coding (BL-b44-coding-scene-enum).
@@ -56,7 +57,7 @@ export function localSkillScan(userHome: string, env: NodeJS.ProcessEnv = proces
 interface Who { project_id: string; actor_id: string }
 /** A Skill the preview found importable: as read with the suggestion, and its folder's files, read again with the person's choice. */
 interface HeldSkill { read: FolderSkill; files: Map<string, Uint8Array> }
-interface Held { who: Who; plugin_id: string; name: string; skills: Map<string, HeldSkill>; expires: number }
+interface Held { who: Who; plugin_id: string; name: string; skills: Map<string, HeldSkill> }
 
 /** Which file of a Skill's folder is a script, as `skillFromFolder` places it. */
 const runsScripts = (skill: CharacterImportSkill) => skill.files.some(file => file.path.startsWith('scripts/'));
@@ -97,7 +98,7 @@ function versionOf(skill: FolderSkill, installed: NonNullable<InstalledRelease['
 
 export class SkillImportService {
   private readonly held = new Map<string, Held>();
-  constructor(private readonly ports: SkillImportPorts, private readonly now: () => number = Date.now) {}
+  constructor(private readonly ports: SkillImportPorts) {}
 
   /** Reads the source and says what importing it would make, with the 「给谁用」 it pre-selects; performs no writes. */
   async preview(input: SkillImportPreviewRequest, who: Who, locale?: string): Promise<SkillImportPreview> {
@@ -124,7 +125,8 @@ export class SkillImportService {
         change: installed?.manifest.methods?.some(method => method.skill_id === id) ? 'upgrade' : 'new' });
     }
     const preview_id = randomUUID();
-    this.held.set(preview_id, { who, plugin_id, name: `从 ${externalTool(runtime).display_name} 导入的技能`, skills, expires: this.now() + PREVIEW_TTL_MS });
+    if (this.held.size >= MAX_PREVIEWS) this.held.delete(this.held.keys().next().value!);
+    this.held.set(preview_id, { who, plugin_id, name: `从 ${externalTool(runtime).display_name} 导入的技能`, skills });
     return { preview_id, package: { plugin_id, installed: installed !== undefined && installed !== null }, applies_to, candidates, scenes: skillSceneChoicesOf(active) };
   }
 
@@ -139,8 +141,8 @@ export class SkillImportService {
       throw skillErrors.scope_mismatch('个人空间没有项目层，导入的技能请放到全局个人层（home）');
     }
     const held = this.held.get(input.preview_id);
-    if (!held || held.expires < this.now() || held.who.actor_id !== who.actor_id || held.who.project_id !== who.project_id) {
-      throw skillErrors.import_preview_unknown('这次导入预览不存在、已过期或不是你在这个项目里做的，请重新预览');
+    if (!held || held.who.actor_id !== who.actor_id || held.who.project_id !== who.project_id) {
+      throw skillErrors.import_preview_unknown('这次导入预览不存在、已用过或不是你在这个项目里做的，请重新预览');
     }
     this.held.delete(input.preview_id);
     const found = input.skill_ids.map(id => [id, held.skills.get(id) ?? (() => { throw skillErrors.import_skill_unknown(`${id} 不是这次预览里能导入的技能`); })()] as const);

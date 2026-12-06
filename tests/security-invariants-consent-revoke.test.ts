@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { MemoryPluginConsentLedger, PLUGIN_CONSENT_SCHEMA_SQL, SqlitePluginConsentLedger, consentStands, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, PermissionConsentLedger, consentStands, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { MolisWorkLocalHost, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "@molis-ai/molis-work-app-local-host";
 
 // S-77 (ac-trust T5): an agreement is taken back by the person and only the person. Revoking writes `revoked_at` once and nothing else
@@ -20,7 +20,14 @@ const record = (ledger: PluginConsentLedger, grantedBy: "user" | "host_build" = 
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 const memory = (): PluginConsentLedger => new MemoryPluginConsentLedger();
-const sqlite = (): PluginConsentLedger => { const db = new DatabaseSync(":memory:"); db.exec(PLUGIN_CONSENT_SCHEMA_SQL); return new SqlitePluginConsentLedger(db as never); };
+const unified = () => {
+  const db = memoryPermissionDatabase();
+  const service = createPermissionService({
+    database: db.database,
+    host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined },
+  });
+  return { ledger: new PermissionConsentLedger(() => service) as PluginConsentLedger, service, close: () => db.close() };
+};
 
 function revokesOnce(ledger: PluginConsentLedger): void {
   const row = record(ledger);
@@ -43,9 +50,21 @@ function hostDoesNotAgreeAgain(ledger: PluginConsentLedger): void {
 }
 
 test("RAC-385 S-77 the memory ledger: revoking writes revoked_at once, answers the row, and an unknown id answers nothing", () => revokesOnce(memory()));
-test("RAC-385 S-77 the sqlite ledger: revoking writes revoked_at once, answers the row, and an unknown id answers nothing", () => revokesOnce(sqlite()));
+test("RAC-385 S-77 the unified permission ledger: revoking writes revoked_at once, emits onRevoked (C-09), answers the row, and an unknown id answers nothing", () => {
+  const u = unified();
+  try {
+    const revokedEvents: string[] = [];
+    const unsub = u.service.onRevoked(event => { revokedEvents.push(event.grantId); });
+    revokesOnce(u.ledger);
+    unsub();
+    assert.equal(revokedEvents.length, 1, "revoking an active consent notifies UnifiedPermissionService onRevoked immediately (C-09)");
+  } finally { u.close(); }
+});
 test("RAC-385 S-77 the memory ledger: the host's build does not agree again once a person took the agreement back", () => hostDoesNotAgreeAgain(memory()));
-test("RAC-385 S-77 the sqlite ledger: the host's build does not agree again once a person took the agreement back", () => hostDoesNotAgreeAgain(sqlite()));
+test("RAC-385 S-77 the unified permission ledger: the host's build does not agree again once a person took the agreement back", () => {
+  const u = unified();
+  try { hostDoesNotAgreeAgain(u.ledger); } finally { u.close(); }
+});
 
 function service(ledger: PluginConsentLedger) {
   const actions = new ActionService();
@@ -95,4 +114,50 @@ test("RAC-393 S-77 the Host registers the consent actions with its other platfor
       [pluginConsentActions.list.capability_id, pluginConsentActions.revoke.capability_id, pluginConsentActions.grantDefaultSource.capability_id].sort());
     for (const view of consents) assert.deepEqual([view.provider.kind, view.provider.plugin_id], ["system", undefined]);
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("S-77/C-09: direct UnifiedPermissionService.revoke on a plugin:consent grant preserves explicit deny + revoked_at and blocks host_build re-agreement", async t => {
+  const db = memoryPermissionDatabase();
+  const makeService = () => createPermissionService({
+    database: db.database,
+    host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined },
+  });
+  let service = makeService();
+  let ledger: PluginConsentLedger = new PermissionConsentLedger(() => service);
+  t.after(() => db.close());
+
+  const humanCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null, permissions: [] };
+  const row = record(ledger, "host_build");
+  assert.equal(consentStands(ledger.consents(GOALS), "default_group", "group"), true);
+
+  const revokedEvents: string[] = [];
+  const off = service.onRevoked(event => { revokedEvents.push(event.grantId); });
+  t.after(off);
+
+  // Direct revocation via UnifiedPermissionService transitions allow -> explicit deny preserving consent_id and revoked_at (S-77, C-09).
+  await service.revoke(humanCaller, row.consent_id);
+  assert.deepEqual(revokedEvents, [row.consent_id], "direct permissions.revoke emits onRevoked immediately");
+  const after = ledger.consent(row.consent_id);
+  assert.ok(after?.revoked_at, "revoked_at is preserved on the consent row");
+  assert.equal(consentStands(ledger.consents(GOALS), "default_group", "group"), false);
+
+  // Calling permissions.revoke a second time on the explicit deny row must NEVER delete the revoked tombstone.
+  await service.revoke(humanCaller, row.consent_id);
+  assert.deepEqual(ledger.consent(row.consent_id), after, "re-revoking deny row preserves the revoked consent record intact");
+
+  // Across restart, host_build cannot silently re-agree to a revoked declaration (S-77).
+  service = makeService();
+  ledger = new PermissionConsentLedger(() => service);
+  assert.deepEqual(
+    ledger.record({ plugin_id: GOALS, manifest_digest: "digest-2", granted_by: "host_build", grants: [{ kind: "default_group", subject: "group" }], at: LATER }),
+    [],
+    "host_build must not silently re-agree after direct permissions.revoke",
+  );
+  assert.equal(consentStands(ledger.consents(GOALS), "default_group", "group"), false);
+
+  // Only the person explicitly agreeing again activates a new consent while keeping the prior revoked row in history.
+  const renewed = ledger.record({ plugin_id: GOALS, manifest_digest: "digest-2", granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: LATER });
+  assert.equal(renewed.length, 1);
+  assert.equal(consentStands(ledger.consents(GOALS), "default_group", "group"), true);
+  assert.equal(ledger.consents(GOALS).length, 2);
 });

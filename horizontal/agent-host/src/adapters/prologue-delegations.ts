@@ -1,42 +1,110 @@
-import { createHash } from "node:crypto";
-import { WorkDelegationStore, workDelegationKey } from "../delegations.js";
-import { readDelegationState, WORK_DELEGATION_SCHEMA_VERSION } from "../delegation-state.js";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { subjectKeyOf, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import {
+  DELEGATION_CAPABILITY_PREFIX, WorkDelegationStore, delegationCapability, delegationPermissionSubject, delegationScopeOf, workDelegationKey,
+  type WorkDelegationStorage,
+} from "../delegations.js";
+import { currentDelegation, readDelegationState, type StoredDelegationState } from "../delegation-state.js";
 import { agentErrors } from "../errors.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 
-/** One new encrypted kind; metadata contains no work/actor/arguments and existing records are never rewritten. */
-export function createPrologueDelegations(effects: PrologueEffects, appId: string): WorkDelegationStore {
-  const kind = `molis-work-delegation-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
-  const { storage } = effects.host;
-  const read = async (id: string) => {
-    const record = await storage.get({ kind, id });
-    if (!record) return undefined;
-    if (record.tombstoned || record.metadata.schema !== WORK_DELEGATION_SCHEMA_VERSION) throw agentErrors.delegation_unreadable("授权存储记录不可读");
-    const bytes = await storage.readSecure({ kind, id });
-    try {
-      const value = readDelegationState(JSON.parse(new TextDecoder().decode(bytes)));
-      if (value.storage_version !== record.version || workDelegationKey(value.subject) !== id) throw agentErrors.delegation_unreadable("授权存储版本或主体不一致");
-      return value;
-    } finally { bytes.fill(0); }
-  };
-  return new WorkDelegationStore({
-    read,
-    async compareAndSet(id, expectedVersion, value, control) {
-      const bytes = new TextEncoder().encode(JSON.stringify(value));
-      try {
+const personCaller = (projectId: string | null): ActionCallContext => ({
+  actor_id: LOCAL_PERSON_ACTOR_ID,
+  audience: "user",
+  principal: { kind: "human", entry: "workbench" },
+  project_id: projectId,
+  permissions: [],
+});
+
+async function listDelegationGrants(permissions: UnifiedPermissionService, capabilityPrefix: string): Promise<PermissionGrantRecord[]> {
+  const found: PermissionGrantRecord[] = [];
+  let cursor: string | null = null;
+  const reader = personCaller(null);
+  do {
+    const page = await permissions.listGrants(reader, { capabilityPrefix }, { ...(cursor ? { cursor } : {}), page_size: 200 });
+    found.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return found;
+}
+
+function exactGrantFor(rows: readonly PermissionGrantRecord[], cap: string): PermissionGrantRecord | undefined {
+  const exact = rows.filter(row => row.capability === cap);
+  // Explicit deny always takes precedence over allow (fail-closed, C-09).
+  return exact.find(row => row.effect === "deny") ?? exact[0];
+}
+
+function readStoredFromGrant(grant: PermissionGrantRecord, expectedKey: string): StoredDelegationState {
+  const raw = grant.coverage && typeof grant.coverage === "object" && "state" in grant.coverage ? grant.coverage.state : undefined;
+  const value = readDelegationState(raw);
+  if (workDelegationKey(value.subject) !== expectedKey) throw agentErrors.delegation_unreadable("授权存储版本或主体不一致");
+  return value;
+}
+
+function isAutomaticGrant(state: StoredDelegationState): boolean {
+  const current = currentDelegation(state);
+  return state.lifecycle === "open" && current?.mode === "automatic" && current.revoked_at === null && current.scopes.length > 0;
+}
+
+/**
+ * UnifiedPermissionService-backed storage for work delegations (batch 113 P3b, Decision 70):
+ * zero parallel `molis-work-delegation-*` ledger in Prologue NodeStorage; every grant and revocation lives in `permission_grants`,
+ * permanent by default, with immediate `onRevoked` / `revocationSignal` notification (`C-09`).
+ * When a bare standalone test supplies no `UnifiedPermissionService`, uses an in-memory store with zero parallel disk ledger.
+ */
+export function createPrologueDelegations(effects: PrologueEffects, permissions?: UnifiedPermissionService): WorkDelegationStore {
+  if (!permissions) {
+    const records = new Map<string, { version: number; value: unknown }>();
+    const memory: WorkDelegationStorage = {
+      async read(id) { return structuredClone(records.get(id)?.value); },
+      async list() { return [...records.keys()]; },
+      async compareAndSet(id, expectedVersion, value, control) {
         await effects.call({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, async () => {
-          await storage.commit({ kind, id, expectedVersion, metadata: { schema: WORK_DELEGATION_SCHEMA_VERSION }, secureBody: bytes });
+          if ((records.get(id)?.version ?? 0) !== expectedVersion) throw agentErrors.delegation_changed("授权已变化，请按当前范围重新决定");
+          records.set(id, { version: expectedVersion + 1, value: structuredClone(value) });
         });
-      } finally { bytes.fill(0); }
+      },
+    };
+    return new WorkDelegationStore(memory);
+  }
+
+  const storage: WorkDelegationStorage = {
+    async read(id) {
+      const cap = delegationCapability(id);
+      const rows = await listDelegationGrants(permissions, cap);
+      const grant = exactGrantFor(rows, cap);
+      return grant ? readStoredFromGrant(grant, id) : undefined;
+    },
+    async compareAndSet(id, expectedVersion, value, control) {
+      const next = readDelegationState(value);
+      if (workDelegationKey(next.subject) !== id) throw agentErrors.delegation_unreadable("授权存储键与主体不一致");
+      const cap = delegationCapability(id);
+      const scope = delegationScopeOf(next.subject);
+      const subjectKey = subjectKeyOf(delegationPermissionSubject(next.subject));
+      const caller = personCaller(next.subject.project_id);
+      await effects.call({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, async () => {
+        const rows = await listDelegationGrants(permissions, cap);
+        const exact = rows.filter(row => row.capability === cap);
+        const existing = exactGrantFor(exact, cap);
+        const currentVersion = existing ? readStoredFromGrant(existing, id).storage_version : 0;
+        if (currentVersion !== expectedVersion) throw agentErrors.delegation_changed("授权已变化，请按当前范围重新决定");
+        if (isAutomaticGrant(next)) {
+          // Single-transaction atomic supersede + insert in `permission-service.ts` (`store()` replaces a changed `delegation:*` allow
+          // inside one SQLite tx and emits `onRevoked` strictly after COMMIT, guarding `C-09` & `C-12`).
+          await permissions.recordActionGrant(caller, { scope, subjectKey, capability: cap, source: "approval_card", coverage: { state: next } });
+        } else {
+          // Non-automatic state (`confirm`, `read-only`, `revoked`, `ending`, `ended`, or unset work epoch) stores an explicit deny row;
+          // transitioning from `allow` atomically removes the allow and fires `onRevoked` (`C-09`).
+          await permissions.recordGrant(caller, {
+            scope, subjectKey, capability: cap, effect: "deny", origin: "explicit_grant", source: "approval_card", coverage: { state: next },
+          });
+        }
+      });
     },
     async list() {
-      const ids: string[] = []; let cursor: string | undefined;
-      do {
-        const page = await storage.list({ kind, limit: 100, ...(cursor ? { cursor } : {}) });
-        ids.push(...page.records.map(record => record.id));
-        cursor = page.cursor;
-      } while (cursor);
-      return ids;
+      const rows = await listDelegationGrants(permissions, DELEGATION_CAPABILITY_PREFIX);
+      return [...new Set(rows.map(row => row.capability.slice(DELEGATION_CAPABILITY_PREFIX.length)))];
     },
-  });
+  };
+  return new WorkDelegationStore(storage, Date.now, permissions);
 }

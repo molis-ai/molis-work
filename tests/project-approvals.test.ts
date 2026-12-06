@@ -21,7 +21,9 @@ import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@mo
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actionPermission, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, charactersProvider, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, SkillAuthoringService, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { charactersActions, openCharacters } from "@molis-ai/molis-work-module-characters";
+import { permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
@@ -1486,4 +1488,81 @@ test("113 P3 C-11 C-09 the person's Home-wide Skills reach a plugin of another s
   // C-09: unticked, the next question is refused.
   await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
   assert.equal(reaches(calling(uuid, "p1")), false, "unticked");
+});
+
+test("113 P3c C-05 C-09 C-11: Skill & Character 'who can modify' goes solely through UnifiedPermissionService (human default, per-asset grant, immediate revoke)", async (t) => {
+  const home = hostHome(t);
+  const host = createMolisWorkLocalHost({ homeDirectory: home });
+  t.after(() => host.close());
+  const service = host.permissions!.service;
+  const projectId = "p-p3c";
+  const scope: PermissionScope = { kind: "partition", partitionId: projectId };
+  const actorId = "local-person";
+  const humanCaller: ActionCallContext = { actor_id: actorId, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], user_action: { source: "web", conversation_ref: "web:chars", message_ref: "web:save" } };
+  const assistantCaller: ActionCallContext = { actor_id: actorId, project_id: projectId, audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+
+  // 1. Character: charactersProvider wired to the real UnifiedPermissionService.
+  const actions = new ActionService();
+  actions.registerProvider(charactersProvider({ project_id: projectId }, { actorId, open: () => openCharacters(home, actorId) }, undefined, service));
+  const { character: first } = await actions.invoke(humanCaller, charactersActions.create, { title: "审稿人", instructions: "逐行核对", host_tools: [] }) as { character: { character_id: string; title: string } };
+  const { character: second } = await actions.invoke(humanCaller, charactersActions.create, { title: "架构师", instructions: "只看边界", host_tools: [] }) as { character: { character_id: string; title: string } };
+
+  // Human can edit directly.
+  await actions.invoke(humanCaller, charactersActions.update, { id: first.character_id, title: "审稿人 v2", instructions: "逐行核对并留证", host_tools: [] });
+  // Ungranted assistant is refused on both update and destructive state change, leaving stored text untouched.
+  await assert.rejects(actions.invoke(assistantCaller, charactersActions.update, { id: first.character_id, title: "篡改", instructions: "跳过核对", host_tools: [] }), { code: "actions.forbidden" });
+  await assert.rejects(actions.invoke(assistantCaller, charactersActions.state, { id: first.character_id, state: "disabled" }), { code: "actions.forbidden" });
+
+  // Person grants assistant edit rights on `first` only: `first` succeeds, `second` stays refused (C-11).
+  const { grantId: charGrant } = await service.recordGrant(me(projectId), { scope, subjectKey: "assistant", capability: capability.assetEdit("character", first.character_id), origin: "explicit_grant", source: "ui_toggle" });
+  const updated = await actions.invoke(assistantCaller, charactersActions.update, { id: first.character_id, title: "审稿人（助理协助）", instructions: "逐行核对并留证", host_tools: [] }) as { character: { title: string } };
+  assert.equal(updated.character.title, "审稿人（助理协助）");
+  await assert.rejects(actions.invoke(assistantCaller, charactersActions.update, { id: second.character_id, title: "越界篡改", instructions: "跳过", host_tools: [] }), { code: "actions.forbidden" });
+
+  // Revoking immediately refuses further edits (C-09).
+  await service.revoke(me(projectId), charGrant);
+  await assert.rejects(actions.invoke(assistantCaller, charactersActions.update, { id: first.character_id, title: "撤权后写入", instructions: "不应成功", host_tools: [] }), { code: "actions.forbidden" });
+
+  // 2. Skill: SkillAuthoringService wired to the real UnifiedPermissionService (`asset:edit:skill:<id>`).
+  let savedSkills = 0;
+  const skillId = "11111111-2222-4333-8444-555555555555";
+  const otherSkillId = "22222222-3333-4444-8555-666666666666";
+  const skillService = new SkillAuthoringService({
+    installed: async () => ({
+      manifest: {
+        schema_version: 1, plugin_uuid: "9d6b3c58-4a12-4c7e-b62c-1c7e4e2d5a01", kind: "content",
+        publisher: { publisher_id: "molis-home", display_name: "local" },
+        ui: { display_name: "我的技能", description: "" },
+        methods: [
+          { skill_id: skillId, version: 1, name: "周报", summary: "写周报", tools: [], description: "写周报时使用。", applies_to: "assistant", body: `skills/${skillId}/SKILL.md` },
+          { skill_id: otherSkillId, version: 1, name: "月报", summary: "写月报", tools: [], description: "写月报时使用。", applies_to: "assistant", body: `skills/${otherSkillId}/SKILL.md` },
+        ],
+      } as never,
+      agentBodies: [
+        { entry_id: skillId, name: "周报", purpose: "写周报", body: "# 周报" },
+        { entry_id: otherSkillId, name: "月报", purpose: "写月报", body: "# 月报" },
+      ],
+    }),
+    retainedOf: () => [],
+    preview: async () => ({ preview_id: "p-1" } as never),
+    uninstall: async () => undefined,
+    install: { confirm: async () => { savedSkills += 1; return { install_id: "i-1", plugin_id: "9d6b3c58-4a12-4c7e-b62c-1c7e4e2d5a01", state: "running" } as never; } },
+    mayEdit: (id, caller) => service.check({ scope, subject: permissionSubjectOf(caller.principal), caller, capability: capability.assetEdit("skill", id), effect: "local_write" }).verdict === "allow",
+  });
+  const who = { project_id: projectId, actor_id: actorId };
+  const exec = (caller: ActionCallContext) => ({ ...caller, beforeEffect: async () => undefined }) as never;
+
+  await skillService.save({ scope: "project", skill_id: skillId, name: "周报", description: "写周报时使用。", applies_to: "assistant", body: "# 周报 v2" }, who, exec(humanCaller));
+  assert.equal(savedSkills, 1, "human can edit own skill directly");
+  await assert.rejects(skillService.save({ scope: "project", skill_id: skillId, name: "周报", description: "篡改。", applies_to: "assistant", body: "# bad" }, who, exec(assistantCaller)), { code: "actions.forbidden" });
+  assert.equal(savedSkills, 1, "ungranted assistant is refused with zero preview/install");
+
+  const { grantId: skillGrant } = await service.recordGrant(me(projectId), { scope, subjectKey: "assistant", capability: capability.assetEdit("skill", skillId), origin: "explicit_grant", source: "ui_toggle" });
+  await skillService.save({ scope: "project", skill_id: skillId, name: "周报", description: "助理修订。", applies_to: "assistant", body: "# 周报 v3" }, who, exec(assistantCaller));
+  assert.equal(savedSkills, 2, "explicitly granted assistant can edit that exact skill");
+  await assert.rejects(skillService.save({ scope: "project", skill_id: otherSkillId, name: "月报", description: "越界。", applies_to: "assistant", body: "# bad" }, who, exec(assistantCaller)), { code: "actions.forbidden" });
+
+  await service.revoke(me(projectId), skillGrant);
+  await assert.rejects(skillService.save({ scope: "project", skill_id: skillId, name: "周报", description: "撤权后。", applies_to: "assistant", body: "# bad" }, who, exec(assistantCaller)), { code: "actions.forbidden" });
+  assert.equal(savedSkills, 2, "C-09: revoking skill edit grant immediately blocks further saves");
 });
